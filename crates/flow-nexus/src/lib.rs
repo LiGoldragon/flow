@@ -142,6 +142,7 @@ use std::{
     time::Duration,
 };
 use store::ConfiguresOnlyStore;
+use store::codex_affinity::StoresCodexAffinities;
 use store::logical_delivery::RecordsLogicalDeliveries;
 use store::{
     AppliesFlowQuery, FlowStore, NamesLiveFlow, OpensFlowStore, ReadsFlowRows,
@@ -2169,6 +2170,9 @@ impl OpensRunningNexus for RunningNexus {
         let configured = snapshot
             .as_ref()
             .map_or_else(ConfiguredRunner::unconfigured, ConfiguredRunner::from);
+        let endpoint_revision = store.codex_endpoint_revision()?;
+        store.set_codex_endpoint_revision(endpoint_revision)?;
+        store.migrate_codex_affinities(snapshot.as_ref().map(|_| &configured.codex_endpoints))?;
         let harness_hook = snapshot.as_ref().map_or(
             meta_signal_flow::HarnessHookConfiguration::Unconfigured,
             |snapshot| snapshot.configured_harness_hook.0.clone(),

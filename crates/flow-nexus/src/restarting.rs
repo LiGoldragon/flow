@@ -79,6 +79,7 @@ use crate::herdr::launch::{HoldsSystemPrompt, WaitsForPaneRest};
 use crate::herdr::pane::{PaneAgent, WritesPane};
 use crate::herdr::{HerdrCli, PaneOwnership, PanePresence, ReadsHerdrPanes};
 use crate::performing::Performs;
+use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::restart::RecordsRestarts;
 use crate::store::{FlowStore, NamesLiveFlow, ReadsFlowMemory, ReadsFlowRows, StoreError};
@@ -1317,12 +1318,17 @@ impl RestartsInSteps for RunningNexus {
             }
             // A Codex TUI attaches to the thread its app-server keeps.
             HarnessKind::Codex => {
-                use crate::codex::SelectsCodexEndpoint;
-                use crate::live::HoldsLiveValue;
-                let endpoints = self.codex_endpoints.current();
-                let endpoint = endpoints
-                    .endpoint_for(&launch.launch_profile.model_name.0)
-                    .map_err(|_| refused("CodexEndpointAbsent".into()))?;
+                let snapshot = self
+                    .store
+                    .codex_snapshot_for_flow(&record.flow_id.0)
+                    .map_err(|_| refused("CodexEndpointAffinityUnreadable".into()))?
+                    .ok_or_else(|| refused("CodexEndpointAffinityUnbound".into()))?;
+                let endpoint = &snapshot.endpoint;
+                eprintln!(
+                    "flow-nexus: restart of flow {} rehearses its original {}",
+                    record.flow_id.0,
+                    snapshot.name(),
+                );
                 HarnessCommandResources {
                     herdr_session: launch.launch_profile.herdr_session_name.clone().0,
                     agent: launch.launch_agent_name(),

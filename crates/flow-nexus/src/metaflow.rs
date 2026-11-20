@@ -1,7 +1,7 @@
 //! The ordinary Message bridge: Bind, Identify, IdentifyThread, Lock,
 //! Deliver, Release, Acknowledge and ArchiveRequest, each taken from any
 //! caller.
-use crate::caller::{BindsCallerPane, CallerProcess, LocatesCallerPane, NamesRootThread};
+use crate::caller::{BindsCallerPane, CallerProcess, LocatesCallerPane, ResolvesCodexThreadFlow};
 use crate::live::HoldsLiveValue;
 use crate::sending::RefusesUnidentified;
 use crate::sending::{CompletesDirectSends, IdentifiesSender, SendsRequests};
@@ -60,9 +60,8 @@ impl IdentifiesThread for RunningNexus {
             native_session_id,
         } = request;
         let root_thread = self
-            .codex_endpoints
-            .current()
-            .root_thread(&native_session_id.0);
+            .codex_thread_flow(&native_session_id.0)?
+            .map_or_else(|| native_session_id.0.clone(), |node| node.session_id.0);
         match self.store.thread_metaflow(&root_thread)? {
             Some(metaflow) if !self.rest_ended_awake(&metaflow.address) => {
                 Ok(Output::ThreadIdentified(metaflow.address))

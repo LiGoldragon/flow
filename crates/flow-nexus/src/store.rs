@@ -9,6 +9,7 @@ use crate::store::delivery::RegistersDeliveryTables;
 use crate::test_faults;
 pub(crate) mod address_hold;
 pub(crate) mod closed_request;
+pub(crate) mod codex_affinity;
 pub mod compaction;
 pub mod context;
 pub(crate) mod context_warnings;
@@ -64,10 +65,11 @@ pub(crate) mod turn_end;
 pub(crate) mod undecodable_frame;
 pub(crate) use crate::generated::memory::{
     BaselineAwake, BaselineQueue, BaselineSent, BaselineWorking, BaselineWorkingComplete, BootId,
-    FlowHerdrRouteRecord, FlowRecord, Generation, HostId, LatestAwake, LatestQueue, LatestSent,
-    LatestWorking, LatestWorkingComplete, NativeOwnerProof, NativeOwnerProofRecord, NextCodex,
-    RuntimeConfiguration, StableCodex, StoredHeartbeatStanding, StoredLaunchOutcome,
-    StoredMetaflowProcess,
+    CodexEndpointAffinity, CodexEndpointConfigurationGeneration,
+    CodexEndpointConfigurationRevision, FlowHerdrRouteRecord, FlowRecord, Generation, HostId,
+    LatestAwake, LatestQueue, LatestSent, LatestWorking, LatestWorkingComplete, NativeOwnerProof,
+    NativeOwnerProofRecord, NextCodex, RuntimeConfiguration, StableCodex, StoredHeartbeatStanding,
+    StoredLaunchOutcome, StoredMetaflowProcess,
 };
 pub(crate) use crate::generated::memory::{
     FlowStoreConfiguration, FlowStoreState, NextFlowNumber, StoredLaunchAttempt,
@@ -79,6 +81,7 @@ pub(crate) use crate::generated::memory::{
     StoredMetaflowLock, StoredRole,
 };
 use address_hold::HoldsLaunchAddress;
+use codex_affinity::StoresCodexAffinities;
 use context_warnings::{
     ConfiguresContextWarnings, ContextWarningConfigurationTables, DescribesWarningRecord,
     HookConfigurationOrigin, ProjectsWarningPolicy, RegistersContextWarningConfiguration,
@@ -223,6 +226,8 @@ const OPTIONAL_HELD_LAUNCH_TABLE: &str = overriding::HELD_LAUNCH_TABLE;
 /// Added in 0.60.0 with CloseRequest: a store written before holds no
 /// closed request, and is opened with the family registered empty.
 const OPTIONAL_CLOSED_REQUEST_TABLE: &str = closed_request::CLOSED_REQUEST_TABLE;
+const OPTIONAL_CODEX_AFFINITY_TABLE: &str = codex_affinity::AFFINITY_TABLE_KEY;
+const OPTIONAL_CODEX_ENDPOINT_REVISION_TABLE: &str = codex_affinity::REVISION_TABLE_KEY;
 const META_TURN_RETENTION_CONFIGURATION_TABLE_NAME: TableName =
     TableName::new("flow_nexus_meta_turn_retention_configuration");
 const META_TURN_RETENTION_CONFIGURATION_FAMILY: &str =
@@ -270,6 +275,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     "flow_nexus_meta_handover_configuration",
     OPTIONAL_HARNESS_HOOK_TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
+    OPTIONAL_CODEX_ENDPOINT_REVISION_TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -298,6 +304,8 @@ const RUNNING_TABLES: &[&str] = &[
     "flow_nexus_launch_opened_threads",
     "flow_nexus_send_calls",
     "flow_nexus_launch_cleanups",
+    OPTIONAL_CODEX_AFFINITY_TABLE,
+    OPTIONAL_CODEX_ENDPOINT_REVISION_TABLE,
     "flow_nexus_meta_send_server_configuration",
     "flow_nexus_queue_delivery_counter",
     "flow_nexus_queue_delivery_requests",
@@ -1668,6 +1676,7 @@ pub(crate) struct MetaConfigurationTables {
     context_warnings: ContextWarningConfigurationTables,
     handover: TableReference<handover_configuration::StoredHandoverConfiguration>,
     nexus: TableReference<StoredMetaNexusConfiguration>,
+    codex_endpoint_revision: TableReference<CodexEndpointConfigurationRevision>,
     models: TableReference<StoredMetaModelConfiguration>,
     model_efforts: TableReference<StoredModelEffort>,
     thresholds: TableReference<StoredMetaThresholdConfiguration>,
@@ -1690,10 +1699,14 @@ trait RegistersMetaConfigurationTables: Sized {
 impl RegistersMetaConfigurationTables for MetaConfigurationTables {
     fn register(engine: &mut Engine, origin: HookConfigurationOrigin) -> Result<Self, StoreError> {
         let nexus = engine.register_table(StoredMetaNexusConfiguration::descriptor())?;
+        let codex_endpoint_revision = engine.register_table(
+            <CodexEndpointConfigurationRevision as codex_affinity::DescribesCodexEndpointRevisionTable>::descriptor(),
+        )?;
         Ok(Self {
             context_warnings: ContextWarningConfigurationTables::register(engine, origin)?,
             handover: <handover_configuration::StoredHandoverConfiguration as handover_configuration::UpgradesHandoverConfiguration>::upgrade_or_register(engine).map_err(StoreError::HandoverConfigurationUpgrade)?,
             nexus,
+            codex_endpoint_revision,
             models: engine.register_table(StoredMetaModelConfiguration::descriptor())?,
             model_efforts: StoredModelEffort::register(engine)?,
             thresholds: engine.register_table(StoredMetaThresholdConfiguration::descriptor())?,
@@ -1753,6 +1766,7 @@ pub struct FlowStore {
     warning_progress: TableReference<context_warnings::ContextWarningProgress>,
     address_holds: TableReference<address_hold::AddressHold>,
     opened_threads: TableReference<opened_thread::OpenedLaunchThread>,
+    codex_affinities: TableReference<CodexEndpointAffinity>,
     send_calls: TableReference<crate::generated::send_tool::SendCall>,
     launch_cleanups: TableReference<launch_cleanup::LaunchCleanup>,
     compactions: TableReference<compaction::Compaction>,
@@ -2061,6 +2075,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             DeliveryConfiguration::schema_hash(),
         );
         let meta_nexus_descriptor = StoredMetaNexusConfiguration::descriptor();
+        let codex_endpoint_revision_descriptor =
+            <CodexEndpointConfigurationRevision as codex_affinity::DescribesCodexEndpointRevisionTable>::descriptor();
         let meta_models_descriptor = StoredMetaModelConfiguration::descriptor();
         let meta_thresholds_descriptor = StoredMetaThresholdConfiguration::descriptor();
         let meta_investigation_descriptor = StoredMetaInvestigationConfiguration::descriptor();
@@ -2085,6 +2101,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&runtime_configuration_descriptor)
                 .with_family(&delivery_configuration_descriptor)
                 .with_family(&meta_nexus_descriptor)
+                .with_family(&codex_endpoint_revision_descriptor)
                 .with_family(&meta_models_descriptor)
                 .with_family(&meta_thresholds_descriptor)
                 .with_family(&meta_send_servers_descriptor)
@@ -2631,6 +2648,8 @@ impl OpensFlowStore for FlowStore {
             DeliveryConfiguration::schema_hash(),
         );
         let meta_nexus_descriptor = StoredMetaNexusConfiguration::descriptor();
+        let codex_endpoint_revision_descriptor =
+            <CodexEndpointConfigurationRevision as codex_affinity::DescribesCodexEndpointRevisionTable>::descriptor();
         let meta_models_descriptor = StoredMetaModelConfiguration::descriptor();
         let meta_thresholds_descriptor = StoredMetaThresholdConfiguration::descriptor();
         let meta_investigation_descriptor = StoredMetaInvestigationConfiguration::descriptor();
@@ -2649,6 +2668,8 @@ impl OpensFlowStore for FlowStore {
         let opened_threads_descriptor =
             <opened_thread::OpenedLaunchThread as opened_thread::DescribesOpenedThreadTable>::descriptor(
             );
+        let codex_affinities_descriptor =
+            <CodexEndpointAffinity as codex_affinity::DescribesCodexAffinityTable>::descriptor();
         let send_calls_descriptor = <crate::generated::send_tool::SendCall as send_call::DescribesSendCallTable>::descriptor();
         let launch_cleanups_descriptor =
             <launch_cleanup::LaunchCleanup as launch_cleanup::DescribesLaunchCleanupTable>::descriptor();
@@ -2681,6 +2702,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&pane_lease_descriptor)
                 .with_family(&delivery_configuration_descriptor)
                 .with_family(&meta_nexus_descriptor)
+                .with_family(&codex_endpoint_revision_descriptor)
                 .with_family(&meta_models_descriptor)
                 .with_family(&meta_thresholds_descriptor)
                 .with_family(&<send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor())
@@ -2698,6 +2720,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&context_sizes_descriptor)
                 .with_family(&address_holds_descriptor)
                 .with_family(&opened_threads_descriptor)
+                .with_family(&codex_affinities_descriptor)
                 .with_family(&send_calls_descriptor)
                 .with_family(&launch_cleanups_descriptor)
                 .with_family(&queue_delivery_descriptors.0)
@@ -2835,6 +2858,7 @@ impl OpensFlowStore for FlowStore {
         let context_sizes = engine.register_table(context_sizes_descriptor)?;
         let address_holds = engine.register_table(address_holds_descriptor)?;
         let opened_threads = engine.register_table(opened_threads_descriptor)?;
+        let codex_affinities = engine.register_table(codex_affinities_descriptor)?;
         let send_calls = engine.register_table(send_calls_descriptor)?;
         let launch_cleanups = engine.register_table(launch_cleanups_descriptor)?;
         let compactions = engine.register_table(compactions_descriptor)?;
@@ -2911,6 +2935,7 @@ impl OpensFlowStore for FlowStore {
             warning_progress,
             address_holds,
             opened_threads,
+            codex_affinities,
             send_calls,
             launch_cleanups,
             compactions,
@@ -3063,6 +3088,9 @@ impl OpensFlowStore for FlowStore {
             <opened_thread::OpenedLaunchThread as opened_thread::DescribesOpenedThreadTable>::descriptor(
             ),
         )?;
+        let codex_affinities = engine.register_table(
+            <CodexEndpointAffinity as codex_affinity::DescribesCodexAffinityTable>::descriptor(),
+        )?;
         let send_calls = engine.register_table(
             <crate::generated::send_tool::SendCall as send_call::DescribesSendCallTable>::descriptor(),
         )?;
@@ -3156,6 +3184,7 @@ impl OpensFlowStore for FlowStore {
             warning_progress,
             address_holds,
             opened_threads,
+            codex_affinities,
             send_calls,
             launch_cleanups,
             compactions,
@@ -3876,6 +3905,7 @@ impl RegistersBindings for FlowStore {
                     }
                 }
             }
+            self.ensure_registered_codex_affinity(&flow_node)?;
             return Ok(FlowRegistration::Registered(Box::new(flow_node)));
         }
         let lifecycle = flow_node.flow_lifecycle.clone();
@@ -3910,7 +3940,28 @@ impl RegistersBindings for FlowStore {
             None => commit,
         };
         self.engine.commit_atomic(commit)?;
+        self.ensure_registered_codex_affinity(&flow_node)?;
         Ok(FlowRegistration::Registered(Box::new(flow_node)))
+    }
+}
+
+impl FlowStore {
+    fn ensure_registered_codex_affinity(&self, node: &FlowNode) -> Result<(), StoreError> {
+        if node.harness_kind != HarnessKind::Codex
+            || self.codex_affinity_for_flow(&node.flow_id.0)?.is_some()
+        {
+            return Ok(());
+        }
+        let inherited = self
+            .thread_launch(&node.session_id.0)?
+            .map(|launch| self.codex_affinity_for_launch(&launch))
+            .transpose()?
+            .flatten();
+        let snapshot = inherited.as_ref().and_then(FlowStore::bound_snapshot);
+        if !self.record_flow_codex_affinity(&node.flow_id.0, snapshot.as_ref())? {
+            return Err(StoreError::StateInvariant);
+        }
+        Ok(())
     }
 }
 
@@ -5771,6 +5822,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 opened_thread::OPENED_THREAD_FAMILY,
                 opened_thread::OPENED_THREAD_SCHEMA,
             ),
+            OPTIONAL_CODEX_AFFINITY_TABLE => (
+                codex_affinity::AFFINITY_FAMILY,
+                codex_affinity::AFFINITY_SCHEMA,
+            ),
+            OPTIONAL_CODEX_ENDPOINT_REVISION_TABLE => (
+                codex_affinity::REVISION_FAMILY,
+                codex_affinity::REVISION_SCHEMA,
+            ),
             "flow_nexus_send_calls" => (send_call::SEND_CALL_FAMILY, send_call::SEND_CALL_SCHEMA),
             "flow_nexus_launch_cleanups" => (
                 launch_cleanup::LAUNCH_CLEANUP_FAMILY,
@@ -5991,6 +6050,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_PRIOR_DELIVERY_TABLE
                     || *name == OPTIONAL_TASK_ANNOUNCEMENT_TABLE
                     || *name == OPTIONAL_UPGRADE_ASSIGNMENT_TABLE
+                    || *name == OPTIONAL_CODEX_AFFINITY_TABLE
+                    || *name == OPTIONAL_CODEX_ENDPOINT_REVISION_TABLE
             }) && tables.iter().all(|name| {
                 actual.contains(*name)
                     || ADDED_IN_0531.contains(name)
@@ -6018,6 +6079,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_PRIOR_DELIVERY_TABLE
                     || *name == OPTIONAL_TASK_ANNOUNCEMENT_TABLE
                     || *name == OPTIONAL_UPGRADE_ASSIGNMENT_TABLE
+                    || *name == OPTIONAL_CODEX_AFFINITY_TABLE
+                    || *name == OPTIONAL_CODEX_ENDPOINT_REVISION_TABLE
             }) && (actual.contains(OPTIONAL_REQUEST_ID_TABLE)
                 == actual.contains(OPTIONAL_STORE_IDENTITY_TABLE))
                 && (actual.contains(OPTIONAL_REQUEST_ID_TABLE)
@@ -6937,13 +7000,65 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 {
                     return Err(StoreError::CodexModelsOverlap);
                 }
-                FlowStore::replace_configuration_family(
-                    engine,
-                    tables.nexus,
-                    vec![StoredMetaNexusConfiguration {
-                        configure_nexus: nexus,
-                    }],
-                )
+                let held = engine
+                    .match_records(QueryPlan::all(tables.nexus))?
+                    .records()
+                    .to_vec();
+                let held = match held.as_slice() {
+                    [] => None,
+                    [stored] => Some(stored),
+                    _ => return Err(StoreError::StateInvariant),
+                };
+                let declared = StoredMetaNexusConfiguration {
+                    configure_nexus: nexus.clone(),
+                };
+                if held == Some(&declared) {
+                    return Ok(ConfigurationCommit::Unchanged);
+                }
+                let endpoint_changed = held.is_some_and(|stored| {
+                    stored.configure_nexus.first_codex_endpoint != nexus.first_codex_endpoint
+                        || stored.configure_nexus.second_codex_endpoint
+                            != nexus.second_codex_endpoint
+                });
+                let revisions = engine
+                    .match_records(QueryPlan::key(
+                        tables.codex_endpoint_revision,
+                        RecordKey::new("codex-endpoints"),
+                    ))?
+                    .records()
+                    .to_vec();
+                let revision = match revisions.as_slice() {
+                    [] => 1,
+                    [stored] if stored.codex_endpoint_configuration_generation.0 > 0 => {
+                        stored.codex_endpoint_configuration_generation.0
+                    }
+                    _ => return Err(StoreError::StateInvariant),
+                };
+                let revision = if endpoint_changed {
+                    revision.checked_add(1).ok_or(StoreError::StateInvariant)?
+                } else {
+                    revision
+                };
+                let revision_record = CodexEndpointConfigurationRevision {
+                    codex_endpoint_configuration_generation: CodexEndpointConfigurationGeneration(
+                        revision,
+                    ),
+                };
+                let mut commit = engine.begin_atomic_commit();
+                commit = match held {
+                    Some(_) => commit.mutate(tables.nexus, declared),
+                    None => commit.assert(tables.nexus, declared),
+                };
+                commit = match revisions.as_slice() {
+                    [] => commit.assert(tables.codex_endpoint_revision, revision_record),
+                    [stored] if stored.codex_endpoint_configuration_generation.0 == revision => {
+                        commit
+                    }
+                    [_] => commit.mutate(tables.codex_endpoint_revision, revision_record),
+                    _ => return Err(StoreError::StateInvariant),
+                };
+                engine.commit_atomic(commit)?;
+                Ok(ConfigurationCommit::Written)
             }
             ConfigurationChange::ModelEffort(model_effort) => {
                 FlowStore::declare_configuration_entry(

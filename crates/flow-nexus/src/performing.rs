@@ -24,6 +24,7 @@ use crate::herdr::{OperatesHerdrPane, ReadsHerdrPanes};
 use crate::launching::ResolvesLaunchRoot;
 use crate::live::HoldsLiveValue;
 use crate::send_tool::ServesLaunchCalls;
+use crate::store::codex_affinity::{CodexEndpointSnapshot, StoresCodexAffinities};
 use crate::store::{
     ConfirmsStartedFlow, FlowRegistration, RecordsFlowLifecycle, RecordsLaunchOutcome,
     RecordsNativeLaunchBinding, RecordsNativeLaunchIntent, RecordsPromptDeliveryIntent,
@@ -216,6 +217,46 @@ impl<E> AnswersRecord for Result<(), E> {
         }
     }
 }
+/// Resolves or records the endpoint before a Codex launch contacts its
+/// app-server. Recovery reuses the immutable launch binding rather than
+/// selecting through the current model map.
+fn codex_launch_snapshot(
+    nexus: &RunningNexus,
+    launch: &signal_flow::ComposedLaunch,
+) -> Result<CodexEndpointSnapshot, Failed_Data> {
+    let launch_request_id = &launch.launch_profile.launch_request_id.0;
+    match nexus
+        .store
+        .codex_affinity_for_launch(launch_request_id)
+        .map_err(|_| Failed_Data::StoreRefused)?
+    {
+        Some(affinity) => {
+            return crate::store::FlowStore::bound_snapshot(&affinity)
+                .ok_or(Failed_Data::CodexRefused);
+        }
+        None => {}
+    }
+    let snapshot = nexus
+        .codex_endpoints
+        .current()
+        .snapshot_for_model(
+            &launch.launch_profile.model_name.0,
+            nexus
+                .store
+                .codex_endpoint_revision()
+                .map_err(|_| Failed_Data::StoreRefused)?,
+        )
+        .map_err(|_| Failed_Data::CodexRefused)?;
+    if !nexus
+        .store
+        .record_launch_codex_affinity(launch_request_id, Some(&snapshot))
+        .map_err(|_| Failed_Data::StoreRefused)?
+    {
+        return Err(Failed_Data::StoreRefused);
+    }
+    Ok(snapshot)
+}
+
 impl Performs for RunningNexus {
     fn perform(&self, operation: Operation) -> Outcome {
         match operation {
@@ -361,13 +402,28 @@ impl Performs for RunningNexus {
                 // and named with its title, then the TUI attaches to it while
                 // it is idle; its first turn is started at Submit, once the
                 // pane is bound.
+                let endpoint_snapshot = if composed_launch.harness_kind == HarnessKind::Codex {
+                    match codex_launch_snapshot(self, &composed_launch) {
+                        Ok(snapshot) => Some(snapshot),
+                        Err(failure) => return Outcome::Failed(failure),
+                    }
+                } else {
+                    None
+                };
                 let opened = match composed_launch.harness_kind {
-                    HarnessKind::Codex => match self
-                        .codex_endpoints
-                        .current()
-                        .adapter_for(&composed_launch.launch_profile.model_name.0)
-                        .and_then(|adapter| {
-                            adapter.open_thread_in(
+                    HarnessKind::Codex => {
+                        let snapshot = endpoint_snapshot
+                            .as_ref()
+                            .expect("Codex launch recorded its endpoint snapshot");
+                        match self
+                            .codex_endpoints
+                            .current()
+                            .adapter_for_snapshot(
+                                snapshot,
+                                &composed_launch.launch_profile.model_name.0,
+                            )
+                            .and_then(|adapter| {
+                                adapter.open_thread_in(
                                 &composed_launch,
                                 std::path::Path::new(&root.0),
                                 &mut |thread| {
@@ -407,46 +463,52 @@ impl Performs for RunningNexus {
                                         .map_err(|refusal| refused(refusal.to_string()))
                                 },
                             )
-                        }) {
-                        // That connection answers the thread's calls while
-                        // the launch holds the gate.
-                        Ok((thread, connection)) => {
-                            self.hold_launch_responder(connection);
-                            Some(thread)
-                        }
-                        Err(error) => {
-                            eprintln!(
-                                "flow-nexus: launch {} Codex thread not opened: {error}",
-                                composed_launch.launch_profile.launch_request_id.0
-                            );
-                            return NativeLaunchRefusal {
-                                native_launch_stage: NativeLaunchStage::CodexThread,
-                                native_launch_failure: match error {
-                                    crate::codex::CodexAdapterUnavailable::SendToolUnsupported(
-                                        _,
-                                    ) => NativeLaunchFailure::SendToolUnsupported,
-                                    _ => NativeLaunchFailure::AdapterRefused,
-                                },
+                            }) {
+                            // That connection answers the thread's calls while
+                            // the launch holds the gate.
+                            Ok((thread, connection)) => {
+                                self.hold_launch_responder(connection);
+                                Some(thread)
                             }
-                            .logged();
+                            Err(error) => {
+                                eprintln!(
+                                    "flow-nexus: launch {} on {} Codex thread not opened: {error}",
+                                    composed_launch.launch_profile.launch_request_id.0,
+                                    snapshot.name(),
+                                );
+                                return NativeLaunchRefusal {
+                                    native_launch_stage: NativeLaunchStage::CodexThread,
+                                    native_launch_failure: match error {
+                                        crate::codex::CodexAdapterUnavailable::SendToolUnsupported(
+                                            _,
+                                        ) => NativeLaunchFailure::SendToolUnsupported,
+                                        _ => NativeLaunchFailure::AdapterRefused,
+                                    },
+                                }
+                                .logged();
+                            }
                         }
-                    },
+                    }
                     HarnessKind::Claude => None,
                 };
                 // Herdr's start returns once the TUI is at rest; the thread
                 // it attaches to has no turn yet.
                 let started = match &opened {
-                    Some(thread) => self.herdr.attach_configured_codex_harness(
+                    Some(thread) => self.herdr.attach_configured_codex_harness_at_endpoint(
                         &composed_launch,
                         &herdr_pane_binding,
                         thread,
                         &harness_arguments.0,
+                        endpoint_snapshot
+                            .as_ref()
+                            .expect("Codex opened thread has endpoint snapshot"),
                     ),
-                    None => self.herdr.start_configured_native_harness(
+                    None => self.herdr.start_configured_native_harness_at_endpoint(
                         &composed_launch,
                         &herdr_pane_binding,
                         flow_id_option.as_ref().map(|value| value.0.as_str()),
                         &harness_arguments.0,
+                        endpoint_snapshot.as_ref(),
                     ),
                 };
                 match started {
@@ -463,11 +525,12 @@ impl Performs for RunningNexus {
                             .log_line()
                         );
                         let opened_thread_option = opened.map(|thread| {
-                            match self
-                                .codex_endpoints
-                                .current()
-                                .adapter_for(&composed_launch.launch_profile.model_name.0)
-                            {
+                            match self.codex_endpoints.current().adapter_for_snapshot(
+                                endpoint_snapshot
+                                    .as_ref()
+                                    .expect("Codex opened thread has endpoint snapshot"),
+                                &composed_launch.launch_profile.model_name.0,
+                            ) {
                                 Ok(adapter) => adapter.account_opened_thread(&thread),
                                 Err(_) => signal_flow::OpenedThread {
                                     native_session_id: signal_flow::NativeSessionId(thread),
@@ -515,13 +578,27 @@ impl Performs for RunningNexus {
             Operation::Title(Title_Data {
                 composed_launch,
                 native_launch_binding,
-            }) => match self
-                .herdr
-                .title_native_flow(&composed_launch, &native_launch_binding)
-            {
-                Ok(_) => Outcome::Titled,
-                Err(refusal) => NativeLaunchRefusal::refused_title(&refusal),
-            },
+            }) => {
+                let endpoint_snapshot = if composed_launch.harness_kind == HarnessKind::Codex {
+                    match self.store.codex_snapshot_for_launch(
+                        &composed_launch.launch_profile.launch_request_id.0,
+                    ) {
+                        Ok(Some(snapshot)) => Some(snapshot),
+                        Ok(None) => return Outcome::Failed(Failed_Data::CodexRefused),
+                        Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                    }
+                } else {
+                    None
+                };
+                match self.herdr.title_native_flow_at_endpoint(
+                    &composed_launch,
+                    &native_launch_binding,
+                    endpoint_snapshot.as_ref(),
+                ) {
+                    Ok(_) => Outcome::Titled,
+                    Err(refusal) => NativeLaunchRefusal::refused_title(&refusal),
+                }
+            }
             Operation::Submit(Submit_Data {
                 composed_launch,
                 prompt_delivery_intent,
@@ -529,18 +606,42 @@ impl Performs for RunningNexus {
                 let submission = match composed_launch.harness_kind {
                     // The part's turn may call the send tool at once: the
                     // launch, holding the gate, answers it meanwhile.
-                    HarnessKind::Codex => self
-                        .serving_launch_calls(|| {
+                    HarnessKind::Codex => {
+                        let snapshot = match self.store.codex_snapshot_for_launch(
+                            &composed_launch.launch_profile.launch_request_id.0,
+                        ) {
+                            Ok(Some(snapshot)) => snapshot,
+                            Ok(None) => return Outcome::Failed(Failed_Data::CodexRefused),
+                            Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                        };
+                        self.serving_launch_calls(|| {
                             self.codex_endpoints
                                 .current()
-                                .adapter_for(&composed_launch.launch_profile.model_name.0)
-                                .map_err(|_| Failed_Data::CodexRefused)
+                                .adapter_for_snapshot(
+                                    &snapshot,
+                                    &composed_launch.launch_profile.model_name.0,
+                                )
+                                .map_err(|error| {
+                                    eprintln!(
+                                        "flow-nexus: launch {} cannot submit through original {}: {error}",
+                                        composed_launch.launch_profile.launch_request_id.0,
+                                        snapshot.name(),
+                                    );
+                                    Failed_Data::CodexRefused
+                                })
                                 .and_then(|adapter| {
                                     adapter
                                         .submit_bound_codex_part(
                                             &composed_launch,
                                             &prompt_delivery_intent,
                                         )
+                                        .inspect_err(|error| {
+                                            eprintln!(
+                                                "flow-nexus: launch {} cannot submit through original {}: {error}",
+                                                composed_launch.launch_profile.launch_request_id.0,
+                                                adapter.endpoint_name(),
+                                            );
+                                        })
                                         .map_err(|_| Failed_Data::CodexRefused)
                                 })
                         })
@@ -557,7 +658,8 @@ impl Performs for RunningNexus {
                                 );
                             }
                             submitted.prompt_delivery_result
-                        }),
+                        })
+                    }
                     HarnessKind::Claude => self
                         .herdr
                         .submit_startup_part(&composed_launch, &prompt_delivery_intent)
@@ -591,20 +693,43 @@ impl Performs for RunningNexus {
                         "a resume needs its FlowId and native session".into(),
                     );
                 };
-                match self.herdr.resume_configured_harness(
+                let endpoint_snapshot = if composed_launch.harness_kind == HarnessKind::Codex {
+                    match self.store.codex_snapshot_for_flow(&flow_id.0) {
+                        Ok(Some(snapshot)) => Some(snapshot),
+                        Ok(None) => {
+                            eprintln!(
+                                "flow-nexus: restart of flow {} refused: Codex endpoint affinity is Unbound",
+                                flow_id.0
+                            );
+                            return Outcome::Failed(Failed_Data::CodexRefused);
+                        }
+                        Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                    }
+                } else {
+                    None
+                };
+                match self.herdr.resume_configured_harness_at_endpoint(
                     &composed_launch,
                     &herdr_pane_binding,
                     &flow_id.0,
                     &session.0,
                     &harness_arguments.0,
+                    endpoint_snapshot.as_ref(),
                 ) {
                     Ok(()) => Outcome::Spawned(None),
-                    Err(SpawnFailure::Refused(spawn_refusal_cause)) => Outcome::Failed(
+                    Err(SpawnFailure::Refused(spawn_refusal_cause)) => Outcome::Failed({
+                        if let Some(snapshot) = &endpoint_snapshot {
+                            eprintln!(
+                                "flow-nexus: restart of flow {} could not resume on original {}: {spawn_refusal_cause:?}",
+                                flow_id.0,
+                                snapshot.name(),
+                            );
+                        }
                         Failed_Data::SpawnRefused(signal_flow::HarnessSpawnRefusal {
                             spawn_refusal_cause,
                             opened_thread_option: None,
-                        }),
-                    ),
+                        })
+                    }),
                     Err(SpawnFailure::Unattempted(error)) => {
                         NativeLaunchRefusal::refused(NativeLaunchStage::Spawn, error)
                     }

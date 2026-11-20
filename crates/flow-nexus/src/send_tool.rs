@@ -34,7 +34,7 @@
 //! kind, whatever its priority ([`crate::request_waking`]): a Notice alone
 //! waits in its queue for the next waking.
 
-use crate::caller::NamesRootThread;
+use crate::caller::ResolvesCodexThreadFlow;
 use crate::codex::{
     CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SelectsCodexEndpoint,
     SubscribesThread, SubscriptionEnd, ThreadConnection, ThreadSubscription,
@@ -53,6 +53,7 @@ use crate::generated::turn_ledger::{LedgerEvent, ThreadStanding};
 use crate::launching::NamesTopic;
 use crate::live::HoldsLiveValue;
 use crate::sending::{AdmitsSendPayload, MintsId};
+use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::send_call::KeepsSendCalls;
 use crate::store::{NamesLiveFlow, ReadsFlowRoles, ReadsFlowRows};
@@ -549,7 +550,11 @@ impl HandlesSendCall for RunningNexus {
             // The sender is read again for every call, a replayed one
             // included: a thread no live flow of an Awake metaflow runs
             // sends as Unbound.
-            let root_thread = self.codex_endpoints.current().root_thread(&key.thread_id.0);
+            let root_thread = self
+                .codex_thread_flow(&key.thread_id.0)
+                .ok()
+                .flatten()
+                .map_or_else(|| key.thread_id.0.clone(), |node| node.session_id.0);
             let sender = match self.store.thread_sender(&root_thread) {
                 Ok(sender) => sender,
                 Err(error) => return store_refused(error),
@@ -1351,18 +1356,37 @@ impl KeepsSendToolResponders for SendToolResponders {
                     continue;
                 }
             }
-            let adapter = nexus
-                .store
-                .role(&node.flow_id.0)
-                .ok()
-                .flatten()
-                .and_then(|role| {
-                    nexus
+            let adapter = match (
+                nexus.store.role(&node.flow_id.0),
+                nexus.store.codex_snapshot_for_flow(&node.flow_id.0),
+            ) {
+                (Ok(Some(role)), Ok(Some(snapshot))) => {
+                    match nexus
                         .codex_endpoints
                         .current()
-                        .adapter_for(&role.model_name.0)
-                        .ok()
-                });
+                        .adapter_for_snapshot(&snapshot, &role.model_name.0)
+                    {
+                        Ok(adapter) => Some(adapter),
+                        Err(error) => {
+                            eprintln!(
+                                "flow-nexus: send tool original endpoint {} unavailable for flow {} thread {}: {error}",
+                                snapshot.name(),
+                                node.flow_id.0,
+                                node.session_id.0
+                            );
+                            None
+                        }
+                    }
+                }
+                (Err(error), _) | (_, Err(error)) => {
+                    eprintln!(
+                        "flow-nexus: send tool endpoint affinity unreadable for flow {} thread {}: {error}",
+                        node.flow_id.0, node.session_id.0
+                    );
+                    None
+                }
+                _ => None,
+            };
             match adapter {
                 Some(adapter) => {
                     wanted.insert(node.session_id.0, adapter);
@@ -1370,7 +1394,7 @@ impl KeepsSendToolResponders for SendToolResponders {
                 None => {
                     if self.unserved.insert(node.session_id.0.clone()) {
                         eprintln!(
-                            "flow-nexus: send tool has no Codex endpoint for flow {} thread {}",
+                            "flow-nexus: send tool has no bound original Codex endpoint for flow {} thread {}; seat remains unserved",
                             node.flow_id.0, node.session_id.0
                         );
                     }

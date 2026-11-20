@@ -5,6 +5,7 @@
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
+use crate::store::codex_affinity::{CodexEndpointSlot, CodexEndpointSnapshot};
 use crate::submission::{NotesAppServerMessage, NothingNoted};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use sha1::{Digest, Sha1};
@@ -66,9 +67,11 @@ pub struct CodexAdapter {
     pub timeout: Duration,
     /// Exact cwd whose native Codex skill catalog is valid for this launch.
     pub workspace_root: PathBuf,
+    /// The selected server identity, retained for fail-closed diagnostics.
+    pub endpoint_name: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CodexEndpoint {
     pub client_path: PathBuf,
     pub home: PathBuf,
@@ -104,27 +107,89 @@ impl SelectsCodexEndpoint for CodexEndpoints {
     }
 
     fn endpoint_for(&self, model: &str) -> Result<&CodexEndpoint, CodexAdapterUnavailable> {
+        match self.endpoint_selection_for(model) {
+            Ok((_, endpoint)) => Ok(endpoint),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn adapter_for(&self, model: &str) -> Result<CodexAdapter, CodexAdapterUnavailable> {
+        let (slot, endpoint) = self.endpoint_selection_for(model)?;
+        Ok(CodexAdapter {
+            nonces: self.nonces.clone(),
+            executable: endpoint.client_path.clone(),
+            socket: endpoint.socket.clone(),
+            model: model.to_owned(),
+            timeout: self.timeout,
+            workspace_root: self.workspace_root.clone(),
+            endpoint_name: Self::endpoint_name(slot, &endpoint.socket),
+        })
+    }
+}
+
+impl CodexEndpoints {
+    pub(crate) fn endpoint_selection_for(
+        &self,
+        model: &str,
+    ) -> Result<(CodexEndpointSlot, &CodexEndpoint), CodexAdapterUnavailable> {
         let stable = self.stable.model_names.contains(model);
         let next = self.next.model_names.contains(model);
         match (stable, next) {
-            (true, false) => Ok(&self.stable),
-            (false, true) => Ok(&self.next),
+            (true, false) => Ok((CodexEndpointSlot::Stable, &self.stable)),
+            (false, true) => Ok((CodexEndpointSlot::Next, &self.next)),
             _ => Err(CodexAdapterUnavailable::Protocol(
                 "Codex model does not select exactly one configured endpoint".into(),
             )),
         }
     }
 
-    fn adapter_for(&self, model: &str) -> Result<CodexAdapter, CodexAdapterUnavailable> {
-        let endpoint = self.endpoint_for(model)?;
+    pub(crate) fn snapshot_for_model(
+        &self,
+        model: &str,
+        revision: i64,
+    ) -> Result<CodexEndpointSnapshot, CodexAdapterUnavailable> {
+        let (slot, endpoint) = self.endpoint_selection_for(model)?;
+        Ok(CodexEndpointSnapshot {
+            slot,
+            endpoint: endpoint.clone(),
+            revision,
+        })
+    }
+
+    pub(crate) fn adapter_for_snapshot(
+        &self,
+        snapshot: &CodexEndpointSnapshot,
+        model: &str,
+    ) -> Result<CodexAdapter, CodexAdapterUnavailable> {
+        if !snapshot.endpoint.model_names.contains(model) {
+            return Err(CodexAdapterUnavailable::Protocol(format!(
+                "{} does not name model {model}",
+                snapshot.name()
+            )));
+        }
         Ok(CodexAdapter {
-            executable: endpoint.client_path.clone(),
-            socket: endpoint.socket.clone(),
+            executable: snapshot.endpoint.client_path.clone(),
+            socket: snapshot.endpoint.socket.clone(),
             model: model.to_owned(),
             timeout: self.timeout,
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
+            endpoint_name: snapshot.name(),
         })
+    }
+
+    fn endpoint_name(slot: CodexEndpointSlot, socket: &str) -> String {
+        let slot = match slot {
+            CodexEndpointSlot::Stable => "stable",
+            CodexEndpointSlot::Next => "next",
+        };
+        format!("Codex {slot} endpoint ({socket})")
+    }
+}
+
+impl CodexAdapter {
+    pub(crate) fn endpoint_name(&self) -> &str {
+        &self.endpoint_name
     }
 }
 
@@ -2223,6 +2288,7 @@ mod tests {
             timeout: Duration::from_millis(100),
             workspace_root: std::env::current_dir().unwrap(),
             nonces: Arc::new(SampleNonce),
+            endpoint_name: "fixture Codex endpoint (/tmp/fake-codex.sock)".into(),
         }
     }
 

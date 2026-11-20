@@ -159,6 +159,17 @@ Memory
   RuntimeConfiguration.{ SourceRoot
                          StableCodex.CodexEndpoint
                          NextCodex.CodexEndpoint }
+  ; The origin of a native Codex thread, witnessed from the rollout root
+  ; that contains its native session metadata. Launch rows carry this before
+  ; Spawn; Flow rows retain it for the seat's whole life.
+  CodexEndpointSlot.[ Stable Next ]
+  CodexEndpointSnapshot.{ CodexEndpointSlot flow_ethos:CodexEndpoint TranscriptRoot.String CodexEndpointSnapshotRevision.Integer }
+  CodexAffinityOwner.[ Flow.FlowId Launch.LaunchRequestId ]
+  CodexAffinityState.[ Bound.CodexEndpointSnapshot Unbound ]
+  CodexEndpointAffinity.{ CodexAffinityOwner CodexAffinityState }
+  ; Forward-only revision of the stable/next endpoint data. Unrelated
+  ; Configure.Nexus edits leave it unchanged.
+  CodexEndpointConfigurationRevision.{ CodexEndpointConfigurationGeneration.Integer }
   ; The heartbeat's standing for one recipient, keyed by its Address: the
   ; evidence it last reported, the evidence seen since, and the reminder
   ; outstanding.

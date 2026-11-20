@@ -32,6 +32,7 @@ use crate::herdr::PanePresence;
 use crate::herdr::ReadsHerdrPanes;
 use crate::live::HoldsLiveValue;
 use crate::peer::FindsFlowInPane;
+use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::send_call::KeepsSendCalls;
 use crate::store::sent::NamesCodexAppServers;
@@ -45,6 +46,67 @@ use signal_flow::{
 };
 use std::collections::BTreeSet;
 use std::{fs, os::unix::net::UnixStream, path::PathBuf};
+
+/// The root session named by a native subagent rollout under one seat's
+/// original transcript root. A filename match alone never establishes it.
+fn rollout_root_thread(transcript_root: &std::path::Path, thread: &str) -> Option<String> {
+    use crate::herdr::launch::{NamesCodexThread, ReadsLaunchFiles};
+    use std::io::BufRead;
+
+    let root = transcript_root.canonicalize().ok()?;
+    let mut found = Vec::new();
+    root.collect_native_transcripts(thread, &HarnessKind::Codex, 0, &mut found)
+        .ok()?;
+    let [rollout] = found.as_slice() else {
+        return None;
+    };
+    let mut first = String::new();
+    let row = fs::File::open(rollout)
+        .map(std::io::BufReader::new)
+        .and_then(|mut reader| reader.read_line(&mut first))
+        .ok()
+        .and_then(|_| serde_json::from_str::<serde_json::Value>(&first).ok())?;
+    if !row.names_thread(thread) {
+        return None;
+    }
+    row.pointer("/payload/session_id")
+        .and_then(serde_json::Value::as_str)
+        .filter(|session| !session.is_empty())
+        .map(str::to_owned)
+}
+
+pub(crate) trait ResolvesCodexThreadFlow {
+    fn codex_thread_flow(&self, thread: &str) -> Result<Option<FlowNode>, StoreError>;
+}
+
+impl ResolvesCodexThreadFlow for RunningNexus {
+    fn codex_thread_flow(&self, thread: &str) -> Result<Option<FlowNode>, StoreError> {
+        let mut matching = Vec::new();
+        for node in self.store.flow_nodes()? {
+            if node.harness_kind != HarnessKind::Codex {
+                continue;
+            }
+            let is_root = if node.session_id.0 == thread {
+                true
+            } else {
+                self.store
+                    .codex_snapshot_for_flow(&node.flow_id.0)?
+                    .and_then(|snapshot| {
+                        rollout_root_thread(&snapshot.endpoint.transcript_root, thread)
+                    })
+                    .as_deref()
+                    == Some(node.session_id.0.as_str())
+            };
+            if is_root {
+                matching.push(node);
+            }
+        }
+        match matching.as_slice() {
+            [node] => Ok(Some(node.clone())),
+            _ => Ok(None),
+        }
+    }
+}
 
 /// A process on this host, by its kernel process ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -363,52 +425,6 @@ impl LocatesCodexThread for CallerProcess {
     }
 }
 
-/// Names the thread a Codex flow's seat runs for a thread of that flow.
-/// A subagent's command carries its own thread, not its flow's: the
-/// subagent's rollout opens with a `session_meta` whose `session_id` names
-/// the root thread of the session it was spawned in, at any depth.
-pub trait NamesRootThread {
-    /// The root thread the one rollout of `thread` names; `thread` itself
-    /// when no single rollout under a configured transcript root names it,
-    /// or when its rollout names no other session.
-    fn root_thread(&self, thread: &str) -> String;
-}
-
-impl NamesRootThread for crate::codex::CodexEndpoints {
-    fn root_thread(&self, thread: &str) -> String {
-        use crate::herdr::launch::{NamesCodexThread, ReadsLaunchFiles};
-        use std::io::BufRead;
-        let roots: BTreeSet<&PathBuf> = [&self.stable.transcript_root, &self.next.transcript_root]
-            .into_iter()
-            .collect();
-        let mut found = Vec::new();
-        for root in roots {
-            let _ = root.collect_native_transcripts(
-                thread,
-                &signal_flow::HarnessKind::Codex,
-                0,
-                &mut found,
-            );
-        }
-        let [rollout] = found.as_slice() else {
-            return thread.to_owned();
-        };
-        let mut first = String::new();
-        let meta = fs::File::open(rollout)
-            .map(std::io::BufReader::new)
-            .and_then(|mut reader| reader.read_line(&mut first))
-            .ok()
-            .and_then(|_| serde_json::from_str::<serde_json::Value>(&first).ok())
-            .filter(|row| row.names_thread(thread));
-        meta.as_ref()
-            .and_then(|row| row.pointer("/payload/session_id"))
-            .and_then(serde_json::Value::as_str)
-            .filter(|session| !session.is_empty())
-            .unwrap_or(thread)
-            .to_owned()
-    }
-}
-
 /// Who a calling process is, as far as it fills in a message's sender.
 /// Nothing is refused by it: a caller no record names is Unbound.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -482,31 +498,20 @@ impl AuthenticatesProcessAuthority for RunningNexus {
         if process.has_codex_app_server_ancestor(&app_servers)
             && let Some(thread) = process.codex_thread(&app_servers)
         {
-            let root_thread = self.codex_endpoints.current().root_thread(&thread);
-            let live = self
-                .store
-                .flow_nodes()?
-                .into_iter()
-                .filter(|node| {
-                    node.harness_kind == HarnessKind::Codex
-                        && node.session_id.0 == root_thread
-                        && node.flow_lifecycle.is_live()
-                })
-                .collect::<Vec<_>>();
-            match live.as_slice() {
-                [node] => {
+            match self.codex_thread_flow(&thread)? {
+                Some(node) if node.flow_lifecycle.is_live() => {
                     if let ProcessAuthority::Bound(origin) =
                         self.authority_for_flow(&node.flow_id.0)?
                     {
                         bound.push(origin);
                     }
                 }
-                [] => {
-                    if let Some(address) = self.store.launching_address(&root_thread)? {
+                Some(_) => {}
+                None => {
+                    if let Some(address) = self.store.launching_address(&thread)? {
                         sending.push(address);
                     }
                 }
-                _ => {}
             }
         }
 
@@ -584,26 +589,14 @@ impl ResolvesEndedCaller for RunningNexus {
         let process = CallerProcess {
             process_id: u32::try_from(peer.pid.0).ok()?,
         };
-        let unique = |flows: Vec<FlowId>| match flows.as_slice() {
-            [flow] => Some(flow.clone()),
-            _ => None,
-        };
         let app_servers = self.store.codex_app_servers().ok()?;
         if process.has_codex_app_server_ancestor(&app_servers)
             && let Some(thread) = process.codex_thread(&app_servers)
         {
-            let root_thread = self.codex_endpoints.current().root_thread(&thread);
-            let flows = self
-                .store
-                .flow_nodes()
+            return self
+                .codex_thread_flow(&thread)
                 .ok()?
-                .into_iter()
-                .filter(|node| {
-                    node.harness_kind == HarnessKind::Codex && node.session_id.0 == root_thread
-                })
-                .map(|node| node.flow_id)
-                .collect::<Vec<_>>();
-            return unique(flows);
+                .map(|node| node.flow_id);
         }
         let pane = process.caller_pane(&self.herdr)?;
         let flows = self
@@ -613,7 +606,10 @@ impl ResolvesEndedCaller for RunningNexus {
             .into_iter()
             .map(|node| node.flow_id)
             .collect::<Vec<_>>();
-        unique(flows)
+        match flows.as_slice() {
+            [flow] => Some(flow.clone()),
+            _ => None,
+        }
     }
 
     fn flow_of_address(&self, flow_id: &FlowId, address: &Address) -> bool {

@@ -117,6 +117,7 @@ use crate::request_waking::HoldsWakingRequest;
 use crate::send_tool::ServesLaunchCalls;
 use crate::store::NamesConfiguredModel;
 use crate::store::address_hold::HoldsLaunchAddress;
+use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::context::JudgesThreshold;
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::events::RecordedHarnessEvent;
@@ -2924,13 +2925,42 @@ impl DrainsHeldSeats for RunningNexus {
                     Ok(Some(role)) => role.model_name,
                     _ => return refused(drained, Failed_Data::StoreRefused),
                 };
-                let adapter = match self.codex_endpoints.current().adapter_for(&model.0) {
+                let snapshot = match self.store.codex_snapshot_for_flow(&flow_id.0) {
+                    Ok(Some(snapshot)) => snapshot,
+                    Ok(None) => {
+                        tracing::warn!(
+                            flow_id = %flow_id.0,
+                            "Codex endpoint affinity is Unbound; queued work remains queued"
+                        );
+                        return refused(drained, Failed_Data::CodexRefused);
+                    }
+                    Err(_) => return refused(drained, Failed_Data::StoreRefused),
+                };
+                let adapter = match self
+                    .codex_endpoints
+                    .current()
+                    .adapter_for_snapshot(&snapshot, &model.0)
+                {
                     Ok(adapter) => adapter,
-                    Err(_) => return refused(drained, Failed_Data::CodexRefused),
+                    Err(error) => {
+                        eprintln!(
+                            "flow-nexus: queued delivery for flow {} refused by original {}: {error}",
+                            flow_id.0,
+                            snapshot.name(),
+                        );
+                        return refused(drained, Failed_Data::CodexRefused);
+                    }
                 };
                 match adapter.newest_turn(&node.session_id.0) {
                     Ok(newest) => NativeHistoryAnchor::CodexTurns(newest),
-                    Err(_) => return refused(drained, Failed_Data::CodexRefused),
+                    Err(error) => {
+                        eprintln!(
+                            "flow-nexus: queued delivery for flow {} cannot read history from original {}: {error}",
+                            flow_id.0,
+                            adapter.endpoint_name(),
+                        );
+                        return refused(drained, Failed_Data::CodexRefused);
+                    }
                 }
             }
         };
@@ -3236,14 +3266,26 @@ impl ParksCohort for RunningNexus {
                         .ok()
                         .flatten()
                         .and_then(|role| {
+                            let snapshot = self
+                                .store
+                                .codex_snapshot_for_flow(&attempt.flow_id.0)
+                                .ok()
+                                .flatten()?;
                             self.codex_endpoints
                                 .current()
-                                .adapter_for(&role.model_name.0)
+                                .adapter_for_snapshot(&snapshot, &role.model_name.0)
                                 .ok()
                         })
                         .and_then(|adapter| {
                             adapter
                                 .queued_turn_after(&attempt.thread_id.0, anchor.as_deref(), &text)
+                                .inspect_err(|error| {
+                                    eprintln!(
+                                        "flow-nexus: queued delivery for flow {} cannot reconcile history from original {}: {error}",
+                                        attempt.flow_id.0,
+                                        adapter.endpoint_name(),
+                                    );
+                                })
                                 .ok()
                         });
                     match history {

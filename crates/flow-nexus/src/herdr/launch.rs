@@ -30,6 +30,7 @@ use crate::harness_command::HarnessCommandResources;
 use crate::herdr::events::{HerdrCue, HerdrEvents, NamesEventPane, SubscribesHerdrEvents};
 use crate::herdr::reservation::ChoosesNativeSession;
 use crate::live::HoldsLiveValue;
+use crate::store::codex_affinity::CodexEndpointSnapshot;
 use crate::title::{NativeTitle, ShowsNativeTitle, TitlesFlow};
 use datom_codec::{Datomizable, Path as DatomPath};
 use flow::HookConfiguration;
@@ -97,6 +98,30 @@ pub(crate) trait StartsConfiguredNativeHerdrHarness {
         thread: &str,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure>;
+
+    fn start_configured_native_harness_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        reserved: Option<&str>,
+        harness_arguments: &[String],
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<(), SpawnFailure> {
+        let _ = endpoint;
+        self.start_configured_native_harness(launch, pane, reserved, harness_arguments)
+    }
+
+    fn attach_configured_codex_harness_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        thread: &str,
+        harness_arguments: &[String],
+        endpoint: &CodexEndpointSnapshot,
+    ) -> Result<(), SpawnFailure> {
+        let _ = endpoint;
+        self.attach_configured_codex_harness(launch, pane, thread, harness_arguments)
+    }
 }
 
 /// How a harness is told its native session at spawn.
@@ -129,6 +154,19 @@ pub(crate) trait ResumesHarness {
         native_session_id: &str,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure>;
+
+    fn resume_configured_harness_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        flow_id: &str,
+        native_session_id: &str,
+        harness_arguments: &[String],
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<(), SpawnFailure> {
+        let _ = endpoint;
+        self.resume_configured_harness(launch, pane, flow_id, native_session_id, harness_arguments)
+    }
 }
 
 impl ResumesHarness for HerdrCli {
@@ -140,6 +178,25 @@ impl ResumesHarness for HerdrCli {
         native_session_id: &str,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure> {
+        self.resume_configured_harness_at_endpoint(
+            launch,
+            pane,
+            flow_id,
+            native_session_id,
+            harness_arguments,
+            None,
+        )
+    }
+
+    fn resume_configured_harness_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        flow_id: &str,
+        native_session_id: &str,
+        harness_arguments: &[String],
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<(), SpawnFailure> {
         if flow_id.is_empty() || native_session_id.is_empty() {
             return Err("a resumed harness needs its FlowId and native session".into());
         }
@@ -150,6 +207,7 @@ impl ResumesHarness for HerdrCli {
                 Some(flow_id),
                 ClaudeSession::Resumed(native_session_id.to_owned()),
                 harness_arguments,
+                None,
             ),
             HarnessKind::Codex => self.spawn_native_harness(
                 launch,
@@ -157,6 +215,7 @@ impl ResumesHarness for HerdrCli {
                 None,
                 ClaudeSession::Attached(native_session_id.to_owned()),
                 harness_arguments,
+                endpoint,
             ),
         }
     }
@@ -171,6 +230,7 @@ trait SpawnsNativeHarness {
         flow_id: Option<&str>,
         session: ClaudeSession,
         harness_arguments: &[String],
+        endpoint: Option<&CodexEndpointSnapshot>,
     ) -> Result<(), SpawnFailure>;
 }
 
@@ -350,6 +410,18 @@ pub trait TitlesNativeFlow {
         launch: &ComposedLaunch,
         binding: &NativeLaunchBinding,
     ) -> Result<NativeTitle, TitleRefusal>;
+
+    /// Names a Codex thread through the endpoint held by its launch. The
+    /// default leaves non-Codex adapters unchanged.
+    fn title_native_flow_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        binding: &NativeLaunchBinding,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<NativeTitle, TitleRefusal> {
+        let _ = endpoint;
+        self.title_native_flow(launch, binding)
+    }
 }
 
 /// Converts an exact registration acknowledgement into the value that the
@@ -361,6 +433,18 @@ pub trait AcceptsLaunchRegistration {
         binding: &NativeLaunchBinding,
         acknowledgement: &RegistrationAcknowledgement,
     ) -> Result<PromptDeliveryIntent, RegistrationRefusal>;
+
+    /// Accepts the launch against the transcript tree of its Codex endpoint.
+    fn accept_registration_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        binding: &NativeLaunchBinding,
+        acknowledgement: &RegistrationAcknowledgement,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<PromptDeliveryIntent, RegistrationRefusal> {
+        let _ = endpoint;
+        self.accept_registration(launch, binding, acknowledgement)
+    }
 }
 
 /// Types the part of the first USER message the durable intent last
@@ -383,6 +467,16 @@ pub trait ObservesNativeTargetReceipt {
         &self,
         durable_intent: &PromptDeliveryIntent,
     ) -> Result<StartupProgress, TranscriptRefusal>;
+
+    /// Reconciles a startup receipt from the endpoint that owns the thread.
+    fn observe_native_target_receipt_at_endpoint(
+        &self,
+        durable_intent: &PromptDeliveryIntent,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<StartupProgress, TranscriptRefusal> {
+        let _ = endpoint;
+        self.observe_native_target_receipt(durable_intent)
+    }
 }
 
 /// How each Codex block a launch may leave out opens when Codex puts it in a
@@ -766,19 +860,44 @@ pub(crate) trait CapturesTranscripts {
         harness: &HarnessKind,
         model_name: Option<&str>,
     ) -> Result<(PathBuf, Metadata, Vec<PathBuf>), TranscriptRefusal>;
+    fn transcript_candidates_at_endpoint(
+        &self,
+        pane: &HerdrPaneBinding,
+        native_session_id: &str,
+        harness: &HarnessKind,
+        model_name: Option<&str>,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<(PathBuf, Metadata, Vec<PathBuf>), TranscriptRefusal>;
     fn capture_transcript_boundary(
         &self,
         binding: &NativeLaunchBinding,
         model_name: &str,
+    ) -> Result<NativeTranscriptBoundary, String>;
+    fn capture_transcript_boundary_at_endpoint(
+        &self,
+        binding: &NativeLaunchBinding,
+        model_name: &str,
+        endpoint: Option<&CodexEndpointSnapshot>,
     ) -> Result<NativeTranscriptBoundary, String>;
     fn capture_transcript_start_boundary(
         &self,
         binding: &NativeLaunchBinding,
         model_name: &str,
     ) -> Result<NativeTranscriptBoundary, String>;
+    fn capture_transcript_start_boundary_at_endpoint(
+        &self,
+        binding: &NativeLaunchBinding,
+        model_name: &str,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<NativeTranscriptBoundary, String>;
     fn receipt_input(
         &self,
         intent: &PromptDeliveryIntent,
+    ) -> Result<Option<(File, bool)>, TranscriptRefusal>;
+    fn receipt_input_at_endpoint(
+        &self,
+        intent: &PromptDeliveryIntent,
+        endpoint: Option<&CodexEndpointSnapshot>,
     ) -> Result<Option<(File, bool)>, TranscriptRefusal>;
 }
 
@@ -790,11 +909,23 @@ impl CapturesTranscripts for HerdrCli {
         harness: &HarnessKind,
         model_name: Option<&str>,
     ) -> Result<(PathBuf, Metadata, Vec<PathBuf>), TranscriptRefusal> {
+        self.transcript_candidates_at_endpoint(pane, native_session_id, harness, model_name, None)
+    }
+
+    fn transcript_candidates_at_endpoint(
+        &self,
+        pane: &HerdrPaneBinding,
+        native_session_id: &str,
+        harness: &HarnessKind,
+        model_name: Option<&str>,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<(PathBuf, Metadata, Vec<PathBuf>), TranscriptRefusal> {
         self.verify_native_target(pane, native_session_id, harness)?;
         let codex_endpoints = self.codex_endpoints.current();
-        let root =
-            match harness {
-                HarnessKind::Codex => {
+        let root = match harness {
+            HarnessKind::Codex => match endpoint {
+                Some(snapshot) => &snapshot.endpoint.transcript_root,
+                None => {
                     &codex_endpoints
                         .endpoint_for(model_name.ok_or_else(|| {
                             "Codex transcript selection requires a model".to_owned()
@@ -802,8 +933,9 @@ impl CapturesTranscripts for HerdrCli {
                         .map_err(|error| error.to_string())?
                         .transcript_root
                 }
-                HarnessKind::Claude => &self.claude_transcript_root,
-            };
+            },
+            HarnessKind::Claude => &self.claude_transcript_root,
+        };
         let canonical_root = root.canonicalize().map_err(|error| {
             format!("configured native transcript root is unavailable: {error}")
         })?;
@@ -833,11 +965,21 @@ impl CapturesTranscripts for HerdrCli {
         binding: &NativeLaunchBinding,
         model_name: &str,
     ) -> Result<NativeTranscriptBoundary, String> {
-        let (root, root_metadata, found) = self.transcript_candidates(
+        self.capture_transcript_boundary_at_endpoint(binding, model_name, None)
+    }
+
+    fn capture_transcript_boundary_at_endpoint(
+        &self,
+        binding: &NativeLaunchBinding,
+        model_name: &str,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<NativeTranscriptBoundary, String> {
+        let (root, root_metadata, found) = self.transcript_candidates_at_endpoint(
             &binding.herdr_pane_binding,
             &binding.native_session_id.0,
             &binding.harness_kind,
             Some(model_name),
+            endpoint,
         )?;
         if found.is_empty() {
             return Ok(NativeTranscriptBoundary::Absent(NativeTranscriptAbsence {
@@ -889,11 +1031,21 @@ impl CapturesTranscripts for HerdrCli {
         binding: &NativeLaunchBinding,
         model_name: &str,
     ) -> Result<NativeTranscriptBoundary, String> {
-        let (root, _, found) = self.transcript_candidates(
+        self.capture_transcript_start_boundary_at_endpoint(binding, model_name, None)
+    }
+
+    fn capture_transcript_start_boundary_at_endpoint(
+        &self,
+        binding: &NativeLaunchBinding,
+        model_name: &str,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<NativeTranscriptBoundary, String> {
+        let (root, _, found) = self.transcript_candidates_at_endpoint(
             &binding.herdr_pane_binding,
             &binding.native_session_id.0,
             &binding.harness_kind,
             Some(model_name),
+            endpoint,
         )?;
         let transcript = root.one_resolved_transcript(found)?;
         let file = File::open(transcript)
@@ -918,14 +1070,23 @@ impl CapturesTranscripts for HerdrCli {
         &self,
         intent: &PromptDeliveryIntent,
     ) -> Result<Option<(File, bool)>, TranscriptRefusal> {
+        self.receipt_input_at_endpoint(intent, None)
+    }
+
+    fn receipt_input_at_endpoint(
+        &self,
+        intent: &PromptDeliveryIntent,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<Option<(File, bool)>, TranscriptRefusal> {
         if !intent.boundary_matches_intent() {
             return Err(signal_flow::NativeLaunchFailure::BoundaryMismatch.into());
         }
-        let (root, root_metadata, found) = self.transcript_candidates(
+        let (root, root_metadata, found) = self.transcript_candidates_at_endpoint(
             &intent.herdr_pane_binding,
             &intent.native_session_id.0,
             &intent.harness_kind,
             Some(&intent.model_name.0),
+            endpoint,
         )?;
         match &intent.native_transcript_boundary {
             NativeTranscriptBoundary::Absent(absence) => {
@@ -1769,6 +1930,42 @@ impl TitlesNativeFlow for HerdrCli {
             .map_err(|_| TitleRefusal::WorkspaceLabelRefused)?;
         Ok(title)
     }
+
+    fn title_native_flow_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        binding: &NativeLaunchBinding,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<NativeTitle, TitleRefusal> {
+        if launch
+            .binding_matches_launch(&binding.herdr_pane_binding)
+            .is_err()
+            || binding.launch_request_id != launch.launch_profile.launch_request_id
+            || binding.harness_kind != launch.harness_kind
+        {
+            return Err(TitleRefusal::ForeignBinding);
+        }
+        let title = launch.launch_profile.native_title(&binding.flow_id.0)?;
+        match binding.harness_kind {
+            HarnessKind::Claude => self.title_claude_session(binding, &title)?,
+            HarnessKind::Codex => self
+                .codex_endpoints
+                .current()
+                .adapter_for_snapshot(
+                    endpoint.ok_or(TitleRefusal::CodexNamingRefused)?,
+                    &launch.launch_profile.model_name.0,
+                )
+                .and_then(|adapter| {
+                    adapter.name_bound_thread(&binding.native_session_id.0, title.as_str())
+                })
+                .map_err(|_| TitleRefusal::CodexNamingRefused)?,
+        }
+        self.label_herdr_pane(&binding.herdr_pane_binding, &title)
+            .map_err(|_| TitleRefusal::PaneLabelRefused)?;
+        self.label_herdr_workspace(&binding.herdr_pane_binding, &title)
+            .map_err(|_| TitleRefusal::WorkspaceLabelRefused)?;
+        Ok(title)
+    }
 }
 
 impl CreatesHerdrLaunchPane for HerdrCli {
@@ -1838,7 +2035,7 @@ impl StartsNativeHerdrHarness for HerdrCli {
             Some(session) => ClaudeSession::Chosen(session),
             None => ClaudeSession::Unchosen,
         };
-        self.spawn_native_harness(launch, pane, reserved, session, &[])
+        self.spawn_native_harness(launch, pane, reserved, session, &[], None)
     }
 
     fn attach_codex_harness(
@@ -1859,6 +2056,7 @@ impl StartsNativeHerdrHarness for HerdrCli {
             None,
             ClaudeSession::Attached(thread.into()),
             &[],
+            None,
         )
     }
 }
@@ -1875,7 +2073,7 @@ impl StartsConfiguredNativeHerdrHarness for HerdrCli {
             Some(session) => ClaudeSession::Chosen(session),
             None => ClaudeSession::Unchosen,
         };
-        self.spawn_native_harness(launch, pane, reserved, session, harness_arguments)
+        self.spawn_native_harness(launch, pane, reserved, session, harness_arguments, None)
     }
 
     fn attach_configured_codex_harness(
@@ -1894,6 +2092,43 @@ impl StartsConfiguredNativeHerdrHarness for HerdrCli {
             None,
             ClaudeSession::Attached(thread.into()),
             harness_arguments,
+            None,
+        )
+    }
+
+    fn start_configured_native_harness_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        reserved: Option<&str>,
+        harness_arguments: &[String],
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<(), SpawnFailure> {
+        let session = match reserved.and_then(|_| self.reserved_native_session_id(launch)) {
+            Some(session) => ClaudeSession::Chosen(session),
+            None => ClaudeSession::Unchosen,
+        };
+        self.spawn_native_harness(launch, pane, reserved, session, harness_arguments, endpoint)
+    }
+
+    fn attach_configured_codex_harness_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        thread: &str,
+        harness_arguments: &[String],
+        endpoint: &CodexEndpointSnapshot,
+    ) -> Result<(), SpawnFailure> {
+        if launch.harness_kind != HarnessKind::Codex || thread.is_empty() {
+            return Err("a configured Codex attach needs its opened thread".into());
+        }
+        self.spawn_native_harness(
+            launch,
+            pane,
+            None,
+            ClaudeSession::Attached(thread.into()),
+            harness_arguments,
+            Some(endpoint),
         )
     }
 }
@@ -1997,6 +2232,7 @@ impl SpawnsNativeHarness for HerdrCli {
         reserved: Option<&str>,
         session: ClaudeSession,
         harness_arguments: &[String],
+        endpoint: Option<&CodexEndpointSnapshot>,
     ) -> Result<(), SpawnFailure> {
         launch.binding_matches_launch(pane)?;
         // A Claude session is named at start with its title, so its Flow ID
@@ -2035,9 +2271,12 @@ impl SpawnsNativeHarness for HerdrCli {
         let mut program = launch.harness_kind.expected_harness().to_owned();
         let codex_endpoints = self.codex_endpoints.current();
         let codex_endpoint = if launch.harness_kind == HarnessKind::Codex {
-            let endpoint = codex_endpoints
-                .endpoint_for(&launch.launch_profile.model_name.0)
-                .map_err(|error| error.to_string())?;
+            let endpoint = match endpoint {
+                Some(snapshot) => &snapshot.endpoint,
+                None => codex_endpoints
+                    .endpoint_for(&launch.launch_profile.model_name.0)
+                    .map_err(|error| error.to_string())?,
+            };
             if !endpoint.client_path.is_absolute() || !Path::new(&endpoint.socket).is_absolute() {
                 return Err("configured Codex client and socket must be absolute"
                     .to_owned()
@@ -2519,6 +2758,16 @@ impl AcceptsLaunchRegistration for HerdrCli {
         binding: &NativeLaunchBinding,
         acknowledgement: &RegistrationAcknowledgement,
     ) -> Result<PromptDeliveryIntent, RegistrationRefusal> {
+        self.accept_registration_at_endpoint(launch, binding, acknowledgement, None)
+    }
+
+    fn accept_registration_at_endpoint(
+        &self,
+        launch: &ComposedLaunch,
+        binding: &NativeLaunchBinding,
+        acknowledgement: &RegistrationAcknowledgement,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<PromptDeliveryIntent, RegistrationRefusal> {
         launch
             .binding_matches_launch(&binding.herdr_pane_binding)
             .map_err(|_| RegistrationRefusal::PaneBindingForeign)?;
@@ -2540,12 +2789,20 @@ impl AcceptsLaunchRegistration for HerdrCli {
         // A Codex thread's rollout exists from its naming at open, before
         // its TUI attached; its receipt is read from the thread's start.
         let native_transcript_boundary = match self
-            .capture_transcript_boundary(binding, &launch.launch_profile.model_name.0)
+            .capture_transcript_boundary_at_endpoint(
+                binding,
+                &launch.launch_profile.model_name.0,
+                endpoint,
+            )
             .map_err(RegistrationRefusal::TranscriptBoundary)?
         {
             NativeTranscriptBoundary::Existing(_) if binding.harness_kind == HarnessKind::Codex => {
-                self.capture_transcript_start_boundary(binding, &launch.launch_profile.model_name.0)
-                    .map_err(RegistrationRefusal::TranscriptBoundary)?
+                self.capture_transcript_start_boundary_at_endpoint(
+                    binding,
+                    &launch.launch_profile.model_name.0,
+                    endpoint,
+                )
+                .map_err(RegistrationRefusal::TranscriptBoundary)?
             }
             boundary => boundary,
         };
@@ -2560,11 +2817,12 @@ impl AcceptsLaunchRegistration for HerdrCli {
             )
         {
             let (root, _, found) = self
-                .transcript_candidates(
+                .transcript_candidates_at_endpoint(
                     &binding.herdr_pane_binding,
                     &binding.native_session_id.0,
                     &binding.harness_kind,
                     Some(&launch.launch_profile.model_name.0),
+                    endpoint,
                 )
                 .map_err(|refusal| RegistrationRefusal::TranscriptBoundary(refusal.to_string()))?;
             let transcript = root
@@ -2907,7 +3165,17 @@ impl ObservesNativeTargetReceipt for HerdrCli {
         &self,
         durable_intent: &PromptDeliveryIntent,
     ) -> Result<StartupProgress, TranscriptRefusal> {
-        let Some((input, adopted_after_absence)) = self.receipt_input(durable_intent)? else {
+        self.observe_native_target_receipt_at_endpoint(durable_intent, None)
+    }
+
+    fn observe_native_target_receipt_at_endpoint(
+        &self,
+        durable_intent: &PromptDeliveryIntent,
+        endpoint: Option<&CodexEndpointSnapshot>,
+    ) -> Result<StartupProgress, TranscriptRefusal> {
+        let Some((input, adopted_after_absence)) =
+            self.receipt_input_at_endpoint(durable_intent, endpoint)?
+        else {
             return Ok(StartupProgress::Waiting(durable_intent.clone()));
         };
         let mut reading = StartupReading {
@@ -2974,8 +3242,11 @@ impl ObservesNativeTargetReceipt for HerdrCli {
             // Preserve the observed inode but rescan from byte zero on
             // reconciliation. Advancing to EOF here would discard parts
             // emitted before the receipt.
-            let boundary =
-                self.capture_transcript_start_boundary(&binding, &durable_intent.model_name.0)?;
+            let boundary = self.capture_transcript_start_boundary_at_endpoint(
+                &binding,
+                &durable_intent.model_name.0,
+                endpoint,
+            )?;
             if !matches!(boundary, NativeTranscriptBoundary::Existing(_)) {
                 return Err("new native transcript disappeared during adoption"
                     .to_owned()

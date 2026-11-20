@@ -156,8 +156,45 @@ impl VerifiesAdoptedSeat for RunningNexus {
         if configured_model.as_deref() != Some(binding.model_name.0.as_str()) {
             return Err(FlowBindingRefusalReason::RoleMismatch);
         }
-        self.herdr
-            .verify_existing_binding(herdr_session_name, binding)?;
+        use crate::store::codex_affinity::{
+            CodexAffinityState, CodexEndpointSnapshot, StoresCodexAffinities, witness_endpoint,
+        };
+        let existing_affinity = self
+            .store
+            .codex_affinity_for_flow(&binding.flow_id.0)
+            .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?;
+        let codex_snapshot = match existing_affinity.as_ref() {
+            Some(affinity) => match &affinity.codex_affinity_state {
+                CodexAffinityState::Bound(snapshot) => {
+                    Some(CodexEndpointSnapshot::from_stored(snapshot))
+                }
+                CodexAffinityState::Unbound => None,
+            },
+            None if binding.harness_kind == signal_flow::HarnessKind::Codex => {
+                let revision = self
+                    .store
+                    .codex_endpoint_revision()
+                    .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?;
+                witness_endpoint(
+                    &self.codex_endpoints.current(),
+                    &binding.native_session_id.0,
+                    revision,
+                )
+            }
+            None => None,
+        };
+        self.herdr.verify_existing_binding(
+            herdr_session_name,
+            binding,
+            codex_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.endpoint.transcript_root.as_path()),
+        )?;
+        if existing_affinity.is_none() && binding.harness_kind == signal_flow::HarnessKind::Codex {
+            self.store
+                .record_flow_codex_affinity(&binding.flow_id.0, codex_snapshot.as_ref())
+                .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?;
+        }
         // Configuration names an endpoint that may serve this model; it does
         // not witness that a newly imported native flow is connected to it.
         // A verified refresh of the same native session preserves independent
@@ -219,6 +256,7 @@ pub trait VerifiesExistingBinding {
         &self,
         herdr_session_name: &str,
         binding: &FlowBinding,
+        codex_transcript_root: Option<&Path>,
     ) -> Result<(), FlowBindingRefusalReason>;
 }
 
@@ -227,13 +265,14 @@ impl VerifiesExistingBinding for crate::herdr::HerdrCli {
         &self,
         herdr_session_name: &str,
         binding: &FlowBinding,
+        codex_transcript_root: Option<&Path>,
     ) -> Result<(), FlowBindingRefusalReason> {
         use crate::emission::{AddressesHerdrSession, ReadsProcessReply};
         use crate::generated::emission::{Emittable, HerdrCommand, HerdrSessionCommand};
+        use crate::herdr::ReadsHerdrPanes;
         use crate::herdr::launch::{
             ClaimsNativeIdentity, NamesCodexThread, NamesHerdrHarness, ReadsLaunchFiles,
         };
-        use crate::herdr::{LocatesNativeTranscripts, ReadsHerdrPanes};
         use signal_flow::HarnessKind;
         use std::io::BufRead;
         let expected = binding.harness_kind.expected_harness();
@@ -316,9 +355,7 @@ impl VerifiesExistingBinding for crate::herdr::HerdrCli {
                 }
             }
             (None, HarnessKind::Codex) => {
-                let proven = self
-                    .native_transcript_root(&HarnessKind::Codex, &binding.model_name.0)
-                    .ok()
+                let proven = codex_transcript_root
                     .and_then(|root| root.canonicalize().ok())
                     .is_some_and(|root| {
                         let mut found = Vec::new();

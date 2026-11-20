@@ -21,6 +21,7 @@ use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
 use crate::store::ReadsLaunchInspectionRecords;
 use crate::store::address_hold::HoldsLaunchAddress;
+use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
 use crate::store::metaflow::TakesLaunchAddress;
@@ -379,7 +380,28 @@ impl LaunchesFlows for RunningNexus {
                 let Some(intent) = attempt.prompt_delivery_intent_option.clone() else {
                     return Output::LaunchPending(attempt);
                 };
-                return match self.herdr.observe_native_target_receipt(&intent) {
+                let endpoint_snapshot = if intent.harness_kind == HarnessKind::Codex {
+                    match self
+                        .store
+                        .codex_snapshot_for_launch(&intent.launch_request_id.0)
+                    {
+                        Ok(snapshot) => snapshot,
+                        Err(_) => return Output::LaunchPending(attempt),
+                    }
+                } else {
+                    None
+                };
+                if intent.harness_kind == HarnessKind::Codex && endpoint_snapshot.is_none() {
+                    eprintln!(
+                        "flow-nexus: launch {} receipt remains pending: Codex endpoint affinity is Unbound",
+                        intent.launch_request_id.0
+                    );
+                    return Output::LaunchPending(attempt);
+                }
+                return match self
+                    .herdr
+                    .observe_native_target_receipt_at_endpoint(&intent, endpoint_snapshot.as_ref())
+                {
                     Ok(StartupProgress::Received(receipt)) => {
                         if self.perform(Operation::Record(Record_Data::Delivered(
                             signal_flow::PromptDeliveryResult::Observed(receipt),
@@ -641,22 +663,45 @@ impl LaunchesFlows for RunningNexus {
             Outcome::Titled => {}
             outcome => return Self::native_refused(NativeLaunchStage::Naming, outcome),
         }
-        let mut delivery_intent =
+        let endpoint_snapshot = if binding.harness_kind == HarnessKind::Codex {
             match self
-                .herdr
-                .accept_registration(&launch, &binding, &acknowledgement)
+                .store
+                .codex_snapshot_for_launch(&binding.launch_request_id.0)
             {
-                Ok(intent) => intent,
-                Err(refusal) => {
+                Ok(Some(snapshot)) => Some(snapshot),
+                Ok(None) => {
                     eprintln!(
-                        "flow-nexus: registration of flow {} refused at {refusal:?}: {refusal}",
+                        "flow-nexus: registration of flow {} refused: Codex endpoint affinity is Unbound",
                         binding.flow_id.0
                     );
                     return Output::StartRejected(StartRejection::RegistrationRefused(
-                        (&refusal).into(),
+                        RegistrationRefusal::TranscriptBoundary(
+                            "Codex endpoint affinity is Unbound".into(),
+                        ),
                     ));
                 }
-            };
+                Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+            }
+        } else {
+            None
+        };
+        let mut delivery_intent = match self.herdr.accept_registration_at_endpoint(
+            &launch,
+            &binding,
+            &acknowledgement,
+            endpoint_snapshot.as_ref(),
+        ) {
+            Ok(intent) => intent,
+            Err(refusal) => {
+                eprintln!(
+                    "flow-nexus: registration of flow {} refused at {refusal:?}: {refusal}",
+                    binding.flow_id.0
+                );
+                return Output::StartRejected(StartRejection::RegistrationRefused(
+                    (&refusal).into(),
+                ));
+            }
+        };
         // A later part waits for a Stop reported after this one.
         delivery_intent.stops_reported =
             signal_flow::StopsReported(self.stops_reported(&binding.flow_id.0));
@@ -1368,30 +1413,53 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
                 );
             }
             if cleanup.step(CleanupPart::Thread) == CleanupStep::Pending {
-                match self
-                    .codex_endpoints
-                    .current()
-                    .adapter_for(&attempt.launch_profile.model_name.0)
+                let endpoint_snapshot = match self
+                    .store
+                    .codex_snapshot_for_launch(&launch_request_id)
                 {
-                    Ok(adapter) => {
-                        let answered = self.refuse_interrupted_calls(&thread, &adapter);
-                        let account = adapter.account_opened_thread(&thread);
+                    Ok(Some(snapshot)) => Some(snapshot),
+                    Ok(None) => {
                         eprintln!(
-                            "flow-nexus: launch {launch_request_id} interrupted after opening thread {thread}: {answered:?}, {account:?}"
+                            "flow-nexus: launch {launch_request_id} thread {thread} cleanup remains pending: Codex endpoint affinity is Unbound"
                         );
-                        if matches!(account.thread_archive, signal_flow::ThreadArchive::Archived)
-                            && let Err(error) = self
+                        None
+                    }
+                    Err(error) => {
+                        eprintln!(
+                            "flow-nexus: launch {launch_request_id} thread {thread} cleanup remains pending: endpoint affinity unreadable: {error}"
+                        );
+                        None
+                    }
+                };
+                if let Some(endpoint_snapshot) = endpoint_snapshot {
+                    match self.codex_endpoints.current().adapter_for_snapshot(
+                        &endpoint_snapshot,
+                        &attempt.launch_profile.model_name.0,
+                    ) {
+                        Ok(adapter) => {
+                            let answered = self.refuse_interrupted_calls(&thread, &adapter);
+                            let account = adapter.account_opened_thread(&thread);
+                            eprintln!(
+                                "flow-nexus: launch {launch_request_id} interrupted after opening thread {thread} on {}: {answered:?}, {account:?}",
+                                endpoint_snapshot.name(),
+                            );
+                            if matches!(
+                                account.thread_archive,
+                                signal_flow::ThreadArchive::Archived
+                            ) && let Err(error) = self
                                 .store
                                 .finish_cleanup_step(&launch_request_id, CleanupPart::Thread)
-                        {
-                            eprintln!(
-                                "flow-nexus: launch {launch_request_id}: archived thread {thread} not recorded: {error}"
-                            );
+                            {
+                                eprintln!(
+                                    "flow-nexus: launch {launch_request_id}: archived thread {thread} not recorded: {error}"
+                                );
+                            }
                         }
+                        Err(error) => eprintln!(
+                            "flow-nexus: launch {launch_request_id} thread {thread} left for the next start: original {} unavailable: {error}",
+                            endpoint_snapshot.name(),
+                        ),
                     }
-                    Err(error) => eprintln!(
-                        "flow-nexus: launch {launch_request_id} thread {thread} left for the next start: no Codex endpoint: {error}"
-                    ),
                 }
             }
             if cleanup.step(CleanupPart::Pane) == CleanupStep::Pending {

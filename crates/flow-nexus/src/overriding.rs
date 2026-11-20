@@ -35,6 +35,7 @@ use crate::herdr::pane::{Interruption, NamesKeys, PaneAgent, WritesPane};
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::reminding::CountsUnixSeconds;
+use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::delivery::{RecordsDeliveries, SelectsHarnessProfile};
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::{NamesLiveFlow, ReadsFlowRoles, ReadsFlowRows};
@@ -180,13 +181,24 @@ impl InterruptsRunningTurns for RunningNexus {
                     Ok(None) => return TurnInterruption::Rested,
                     Err(error) => return TurnInterruption::StoreRefused(error.to_string()),
                 };
+                let snapshot = match self.store.codex_snapshot_for_flow(&seat.flow_id.0) {
+                    Ok(Some(snapshot)) => snapshot,
+                    Ok(None) => {
+                        return TurnInterruption::AppServerRefused(
+                            "Codex endpoint affinity is Unbound".into(),
+                        );
+                    }
+                    Err(error) => return TurnInterruption::StoreRefused(error.to_string()),
+                };
                 self.codex_endpoints
                     .current()
-                    .adapter_for(&model.0)
+                    .adapter_for_snapshot(&snapshot, &model.0)
                     .and_then(|adapter| {
                         adapter.interrupt_thread(CodexThread(node.session_id.0.clone()))
                     })
-                    .unwrap_or_else(|error| TurnInterruption::AppServerRefused(error.to_string()))
+                    .unwrap_or_else(|error| {
+                        TurnInterruption::AppServerRefused(format!("{}: {error}", snapshot.name()))
+                    })
             }
         }
     }

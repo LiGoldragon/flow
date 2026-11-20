@@ -9,7 +9,7 @@
 
 use super::{DecodesFlowClaim, FlowClaim, HerdrCli, claude_paste};
 use crate::codex::NamesBoundCodexThread;
-use crate::codex::SelectsCodexEndpoint;
+use crate::codex::{SelectsCodexEndpoint, UsesCodexEndpointSnapshot};
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply, SpeaksHarness};
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeCommandLine, ClaudeEnvironment, ClaudeSessionStart,
@@ -410,18 +410,15 @@ pub trait TitlesNativeFlow {
         launch: &ComposedLaunch,
         binding: &NativeLaunchBinding,
     ) -> Result<NativeTitle, TitleRefusal>;
+}
 
-    /// Names a Codex thread through the endpoint held by its launch. The
-    /// default leaves non-Codex adapters unchanged.
+pub(crate) trait TitlesNativeFlowAtEndpoint {
     fn title_native_flow_at_endpoint(
         &self,
         launch: &ComposedLaunch,
         binding: &NativeLaunchBinding,
         endpoint: Option<&CodexEndpointSnapshot>,
-    ) -> Result<NativeTitle, TitleRefusal> {
-        let _ = endpoint;
-        self.title_native_flow(launch, binding)
-    }
+    ) -> Result<NativeTitle, TitleRefusal>;
 }
 
 /// Converts an exact registration acknowledgement into the value that the
@@ -433,18 +430,16 @@ pub trait AcceptsLaunchRegistration {
         binding: &NativeLaunchBinding,
         acknowledgement: &RegistrationAcknowledgement,
     ) -> Result<PromptDeliveryIntent, RegistrationRefusal>;
+}
 
-    /// Accepts the launch against the transcript tree of its Codex endpoint.
+pub(crate) trait AcceptsLaunchRegistrationAtEndpoint {
     fn accept_registration_at_endpoint(
         &self,
         launch: &ComposedLaunch,
         binding: &NativeLaunchBinding,
         acknowledgement: &RegistrationAcknowledgement,
         endpoint: Option<&CodexEndpointSnapshot>,
-    ) -> Result<PromptDeliveryIntent, RegistrationRefusal> {
-        let _ = endpoint;
-        self.accept_registration(launch, binding, acknowledgement)
-    }
+    ) -> Result<PromptDeliveryIntent, RegistrationRefusal>;
 }
 
 /// Types the part of the first USER message the durable intent last
@@ -467,16 +462,14 @@ pub trait ObservesNativeTargetReceipt {
         &self,
         durable_intent: &PromptDeliveryIntent,
     ) -> Result<StartupProgress, TranscriptRefusal>;
+}
 
-    /// Reconciles a startup receipt from the endpoint that owns the thread.
+pub(crate) trait ObservesNativeTargetReceiptAtEndpoint {
     fn observe_native_target_receipt_at_endpoint(
         &self,
         durable_intent: &PromptDeliveryIntent,
         endpoint: Option<&CodexEndpointSnapshot>,
-    ) -> Result<StartupProgress, TranscriptRefusal> {
-        let _ = endpoint;
-        self.observe_native_target_receipt(durable_intent)
-    }
+    ) -> Result<StartupProgress, TranscriptRefusal>;
 }
 
 /// How each Codex block a launch may leave out opens when Codex puts it in a
@@ -868,21 +861,11 @@ pub(crate) trait CapturesTranscripts {
         model_name: Option<&str>,
         endpoint: Option<&CodexEndpointSnapshot>,
     ) -> Result<(PathBuf, Metadata, Vec<PathBuf>), TranscriptRefusal>;
-    fn capture_transcript_boundary(
-        &self,
-        binding: &NativeLaunchBinding,
-        model_name: &str,
-    ) -> Result<NativeTranscriptBoundary, String>;
     fn capture_transcript_boundary_at_endpoint(
         &self,
         binding: &NativeLaunchBinding,
         model_name: &str,
         endpoint: Option<&CodexEndpointSnapshot>,
-    ) -> Result<NativeTranscriptBoundary, String>;
-    fn capture_transcript_start_boundary(
-        &self,
-        binding: &NativeLaunchBinding,
-        model_name: &str,
     ) -> Result<NativeTranscriptBoundary, String>;
     fn capture_transcript_start_boundary_at_endpoint(
         &self,
@@ -890,10 +873,6 @@ pub(crate) trait CapturesTranscripts {
         model_name: &str,
         endpoint: Option<&CodexEndpointSnapshot>,
     ) -> Result<NativeTranscriptBoundary, String>;
-    fn receipt_input(
-        &self,
-        intent: &PromptDeliveryIntent,
-    ) -> Result<Option<(File, bool)>, TranscriptRefusal>;
     fn receipt_input_at_endpoint(
         &self,
         intent: &PromptDeliveryIntent,
@@ -960,14 +939,6 @@ impl CapturesTranscripts for HerdrCli {
         Ok((canonical_root, root_after, found))
     }
 
-    fn capture_transcript_boundary(
-        &self,
-        binding: &NativeLaunchBinding,
-        model_name: &str,
-    ) -> Result<NativeTranscriptBoundary, String> {
-        self.capture_transcript_boundary_at_endpoint(binding, model_name, None)
-    }
-
     fn capture_transcript_boundary_at_endpoint(
         &self,
         binding: &NativeLaunchBinding,
@@ -1026,14 +997,6 @@ impl CapturesTranscripts for HerdrCli {
         }))
     }
 
-    fn capture_transcript_start_boundary(
-        &self,
-        binding: &NativeLaunchBinding,
-        model_name: &str,
-    ) -> Result<NativeTranscriptBoundary, String> {
-        self.capture_transcript_start_boundary_at_endpoint(binding, model_name, None)
-    }
-
     fn capture_transcript_start_boundary_at_endpoint(
         &self,
         binding: &NativeLaunchBinding,
@@ -1064,13 +1027,6 @@ impl CapturesTranscripts for HerdrCli {
                 Sha256::digest([])
             )),
         }))
-    }
-
-    fn receipt_input(
-        &self,
-        intent: &PromptDeliveryIntent,
-    ) -> Result<Option<(File, bool)>, TranscriptRefusal> {
-        self.receipt_input_at_endpoint(intent, None)
     }
 
     fn receipt_input_at_endpoint(
@@ -1930,7 +1886,9 @@ impl TitlesNativeFlow for HerdrCli {
             .map_err(|_| TitleRefusal::WorkspaceLabelRefused)?;
         Ok(title)
     }
+}
 
+impl TitlesNativeFlowAtEndpoint for HerdrCli {
     fn title_native_flow_at_endpoint(
         &self,
         launch: &ComposedLaunch,
@@ -2760,7 +2718,9 @@ impl AcceptsLaunchRegistration for HerdrCli {
     ) -> Result<PromptDeliveryIntent, RegistrationRefusal> {
         self.accept_registration_at_endpoint(launch, binding, acknowledgement, None)
     }
+}
 
+impl AcceptsLaunchRegistrationAtEndpoint for HerdrCli {
     fn accept_registration_at_endpoint(
         &self,
         launch: &ComposedLaunch,
@@ -3167,7 +3127,9 @@ impl ObservesNativeTargetReceipt for HerdrCli {
     ) -> Result<StartupProgress, TranscriptRefusal> {
         self.observe_native_target_receipt_at_endpoint(durable_intent, None)
     }
+}
 
+impl ObservesNativeTargetReceiptAtEndpoint for HerdrCli {
     fn observe_native_target_receipt_at_endpoint(
         &self,
         durable_intent: &PromptDeliveryIntent,

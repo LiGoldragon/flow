@@ -30,7 +30,6 @@ use crate::RunningNexus;
 use crate::generated::starter::{CallerProcessing, DerivesOrigin};
 use crate::herdr::PanePresence;
 use crate::herdr::ReadsHerdrPanes;
-use crate::live::HoldsLiveValue;
 use crate::peer::FindsFlowInPane;
 use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::metaflow::SleepsMetaflows;
@@ -47,32 +46,37 @@ use signal_flow::{
 use std::collections::BTreeSet;
 use std::{fs, os::unix::net::UnixStream, path::PathBuf};
 
-/// The root session named by a native subagent rollout under one seat's
-/// original transcript root. A filename match alone never establishes it.
-fn rollout_root_thread(transcript_root: &std::path::Path, thread: &str) -> Option<String> {
-    use crate::herdr::launch::{NamesCodexThread, ReadsLaunchFiles};
-    use std::io::BufRead;
+/// Resolves the root thread declared by a native child rollout.
+trait NamesCodexRootThread {
+    fn rollout_root_thread(&self, thread: &str) -> Option<String>;
+}
 
-    let root = transcript_root.canonicalize().ok()?;
-    let mut found = Vec::new();
-    root.collect_native_transcripts(thread, &HarnessKind::Codex, 0, &mut found)
-        .ok()?;
-    let [rollout] = found.as_slice() else {
-        return None;
-    };
-    let mut first = String::new();
-    let row = fs::File::open(rollout)
-        .map(std::io::BufReader::new)
-        .and_then(|mut reader| reader.read_line(&mut first))
-        .ok()
-        .and_then(|_| serde_json::from_str::<serde_json::Value>(&first).ok())?;
-    if !row.names_thread(thread) {
-        return None;
+impl NamesCodexRootThread for std::path::Path {
+    fn rollout_root_thread(&self, thread: &str) -> Option<String> {
+        use crate::herdr::launch::{NamesCodexThread, ReadsLaunchFiles};
+        use std::io::BufRead;
+
+        let root = self.canonicalize().ok()?;
+        let mut found = Vec::new();
+        root.collect_native_transcripts(thread, &HarnessKind::Codex, 0, &mut found)
+            .ok()?;
+        let [rollout] = found.as_slice() else {
+            return None;
+        };
+        let mut first = String::new();
+        let row = fs::File::open(rollout)
+            .map(std::io::BufReader::new)
+            .and_then(|mut reader| reader.read_line(&mut first))
+            .ok()
+            .and_then(|_| serde_json::from_str::<serde_json::Value>(&first).ok())?;
+        if !row.names_thread(thread) {
+            return None;
+        }
+        row.pointer("/payload/session_id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|session| !session.is_empty())
+            .map(str::to_owned)
     }
-    row.pointer("/payload/session_id")
-        .and_then(serde_json::Value::as_str)
-        .filter(|session| !session.is_empty())
-        .map(str::to_owned)
 }
 
 pub(crate) trait ResolvesCodexThreadFlow {
@@ -92,7 +96,11 @@ impl ResolvesCodexThreadFlow for RunningNexus {
                 self.store
                     .codex_snapshot_for_flow(&node.flow_id.0)?
                     .and_then(|snapshot| {
-                        rollout_root_thread(&snapshot.endpoint.transcript_root, thread)
+                        snapshot
+                            .endpoint
+                            .transcript_root
+                            .as_path()
+                            .rollout_root_thread(thread)
                     })
                     .as_deref()
                     == Some(node.session_id.0.as_str())

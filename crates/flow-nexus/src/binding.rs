@@ -159,7 +159,8 @@ impl VerifiesAdoptedSeat for RunningNexus {
             return Err(FlowBindingRefusalReason::RoleMismatch);
         }
         use crate::store::codex_affinity::{
-            CodexEndpointSnapshot, StoresCodexAffinities, witness_endpoint,
+            CodexEndpointSnapshot, DescribesCodexEndpointSnapshot, StoresCodexAffinities,
+            WitnessesCodexEndpoint,
         };
         let existing_affinity = self
             .store
@@ -177,11 +178,9 @@ impl VerifiesAdoptedSeat for RunningNexus {
                     .store
                     .codex_endpoint_revision()
                     .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?;
-                witness_endpoint(
-                    &self.codex_endpoints.current(),
-                    &binding.native_session_id.0,
-                    revision,
-                )
+                self.codex_endpoints
+                    .current()
+                    .witness_endpoint(&binding.native_session_id.0, revision)
             }
             None => None,
         };

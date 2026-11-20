@@ -2,7 +2,6 @@
 //! Deliver, Release, Acknowledge and ArchiveRequest, each taken from any
 //! caller.
 use crate::caller::{BindsCallerPane, CallerProcess, LocatesCallerPane, ResolvesCodexThreadFlow};
-use crate::live::HoldsLiveValue;
 use crate::sending::RefusesUnidentified;
 use crate::sending::{CompletesDirectSends, IdentifiesSender, SendsRequests};
 use crate::store::send_outcome::RecordsSendOutcomes;

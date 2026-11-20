@@ -40,8 +40,16 @@ pub(crate) struct CodexEndpointSnapshot {
     pub(crate) revision: i64,
 }
 
-impl CodexEndpointSnapshot {
-    pub(crate) fn stored(&self) -> StoredCodexEndpointSnapshot {
+pub(crate) trait DescribesCodexEndpointSnapshot {
+    fn stored(&self) -> StoredCodexEndpointSnapshot;
+    fn from_stored(stored: &StoredCodexEndpointSnapshot) -> Self
+    where
+        Self: Sized;
+    fn display_name(&self) -> String;
+}
+
+impl DescribesCodexEndpointSnapshot for CodexEndpointSnapshot {
+    fn stored(&self) -> StoredCodexEndpointSnapshot {
         StoredCodexEndpointSnapshot {
             codex_endpoint_slot: match self.slot {
                 CodexEndpointSlot::Stable => StoredCodexEndpointSlot::Stable,
@@ -68,7 +76,7 @@ impl CodexEndpointSnapshot {
         }
     }
 
-    pub(crate) fn from_stored(stored: &StoredCodexEndpointSnapshot) -> Self {
+    fn from_stored(stored: &StoredCodexEndpointSnapshot) -> Self {
         let configuration = &stored.codex_endpoint;
         let home = PathBuf::from(&configuration.home.0);
         Self {
@@ -91,7 +99,7 @@ impl CodexEndpointSnapshot {
         }
     }
 
-    pub(crate) fn name(&self) -> String {
+    fn display_name(&self) -> String {
         let slot = match self.slot {
             CodexEndpointSlot::Stable => "stable",
             CodexEndpointSlot::Next => "next",
@@ -145,7 +153,86 @@ impl DescribesCodexEndpointRevisionTable for CodexEndpointConfigurationRevision 
     }
 }
 
+pub(crate) trait WitnessesCodexEndpoint {
+    fn witness_endpoint(&self, thread: &str, revision: i64) -> Option<CodexEndpointSnapshot>;
+}
+
+impl WitnessesCodexEndpoint for CodexEndpoints {
+    /// The rollout root is the witness of the endpoint's native thread.
+    /// Candidate filenames only narrow the scan; session metadata confirms it.
+    fn witness_endpoint(&self, thread: &str, revision: i64) -> Option<CodexEndpointSnapshot> {
+        use crate::herdr::launch::{NamesCodexThread, ReadsLaunchFiles};
+        use std::io::BufRead;
+
+        if thread.is_empty() {
+            return None;
+        }
+        let mut matches = Vec::new();
+        for (slot, endpoint) in [
+            (CodexEndpointSlot::Stable, &self.stable),
+            (CodexEndpointSlot::Next, &self.next),
+        ] {
+            let root = endpoint.transcript_root.canonicalize().ok()?;
+            if !root.is_dir() {
+                return None;
+            }
+            let mut candidates = Vec::new();
+            root.as_path()
+                .collect_native_transcripts(
+                    thread,
+                    &signal_flow::HarnessKind::Codex,
+                    0,
+                    &mut candidates,
+                )
+                .ok()?;
+            let mut authenticated = 0;
+            for path in candidates {
+                let mut first = String::new();
+                let bytes = std::fs::File::open(path)
+                    .map(std::io::BufReader::new)
+                    .and_then(|mut reader| reader.read_line(&mut first))
+                    .ok()?;
+                if bytes == 0 {
+                    return None;
+                }
+                let row = serde_json::from_str::<serde_json::Value>(&first).ok()?;
+                if row.names_thread(thread) {
+                    authenticated += 1;
+                }
+            }
+            if authenticated > 1 {
+                return None;
+            }
+            if authenticated == 1 {
+                matches.push(CodexEndpointSnapshot {
+                    slot,
+                    endpoint: endpoint.clone(),
+                    revision,
+                });
+            }
+        }
+        match matches.as_slice() {
+            [snapshot] => Some(snapshot.clone()),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) trait StoresCodexAffinities {
+    fn bound_snapshot(affinity: &CodexEndpointAffinity) -> Option<CodexEndpointSnapshot>;
+    fn affinity_record(
+        &self,
+        owner: &CodexAffinityOwner,
+    ) -> Result<Option<CodexEndpointAffinity>, StoreError>;
+    fn record_affinity(
+        &self,
+        owner: CodexAffinityOwner,
+        snapshot: Option<&CodexEndpointSnapshot>,
+    ) -> Result<bool, StoreError>;
+    fn ensure_registered_codex_affinity(
+        &self,
+        node: &signal_flow::FlowNode,
+    ) -> Result<(), StoreError>;
     fn codex_endpoint_revision(&self) -> Result<i64, StoreError>;
     fn set_codex_endpoint_revision(&self, revision: i64) -> Result<(), StoreError>;
     fn codex_affinity_for_flow(
@@ -181,6 +268,79 @@ pub(crate) trait StoresCodexAffinities {
 }
 
 impl StoresCodexAffinities for FlowStore {
+    fn bound_snapshot(affinity: &CodexEndpointAffinity) -> Option<CodexEndpointSnapshot> {
+        match &affinity.codex_affinity_state {
+            CodexAffinityState::Bound(snapshot) => {
+                Some(CodexEndpointSnapshot::from_stored(snapshot))
+            }
+            CodexAffinityState::Unbound => None,
+        }
+    }
+
+    fn affinity_record(
+        &self,
+        owner: &CodexAffinityOwner,
+    ) -> Result<Option<CodexEndpointAffinity>, StoreError> {
+        let key = match owner {
+            CodexAffinityOwner::Flow(flow) => format!("flow:{}", flow.0),
+            CodexAffinityOwner::Launch(launch) => format!("launch:{}", launch.0),
+        };
+        let records = self
+            .engine
+            .match_records(QueryPlan::key(self.codex_affinities, RecordKey::new(key)))?
+            .records()
+            .to_vec();
+        match records.as_slice() {
+            [] => Ok(None),
+            [affinity] => Ok(Some(affinity.clone())),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+
+    fn record_affinity(
+        &self,
+        owner: CodexAffinityOwner,
+        snapshot: Option<&CodexEndpointSnapshot>,
+    ) -> Result<bool, StoreError> {
+        let state = snapshot.map_or(CodexAffinityState::Unbound, |snapshot| {
+            CodexAffinityState::Bound(snapshot.stored())
+        });
+        let declared = CodexEndpointAffinity {
+            codex_affinity_owner: owner,
+            codex_affinity_state: state,
+        };
+        let existing = self.affinity_record(&declared.codex_affinity_owner)?;
+        match existing {
+            Some(held) => Ok(held == declared),
+            None => {
+                self.engine
+                    .assert(Assertion::new(self.codex_affinities, declared))?;
+                Ok(true)
+            }
+        }
+    }
+
+    fn ensure_registered_codex_affinity(
+        &self,
+        node: &signal_flow::FlowNode,
+    ) -> Result<(), StoreError> {
+        if node.harness_kind != signal_flow::HarnessKind::Codex
+            || self.codex_affinity_for_flow(&node.flow_id.0)?.is_some()
+        {
+            return Ok(());
+        }
+        let inherited = self
+            .thread_launch(&node.session_id.0)?
+            .map(|launch| self.codex_affinity_for_launch(&launch))
+            .transpose()?
+            .flatten();
+        let snapshot = inherited.as_ref().and_then(Self::bound_snapshot);
+        if !self.record_flow_codex_affinity(&node.flow_id.0, snapshot.as_ref())? {
+            return Err(StoreError::StateInvariant);
+        }
+        Ok(())
+    }
+
     fn codex_endpoint_revision(&self) -> Result<i64, StoreError> {
         let records = self
             .engine
@@ -238,7 +398,7 @@ impl StoresCodexAffinities for FlowStore {
         &self,
         flow_id: &str,
     ) -> Result<Option<CodexEndpointAffinity>, StoreError> {
-        self.affinity(&CodexAffinityOwner::Flow(flow_ethos::FlowId(
+        self.affinity_record(&CodexAffinityOwner::Flow(flow_ethos::FlowId(
             flow_id.to_owned(),
         )))
     }
@@ -247,7 +407,7 @@ impl StoresCodexAffinities for FlowStore {
         &self,
         launch_request_id: &str,
     ) -> Result<Option<CodexEndpointAffinity>, StoreError> {
-        self.affinity(&CodexAffinityOwner::Launch(signal_flow::LaunchRequestId(
+        self.affinity_record(&CodexAffinityOwner::Launch(signal_flow::LaunchRequestId(
             launch_request_id.to_owned(),
         )))
     }
@@ -314,9 +474,8 @@ impl StoresCodexAffinities for FlowStore {
                 let snapshot = Self::bound_snapshot(&affinity);
                 self.record_flow_codex_affinity(&node.flow_id.0, snapshot.as_ref())?;
             } else {
-                let snapshot = endpoints.and_then(|endpoints| {
-                    witness_endpoint(endpoints, &node.session_id.0, revision)
-                });
+                let snapshot = endpoints
+                    .and_then(|endpoints| endpoints.witness_endpoint(&node.session_id.0, revision));
                 self.record_flow_codex_affinity(&node.flow_id.0, snapshot.as_ref())?;
             }
         }
@@ -326,130 +485,10 @@ impl StoresCodexAffinities for FlowStore {
                 continue;
             }
             let snapshot = endpoints.and_then(|endpoints| {
-                witness_endpoint(endpoints, &opened.native_session_id.0, revision)
+                endpoints.witness_endpoint(&opened.native_session_id.0, revision)
             });
             self.record_launch_codex_affinity(&launch, snapshot.as_ref())?;
         }
         Ok(())
-    }
-}
-
-impl FlowStore {
-    fn affinity(
-        &self,
-        owner: &CodexAffinityOwner,
-    ) -> Result<Option<CodexEndpointAffinity>, StoreError> {
-        let key = match owner {
-            CodexAffinityOwner::Flow(flow) => format!("flow:{}", flow.0),
-            CodexAffinityOwner::Launch(launch) => format!("launch:{}", launch.0),
-        };
-        let records = self
-            .engine
-            .match_records(QueryPlan::key(self.codex_affinities, RecordKey::new(key)))?
-            .records()
-            .to_vec();
-        match records.as_slice() {
-            [] => Ok(None),
-            [affinity] => Ok(Some(affinity.clone())),
-            _ => Err(StoreError::StateInvariant),
-        }
-    }
-
-    fn record_affinity(
-        &self,
-        owner: CodexAffinityOwner,
-        snapshot: Option<&CodexEndpointSnapshot>,
-    ) -> Result<bool, StoreError> {
-        let state = snapshot.map_or(CodexAffinityState::Unbound, |snapshot| {
-            CodexAffinityState::Bound(snapshot.stored())
-        });
-        let declared = CodexEndpointAffinity {
-            codex_affinity_owner: owner,
-            codex_affinity_state: state,
-        };
-        let existing = self.affinity(&declared.codex_affinity_owner)?;
-        match existing {
-            Some(held) => Ok(held == declared),
-            None => {
-                self.engine
-                    .assert(Assertion::new(self.codex_affinities, declared))?;
-                Ok(true)
-            }
-        }
-    }
-
-    pub(crate) fn bound_snapshot(
-        affinity: &CodexEndpointAffinity,
-    ) -> Option<CodexEndpointSnapshot> {
-        match &affinity.codex_affinity_state {
-            CodexAffinityState::Bound(snapshot) => {
-                Some(CodexEndpointSnapshot::from_stored(snapshot))
-            }
-            CodexAffinityState::Unbound => None,
-        }
-    }
-}
-
-/// Finds the one endpoint whose transcript root holds a rollout that names
-/// `thread` as its native session. Filename matching only finds candidates;
-/// the first rollout record must independently authenticate the session id.
-pub(crate) fn witness_endpoint(
-    endpoints: &CodexEndpoints,
-    thread: &str,
-    revision: i64,
-) -> Option<CodexEndpointSnapshot> {
-    use crate::herdr::launch::{NamesCodexThread, ReadsLaunchFiles};
-    use std::io::BufRead;
-
-    if thread.is_empty() {
-        return None;
-    }
-    let mut matches = Vec::new();
-    for (slot, endpoint) in [
-        (CodexEndpointSlot::Stable, &endpoints.stable),
-        (CodexEndpointSlot::Next, &endpoints.next),
-    ] {
-        let root = endpoint.transcript_root.canonicalize().ok()?;
-        if !root.is_dir() {
-            return None;
-        }
-        let mut candidates = Vec::new();
-        root.as_path()
-            .collect_native_transcripts(
-                thread,
-                &signal_flow::HarnessKind::Codex,
-                0,
-                &mut candidates,
-            )
-            .ok()?;
-        let mut authenticated = Vec::new();
-        for path in candidates {
-            let mut first = String::new();
-            let row = std::fs::File::open(path)
-                .map(std::io::BufReader::new)
-                .and_then(|mut reader| reader.read_line(&mut first))
-                .ok()?;
-            if row == 0 {
-                return None;
-            }
-            let row = serde_json::from_str::<serde_json::Value>(&first).ok()?;
-            if row.names_thread(thread) {
-                authenticated.push(());
-            }
-        }
-        if authenticated.len() > 1 {
-            return None;
-        }
-        if authenticated.len() == 1 {
-            matches.push(CodexEndpointSnapshot {
-                slot,
-                endpoint: endpoint.clone(),
-                revision,
-            });
-        }
-    }
-    match matches.as_slice() {
-        [snapshot] => Some(snapshot.clone()),
-        _ => None,
     }
 }

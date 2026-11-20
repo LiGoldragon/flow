@@ -96,7 +96,7 @@ use crate::RunningNexus;
 use crate::claude::{
     ClaudeQueuedHistory, ClaudeTranscriptCursor, LocatesClaudeTranscript, ReadsClaudeTurns,
 };
-use crate::codex::{CodexTurnHistory, ReadsCodexTurnHistory, SelectsCodexEndpoint};
+use crate::codex::{CodexTurnHistory, ReadsCodexTurnHistory, UsesCodexEndpointSnapshot};
 use crate::codex_turns::{SettlesRestingCodexSeats, TracksCodexTurns};
 use crate::composition::{FreshSeat, JoinsPurpose, RendersQueuedWork};
 use crate::delivery::body::RendersNativeContent;
@@ -2956,8 +2956,7 @@ impl DrainsHeldSeats for RunningNexus {
                     Err(error) => {
                         eprintln!(
                             "flow-nexus: queued delivery for flow {} cannot read history from original {}: {error}",
-                            flow_id.0,
-                            adapter.endpoint_name(),
+                            flow_id.0, adapter.endpoint_name,
                         );
                         return refused(drained, Failed_Data::CodexRefused);
                     }
@@ -3283,7 +3282,7 @@ impl ParksCohort for RunningNexus {
                                     eprintln!(
                                         "flow-nexus: queued delivery for flow {} cannot reconcile history from original {}: {error}",
                                         attempt.flow_id.0,
-                                        adapter.endpoint_name(),
+                                        adapter.endpoint_name,
                                     );
                                 })
                                 .ok()
@@ -3574,7 +3573,9 @@ impl CarriesStartup for RunningNexus {
         launch_request_id: &str,
     ) -> Option<signal_flow::NativeReceipt> {
         use crate::generated::starter::StartupProgress;
-        use crate::herdr::launch::ObservesNativeTargetReceipt;
+        use crate::herdr::launch::{
+            ObservesNativeTargetReceipt, ObservesNativeTargetReceiptAtEndpoint,
+        };
         let node = self.store.flow_node(flow_id).ok().flatten()?;
         let attempt = self
             .store

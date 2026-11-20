@@ -3949,26 +3949,6 @@ impl RegistersBindings for FlowStore {
     }
 }
 
-impl FlowStore {
-    fn ensure_registered_codex_affinity(&self, node: &FlowNode) -> Result<(), StoreError> {
-        if node.harness_kind != HarnessKind::Codex
-            || self.codex_affinity_for_flow(&node.flow_id.0)?.is_some()
-        {
-            return Ok(());
-        }
-        let inherited = self
-            .thread_launch(&node.session_id.0)?
-            .map(|launch| self.codex_affinity_for_launch(&launch))
-            .transpose()?
-            .flatten();
-        let snapshot = inherited.as_ref().and_then(FlowStore::bound_snapshot);
-        if !self.record_flow_codex_affinity(&node.flow_id.0, snapshot.as_ref())? {
-            return Err(StoreError::StateInvariant);
-        }
-        Ok(())
-    }
-}
-
 impl RegistersFlowIdentity for FlowStore {
     fn register_flow(&self, flow_node: FlowNode) -> Result<FlowRegistration, StoreError> {
         let flow_type = match flow_node.harness_kind {

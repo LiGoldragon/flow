@@ -36,8 +36,8 @@
 
 use crate::caller::ResolvesCodexThreadFlow;
 use crate::codex::{
-    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SelectsCodexEndpoint,
-    SubscribesThread, SubscriptionEnd, ThreadConnection, ThreadSubscription,
+    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread,
+    SubscriptionEnd, ThreadConnection, ThreadSubscription, UsesCodexEndpointSnapshot,
 };
 use crate::codex_turns::{
     ReadsLedgerEvents, ReadsThreadCut, SettlesRestingCodexSeats, TracksCodexTurns,

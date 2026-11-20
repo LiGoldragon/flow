@@ -5,6 +5,7 @@
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
+use crate::store::codex_affinity::DescribesCodexEndpointSnapshot;
 use crate::store::codex_affinity::{CodexEndpointSlot, CodexEndpointSnapshot};
 use crate::submission::{NotesAppServerMessage, NothingNoted};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -97,6 +98,33 @@ pub trait SelectsCodexEndpoint {
     fn adapter_for(&self, model: &str) -> Result<CodexAdapter, CodexAdapterUnavailable>;
 }
 
+trait SelectsCodexEndpointSlot {
+    fn endpoint_selection_for(
+        &self,
+        model: &str,
+    ) -> Result<(CodexEndpointSlot, &CodexEndpoint), CodexAdapterUnavailable>;
+    fn endpoint_name(slot: CodexEndpointSlot, socket: &str) -> String {
+        let slot = match slot {
+            CodexEndpointSlot::Stable => "stable",
+            CodexEndpointSlot::Next => "next",
+        };
+        format!("Codex {slot} endpoint ({socket})")
+    }
+}
+
+pub(crate) trait UsesCodexEndpointSnapshot {
+    fn snapshot_for_model(
+        &self,
+        model: &str,
+        revision: i64,
+    ) -> Result<CodexEndpointSnapshot, CodexAdapterUnavailable>;
+    fn adapter_for_snapshot(
+        &self,
+        snapshot: &CodexEndpointSnapshot,
+        model: &str,
+    ) -> Result<CodexAdapter, CodexAdapterUnavailable>;
+}
+
 impl SelectsCodexEndpoint for CodexEndpoints {
     fn overlapping_models(&self) -> BTreeSet<String> {
         self.stable
@@ -122,13 +150,16 @@ impl SelectsCodexEndpoint for CodexEndpoints {
             model: model.to_owned(),
             timeout: self.timeout,
             workspace_root: self.workspace_root.clone(),
-            endpoint_name: Self::endpoint_name(slot, &endpoint.socket),
+            endpoint_name: <Self as SelectsCodexEndpointSlot>::endpoint_name(
+                slot,
+                &endpoint.socket,
+            ),
         })
     }
 }
 
-impl CodexEndpoints {
-    pub(crate) fn endpoint_selection_for(
+impl SelectsCodexEndpointSlot for CodexEndpoints {
+    fn endpoint_selection_for(
         &self,
         model: &str,
     ) -> Result<(CodexEndpointSlot, &CodexEndpoint), CodexAdapterUnavailable> {
@@ -142,8 +173,10 @@ impl CodexEndpoints {
             )),
         }
     }
+}
 
-    pub(crate) fn snapshot_for_model(
+impl UsesCodexEndpointSnapshot for CodexEndpoints {
+    fn snapshot_for_model(
         &self,
         model: &str,
         revision: i64,
@@ -156,7 +189,7 @@ impl CodexEndpoints {
         })
     }
 
-    pub(crate) fn adapter_for_snapshot(
+    fn adapter_for_snapshot(
         &self,
         snapshot: &CodexEndpointSnapshot,
         model: &str,
@@ -164,7 +197,7 @@ impl CodexEndpoints {
         if !snapshot.endpoint.model_names.contains(model) {
             return Err(CodexAdapterUnavailable::Protocol(format!(
                 "{} does not name model {model}",
-                snapshot.name()
+                snapshot.display_name()
             )));
         }
         Ok(CodexAdapter {
@@ -174,22 +207,8 @@ impl CodexEndpoints {
             timeout: self.timeout,
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
-            endpoint_name: snapshot.name(),
+            endpoint_name: snapshot.display_name(),
         })
-    }
-
-    fn endpoint_name(slot: CodexEndpointSlot, socket: &str) -> String {
-        let slot = match slot {
-            CodexEndpointSlot::Stable => "stable",
-            CodexEndpointSlot::Next => "next",
-        };
-        format!("Codex {slot} endpoint ({socket})")
-    }
-}
-
-impl CodexAdapter {
-    pub(crate) fn endpoint_name(&self) -> &str {
-        &self.endpoint_name
     }
 }
 

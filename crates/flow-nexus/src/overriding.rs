@@ -23,7 +23,7 @@
 //! and then its harness is closed.
 
 use crate::RunningNexus;
-use crate::codex::SelectsCodexEndpoint;
+use crate::codex::UsesCodexEndpointSnapshot;
 use crate::delivery::lease::LeasesPanes;
 use crate::generated::memory::{Cause, Moment, Transition};
 use crate::generated::operation::{Operation, Outcome, Record_Data};

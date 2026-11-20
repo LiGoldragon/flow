@@ -6,7 +6,7 @@
 
 use crate::RunningNexus;
 use crate::codex::{
-    AccountsOpenedThread, OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart,
+    AccountsOpenedThread, OpensCodexThread, SubmitsBoundCodexPart, UsesCodexEndpointSnapshot,
 };
 use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::generated::operation::{
@@ -19,6 +19,7 @@ use crate::generated::starter::DerivesHarness;
 use crate::herdr::launch::{
     CreatesHerdrLaunchPane, NativeTargetRefusal, ObservesNativeLaunchBinding, SpawnFailure,
     StartsConfiguredNativeHerdrHarness, SubmitsStartupPart, TitleRefusal, TitlesNativeFlow,
+    TitlesNativeFlowAtEndpoint,
 };
 use crate::herdr::{OperatesHerdrPane, ReadsHerdrPanes};
 use crate::launching::ResolvesLaunchRoot;
@@ -220,41 +221,46 @@ impl<E> AnswersRecord for Result<(), E> {
 /// Resolves or records the endpoint before a Codex launch contacts its
 /// app-server. Recovery reuses the immutable launch binding rather than
 /// selecting through the current model map.
-fn codex_launch_snapshot(
-    nexus: &RunningNexus,
-    launch: &signal_flow::ComposedLaunch,
-) -> Result<CodexEndpointSnapshot, Failed_Data> {
-    let launch_request_id = &launch.launch_profile.launch_request_id.0;
-    match nexus
-        .store
-        .codex_affinity_for_launch(launch_request_id)
-        .map_err(|_| Failed_Data::StoreRefused)?
-    {
-        Some(affinity) => {
-            return crate::store::FlowStore::bound_snapshot(&affinity)
+trait ResolvesLaunchCodexEndpoint {
+    fn codex_launch_snapshot(
+        &self,
+        launch: &signal_flow::ComposedLaunch,
+    ) -> Result<CodexEndpointSnapshot, Failed_Data>;
+}
+
+impl ResolvesLaunchCodexEndpoint for RunningNexus {
+    fn codex_launch_snapshot(
+        &self,
+        launch: &signal_flow::ComposedLaunch,
+    ) -> Result<CodexEndpointSnapshot, Failed_Data> {
+        let launch_request_id = &launch.launch_profile.launch_request_id.0;
+        if let Some(affinity) = self
+            .store
+            .codex_affinity_for_launch(launch_request_id)
+            .map_err(|_| Failed_Data::StoreRefused)?
+        {
+            return <crate::store::FlowStore as StoresCodexAffinities>::bound_snapshot(&affinity)
                 .ok_or(Failed_Data::CodexRefused);
         }
-        None => {}
+        let snapshot = self
+            .codex_endpoints
+            .current()
+            .snapshot_for_model(
+                &launch.launch_profile.model_name.0,
+                self.store
+                    .codex_endpoint_revision()
+                    .map_err(|_| Failed_Data::StoreRefused)?,
+            )
+            .map_err(|_| Failed_Data::CodexRefused)?;
+        if !self
+            .store
+            .record_launch_codex_affinity(launch_request_id, Some(&snapshot))
+            .map_err(|_| Failed_Data::StoreRefused)?
+        {
+            return Err(Failed_Data::StoreRefused);
+        }
+        Ok(snapshot)
     }
-    let snapshot = nexus
-        .codex_endpoints
-        .current()
-        .snapshot_for_model(
-            &launch.launch_profile.model_name.0,
-            nexus
-                .store
-                .codex_endpoint_revision()
-                .map_err(|_| Failed_Data::StoreRefused)?,
-        )
-        .map_err(|_| Failed_Data::CodexRefused)?;
-    if !nexus
-        .store
-        .record_launch_codex_affinity(launch_request_id, Some(&snapshot))
-        .map_err(|_| Failed_Data::StoreRefused)?
-    {
-        return Err(Failed_Data::StoreRefused);
-    }
-    Ok(snapshot)
 }
 
 impl Performs for RunningNexus {
@@ -403,7 +409,7 @@ impl Performs for RunningNexus {
                 // it is idle; its first turn is started at Submit, once the
                 // pane is bound.
                 let endpoint_snapshot = if composed_launch.harness_kind == HarnessKind::Codex {
-                    match codex_launch_snapshot(self, &composed_launch) {
+                    match self.codex_launch_snapshot(&composed_launch) {
                         Ok(snapshot) => Some(snapshot),
                         Err(failure) => return Outcome::Failed(failure),
                     }
@@ -639,7 +645,7 @@ impl Performs for RunningNexus {
                                             eprintln!(
                                                 "flow-nexus: launch {} cannot submit through original {}: {error}",
                                                 composed_launch.launch_profile.launch_request_id.0,
-                                                adapter.endpoint_name(),
+                                                adapter.endpoint_name,
                                             );
                                         })
                                         .map_err(|_| Failed_Data::CodexRefused)

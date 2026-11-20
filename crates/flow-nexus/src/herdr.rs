@@ -14,7 +14,6 @@ use crate::generated::emission::{
     ProcessReply,
 };
 use crate::live::{HoldsLiveValue, Live};
-use crate::store::codex_affinity::CodexEndpointSnapshot;
 use std::collections::BTreeSet;
 use std::{fs, path::PathBuf};
 
@@ -99,13 +98,6 @@ pub trait LocatesNativeTranscripts {
         harness: &HarnessKind,
         model_name: &str,
     ) -> Result<PathBuf, String>;
-
-    fn native_transcript_root_at_endpoint(
-        &self,
-        harness: &HarnessKind,
-        model_name: &str,
-        endpoint: Option<&CodexEndpointSnapshot>,
-    ) -> Result<PathBuf, String>;
 }
 
 impl LocatesNativeTranscripts for HerdrCli {
@@ -118,24 +110,6 @@ impl LocatesNativeTranscripts for HerdrCli {
             HarnessKind::Codex => Err(format!(
                 "Codex transcript root for model {model_name} requires its seat endpoint snapshot"
             )),
-            HarnessKind::Claude => Ok(self.claude_transcript_root.clone()),
-        }
-    }
-
-    fn native_transcript_root_at_endpoint(
-        &self,
-        harness: &HarnessKind,
-        model_name: &str,
-        endpoint: Option<&CodexEndpointSnapshot>,
-    ) -> Result<PathBuf, String> {
-        match harness {
-            HarnessKind::Codex => endpoint
-                .map(|snapshot| snapshot.endpoint.transcript_root.clone())
-                .ok_or_else(|| {
-                    format!(
-                        "Codex transcript root for model {model_name} requires its seat endpoint snapshot"
-                    )
-                }),
             HarnessKind::Claude => Ok(self.claude_transcript_root.clone()),
         }
     }

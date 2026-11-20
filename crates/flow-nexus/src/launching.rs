@@ -11,7 +11,10 @@ use crate::generated::operation::{
 use crate::generated::starter::CarriesFlowId;
 use crate::harness_command::ParsesHarnessFlags;
 use crate::herdr::ReadsHerdrPanes;
-use crate::herdr::launch::{ChecksComposedLaunch, ObservesNativeLaunchBinding};
+use crate::herdr::launch::{
+    AcceptsLaunchRegistrationAtEndpoint, ChecksComposedLaunch, ObservesNativeLaunchBinding,
+    ObservesNativeTargetReceiptAtEndpoint,
+};
 use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
 use crate::performing::ClassifiesNativeLaunchFailure;
@@ -376,7 +379,9 @@ impl LaunchesFlows for RunningNexus {
             ) && let Some(binding) = attempt.native_launch_binding_option.clone()
             {
                 use crate::generated::starter::StartupProgress;
-                use crate::herdr::launch::ObservesNativeTargetReceipt;
+                use crate::herdr::launch::{
+                    ObservesNativeTargetReceipt, ObservesNativeTargetReceiptAtEndpoint,
+                };
                 let Some(intent) = attempt.prompt_delivery_intent_option.clone() else {
                     return Output::LaunchPending(attempt);
                 };
@@ -1335,7 +1340,7 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
     ) -> bool {
         use crate::generated::overriding::{HeedsOverrides, RecognizesInterruptedLaunches};
         let address = input.address();
-        use crate::codex::{AccountsOpenedThread, SelectsCodexEndpoint};
+        use crate::codex::{AccountsOpenedThread, UsesCodexEndpointSnapshot};
         use crate::send_tool::RefusesInterruptedCalls;
         use crate::store::launch_cleanup::{
             CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups,

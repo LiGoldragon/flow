@@ -675,9 +675,7 @@ impl LaunchesFlows for RunningNexus {
                         binding.flow_id.0
                     );
                     return Output::StartRejected(StartRejection::RegistrationRefused(
-                        RegistrationRefusal::TranscriptBoundary(
-                            "Codex endpoint affinity is Unbound".into(),
-                        ),
+                        RegistrationRefusal::TranscriptBoundary,
                     ));
                 }
                 Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),

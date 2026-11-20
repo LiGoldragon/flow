@@ -71,7 +71,7 @@ pub struct CodexAdapter {
     pub endpoint_name: String,
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodexEndpoint {
     pub client_path: PathBuf,
     pub home: PathBuf,

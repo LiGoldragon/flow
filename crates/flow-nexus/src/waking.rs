@@ -2928,9 +2928,9 @@ impl DrainsHeldSeats for RunningNexus {
                 let snapshot = match self.store.codex_snapshot_for_flow(&flow_id.0) {
                     Ok(Some(snapshot)) => snapshot,
                     Ok(None) => {
-                        tracing::warn!(
-                            flow_id = %flow_id.0,
-                            "Codex endpoint affinity is Unbound; queued work remains queued"
+                        eprintln!(
+                            "flow-nexus: refusing wake for Codex flow {}: endpoint affinity is Unbound; queued work remains queued",
+                            flow_id.0
                         );
                         return refused(drained, Failed_Data::CodexRefused);
                     }

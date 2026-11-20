@@ -215,16 +215,20 @@ impl StoresCodexAffinities for FlowStore {
             codex_endpoint_configuration_generation: CodexEndpointConfigurationGeneration(revision),
         };
         match current.as_slice() {
-            [] => self.engine.assert(Assertion::new(
-                self.meta_configuration_tables.codex_endpoint_revision,
-                value,
-            ))?,
+            [] => {
+                self.engine.assert(Assertion::new(
+                    self.meta_configuration_tables.codex_endpoint_revision,
+                    value,
+                ))?;
+            }
             [held] if held.codex_endpoint_configuration_generation.0 == revision => return Ok(()),
-            [_] => self.engine.mutate_keyed(sema_engine::KeyedMutation::new(
-                self.meta_configuration_tables.codex_endpoint_revision,
-                RecordKey::new("codex-endpoints"),
-                value,
-            ))?,
+            [_] => {
+                self.engine.mutate_keyed(sema_engine::KeyedMutation::new(
+                    self.meta_configuration_tables.codex_endpoint_revision,
+                    RecordKey::new("codex-endpoints"),
+                    value,
+                ))?;
+            }
             _ => return Err(StoreError::StateInvariant),
         }
         Ok(())

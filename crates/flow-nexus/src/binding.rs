@@ -1,8 +1,10 @@
 //! What MetaBindExisting checks of a container and each flow it binds
 //! before any binding reaches the store.
 
+use crate::generated::memory::CodexAffinityState;
 use crate::{
     RunningNexus,
+    live::HoldsLiveValue,
     store::{NamesConfiguredModel, ReadsFlowRows},
 };
 use meta_signal_flow::{
@@ -157,7 +159,7 @@ impl VerifiesAdoptedSeat for RunningNexus {
             return Err(FlowBindingRefusalReason::RoleMismatch);
         }
         use crate::store::codex_affinity::{
-            CodexAffinityState, CodexEndpointSnapshot, StoresCodexAffinities, witness_endpoint,
+            CodexEndpointSnapshot, StoresCodexAffinities, witness_endpoint,
         };
         let existing_affinity = self
             .store

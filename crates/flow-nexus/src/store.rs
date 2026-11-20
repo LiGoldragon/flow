@@ -93,6 +93,7 @@ pub(crate) use logical_delivery::RecordsLogicalDeliveries;
 use logical_delivery::{DeclaresLogicalDeliveryTables, LogicalDeliveryTables};
 use metaflow::{TakesLaunchAddress, WritesTakenAddress};
 use nexus_configuration::{DescribesNexusConfigurationTable, StoredMetaNexusConfiguration};
+use opened_thread::RecordsOpenedThreads;
 use queue_delivery::{AccountsQueueDelivery, QueueDeliveryPhase};
 use queue_delivery::{DeclaresQueueDeliveryTables, QueueDeliveryTables};
 use send_outcome::{DeclaresSendOutcomeTables, SendOutcomeTables};
@@ -2142,6 +2143,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             handover: <handover_configuration::StoredHandoverConfiguration as handover_configuration::UpgradesHandoverConfiguration>::upgrade_or_register(&mut engine)
                 .map_err(StoreError::HandoverConfigurationUpgrade)?,
             nexus,
+            codex_endpoint_revision: engine.register_table(
+                <CodexEndpointConfigurationRevision as codex_affinity::DescribesCodexEndpointRevisionTable>::descriptor(),
+            )?,
             models: engine.register_table(meta_models_descriptor)?,
             model_efforts: StoredModelEffort::register(&mut engine)?,
             thresholds: engine.register_table(meta_thresholds_descriptor)?,

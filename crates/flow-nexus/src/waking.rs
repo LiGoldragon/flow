@@ -117,7 +117,7 @@ use crate::request_waking::HoldsWakingRequest;
 use crate::send_tool::ServesLaunchCalls;
 use crate::store::NamesConfiguredModel;
 use crate::store::address_hold::HoldsLaunchAddress;
-use crate::store::codex_affinity::StoresCodexAffinities;
+use crate::store::codex_affinity::{DescribesCodexEndpointSnapshot, StoresCodexAffinities};
 use crate::store::context::JudgesThreshold;
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::events::RecordedHarnessEvent;
@@ -2946,7 +2946,7 @@ impl DrainsHeldSeats for RunningNexus {
                         eprintln!(
                             "flow-nexus: queued delivery for flow {} refused by original {}: {error}",
                             flow_id.0,
-                            snapshot.name(),
+                            snapshot.display_name(),
                         );
                         return refused(drained, Failed_Data::CodexRefused);
                     }

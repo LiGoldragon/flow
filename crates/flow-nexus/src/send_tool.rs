@@ -53,7 +53,7 @@ use crate::generated::turn_ledger::{LedgerEvent, ThreadStanding};
 use crate::launching::NamesTopic;
 use crate::live::HoldsLiveValue;
 use crate::sending::{AdmitsSendPayload, MintsId};
-use crate::store::codex_affinity::StoresCodexAffinities;
+use crate::store::codex_affinity::{DescribesCodexEndpointSnapshot, StoresCodexAffinities};
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::send_call::KeepsSendCalls;
 use crate::store::{NamesLiveFlow, ReadsFlowRoles, ReadsFlowRows};
@@ -1370,7 +1370,7 @@ impl KeepsSendToolResponders for SendToolResponders {
                         Err(error) => {
                             eprintln!(
                                 "flow-nexus: send tool original endpoint {} unavailable for flow {} thread {}: {error}",
-                                snapshot.name(),
+                                snapshot.display_name(),
                                 node.flow_id.0,
                                 node.session_id.0
                             );

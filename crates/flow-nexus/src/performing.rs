@@ -25,7 +25,9 @@ use crate::herdr::{OperatesHerdrPane, ReadsHerdrPanes};
 use crate::launching::ResolvesLaunchRoot;
 use crate::live::HoldsLiveValue;
 use crate::send_tool::ServesLaunchCalls;
-use crate::store::codex_affinity::{CodexEndpointSnapshot, StoresCodexAffinities};
+use crate::store::codex_affinity::{
+    CodexEndpointSnapshot, DescribesCodexEndpointSnapshot, StoresCodexAffinities,
+};
 use crate::store::{
     ConfirmsStartedFlow, FlowRegistration, RecordsFlowLifecycle, RecordsLaunchOutcome,
     RecordsNativeLaunchBinding, RecordsNativeLaunchIntent, RecordsPromptDeliveryIntent,
@@ -480,7 +482,7 @@ impl Performs for RunningNexus {
                                 eprintln!(
                                     "flow-nexus: launch {} on {} Codex thread not opened: {error}",
                                     composed_launch.launch_profile.launch_request_id.0,
-                                    snapshot.name(),
+                                    snapshot.display_name(),
                                 );
                                 return NativeLaunchRefusal {
                                     native_launch_stage: NativeLaunchStage::CodexThread,
@@ -631,7 +633,7 @@ impl Performs for RunningNexus {
                                     eprintln!(
                                         "flow-nexus: launch {} cannot submit through original {}: {error}",
                                         composed_launch.launch_profile.launch_request_id.0,
-                                        snapshot.name(),
+                                        snapshot.display_name(),
                                     );
                                     Failed_Data::CodexRefused
                                 })
@@ -728,7 +730,7 @@ impl Performs for RunningNexus {
                             eprintln!(
                                 "flow-nexus: restart of flow {} could not resume on original {}: {spawn_refusal_cause:?}",
                                 flow_id.0,
-                                snapshot.name(),
+                                snapshot.display_name(),
                             );
                         }
                         Failed_Data::SpawnRefused(signal_flow::HarnessSpawnRefusal {

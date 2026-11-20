@@ -24,7 +24,7 @@ use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
 use crate::store::ReadsLaunchInspectionRecords;
 use crate::store::address_hold::HoldsLaunchAddress;
-use crate::store::codex_affinity::StoresCodexAffinities;
+use crate::store::codex_affinity::{DescribesCodexEndpointSnapshot, StoresCodexAffinities};
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
 use crate::store::metaflow::TakesLaunchAddress;
@@ -1444,7 +1444,7 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
                             let account = adapter.account_opened_thread(&thread);
                             eprintln!(
                                 "flow-nexus: launch {launch_request_id} interrupted after opening thread {thread} on {}: {answered:?}, {account:?}",
-                                endpoint_snapshot.name(),
+                                endpoint_snapshot.display_name(),
                             );
                             if matches!(
                                 account.thread_archive,
@@ -1460,7 +1460,7 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
                         }
                         Err(error) => eprintln!(
                             "flow-nexus: launch {launch_request_id} thread {thread} left for the next start: original {} unavailable: {error}",
-                            endpoint_snapshot.name(),
+                            endpoint_snapshot.display_name(),
                         ),
                     }
                 }

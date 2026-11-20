@@ -79,7 +79,7 @@ use crate::herdr::launch::{HoldsSystemPrompt, WaitsForPaneRest};
 use crate::herdr::pane::{PaneAgent, WritesPane};
 use crate::herdr::{HerdrCli, PaneOwnership, PanePresence, ReadsHerdrPanes};
 use crate::performing::Performs;
-use crate::store::codex_affinity::StoresCodexAffinities;
+use crate::store::codex_affinity::{DescribesCodexEndpointSnapshot, StoresCodexAffinities};
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::restart::RecordsRestarts;
 use crate::store::{FlowStore, NamesLiveFlow, ReadsFlowMemory, ReadsFlowRows, StoreError};
@@ -1327,7 +1327,7 @@ impl RestartsInSteps for RunningNexus {
                 eprintln!(
                     "flow-nexus: restart of flow {} rehearses its original {}",
                     record.flow_id.0,
-                    snapshot.name(),
+                    snapshot.display_name(),
                 );
                 HarnessCommandResources {
                     herdr_session: launch.launch_profile.herdr_session_name.clone().0,

@@ -35,7 +35,7 @@ use crate::herdr::pane::{Interruption, NamesKeys, PaneAgent, WritesPane};
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::reminding::CountsUnixSeconds;
-use crate::store::codex_affinity::StoresCodexAffinities;
+use crate::store::codex_affinity::{DescribesCodexEndpointSnapshot, StoresCodexAffinities};
 use crate::store::delivery::{RecordsDeliveries, SelectsHarnessProfile};
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::{NamesLiveFlow, ReadsFlowRoles, ReadsFlowRows};
@@ -197,7 +197,10 @@ impl InterruptsRunningTurns for RunningNexus {
                         adapter.interrupt_thread(CodexThread(node.session_id.0.clone()))
                     })
                     .unwrap_or_else(|error| {
-                        TurnInterruption::AppServerRefused(format!("{}: {error}", snapshot.name()))
+                        TurnInterruption::AppServerRefused(format!(
+                            "{}: {error}",
+                            snapshot.display_name()
+                        ))
                     })
             }
         }

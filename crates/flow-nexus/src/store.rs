@@ -93,7 +93,6 @@ pub(crate) use logical_delivery::RecordsLogicalDeliveries;
 use logical_delivery::{DeclaresLogicalDeliveryTables, LogicalDeliveryTables};
 use metaflow::{TakesLaunchAddress, WritesTakenAddress};
 use nexus_configuration::{DescribesNexusConfigurationTable, StoredMetaNexusConfiguration};
-use opened_thread::RecordsOpenedThreads;
 use queue_delivery::{AccountsQueueDelivery, QueueDeliveryPhase};
 use queue_delivery::{DeclaresQueueDeliveryTables, QueueDeliveryTables};
 use send_outcome::{DeclaresSendOutcomeTables, SendOutcomeTables};

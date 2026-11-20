@@ -18,7 +18,7 @@ use crate::generated::operation::{
 use crate::generated::starter::DerivesHarness;
 use crate::herdr::launch::{
     CreatesHerdrLaunchPane, NativeTargetRefusal, ObservesNativeLaunchBinding, SpawnFailure,
-    StartsConfiguredNativeHerdrHarness, SubmitsStartupPart, TitleRefusal, TitlesNativeFlow,
+    StartsConfiguredNativeHerdrHarness, SubmitsStartupPart, TitleRefusal,
     TitlesNativeFlowAtEndpoint,
 };
 use crate::herdr::{OperatesHerdrPane, ReadsHerdrPanes};

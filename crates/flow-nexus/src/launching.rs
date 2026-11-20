@@ -13,7 +13,6 @@ use crate::harness_command::ParsesHarnessFlags;
 use crate::herdr::ReadsHerdrPanes;
 use crate::herdr::launch::{
     AcceptsLaunchRegistrationAtEndpoint, ChecksComposedLaunch, ObservesNativeLaunchBinding,
-    ObservesNativeTargetReceiptAtEndpoint,
 };
 use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
@@ -39,7 +38,7 @@ use crate::store::{ConfiguresFlowStore, NamesConfiguredModel};
 use crate::waking::{RestsEndedAwake, SettlesStopsAtConfirmation};
 use crate::{
     RunningNexus,
-    herdr::{PaneOwnership, launch::AcceptsLaunchRegistration},
+    herdr::PaneOwnership,
     store::{
         LaunchInspectionRecords, LaunchOutcome, ReadsFlowRows, ReadsLaunchAttempt,
         RecordsLaunchOutcome, RecordsReplacement, Replacement, StoreError,
@@ -379,9 +378,7 @@ impl LaunchesFlows for RunningNexus {
             ) && let Some(binding) = attempt.native_launch_binding_option.clone()
             {
                 use crate::generated::starter::StartupProgress;
-                use crate::herdr::launch::{
-                    ObservesNativeTargetReceipt, ObservesNativeTargetReceiptAtEndpoint,
-                };
+                use crate::herdr::launch::ObservesNativeTargetReceiptAtEndpoint;
                 let Some(intent) = attempt.prompt_delivery_intent_option.clone() else {
                     return Output::LaunchPending(attempt);
                 };

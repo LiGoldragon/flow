@@ -3573,9 +3573,7 @@ impl CarriesStartup for RunningNexus {
         launch_request_id: &str,
     ) -> Option<signal_flow::NativeReceipt> {
         use crate::generated::starter::StartupProgress;
-        use crate::herdr::launch::{
-            ObservesNativeTargetReceipt, ObservesNativeTargetReceiptAtEndpoint,
-        };
+        use crate::herdr::launch::ObservesNativeTargetReceipt;
         let node = self.store.flow_node(flow_id).ok().flatten()?;
         let attempt = self
             .store

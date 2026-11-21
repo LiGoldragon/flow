@@ -5960,7 +5960,9 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
 /// first turn pending on a send call; nothing settled. Returns the
 /// sender's profile and the state directory of the fakes.
 fn interrupted_launch(fixture: &mut NexusFixture) -> FirstTurnSend {
+    use crate::codex::UsesCodexEndpointSnapshot;
     use crate::store::RecordsCreatedLaunchPane;
+    use crate::store::codex_affinity::StoresCodexAffinities;
     use crate::store::opened_thread::RecordsOpenedThreads;
     let recipient = address(Model::Sol);
     fixture
@@ -6067,6 +6069,23 @@ fn interrupted_launch(fixture: &mut NexusFixture) -> FirstTurnSend {
         state = setup.world.state.display(),
     ));
     fixture.nexus.codex_endpoints.edit().stable.client_path = app_server;
+    let revision = fixture.nexus.store.codex_endpoint_revision().unwrap();
+    let original_endpoint = fixture
+        .nexus
+        .codex_endpoints
+        .current()
+        .snapshot_for_model(&setup.sender.model_name.0, revision)
+        .expect("the interrupted launch's Codex endpoint");
+    assert!(
+        fixture
+            .nexus
+            .store
+            .record_launch_codex_affinity(
+                &setup.sender.launch_request_id.0,
+                Some(&original_endpoint)
+            )
+            .expect("record the launch endpoint before recovery")
+    );
     setup
 }
 

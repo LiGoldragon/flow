@@ -492,3 +492,99 @@ impl StoresCodexAffinities for FlowStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CodexEndpointSlot, WitnessesCodexEndpoint};
+    use crate::codex::{CodexEndpoint, CodexEndpoints, RandomNonce};
+    use std::{collections::BTreeSet, path::Path, sync::Arc, time::Duration};
+
+    const THREAD: &str = "01a0b22c-e24f-7452-9940-64490878680f";
+
+    fn endpoints(stable_root: &Path, next_root: &Path) -> CodexEndpoints {
+        let endpoint = |root: &Path, client: &str, model: &str| CodexEndpoint {
+            client_path: client.into(),
+            home: root.parent().expect("home parent").into(),
+            socket: root
+                .parent()
+                .expect("home parent")
+                .join("app-server-control/app-server-control.sock")
+                .to_string_lossy()
+                .into_owned(),
+            transcript_root: root.into(),
+            model_names: BTreeSet::from([model.into()]),
+        };
+        CodexEndpoints {
+            stable: endpoint(stable_root, "/stable/codex", "stable-model"),
+            next: endpoint(next_root, "/next/codex", "next-model"),
+            timeout: Duration::from_secs(1),
+            workspace_root: "/workspace".into(),
+            nonces: Arc::new(RandomNonce),
+        }
+    }
+
+    fn rollout(root: &Path, file_id: &str, metadata_id: &str) {
+        std::fs::write(
+            root.join(format!("rollout-{file_id}.jsonl")),
+            format!("{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{metadata_id}\"}}}}\n"),
+        )
+        .expect("write test rollout");
+    }
+
+    #[test]
+    fn affinity_witness_requires_unique_authenticated_rollout_root() {
+        let roots = tempfile::tempdir().expect("roots");
+        let stable = roots.path().join("stable/sessions");
+        let next = roots.path().join("next/sessions");
+        std::fs::create_dir_all(&stable).expect("stable root");
+        std::fs::create_dir_all(&next).expect("next root");
+        rollout(&stable, THREAD, THREAD);
+
+        let snapshot = endpoints(&stable, &next)
+            .witness_endpoint(THREAD, 9)
+            .expect("unique authenticated witness");
+        assert_eq!(snapshot.slot, CodexEndpointSlot::Stable);
+        assert_eq!(snapshot.revision, 9);
+        assert_eq!(snapshot.endpoint.transcript_root, stable);
+    }
+
+    #[test]
+    fn affinity_witness_rejects_filename_only_identity_and_missing_roots() {
+        let roots = tempfile::tempdir().expect("roots");
+        let stable = roots.path().join("stable/sessions");
+        let next = roots.path().join("next/sessions");
+        std::fs::create_dir_all(&stable).expect("stable root");
+        std::fs::create_dir_all(&next).expect("next root");
+        rollout(&stable, THREAD, "another-thread");
+        assert!(
+            endpoints(&stable, &next)
+                .witness_endpoint(THREAD, 1)
+                .is_none()
+        );
+
+        std::fs::remove_file(stable.join(format!("rollout-{THREAD}.jsonl")))
+            .expect("remove candidate");
+        assert!(
+            endpoints(&stable, &next)
+                .witness_endpoint(THREAD, 1)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn affinity_witness_rejects_ambiguous_rollout_roots() {
+        let roots = tempfile::tempdir().expect("roots");
+        let stable = roots.path().join("stable/sessions");
+        let next = roots.path().join("next/sessions");
+        std::fs::create_dir_all(&stable).expect("stable root");
+        std::fs::create_dir_all(&next).expect("next root");
+        rollout(&stable, THREAD, THREAD);
+        rollout(&next, THREAD, THREAD);
+
+        assert!(
+            endpoints(&stable, &next)
+                .witness_endpoint(THREAD, 1)
+                .is_none()
+        );
+    }
+}

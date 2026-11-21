@@ -462,6 +462,39 @@ struct ResumeLaunch {
     harness_arguments: Vec<String>,
 }
 
+trait BuildsCodexResumeCommand {
+    fn codex_resume_resources(
+        &self,
+        herdr_session_name: &str,
+        agent: &str,
+        native_session_id: &str,
+    ) -> crate::harness_command::HarnessCommandResources;
+}
+
+impl BuildsCodexResumeCommand for crate::store::codex_affinity::CodexEndpointSnapshot {
+    fn codex_resume_resources(
+        &self,
+        herdr_session_name: &str,
+        agent: &str,
+        native_session_id: &str,
+    ) -> crate::harness_command::HarnessCommandResources {
+        let endpoint = &self.endpoint;
+        crate::harness_command::HarnessCommandResources {
+            herdr_session: herdr_session_name.into(),
+            agent: agent.into(),
+            pane: "<pane>".into(),
+            program: endpoint.client_path.to_string_lossy().into_owned(),
+            codex_socket: Some(endpoint.socket.clone()),
+            claude_settings: None,
+            claude_title: None,
+            prompt_fd: None,
+            claude_session: None,
+            claude_resume: None,
+            thread: Some(native_session_id.into()),
+        }
+    }
+}
+
 /// A restart under way, and the launch it resumes with.
 struct PreparedRestart {
     record: RestartRecord,
@@ -1323,25 +1356,16 @@ impl RestartsInSteps for RunningNexus {
                     .codex_snapshot_for_flow(&record.flow_id.0)
                     .map_err(|_| refused("CodexEndpointAffinityUnreadable".into()))?
                     .ok_or_else(|| refused("CodexEndpointAffinityUnbound".into()))?;
-                let endpoint = &snapshot.endpoint;
                 eprintln!(
                     "flow-nexus: restart of flow {} rehearses its original {}",
                     record.flow_id.0,
                     snapshot.display_name(),
                 );
-                HarnessCommandResources {
-                    herdr_session: launch.launch_profile.herdr_session_name.clone().0,
-                    agent: launch.launch_agent_name(),
-                    pane: "<pane>".into(),
-                    program: endpoint.client_path.to_string_lossy().into_owned(),
-                    codex_socket: Some(endpoint.socket.clone()),
-                    claude_settings: None,
-                    claude_title: None,
-                    prompt_fd: None,
-                    claude_session: None,
-                    claude_resume: None,
-                    thread: Some(record.native_session_id.clone().0),
-                }
+                snapshot.codex_resume_resources(
+                    &launch.launch_profile.herdr_session_name.0,
+                    &launch.launch_agent_name(),
+                    &record.native_session_id.0,
+                )
             }
         };
         self.herdr
@@ -1839,5 +1863,52 @@ impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
             flow_id = flow_id.0
         );
         true
+    }
+}
+
+#[cfg(test)]
+mod codex_affinity_tests {
+    use super::BuildsCodexResumeCommand;
+    use crate::codex::{
+        CodexEndpoint, CodexEndpoints, RandomNonce, SelectsCodexEndpoint, UsesCodexEndpointSnapshot,
+    };
+    use crate::store::codex_affinity::CodexEndpointSlot;
+    use std::{collections::BTreeSet, path::PathBuf, sync::Arc, time::Duration};
+
+    #[test]
+    fn restart_command_keeps_the_saved_codex_endpoint_after_model_remap() {
+        let endpoint = |client: &str, home: &str, models: &[&str]| CodexEndpoint {
+            client_path: PathBuf::from(client),
+            home: PathBuf::from(home),
+            socket: format!("{home}/control.sock"),
+            transcript_root: PathBuf::from(format!("{home}/sessions")),
+            model_names: models.iter().map(|model| (*model).into()).collect(),
+        };
+        let mut current = CodexEndpoints {
+            stable: endpoint("/old/home/bin/codex", "/old/home", &["gpt-6-sol"]),
+            next: endpoint("/next/home/bin/codex", "/next/home", &["gpt-6-astra"]),
+            timeout: Duration::from_secs(1),
+            workspace_root: PathBuf::from("/workspace"),
+            nonces: Arc::new(RandomNonce),
+        };
+        let original = current.snapshot_for_model("gpt-6-sol", 7).unwrap();
+        assert_eq!(original.slot, CodexEndpointSlot::Stable);
+
+        current.stable.model_names.remove("gpt-6-sol");
+        current.next.model_names.insert("gpt-6-sol".into());
+        current.next.client_path = PathBuf::from("/new/home/bin/codex");
+        current.next.socket = "/new/home/control.sock".into();
+        let remapped = current.adapter_for("gpt-6-sol").unwrap();
+
+        let resources =
+            original.codex_resume_resources("fixture-session", "restart-agent", "native-thread");
+        assert_eq!(remapped.executable, PathBuf::from("/new/home/bin/codex"));
+        assert_ne!(remapped.executable, original.endpoint.client_path);
+        assert_eq!(resources.program, "/old/home/bin/codex");
+        assert_eq!(
+            resources.codex_socket.as_deref(),
+            Some("/old/home/control.sock")
+        );
+        assert_eq!(resources.thread.as_deref(), Some("native-thread"));
     }
 }

@@ -2363,6 +2363,41 @@ mod tests {
     }
 
     #[test]
+    fn saved_endpoint_snapshot_survives_model_remap_while_new_route_uses_current_config() {
+        let mut current = endpoints();
+        let original = current.snapshot_for_model("gpt-6-sol", 4).unwrap();
+        assert_eq!(
+            original.endpoint.client_path,
+            PathBuf::from("/profile/bin/codex-next")
+        );
+
+        current.next.model_names.remove("gpt-6-sol");
+        current.stable.model_names.insert("gpt-6-sol".into());
+        current.stable.client_path = PathBuf::from("/profile/bin/codex-remapped");
+        current.stable.socket = "/run/codex-remapped.sock".into();
+
+        let old_seat = current
+            .adapter_for_snapshot(&original, "gpt-6-sol")
+            .unwrap();
+        assert_eq!(
+            old_seat.executable,
+            PathBuf::from("/profile/bin/codex-next")
+        );
+        assert_eq!(
+            old_seat.socket,
+            "/home/test/.codex-next/app-server-control/app-server-control.sock"
+        );
+        assert!(old_seat.endpoint_name.contains("/home/test/.codex-next/"));
+
+        let new_seat = current.adapter_for("gpt-6-sol").unwrap();
+        assert_eq!(
+            new_seat.executable,
+            PathBuf::from("/profile/bin/codex-remapped")
+        );
+        assert_eq!(new_seat.socket, "/run/codex-remapped.sock");
+    }
+
+    #[test]
     fn overlapping_model_routes_fail_closed() {
         let mut endpoints = endpoints();
         endpoints.stable.model_names.insert("gpt-6-sol".into());

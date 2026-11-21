@@ -7988,6 +7988,107 @@ fn a_resting_codex_seat_with_work_queued_is_handed_the_oldest_request() {
     );
 }
 
+/// An existing Codex seat keeps the endpoint captured before a model-route
+/// remap; its next native wake reaches that server and never the new route.
+#[test]
+fn a_resting_codex_seat_wakes_through_its_original_endpoint_after_model_remap() {
+    use super::codex_turns::idle;
+    use super::send_tool::{RunsFakeAppServer, accepting_codex_endpoint};
+    use crate::codex::UsesCodexEndpointSnapshot;
+    use crate::store::codex_affinity::StoresCodexAffinities;
+
+    let mut fixture = NexusFixture::new();
+    let thread = fixture.node().session_id.0;
+    let original_server = accepting_codex_endpoint(&mut fixture, "gpt-sol", &thread);
+    let revision = fixture.nexus.store.codex_endpoint_revision().unwrap();
+    let original = fixture
+        .nexus
+        .codex_endpoints
+        .current()
+        .snapshot_for_model("gpt-sol", revision)
+        .unwrap();
+    assert!(
+        fixture
+            .nexus
+            .store
+            .record_flow_codex_affinity("908786", Some(&original))
+            .unwrap()
+    );
+
+    let queue = vec![signal_flow::QueueEntry {
+        logical_delivery_id: flow_ethos::LogicalDeliveryId("affinity-wake".into()),
+        request_id: flow_ethos::RequestId("affinity-wake-request".into()),
+        sent_by: signal_flow::SentBy::Unknown,
+        delivery: flow_ethos::Delivery::Queue,
+        message: signal_flow::Message::Soft(signal_flow::Request::Order("Old seat.".into())),
+    }];
+    assert_eq!(codex_rest_seat(&fixture, None, queue), thread);
+    maintain(&fixture, address(Model::Sol));
+    use crate::store::SeedsRole;
+    fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
+        flow_id: flow_ethos::FlowId("908786".into()),
+        aspect: signal_flow::Aspect::Mind,
+        model_name: flow_ethos::ModelName("gpt-sol".into()),
+    });
+
+    // The same model now routes to another endpoint. A new seat sees it;
+    // this seat's durable snapshot still names the first one.
+    {
+        let endpoints = fixture.nexus.codex_endpoints.edit();
+        endpoints.stable.model_names.remove("gpt-sol");
+        endpoints.next.model_names.insert("gpt-sol".into());
+    }
+    let remapped_server = accepting_codex_endpoint(&mut fixture, "gpt-sol", &thread);
+    let at_rest = fixture.nexus.codex_events(&thread, vec![idle()]);
+    assert!(at_rest.is_some(), "the existing seat answers its rest");
+    assert!(
+        original_server.runs() > 0,
+        "native history and queued delivery use the original server"
+    );
+    assert_eq!(
+        remapped_server.runs(),
+        0,
+        "a model remap cannot reroute an existing seat"
+    );
+}
+
+#[test]
+fn an_unbound_codex_seat_keeps_queued_work_and_refuses_the_current_endpoint() {
+    use super::codex_turns::idle;
+    use super::send_tool::{RunsFakeAppServer, accepting_codex_endpoint};
+    use crate::codex_turns::SettlesRestingCodexSeats;
+    use crate::store::SeedsRole;
+
+    let mut fixture = NexusFixture::new();
+    let queued = signal_flow::QueueEntry {
+        logical_delivery_id: flow_ethos::LogicalDeliveryId("unbound-affinity".into()),
+        request_id: flow_ethos::RequestId("unbound-affinity-request".into()),
+        sent_by: signal_flow::SentBy::Unknown,
+        delivery: flow_ethos::Delivery::Queue,
+        message: signal_flow::Message::Soft(signal_flow::Request::Order("Keep me.".into())),
+    };
+    let thread = codex_rest_seat(&fixture, None, vec![queued.clone()]);
+    maintain(&fixture, address(Model::Sol));
+    fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
+        flow_id: flow_ethos::FlowId("908786".into()),
+        aspect: signal_flow::Aspect::Mind,
+        model_name: flow_ethos::ModelName("gpt-sol".into()),
+    });
+    let current_server = accepting_codex_endpoint(&mut fixture, "gpt-sol", &thread);
+
+    let at_rest = fixture.nexus.codex_events(&thread, vec![idle()]);
+    assert!(matches!(
+        at_rest,
+        Some(AtStop::Kept(KeptAtStop::DrainRefused(_)))
+    ));
+    assert_eq!(stored(&fixture, Model::Sol).queue.0, vec![queued]);
+    assert_eq!(
+        current_server.runs(),
+        0,
+        "an Unbound seat never falls back to the current model route"
+    );
+}
+
 /// Test 8 (Part A): an OnDemand Codex seat whose successor cannot be placed
 /// stays Awake, its sleep alone declined, and is told nothing.
 #[test]

@@ -8,6 +8,7 @@ use super::handover_configuration::APPROVED_RECOVERY_TEXT;
 use crate::generated::operation::{Operation, Outcome};
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
+use crate::store::codex_affinity::StoresCodexAffinities;
 use crate::store::metaflow::MutatesMetaflows;
 use crate::store::{
     ConfigurationOnlyStore, ConfiguresOnlyStore, DefaultConfiguration, FlowStore,
@@ -443,6 +444,30 @@ fn configure_nexus_replaces_only_the_nexus_value_and_takes_effect_without_a_rest
     );
     assert_eq!(snapshot(&reopened).configured_nexus.0, replaced);
     assert_eq!(other_rows(&reopened), before);
+}
+
+#[test]
+fn endpoint_configuration_revision_tracks_only_endpoint_data() {
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let initial = nexus.store.codex_endpoint_revision().expect("revision");
+
+    let mut unrelated = ConfiguredStore::nexus(&fixture.defaults, &[TERRA, SOL, LUNA], 31);
+    configures(&nexus, ConfigurationChange::Nexus(unrelated.clone()));
+    assert_eq!(
+        nexus.store.codex_endpoint_revision().expect("revision"),
+        initial,
+        "lease changes leave endpoint identity generation unchanged"
+    );
+
+    unrelated.first_codex_endpoint.control_socket_path.0 =
+        "/changed/codex/app-server-control.sock".into();
+    configures(&nexus, ConfigurationChange::Nexus(unrelated));
+    assert_eq!(
+        nexus.store.codex_endpoint_revision().expect("revision"),
+        initial + 1,
+        "an endpoint socket change advances its generation once"
+    );
 }
 
 /// ObserveConfiguration sees the configuration on open, then the value a

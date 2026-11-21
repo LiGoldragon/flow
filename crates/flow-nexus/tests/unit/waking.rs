@@ -8090,6 +8090,70 @@ fn an_unbound_codex_seat_keeps_queued_work_and_refuses_the_current_endpoint() {
     );
 }
 
+#[test]
+fn a_missing_original_codex_endpoint_is_named_and_keeps_queue_without_fallback() {
+    use super::codex_turns::idle;
+    use super::send_tool::{RunsFakeAppServer, accepting_codex_endpoint};
+    use crate::codex::UsesCodexEndpointSnapshot;
+    use crate::codex_turns::SettlesRestingCodexSeats;
+    use crate::store::SeedsRole;
+    use crate::store::codex_affinity::{DescribesCodexEndpointSnapshot, StoresCodexAffinities};
+
+    let mut fixture = NexusFixture::new();
+    fixture.nexus.codex_endpoints.edit().stable.client_path = "/missing/original-codex".into();
+    fixture.nexus.codex_endpoints.edit().stable.socket = "/missing/original-control.sock".into();
+    let thread = fixture.node().session_id.0;
+    let revision = fixture.nexus.store.codex_endpoint_revision().unwrap();
+    let original = fixture
+        .nexus
+        .codex_endpoints
+        .current()
+        .snapshot_for_model("gpt-sol", revision)
+        .unwrap();
+    assert!(
+        fixture
+            .nexus
+            .store
+            .record_flow_codex_affinity("908786", Some(&original))
+            .unwrap()
+    );
+    let queued = signal_flow::QueueEntry {
+        logical_delivery_id: flow_ethos::LogicalDeliveryId("missing-affinity".into()),
+        request_id: flow_ethos::RequestId("missing-affinity-request".into()),
+        sent_by: signal_flow::SentBy::Unknown,
+        delivery: flow_ethos::Delivery::Queue,
+        message: signal_flow::Message::Soft(signal_flow::Request::Order("Keep this too.".into())),
+    };
+    assert_eq!(
+        codex_rest_seat(&fixture, None, vec![queued.clone()]),
+        thread
+    );
+    maintain(&fixture, address(Model::Sol));
+    fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
+        flow_id: flow_ethos::FlowId("908786".into()),
+        aspect: signal_flow::Aspect::Mind,
+        model_name: flow_ethos::ModelName("gpt-sol".into()),
+    });
+    let current_server = accepting_codex_endpoint(&mut fixture, "gpt-sol", &thread);
+
+    let at_rest = fixture.nexus.codex_events(&thread, vec![idle()]);
+    assert!(matches!(
+        at_rest,
+        Some(AtStop::Kept(KeptAtStop::DrainRefused(_)))
+    ));
+    assert_eq!(stored(&fixture, Model::Sol).queue.0, vec![queued]);
+    assert_eq!(
+        current_server.runs(),
+        0,
+        "the current endpoint is not a fallback"
+    );
+    assert!(
+        original
+            .display_name()
+            .contains("/missing/original-control.sock")
+    );
+}
+
 /// Test 8 (Part A): an OnDemand Codex seat whose successor cannot be placed
 /// stays Awake, its sleep alone declined, and is told nothing.
 #[test]

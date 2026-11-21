@@ -1000,9 +1000,10 @@ fn soft_dynamic_admission_of_an_order_queues_it_to_wake() {
 /// once.
 #[test]
 fn a_pending_call_is_answered_after_start_and_reconnect() {
+    use crate::codex::UsesCodexEndpointSnapshot;
+    use crate::store::codex_affinity::StoresCodexAffinities;
+
     let mut fixture = NexusFixture::new();
-    fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
-    fixture.awake_target();
     let fake = FakeAppServer::install(vec![
         FakeConnection {
             requests: vec![],
@@ -1016,6 +1017,22 @@ fn a_pending_call_is_answered_after_start_and_reconnect() {
         },
     ]);
     fixture.adapter("gpt-sol", &fake);
+    let revision = fixture.nexus.store.codex_endpoint_revision().unwrap();
+    let original = fixture
+        .nexus
+        .codex_endpoints
+        .current()
+        .snapshot_for_model("gpt-sol", revision)
+        .unwrap();
+    assert!(
+        fixture
+            .nexus
+            .store
+            .record_flow_codex_affinity("a1a1a1", Some(&original))
+            .unwrap()
+    );
+    fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
+    fixture.awake_target();
     let answer = std::thread::scope(|scope| {
         let nexus = &fixture.nexus;
         let server = scope.spawn(move || nexus.serve_send_tool(scope));
@@ -2701,14 +2718,30 @@ fn an_undecidable_codex_turn_stays_uncertain_and_is_never_resent() {
 #[test]
 fn a_start_reading_an_unanswering_codex_history_still_serves_metaflows() {
     use crate::DispatchesSerially;
+    use crate::codex::UsesCodexEndpointSnapshot;
+    use crate::store::codex_affinity::StoresCodexAffinities;
     use crate::store::queue_delivery::AccountsQueueDelivery;
     use crate::waking::ReconcilesQueueDelivery;
     let mut fixture = NexusFixture::new();
-    fixture.awake_codex_seat(vec![from_core(Request::Order("First.".into()))]);
     let fake = FakeAppServer::install(vec![]);
     // Run 1 takes the connection and never answers it.
     std::fs::write(fake.directory.path().join("frames-1"), "").unwrap();
     fixture.adapter("gpt-sol", &fake);
+    let revision = fixture.nexus.store.codex_endpoint_revision().unwrap();
+    let original = fixture
+        .nexus
+        .codex_endpoints
+        .current()
+        .snapshot_for_model("gpt-sol", revision)
+        .unwrap();
+    assert!(
+        fixture
+            .nexus
+            .store
+            .record_flow_codex_affinity("908786", Some(&original))
+            .unwrap()
+    );
+    fixture.awake_codex_seat(vec![from_core(Request::Order("First.".into()))]);
     crashed_before_receipt(&fixture);
     // The typed payload is parked, as a drain leaves it once typed.
     let attempt = fixture

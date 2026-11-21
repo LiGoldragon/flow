@@ -22,6 +22,7 @@
 //! The warning is a journal line at warning priority.
 
 use crate::RunningNexus;
+use crate::claude::ClaudeHistoryReadLimitBytes;
 use crate::codex_turns::TracksCodexTurns;
 use crate::generated::transitions::{
     CodexFlowReport, CodexReport, Measured_Data, ReportedEvent, ReportsEvents,
@@ -36,6 +37,7 @@ use signal_flow::{Address, Aspect, FlowNode, HarnessKind};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -131,17 +133,45 @@ pub trait ReadsClaudeCompactions {
     /// The main-thread compactions recorded after `offset`, and the offset
     /// past the last complete row read. A file shorter than `offset` was
     /// replaced and is read from its start.
-    fn compactions_after(&self, offset: u64) -> Option<(Vec<ClaudeCompaction>, u64)>;
+    fn compactions_after(
+        &self,
+        offset: u64,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
+    ) -> Option<(Vec<ClaudeCompaction>, u64)>;
 }
 
 impl ReadsClaudeCompactions for Path {
-    fn compactions_after(&self, offset: u64) -> Option<(Vec<ClaudeCompaction>, u64)> {
+    fn compactions_after(
+        &self,
+        offset: u64,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
+    ) -> Option<(Vec<ClaudeCompaction>, u64)> {
+        let limit = usize::try_from(limit?.0).ok()?;
+        if limit == 0 {
+            return None;
+        }
         let mut file = fs::File::open(self).ok()?;
-        let length = file.metadata().ok()?.len();
+        let before = file.metadata().ok()?;
+        let length = before.len();
         let start = if length < offset { 0 } else { offset };
+        let remaining = length.checked_sub(start)?;
+        if remaining > u64::try_from(limit).ok()? {
+            return None;
+        }
         file.seek(SeekFrom::Start(start)).ok()?;
         let mut tail = Vec::new();
-        file.read_to_end(&mut tail).ok()?;
+        (&mut file)
+            .take(u64::try_from(limit).ok()?)
+            .read_to_end(&mut tail)
+            .ok()?;
+        let after = file.metadata().ok()?;
+        if before.dev() != after.dev()
+            || before.ino() != after.ino()
+            || before.len() != after.len()
+            || u64::try_from(tail.len()).ok()? != remaining
+        {
+            return None;
+        }
         // Only complete rows: a row still being written is read next time.
         let complete = tail
             .iter()
@@ -316,7 +346,7 @@ impl WatchesCompactions for RunningNexus {
                 return;
             };
             let offset = read_to.get(flow_id).map_or(0, |(_, offset)| *offset);
-            let Some((found, next)) = transcript.compactions_after(offset) else {
+            let Some((found, next)) = transcript.compactions_after(offset, None) else {
                 return;
             };
             read_to.insert(flow_id.to_owned(), (transcript, next));
@@ -481,6 +511,7 @@ mod tests {
         ClaudeCompaction, CodexContextSignal, CompactionWarning, ReadsClaudeCompactions,
         ReadsCodexContextSignal, RendersCompactionWarning, WritesTranscriptTime,
     };
+    use crate::claude::ClaudeHistoryReadLimitBytes;
     use signal_flow::{Address, Aspect, HarnessKind, Model};
     use std::io::Write;
 
@@ -488,6 +519,10 @@ mod tests {
         format!(
             "{{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"uuid\":\"{uuid}\",\"timestamp\":\"{timestamp}\",\"isSidechain\":false,\"compactMetadata\":{{\"trigger\":\"{trigger}\",\"preTokens\":219141}}}}\n"
         )
+    }
+
+    fn history_limit() -> Option<ClaudeHistoryReadLimitBytes> {
+        Some(ClaudeHistoryReadLimitBytes(1_048_576))
     }
 
     #[test]
@@ -504,7 +539,7 @@ mod tests {
         // A row still being written is not read.
         file.write_all(b"{\"type\":\"system\",\"subtype\":\"compact_bou")
             .unwrap();
-        let (found, offset) = path.compactions_after(0).unwrap();
+        let (found, offset) = path.compactions_after(0, history_limit()).unwrap();
         assert_eq!(
             found,
             vec![
@@ -525,7 +560,7 @@ mod tests {
         file.write_all(b"ndary\"}\n").unwrap();
         file.write_all(boundary("b3", "auto", "2026-10-19T21:00:00.000Z").as_bytes())
             .unwrap();
-        let (found, _) = path.compactions_after(offset).unwrap();
+        let (found, _) = path.compactions_after(offset, history_limit()).unwrap();
         assert_eq!(
             found
                 .iter()
@@ -541,7 +576,29 @@ mod tests {
                 .replace("\"isSidechain\":false", "\"isSidechain\":true"),
         )
         .unwrap();
-        assert!(side.compactions_after(0).unwrap().0.is_empty());
+        assert!(
+            side.compactions_after(0, history_limit())
+                .unwrap()
+                .0
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn compaction_reader_refuses_over_budget_without_advancing_its_offset() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("session.jsonl");
+        let row = boundary("b1", "auto", "2026-10-19T20:00:00.000Z");
+        std::fs::write(&path, &row).unwrap();
+        assert_eq!(
+            path.compactions_after(0, Some(ClaudeHistoryReadLimitBytes((row.len() - 1) as u64)),),
+            None
+        );
+        let (found, offset) = path
+            .compactions_after(0, Some(ClaudeHistoryReadLimitBytes(row.len() as u64)))
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(offset, row.len() as u64);
     }
 
     #[test]

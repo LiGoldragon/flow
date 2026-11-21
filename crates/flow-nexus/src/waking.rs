@@ -1108,6 +1108,7 @@ impl ReadsClaudeDelivery for RunningNexus {
                 offset: cursor.offset.0 as u64,
             },
             text,
+            None,
         )
     }
 }
@@ -1170,6 +1171,7 @@ impl QueuesSimplifiedAnswers for RunningNexus {
                 transcript.assistant_answer_after(
                     &receipt.native_session_id.0,
                     &receipt.native_prompt_id.0,
+                    None,
                 )
             });
         let Some(answer) = answer else {

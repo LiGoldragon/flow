@@ -86,7 +86,7 @@ impl ReportsEvents for RunningNexus {
         };
         let measured = || {
             self.claude_transcript(&node)
-                .and_then(|transcript| transcript.context_tokens())
+                .and_then(|transcript| transcript.context_tokens(None))
                 .map(Tokens)
                 .unwrap_or_else(last)
         };

@@ -11,6 +11,98 @@ use flow_native::ReadsClaudePaste;
 use serde_json::Value;
 use signal_flow::{EndpointSelection, FlowNode, HarnessKind, RouteReadiness};
 
+/// A person's configured byte budget for one Claude transcript-history read.
+/// Zero is a configured fail-closed value; it permits no native file read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClaudeHistoryReadLimitBytes(pub u64);
+
+fn configured_claude_history_read_limit(
+    limit: Option<ClaudeHistoryReadLimitBytes>,
+) -> Option<usize> {
+    let limit = usize::try_from(limit?.0).ok()?;
+    (limit > 0).then_some(limit)
+}
+
+/// Reads only the configured number of bytes from the end of a transcript.
+/// If the tail begins inside a row, that partial first row is discarded.
+fn read_claude_history_tail(
+    path: &Path,
+    limit: Option<ClaudeHistoryReadLimitBytes>,
+) -> Option<(Vec<u8>, bool)> {
+    let limit = configured_claude_history_read_limit(limit)?;
+    let mut file = fs::File::open(path).ok()?;
+    let before = file.metadata().ok()?;
+    let start = before.len().saturating_sub(u64::try_from(limit).ok()?);
+    let length = before.len().checked_sub(start)?;
+    let mut tail = Vec::new();
+    file.seek(SeekFrom::Start(start)).ok()?;
+    // Read at most the snapshotted tail length, never the whole file.
+    (&mut file).take(length).read_to_end(&mut tail).ok()?;
+    let after = file.metadata().ok()?;
+    if before.dev() != after.dev()
+        || before.ino() != after.ino()
+        || before.len() != after.len()
+        || u64::try_from(tail.len()).ok()? != length
+    {
+        return None;
+    }
+    Some((tail, start > 0))
+}
+
+/// Reads a complete append-only history range from an exact byte boundary.
+/// If its size exceeds the configured budget or changes while being read,
+/// it returns no evidence.
+fn read_claude_history_after(
+    path: &Path,
+    cursor: &ClaudeTranscriptCursor,
+    limit: Option<ClaudeHistoryReadLimitBytes>,
+) -> Option<Vec<u8>> {
+    let limit = configured_claude_history_read_limit(limit)?;
+    let mut file = fs::File::open(path).ok()?;
+    let before = file.metadata().ok()?;
+    if (!(cursor.device == 0 && cursor.inode == 0 && cursor.offset == 0)
+        && (before.dev() != cursor.device || before.ino() != cursor.inode))
+    {
+        return None;
+    }
+    let length = before.len().checked_sub(cursor.offset)?;
+    if length > u64::try_from(limit).ok()? {
+        return None;
+    }
+    let mut tail = Vec::new();
+    file.seek(SeekFrom::Start(cursor.offset)).ok()?;
+    (&mut file)
+        .take(u64::try_from(limit).ok()?)
+        .read_to_end(&mut tail)
+        .ok()?;
+    let after = file.metadata().ok()?;
+    if before.dev() != after.dev()
+        || before.ino() != after.ino()
+        || before.len() != after.len()
+        || tail.len() > limit
+        || u64::try_from(tail.len()).ok()? != length
+    {
+        return None;
+    }
+    Some(tail)
+}
+
+/// Reads complete UTF-8 JSONL rows from a bounded transcript tail.
+pub(crate) fn read_complete_claude_history_tail(
+    path: &Path,
+    limit: Option<ClaudeHistoryReadLimitBytes>,
+) -> Option<String> {
+    let (mut tail, truncated) = read_claude_history_tail(path, limit)?;
+    if truncated {
+        let first_complete_row = tail.iter().position(|byte| *byte == b'\n')? + 1;
+        tail.drain(..first_complete_row);
+    }
+    if !tail.is_empty() && !tail.ends_with(b"\n") {
+        return None;
+    }
+    String::from_utf8(tail).ok()
+}
+
 /// The Claude daemon's own records under Claude's home: one `state.json`
 /// per job, and the roster of its workers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,18 +308,26 @@ pub trait ReadsClaudeTurns {
     /// opened: the text of that turn's last assistant row, when that row
     /// ends the turn (`end_turn`) and carries text. A tool result continues
     /// the turn; a later prompt closes it, its answer kept. None while the
-    /// turn runs, and when the file is unreadable or ends in a partial row.
-    fn assistant_answer_after(&self, session_id: &str, native_prompt_id: &str) -> Option<String>;
+    /// turn runs, when the file is unreadable or ends in a partial row, or
+    /// when the bounded history tail cannot prove the answer.
+    fn assistant_answer_after(
+        &self,
+        session_id: &str,
+        native_prompt_id: &str,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
+    ) -> Option<String>;
     /// The exact file and byte boundary before native submission.
     fn claude_cursor(&self) -> Option<ClaudeTranscriptCursor>;
     /// What the transcript after `cursor` shows of `text` in `session_id`'s
     /// main thread. Only `Received` is a receipt; every other answer keeps
-    /// the attempt from being taken as accepted or as absent.
+    /// the attempt from being taken as accepted or as absent. An unconfigured
+    /// or exceeded byte budget is `Unreadable`.
     fn queued_history_after(
         &self,
         session_id: &str,
         cursor: &ClaudeTranscriptCursor,
         text: &str,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> ClaudeQueuedHistory;
 }
 
@@ -247,11 +347,13 @@ impl ReadsClaudeTurns for Path {
         })
     }
 
-    fn assistant_answer_after(&self, session_id: &str, native_prompt_id: &str) -> Option<String> {
-        let text = fs::read_to_string(self).ok()?;
-        if !text.ends_with('\n') {
-            return None;
-        }
+    fn assistant_answer_after(
+        &self,
+        session_id: &str,
+        native_prompt_id: &str,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
+    ) -> Option<String> {
+        let text = read_complete_claude_history_tail(self, limit)?;
         let mut turn: Option<Option<String>> = None;
         let mut closed = false;
         for line in text.lines() {
@@ -341,6 +443,7 @@ impl ReadsClaudeTurns for Path {
         session_id: &str,
         cursor: &ClaudeTranscriptCursor,
         text: &str,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> ClaudeQueuedHistory {
         let Ok(mut file) = fs::File::open(self) else {
             return ClaudeQueuedHistory::Unreadable;
@@ -354,12 +457,13 @@ impl ReadsClaudeTurns for Path {
         {
             return ClaudeQueuedHistory::Replaced;
         }
-        let mut tail = String::new();
-        if file.seek(SeekFrom::Start(cursor.offset)).is_err()
-            || file.read_to_string(&mut tail).is_err()
-        {
+        drop(file);
+        let Some(bytes) = read_claude_history_after(self, cursor, limit) else {
             return ClaudeQueuedHistory::Unreadable;
-        }
+        };
+        let Ok(tail) = String::from_utf8(bytes) else {
+            return ClaudeQueuedHistory::Unreadable;
+        };
         // A partial native row cannot prove absence or acceptance.
         if !tail.is_empty() && !tail.ends_with('\n') {
             return ClaudeQueuedHistory::Unreadable;
@@ -437,27 +541,12 @@ impl LocatesClaudeTranscript for Path {
 /// reports `Stopped`; nothing watches the file.
 pub trait MeasuresClaudeContext {
     /// In a transcript: the tokens of the context its last turn carried.
-    fn context_tokens(&self) -> Option<i64>;
+    fn context_tokens(&self, limit: Option<ClaudeHistoryReadLimitBytes>) -> Option<i64>;
 }
 
-/// How much of a transcript's end is read first for its last usage entry.
-const CONTEXT_TAIL_BYTES: u64 = 4 * 1024 * 1024;
-
 impl MeasuresClaudeContext for Path {
-    fn context_tokens(&self) -> Option<i64> {
-        let mut file = fs::File::open(self).ok()?;
-        let length = file.metadata().ok()?.len();
-        let start = length.saturating_sub(CONTEXT_TAIL_BYTES);
-        let mut tail = Vec::new();
-        file.seek(SeekFrom::Start(start)).ok()?;
-        file.read_to_end(&mut tail).ok()?;
-        match String::from_utf8_lossy(&tail).last_context_tokens() {
-            Some(tokens) => Some(tokens),
-            None if start > 0 => {
-                String::from_utf8_lossy(&fs::read(self).ok()?).last_context_tokens()
-            }
-            None => None,
-        }
+    fn context_tokens(&self, limit: Option<ClaudeHistoryReadLimitBytes>) -> Option<i64> {
+        read_complete_claude_history_tail(self, limit)?.last_context_tokens()
     }
 }
 
@@ -571,8 +660,8 @@ impl NormalizesState for str {
 #[cfg(test)]
 mod tests {
     use super::{
-        ClaudeDaemon, ClaudeQueuedHistory, LocatesClaudeTranscript, MeasuresClaudeContext,
-        ProjectsClaudeReadiness, ReadsClaudeTurns,
+        ClaudeDaemon, ClaudeHistoryReadLimitBytes, ClaudeQueuedHistory, LocatesClaudeTranscript,
+        MeasuresClaudeContext, ProjectsClaudeReadiness, ReadsClaudeTurns,
     };
     use signal_flow::{
         Available_Data, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind,
@@ -583,6 +672,10 @@ mod tests {
 
     fn row(value: serde_json::Value) -> String {
         format!("{value}\n")
+    }
+
+    fn history_limit() -> Option<ClaudeHistoryReadLimitBytes> {
+        Some(ClaudeHistoryReadLimitBytes(1_048_576))
     }
 
     #[test]
@@ -689,7 +782,7 @@ mod tests {
             )
             .unwrap();
         let ClaudeQueuedHistory::Received(receipt) =
-            transcript.queued_history_after("s", &cursor, text)
+            transcript.queued_history_after("s", &cursor, text, history_limit())
         else {
             panic!("one exact main row took the text")
         };
@@ -705,7 +798,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            transcript.queued_history_after("s", &cursor, text),
+            transcript.queued_history_after("s", &cursor, text, history_limit()),
             ClaudeQueuedHistory::Ambiguous
         );
     }
@@ -744,7 +837,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(
-            transcript.queued_history_after("s", &cursor, text),
+            transcript.queued_history_after("s", &cursor, text, history_limit()),
             ClaudeQueuedHistory::Pending
         );
         append
@@ -764,7 +857,7 @@ mod tests {
             )
             .unwrap();
         let ClaudeQueuedHistory::Received(receipt) =
-            transcript.queued_history_after("s", &cursor, text)
+            transcript.queued_history_after("s", &cursor, text, history_limit())
         else {
             panic!("the queued_command attachment is the receipt")
         };
@@ -784,7 +877,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            transcript.queued_history_after("s", &cursor, "mine"),
+            transcript.queued_history_after("s", &cursor, "mine", history_limit()),
             ClaudeQueuedHistory::Unseen
         );
         fs::OpenOptions::new()
@@ -794,14 +887,14 @@ mod tests {
             .write_all(b"{\"type\":\"user\"")
             .unwrap();
         assert_eq!(
-            transcript.queued_history_after("s", &cursor, "mine"),
+            transcript.queued_history_after("s", &cursor, "mine", history_limit()),
             ClaudeQueuedHistory::Unreadable
         );
         let replacement = directory.path().join("replacement.jsonl");
         fs::write(&replacement, "").unwrap();
         fs::rename(&replacement, &transcript).unwrap();
         assert_eq!(
-            transcript.queued_history_after("s", &cursor, "mine"),
+            transcript.queued_history_after("s", &cursor, "mine", history_limit()),
             ClaudeQueuedHistory::Replaced
         );
     }
@@ -915,16 +1008,24 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(transcript.context_tokens(), Some(2 + 150_385 + 575));
+        assert_eq!(
+            transcript.context_tokens(history_limit()),
+            Some(2 + 150_385 + 575)
+        );
         let empty = directory.path().join("empty.jsonl");
         fs::write(&empty, "{\"type\":\"user\"}\n").unwrap();
-        assert_eq!(empty.context_tokens(), None);
+        assert_eq!(empty.context_tokens(history_limit()), None);
     }
 }
 
 #[cfg(test)]
 mod simplified_answer_tests {
-    use super::{ClaudeQueuedHistory, ClaudeTranscriptCursor, ReadsClaudeTurns};
+    use super::{
+        ClaudeHistoryReadLimitBytes, ClaudeQueuedHistory, ClaudeTranscriptCursor, ReadsClaudeTurns,
+    };
+    fn history_limit() -> Option<ClaudeHistoryReadLimitBytes> {
+        Some(ClaudeHistoryReadLimitBytes(1_048_576))
+    }
     #[test]
     fn answer_is_witnessed_only_after_exact_native_input() {
         let directory = tempfile::tempdir().unwrap();
@@ -941,8 +1042,14 @@ mod simplified_answer_tests {
         };
         let answered = Some("answer".to_owned());
         std::fs::write(&path, format!("{}\n{}\n", user("prompt-1"), answer(false))).unwrap();
-        assert_eq!(path.assistant_answer_after("session", "prompt-1"), answered);
-        assert_eq!(path.assistant_answer_after("session", "wrong"), None);
+        assert_eq!(
+            path.assistant_answer_after("session", "prompt-1", history_limit()),
+            answered
+        );
+        assert_eq!(
+            path.assistant_answer_after("session", "wrong", history_limit()),
+            None
+        );
         // A later prompt closes the turn and keeps its answer; the later
         // prompt's own turn has none yet.
         std::fs::write(
@@ -955,14 +1062,29 @@ mod simplified_answer_tests {
             ),
         )
         .unwrap();
-        assert_eq!(path.assistant_answer_after("session", "prompt-2"), None);
-        assert_eq!(path.assistant_answer_after("session", "prompt-1"), answered);
+        assert_eq!(
+            path.assistant_answer_after("session", "prompt-2", history_limit()),
+            None
+        );
+        assert_eq!(
+            path.assistant_answer_after("session", "prompt-1", history_limit()),
+            answered
+        );
         std::fs::write(&path, format!("{}\n{}\n", user("prompt-2"), answer(true))).unwrap();
-        assert_eq!(path.assistant_answer_after("session", "prompt-2"), None);
+        assert_eq!(
+            path.assistant_answer_after("session", "prompt-2", history_limit()),
+            None
+        );
         std::fs::write(&path, format!("{}\n{{partial", user("prompt-2"))).unwrap();
-        assert_eq!(path.assistant_answer_after("session", "prompt-2"), None);
+        assert_eq!(
+            path.assistant_answer_after("session", "prompt-2", history_limit()),
+            None
+        );
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(path.assistant_answer_after("session", "prompt-2"), None);
+        assert_eq!(
+            path.assistant_answer_after("session", "prompt-2", history_limit()),
+            None
+        );
     }
     /// A turn that used a tool is answered by its last row: the tool's
     /// result, a user row, continues the turn rather than closing it.
@@ -986,7 +1108,7 @@ mod simplified_answer_tests {
         };
         std::fs::write(&path, text(&rows)).unwrap();
         assert_eq!(
-            path.assistant_answer_after("session", "prompt-1"),
+            path.assistant_answer_after("session", "prompt-1", history_limit()),
             None,
             "a turn waiting on its tool has no answer"
         );
@@ -997,7 +1119,7 @@ mod simplified_answer_tests {
         );
         std::fs::write(&path, text(&ended)).unwrap();
         assert_eq!(
-            path.assistant_answer_after("session", "prompt-1"),
+            path.assistant_answer_after("session", "prompt-1", history_limit()),
             Some("answer".to_owned())
         );
     }
@@ -1024,9 +1146,108 @@ mod simplified_answer_tests {
                     inode: 0,
                     offset: 0
                 },
-                "question"
+                "question",
+                history_limit(),
             ),
             ClaudeQueuedHistory::Received(_)
         ));
+    }
+}
+
+#[cfg(test)]
+mod bounded_history_reader_tests {
+    use super::{
+        ClaudeHistoryReadLimitBytes, ClaudeQueuedHistory, ClaudeTranscriptCursor,
+        MeasuresClaudeContext, ReadsClaudeTurns,
+    };
+    use std::{fs, io::Write};
+
+    fn cursor() -> ClaudeTranscriptCursor {
+        ClaudeTranscriptCursor {
+            device: 0,
+            inode: 0,
+            offset: 0,
+        }
+    }
+
+    #[test]
+    fn unconfigured_and_zero_budgets_prove_nothing() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("history.jsonl");
+        fs::write(
+            &path,
+            concat!(
+                "{\"type\":\"user\",\"sessionId\":\"s\",\"uuid\":\"p\",\"message\":{\"content\":\"q\"}}\n",
+                "{\"type\":\"assistant\",\"sessionId\":\"s\",\"message\":{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"answer\"}]}}\n"
+            ),
+        )
+        .unwrap();
+        for limit in [None, Some(ClaudeHistoryReadLimitBytes(0))] {
+            assert_eq!(
+                path.queued_history_after("s", &cursor(), "q", limit),
+                ClaudeQueuedHistory::Unreadable
+            );
+            assert_eq!(path.assistant_answer_after("s", "p", limit), None);
+            assert_eq!(path.context_tokens(limit), None);
+        }
+    }
+
+    #[test]
+    fn queued_history_accepts_the_exact_budget_and_refuses_one_byte_less() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("history.jsonl");
+        let row = "{\"type\":\"user\",\"sessionId\":\"s\",\"uuid\":\"p\",\"message\":{\"content\":\"q\"}}\n";
+        fs::write(&path, row).unwrap();
+        assert!(matches!(
+            path.queued_history_after(
+                "s",
+                &cursor(),
+                "q",
+                Some(ClaudeHistoryReadLimitBytes(row.len() as u64)),
+            ),
+            ClaudeQueuedHistory::Received(_)
+        ));
+        assert_eq!(
+            path.queued_history_after(
+                "s",
+                &cursor(),
+                "q",
+                Some(ClaudeHistoryReadLimitBytes((row.len() - 1) as u64)),
+            ),
+            ClaudeQueuedHistory::Unreadable
+        );
+    }
+
+    #[test]
+    fn answer_lookup_does_not_fall_back_when_its_prompt_is_before_the_tail() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("history.jsonl");
+        let prompt = "{\"type\":\"user\",\"sessionId\":\"s\",\"uuid\":\"p\",\"message\":{\"content\":\"q\"}}\n";
+        let answer = "{\"type\":\"assistant\",\"sessionId\":\"s\",\"message\":{\"stop_reason\":\"end_turn\",\"content\":[{\"type\":\"text\",\"text\":\"answer\"}]}}\n";
+        fs::write(&path, format!("{prompt}{answer}")).unwrap();
+        assert_eq!(
+            path.assistant_answer_after(
+                "s",
+                "p",
+                Some(ClaudeHistoryReadLimitBytes(answer.len() as u64)),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn context_usage_reads_a_bounded_tail_without_a_whole_file_fallback() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("history.jsonl");
+        let usage = "{\"type\":\"assistant\",\"message\":{\"usage\":{\"input_tokens\":3}}}\n";
+        let mut file = fs::File::create(&path).unwrap();
+        file.write_all(usage.as_bytes()).unwrap();
+        file.write_all(format!("{{\"noise\":\"{}\"}}\n", "x".repeat(512)).as_bytes())
+            .unwrap();
+        assert_eq!(
+            path.context_tokens(Some(ClaudeHistoryReadLimitBytes(64))),
+            None,
+            "the older usage is outside the configured tail"
+        );
     }
 }

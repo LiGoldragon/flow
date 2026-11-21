@@ -8,6 +8,7 @@
 //! process argument.
 
 use super::{DecodesFlowClaim, FlowClaim, HerdrCli, claude_paste};
+use crate::claude::{ClaudeHistoryReadLimitBytes, read_complete_claude_history_tail};
 use crate::codex::NamesBoundCodexThread;
 use crate::codex::SelectsCodexEndpoint;
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply, SpeaksHarness};
@@ -349,6 +350,7 @@ pub trait TitlesNativeFlow {
         &self,
         launch: &ComposedLaunch,
         binding: &NativeLaunchBinding,
+        claude_history_limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> Result<NativeTitle, TitleRefusal>;
 }
 
@@ -1460,6 +1462,7 @@ pub(crate) trait TitlesClaudeSession {
         &self,
         pane: &HerdrPaneBinding,
         native_session_id: &str,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> Result<Vec<String>, String>;
     /// Waits, through Herdr's `agent wait`, for a just-bound Claude to come
     /// to rest, then for Herdr to report its official native session and
@@ -1478,6 +1481,7 @@ pub(crate) trait TitlesClaudeSession {
         &self,
         binding: &NativeLaunchBinding,
         title: &NativeTitle,
+        history_limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> Result<(), TitleRefusal>;
     /// Labels the launch pane with the title, shows the title as the pane's
     /// agent in place of the internal Herdr agent name, and reads both back.
@@ -1555,17 +1559,19 @@ impl TitlesClaudeSession for HerdrCli {
         &self,
         pane: &HerdrPaneBinding,
         native_session_id: &str,
+        limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> Result<Vec<String>, String> {
         let (root, _, found) =
             self.transcript_candidates(pane, native_session_id, &HarnessKind::Claude, None)?;
         if found.is_empty() {
             return Ok(Vec::new());
         }
-        let transcript = fs::read(root.one_resolved_transcript(found)?)
-            .map_err(|error| format!("native transcript is unreadable: {error}"))?;
+        let transcript =
+            read_complete_claude_history_tail(&root.one_resolved_transcript(found)?, limit)
+                .ok_or_else(|| "native transcript tail is unconfigured or unreadable".to_owned())?;
         Ok(transcript
-            .split(|byte| *byte == b'\n')
-            .filter_map(|line| serde_json::from_slice::<serde_json::Value>(line).ok())
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
             .filter(|row| {
                 row.get("type").and_then(serde_json::Value::as_str) == Some("custom-title")
                     && row.get("sessionId").and_then(serde_json::Value::as_str)
@@ -1619,6 +1625,7 @@ impl TitlesClaudeSession for HerdrCli {
         &self,
         binding: &NativeLaunchBinding,
         title: &NativeTitle,
+        history_limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> Result<(), TitleRefusal> {
         let pane = &binding.herdr_pane_binding;
         // Subscribed before the first read: a change after it is a cue.
@@ -1634,7 +1641,7 @@ impl TitlesClaudeSession for HerdrCli {
                 .get("terminal_title_stripped")
                 .and_then(serde_json::Value::as_str);
             let recorded = self
-                .claude_transcript_titles(pane, &binding.native_session_id.0)
+                .claude_transcript_titles(pane, &binding.native_session_id.0, history_limit)
                 .map_err(|_| TitleRefusal::TranscriptUnreadable)?;
             let record_agrees = recorded
                 .last()
@@ -1742,6 +1749,7 @@ impl TitlesNativeFlow for HerdrCli {
         &self,
         launch: &ComposedLaunch,
         binding: &NativeLaunchBinding,
+        claude_history_limit: Option<ClaudeHistoryReadLimitBytes>,
     ) -> Result<NativeTitle, TitleRefusal> {
         if launch
             .binding_matches_launch(&binding.herdr_pane_binding)
@@ -1753,7 +1761,9 @@ impl TitlesNativeFlow for HerdrCli {
         }
         let title = launch.launch_profile.native_title(&binding.flow_id.0)?;
         match binding.harness_kind {
-            HarnessKind::Claude => self.title_claude_session(binding, &title)?,
+            HarnessKind::Claude => {
+                self.title_claude_session(binding, &title, claude_history_limit)?
+            }
             HarnessKind::Codex => self
                 .codex_endpoints
                 .current()
@@ -3003,6 +3013,7 @@ pub(crate) mod tests {
         ObservesNativeTargetReceipt, StartsNativeHerdrHarness, StartupProgress, SubmitsStartupPart,
         TitlesNativeFlow,
     };
+    use crate::claude::ClaudeHistoryReadLimitBytes;
     use crate::composition::{FitsOneMessage, SplitsStartupMessage};
     use crate::fixture_executable::{FixtureExecutable, InstallsScript};
     use crate::herdr::ConfiguresHerdrCli;
@@ -5360,7 +5371,11 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, Some("123456"))
             .expect("claimed binding");
         let title = adapter
-            .title_native_flow(&launch, &binding)
+            .title_native_flow(
+                &launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            )
             .expect("title read back");
         assert_eq!(title.as_str(), expected);
         // Readback: the terminal title Herdr reports, the session's
@@ -5370,7 +5385,13 @@ printf '%s\n' "$alias"
             expected
         );
         assert_eq!(
-            adapter.claude_transcript_titles(&pane, &session).unwrap(),
+            adapter
+                .claude_transcript_titles(
+                    &pane,
+                    &session,
+                    Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+                )
+                .unwrap(),
             vec![expected.to_owned()]
         );
         assert_eq!(
@@ -5413,7 +5434,13 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, Some("123456"))
             .unwrap();
         assert_eq!(
-            adapter.title_native_flow(&launch, &binding).unwrap_err(),
+            adapter
+                .title_native_flow(
+                    &launch,
+                    &binding,
+                    Some(ClaudeHistoryReadLimitBytes(1_048_576))
+                )
+                .unwrap_err(),
             TitleRefusal::ReadbackDiffers
         );
         let calls = fs::read_to_string(root.path().join("calls")).unwrap();
@@ -5436,7 +5463,11 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, Some("123456"))
             .unwrap();
         let title = adapter
-            .title_native_flow(&launch, &binding)
+            .title_native_flow(
+                &launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            )
             .expect("no record yet contradicts the terminal title");
         assert_eq!(title.as_str(), "{ Field flow Sol 123456 }");
 
@@ -5459,7 +5490,13 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, Some("123456"))
             .unwrap();
         assert_eq!(
-            adapter.title_native_flow(&launch, &binding).unwrap_err(),
+            adapter
+                .title_native_flow(
+                    &launch,
+                    &binding,
+                    Some(ClaudeHistoryReadLimitBytes(1_048_576))
+                )
+                .unwrap_err(),
             TitleRefusal::ReadbackDiffers
         );
         assert!(!root.path().join("pane-label").exists());
@@ -5493,7 +5530,11 @@ printf '%s\n' "$alias"
                 fs::write(&title_file, &expected).unwrap();
                 fs::write(root.path().join("herdr-events/title-shown"), "").unwrap();
             });
-            let title = adapter.title_native_flow(&launch, &binding);
+            let title = adapter.title_native_flow(
+                &launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            );
             shown.join().unwrap();
             title
         });
@@ -5541,7 +5582,11 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, Some("123456"))
             .unwrap();
         let title = adapter
-            .title_native_flow(&launch, &binding)
+            .title_native_flow(
+                &launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            )
             .expect("an alias model is titled");
         assert_eq!(title.as_str(), "{ Field flow Haiku 123456 }");
         assert_eq!(
@@ -5566,7 +5611,11 @@ printf '%s\n' "$alias"
         // once the harness comes to rest.
         fs::write(root.path().join("missing-agent-session"), "absent").unwrap();
         adapter
-            .title_native_flow(&launch, &binding)
+            .title_native_flow(
+                &launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            )
             .expect("title read once the target is ready");
         let calls = fs::read_to_string(root.path().join("calls")).unwrap();
         let wait = calls
@@ -5602,7 +5651,13 @@ printf '%s\n' "$alias"
             .unwrap();
         fs::write(root.path().join("agent-wait-refused"), "timeout").unwrap();
         assert_eq!(
-            adapter.title_native_flow(&launch, &binding).unwrap_err(),
+            adapter
+                .title_native_flow(
+                    &launch,
+                    &binding,
+                    Some(ClaudeHistoryReadLimitBytes(1_048_576))
+                )
+                .unwrap_err(),
             TitleRefusal::NotReady
         );
         // The wait answers, but Herdr shows another native session there.
@@ -5611,7 +5666,13 @@ printf '%s\n' "$alias"
         stale.native_session_id =
             signal_flow::NativeSessionId("12345678-1234-4abc-8def-000000000000".into());
         assert_eq!(
-            adapter.title_native_flow(&launch, &stale).unwrap_err(),
+            adapter
+                .title_native_flow(
+                    &launch,
+                    &stale,
+                    Some(ClaudeHistoryReadLimitBytes(1_048_576))
+                )
+                .unwrap_err(),
             TitleRefusal::Target(NativeTargetRefusal::IdentityInexact)
         );
         let calls = fs::read_to_string(root.path().join("calls")).unwrap();
@@ -5689,7 +5750,13 @@ printf '%s\n' "$alias"
         let binding = adapter
             .observe_native_binding(launch, &pane, Some("123456"))
             .unwrap();
-        adapter.title_native_flow(launch, &binding).unwrap();
+        adapter
+            .title_native_flow(
+                launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            )
+            .unwrap();
         let acknowledgement = RegistrationAcknowledgement {
             launch_request_id: binding.launch_request_id.clone(),
             flow_id: binding.flow_id.clone(),
@@ -5795,7 +5862,11 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, None)
             .unwrap();
         let title = adapter
-            .title_native_flow(&launch, &binding)
+            .title_native_flow(
+                &launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            )
             .expect("Codex title set and read back");
         assert_eq!(title.as_str(), expected);
         assert_eq!(
@@ -5837,7 +5908,11 @@ printf '%s\n' "$alias"
                     .observe_native_binding(&launch, &pane, Some(alias))
                     .expect("bound");
                 let title = adapter
-                    .title_native_flow(&launch, &binding)
+                    .title_native_flow(
+                        &launch,
+                        &binding,
+                        Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+                    )
                     .expect("titled");
                 return (root, agent_name, title.as_str().to_owned());
             }
@@ -5896,7 +5971,11 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, None)
             .expect("bound");
         let titled = adapter
-            .title_native_flow(&launch, &binding)
+            .title_native_flow(
+                &launch,
+                &binding,
+                Some(ClaudeHistoryReadLimitBytes(1_048_576)),
+            )
             .expect("titled");
         assert_eq!(titled, title);
         (root, agent_name, title.as_str().to_owned())
@@ -5996,7 +6075,13 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, Some("123456"))
             .unwrap();
         assert_eq!(
-            adapter.title_native_flow(&launch, &binding).unwrap_err(),
+            adapter
+                .title_native_flow(
+                    &launch,
+                    &binding,
+                    Some(ClaudeHistoryReadLimitBytes(1_048_576))
+                )
+                .unwrap_err(),
             TitleRefusal::WorkspaceLabelRefused
         );
     }
@@ -6013,7 +6098,13 @@ printf '%s\n' "$alias"
             .observe_native_binding(&launch, &pane, Some("123456"))
             .unwrap();
         assert_eq!(
-            adapter.title_native_flow(&launch, &binding).unwrap_err(),
+            adapter
+                .title_native_flow(
+                    &launch,
+                    &binding,
+                    Some(ClaudeHistoryReadLimitBytes(1_048_576))
+                )
+                .unwrap_err(),
             TitleRefusal::PaneLabelRefused
         );
         let calls = fs::read_to_string(root.path().join("calls")).unwrap();

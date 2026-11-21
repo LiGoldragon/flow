@@ -28,7 +28,18 @@ use tungstenite::{
 };
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
+/// A person's configured limit on the reassembled payload of one Codex
+/// JSON-RPC WebSocket message, including unsolicited messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodexResponseMessageLimitBytes(pub usize);
+
+fn bounded_websocket_config(limit: CodexResponseMessageLimitBytes) -> WebSocketConfig {
+    let mut config = WebSocketConfig::default();
+    config.max_message_size = Some(limit.0);
+    config.max_frame_size = Some(limit.0);
+    config
+}
 
 /// The nonce of one WebSocket upgrade: sixteen bytes, unique per upgrade.
 pub trait ProducesNonce: Send + Sync {
@@ -66,6 +77,8 @@ pub struct CodexAdapter {
     pub timeout: Duration,
     /// Exact cwd whose native Codex skill catalog is valid for this launch.
     pub workspace_root: PathBuf,
+    /// Missing or zero means no Codex response can be read.
+    pub response_limit_bytes: Option<CodexResponseMessageLimitBytes>,
 }
 
 #[derive(Clone)]
@@ -84,6 +97,7 @@ pub struct CodexEndpoints {
     pub timeout: Duration,
     pub workspace_root: PathBuf,
     pub nonces: Arc<dyn ProducesNonce>,
+    pub response_limit_bytes: Option<CodexResponseMessageLimitBytes>,
 }
 
 pub trait SelectsCodexEndpoint {
@@ -124,6 +138,7 @@ impl SelectsCodexEndpoint for CodexEndpoints {
             timeout: self.timeout,
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
+            response_limit_bytes: self.response_limit_bytes,
         })
     }
 }
@@ -187,12 +202,17 @@ impl From<&RuntimeConfiguration> for CodexEndpoints {
             timeout: Self::APP_SERVER_TIMEOUT,
             workspace_root: PathBuf::from(&configuration.source_root.0),
             nonces: Arc::new(RandomNonce),
+            response_limit_bytes: None,
         }
     }
 }
 
 #[derive(Debug, Error)]
 pub enum CodexAdapterUnavailable {
+    #[error("Codex response byte limit is not configured")]
+    ResponseLimitUnconfigured,
+    #[error("Codex response byte limit is zero")]
+    ResponseLimitZero,
     #[error("Codex proxy could not start: {0}")]
     Proxy(String),
     #[error("Codex proxy did not upgrade to WebSocket: {0}")]
@@ -502,6 +522,12 @@ impl SpawnsCodexProxy for CodexAdapter {
         &self,
         mut sink: impl FnMut(ProxyEvent) -> bool + Send + 'static,
     ) -> Result<ProxyChild, CodexAdapterUnavailable> {
+        let message_limit = self
+            .response_limit_bytes
+            .ok_or(CodexAdapterUnavailable::ResponseLimitUnconfigured)?;
+        if message_limit.0 == 0 {
+            return Err(CodexAdapterUnavailable::ResponseLimitZero);
+        }
         let mut child = Command::new(&self.executable)
             .args(["app-server", "proxy", "--sock", &self.socket])
             .stdin(Stdio::piped())
@@ -556,9 +582,7 @@ impl SpawnsCodexProxy for CodexAdapter {
             if !sink(ProxyEvent::Upgraded) {
                 return;
             }
-            let mut config = WebSocketConfig::default();
-            config.max_message_size = Some(MAX_MESSAGE_BYTES);
-            config.max_frame_size = Some(MAX_MESSAGE_BYTES);
+            let config = bounded_websocket_config(message_limit);
             let mut socket = WebSocket::from_raw_socket(
                 ProxyWebSocketIo {
                     reader: output,
@@ -2223,6 +2247,7 @@ mod tests {
             timeout: Duration::from_millis(100),
             workspace_root: std::env::current_dir().unwrap(),
             nonces: Arc::new(SampleNonce),
+            response_limit_bytes: Some(CodexResponseMessageLimitBytes(1_048_576)),
         }
     }
 
@@ -2260,6 +2285,7 @@ mod tests {
             timeout: Duration::from_secs(10),
             workspace_root: PathBuf::from("/home/test/primary"),
             nonces: Arc::new(SampleNonce),
+            response_limit_bytes: Some(CodexResponseMessageLimitBytes(1_048_576)),
         }
     }
 
@@ -2634,40 +2660,76 @@ mod tests {
     }
 
     #[test]
-    fn websocket_parser_accepts_json_above_one_megabyte() {
+    fn websocket_parser_accepts_exactly_the_configured_reassembled_payload_limit() {
         use std::io::Cursor;
 
-        let json = format!(r#"{{"data":"{}"}}"#, "x".repeat(1024 * 1024));
+        const RESPONSE_LIMIT_BYTES: usize = 1_048_576;
+        let json = format!(r#"{{"data":"{}"}}"#, "x".repeat(RESPONSE_LIMIT_BYTES - 11));
+        assert_eq!(json.len(), RESPONSE_LIMIT_BYTES);
         let frame = server_frame(true, 1, json.as_bytes());
-        let mut config = WebSocketConfig::default();
-        config.max_message_size = Some(MAX_MESSAGE_BYTES);
-        config.max_frame_size = Some(MAX_MESSAGE_BYTES);
+        let config = bounded_websocket_config(CodexResponseMessageLimitBytes(RESPONSE_LIMIT_BYTES));
         let mut socket = WebSocket::from_raw_socket(Cursor::new(frame), Role::Client, Some(config));
         let Message::Text(message) = socket.read().unwrap() else {
             panic!("expected text message")
         };
         let value: serde_json::Value = serde_json::from_str(message.as_ref()).unwrap();
-        assert_eq!(value["data"].as_str().unwrap().len(), 1024 * 1024);
+        assert_eq!(
+            value["data"].as_str().unwrap().len(),
+            RESPONSE_LIMIT_BYTES - 11
+        );
     }
 
     #[test]
-    fn websocket_parser_reassembles_fragmented_json() {
+    fn websocket_parser_refuses_one_byte_over_the_configured_limit() {
         use std::io::Cursor;
 
-        let json = br#"{"data":"fragmented"}"#;
-        let split = json.len() / 2;
-        let mut frames = server_frame(false, 1, &json[..split]);
-        frames.extend(server_frame(true, 0, &json[split..]));
-        let mut config = WebSocketConfig::default();
-        config.max_message_size = Some(MAX_MESSAGE_BYTES);
-        config.max_frame_size = Some(MAX_MESSAGE_BYTES);
+        const RESPONSE_LIMIT_BYTES: usize = 1_048_576;
+        let json = format!(r#"{{"data":"{}"}}"#, "x".repeat(RESPONSE_LIMIT_BYTES - 10));
+        assert_eq!(json.len(), RESPONSE_LIMIT_BYTES + 1);
+        let frame = server_frame(true, 1, json.as_bytes());
+        let config = bounded_websocket_config(CodexResponseMessageLimitBytes(RESPONSE_LIMIT_BYTES));
+        let mut socket = WebSocket::from_raw_socket(Cursor::new(frame), Role::Client, Some(config));
+        assert!(socket.read().is_err());
+    }
+
+    #[test]
+    fn websocket_parser_counts_fragment_payloads_cumulatively() {
+        use std::io::Cursor;
+
+        const RESPONSE_LIMIT_BYTES: usize = 1_048_576;
+        let exact = format!(r#"{{"data":"{}"}}"#, "x".repeat(RESPONSE_LIMIT_BYTES - 11));
+        let split = exact.len() / 2;
+        let mut frames = server_frame(false, 1, &exact.as_bytes()[..split]);
+        frames.extend(server_frame(true, 0, &exact.as_bytes()[split..]));
+        let config = bounded_websocket_config(CodexResponseMessageLimitBytes(RESPONSE_LIMIT_BYTES));
         let mut socket =
             WebSocket::from_raw_socket(Cursor::new(frames), Role::Client, Some(config));
-        let Message::Text(message) = socket.read().unwrap() else {
-            panic!("expected reassembled text message")
-        };
-        let value: serde_json::Value = serde_json::from_str(message.as_ref()).unwrap();
-        assert_eq!(value["data"], "fragmented");
+        assert!(matches!(socket.read().unwrap(), Message::Text(_)));
+
+        let over = format!(r#"{{"data":"{}"}}"#, "x".repeat(RESPONSE_LIMIT_BYTES - 10));
+        assert_eq!(over.len(), RESPONSE_LIMIT_BYTES + 1);
+        let split = over.len() / 2;
+        let mut frames = server_frame(false, 1, &over.as_bytes()[..split]);
+        frames.extend(server_frame(true, 0, &over.as_bytes()[split..]));
+        let config = bounded_websocket_config(CodexResponseMessageLimitBytes(RESPONSE_LIMIT_BYTES));
+        let mut socket =
+            WebSocket::from_raw_socket(Cursor::new(frames), Role::Client, Some(config));
+        assert!(socket.read().is_err());
+    }
+
+    #[test]
+    fn unconfigured_or_zero_response_limit_refuses_before_starting_proxy() {
+        let mut codex = adapter();
+        codex.response_limit_bytes = None;
+        assert!(matches!(
+            codex.spawn_proxy(|_| true),
+            Err(CodexAdapterUnavailable::ResponseLimitUnconfigured)
+        ));
+        codex.response_limit_bytes = Some(CodexResponseMessageLimitBytes(0));
+        assert!(matches!(
+            codex.spawn_proxy(|_| true),
+            Err(CodexAdapterUnavailable::ResponseLimitZero)
+        ));
     }
 
     /// A Codex launch the fake app-server serves: the fixture's composed

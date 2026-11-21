@@ -1873,7 +1873,7 @@ mod codex_affinity_tests {
         CodexEndpoint, CodexEndpoints, RandomNonce, SelectsCodexEndpoint, UsesCodexEndpointSnapshot,
     };
     use crate::store::codex_affinity::CodexEndpointSlot;
-    use std::{collections::BTreeSet, path::PathBuf, sync::Arc, time::Duration};
+    use std::{path::PathBuf, sync::Arc, time::Duration};
 
     #[test]
     fn restart_command_keeps_the_saved_codex_endpoint_after_model_remap() {

@@ -7995,6 +7995,7 @@ fn a_resting_codex_seat_wakes_through_its_original_endpoint_after_model_remap() 
     use super::codex_turns::idle;
     use super::send_tool::{RunsFakeAppServer, accepting_codex_endpoint};
     use crate::codex::UsesCodexEndpointSnapshot;
+    use crate::codex_turns::SettlesRestingCodexSeats;
     use crate::store::codex_affinity::StoresCodexAffinities;
 
     let mut fixture = NexusFixture::new();

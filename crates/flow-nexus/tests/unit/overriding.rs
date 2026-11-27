@@ -1975,3 +1975,26 @@ fn socket_admission_stays_accepted_when_herdr_refuses_before_input() {
     assert_eq!(state.delivery_state, DeliveryState::Queued);
     assert!(fixture.typed().is_none());
 }
+
+#[test]
+fn persist_populated_cold_seed_for_external_restore() {
+    use crate::launching::LaunchesFlows;
+    let fixture = NexusFixture::new();
+    let seat = ended_claude(&fixture);
+    let at = address(Model::Sol);
+    fixture.nexus.store.seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["seed-history"], vec![]));
+    let mut profile = seat.profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("seed-parked-launch".into());
+    overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
+    assert!(matches!(fixture.nexus.start(profile.clone(), signal_flow::Origin::Unbound), signal_flow::Output::LaunchPending(_)));
+    let sender = address(Model::Opus);
+    for body in ["seed-send-one", "seed-send-two"] {
+        let accepted = fixture.nexus.store.accept_logical_delivery(&at, SentBy::Sender(sender.clone()), signal_flow::Delivery::Queue, Message::Soft(Request::Order(body.into())), None).unwrap();
+        eprintln!("SEED_QUEUE {body} {:?}", accepted);
+    }
+    let dst = std::path::Path::new("/tmp/flow-populated-seed");
+    let _ = std::process::Command::new("rm").args(["-rf", dst.to_str().unwrap()]).status();
+    assert!(std::process::Command::new("cp").args(["-a", fixture.directory.path().to_str().unwrap(), dst.to_str().unwrap()]).status().unwrap().success());
+    eprintln!("SEED_PATH {}", dst.display());
+    std::mem::forget(fixture);
+}

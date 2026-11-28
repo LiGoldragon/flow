@@ -365,7 +365,8 @@ impl LaunchesFlows for RunningNexus {
         // A stored wake cohort names a historical automatic attempt. It
         // cannot start natively, nor can a different Start race the cohort's
         // unresolved possible effect. Reconciliation owns that old attempt.
-        use crate::store::fresh_launch::{TracksFreshLaunches, proves_pre_native};
+        use crate::restarting::ReadsRestartCustody;
+        use crate::store::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
         match self.store.fresh_cohort(&profile.address) {
             Ok(Some(claim)) if claim.launch_request_id == launch_request_id => {
                 return match existing {
@@ -383,7 +384,7 @@ impl LaunchesFlows for RunningNexus {
         }
         if let Some(attempt) = &existing
             && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
-            && !proves_pre_native(attempt)
+            && !attempt.proves_pre_native()
         {
             return Output::LaunchPending(attempt.clone());
         }

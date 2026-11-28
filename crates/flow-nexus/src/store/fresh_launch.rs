@@ -19,13 +19,19 @@ pub(super) const SCHEMA: &str = "flow-nexus-fresh-launch-cohort-v1";
 
 /// Reserved alone does not prove that no native effect was possible if a
 /// malformed old row nevertheless contains evidence of a later phase.
-pub(crate) fn proves_pre_native(attempt: &signal_flow::LaunchAttempt) -> bool {
-    attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
-        && attempt.native_launch_intent_option.is_none()
-        && attempt.native_launch_binding_option.is_none()
-        && attempt.registration_acknowledgement_option.is_none()
-        && attempt.prompt_delivery_intent_option.is_none()
-        && attempt.prompt_delivery_result_option.is_none()
+pub(crate) trait ProvesPreNative {
+    fn proves_pre_native(&self) -> bool;
+}
+
+impl ProvesPreNative for signal_flow::LaunchAttempt {
+    fn proves_pre_native(&self) -> bool {
+        self.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+            && self.native_launch_intent_option.is_none()
+            && self.native_launch_binding_option.is_none()
+            && self.registration_acknowledgement_option.is_none()
+            && self.prompt_delivery_intent_option.is_none()
+            && self.prompt_delivery_result_option.is_none()
+    }
 }
 pub(super) trait DescribesFreshCohorts {
     fn descriptor() -> TableDescriptor<FreshLaunchCohort>;
@@ -158,10 +164,13 @@ impl TracksFreshLaunches for FlowStore {
             return Ok(());
         }
         use super::successor::OwesSuccessors;
-        if self.successor_intent(&claim.address)?.is_some_and(|intent| {
-            !intent.launch_request_id.0.is_empty()
-                && intent.launch_request_id != claim.launch_request_id
-        }) {
+        if self
+            .successor_intent(&claim.address)?
+            .is_some_and(|intent| {
+                !intent.launch_request_id.0.is_empty()
+                    && intent.launch_request_id != claim.launch_request_id
+            })
+        {
             // Conflicting durable identities cannot settle each other.
             // Keep both; a confirmed fresh cohort must not unlink a
             // differently named successor with possible native effects.
@@ -175,7 +184,11 @@ impl TracksFreshLaunches for FlowStore {
         {
             return Err(StoreError::StateInvariant);
         }
-        if attempt.as_ref().is_some_and(proves_pre_native) && self.launch_outcome(id)?.is_none() {
+        if attempt
+            .as_ref()
+            .is_some_and(ProvesPreNative::proves_pre_native)
+            && self.launch_outcome(id)?.is_none()
+        {
             // The reservation proves no native effect occurred. Terminally
             // refuse it and discard its permit/park, at boot or Release.
             self.record_launch_outcome(
@@ -205,7 +218,7 @@ impl TracksFreshLaunches for FlowStore {
             // native seat may still exist even if launch was refused;
             // release its identity only on pre-native or cleanup proof.
             if let Some(attempt) = &attempt
-                && !(proves_pre_native(attempt)
+                && !(attempt.proves_pre_native()
                     || self
                         .launch_cleanup(id)?
                         .is_some_and(|cleanup| cleanup.is_complete()))
@@ -260,10 +273,13 @@ impl TracksFreshLaunches for FlowStore {
             return Err(StoreError::StateInvariant);
         }
         use super::successor::OwesSuccessors;
-        if self.successor_intent(&claim.address)?.is_some_and(|intent| {
-            !intent.launch_request_id.0.is_empty()
-                && intent.launch_request_id != claim.launch_request_id
-        }) {
+        if self
+            .successor_intent(&claim.address)?
+            .is_some_and(|intent| {
+                !intent.launch_request_id.0.is_empty()
+                    && intent.launch_request_id != claim.launch_request_id
+            })
+        {
             return Err(StoreError::StateInvariant);
         }
         let entries = claim.take_prefix(&mut taking.metaflow)?;

@@ -18,6 +18,7 @@ use super::transitions::StagesObservationAudit;
 use super::{AnnouncesLaunchChanges, FlowHerdrRouteRecord, FlowStore, ReadsFlowStore, StoreError};
 pub(crate) use crate::generated::memory::StoredRestart;
 use crate::generated::memory::{SeatBirth, SeatStanding};
+use crate::restarting::RoutesCreatedPane;
 use meta_signal_flow::{RestartPhase, RestartRecord};
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
@@ -181,7 +182,7 @@ impl RecordsRestarts for FlowStore {
         let pane = match &record.restart_phase {
             RestartPhase::Spawning(pane) => pane,
             RestartPhase::Interrupted(Some(pane))
-                if !crate::restarting::restart_pane_is(pane, &record.old_seat.herdr_route) =>
+                if !pane.matches_route(&record.old_seat.herdr_route) =>
             {
                 pane
             }

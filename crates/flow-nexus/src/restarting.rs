@@ -109,8 +109,10 @@ impl AnswersRestartFailure for ResumeLaunchRefusal {
 }
 
 /// The route of a pane a restart created.
-trait RoutesCreatedPane {
+pub(crate) trait RoutesCreatedPane {
     fn route(&self) -> HerdrRoute;
+    /// An agent title can change; the physical route still names its pane.
+    fn matches_route(&self, route: &HerdrRoute) -> bool;
 }
 
 impl RoutesCreatedPane for HerdrPaneBinding {
@@ -121,6 +123,12 @@ impl RoutesCreatedPane for HerdrPaneBinding {
             herdr_pane_id: self.herdr_pane_id.clone(),
             herdr_terminal_id: self.herdr_terminal_id.clone(),
         }
+    }
+
+    fn matches_route(&self, route: &HerdrRoute) -> bool {
+        self.herdr_session_name == route.herdr_session_name
+            && self.herdr_pane_id == route.herdr_pane_id
+            && self.herdr_terminal_id == route.herdr_terminal_id
     }
 }
 
@@ -1661,13 +1669,6 @@ impl crate::generated::overriding::RecoverableRestart for RestartRecord {
     }
 }
 
-/// An agent title can change; only the native route fields name the pane.
-pub(crate) fn restart_pane_is(pane: &HerdrPaneBinding, route: &HerdrRoute) -> bool {
-    pane.herdr_session_name == route.herdr_session_name
-        && pane.herdr_pane_id == route.herdr_pane_id
-        && pane.herdr_terminal_id == route.herdr_terminal_id
-}
-
 impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
     fn recover_restart<N: crate::generated::overriding::RecoverableRestart>(
         &self,
@@ -1690,7 +1691,7 @@ impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
             // That still names the exact pane to observe. A pane already
             // abandoned by the explicit operation is not a rebind target.
             RestartPhase::Interrupted(Some(pane))
-                if !restart_pane_is(pane, &record.old_seat.herdr_route) =>
+                if !pane.matches_route(&record.old_seat.herdr_route) =>
             {
                 pane
             }
@@ -1715,7 +1716,11 @@ impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
     }
 }
 
-impl RunningNexus {
+trait RunsExplicitRestart {
+    fn explicit_restart(&self, flow_id: &str, at_idle_event: bool) -> Output;
+}
+
+impl RunsExplicitRestart for RunningNexus {
     fn explicit_restart(&self, flow_id: &str, at_idle_event: bool) -> Output {
         use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
         use crate::waking::HoldsWakingMetaflows;
@@ -1748,10 +1753,20 @@ impl RunningNexus {
         }
         result
     }
+}
 
+pub(crate) trait ReadsRestartCustody {
+    /// A cold record is not a replacement in progress. Only exact
+    /// observation of the original harness can prove it still receives.
+    fn legacy_restart_recipient(&self, record: &RestartRecord) -> bool;
+    fn unresolved_restart_at(&self, address: &signal_flow::Address) -> Result<bool, StoreError>;
+    fn restart_custody_clear(&self, record: &RestartRecord) -> bool;
+}
+
+impl ReadsRestartCustody for RunningNexus {
     /// A historical record is not an in-process replacement. Only a
     /// positively witnessed old harness can still be the running recipient.
-    pub(crate) fn legacy_restart_recipient(&self, record: &RestartRecord) -> bool {
+    fn legacy_restart_recipient(&self, record: &RestartRecord) -> bool {
         if !matches!(record.restart_phase, RestartPhase::Closing | RestartPhase::Failed(_)) {
             return false;
         }
@@ -1770,7 +1785,7 @@ impl RunningNexus {
             })
     }
 
-    pub(crate) fn unresolved_restart_at(
+    fn unresolved_restart_at(
         &self,
         address: &signal_flow::Address,
     ) -> Result<bool, StoreError> {
@@ -1781,14 +1796,14 @@ impl RunningNexus {
             ))
     }
 
-    pub(crate) fn restart_custody_clear(&self, record: &RestartRecord) -> bool {
+    fn restart_custody_clear(&self, record: &RestartRecord) -> bool {
         match &record.restart_phase {
             RestartPhase::Closed => true,
             RestartPhase::Closing | RestartPhase::Failed(_) => {
                 self.proven_quiescent(record, &self.resume_session_name(record))
             }
             RestartPhase::Interrupted(Some(pane))
-                if restart_pane_is(pane, &record.old_seat.herdr_route) =>
+                if pane.matches_route(&record.old_seat.herdr_route) =>
             {
                 self.proven_quiescent(record, &pane.herdr_session_name.0)
             }

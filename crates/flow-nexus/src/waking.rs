@@ -28,6 +28,7 @@ use crate::herdr::{LocatesNativeTranscripts, ReadsHerdrPanes};
 use crate::launching::LaunchesFlows;
 use crate::performing::Performs;
 use crate::request_waking::WakesSleepingPermaflow;
+use crate::restarting::ReadsRestartCustody;
 use crate::send_tool::ServesLaunchCalls;
 use crate::store::NamesConfiguredModel;
 use crate::store::address_hold::HoldsLaunchAddress;
@@ -37,7 +38,7 @@ use crate::store::effort_configuration::ReadsEffort;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
 use crate::store::events::{IdentifiesNativeStop, RecordedStop};
-use crate::store::fresh_launch::{TracksFreshLaunches, proves_pre_native};
+use crate::store::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
 use crate::store::handover::HoldsHandovers;
 use crate::store::logical_delivery::{
     HoldsAdmissionAnswers, RecordsLogicalDeliveries, RecordsQueueWrites, SimplifiedReplyBinding,
@@ -973,7 +974,17 @@ trait ReadsSuccessorCustody {
         request: &signal_flow::LaunchRequestId,
     ) -> Result<bool, crate::store::StoreError>;
 
-    fn reconcile_historical_wake(&self, address: &Address) -> Result<bool, crate::store::StoreError>;
+    fn reconcile_historical_wake(
+        &self,
+        address: &Address,
+    ) -> Result<bool, crate::store::StoreError>;
+
+    /// A definitive predecessor end still ties its accepted queue to this
+    /// replacement; do not forget the intent or pass the queue to a Start.
+    fn down_successor_queue(
+        &self,
+        intent: &SuccessorIntent,
+    ) -> Result<bool, crate::store::StoreError>;
 }
 
 impl ReadsSuccessorCustody for RunningNexus {
@@ -991,9 +1002,10 @@ impl ReadsSuccessorCustody for RunningNexus {
                 || attempt.launch_profile.address != intent.address
                 || !(predecessor.is_some_and(|id| id.0 == intent.predecessor.0)
                     || (predecessor.is_none() && intent.succession_cause == SuccessionCause::Exit))
-                || attempt.native_launch_intent_option.as_ref().is_some_and(|native| {
-                    native.launch_request_id != intent.launch_request_id
-                })
+                || attempt
+                    .native_launch_intent_option
+                    .as_ref()
+                    .is_some_and(|native| native.launch_request_id != intent.launch_request_id)
             {
                 return Err(crate::store::StoreError::StateInvariant);
             }
@@ -1011,21 +1023,62 @@ impl ReadsSuccessorCustody for RunningNexus {
         // intent remains. A refusal alone does not prove its effects gone.
         if matches!(
             self.store.launch_outcome(&request.0)?,
-            Some(LaunchOutcome::Started(_) | LaunchOutcome::Replaced(_)
-                | LaunchOutcome::ReapPending(_) | LaunchOutcome::HandoverPending(_)
-                | LaunchOutcome::HandoverSuperseded(_))
+            Some(
+                LaunchOutcome::Started(_)
+                    | LaunchOutcome::Replaced(_)
+                    | LaunchOutcome::ReapPending(_)
+                    | LaunchOutcome::HandoverPending(_)
+                    | LaunchOutcome::HandoverSuperseded(_)
+            )
         ) {
             return Ok(true);
         }
-        Ok(self.store.launch_cleanup(&request.0)?.is_some_and(|cleanup| cleanup.is_complete()))
+        Ok(self
+            .store
+            .launch_cleanup(&request.0)?
+            .is_some_and(|cleanup| cleanup.is_complete()))
     }
 
-    fn reconcile_historical_wake(&self, address: &Address) -> Result<bool, crate::store::StoreError> {
+    fn reconcile_historical_wake(
+        &self,
+        address: &Address,
+    ) -> Result<bool, crate::store::StoreError> {
         let Some(claim) = self.store.fresh_cohort(address)? else {
             return Ok(false);
         };
         self.store.reconcile_fresh(&claim)?;
         Ok(self.store.fresh_cohort(address)?.is_some())
+    }
+
+    fn down_successor_queue(
+        &self,
+        intent: &SuccessorIntent,
+    ) -> Result<bool, crate::store::StoreError> {
+        use crate::generated::memory::SeatStanding;
+        use crate::store::current_seat::SeatDecision;
+        if intent.succession_cause == SuccessionCause::Exit {
+            return Ok(false);
+        }
+        let Some(metaflow) = self.store.metaflow(&intent.address)? else {
+            return Ok(false);
+        };
+        if metaflow.queue.0.is_empty() {
+            return Ok(false);
+        }
+        Ok(match metaflow.state {
+            flow_ethos::State::Asleep => metaflow
+                .past
+                .0
+                .last()
+                .is_some_and(|id| id.0 == intent.predecessor.0),
+            flow_ethos::State::Awake(id) if id.0 == intent.predecessor.0 => {
+                matches!(
+                    self.store.seat_decision(&id.0)?,
+                    SeatDecision::Observed(SeatStanding::Ended)
+                )
+            }
+            _ => false,
+        })
     }
 }
 
@@ -1056,8 +1109,12 @@ impl PermitsAutomaticSuccessors for RunningNexus {
             return Ok(());
         }
         if let Some(attempt) = self.successor_attempt(intent)? {
-            if proves_pre_native(&attempt) {
-                if self.store.launch_outcome(&intent.launch_request_id.0)?.is_none() {
+            if attempt.proves_pre_native() {
+                if self
+                    .store
+                    .launch_outcome(&intent.launch_request_id.0)?
+                    .is_none()
+                {
                     // Settle before unlinking, so a competing Start is not
                     // stranded behind a reservation that will never run.
                     self.store.record_launch_outcome(
@@ -1071,7 +1128,10 @@ impl PermitsAutomaticSuccessors for RunningNexus {
         }
         if self.down_successor_queue(intent)? {
             use crate::store::logical_delivery::RecordsQueueWrites;
-            if !self.store.reject_down_queue(&intent.address, &intent.predecessor.0)? {
+            if !self
+                .store
+                .reject_down_queue(&intent.address, &intent.predecessor.0)?
+            {
                 return Ok(());
             }
         }
@@ -1093,38 +1153,10 @@ impl PermitsAutomaticSuccessors for RunningNexus {
             return Ok(false);
         }
         Ok(self.down_successor_queue(&intent)?
-            || (self.successor_attempt(&intent)?.is_some_and(|attempt| !proves_pre_native(&attempt))
+            || (self
+                .successor_attempt(&intent)?
+                .is_some_and(|attempt| !attempt.proves_pre_native())
                 && !self.clear_successor_effect(&intent.launch_request_id)?))
-    }
-}
-
-impl RunningNexus {
-    // A definitive predecessor end still ties its accepted queue to this
-    // replacement; do not forget the intent or pass the queue to a Start.
-    fn down_successor_queue(
-        &self,
-        intent: &SuccessorIntent,
-    ) -> Result<bool, crate::store::StoreError> {
-        use crate::generated::memory::SeatStanding;
-        use crate::store::current_seat::SeatDecision;
-        if intent.succession_cause == SuccessionCause::Exit {
-            return Ok(false);
-        }
-        let Some(metaflow) = self.store.metaflow(&intent.address)? else {
-            return Ok(false);
-        };
-        if metaflow.queue.0.is_empty() {
-            return Ok(false);
-        }
-        Ok(match metaflow.state {
-            flow_ethos::State::Asleep => metaflow.past.0.last().is_some_and(
-                |id| id.0 == intent.predecessor.0,
-            ),
-            flow_ethos::State::Awake(id) if id.0 == intent.predecessor.0 => {
-                matches!(self.store.seat_decision(&id.0)?, SeatDecision::Observed(SeatStanding::Ended))
-            }
-            _ => false,
-        })
     }
 }
 
@@ -1956,9 +1988,11 @@ impl WaitsForRestToReplace for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let conflict = || Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
-            StartRejection::LaunchRequestConflict,
-        ));
+        let conflict = || {
+            Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                StartRejection::LaunchRequestConflict,
+            ))
+        };
         match self.store.launch_attempt(&profile.launch_request_id.0) {
             Ok(Some(attempt))
                 if attempt.launch_profile.address != address
@@ -1967,9 +2001,11 @@ impl WaitsForRestToReplace for RunningNexus {
                 return conflict();
             }
             Ok(_) => {}
-            Err(_) => return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
-                StartRejection::LaunchPersistenceRefused,
-            )),
+            Err(_) => {
+                return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                    StartRejection::LaunchPersistenceRefused,
+                ));
+            }
         }
         let keep_intent = match self.store.successor_intent(&address) {
             Ok(Some(intent)) if intent.launch_request_id != profile.launch_request_id => {
@@ -1986,7 +2022,11 @@ impl WaitsForRestToReplace for RunningNexus {
             Ok(Some(intent)) => {
                 // A matching request can observe the ongoing replacement,
                 // not overwrite the cause or its exact predecessor.
-                if !profile.flow_id_option.as_ref().is_some_and(|id| id.0 == intent.predecessor.0) {
+                if !profile
+                    .flow_id_option
+                    .as_ref()
+                    .is_some_and(|id| id.0 == intent.predecessor.0)
+                {
                     return conflict();
                 }
                 true
@@ -2567,14 +2607,19 @@ impl WakesInParts for RunningNexus {
                         // An explicit caller can take up a plain threshold
                         // refresh under its existing identity. Emergency
                         // provenance survives once native custody may exist.
-                        let pre_native = attempt.as_ref().is_none_or(proves_pre_native);
+                        let pre_native = attempt
+                            .as_ref()
+                            .is_none_or(ProvesPreNative::proves_pre_native);
                         if matches!(&cause, SuccessionCause::Ordered(_))
                             && (intent.succession_cause == SuccessionCause::Refresh
                                 || (pre_native && intent.succession_cause.is_automatic_refresh()))
-                            && self.store.owe_successor(SuccessorIntent {
-                                succession_cause: cause,
-                                ..intent.clone()
-                            }).is_err()
+                            && self
+                                .store
+                                .owe_successor(SuccessorIntent {
+                                    succession_cause: cause,
+                                    ..intent.clone()
+                                })
+                                .is_err()
                         {
                             return AtStop::Kept(KeptAtStop::StoreUnreadable);
                         }
@@ -3029,7 +3074,10 @@ impl crate::generated::overriding::ResumesPermaflowWork for RunningNexus {
             }
         }
         {
-            let _turn = self.dispatch_gate.lock().unwrap_or_else(|error| error.into_inner());
+            let _turn = self
+                .dispatch_gate
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
             self.rest_ended_awake(&address);
         }
         if let Ok(Some(metaflow)) = self.store.metaflow(&address)

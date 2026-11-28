@@ -26,6 +26,7 @@ use crate::herdr::launch::ClaimsNativeIdentity;
 use crate::herdr::launch::ConstructsHarnessCommand;
 use crate::launching::ReadsHarnessArguments;
 use crate::performing::Performs;
+use crate::restarting::ReadsRestartCustody;
 use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
@@ -338,7 +339,15 @@ impl SendsRequests for RunningNexus {
     }
 }
 
-impl RunningNexus {
+/// The recipient that can admit a new Send, including an in-flight replacement.
+trait FindsSendRecipient {
+    fn send_recipient(
+        &self,
+        address: &Address,
+    ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError>;
+}
+
+impl FindsSendRecipient for RunningNexus {
     fn send_recipient(
         &self,
         address: &Address,
@@ -351,10 +360,13 @@ impl RunningNexus {
         // An explicit replacement currently owns this address. If its
         // predecessor ended during the native gap, continue holding
         // admission for the replacement, not for a future fresh Start.
-        Ok(self.store.metaflow(address)?.and_then(|metaflow| match metaflow.state {
-            flow_ethos::State::Awake(id) => Some(id),
-            flow_ethos::State::Asleep => metaflow.past.0.last().cloned(),
-        }))
+        Ok(self
+            .store
+            .metaflow(address)?
+            .and_then(|metaflow| match metaflow.state {
+                flow_ethos::State::Awake(id) => Some(id),
+                flow_ethos::State::Asleep => metaflow.past.0.last().cloned(),
+            }))
     }
 }
 

@@ -13,8 +13,9 @@ use super::{
 };
 use crate::CarriesSignalFrames;
 use crate::store::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
-use crate::store::metaflow::SleepsMetaflows;
+use crate::store::metaflow::{MutatesMetaflows, SleepsMetaflows};
 use crate::store::queue_delivery::AccountsQueueDelivery;
+use crate::store::send_outcome::RecordsSendOutcomes;
 use sema_engine::{Engine, EngineOpen, QueryPlan, SchemaVersion};
 use std::{
     os::unix::net::UnixStream,
@@ -35,6 +36,14 @@ fn migration_recipient() -> signal_flow::Address {
     signal_flow::Address {
         aspect: signal_flow::Aspect::Field,
         topic: flow_ethos::Topic("migrationRecipient".into()),
+        model: signal_flow::Model::Sol,
+    }
+}
+
+fn migration_unstarted() -> signal_flow::Address {
+    signal_flow::Address {
+        aspect: signal_flow::Aspect::Field,
+        topic: flow_ethos::Topic("migrationUnstarted".into()),
         model: signal_flow::Model::Sol,
     }
 }
@@ -102,12 +111,25 @@ fn bind_socket(socket: &Path, address: signal_flow::Address) {
 #[ignore = "the migration process test starts this authenticated socket client"]
 fn current_socket_client_serves_request_operations() {
     let socket = PathBuf::from(std::env::var_os("FLOW_MIGRATION_SOCKET").unwrap());
+    wait_for_socket(&socket);
     match std::env::var("FLOW_MIGRATION_CLIENT_MODE")
         .unwrap()
         .as_str()
     {
         "sender" => {
             bind_socket(&socket, migration_sender());
+            assert_eq!(
+                socket_query(
+                    &socket,
+                    signal_flow::Input::Send(signal_flow::SendRequest {
+                        address: migration_unstarted(),
+                        sendable_message: signal_flow::SendableMessage::Soft(
+                            signal_flow::SendableRequest::Question("not admitted".into()),
+                        ),
+                    }),
+                ),
+                signal_flow::Output::Down(migration_unstarted())
+            );
             let question = socket_query(
                 &socket,
                 signal_flow::Input::Send(signal_flow::SendRequest {
@@ -361,14 +383,47 @@ fn request_binding_for(store: &FlowStore, logical_id: &str) -> RequestIdBinding 
         .unwrap_or_else(|| panic!("request binding for {logical_id}"))
 }
 
+/// The socket clients only test request operations, not native delivery.
+/// Give each endpoint its own confirmed seat in the private Memory, with
+/// no Herdr route, app-server endpoint or role through which to reach a
+/// native harness. The test records synthetic delivery receipts itself.
+fn seed_serving_seat(store: &FlowStore, address: &signal_flow::Address, flow_id: &str) {
+    use crate::generated::memory::{FlowRecord, Generation};
+    store
+        .engine
+        .commit_atomic(store.engine.begin_atomic_commit().assert(
+            store.flows,
+            FlowRecord {
+                flow_id: signal_flow::FlowId(flow_id.into()),
+                flow_type: signal_flow::FlowType("migration-fixture".into()),
+                origin: signal_flow::Origin::Unbound,
+                session_id_option: Some(signal_flow::SessionId(format!("fixture-{flow_id}"))),
+                harness_kind: signal_flow::HarnessKind::Codex,
+                endpoint_selection: signal_flow::EndpointSelection::Unavailable,
+                flow_lifecycle: signal_flow::FlowLifecycle::Active,
+                generation: Generation(1),
+            },
+        ))
+        .expect("private fixture seat is recorded");
+    assert!(
+        store
+            .awaken_metaflow(address, flow_id, 0)
+            .expect("private fixture seat takes the address")
+    );
+}
+
 /// Hands the oldest request queued at `address` to the flow it is awakened
 /// as, as a drain does: the pane writer's result recorded Delivered in the
 /// commit that takes it from the queue. Answers its logical delivery id.
 fn hand_over_oldest(store: &FlowStore, address: &signal_flow::Address, label: &str) -> String {
-    let oldest = store
+    let metaflow = store
         .metaflow(address)
         .expect("migrated metaflow reads")
-        .expect("migrated metaflow held")
+        .expect("migrated metaflow held");
+    let flow_ethos::State::Awake(flow_id) = metaflow.state else {
+        panic!("a synthetic hand-over needs an Awake seat")
+    };
+    let oldest = metaflow
         .queue
         .0
         .first()
@@ -378,7 +433,7 @@ fn hand_over_oldest(store: &FlowStore, address: &signal_flow::Address, label: &s
         store
             .record_hand_over(
                 address,
-                "current-delivery-flow",
+                &flow_id.0,
                 std::slice::from_ref(&oldest),
                 signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
@@ -512,35 +567,81 @@ fn serve_predecessor_once(binary: &Path, home: &Path, runtime: &Path, store: &Pa
     child.stop();
 }
 
+/// A helper can be started before the socket exists, so private Memory can
+/// bind its exact kernel process identity before the daemon opens it.
+struct SocketClient(Option<Child>);
+
+impl SocketClient {
+    fn start(socket: &Path, mode: &str, environment: &[(&str, &str)]) -> Self {
+        let mut command = Command::new(std::env::current_exe().expect("test executable resolves"));
+        command
+            .arg("--exact")
+            .arg("store::request_id_migration_process::current_socket_client_serves_request_operations")
+            .arg("--ignored")
+            .arg("--nocapture")
+            .env("FLOW_MIGRATION_SOCKET", socket)
+            .env("FLOW_MIGRATION_CLIENT_MODE", mode)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (name, value) in environment {
+            command.env(name, value);
+        }
+        Self(Some(command.spawn().expect("socket client starts")))
+    }
+
+    fn associate(&self, store: &FlowStore, address: signal_flow::Address, flow_id: &str) {
+        let process =
+            FlowStore::process_identity_for_pid(self.0.as_ref().expect("running client").id())
+                .expect("the waiting socket client's birth is observed");
+        let id = signal_flow::FlowId(flow_id.into());
+        assert_eq!(
+            store
+                .bind_metaflow(
+                    signal_flow::Bind_Data { address, process },
+                    Some(id.clone())
+                )
+                .expect("private fixture processes are associated before serving"),
+            signal_flow::Output::Bound(id),
+        );
+    }
+
+    fn finish(mut self, mode: &str) -> std::collections::BTreeMap<String, String> {
+        let output = self
+            .0
+            .take()
+            .expect("running client")
+            .wait_with_output()
+            .expect("socket client runs");
+        assert!(
+            output.status.success(),
+            "socket client {mode} failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        String::from_utf8(output.stdout)
+            .expect("socket client output is text")
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect()
+    }
+}
+
+impl Drop for SocketClient {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 fn run_socket_client(
     socket: &Path,
     mode: &str,
     environment: &[(&str, &str)],
 ) -> std::collections::BTreeMap<String, String> {
-    let mut command = Command::new(std::env::current_exe().expect("test executable resolves"));
-    command
-        .arg("--exact")
-        .arg("store::request_id_migration_process::current_socket_client_serves_request_operations")
-        .arg("--ignored")
-        .arg("--nocapture")
-        .env("FLOW_MIGRATION_SOCKET", socket)
-        .env("FLOW_MIGRATION_CLIENT_MODE", mode);
-    for (name, value) in environment {
-        command.env(name, value);
-    }
-    let output = command.output().expect("socket client runs");
-    assert!(
-        output.status.success(),
-        "socket client {mode} failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-    String::from_utf8(output.stdout)
-        .expect("socket client output is text")
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(name, value)| (name.to_owned(), value.to_owned()))
-        .collect()
+    SocketClient::start(socket, mode, environment).finish(mode)
 }
 
 fn inject_malformed_request_policy(store_path: &Path) {
@@ -758,11 +859,9 @@ fn actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without
         super::logical_delivery::SimplifiedReplyStanding::NoneOwed
     ));
 
-    assert!(
-        store
-            .awaken_metaflow(&recipient, "current-delivery-flow", 0)
-            .expect("migrated recipient awakens for current serving")
-    );
+    let recipient_flow = "a11ce0";
+    let sender_flow = "b0b001";
+    seed_serving_seat(&store, &recipient, recipient_flow);
     let open_order = request_binding_for(&store, &ids["open_order"]);
     deliver_oldest_migrated(&store, &recipient, &ids["open_order"], "current-order");
     assert_eq!(
@@ -778,11 +877,7 @@ fn actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without
     );
     let open_task = request_binding_for(&store, &ids["open_task"]);
     deliver_oldest_migrated(&store, &recipient, &ids["open_task"], "current-task");
-    assert!(
-        store
-            .awaken_metaflow(&sender, "current-delivery-flow", 0)
-            .expect("migrated sender awakens for current serving")
-    );
+    seed_serving_seat(&store, &sender, sender_flow);
     deliver_through_migrated(
         &store,
         &sender,
@@ -829,19 +924,10 @@ fn actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without
         &question.logical_delivery_id.0,
         "current-question",
     );
-    drop(store);
-
     let post_operation_runtime = tempfile::tempdir().expect("post-operation runtime");
-    let current_process = spawn_flow(
-        &current,
-        home.path(),
-        post_operation_runtime.path(),
-        &store_path,
-    );
     let current_socket = post_operation_runtime.path().join("flow.sock");
-    wait_for_socket(&current_socket);
-    let _served = run_socket_client(&current_socket, "sender", &[]);
-    let answered = run_socket_client(
+    let sending = SocketClient::start(&current_socket, "sender", &[]);
+    let receiving = SocketClient::start(
         &current_socket,
         "recipient",
         &[
@@ -849,13 +935,46 @@ fn actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without
             ("FLOW_MIGRATION_TASK", open_task.request_id.0.as_str()),
         ],
     );
+    // The real Bind calls confirm these exact associations, rather than
+    // replacing the routing seat with a new process-only binding.
+    sending.associate(&store, sender.clone(), sender_flow);
+    receiving.associate(&store, recipient.clone(), recipient_flow);
+    drop(store);
+    let current_process = spawn_flow(
+        &current,
+        home.path(),
+        post_operation_runtime.path(),
+        &store_path,
+    );
+    let _served = sending.finish("sender");
+    let answered = receiving.finish("recipient");
     current_process.stop();
     let between_processes = FlowStore::open_configured(&store_path)
         .expect("socket answers reopen before archive serving");
+    let unstarted = migration_unstarted();
     assert!(
         between_processes
-            .awaken_metaflow(&sender, "current-delivery-flow", 0)
-            .expect("socket answer target awakens for settlement")
+            .metaflow(&unstarted)
+            .expect("unstarted address reads")
+            .is_none(),
+        "a Down socket Send leaves no address or queue"
+    );
+    assert!(
+        between_processes
+            .read_every_delivery_snapshot(None)
+            .expect("delivery ledger reopens")
+            .delivery_snapshot_vector
+            .iter()
+            .all(|delivery| delivery.address != unstarted),
+        "a Down socket Send leaves no delivery in the ledger"
+    );
+    assert!(
+        between_processes
+            .read_send_outcomes()
+            .expect("send outcomes reopen")
+            .iter()
+            .all(|outcome| outcome.address_option.as_ref() != Some(&unstarted)),
+        "a Down socket Send leaves no recorded send outcome"
     );
     for (name, label) in [
         ("SOCKET_RESULT", "socket-result"),

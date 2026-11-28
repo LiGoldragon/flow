@@ -404,13 +404,15 @@ impl LaunchesFlows for RunningNexus {
                 Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
             }
             use crate::waking::PermitsAutomaticSuccessors;
-            match self.unresolved_restart_at(&profile.address).and_then(|restart| {
-                if restart {
-                    Ok(true)
-                } else {
-                    self.unresolved_successor(&profile.address, &launch_request_id)
-                }
-            }) {
+            match self
+                .unresolved_restart_at(&profile.address)
+                .and_then(|restart| {
+                    if restart {
+                        Ok(true)
+                    } else {
+                        self.unresolved_successor(&profile.address, &launch_request_id)
+                    }
+                }) {
                 Ok(false) => {}
                 Ok(true) => return Output::StartRejected(StartRejection::AddressAwake),
                 Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),

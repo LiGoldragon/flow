@@ -701,7 +701,9 @@ impl RestartsInSteps for RunningNexus {
             Ok(None) => {}
             Ok(Some(record)) => {
                 return match record.restart_phase {
-                    RestartPhase::Failed(_) | RestartPhase::Closed => refused(RestartRefusal::Asleep),
+                    RestartPhase::Failed(_) | RestartPhase::Closed => {
+                        refused(RestartRefusal::Asleep)
+                    }
                     RestartPhase::Interrupted(_) => refused(RestartRefusal::Interrupted),
                     _ => refused(RestartRefusal::Busy),
                 };
@@ -1068,7 +1070,10 @@ impl RestartsInSteps for RunningNexus {
         {
             return Reopening::Kept;
         }
-        let herdr_session_name = &resume_launch.composed_launch.launch_profile.herdr_session_name;
+        let herdr_session_name = &resume_launch
+            .composed_launch
+            .launch_profile
+            .herdr_session_name;
         if !self.proven_quiescent(&failed, &herdr_session_name.0) {
             eprintln!(
                 "flow-nexus: restart of flow {flow_id} stays Failed: its session is not proven held nowhere",
@@ -1745,7 +1750,10 @@ impl RunsExplicitRestart for RunningNexus {
             (self.closed_old(prepared), in_flight, address)
         };
         let result = self.restarted_after(flow_id, closed);
-        let _turn = self.dispatch_gate.lock().unwrap_or_else(|error| error.into_inner());
+        let _turn = self
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         drop(in_flight);
         if !matches!(result, Output::Restarted(_)) {
             use crate::waking::RestsEndedAwake;
@@ -1767,7 +1775,10 @@ impl ReadsRestartCustody for RunningNexus {
     /// A historical record is not an in-process replacement. Only a
     /// positively witnessed old harness can still be the running recipient.
     fn legacy_restart_recipient(&self, record: &RestartRecord) -> bool {
-        if !matches!(record.restart_phase, RestartPhase::Closing | RestartPhase::Failed(_)) {
+        if !matches!(
+            record.restart_phase,
+            RestartPhase::Closing | RestartPhase::Failed(_)
+        ) {
             return false;
         }
         let route = &record.old_seat.herdr_route;
@@ -1780,20 +1791,26 @@ impl ReadsRestartCustody for RunningNexus {
             return false;
         }
         self.herdr.pane_presence(&old) == PanePresence::Present
-            && record.old_seat.process_option.as_ref().is_some_and(|birth| {
-                self.herdr.harness_process(route, &record.native_session_id.0).as_ref() == Some(birth)
-            })
+            && record
+                .old_seat
+                .process_option
+                .as_ref()
+                .is_some_and(|birth| {
+                    self.herdr
+                        .harness_process(route, &record.native_session_id.0)
+                        .as_ref()
+                        == Some(birth)
+                })
     }
 
-    fn unresolved_restart_at(
-        &self,
-        address: &signal_flow::Address,
-    ) -> Result<bool, StoreError> {
+    fn unresolved_restart_at(&self, address: &signal_flow::Address) -> Result<bool, StoreError> {
         use crate::waking::HoldsWakingMetaflows;
         Ok(self.restarting.is_waking(address)
-            || self.store.restart_records()?.iter().any(
-                |record| &record.address == address && !self.restart_custody_clear(record),
-            ))
+            || self
+                .store
+                .restart_records()?
+                .iter()
+                .any(|record| &record.address == address && !self.restart_custody_clear(record)))
     }
 
     fn restart_custody_clear(&self, record: &RestartRecord) -> bool {
@@ -1807,7 +1824,9 @@ impl ReadsRestartCustody for RunningNexus {
             {
                 self.proven_quiescent(record, &pane.herdr_session_name.0)
             }
-            RestartPhase::Opening | RestartPhase::Spawning(_) | RestartPhase::Interrupted(_) => false,
+            RestartPhase::Opening | RestartPhase::Spawning(_) | RestartPhase::Interrupted(_) => {
+                false
+            }
         }
     }
 }

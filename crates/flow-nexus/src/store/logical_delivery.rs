@@ -158,7 +158,12 @@ impl RecordsQueueWrites for FlowStore {
         };
         let exact = match &stored.metaflow.state {
             flow_ethos::State::Awake(id) => id.0 == flow_id,
-            flow_ethos::State::Asleep => stored.metaflow.past.0.last().is_some_and(|id| id.0 == flow_id),
+            flow_ethos::State::Asleep => stored
+                .metaflow
+                .past
+                .0
+                .last()
+                .is_some_and(|id| id.0 == flow_id),
         };
         if !exact || self.fresh_cohort(address)?.is_some() {
             return Ok(false);
@@ -167,14 +172,16 @@ impl RecordsQueueWrites for FlowStore {
         let mut rejected = Vec::new();
         for entry in &stored.metaflow.queue.0 {
             if self.queue_entry_is_writable(entry)?
-                && !unsettled.iter().any(|attempt| match &attempt.queue_evidence {
-                    meta_signal_flow::QueueEvidence::Logical(held) => {
-                        held.logical_delivery_id == entry.logical_delivery_id
-                    }
-                    // An old attempt without logical identity cannot safely
-                    // be distinguished from a queue entry in this address.
-                    _ => true,
-                })
+                && !unsettled
+                    .iter()
+                    .any(|attempt| match &attempt.queue_evidence {
+                        meta_signal_flow::QueueEvidence::Logical(held) => {
+                            held.logical_delivery_id == entry.logical_delivery_id
+                        }
+                        // An old attempt without logical identity cannot safely
+                        // be distinguished from a queue entry in this address.
+                        _ => true,
+                    })
             {
                 rejected.push(entry.clone());
             }
@@ -182,11 +189,20 @@ impl RecordsQueueWrites for FlowStore {
         if rejected.is_empty() {
             return Ok(stored.metaflow.queue.0.is_empty());
         }
-        let ids: std::collections::HashSet<_> =
-            rejected.iter().map(|entry| &entry.logical_delivery_id).collect();
-        stored.metaflow.queue.0.retain(|entry| !ids.contains(&entry.logical_delivery_id));
+        let ids: std::collections::HashSet<_> = rejected
+            .iter()
+            .map(|entry| &entry.logical_delivery_id)
+            .collect();
+        stored
+            .metaflow
+            .queue
+            .0
+            .retain(|entry| !ids.contains(&entry.logical_delivery_id));
         let cleared = stored.metaflow.queue.0.is_empty();
-        let commit = self.engine.begin_atomic_commit().mutate(self.metaflows, stored);
+        let commit = self
+            .engine
+            .begin_atomic_commit()
+            .mutate(self.metaflows, stored);
         // This is an admitted delivery's terminal outcome, not a new
         // Send's synchronous Down response. Failed.Asleep is the durable
         // delivery state projected to the sender as RecipientUnavailable.
@@ -199,7 +215,10 @@ impl RecordsQueueWrites for FlowStore {
         )?;
         for entry in &rejected {
             if self.reminder(&entry.logical_delivery_id.0)?.is_some() {
-                commit = commit.retract(self.reminders, RecordKey::new(entry.logical_delivery_id.0.clone()));
+                commit = commit.retract(
+                    self.reminders,
+                    RecordKey::new(entry.logical_delivery_id.0.clone()),
+                );
             }
         }
         self.engine.commit_atomic(commit)?;

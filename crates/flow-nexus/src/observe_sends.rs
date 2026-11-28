@@ -98,7 +98,8 @@ impl ObservesLogicalSends for RunningNexus {
             }
             for snapshot in &observation.delivery_snapshot_vector {
                 if matches!(selection, SendSelection::Sent(_))
-                    && snapshot.delivery_state == signal_flow::DeliveryState::Failed(Refusal::Asleep)
+                    && snapshot.delivery_state
+                        == signal_flow::DeliveryState::Failed(Refusal::Asleep)
                 {
                     send(&Output::Failed(signal_flow::VisibleSendFailure::Admitted(
                         signal_flow::VisibleSendFailure_Admitted_Data {

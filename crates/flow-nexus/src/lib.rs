@@ -102,6 +102,7 @@ pub mod sending;
 pub mod store;
 pub mod store_check;
 pub mod submission;
+mod taking_down;
 #[cfg(test)]
 mod test_faults;
 pub mod title;
@@ -358,11 +359,11 @@ impl Dispatches for RunningNexus {
     /// takes it.
     fn dispatch(&self, query: Input) -> Output {
         match query {
-            Input::Start(profile) => {
+            Input::StartProfile(profile) => {
                 if let Err(rejection) = self.harness_arguments(&profile.address) {
                     return Output::StartRejected(rejection);
                 }
-                self.dispatch_from(Input::Start(profile), Origin::Unbound)
+                self.dispatch_from(Input::StartProfile(profile), Origin::Unbound)
             }
             Input::Launch(launch) => match self.declared_launch(launch) {
                 Ok(query) => self.dispatch(query),
@@ -385,6 +386,15 @@ impl Dispatches for RunningNexus {
         &self,
         address: &signal_flow::Address,
     ) -> Result<crate::store::handover::HandoverWriter, signal_flow::HandoverRefusal> {
+        use crate::store::down::RecordsDown;
+        if self
+            .store
+            .down(address)
+            .map_err(|error| signal_flow::HandoverRefusal::Store(error.to_string()))?
+            .is_some()
+        {
+            return Err(signal_flow::HandoverRefusal::UnknownFlow);
+        }
         let Some(metaflow) = self
             .store
             .metaflow(address)
@@ -503,11 +513,21 @@ struct OrdinaryCall<'nexus> {
 }
 
 impl signal_flow::Answering for OrdinaryCall<'_> {
-    fn start(
+    fn start_profile(
         &self,
         launch_profile: &signal_flow::LaunchProfile,
     ) -> Result<signal_flow::Launched, Output> {
+        use crate::store::down::RecordsDown;
         let nexus = self.nexus;
+        match nexus.store.down(&launch_profile.address) {
+            Ok(None) => {}
+            Ok(Some(_)) => return Err(Output::StartRejected(StartRejection::StartRequired)),
+            Err(_) => {
+                return Err(Output::StartRejected(
+                    StartRejection::LaunchPersistenceRefused,
+                ));
+            }
+        }
         let answered = match nexus.settled(launch_profile) {
             Some(settled) => settled,
             None => {
@@ -530,6 +550,21 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
             Output::Started(launched) => Ok(launched),
             other => Err(other),
         }
+    }
+
+    // New requests are appended without moving the old wire ordinals.
+    // Their public result is selected explicitly, not by ordinal pairing.
+    fn start(
+        &self,
+        address: &signal_flow::Address,
+    ) -> Result<signal_flow::PromptDeliveryIntent, Output> {
+        use crate::taking_down::ControlsDownAddresses;
+        Err(self.nexus.start_address(address, self.origin.clone()))
+    }
+
+    fn take_down(&self, address: &signal_flow::Address) -> Result<StartRejection, Output> {
+        use crate::taking_down::ControlsDownAddresses;
+        Err(self.nexus.take_down_address(address))
     }
 
     // Off the gate: the refresh takes it for each of its steps.
@@ -847,8 +882,18 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     }
 
     fn current(&self, address: &signal_flow::Address) -> Result<signal_flow::Current_Data, Output> {
+        use crate::store::down::RecordsDown;
         use crate::waking::RestsEndedAwake;
         let nexus = self.nexus;
+        match nexus.store.down(address) {
+            Ok(Some(_)) => return Ok(signal_flow::Current_Data::Down),
+            Ok(None) => {}
+            Err(error) => {
+                return Err(Output::Refused(signal_flow::Refusal::Store(
+                    error.to_string(),
+                )));
+            }
+        }
         nexus.rest_ended_awake(address);
         match nexus.store.current_metaflow(address) {
             Ok(Output::Current(current)) => Ok(current),
@@ -1589,6 +1634,16 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let seat = nexus.seat_named(Subject::Named(set_state.flow_id.clone()))?;
+        use crate::store::down::RecordsDown;
+        if set_state.state == meta_signal_flow::State::Down
+            || !matches!(nexus.store.down(&seat.address), Ok(None))
+        {
+            return Err(meta_signal_flow::Output::Refused(
+                meta_signal_flow::Refused_Data::StoreRefused(meta_signal_flow::StoreFailure(
+                    "Use TakeDown or Start at the address.".into(),
+                )),
+            ));
+        }
         nexus.record_override(Transitioned {
             seat,
             transition: set_state.state.overridden(),
@@ -1741,6 +1796,16 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        use crate::store::down::RecordsDown;
+        match nexus.store.down(address) {
+            Ok(None) => {}
+            Ok(Some(_)) => return unrenewed(RefreshRejection::NotAwake),
+            Err(error) => {
+                return Err(Output::Refused(Refused_Data::StoreRefused(StoreFailure(
+                    error.to_string(),
+                ))));
+            }
+        }
         let Some(lock) = nexus.waking.hold(address) else {
             return unrenewed(RefreshRejection::Locked);
         };
@@ -1921,6 +1986,12 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let seat = nexus.seat_named(Subject::Named(flow_id.clone()))?;
+        {
+            use crate::store::down::RecordsDown;
+            if !matches!(nexus.store.down(&seat.address), Ok(None)) {
+                return Err(Output::Refused(Refused_Data::Restarting(flow_id.clone())));
+            }
+        }
         let node = match nexus.store.flow_node(&flow_id.0) {
             Ok(Some(node)) => node,
             Ok(None) => return Err(Output::Refused(Refused_Data::UnknownFlow(flow_id.clone()))),
@@ -3230,7 +3301,9 @@ impl DispatchesSerially for RunningNexus {
     }
 
     fn dispatch_serially(&self, query: Input, origin: Origin) -> Output {
-        if let Input::Refresh(_)
+        if let Input::Start(_)
+        | Input::TakeDown(_)
+        | Input::Refresh(_)
         | Input::Replace(_)
         | Input::Restart(_)
         | Input::DeliverAll(_)
@@ -3569,6 +3642,7 @@ mod tests {
     mod snapshot_sends;
     mod start_admission;
     mod submission;
+    mod taking_down;
     mod transitions;
     mod turn_ends;
     mod waking;
@@ -7630,7 +7704,7 @@ mod tests {
         fresh.profile.address = address.clone();
         // The Start gives the stale hold back before anything launches; the
         // fixture's Herdr refuses what follows.
-        let response = fixture.nexus.dispatch(Input::Start(fresh.request()));
+        let response = fixture.nexus.dispatch(Input::StartProfile(fresh.request()));
         assert!(
             !matches!(
                 response,
@@ -7667,7 +7741,9 @@ mod tests {
         let mut second = fixture.staged_launch("second-request", None);
         second.profile.address = address;
         assert_eq!(
-            fixture.nexus.dispatch(Input::Start(second.request())),
+            fixture
+                .nexus
+                .dispatch(Input::StartProfile(second.request())),
             Output::StartRejected(StartRejection::AddressAwake)
         );
         assert_eq!(
@@ -7713,13 +7789,16 @@ mod tests {
         let mut second = fixture.staged_launch("second-request", None);
         second.profile.address = address.clone();
         assert_eq!(
-            fixture.nexus.dispatch(Input::Start(second.request())),
+            fixture
+                .nexus
+                .dispatch(Input::StartProfile(second.request())),
             Output::StartRejected(StartRejection::AddressAwake),
             "another unsettled launch names the Address"
         );
 
         seat.write_receipt();
-        let Output::Started(started) = fixture.nexus.dispatch(Input::Start(seat.request())) else {
+        let Output::Started(started) = fixture.nexus.dispatch(Input::StartProfile(seat.request()))
+        else {
             panic!("the observed launch starts")
         };
         let metaflow = fixture
@@ -7753,7 +7832,9 @@ mod tests {
 
         let launched = fs::read_to_string(&calls).unwrap_or_default();
         assert_eq!(
-            fixture.nexus.dispatch(Input::Start(second.request())),
+            fixture
+                .nexus
+                .dispatch(Input::StartProfile(second.request())),
             Output::StartRejected(StartRejection::AddressAwake),
             "the Address is Awake as a live flow"
         );
@@ -7794,7 +7875,9 @@ mod tests {
         );
         assert!(pending.launch_status_outcome_option.is_none());
         started.write_receipt();
-        let Output::Started(outcome) = fixture.nexus.dispatch(Input::Start(started.request()))
+        let Output::Started(outcome) = fixture
+            .nexus
+            .dispatch(Input::StartProfile(started.request()))
         else {
             panic!("the observed launch starts")
         };
@@ -7816,7 +7899,9 @@ mod tests {
         let mut rejected = fixture.staged_launch("rejected-request", None);
         rejected.profile.model_name = flow_ethos::ModelName("claude-fixture".into());
         fixture.configure_model_of(&rejected.profile);
-        let rejection = fixture.nexus.dispatch(Input::Start(rejected.request()));
+        let rejection = fixture
+            .nexus
+            .dispatch(Input::StartProfile(rejected.request()));
         assert_eq!(rejection, Output::StartRejected(pane_unopened()));
         assert_inspection_outcome(
             fixture
@@ -7829,7 +7914,9 @@ mod tests {
             None,
         );
         assert_eq!(
-            fixture.nexus.dispatch(Input::Start(rejected.request())),
+            fixture
+                .nexus
+                .dispatch(Input::StartProfile(rejected.request())),
             rejection,
             "a settled rejection is not launched again"
         );

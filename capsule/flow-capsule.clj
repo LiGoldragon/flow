@@ -781,8 +781,8 @@
   (first (filter #(str/starts-with? % (str "Configure." family ".")) lines)))
 
 (defn start-datom
-  "The explicit Start for a declared capsule seat, without a predecessor.
-  Start's workspace is resolved by the server from the actual declaration."
+  "The low-level StartProfile for a declared capsule seat, without a predecessor.
+  Its workspace is resolved by the server from the actual declaration."
   [lines addr prompt request-id]
   (let [[_ _ _ system prompt-modules kind tool-set _ _ purpose _ effort]
         (declared-seat (configuration-line lines "Metaflows") addr)
@@ -800,7 +800,7 @@
         instruction (if (str/blank? (:string purpose)) prompt (str (:string purpose) "\n\n" prompt))]
     (when-not (and system prompt-modules kind tool-set model-name (some? native-effort))
       (throw (ex-info "cannot compose an explicit Start without a capsule declaration and model" {:address addr})))
-    (str "Start.{ " request-id " " (datom-text system) " " (datom-text prompt-modules)
+    (str "StartProfile.{ " request-id " " (datom-text system) " " (datom-text prompt-modules)
          " Predecessors.0 " addr " " (datom-text model-name) " " (datom-text {:string native-effort})
          " None " session " None " kind " " (datom-text tool-set)
          " " (datom-text {:string instruction}) " }")))

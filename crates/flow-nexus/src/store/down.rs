@@ -1,0 +1,452 @@
+//! Address-scoped custody of an operator's TakeDown and its explicit Start.
+//! The incumbent metaflow and hold layouts stay unchanged: the ordinary
+//! lineage is asleep while this additional authority makes the address Down.
+
+use super::address_hold::HoldsLaunchAddress;
+use super::current_seat::{RecordsCurrentSeats, SeatEvent};
+use super::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
+use super::launch_cleanup::{CompletesCleanup, KeepsLaunchCleanups};
+use super::logical_delivery::StagesDownQueue;
+use super::pending_reap::ReassignsPendingReaps;
+use super::{
+    AnnouncesLaunchChanges, FlowStore, LaunchOutcome, ManagesMetaflowState, NamesLiveFlow,
+    ReadsFlowMemory, ReadsFlowStore, ReadsLaunchAttempt, RecordsLaunchOutcome, StoreError,
+};
+use crate::generated::memory::{Cause, Flow, Moment, Transition};
+use crate::reminding::CountsUnixSeconds;
+use sema_engine::{
+    AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
+    SchemaHash, TableDescriptor, TableName,
+};
+use signal_flow::{Address, FlowId, FlowLifecycle, LaunchRequestId, Process};
+
+pub(super) const TABLE: &str = "flow_nexus_down_permaflows";
+pub(super) const FAMILY: &str = "flow-nexus-down-permaflow";
+pub(super) const SCHEMA: &str = "flow-nexus-down-permaflow-v1";
+
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum DownPhase {
+    /// The exact old seat is fenced but may still have native custody.
+    TakingDown,
+    /// The address and its frozen crystals have no live seat.
+    Down,
+    /// Only this explicit request may start the next seat.
+    Starting(LaunchRequestId),
+}
+
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DownRecord {
+    pub(crate) address: Address,
+    pub(crate) flow_id: Option<FlowId>,
+    pub(crate) process: Option<Process>,
+    pub(crate) phase: DownPhase,
+    pub(crate) crystals: String,
+}
+
+impl EngineRecord for DownRecord {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(FlowStore::address_record_key(&self.address))
+    }
+}
+
+impl MemoryDefinition for DownRecord {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(SCHEMA)
+    }
+}
+
+pub(super) trait DescribesDownTable {
+    fn descriptor() -> TableDescriptor<DownRecord>;
+}
+
+impl DescribesDownTable for DownRecord {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            TableName::new(TABLE),
+            FamilyName::new(FAMILY),
+            Self::schema_hash(),
+        )
+    }
+}
+
+pub(crate) trait RecordsDown {
+    fn down(&self, address: &Address) -> Result<Option<DownRecord>, StoreError>;
+    fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError>;
+
+    /// Fence before close; a retry keeps the exact original target and crystals.
+    /// A target of None represents TakeDown of an already-unoccupied address.
+    fn begin_take_down(
+        &self,
+        address: &Address,
+        flow_id: Option<&str>,
+        process: Option<Process>,
+        crystals: String,
+    ) -> Result<bool, StoreError>;
+
+    /// The operation has proved native custody clear. This write settles all
+    /// safely undelivered work, ends the exact flow and publishes Down.
+    fn finish_take_down(
+        &self,
+        address: &Address,
+        flow_id: Option<&str>,
+    ) -> Result<bool, StoreError>;
+
+    fn authorize_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError>;
+
+    /// Some(empty) is authorization for an explicitly empty first prompt.
+    fn down_start_crystals(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<Option<String>, StoreError>;
+
+    /// Give back authority only when the request could not have a live effect.
+    fn release_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError>;
+}
+
+pub(super) trait ConfirmsDownStart {
+    fn taken_down_flow(&self, flow_id: &str) -> Result<bool, StoreError>;
+    fn stage_down_confirmation(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        commit: AtomicCommit,
+    ) -> Result<AtomicCommit, StoreError>;
+}
+
+trait ChecksDownCustody {
+    fn take_down_matches(
+        &self,
+        address: &Address,
+        flow_id: Option<&str>,
+    ) -> Result<bool, StoreError>;
+    fn released_start_custody(&self, request: &LaunchRequestId) -> Result<bool, StoreError>;
+    fn stage_take_down_transition(
+        &self,
+        address: &Address,
+        flow_id: &str,
+        commit: AtomicCommit,
+    ) -> Result<AtomicCommit, StoreError>;
+}
+
+impl ChecksDownCustody for FlowStore {
+    fn take_down_matches(
+        &self,
+        address: &Address,
+        flow_id: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        Ok(match (self.stored_metaflow(address)?, flow_id) {
+            (None, None) => true,
+            (Some(stored), Some(expected)) => match &stored.metaflow.state {
+                flow_ethos::State::Awake(id) => id.0 == expected,
+                flow_ethos::State::Asleep => stored
+                    .metaflow
+                    .past
+                    .0
+                    .last()
+                    .is_some_and(|id| id.0 == expected),
+            },
+            (Some(stored), None) => stored.metaflow.state == flow_ethos::State::Asleep,
+            (None, Some(_)) => false,
+        })
+    }
+
+    fn released_start_custody(&self, request: &LaunchRequestId) -> Result<bool, StoreError> {
+        let Some(attempt) = self.launch_attempt(&request.0)? else {
+            return Ok(true);
+        };
+        let terminal = self.launch_outcome(&request.0)?.is_some();
+        Ok(terminal
+            && (attempt.proves_pre_native()
+                || self
+                    .launch_cleanup(&request.0)?
+                    .is_some_and(|cleanup| cleanup.is_complete())))
+    }
+
+    fn stage_take_down_transition(
+        &self,
+        address: &Address,
+        flow_id: &str,
+        commit: AtomicCommit,
+    ) -> Result<AtomicCommit, StoreError> {
+        let id = FlowId(flow_id.into());
+        let records = self.engine.match_records(QueryPlan::key(
+            self.flow_transitions,
+            RecordKey::new(flow_id),
+        ))?;
+        let (mut flow, existed) = match records.records() {
+            [] => (
+                Flow {
+                    flow_id: id,
+                    address: address.clone(),
+                    transition_vector: Vec::new(),
+                },
+                false,
+            ),
+            [flow] if flow.address == *address => (flow.clone(), true),
+            _ => return Err(StoreError::StateInvariant),
+        };
+        flow.transition_vector.push(Transition {
+            state: meta_signal_flow::State::Down,
+            cause: Cause::Overridden,
+            moment: Moment(std::time::SystemTime::now().seconds_since_epoch()),
+        });
+        Ok(if existed {
+            commit.mutate(self.flow_transitions, flow)
+        } else {
+            commit.assert(self.flow_transitions, flow)
+        })
+    }
+}
+
+impl RecordsDown for FlowStore {
+    fn down(&self, address: &Address) -> Result<Option<DownRecord>, StoreError> {
+        let found = self.engine.match_records(QueryPlan::key(
+            self.down_permaflows,
+            RecordKey::new(Self::address_record_key(address)),
+        ))?;
+        match found.records() {
+            [] => Ok(None),
+            [row] => Ok(Some(row.clone())),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+
+    fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError> {
+        let attempts = self
+            .engine
+            .match_records(QueryPlan::all(self.launch_attempts))?;
+        for stored in attempts.records() {
+            let attempt = &stored.launch_attempt;
+            if attempt.launch_profile.address != *address {
+                continue;
+            }
+            match self.launch_outcome(&attempt.launch_request_id.0)? {
+                Some(
+                    LaunchOutcome::Started(_)
+                    | LaunchOutcome::Replaced(_)
+                    | LaunchOutcome::ReapPending(_)
+                    | LaunchOutcome::HandoverPending(_)
+                    | LaunchOutcome::HandoverSuperseded(_),
+                ) => {}
+                Some(_) if self.released_start_custody(&attempt.launch_request_id)? => {}
+                _ => return Ok(true),
+            }
+        }
+        Ok(false)
+    }
+
+    fn begin_take_down(
+        &self,
+        address: &Address,
+        flow_id: Option<&str>,
+        process: Option<Process>,
+        crystals: String,
+    ) -> Result<bool, StoreError> {
+        if let Some(existing) = self.down(address)? {
+            return Ok(!matches!(existing.phase, DownPhase::Starting(_))
+                && existing.flow_id.as_ref().map(|id| id.0.as_str()) == flow_id);
+        }
+        if (process.is_some() && flow_id.is_none()) || !self.take_down_matches(address, flow_id)? {
+            return Ok(false);
+        }
+        let row = DownRecord {
+            address: address.clone(),
+            flow_id: flow_id.map(|id| FlowId(id.into())),
+            process,
+            phase: DownPhase::TakingDown,
+            crystals,
+        };
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .assert(self.down_permaflows, row),
+        )?;
+        self.launch_changes.announce();
+        Ok(true)
+    }
+
+    fn finish_take_down(
+        &self,
+        address: &Address,
+        flow_id: Option<&str>,
+    ) -> Result<bool, StoreError> {
+        let _queue_writer = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _state_writer = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(mut row) = self.down(address)? else {
+            return Ok(false);
+        };
+        if row.flow_id.as_ref().map(|id| id.0.as_str()) != flow_id {
+            return Ok(false);
+        }
+        if row.phase == DownPhase::Down {
+            return Ok(true);
+        }
+        if row.phase != DownPhase::TakingDown
+            || !self.take_down_matches(address, flow_id)?
+            || self.fresh_cohort(address)?.is_some()
+        {
+            return Ok(false);
+        }
+
+        let mut commit = self.engine.begin_atomic_commit();
+        if let Some(mut stored) = self.stored_metaflow(address)? {
+            let (queued, cleared) = self.stage_down_queue(address, &mut stored, commit)?;
+            if !cleared {
+                return Ok(false);
+            }
+            if let flow_ethos::State::Awake(id) = &stored.metaflow.state {
+                stored.metaflow.past.0.retain(|previous| previous != id);
+                stored.metaflow.past.0.push(id.clone());
+                stored.metaflow.state = flow_ethos::State::Asleep;
+            }
+            commit = queued.mutate(self.metaflows, stored);
+        }
+        if let Some(flow_id) = flow_id {
+            if self.address_hold(flow_id)?.is_some() {
+                return Ok(false);
+            }
+            let Some(mut flow) = self.flow(flow_id)? else {
+                return Ok(false);
+            };
+            if flow.flow_lifecycle.is_live() {
+                flow.flow_lifecycle = FlowLifecycle::Stopped;
+                commit = commit.mutate(self.flows, flow);
+            }
+            commit = self.stage_current_event(commit, flow_id, SeatEvent::Ended)?;
+            commit = self.stage_take_down_transition(address, flow_id, commit)?;
+        }
+        if let Some(binding) = self.stored_metaflow_process(address)? {
+            commit = commit.retract(self.metaflow_processes, binding.record_key());
+        }
+        commit = self.sender_locks_released(address, commit)?;
+        commit = self.reaps_reassigned(address, None, commit)?.commit;
+        row.phase = DownPhase::Down;
+        #[cfg(test)]
+        {
+            use crate::test_faults::{InjectsCrashes, RefusedWrite};
+            self.faults.attempted("FlowEnded");
+            if self.faults.refused_now(RefusedWrite::FlowEnded) {
+                return Err(StoreError::StateInvariant);
+            }
+        }
+        self.engine
+            .commit_atomic(commit.mutate(self.down_permaflows, row))?;
+        #[cfg(test)]
+        crate::test_faults::InjectsCrashes::crash_if_armed(
+            &self.faults,
+            crate::test_faults::CrashPoint::AfterFlowEnded,
+        );
+        self.launch_changes.announce();
+        Ok(true)
+    }
+
+    fn authorize_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        let Some(mut row) = self.down(address)? else {
+            return Ok(false);
+        };
+        match &row.phase {
+            DownPhase::TakingDown => return Ok(false),
+            DownPhase::Starting(active) if active == request => return Ok(true),
+            DownPhase::Starting(active) if !self.released_start_custody(active)? => {
+                return Ok(false);
+            }
+            DownPhase::Starting(_) | DownPhase::Down => {}
+        }
+        if self.launch_attempt(&request.0)?.is_some() || self.launch_outcome(&request.0)?.is_some()
+        {
+            return Ok(false);
+        }
+        row.phase = DownPhase::Starting(request.clone());
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .mutate(self.down_permaflows, row),
+        )?;
+        self.launch_changes.announce();
+        Ok(true)
+    }
+
+    fn down_start_crystals(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<Option<String>, StoreError> {
+        Ok(self.down(address)?.and_then(|row| match row.phase {
+            DownPhase::Starting(current) if current == *request => Some(row.crystals),
+            _ => None,
+        }))
+    }
+
+    fn release_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        let Some(mut row) = self.down(address)? else {
+            return Ok(false);
+        };
+        if !matches!(&row.phase, DownPhase::Starting(current) if current == request)
+            || !self.released_start_custody(request)?
+        {
+            return Ok(false);
+        }
+        row.phase = DownPhase::Down;
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .mutate(self.down_permaflows, row),
+        )?;
+        self.launch_changes.announce();
+        Ok(true)
+    }
+}
+
+impl ConfirmsDownStart for FlowStore {
+    fn taken_down_flow(&self, flow_id: &str) -> Result<bool, StoreError> {
+        Ok(self
+            .engine
+            .match_records(QueryPlan::all(self.down_permaflows))?
+            .records()
+            .iter()
+            .any(|row| row.flow_id.as_ref().is_some_and(|id| id.0 == flow_id)))
+    }
+
+    fn stage_down_confirmation(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        commit: AtomicCommit,
+    ) -> Result<AtomicCommit, StoreError> {
+        match self.down(address)? {
+            None => Ok(commit),
+            Some(row) if row.phase == DownPhase::Starting(request.clone()) => {
+                Ok(commit.retract(self.down_permaflows, row.record_key()))
+            }
+            Some(_) => Err(StoreError::StateInvariant),
+        }
+    }
+}

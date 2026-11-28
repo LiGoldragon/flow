@@ -255,6 +255,17 @@ impl RecordsTransitions for FlowStore {
     }
 
     fn state_of(&self, asked: AskedFlow) -> Result<Option<State>, StoreError> {
+        let rows = self.engine.match_records(QueryPlan::key(
+            self.flow_transitions,
+            RecordKey::new(asked.0.0.clone()),
+        ))?;
+        if rows.records().iter().any(|flow| {
+            flow.transition_vector
+                .iter()
+                .any(|entry| entry.state == State::Down)
+        }) {
+            return Ok(Some(State::Down));
+        }
         Ok(match self.current_seat(&asked.0.0)? {
             CurrentSeatRead::NoRecord => None,
             CurrentSeatRead::Known(row) => Some(match row.seat_standing {

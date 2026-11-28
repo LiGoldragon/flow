@@ -185,7 +185,7 @@ pub(crate) trait DiscardsCreatedPane {
 }
 
 /// What Herdr and the kernel show of a seat's harness.
-trait FindsSeatProcesses {
+pub(crate) trait FindsSeatProcesses {
     /// The foreground process of the pane that runs `session`: its argv
     /// names it after `--session-id` or `--resume` (Claude) or `resume` (a
     /// Codex TUI attached to its thread), or Claude's own record of the
@@ -737,6 +737,12 @@ impl RestartsInSteps for RunningNexus {
             Ok(None) => return refused(RestartRefusal::Unsupported),
             Err(error) => return Err(Box::new(error.refused())),
         };
+        use crate::store::down::RecordsDown;
+        match self.store.down(&address) {
+            Ok(None) => {}
+            Ok(Some(_)) => return refused(RestartRefusal::Asleep),
+            Err(error) => return Err(Box::new(error.refused())),
+        }
         if self.waking.is_waking(&address) || !matches!(self.store.address_hold(flow_id), Ok(None))
         {
             return refused(RestartRefusal::Busy);

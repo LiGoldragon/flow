@@ -52,14 +52,14 @@ const HARNESS: &str =
 
 /// The world a restart runs in: the fresh fixture Herdr, the seat it
 /// restarts, and the old harness, reaped when it is closed.
-struct RestartWorld {
-    fresh: FreshWorld,
+pub(super) struct RestartWorld {
+    pub(super) fresh: FreshWorld,
     seat: LaunchedClaude,
     /// The agent name abc123's route records.
     old_agent: String,
 }
 
-trait SeatsRestartWorld {
+pub(super) trait SeatsRestartWorld {
     /// abc123 launched, Active, Awake at `{ Mind flow Sol }` and resting in
     /// w1:p3; `alive` keeps its harness running there.
     fn restart_world(&mut self, alive: bool) -> RestartWorld;
@@ -302,7 +302,7 @@ fn restart_is_refused(fixture: &NexusFixture) {
     assert!(matches!(answer, Output::RestartRefused(_)), "{answer:?}");
 }
 
-fn settle_original_launch(fixture: &NexusFixture, world: &RestartWorld) {
+pub(super) fn settle_original_launch(fixture: &NexusFixture, world: &RestartWorld) {
     use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
     let original = node(fixture);
     fixture
@@ -324,7 +324,7 @@ fn start_at_restart_address(fixture: &NexusFixture, world: &RestartWorld) -> Out
     profile.launch_request_id = signal_flow::LaunchRequestId("start-after-legacy-restart".into());
     profile.flow_kind = signal_flow::FlowKind::Simplified;
     profile.instruction_prompt.0.clear();
-    fixture.nexus.dispatch(Input::Start(profile))
+    fixture.nexus.dispatch(Input::StartProfile(profile))
 }
 
 fn restarted(fixture: &NexusFixture) -> Output {

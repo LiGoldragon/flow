@@ -17,7 +17,7 @@ fn a_sol_start_needs_no_other_seat() {
     configure(&fixture, &[(Model::Sol, "gpt-6-sol")]);
     let secondary = seat(Aspect::Mind, Model::Sol, "gpt-6-sol", "secondary-request");
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(secondary)),
+        fixture.nexus.dispatch(Input::StartProfile(secondary)),
         Output::StartRejected(pane_unopened())
     );
 }
@@ -36,7 +36,7 @@ fn a_start_waits_for_no_other_models_seat() {
     let mut astra = seat(Aspect::Mind, Model::Astra, "gpt-6-sol", "astra-request");
     astra.address.topic = flow_ethos::Topic("topics".into());
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(astra.clone())),
+        fixture.nexus.dispatch(Input::StartProfile(astra.clone())),
         Output::StartRejected(pane_unopened())
     );
     assert!(
@@ -84,7 +84,7 @@ fn a_topic_that_is_not_camel_case_is_refused_at_start_and_configure() {
         let mut start = seat(Aspect::Mind, Model::Sol, "gpt-6-sol", "topic-request");
         start.address.topic = flow_ethos::Topic(topic.into());
         assert_eq!(
-            fixture.nexus.dispatch(Input::Start(start)),
+            fixture.nexus.dispatch(Input::StartProfile(start)),
             Output::StartRejected(StartRejection::TopicRefused(flow_ethos::Topic(
                 topic.into()
             ))),
@@ -129,7 +129,7 @@ fn a_topic_that_is_not_camel_case_is_refused_at_start_and_configure() {
     let mut kept = seat(Aspect::Mind, Model::Sol, "gpt-6-sol", "kept-request");
     kept.address.topic = flow_ethos::Topic("primaryCommitting".into());
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(kept)),
+        fixture.nexus.dispatch(Input::StartProfile(kept)),
         Output::StartRejected(pane_unopened())
     );
     let attempt = fixture
@@ -247,7 +247,7 @@ fn an_explicit_claude_catalog_is_refused_publicly_before_any_native_effect() {
     let declared = vec!["Bash".into(), "Read".into()];
     explicit.tool_set = ToolSet::Explicit(declared.clone());
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(explicit)),
+        fixture.nexus.dispatch(Input::StartProfile(explicit)),
         Output::StartRejected(StartRejection::ToolCatalogRefused(
             ToolCatalogRefusal::Unenforceable(Unenforceable_Data {
                 harness_kind: HarnessKind::Claude,
@@ -277,7 +277,7 @@ fn an_explicit_claude_catalog_is_refused_publicly_before_any_native_effect() {
         "default-catalog",
     );
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(default)),
+        fixture.nexus.dispatch(Input::StartProfile(default)),
         Output::StartRejected(pane_unopened())
     );
 }

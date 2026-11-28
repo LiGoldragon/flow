@@ -120,7 +120,7 @@ fn explicitly_started(left: Left<'_>, past: Vec<&str>) -> (NexusFixture, FreshWo
         vec![Request::Order("legacy queued order".into())],
     ));
     let world = fixture.fresh_claude_world();
-    let outcome = fixture.nexus.dispatch(Input::Start(profile));
+    let outcome = fixture.nexus.dispatch(Input::StartProfile(profile));
     (fixture, world, outcome)
 }
 

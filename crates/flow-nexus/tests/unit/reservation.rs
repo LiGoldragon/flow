@@ -79,7 +79,9 @@ fn a_claude_launch_refused_after_reserve_gives_back_its_flow_and_claim() {
     launch.profile.model_name = flow_ethos::ModelName("claude-fixture".into());
     fixture.configure_model_of(&launch.profile);
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(launch.request())),
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(StartRejection::NativeLaunchRefused(
             signal_flow::NativeLaunchRefusal {
                 native_launch_stage: signal_flow::NativeLaunchStage::Open,
@@ -121,7 +123,9 @@ fn a_claude_launch_refused_after_reserve_gives_back_its_flow_and_claim() {
 
     // The settled launch is not reserved again.
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(launch.request())),
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(StartRejection::NativeLaunchRefused(
             signal_flow::NativeLaunchRefusal {
                 native_launch_stage: signal_flow::NativeLaunchStage::Open,
@@ -141,7 +145,9 @@ fn a_claude_launch_whose_flow_id_cannot_be_claimed_is_refused_before_any_pane() 
     fixture.configure_model_of(&launch.profile);
     let log = fixture.herdr_logging_every_call();
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(launch.request())),
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(StartRejection::BindingRefused(
             signal_flow::BindingRefusal::ClaimUnavailable,
         ))
@@ -156,7 +162,9 @@ fn a_codex_launch_reserves_no_flow_id() {
     let _ = fs::remove_file(&fixture.snapshot_program);
     let launch = fixture.staged_launch("codex-request", None);
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(launch.request())),
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(StartRejection::NativeLaunchRefused(
             signal_flow::NativeLaunchRefusal {
                 native_launch_stage: signal_flow::NativeLaunchStage::Open,
@@ -209,7 +217,9 @@ esac
         opened_thread_option: None,
     });
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(launch.request())),
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(expected.clone())
     );
     let Output::LaunchInspected(inspection) =
@@ -304,7 +314,9 @@ fn a_codex_launch_recovered_after_its_start_binds_to_the_recorded_thread() {
             .record_opened_thread("recovered-request", super::STAGED_SESSION)
             .unwrap()
     );
-    let Output::LaunchPending(attempt) = fixture.nexus.dispatch(Input::Start(launch.request()))
+    let Output::LaunchPending(attempt) = fixture
+        .nexus
+        .dispatch(Input::StartProfile(launch.request()))
     else {
         panic!("the recovered launch is pending with its binding");
     };
@@ -331,7 +343,9 @@ fn a_codex_launch_recovered_without_its_thread_is_refused_at_bind_on_the_wire() 
         native_launch_failure: signal_flow::NativeLaunchFailure::NativeSessionMissing,
     });
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(launch.request())),
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(expected.clone())
     );
     let Output::LaunchInspected(inspection) =
@@ -401,7 +415,9 @@ fn a_codex_start_naming_a_claude_leave_out_is_refused_before_reserve_or_open() {
         signal_flow::LeaveOut::ClaudeMd,
     ]));
     assert_eq!(
-        fixture.nexus.dispatch(Input::Start(launch.request())),
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(StartRejection::LeaveOutRefused(
             signal_flow::LeaveOutRefusal::NotForHarness(signal_flow::LeaveOut::ClaudeMd)
         ))

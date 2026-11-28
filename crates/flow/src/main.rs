@@ -270,11 +270,28 @@ mod tests {
     }
 
     #[test]
+    fn start_and_take_down_accept_an_address_without_a_profile() {
+        let client = FlowClient;
+        let address = client
+            .parse_query(["Start.{ Mind flow Sol }".into()].into_iter())
+            .unwrap();
+        let Input::Start(address) = address else {
+            panic!("Start must take just the address")
+        };
+        assert_eq!(
+            client
+                .parse_query(["TakeDown.{ Mind flow Sol }".into()].into_iter())
+                .unwrap(),
+            Input::TakeDown(address)
+        );
+    }
+
+    #[test]
     fn start_accepts_one_inline_typed_launch_profile() {
         let client = FlowClient;
-        let Input::Start(request) = client
+        let Input::StartProfile(request) = client
             .parse_query([
-                "Start.{ request-7 [ spirit:core:0 intent:flow:0 ] [ operation:main-flow:0 compensation:behavior:0 ] Custom.[ 1b8ac0 ] { Field flow Astra } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }".into(),
+                "StartProfile.{ request-7 [ spirit:core:0 intent:flow:0 ] [ operation:main-flow:0 compensation:behavior:0 ] Custom.[ 1b8ac0 ] { Field flow Astra } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }".into(),
             ]
             .into_iter())
             .expect("typed Start parses")
@@ -323,7 +340,7 @@ mod tests {
         assert!(
             client
                 .parse_query([
-                    "Start.{ request-7 [ { Vision/flowNexus.md 54c08e7190360a308e560935c120c69b81c4aacb4975751a4841912b599f4f5a } ] [ operation:main-flow:0 ] Predecessors.0 { Field flow Astra } gpt-6-astra medium None messaging-build None Regular Default «Launch.» }".into(),
+                    "StartProfile.{ request-7 [ { Vision/flowNexus.md 54c08e7190360a308e560935c120c69b81c4aacb4975751a4841912b599f4f5a } ] [ operation:main-flow:0 ] Predecessors.0 { Field flow Astra } gpt-6-astra medium None messaging-build None Regular Default «Launch.» }".into(),
                 ]
                 .into_iter())
                 .is_err()

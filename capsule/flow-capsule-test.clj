@@ -466,8 +466,8 @@
              (str "Configure.Metaflows.[ { " address
                   " None [] [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] "
                   "Regular Explicit.[] OneShot Automatic «Seat purpose.» [] Default } ]")]]
-  (check "only an explicit typed Start starts this fixture, with no predecessor or queued work"
-         (= (str "Start.{ explicit [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] Predecessors.0 "
+  (check "an explicit StartProfile starts this fresh fixture, with no predecessor or queued work"
+         (= (str "StartProfile.{ explicit [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] Predecessors.0 "
                  address " claude-haiku-5-5 «high» None flow-testing None Regular Explicit.[] "
                  "«Seat purpose.\n\nDo the work.» }")
             (flow-capsule/start-datom lines address "Do the work." "explicit")))

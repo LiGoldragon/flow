@@ -13,6 +13,26 @@
 use signal_flow::{Address, FlowId, HandoverFault};
 use std::path::Path;
 
+/// Renders the kept sections, in stored order, without shortening their
+/// descriptions or bodies. No file or other handover source is consulted.
+pub(crate) trait RendersCrystals {
+    fn rendered_crystals(&self) -> String;
+}
+
+impl RendersCrystals for [signal_flow::Section] {
+    fn rendered_crystals(&self) -> String {
+        self.iter()
+            .map(|section| {
+                format!(
+                    "## {}\n{}\n{}",
+                    section.title.0, section.description.0, section.body.0
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+}
+
 /// What a source holds of a predecessor's handover.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Handover {

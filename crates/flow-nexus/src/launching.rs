@@ -250,7 +250,7 @@ impl NamesLaunchSession for RunningNexus {
 /// A replacement may initiate native work only while its exact predecessor
 /// is still the running seat. A persisted attempt already beyond Reserve
 /// can still reconcile its own effects without creating a new seat.
-trait KnowsRunningPredecessors {
+pub(crate) trait KnowsRunningPredecessors {
     fn running_predecessor(&self, address: &Address, predecessor: &str)
     -> Result<bool, StoreError>;
     fn check_fresh_start(&self, profile: &LaunchProfile) -> Result<(), StartRejection>;
@@ -327,6 +327,14 @@ impl LaunchesFlows for RunningNexus {
             HeedsOverrides, ParksHeldLaunches, SerializesPermaflowEffects,
         };
         let _effect = self.waking.effect(profile.address.clone());
+        use crate::store::down::{DownPhase, RecordsDown};
+        match self.store.down(&profile.address) {
+            Ok(None) => {}
+            Ok(Some(record)) if matches!(&record.phase, DownPhase::Starting(id) if id == &profile.launch_request_id) =>
+                {}
+            Ok(Some(_)) => return Output::StartRejected(StartRejection::StartRequired),
+            Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+        }
 
         profile.herdr_session_name = match self.launch_session() {
             Ok(session) => session,
@@ -895,17 +903,9 @@ impl LaunchesFlows for RunningNexus {
         {
             return Output::StartRejected(StartRejection::IntentPersistenceRefused);
         }
-        // A simplified seat has no synthetic startup turn. It is ready after
-        // registration and title; its first model turn must be the queued
-        // request, submitted by the ordinary wake/drain path.
-        if launch.launch_profile.flow_kind == signal_flow::FlowKind::Simplified
-            && launch
-                .first_prompt_payload
-                .first_prompt_body
-                .0
-                .trim()
-                .is_empty()
-        {
+        // A dry seat is ready after registration and title; its first
+        // model turn belongs to a later admitted request, not this Start.
+        if launch.first_prompt_payload.prompt_part_vector.is_empty() {
             return self.confirmed(&binding.flow_id.0);
         }
         match self.perform(Operation::Submit(Submit_Data {

@@ -170,6 +170,10 @@ impl MutatesMetaflows for FlowStore {
             return Ok(Output::Refused(Refusal::unidentified(binding.process)));
         }
         let address = binding.address.clone();
+        use super::down::RecordsDown;
+        if self.down(&address)?.is_some() {
+            return Ok(Output::Down(address));
+        }
         let binding_address = address.clone();
         let bindings = self
             .engine

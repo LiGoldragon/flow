@@ -258,7 +258,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                     Err(refusal) => *refusal,
                 }
             }
-            query @ (Input::Start(_) | Input::Replace(_)) => {
+            query @ (Input::Start(_) | Input::StartProfile(_) | Input::Replace(_)) => {
                 let origin = nexus.origin_of_process(caller.process.as_ref());
                 nexus.dispatch_serially(query, origin)
             }

@@ -1901,7 +1901,7 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
     profile.instruction_prompt.0.clear();
     let at = profile.address.clone();
 
-    let Output::Started(started) = fixture.nexus.dispatch(Input::Start(profile)) else {
+    let Output::Started(started) = fixture.nexus.dispatch(Input::StartProfile(profile)) else {
         panic!("the independently empty launch starts: {}", world.calls())
     };
     assert_eq!(world.claude_starts(), 1, "{}", world.calls());
@@ -2114,7 +2114,7 @@ fn positive_native_activity_irrevocably_ends_dry_authority() {
     profile.tool_set = ToolSet::Default;
     profile.instruction_prompt.0.clear();
     let at = profile.address.clone();
-    let Output::Started(started) = fixture.nexus.dispatch(Input::Start(profile)) else {
+    let Output::Started(started) = fixture.nexus.dispatch(Input::StartProfile(profile)) else {
         panic!("dry start")
     };
     assert!(
@@ -2222,7 +2222,7 @@ fn a_crash_after_the_exact_pane_lease_is_uncertain_and_never_retypes_the_dry_bat
     profile.tool_set = ToolSet::Default;
     profile.instruction_prompt.0.clear();
     let at = profile.address.clone();
-    let Output::Started(started) = fixture.nexus.dispatch(Input::Start(profile)) else {
+    let Output::Started(started) = fixture.nexus.dispatch(Input::StartProfile(profile)) else {
         panic!("dry start")
     };
     let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
@@ -4375,7 +4375,7 @@ fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_noth
     let started = turn_started_when_requested(setup.world.state.clone());
 
     let response = fixture.nexus.dispatch_serially(
-        signal_flow::Input::Start(setup.sender.clone()),
+        signal_flow::Input::StartProfile(setup.sender.clone()),
         Origin::Unbound,
     );
 
@@ -4406,7 +4406,7 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
 
     let response = fixture.nexus.dispatch_serially(
-        signal_flow::Input::Start(setup.sender.clone()),
+        signal_flow::Input::StartProfile(setup.sender.clone()),
         Origin::Unbound,
     );
 
@@ -4913,7 +4913,7 @@ fn a_launch_interrupted_with_its_first_call_pending_is_refused_archived_and_sett
     // second start reconciles nothing.
     assert_eq!(
         fixture.nexus.dispatch_serially(
-            signal_flow::Input::Start(setup.sender.clone()),
+            signal_flow::Input::StartProfile(setup.sender.clone()),
             Origin::Unbound
         ),
         signal_flow::Output::StartRejected(refused)
@@ -5862,7 +5862,7 @@ fn legacy_exit_keeps_rejected_native_only_cohort_until_proof() {
         assert_eq!(
             fixture
                 .nexus
-                .dispatch(signal_flow::Input::Start(fresh.clone())),
+                .dispatch(signal_flow::Input::StartProfile(fresh.clone())),
             signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
         );
     }
@@ -5998,7 +5998,9 @@ fn a_start_starts_no_other_models_seat_first() {
     primary.flow_id_option = None;
     primary.remembering = signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0));
 
-    let response = fixture.nexus.dispatch(signal_flow::Input::Start(primary));
+    let response = fixture
+        .nexus
+        .dispatch(signal_flow::Input::StartProfile(primary));
 
     assert!(
         !matches!(response, signal_flow::Output::Started(_)),
@@ -7293,7 +7295,9 @@ fn explicit_start_cannot_replace_a_confirmed_seat_by_naming_its_flow() {
     profile.launch_request_id = signal_flow::LaunchRequestId("start-is-not-replace".into());
     profile.flow_id_option = Some(signal_flow::FlowId("abc123".into()));
     assert_eq!(
-        fixture.nexus.dispatch(signal_flow::Input::Start(profile)),
+        fixture
+            .nexus
+            .dispatch(signal_flow::Input::StartProfile(profile)),
         signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
     );
     assert_eq!(
@@ -7318,7 +7322,9 @@ fn explicit_start_cannot_duplicate_a_native_session_left_after_a_durable_end() {
     let mut profile = seat.profile;
     profile.launch_request_id = signal_flow::LaunchRequestId("no-native-duplicate".into());
     assert_eq!(
-        fixture.nexus.dispatch(signal_flow::Input::Start(profile)),
+        fixture
+            .nexus
+            .dispatch(signal_flow::Input::StartProfile(profile)),
         signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
     );
     assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);

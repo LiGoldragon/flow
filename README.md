@@ -588,6 +588,19 @@ pins. After editing a `Cargo.toml` or `Cargo.lock`,
 regenerate `Cargo.nix` with
 `nix run github:LiGoldragon/build-base#crate2nix -- generate`.
 
+## Taking an address down and starting it again
+
+`flow 'TakeDown.{ Mind topic Sol }'` ends the current flow without asking it
+to crystallize. The address remains Down across Nexus restarts and Release;
+`Current` distinguishes it from Asleep. A Send to a Down address answers
+`Down` and retains nothing.
+
+`flow 'Start.{ Mind topic Sol }'` starts a fresh native flow. Its first user
+prompt contains only the complete frozen Keep sections. It does not carry old
+requests or launch instructions. With no saved Keep sections it starts dry
+and answers `StartedDry`, without submitting a prompt. `StartProfile` is the
+low-level profile operation and cannot lift an explicit Down.
+
 ## Harness-event metadata in 0.54.6
 
 Ordinary signal-flow60 Report remains transient transport, including its optional

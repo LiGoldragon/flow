@@ -275,6 +275,10 @@ impl SendsRequests for RunningNexus {
         use crate::store::current_seat::{CurrentSeatRead, RecordsCurrentSeats};
         use signal_flow::FlowLifecycle;
 
+        use crate::store::down::RecordsDown;
+        if self.store.down(address)?.is_some() {
+            return Ok(None);
+        }
         let Some(metaflow) = self.store.metaflow(address)? else {
             return Ok(None);
         };
@@ -352,7 +356,11 @@ impl FindsSendRecipient for RunningNexus {
         &self,
         address: &Address,
     ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError> {
+        use crate::store::down::RecordsDown;
         use crate::waking::HoldsWakingMetaflows;
+        if self.store.down(address)?.is_some() {
+            return Ok(None);
+        }
         let running = self.confirmed_running_recipient(address)?;
         if running.is_some() || !self.refreshing.is_waking(address) {
             return Ok(running);
@@ -1139,6 +1147,12 @@ impl AdoptsSeat for RunningNexus {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         // A restart holds the Address: no seat binds to it meanwhile.
+        use crate::store::down::RecordsDown;
+        match self.store.down(&address) {
+            Ok(None) => {}
+            Ok(Some(_)) => return Output::Down(address),
+            Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+        }
         if !matches!(self.unresolved_restart_at(&address), Ok(false)) {
             return Output::Refused(Refusal::Locked);
         }

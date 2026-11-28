@@ -839,6 +839,81 @@ impl ComposesLaunch for LaunchComposer {
     }
 }
 
+/// A Start explicitly authorized by a Down record has no predecessor or
+/// remembered work in its prompt. Only its frozen crystals can be USER input.
+pub(crate) trait ComposesCrystals {
+    fn compose_crystals(
+        &self,
+        profile: LaunchProfile,
+        harness_kind: HarnessKind,
+        defaults: Vec<LeaveOut>,
+        crystals: &str,
+    ) -> Result<ComposedLaunch, CompositionError>;
+}
+
+impl ComposesCrystals for LaunchComposer {
+    fn compose_crystals(
+        &self,
+        profile: LaunchProfile,
+        harness_kind: HarnessKind,
+        defaults: Vec<LeaveOut>,
+        crystals: &str,
+    ) -> Result<ComposedLaunch, CompositionError> {
+        profile.validate()?;
+        if profile.flow_id_option.is_some()
+            || profile.remembering
+                != signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0))
+            || !profile.instruction_prompt.0.is_empty()
+        {
+            return Err(ContextRefusal::PayloadMismatch.into());
+        }
+        // Never split or truncate the crystal snapshot. Refuse before any
+        // launch can be reserved if it does not fit one USER message.
+        let parts = if crystals.is_empty() {
+            Vec::new()
+        } else if harness_kind.fits_one_message(crystals) {
+            vec![crystals.to_owned()]
+        } else {
+            return Err(ContextRefusal::ModuleTooLarge.into());
+        };
+        let request = ContextRequest {
+            address: profile.address.clone(),
+            harness_kind: harness_kind.clone(),
+            system_modules: signal_flow::SystemModules(
+                profile
+                    .system_modules
+                    .0
+                    .iter()
+                    .filter(|identity| identity.0.as_str().placed_in_system_prompt())
+                    .cloned()
+                    .collect(),
+            ),
+            prompt_modules: signal_flow::PromptModules(Vec::new()),
+            remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
+        };
+        let composition = self.context.compose_flow_context(&request)?;
+        let context = VerifiedContext::verified(&request, composition)?;
+        if context.address() != profile.address {
+            return Err(ContextRefusal::MetaflowMismatch.into());
+        }
+        let harnessed = HarnessedProfile {
+            remembered_flows: request.remembered_flows,
+            launch_profile: profile,
+            harness_kind,
+        };
+        let leave_outs = harnessed.effective_leave_outs(defaults)?;
+        let system_prompt =
+            self.launch_system_prompt(&harnessed, &context, Vec::<String>::new())?;
+        Ok(Self::assembled(
+            &harnessed,
+            &system_prompt,
+            crystals,
+            &parts,
+            &leave_outs,
+        ))
+    }
+}
+
 /// A first USER message with a text placed last, whole, after a blank line
 /// (a line end when the message already ends in one).
 trait PlacesLast {
@@ -1125,10 +1200,10 @@ impl ProfilesFreshSeat for FreshSeat {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{
-        ComposesInRoot, ComposesLaunch, ComposesPresentationRole, ComposesVerifiedContext,
-        CompositionError, FitsOneMessage, FixtureSuccessorRecovery, HandoverRoot, HarnessedProfile,
-        LaunchComposer, OpensLaunchComposer, ReadsEmergencyPredecessor, ReadsVerifiedContext,
-        SplitsStartupMessage,
+        ComposesCrystals, ComposesInRoot, ComposesLaunch, ComposesPresentationRole,
+        ComposesVerifiedContext, CompositionError, FitsOneMessage, FixtureSuccessorRecovery,
+        HandoverRoot, HarnessedProfile, LaunchComposer, OpensLaunchComposer,
+        ReadsEmergencyPredecessor, ReadsVerifiedContext, SplitsStartupMessage,
     };
     use crate::context::FixtureComposer;
     use crate::handover::{Handover, YieldsHandover};
@@ -1180,6 +1255,93 @@ pub(crate) mod tests {
             ))),
             std::sync::Arc::new(crate::composition::FixtureSuccessorRecovery::default()),
         )
+    }
+
+    trait MakesDownStartProfile {
+        fn down_start_profile(self) -> Self;
+    }
+
+    impl MakesDownStartProfile for LaunchProfile {
+        fn down_start_profile(mut self) -> Self {
+            self.flow_id_option = None;
+            self.remembering = Remembering::Predecessors(signal_flow::RememberingDepth(0));
+            self.instruction_prompt.0.clear();
+            self
+        }
+    }
+
+    #[test]
+    fn a_down_start_uses_only_whole_kept_crystals_in_one_user_message() {
+        use crate::handover::RendersCrystals;
+        let mut profile = fixture_profile().down_start_profile();
+        profile
+            .prompt_modules
+            .0
+            .push(signal_flow::ModuleIdentity("knowledge:unread:0".into()));
+        // The ignored module is valid syntax but absent from Curriculum.
+        profile.system_modules.0.push(signal_flow::ModuleIdentity(
+            "knowledge:also-unread:0".into(),
+        ));
+        let crystals = [
+            signal_flow::Section {
+                title: signal_flow::Title("First".into()),
+                description: signal_flow::Description(" Description exactly.".into()),
+                body: signal_flow::Body("line 1\nline 2".into()),
+            },
+            signal_flow::Section {
+                title: signal_flow::Title("Second".into()),
+                description: signal_flow::Description(String::new()),
+                body: signal_flow::Body("日本語\n\n".into()),
+            },
+        ]
+        .rendered_crystals();
+        assert_eq!(
+            crystals,
+            "## First\n Description exactly.\nline 1\nline 2\n\n## Second\n\n日本語\n\n"
+        );
+        let launch = fixture_composer()
+            .compose_crystals(profile, HarnessKind::Codex, Vec::new(), &crystals)
+            .unwrap();
+        assert_eq!(launch.first_prompt_payload.first_prompt_body.0, crystals);
+        let [part] = launch.first_prompt_payload.prompt_part_vector.as_slice() else {
+            panic!("expected one complete first USER prompt");
+        };
+        assert_eq!(part.prompt_part_text.0, crystals);
+        assert_eq!(
+            part.prompt_sha256,
+            launch.first_prompt_payload.prompt_sha256
+        );
+        let system = &launch.system_prompt.system_prompt_text.0;
+        assert!(system.contains("Spirit body.") && system.contains("Intent body."));
+        for excluded in [
+            "Main flow body.",
+            "Knowledge body.",
+            "## First",
+            "Predecessor:",
+            "Remembering:",
+            "# Flow launch",
+        ] {
+            assert!(!system.contains(excluded));
+        }
+    }
+
+    #[test]
+    fn down_start_with_no_crystals_is_dry_and_oversized_crystals_are_refused() {
+        use crate::store::ChecksEmptyPromptShape;
+        let profile = fixture_profile().down_start_profile();
+        let compositor = fixture_composer();
+        let defaults = Vec::new();
+        let dry = compositor
+            .compose_crystals(profile.clone(), HarnessKind::Claude, defaults.clone(), "")
+            .unwrap();
+        assert!(dry.first_prompt_payload.first_prompt_body.0.is_empty());
+        assert!(dry.first_prompt_payload.prompt_part_vector.is_empty());
+        assert!(dry.has_consistent_empty_prompt_shape());
+        let large = "é".repeat(super::CODEX_TEXT_CHARACTER_LIMIT + 1);
+        assert_eq!(
+            compositor.compose_crystals(profile, HarnessKind::Codex, defaults, &large),
+            Err(CompositionError::Context(ContextRefusal::ModuleTooLarge))
+        );
     }
 
     fn fixture_composer_with_presentation(prompt: Option<String>) -> LaunchComposer {

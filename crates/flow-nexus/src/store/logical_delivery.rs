@@ -168,61 +168,13 @@ impl RecordsQueueWrites for FlowStore {
         if !exact || self.fresh_cohort(address)?.is_some() {
             return Ok(false);
         }
-        let unsettled = self.unsettled_deliveries(address)?;
-        let mut rejected = Vec::new();
-        for entry in &stored.metaflow.queue.0 {
-            if self.queue_entry_is_writable(entry)?
-                && !unsettled
-                    .iter()
-                    .any(|attempt| match &attempt.queue_evidence {
-                        meta_signal_flow::QueueEvidence::Logical(held) => {
-                            held.logical_delivery_id == entry.logical_delivery_id
-                        }
-                        // An old attempt without logical identity cannot safely
-                        // be distinguished from a queue entry in this address.
-                        _ => true,
-                    })
-            {
-                rejected.push(entry.clone());
-            }
+        let (commit, cleared) =
+            self.stage_down_queue(address, &mut stored, self.engine.begin_atomic_commit())?;
+        if commit.operation_count() != 0 {
+            self.engine
+                .commit_atomic(commit.mutate(self.metaflows, stored))?;
+            self.launch_changes.announce();
         }
-        if rejected.is_empty() {
-            return Ok(stored.metaflow.queue.0.is_empty());
-        }
-        let ids: std::collections::HashSet<_> = rejected
-            .iter()
-            .map(|entry| &entry.logical_delivery_id)
-            .collect();
-        stored
-            .metaflow
-            .queue
-            .0
-            .retain(|entry| !ids.contains(&entry.logical_delivery_id));
-        let cleared = stored.metaflow.queue.0.is_empty();
-        let commit = self
-            .engine
-            .begin_atomic_commit()
-            .mutate(self.metaflows, stored);
-        // This is an admitted delivery's terminal outcome, not a new
-        // Send's synchronous Down response. Failed.Asleep is the durable
-        // delivery state projected to the sender as RecipientUnavailable.
-        let (mut commit, _) = self.stage_queue_states(
-            commit,
-            address,
-            &rejected,
-            &DeliveryState::Failed(Refusal::Asleep),
-            Some(&RequestState::Parked),
-        )?;
-        for entry in &rejected {
-            if self.reminder(&entry.logical_delivery_id.0)?.is_some() {
-                commit = commit.retract(
-                    self.reminders,
-                    RecordKey::new(entry.logical_delivery_id.0.clone()),
-                );
-            }
-        }
-        self.engine.commit_atomic(commit)?;
-        self.launch_changes.announce();
         Ok(cleared)
     }
 
@@ -306,6 +258,77 @@ impl RecordsQueueWrites for FlowStore {
             }
         }
         Ok(())
+    }
+}
+
+/// Adds terminal outcomes to a caller's transaction without writing the
+/// metaflow itself; the caller owns that one mutation under the queue gate.
+pub(super) trait StagesDownQueue {
+    fn stage_down_queue(
+        &self,
+        address: &Address,
+        stored: &mut StoredMetaflow,
+        commit: AtomicCommit,
+    ) -> Result<(AtomicCommit, bool), StoreError>;
+}
+
+impl StagesDownQueue for FlowStore {
+    fn stage_down_queue(
+        &self,
+        address: &Address,
+        stored: &mut StoredMetaflow,
+        commit: AtomicCommit,
+    ) -> Result<(AtomicCommit, bool), StoreError> {
+        let unsettled = self.unsettled_deliveries(address)?;
+        let mut rejected = Vec::new();
+        for entry in &stored.metaflow.queue.0 {
+            if self.queue_entry_is_writable(entry)?
+                && !unsettled
+                    .iter()
+                    .any(|attempt| match &attempt.queue_evidence {
+                        meta_signal_flow::QueueEvidence::Logical(held) => {
+                            held.logical_delivery_id == entry.logical_delivery_id
+                        }
+                        // An old attempt without logical identity cannot safely
+                        // be distinguished from a queue entry in this address.
+                        _ => true,
+                    })
+            {
+                rejected.push(entry.clone());
+            }
+        }
+        if rejected.is_empty() {
+            return Ok((commit, stored.metaflow.queue.0.is_empty()));
+        }
+        let ids: std::collections::HashSet<_> = rejected
+            .iter()
+            .map(|entry| &entry.logical_delivery_id)
+            .collect();
+        stored
+            .metaflow
+            .queue
+            .0
+            .retain(|entry| !ids.contains(&entry.logical_delivery_id));
+        let cleared = stored.metaflow.queue.0.is_empty();
+        // This is an admitted delivery's terminal outcome, not a new
+        // Send's synchronous Down response. Failed.Asleep is the durable
+        // delivery state projected to the sender as RecipientUnavailable.
+        let (mut commit, _) = self.stage_queue_states(
+            commit,
+            address,
+            &rejected,
+            &DeliveryState::Failed(Refusal::Asleep),
+            Some(&RequestState::Parked),
+        )?;
+        for entry in &rejected {
+            if self.reminder(&entry.logical_delivery_id.0)?.is_some() {
+                commit = commit.retract(
+                    self.reminders,
+                    RecordKey::new(entry.logical_delivery_id.0.clone()),
+                );
+            }
+        }
+        Ok((commit, cleared))
     }
 }
 

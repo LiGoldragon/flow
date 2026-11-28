@@ -395,6 +395,10 @@ pub trait RestsEndedAwake {
 
 impl RestsEndedAwake for RunningNexus {
     fn rest_ended_awake(&self, address: &Address) -> bool {
+        use crate::store::down::RecordsDown;
+        if !matches!(self.store.down(address), Ok(None)) {
+            return false;
+        }
         use crate::store::restart::RecordsRestarts;
 
         let Ok(Some(metaflow)) = self.store.metaflow(address) else {
@@ -1238,8 +1242,11 @@ impl SleepsAndWakesSeats for RunningNexus {
         use crate::generated::overriding::SerializesPermaflowEffects;
         let _effect = match self.store.metaflow_awake_as(flow_id) {
             Ok(Some(metaflow)) => {
+                use crate::store::down::RecordsDown;
                 let effect = self.waking.effect(metaflow.address.clone());
-                if self.permaflow_held(metaflow.address) {
+                if !matches!(self.store.down(&metaflow.address), Ok(None))
+                    || self.permaflow_held(metaflow.address)
+                {
                     return AtStop::Idle;
                 }
                 Some(effect)
@@ -1599,12 +1606,18 @@ pub trait RefreshesMetaflows {
 
 impl RefreshesMetaflows for RunningNexus {
     fn refresh(&self, address: &Address, caller: &RefreshCaller) -> Output {
+        use crate::store::down::RecordsDown;
         use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
         use signal_flow::{CallerNotCurrent_Data, RefreshRejection, Refusal, Unknown_Data};
         let turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match self.store.down(address) {
+            Ok(None) => {}
+            Ok(Some(_)) => return Output::RefreshRejected(RefreshRejection::NotAwake),
+            Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+        }
         eprintln!(
             "flow-nexus: Refresh of {address:?} called by {caller:?}",
             address = address
@@ -1704,13 +1717,20 @@ impl RefreshesMetaflows for RunningNexus {
     }
 
     fn replace_held(&self, profile: LaunchProfile, origin: Origin) -> Output {
-        use signal_flow::ReplaceRejection;
+        use crate::store::down::RecordsDown;
+        use signal_flow::{ReplaceRejection, StartRejection};
         let address = profile.address.clone();
         let response = {
             let turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let refused = |why| Output::ReplaceRejected(ReplaceRejection::LaunchRefused(why));
+            match self.store.down(&address) {
+                Ok(None) => {}
+                Ok(Some(_)) => return refused(StartRejection::StartRequired),
+                Err(_) => return refused(StartRejection::LaunchPersistenceRefused),
+            }
             let Some(lock) = self.waking.hold(&address) else {
                 return Output::ReplaceRejected(ReplaceRejection::Locked);
             };
@@ -2278,11 +2298,17 @@ impl ReadsReportedPrompt for RunningNexus {
 
 impl DrainsHeldSeats for RunningNexus {
     fn drain_held(&self, address: Address, lease: &WakingLease) -> Outcome {
+        use crate::store::down::RecordsDown;
         let (flow_id, node, cohort, delivery_id, digest, request) = {
             let _turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
+            match self.store.down(&address) {
+                Ok(None) => {}
+                Ok(Some(_)) => return Outcome::Failed(Failed_Data::NotAwake),
+                Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+            }
             if self.permaflow_held(address.clone()) || self.held() {
                 return Outcome::Drained(Vec::new());
             }
@@ -2808,6 +2834,10 @@ impl WakesInParts for RunningNexus {
 
     fn take_up_owed(&self, intent: SuccessorIntent) -> AtStop {
         let address = intent.address.clone();
+        use crate::store::down::RecordsDown;
+        if !matches!(self.store.down(&address), Ok(None)) {
+            return AtStop::Idle;
+        }
         use crate::generated::overriding::SerializesPermaflowEffects;
         let _effect = self.waking.effect(address.clone());
         if self.held() || self.permaflow_held(address.clone()) {

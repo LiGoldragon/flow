@@ -17,6 +17,7 @@ pub(crate) mod context_warnings;
 pub(crate) mod counters;
 mod created_pane;
 pub mod delivery;
+pub(crate) mod down;
 pub(crate) mod effort_configuration;
 pub(crate) mod effort_upgrade;
 mod event_upgrade;
@@ -351,6 +352,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_TURN_RETENTION_TABLE,
     current_seat::TABLE,
     fresh_launch::TABLE,
+    down::TABLE,
     OPTIONAL_FLOW_TRANSITIONS_TABLE,
     OPTIONAL_HOLD_TABLE,
     OPTIONAL_PERMAFLOW_HOLD_TABLE,
@@ -1783,6 +1785,7 @@ pub struct FlowStore {
     native_owner_proofs: TableReference<NativeOwnerProofRecord>,
     state: TableReference<FlowStoreState>,
     metaflows: TableReference<StoredMetaflow>,
+    down_permaflows: TableReference<down::DownRecord>,
     metaflow_processes: TableReference<StoredMetaflowProcess>,
     metaflow_locks: TableReference<StoredMetaflowLock>,
     configuration: TableReference<FlowStoreConfiguration>,
@@ -2933,6 +2936,8 @@ impl OpensFlowStore for FlowStore {
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
+        let down_permaflows =
+            engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
         let flow_transitions = engine.register_table(
             <crate::generated::memory::Flow as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
@@ -2960,6 +2965,7 @@ impl OpensFlowStore for FlowStore {
             native_owner_proofs,
             state,
             metaflows,
+            down_permaflows,
             metaflow_processes,
             metaflow_locks,
             configuration,
@@ -3194,6 +3200,8 @@ impl OpensFlowStore for FlowStore {
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
+        let down_permaflows =
+            engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
         let flow_transitions = engine.register_table(
             <crate::generated::memory::Flow as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
@@ -3221,6 +3229,7 @@ impl OpensFlowStore for FlowStore {
             native_owner_proofs,
             state,
             metaflows,
+            down_permaflows,
             metaflow_processes,
             metaflow_locks,
             configuration,
@@ -3718,16 +3727,16 @@ impl AppliesFlowQuery for FlowStore {
     fn apply(&self, query: Input) -> Result<Output, StoreError> {
         match query {
             // The store alone launches nothing.
-            Input::Start(_) => Ok(Output::StartRejected(
+            Input::Start(_) | Input::StartProfile(_) => Ok(Output::StartRejected(
                 StartRejection::LaunchPersistenceRefused,
             )),
             Input::Rehearse(_) => Ok(Output::RehearseRejected(
                 StartRejection::LaunchPersistenceRefused,
             )),
             // A refresh closes a pane, which the store alone cannot.
-            Input::Refresh(_) => Ok(Output::Refused(signal_flow::Refusal::Store(
-                "the store alone closes no pane".into(),
-            ))),
+            Input::TakeDown(_) | Input::Refresh(_) => Ok(Output::Refused(
+                signal_flow::Refusal::Store("the store alone closes no pane".into()),
+            )),
             // A restart closes and opens panes, which the store alone cannot.
             Input::Restart(_) => Ok(Output::Refused(signal_flow::Refusal::Store(
                 "the store alone closes no pane".into(),
@@ -3802,10 +3811,12 @@ impl AppliesFlowQuery for FlowStore {
 impl ReservesPendingStart for FlowStore {
     fn reserve_pending_start(&self, query: Input) -> Result<Option<PendingLaunch>, StoreError> {
         match query {
-            Input::Start(_) => self
+            Input::StartProfile(_) => self
                 .reserve_start("legacy-test-start".into(), Origin::Unbound)
                 .map(Some),
-            Input::Refresh(_)
+            Input::Start(_)
+            | Input::TakeDown(_)
+            | Input::Refresh(_)
             | Input::Rehearse(_)
             | Input::ResolveRecipient(_)
             | Input::Stop(_)
@@ -4054,7 +4065,11 @@ impl RegistersExistingFlow for FlowStore {
         address: Address,
         binding: &meta_signal_flow::FlowBinding,
     ) -> Result<ExistingSeatAdoption, StoreError> {
+        use down::RecordsDown;
         use meta_signal_flow::FlowBindingRefusalReason as Refusal;
+        if self.down(&address)?.is_some() {
+            return Ok(ExistingSeatAdoption::Refused(Refusal::AddressOwnerUnknown));
+        }
         if role.flow_id != flow_node.flow_id || role.aspect != address.aspect {
             return Ok(ExistingSeatAdoption::Refused(Refusal::RoleMismatch));
         }
@@ -4369,17 +4384,39 @@ impl RecordsNativeLaunchIntent for FlowStore {
         let Some(mut stored) = self.stored_launch_attempt(&intent.launch_request_id.0)? else {
             return Ok(false);
         };
-        let empty_simplified_start = intent.prompt_sha256_vector.is_empty()
-            && stored
-                .launch_attempt
-                .launch_profile
-                .allows_empty_composition()
+        use down::RecordsDown;
+        let profile = &stored.launch_attempt.launch_profile;
+        let frozen = self.down_start_crystals(&profile.address, &intent.launch_request_id)?;
+        if frozen.is_none() && self.down(&profile.address)?.is_some() {
+            return Ok(false);
+        }
+        if let Some(crystals) = &frozen {
+            let digest =
+                signal_flow::PromptSha256(format!("{:x}", Sha256::digest(crystals.as_bytes())));
+            let expected_parts = if crystals.is_empty() {
+                &[][..]
+            } else {
+                std::slice::from_ref(&digest)
+            };
+            if profile.flow_id_option.is_some()
+                || profile.remembering
+                    != signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0))
+                || !profile.instruction_prompt.0.is_empty()
+                || intent.prompt_sha256 != digest
+                || intent.prompt_sha256_vector != expected_parts
+            {
+                return Ok(false);
+            }
+        }
+        let empty_start = intent.prompt_sha256_vector.is_empty()
+            && (profile.allows_empty_composition()
+                || frozen.as_ref().is_some_and(String::is_empty))
             && intent.prompt_sha256.0 == format!("{:x}", Sha256::digest([]));
         if stored.launch_attempt.launch_attempt_phase != LaunchAttemptPhase::Reserved
             || stored.launch_attempt.prompt_sha256 != intent.prompt_sha256
             || stored.launch_attempt.launch_profile.model_name != intent.model_name
             || stored.launch_attempt.launch_profile.effort != intent.effort
-            || (intent.prompt_sha256_vector.is_empty() && !empty_simplified_start)
+            || (intent.prompt_sha256_vector.is_empty() && !empty_start)
             || !intent
                 .prompt_sha256_vector
                 .iter()
@@ -4529,16 +4566,20 @@ impl RecordsPromptDeliveryIntent for FlowStore {
         };
         // The first part is the one about to be submitted; no Stop count
         // can be negative.
-        let empty_simplified_start = native_intent.prompt_sha256_vector.is_empty()
+        use down::RecordsDown;
+        let profile = &stored.launch_attempt.launch_profile;
+        let frozen = self.down_start_crystals(&profile.address, &intent.launch_request_id)?;
+        if frozen.is_none() && self.down(&profile.address)?.is_some() {
+            return Ok(false);
+        }
+        let empty_start = native_intent.prompt_sha256_vector.is_empty()
             && native_intent.prompt_sha256.0 == format!("{:x}", Sha256::digest([]))
             && intent.prompt_sha256 == native_intent.prompt_sha256
-            && stored
-                .launch_attempt
-                .launch_profile
-                .allows_empty_composition();
+            && (profile.allows_empty_composition()
+                || frozen.as_ref().is_some_and(String::is_empty));
         let valid_parts = intent.prompt_sha256_vector == native_intent.prompt_sha256_vector
             && if native_intent.prompt_sha256_vector.is_empty() {
-                empty_simplified_start && intent.parts_submitted == signal_flow::PartsSubmitted(0)
+                empty_start && intent.parts_submitted == signal_flow::PartsSubmitted(0)
             } else {
                 intent.parts_submitted == signal_flow::PartsSubmitted(1)
             }
@@ -5505,6 +5546,7 @@ impl WritesFlowStore for FlowStore {
     }
 
     fn confirm_start(&self, flow_id: &str) -> Result<Output, StoreError> {
+        use down::{ConfirmsDownStart, RecordsDown};
         let unrecorded = || {
             Output::StartRejected(StartRejection::NativeLaunchRefused(
                 signal_flow::NativeLaunchRefusal {
@@ -5535,10 +5577,46 @@ impl WritesFlowStore for FlowStore {
         let mut confirming_attempt = None;
         let mut taken = None;
         let mut taken_address = None;
+        let mut down_dry = false;
         if let Some(launch_request_id) = self.launch_requests_bound_to(flow_id)?.pop()
             && let Some(attempt) = self.launch_attempt(&launch_request_id)?
         {
             let profile = &attempt.launch_profile;
+            if self.down(&profile.address)?.is_some() {
+                let Some(crystals) =
+                    self.down_start_crystals(&profile.address, &attempt.launch_request_id)?
+                else {
+                    return Ok(Output::StartRejected(StartRejection::StartRequired));
+                };
+                // A nonempty first prompt needs its exact receipt. For a dry
+                // start the exact zero-part boundary is itself the proof:
+                // registration completed and no prompt was authorized.
+                down_dry = crystals.is_empty();
+                let confirmed_boundary = if down_dry {
+                    attempt.launch_attempt_phase == LaunchAttemptPhase::PromptIntentRecorded
+                        && attempt.prompt_delivery_result_option.is_none()
+                        && attempt
+                            .prompt_delivery_intent_option
+                            .as_ref()
+                            .is_some_and(|intent| {
+                                intent.flow_id.0 == flow_id
+                                    && intent.launch_request_id == attempt.launch_request_id
+                                    && intent.native_session_id.0 == session_id.0
+                                    && intent.prompt_sha256_vector.is_empty()
+                                    && intent.parts_submitted == signal_flow::PartsSubmitted(0)
+                            })
+                } else {
+                    attempt.launch_attempt_phase == LaunchAttemptPhase::PromptObserved
+                        && matches!(&attempt.prompt_delivery_result_option,
+                            Some(signal_flow::PromptDeliveryResult::Observed(receipt))
+                                if receipt.flow_id.0 == flow_id
+                                    && receipt.launch_request_id == attempt.launch_request_id
+                                    && receipt.native_session_id.0 == session_id.0)
+                };
+                if !confirmed_boundary || !flow.flow_lifecycle.is_live() {
+                    return Ok(unrecorded());
+                }
+            }
             taken_address = Some(profile.address.clone());
             match self.address_taking(
                 &profile.address,
@@ -5555,6 +5633,8 @@ impl WritesFlowStore for FlowStore {
                 }
             }
             confirming_attempt = Some(attempt);
+        } else if self.taken_down_flow(flow_id)? {
+            return Ok(Output::StartRejected(StartRejection::StartRequired));
         }
         let _state_writer = self
             .transitions_gate
@@ -5576,7 +5656,8 @@ impl WritesFlowStore for FlowStore {
                 });
             let dry_attempt = confirming_attempt.as_ref().filter(|attempt| {
                 !matching_native_input_seen
-                    && attempt.launch_profile.flow_kind == signal_flow::FlowKind::Simplified
+                    && (attempt.launch_profile.flow_kind == signal_flow::FlowKind::Simplified
+                        || down_dry)
                     && attempt
                         .native_launch_binding_option
                         .as_ref()
@@ -5651,6 +5732,13 @@ impl WritesFlowStore for FlowStore {
             commit = successor::OwesSuccessors::successor_given(self, address, commit)?;
         }
         if written {
+            if let Some(attempt) = &confirming_attempt {
+                commit = self.stage_down_confirmation(
+                    &attempt.launch_profile.address,
+                    &attempt.launch_request_id,
+                    commit,
+                )?;
+            }
             self.engine.commit_atomic(commit)?;
             #[cfg(test)]
             test_faults::InjectsCrashes::crash_if_armed(
@@ -5861,6 +5949,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 META_TURN_RETENTION_CONFIGURATION_SCHEMA,
             ),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
+            down::TABLE => (down::FAMILY, down::SCHEMA),
             current_seat::TABLE => (current_seat::FAMILY, current_seat::SCHEMA),
             "flow_nexus_flow_transitions" => (
                 overriding::TRANSITIONS_FAMILY,
@@ -6265,6 +6354,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_HARNESS_HOOK_TABLE
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == fresh_launch::TABLE
+                    || *name == down::TABLE
                     || *name == current_seat::TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE
                     || *name == OPTIONAL_HOLD_TABLE
@@ -7480,6 +7570,178 @@ mod tests {
 
     use std::fs;
     use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn down_authority_survives_reopen_and_only_the_exact_start_reads_frozen_crystals() {
+        use super::down::{DownPhase, RecordsDown};
+        let fixture = StoreFixture::new();
+        let store = fixture.store();
+        let address = signal_flow::Address {
+            aspect: signal_flow::Aspect::Mind,
+            topic: flow_ethos::Topic("downFixture".into()),
+            model: signal_flow::Model::Sol,
+        };
+        let request = signal_flow::LaunchRequestId("afterDown".into());
+        let rival = signal_flow::LaunchRequestId("rival".into());
+        assert!(
+            store
+                .begin_take_down(&address, None, None, String::new())
+                .unwrap()
+        );
+        assert!(!store.authorize_down_start(&address, &request).unwrap());
+        assert!(store.finish_take_down(&address, None).unwrap());
+        assert!(store.authorize_down_start(&address, &request).unwrap());
+        drop(store);
+
+        let store = fixture.store();
+        assert_eq!(
+            store.down(&address).unwrap().unwrap().phase,
+            DownPhase::Starting(request.clone())
+        );
+        assert_eq!(
+            store.down_start_crystals(&address, &request).unwrap(),
+            Some(String::new())
+        );
+        assert_eq!(store.down_start_crystals(&address, &rival).unwrap(), None);
+        assert!(!store.release_down_start(&address, &rival).unwrap());
+        assert!(store.release_down_start(&address, &request).unwrap());
+        assert_eq!(
+            store.down(&address).unwrap().unwrap().phase,
+            DownPhase::Down
+        );
+        assert_eq!(store.down_start_crystals(&address, &request).unwrap(), None);
+    }
+
+    #[test]
+    fn take_down_keeps_in_flight_work_then_atomically_ends_its_exact_seat_and_queue() {
+        use super::down::{DownPhase, RecordsDown};
+        use super::logical_delivery::RecordsQueueWrites;
+        use super::{ReadsFlowStore, WritesFlowStore};
+        use crate::generated::overriding::RemembersOverrides;
+        use signal_flow::StartRejection;
+        use signal_flow::{
+            Address, Aspect, DeliveryState, Message, Metaflow, Model, Request, SentBy,
+        };
+        let fixture = StoreFixture::new();
+        let store = fixture.store();
+        let address = Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("downFixture".into()),
+            model: Model::Sol,
+        };
+        let mut node = pane_node("abc123", "w1:p3");
+        node.flow_lifecycle = FlowLifecycle::Active;
+        let flow_id = node.flow_id.clone();
+        store.register_flow(node).unwrap();
+        store.seed_metaflow(Metaflow {
+            address: address.clone(),
+            state: flow_ethos::State::Awake(flow_id.clone()),
+            past: flow_ethos::Past(Vec::new()),
+            queue: flow_ethos::Queue(Vec::new()),
+        });
+        let signal_flow::PrivateSendResponse::SendAccepted(accepted) = store
+            .accept_logical_delivery(
+                &address,
+                SentBy::Flow,
+                flow_ethos::Delivery::Queue,
+                Message::Soft(Request::Notice("queued, not yet submitted".into())),
+                None,
+            )
+            .unwrap()
+        else {
+            panic!("fixture request must be accepted")
+        };
+        let queue = store.metaflow(&address).unwrap().unwrap().queue.0;
+        assert!(
+            store
+                .begin_queue_write(&address, &flow_id.0, &queue)
+                .unwrap()
+        );
+        assert!(
+            !store
+                .begin_take_down(&address, Some("wrong"), None, "wrong".into())
+                .unwrap()
+        );
+        assert!(
+            store
+                .begin_take_down(&address, Some(&flow_id.0), None, "the crystals".into())
+                .unwrap()
+        );
+        assert!(
+            store
+                .begin_take_down(&address, Some(&flow_id.0), None, "not the crystals".into())
+                .unwrap()
+        );
+        assert!(!store.finish_take_down(&address, Some(&flow_id.0)).unwrap());
+        assert_eq!(
+            store.down(&address).unwrap().unwrap().phase,
+            DownPhase::TakingDown
+        );
+        assert_eq!(store.metaflow(&address).unwrap().unwrap().queue.0, queue);
+        assert_eq!(
+            store.flow(&flow_id.0).unwrap().unwrap().flow_lifecycle,
+            FlowLifecycle::Active
+        );
+
+        assert!(
+            store
+                .finish_queue_write(&address, &flow_id.0, &queue, None)
+                .unwrap()
+        );
+        use crate::test_faults::{InjectsCrashes, RefusedWrite};
+        store.faults.refuse_next(RefusedWrite::FlowEnded);
+        assert!(store.finish_take_down(&address, Some(&flow_id.0)).is_err());
+        assert_eq!(
+            store.down(&address).unwrap().unwrap().phase,
+            DownPhase::TakingDown
+        );
+        assert_eq!(store.metaflow(&address).unwrap().unwrap().queue.0, queue);
+        assert_eq!(
+            store
+                .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                .unwrap()
+                .unwrap()
+                .delivery_state,
+            DeliveryState::Queued
+        );
+        assert!(store.finish_take_down(&address, Some(&flow_id.0)).unwrap());
+        assert_eq!(
+            store.down(&address).unwrap().unwrap().crystals,
+            "the crystals"
+        );
+        assert_eq!(
+            store.flow(&flow_id.0).unwrap().unwrap().flow_lifecycle,
+            FlowLifecycle::Stopped
+        );
+        let snapshot = store
+            .logical_delivery_snapshot(&accepted.logical_delivery_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            snapshot.delivery_state,
+            DeliveryState::Failed(signal_flow::Refusal::Asleep)
+        );
+        assert!(
+            store
+                .metaflow(&address)
+                .unwrap()
+                .unwrap()
+                .queue
+                .0
+                .is_empty()
+        );
+        assert!(store.transitions().unwrap().iter().any(|flow| {
+            flow.flow_id == flow_id
+                && flow
+                    .transition_vector
+                    .last()
+                    .is_some_and(|transition| transition.state == meta_signal_flow::State::Down)
+        }));
+        assert_eq!(
+            store.confirm_start(&flow_id.0).unwrap(),
+            Output::StartRejected(StartRejection::StartRequired)
+        );
+    }
 
     #[test]
     fn heartbeat_admission_atomically_advances_and_survives_reopen() {
@@ -9855,7 +10117,7 @@ mod tests {
     impl StartsFixtureFlow for StoreFixture {
         fn start(&self, store: &FlowStore) -> String {
             let pending = store
-                .reserve_pending_start(Input::Start(self.launch_profile("legacy-start-1")))
+                .reserve_pending_start(Input::StartProfile(self.launch_profile("legacy-start-1")))
                 .expect("start reserves")
                 .expect("flow type is accepted");
             assert!(matches!(

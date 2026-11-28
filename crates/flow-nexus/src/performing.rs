@@ -248,6 +248,29 @@ impl Performs for RunningNexus {
                     .declared_leave_outs(&profile.address)
                     .unwrap_or_default();
                 let request = profile.launch_request_id.clone();
+                use crate::composition::ComposesCrystals;
+                use crate::store::down::RecordsDown;
+                match self.store.down_start_crystals(&profile.address, &request) {
+                    Ok(Some(crystals)) => {
+                        return match self.composer.current().compose_crystals(
+                            profile,
+                            harness_kind,
+                            default,
+                            &crystals,
+                        ) {
+                            Ok(launch) => Outcome::Composed(launch),
+                            Err(error) => {
+                                eprintln!(
+                                    "flow-nexus: Down start {} not composed: {error}",
+                                    request.0
+                                );
+                                Outcome::Failed(Failed_Data::from(error))
+                            }
+                        };
+                    }
+                    Ok(None) => {}
+                    Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                }
                 // The launch's Remembering, resolved to the flows whose raw
                 // records the composer reads into its first message.
                 let remembered_flows = {

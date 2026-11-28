@@ -1,0 +1,346 @@
+//! Address operations on the same synthetic Herdr and durable Memory that
+//! the Restart and fresh Start process fixtures use.
+
+use super::NexusFixture;
+use super::model::seat;
+use super::restarting::{SeatsRestartWorld, settle_original_launch};
+use super::waking::{FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain};
+use crate::Dispatches;
+use crate::generated::transitions::{AskedFlow, RecordsTransitions};
+use crate::store::down::{DownPhase, RecordsDown};
+use crate::store::handover::HoldsHandovers;
+use crate::store::logical_delivery::RecordsLogicalDeliveries;
+use crate::store::metaflow::SleepsMetaflows;
+use crate::store::send_outcome::RecordsSendOutcomes;
+use crate::store::{ReadsFlowRows, ReadsLaunchAttempt};
+use crate::test_faults::{InjectsCrashes, RefusedWrite};
+use crate::waking::SleepsAndWakesSeats;
+use signal_flow::{
+    Address, Aspect, Body, Current_Data, Description, Input, Model, Output, Section,
+    StartRejection, Title,
+};
+
+fn native_effects(world: &FreshWorld) -> Vec<String> {
+    world
+        .calls()
+        .lines()
+        .filter(|line| {
+            [
+                "workspace create",
+                "pane close",
+                "pane run",
+                "agent start",
+                "agent prompt",
+            ]
+            .iter()
+            .any(|effect| line.contains(effect))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+fn current(fixture: &NexusFixture, address: &Address) -> Current_Data {
+    match fixture.nexus.dispatch(Input::Current(address.clone())) {
+        Output::Current(state) => state,
+        answer => panic!("current {address:?}: {answer:?}"),
+    }
+}
+
+fn release(fixture: &NexusFixture, at: &Address) {
+    use meta_signal_flow as meta;
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta::Input::HoldPermaflow(at.clone())),
+        meta::Output::PermaflowHeld(at.clone()),
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta::Input::ReleasePermaflow(at.clone())),
+        meta::Output::PermaflowReleased(at.clone()),
+    );
+}
+
+fn keep(fixture: &NexusFixture, at: &Address, title: &str, body: &str) {
+    let answer = fixture.nexus.dispatch(Input::Keep(signal_flow::Keep_Data {
+        address: at.clone(),
+        section: Section {
+            title: Title(title.into()),
+            description: Description("description".into()),
+            body: Body(body.into()),
+        },
+    }));
+    assert!(matches!(answer, Output::Kept(_)), "{answer:?}");
+}
+
+fn down_keeps_no_send(fixture: &NexusFixture, at: &Address) {
+    let before_deliveries = fixture
+        .nexus
+        .store
+        .read_every_delivery_snapshot(None)
+        .unwrap();
+    let before_outcomes = fixture.nexus.store.read_send_outcomes().unwrap();
+    let before_metaflow = fixture.nexus.store.metaflow(at).unwrap();
+    for message in [
+        signal_flow::SendableMessage::HardAbrupt(signal_flow::SendableRequest::Question(
+            "never kept".into(),
+        )),
+        signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(
+            "never kept either".into(),
+        )),
+    ] {
+        let answer = fixture
+            .nexus
+            .dispatch(Input::Send(signal_flow::SendRequest {
+                address: at.clone(),
+                sendable_message: message,
+            }));
+        assert_eq!(answer, Output::Down(at.clone()));
+    }
+    assert_eq!(
+        fixture.nexus.store.read_send_outcomes().unwrap(),
+        before_outcomes
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .read_every_delivery_snapshot(None)
+            .unwrap(),
+        before_deliveries
+    );
+    assert_eq!(fixture.nexus.store.metaflow(at).unwrap(), before_metaflow);
+}
+
+#[test]
+fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crystals() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let Current_Data::Awake(old) = current(&fixture, &at) else {
+        panic!("old seat active")
+    };
+    let acting = fixture
+        .nexus
+        .dispatch_meta(meta_signal_flow::Input::SetState(
+            meta_signal_flow::SetState_Data {
+                flow_id: old.clone(),
+                state: meta_signal_flow::State::Acting,
+            },
+        ));
+    assert!(
+        matches!(acting, meta_signal_flow::Output::StateSet(_)),
+        "{acting:?}"
+    );
+    keep(&fixture, &at, "Retained", "whole body\nending line\n");
+    keep(
+        &fixture,
+        &at,
+        "Dropped",
+        "should not be seen by the next seat",
+    );
+    let drop = fixture.nexus.dispatch(Input::Drop(signal_flow::Drop_Data {
+        address: at.clone(),
+        title: Title("Dropped".into()),
+    }));
+    assert!(matches!(drop, Output::Dropped(_)), "{drop:?}");
+    let before = native_effects(&world.fresh);
+    let taken = fixture.nexus.dispatch(Input::TakeDown(at.clone()));
+    assert_eq!(
+        taken,
+        Output::TakenDown(at.clone()),
+        "{}",
+        world.fresh.calls()
+    );
+    let effects = native_effects(&world.fresh);
+    assert_eq!(&effects[..before.len()], &before);
+    let [close] = &effects[before.len()..] else {
+        panic!("expected one native close, got {effects:?}")
+    };
+    assert!(close.contains("pane close w1:p3"), "{close}");
+    assert_eq!(current(&fixture, &at), Current_Data::Down);
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .state_of(AskedFlow(old.clone()))
+            .unwrap(),
+        Some(meta_signal_flow::State::Down)
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .flow_node(&old.0)
+            .unwrap()
+            .unwrap()
+            .flow_lifecycle,
+        signal_flow::FlowLifecycle::Stopped
+    );
+    let record = fixture.nexus.store.down(&at).unwrap().unwrap();
+    assert_eq!(record.phase, DownPhase::Down);
+    assert_eq!(record.flow_id.as_ref(), Some(&old));
+    use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+    assert!(matches!(
+        record
+            .process
+            .as_ref()
+            .expect("the old process birth was named")
+            .exit_proof(&ProcFs),
+        ExitProof::Exited(_)
+    ));
+    assert_eq!(
+        record.crystals,
+        "## Retained\ndescription\nwhole body\nending line\n"
+    );
+    assert_eq!(fixture.nexus.store.handover(&at).unwrap().len(), 1);
+    down_keeps_no_send(&fixture, &at);
+
+    let mut profile = seat(
+        Aspect::Mind,
+        Model::Sol,
+        "claude-fixture",
+        "implicit-lift-refused",
+    );
+    profile.address = at.clone();
+    assert_eq!(
+        fixture.nexus.dispatch(Input::StartProfile(profile)),
+        Output::StartRejected(StartRejection::StartRequired)
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .launch_attempt("implicit-lift-refused")
+            .unwrap()
+            .is_none()
+    );
+    for _ in 0..2 {
+        fixture.restarted();
+        fixture.nexus.recover_wakes();
+        release(&fixture, &at);
+        assert_eq!(
+            fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+            Output::TakenDown(at.clone())
+        );
+        assert_eq!(current(&fixture, &at), Current_Data::Down);
+        assert_eq!(fixture.nexus.store.down(&at).unwrap().unwrap(), record);
+        assert_eq!(
+            native_effects(&world.fresh),
+            effects,
+            "no close or start is replayed"
+        );
+    }
+
+    let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::Started(launched) = answer else {
+        panic!(
+            "a crystal start must open a fresh flow: {answer:?}\n{}",
+            world.fresh.calls()
+        );
+    };
+    assert_ne!(launched.flow_id, old);
+    assert_eq!(
+        current(&fixture, &at),
+        Current_Data::Awake(launched.flow_id)
+    );
+    assert_eq!(world.fresh.claude_starts(), 1);
+    assert_eq!(world.fresh.user_turns(&fixture), vec![record.crystals]);
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+}
+
+#[test]
+fn refused_flow_ended_after_close_retries_without_a_second_native_close() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+
+    let before = native_effects(&world.fresh);
+    fixture
+        .nexus
+        .store
+        .faults
+        .refuse_next(RefusedWrite::FlowEnded);
+    let refused = fixture.nexus.dispatch(Input::TakeDown(at.clone()));
+    assert!(
+        matches!(refused, Output::TakeDownRejected(_)),
+        "{refused:?}"
+    );
+    let after_close = native_effects(&world.fresh);
+    assert_eq!(after_close.len(), before.len() + 1, "{after_close:?}");
+    assert!(
+        after_close
+            .last()
+            .is_some_and(|call| call.contains("pane close w1:p3"))
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::TakingDown
+    );
+
+    for _ in 0..2 {
+        fixture.restarted();
+        fixture.nexus.recover_wakes();
+        release(&fixture, &at);
+        down_keeps_no_send(&fixture, &at);
+        assert_eq!(
+            native_effects(&world.fresh),
+            after_close,
+            "restart/release replayed native work"
+        );
+    }
+
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakenDown(at.clone())
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Down
+    );
+    assert_eq!(
+        native_effects(&world.fresh),
+        after_close,
+        "retry issued a second native close"
+    );
+}
+
+#[test]
+fn start_address_from_no_crystals_confirms_without_native_prompt() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone()); // A Regular declaration, not a Simplified launch.
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakenDown(at.clone())
+    );
+    assert_eq!(current(&fixture, &at), Current_Data::Down);
+    assert!(native_effects(&world).is_empty());
+    down_keeps_no_send(&fixture, &at);
+
+    let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::StartedDry(started) = answer else {
+        panic!("{answer:?}\n{}", world.calls());
+    };
+    assert_eq!(
+        current(&fixture, &at),
+        Current_Data::Awake(started.flow_id.clone())
+    );
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+    assert_eq!(world.claude_starts(), 1);
+    assert!(world.user_turns(&fixture).is_empty());
+    assert!(!world.calls().contains("agent prompt"));
+    assert!(
+        fixture
+            .nexus
+            .store
+            .dry_available(&started.flow_id.0)
+            .unwrap()
+    );
+}

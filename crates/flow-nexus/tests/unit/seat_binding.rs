@@ -467,9 +467,10 @@ fn a_codex_seat_herdr_reports_no_session_for_binds_from_its_named_pane() {
 /// through its configured Codex app-server ancestry.
 /// A real CLI caller is answered alike whoever it is: BindSeat binds the
 /// pane it names, from a Codex command or from a caller in no flow; Send
-/// fills in its sender, the thread's Address or Unbound, and is accepted
-/// either way; Keep and Drop write the named Address's handover, whoever
-/// asks, and answer by the Address's state alone.
+/// to a running seat fills in its sender, the thread's Address or Unbound,
+/// and is accepted either way. Send to a down seat keeps nothing. Keep and
+/// Drop write the named Address's handover, whoever asks, and answer by
+/// the Address's state alone.
 #[test]
 fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
     use crate::store::handover::HoldsHandovers;
@@ -492,9 +493,9 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
             },
         })
     };
-    let send = |text: &str| {
+    let send = |address: &Address, text: &str| {
         Input::Send(SendRequest {
-            address: luna.clone(),
+            address: address.clone(),
             sendable_message: super::sendable_message(Message::Soft(Request::Notice(text.into()))),
         })
     };
@@ -539,7 +540,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
             vec![],
             vec![],
         ));
-    let sent = configured.call(send("from the seat"), Some(ROOT));
+    let sent = configured.call(send(&terra, "from the seat"), Some(ROOT));
     assert!(sent.answer.starts_with("SendAccepted."), "{}", sent.answer);
     assert_eq!(sent.sending_address, Some(terra.clone()));
     let outcomes = configured.fixture.nexus.store.read_send_outcomes().unwrap();
@@ -550,6 +551,11 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
         Some(sent.process.clone()),
         "the production ordinary socket recorded the exact live kernel peer"
     );
+    let down = configured.call(send(&luna, "not kept"), Some(ROOT));
+    assert_eq!(down.answer, "Down.{ Mind flow Luna }");
+    let store = &configured.fixture.nexus.store;
+    assert_eq!(store.read_send_outcomes().unwrap(), outcomes);
+    assert!(store.metaflow(&luna).unwrap().unwrap().queue.0.is_empty());
     // The seat and a caller in no flow write the same handover alike.
     let kept = configured.call(keep(terra.clone(), "prior"), Some(ROOT));
     assert!(kept.answer.starts_with("Kept."), "{}", kept.answer);
@@ -581,7 +587,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
         vec!["prior"]
     );
     // A caller in no flow sends as Unbound and is served.
-    let unbound_send = configured.call(send("from a shell"), None);
+    let unbound_send = configured.call(send(&terra, "from a shell"), None);
     assert!(
         unbound_send.answer.starts_with("SendAccepted."),
         "{}",
@@ -597,22 +603,13 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
     assert_eq!(unconfigured_bind.answer, "SeatBound.877549");
     assert_eq!(unconfigured_bind.codex_thread, None);
     assert_eq!(unconfigured_bind.sending_address, None);
-    unconfigured
-        .fixture
-        .nexus
-        .store
-        .seed_metaflow(super::waking::metaflow(
-            Model::Luna,
-            State::Asleep,
-            vec![],
-            vec![],
-        ));
-    let unconfigured_send = unconfigured.call(send("unconfigured"), Some(ROOT));
+    let unconfigured_send = unconfigured.call(send(&terra, "unconfigured"), Some(ROOT));
     assert!(
         unconfigured_send.answer.starts_with("SendAccepted."),
         "{}",
         unconfigured_send.answer
     );
+    assert_eq!(unconfigured_send.sending_address, None);
 
     // An Adopt naming another native session than the pane's seat runs is
     // refused by the seat's state, whoever asks.

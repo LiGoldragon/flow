@@ -286,6 +286,18 @@ impl SendsRequests for RunningNexus {
         if node.flow_lifecycle != FlowLifecycle::Active {
             return Ok(None);
         }
+        use crate::store::restart::RecordsRestarts;
+        use crate::waking::HoldsWakingMetaflows;
+        if let Some(record) = self.store.restart_record(&flow_id.0)? {
+            // An explicitly running Restart holds admission through its
+            // native gap. Cold records cannot stand in for that authority.
+            if self.restarting.is_waking(address) {
+                return Ok(Some(flow_id));
+            }
+            if !self.legacy_restart_recipient(&record) {
+                return Ok(None);
+            }
+        }
         // Active is evidence of a confirmed native Start, adoption or
         // authenticated live delivery. Missing telemetry cannot overturn
         // that evidence; a positively observed end can. The native writer
@@ -323,6 +335,26 @@ impl SendsRequests for RunningNexus {
             Ok(None) => Output::Refused(Refusal::Unknown(Unknown_Data::Address(address))),
             Err(error) => Output::Refused(Refusal::Store(error.to_string())),
         }
+    }
+}
+
+impl RunningNexus {
+    fn send_recipient(
+        &self,
+        address: &Address,
+    ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError> {
+        use crate::waking::HoldsWakingMetaflows;
+        let running = self.confirmed_running_recipient(address)?;
+        if running.is_some() || !self.refreshing.is_waking(address) {
+            return Ok(running);
+        }
+        // An explicit replacement currently owns this address. If its
+        // predecessor ended during the native gap, continue holding
+        // admission for the replacement, not for a future fresh Start.
+        Ok(self.store.metaflow(address)?.and_then(|metaflow| match metaflow.state {
+            flow_ethos::State::Awake(id) => Some(id),
+            flow_ethos::State::Asleep => metaflow.past.0.last().cloned(),
+        }))
     }
 }
 
@@ -381,7 +413,7 @@ impl AnswersSend for RunningNexus {
             // The addressed flow must exist before interpreting the Send.
             // In particular a Result/Done sent to a down address cannot
             // create a kept answer or reroute around that address.
-            let running = match self.confirmed_running_recipient(&send.address) {
+            let running = match self.send_recipient(&send.address) {
                 Ok(Some(flow_id)) => flow_id,
                 Ok(None) => return PrivateSendResponse::Down(send.address.clone()).into(),
                 Err(error) => {
@@ -461,7 +493,7 @@ impl AnswersSend for RunningNexus {
             let _running = if recipient == send.address {
                 running
             } else {
-                match self.confirmed_running_recipient(&recipient) {
+                match self.send_recipient(&recipient) {
                     Ok(Some(flow_id)) => flow_id,
                     Ok(None) => return PrivateSendResponse::Down(recipient).into(),
                     Err(error) => {
@@ -1095,10 +1127,7 @@ impl AdoptsSeat for RunningNexus {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         // A restart holds the Address: no seat binds to it meanwhile.
-        if !matches!(
-            crate::store::restart::RecordsRestarts::restart_at(&*self.store, &address),
-            Ok(None)
-        ) {
+        if !matches!(self.unresolved_restart_at(&address), Ok(false)) {
             return Output::Refused(Refusal::Locked);
         }
         let pane = crate::caller::CallerPane {

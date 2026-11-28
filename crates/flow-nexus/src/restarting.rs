@@ -32,45 +32,12 @@
 //! write that names its route and its SeatBirth and removes the record; its
 //! queue then goes through the ordinary delivery custody.
 //!
-//! A failure keeps the session, the queue and the Address held, as
-//! Failed, for a retry, which reconciles the old harness first, or for the
-//! owner's Stop. A spawn whose outcome Flow cannot prove (a pane created and
-//! not shown closed, or a Nexus that died after it wrote Opening or
-//! Spawning) is Interrupted: never retried, never respawned from an observed
-//! absence, and cleared only by a Stop that proves every pane holding the
-//! session, and the restart's own pane, gone.
-//!
-//! The record's old seat is the seat a reopen reconciles. Before a run's
-//! pane is abandoned, Failed or Interrupted, the old seat is rewritten to
-//! that pane's route and the harness Flow saw running the session there,
-//! `Process.{ pid started }`, or none when Flow saw none; the Stop of an
-//! Interrupted restart rewrites it to the pane it quiesces, as it saw it.
-//!
-//! A Failed restart reopens the same session by itself while its runs number
-//! no more than `AUTOMATIC_REOPENS`, every run counted in its Attempts, the
-//! owner's retries included. It reopens only once the seat is proven
-//! quiescent, under the gate: the record still the Failed one, the old
-//! seat's harness recorded and proven exited by its birth, the old seat's
-//! pane gone, and no pane of the old seat's, the flow's or the resume's
-//! Herdr session holding the session. A pid, or a pane's absence, proves no
-//! exit: a harness can outlive its pane. A record whose harness was never
-//! seen (`ExitUnwitnessed`) or is not proven exited (`ExitUnproven`) stays
-//! Failed, logged so, its session, queue and Address held; the owner's
-//! retry is refused `ResumeRefused` with that word, unless the old seat's
-//! pane stands for the retry to close; the owner's Stop and Retire stand.
-//! Closed is then written with the run counted, and the resume runs again
-//! from Opening, with the launch already composed when the failure was this
-//! Nexus's own, composed again when an earlier Nexus left it. A Failed
-//! record is never written while a spawn may be in flight, and Stopped, the
-//! owner's, is never reopened.
-//!
-//! The fence: once a restart has bound a seat, a harness event acts only
-//! when it names that seat's harness by its birth (`Process.{ pid started }`,
-//! carried in the Report its hook sends) while the flow still runs in that
-//! seat's pane; an Observe's Gone acts only for the route and birth it was
-//! opened on. A late event of the seat the restart replaced, or one naming
-//! no harness, is recorded and acts on nothing. An event names where it came
-//! from in its own data; the caller is not read.
+//! A running explicit Restart can reopen within that same operation after
+//! proving its failed pane and harness gone. A record left by a prior
+//! operation authorizes no close, open, discard or resume. Recovery only
+//! observes an exact recorded Spawning pane and can bind the resulting
+//! seat; other records remain as evidence of what may already have been
+//! issued. Fresh Start must not race unresolved native custody.
 
 use crate::RunningNexus;
 use crate::generated::memory::SeatBirth;
@@ -176,13 +143,7 @@ pub trait RestartsFlows {
     /// restart a working seat was answered RestartQueued for, its
     /// background work ended by the closing of its harness.
     fn restart_at_idle_event(&self, flow_id: &str) -> Output;
-    /// Takes up every restart an earlier Nexus left: Closing and Closed are
-    /// composed again first, then Closing is reconciled against the old
-    /// pane and Closed resumes; Opening is Interrupted, and
-    /// Spawning binds the seat its pane shows or is Interrupted. Failed
-    /// reopens by itself under the bound once its old seat's recorded
-    /// harness is proven exited by its birth and its seat quiescent, and
-    /// otherwise stays, as Interrupted does.
+    /// Observes the exact effects an earlier Nexus may have issued.
     fn recover_restarts(&self);
     /// The owner's Stop of a flow under a restart record, under the gate:
     /// every pane Herdr shows holding the session is closed, and the
@@ -544,10 +505,6 @@ trait RestartsInSteps {
         flow_id: &str,
         closed: Result<PreparedRestart, Box<Output>>,
     ) -> Output;
-    /// A restart another Nexus left at Closing or Closed, its resume
-    /// composed and validated again; refused, the record is Failed and
-    /// nothing is closed.
-    fn taken_up(&self, record: RestartRecord) -> Result<PreparedRestart, Box<Output>>;
     /// The old pane closed, or found gone, and its harness proven exited:
     /// Closed written. Anything else is Failed.
     fn closed_old(&self, prepared: PreparedRestart) -> Result<PreparedRestart, Box<Output>>;
@@ -561,12 +518,11 @@ trait RestartsInSteps {
     /// A Failed restart opened again by itself: under the bound, its old
     /// seat's harness recorded and exited within `patience`, the record
     /// unchanged and the seat proven quiescent, Closed written with the run
-    /// counted. `resume_launch` is the launch the failed run held; None, it
-    /// is composed again.
+    /// counted, reusing the launch composed for this explicit operation.
     fn reopened(
         &self,
         failed: RestartRecord,
-        resume_launch: Option<ResumeLaunch>,
+        resume_launch: ResumeLaunch,
         patience: Duration,
     ) -> Reopening;
     /// Whether the old seat's harness is recorded and, by its birth, exited
@@ -737,45 +693,7 @@ impl RestartsInSteps for RunningNexus {
             Ok(None) => {}
             Ok(Some(record)) => {
                 return match record.restart_phase {
-                    RestartPhase::Failed(_) => {
-                        // The old seat's harness proven exited by its birth,
-                        // or its pane standing for the retry to close and
-                        // prove; refused, the Failed record stays as it was.
-                        if let Err(missing) = self.exit_witness(&record, Duration::ZERO) {
-                            let pane_stands = missing == MissingExit::ExitUnproven
-                                && self
-                                    .seat_node(&record, record.old_seat.herdr_route.clone())
-                                    .is_some_and(|old| {
-                                        self.herdr.pane_presence(&old) != PanePresence::Absent
-                                    });
-                            if !pane_stands {
-                                eprintln!(
-                                    "flow-nexus: retry of flow {flow_id}'s restart refused: {missing:?}"
-                                );
-                                return Err(Box::new(
-                                    RestartFailure::ResumeRefused(format!("{missing:?}"))
-                                        .answer(flow_id),
-                                ));
-                            }
-                        }
-                        let retried = RestartRecord {
-                            restart_phase: RestartPhase::Closing,
-                            attempts: meta_signal_flow::Attempts(record.attempts.0 + 1),
-                            ..record
-                        };
-                        // Refused here, the Failed record stays as it was.
-                        let resume_launch = self
-                            .resume_launch(&retried)
-                            .map_err(|failure| Box::new(failure.answer(flow_id)))?;
-                        if self.written(&retried) {
-                            Ok(PreparedRestart {
-                                record: retried,
-                                resume_launch,
-                            })
-                        } else {
-                            Err(Box::new(StoreError::StateInvariant.refused()))
-                        }
-                    }
+                    RestartPhase::Failed(_) | RestartPhase::Closed => refused(RestartRefusal::Asleep),
                     RestartPhase::Interrupted(_) => refused(RestartRefusal::Interrupted),
                     _ => refused(RestartRefusal::Busy),
                 };
@@ -897,26 +815,24 @@ impl RestartsInSteps for RunningNexus {
                     .answer(flow_id),
             ));
         };
-        // A fresh Restart cannot bring an ended flow back. If the pane
-        // is missing or bare, check the old birth before admitting it.
-        // A Restart already recorded while live recovers above.
-        if matches!(presence, PanePresence::Absent | PanePresence::Bare) {
-            let proof = process.exit_proof(&ProcFs);
-            if matches!(proof, ExitProof::Exited(_)) {
-                return refused(RestartRefusal::Asleep);
-            }
-            if presence == PanePresence::Absent {
-                eprintln!(
-                    "flow-nexus: restart of flow {flow_id} refused: {:?}: its pane is gone and its harness, pid {} started {}, is {proof:?}",
-                    MissingExit::ExitUnproven,
-                    process.pid.0,
-                    process.started.0
-                );
-                return Err(Box::new(
-                    RestartFailure::ResumeRefused(format!("{:?}", MissingExit::ExitUnproven))
-                        .answer(flow_id),
-                ));
-            }
+        // A fresh Restart needs a genuinely live seat. A birth token
+        // alone cannot authorize a resume from a missing or bare pane.
+        let proof = process.exit_proof(&ProcFs);
+        if matches!(proof, ExitProof::Exited(_)) {
+            return refused(RestartRefusal::Asleep);
+        }
+        if presence != PanePresence::Present || proof != ExitProof::Running {
+            eprintln!(
+                "flow-nexus: restart of flow {flow_id} refused: {:?}: pane {:?}, harness pid {} started {}, {proof:?}",
+                MissingExit::ExitUnproven,
+                presence,
+                process.pid.0,
+                process.started.0
+            );
+            return Err(Box::new(
+                RestartFailure::ResumeRefused(format!("{:?}", MissingExit::ExitUnproven))
+                    .answer(flow_id),
+            ));
         }
         let process_option = Some(process);
         let record = RestartRecord {
@@ -941,21 +857,6 @@ impl RestartsInSteps for RunningNexus {
             record,
             resume_launch,
         })
-    }
-
-    fn taken_up(&self, record: RestartRecord) -> Result<PreparedRestart, Box<Output>> {
-        match self.resume_launch(&record) {
-            Ok(resume_launch) => Ok(PreparedRestart {
-                record,
-                resume_launch,
-            }),
-            Err(ResumeLaunchRefusal::Restart(failure)) => {
-                Err(Box::new(self.failed(record, failure)))
-            }
-            Err(refusal @ ResumeLaunchRefusal::ToolCatalog(_)) => {
-                Err(Box::new(refusal.answer(&record.flow_id.0)))
-            }
-        }
     }
 
     fn closed_old(&self, prepared: PreparedRestart) -> Result<PreparedRestart, Box<Output>> {
@@ -1023,7 +924,7 @@ impl RestartsInSteps for RunningNexus {
                 Resumption::Answered(response) => return *response,
                 Resumption::Failed(run) => *run,
             };
-            match self.reopened(run.failed, Some(run.resume_launch), SPAWNED_EXIT_WAIT) {
+            match self.reopened(run.failed, run.resume_launch, SPAWNED_EXIT_WAIT) {
                 Reopening::Reopened(reopened) => prepared = *reopened,
                 Reopening::Kept => return run.response,
                 Reopening::Refused(refused) => return *refused,
@@ -1119,7 +1020,7 @@ impl RestartsInSteps for RunningNexus {
     fn reopened(
         &self,
         failed: RestartRecord,
-        resume_launch: Option<ResumeLaunch>,
+        resume_launch: ResumeLaunch,
         patience: Duration,
     ) -> Reopening {
         let flow_id = failed.flow_id.clone();
@@ -1159,14 +1060,7 @@ impl RestartsInSteps for RunningNexus {
         {
             return Reopening::Kept;
         }
-        let herdr_session_name = match &resume_launch {
-            Some(resume_launch) => resume_launch
-                .composed_launch
-                .launch_profile
-                .herdr_session_name
-                .clone(),
-            None => signal_flow::HerdrSessionName(self.resume_session_name(&failed)),
-        };
+        let herdr_session_name = &resume_launch.composed_launch.launch_profile.herdr_session_name;
         if !self.proven_quiescent(&failed, &herdr_session_name.0) {
             eprintln!(
                 "flow-nexus: restart of flow {flow_id} stays Failed: its session is not proven held nowhere",
@@ -1178,18 +1072,6 @@ impl RestartsInSteps for RunningNexus {
             restart_phase: RestartPhase::Closed,
             attempts: meta_signal_flow::Attempts(failed.attempts.0 + 1),
             ..failed
-        };
-        let resume_launch = match resume_launch {
-            Some(resume_launch) => resume_launch,
-            None => match self.resume_launch(&reopening) {
-                Ok(resume_launch) => resume_launch,
-                Err(ResumeLaunchRefusal::Restart(failure)) => {
-                    return Reopening::Refused(Box::new(self.failed(reopening, failure)));
-                }
-                Err(refusal @ ResumeLaunchRefusal::ToolCatalog(_)) => {
-                    return Reopening::Refused(Box::new(refusal.answer(&reopening.flow_id.0)));
-                }
-            },
         };
         if !self.written(&reopening) {
             return Reopening::Refused(Box::new(StoreError::StateInvariant.refused()));
@@ -1657,41 +1539,11 @@ impl RestartsInSteps for RunningNexus {
 
 impl RestartsFlows for RunningNexus {
     fn restart(&self, flow_id: &str) -> Output {
-        use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
-        let _effect =
-            match self.ordinary_control(Subject::Named(signal_flow::FlowId(flow_id.to_owned()))) {
-                Ok(effect) => effect,
-                Err(answer) => return answer,
-            };
-
-        let closed = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.begun(flow_id, false)
-                .and_then(|prepared| self.closed_old(prepared))
-        };
-        self.restarted_after(flow_id, closed)
+        self.explicit_restart(flow_id, false)
     }
 
     fn restart_at_idle_event(&self, flow_id: &str) -> Output {
-        use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
-        let _effect =
-            match self.ordinary_control(Subject::Named(signal_flow::FlowId(flow_id.to_owned()))) {
-                Ok(effect) => effect,
-                Err(answer) => return answer,
-            };
-
-        let closed = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.begun(flow_id, true)
-                .and_then(|prepared| self.closed_old(prepared))
-        };
-        self.restarted_after(flow_id, closed)
+        self.explicit_restart(flow_id, true)
     }
 
     fn recover_restarts(&self) {
@@ -1809,6 +1661,13 @@ impl crate::generated::overriding::RecoverableRestart for RestartRecord {
     }
 }
 
+/// An agent title can change; only the native route fields name the pane.
+pub(crate) fn restart_pane_is(pane: &HerdrPaneBinding, route: &HerdrRoute) -> bool {
+    pane.herdr_session_name == route.herdr_session_name
+        && pane.herdr_pane_id == route.herdr_pane_id
+        && pane.herdr_terminal_id == route.herdr_terminal_id
+}
+
 impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
     fn recover_restart<N: crate::generated::overriding::RecoverableRestart>(
         &self,
@@ -1820,74 +1679,120 @@ impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
             Ok(effect) => effect,
             Err(_) => return false,
         };
-        let flow_id = record.flow_id.clone();
-        let response = match record.restart_phase.clone() {
-            // Composed before the old pane is touched again: refused,
-            // the record is Failed and the old harness runs on.
-            RestartPhase::Closing => {
-                let closed = {
-                    let _turn = self
-                        .dispatch_gate
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    self.taken_up(record)
-                        .and_then(|prepared| self.closed_old(prepared))
-                };
-                match closed {
-                    Ok(closed) => self.resumed(closed),
-                    Err(response) => *response,
-                }
+        // Only a durable exact pane can prove an already-issued resume.
+        // Opening (and Interrupted(None)) cannot name a pane. An absent
+        // or unreadable Spawning observation does not prove there was no
+        // effect; keep the exact record and observe it again on a later pass.
+        let pane = match &record.restart_phase {
+            RestartPhase::Spawning(pane) => pane,
+            // Earlier binaries turned a failed Spawning observation into
+            // Interrupted(Some) without replacing the old-seat identity.
+            // That still names the exact pane to observe. A pane already
+            // abandoned by the explicit operation is not a rebind target.
+            RestartPhase::Interrupted(Some(pane))
+                if !restart_pane_is(pane, &record.old_seat.herdr_route) =>
+            {
+                pane
             }
-            RestartPhase::Closed => {
-                let prepared = {
-                    let _turn = self
-                        .dispatch_gate
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    self.taken_up(record)
-                };
-                match prepared {
-                    Ok(prepared) => self.resumed(prepared),
-                    Err(response) => *response,
-                }
-            }
-            // No pane was recorded: whether Herdr made one is unproven.
-            RestartPhase::Opening => {
-                let _turn = self
-                    .dispatch_gate
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                self.interrupted(record, None)
-            }
-            // The pane was recorded: it binds only to what it shows.
-            RestartPhase::Spawning(pane) => {
-                let verified = self
-                    .actual_model(&flow_id.0)
-                    .ok_or(RestartFailure::ResumeRefused("ModelUnknown".into()))
-                    .and_then(|model| self.verified_resume(&record, &pane, &model));
-                let _turn = self
-                    .dispatch_gate
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                match verified {
-                    Ok(birth) => self.bound(&record, birth),
-                    Err(_) => self.interrupted(record, Some(pane)),
-                }
-            }
-            // Reopened only under the bound, and only once the old
-            // seat's recorded harness is exited and nothing holds the
-            // session.
-            RestartPhase::Failed(_) => match self.reopened(record, None, Duration::ZERO) {
-                Reopening::Reopened(prepared) => self.resumed(*prepared),
-                Reopening::Kept => return false,
-                Reopening::Refused(response) => *response,
-            },
-            RestartPhase::Interrupted(_) => return false,
+            _ => return false,
         };
-        eprintln!(
-            "flow-nexus: restart of flow {flow_id} taken up at start: {response:?}",
-            flow_id = flow_id.0
-        );
-        true
+        let flow_id = &record.flow_id.0;
+        let Ok(birth) = self
+            .actual_model(flow_id)
+            .ok_or(RestartFailure::ResumeRefused("ModelUnknown".into()))
+            .and_then(|model| self.verified_resume(&record, pane, &model))
+        else {
+            return false;
+        };
+        let _turn = self
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !matches!(self.store.restart_record(flow_id), Ok(Some(current)) if current == record) {
+            return false;
+        }
+        matches!(self.bound(&record, birth), Output::Restarted(_))
+    }
+}
+
+impl RunningNexus {
+    fn explicit_restart(&self, flow_id: &str, at_idle_event: bool) -> Output {
+        use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
+        use crate::waking::HoldsWakingMetaflows;
+        let _effect =
+            match self.ordinary_control(Subject::Named(signal_flow::FlowId(flow_id.to_owned()))) {
+                Ok(effect) => effect,
+                Err(answer) => return answer,
+            };
+        let (closed, in_flight, address) = {
+            let _turn = self
+                .dispatch_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let prepared = match self.begun(flow_id, at_idle_event) {
+                Ok(prepared) => prepared,
+                Err(answer) => return *answer,
+            };
+            let address = prepared.record.address.clone();
+            let Some(in_flight) = self.restarting.hold(&address) else {
+                return StoreError::StateInvariant.refused();
+            };
+            (self.closed_old(prepared), in_flight, address)
+        };
+        let result = self.restarted_after(flow_id, closed);
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|error| error.into_inner());
+        drop(in_flight);
+        if !matches!(result, Output::Restarted(_)) {
+            use crate::waking::RestsEndedAwake;
+            self.rest_ended_awake(&address);
+        }
+        result
+    }
+
+    /// A historical record is not an in-process replacement. Only a
+    /// positively witnessed old harness can still be the running recipient.
+    pub(crate) fn legacy_restart_recipient(&self, record: &RestartRecord) -> bool {
+        if !matches!(record.restart_phase, RestartPhase::Closing | RestartPhase::Failed(_)) {
+            return false;
+        }
+        let route = &record.old_seat.herdr_route;
+        let Ok(Some(old)) = self.store.flow_node(&record.flow_id.0) else {
+            return false;
+        };
+        if !matches!(&old.herdr_route_selection, HerdrRouteSelection::Available(current) if current == route)
+            || old.session_id.0 != record.native_session_id.0
+        {
+            return false;
+        }
+        self.herdr.pane_presence(&old) == PanePresence::Present
+            && record.old_seat.process_option.as_ref().is_some_and(|birth| {
+                self.herdr.harness_process(route, &record.native_session_id.0).as_ref() == Some(birth)
+            })
+    }
+
+    pub(crate) fn unresolved_restart_at(
+        &self,
+        address: &signal_flow::Address,
+    ) -> Result<bool, StoreError> {
+        use crate::waking::HoldsWakingMetaflows;
+        Ok(self.restarting.is_waking(address)
+            || self.store.restart_records()?.iter().any(
+                |record| &record.address == address && !self.restart_custody_clear(record),
+            ))
+    }
+
+    pub(crate) fn restart_custody_clear(&self, record: &RestartRecord) -> bool {
+        match &record.restart_phase {
+            RestartPhase::Closed => true,
+            RestartPhase::Closing | RestartPhase::Failed(_) => {
+                self.proven_quiescent(record, &self.resume_session_name(record))
+            }
+            RestartPhase::Interrupted(Some(pane))
+                if restart_pane_is(pane, &record.old_seat.herdr_route) =>
+            {
+                self.proven_quiescent(record, &pane.herdr_session_name.0)
+            }
+            RestartPhase::Opening | RestartPhase::Spawning(_) | RestartPhase::Interrupted(_) => false,
+        }
     }
 }

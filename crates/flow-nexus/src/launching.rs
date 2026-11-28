@@ -365,7 +365,7 @@ impl LaunchesFlows for RunningNexus {
         // A stored wake cohort names a historical automatic attempt. It
         // cannot start natively, nor can a different Start race the cohort's
         // unresolved possible effect. Reconciliation owns that old attempt.
-        use crate::store::fresh_launch::TracksFreshLaunches;
+        use crate::store::fresh_launch::{TracksFreshLaunches, proves_pre_native};
         match self.store.fresh_cohort(&profile.address) {
             Ok(Some(claim)) if claim.launch_request_id == launch_request_id => {
                 return match existing {
@@ -381,10 +381,39 @@ impl LaunchesFlows for RunningNexus {
             Ok(None) => {}
             Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
         }
+        if let Some(attempt) = &existing
+            && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
+            && !proves_pre_native(attempt)
+        {
+            return Output::LaunchPending(attempt.clone());
+        }
         if existing
             .as_ref()
             .is_none_or(|attempt| attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved)
         {
+            use crate::store::successor::{OwesSuccessors, SuccessionCause};
+            match self.store.successor_intent(&profile.address) {
+                Ok(Some(intent))
+                    if intent.launch_request_id == launch_request_id
+                        && intent.succession_cause == SuccessionCause::Exit =>
+                {
+                    return Output::StartRejected(StartRejection::StartRequired);
+                }
+                Ok(_) => {}
+                Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+            }
+            use crate::waking::PermitsAutomaticSuccessors;
+            match self.unresolved_restart_at(&profile.address).and_then(|restart| {
+                if restart {
+                    Ok(true)
+                } else {
+                    self.unresolved_successor(&profile.address, &launch_request_id)
+                }
+            }) {
+                Ok(false) => {}
+                Ok(true) => return Output::StartRejected(StartRejection::AddressAwake),
+                Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+            }
             match self.store.replacement(&launch_request_id.0) {
                 Ok(Some(replacement)) => {
                     match self.running_predecessor(&profile.address, &replacement.predecessor.0) {
@@ -394,13 +423,9 @@ impl LaunchesFlows for RunningNexus {
                             return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
                         }
                     }
-                    use crate::store::successor::{OwesSuccessors, SuccessionCause};
-                    use crate::waking::{ClassifiesSuccessorCause, PermitsAutomaticSuccessors};
+                    use crate::waking::ClassifiesSuccessorCause;
                     match self.store.successor_intent(&profile.address) {
                         Ok(Some(intent)) if intent.launch_request_id == launch_request_id => {
-                            if intent.succession_cause == SuccessionCause::Exit {
-                                return Output::StartRejected(StartRejection::StartRequired);
-                            }
                             if intent.succession_cause.is_automatic_refresh() {
                                 match self.automatic_successor_allowed(&profile.address) {
                                     Ok(true) => {}
@@ -585,6 +610,25 @@ impl LaunchesFlows for RunningNexus {
         }
         // A metaflow an older Nexus left Awake as an ended flow is Asleep.
         self.rest_ended_awake(&profile.address);
+        // A proved-down historical replacement may still own an
+        // unresolved native delivery. Do not carry that queue into Start.
+        use crate::store::metaflow::SleepsMetaflows;
+        use crate::store::restart::RecordsRestarts;
+        if let Ok(Some(metaflow)) = self.store.metaflow(&profile.address)
+            && !metaflow.queue.0.is_empty()
+        {
+            let exact = match &metaflow.state {
+                flow_ethos::State::Awake(id) => Some(id),
+                flow_ethos::State::Asleep => metaflow.past.0.last(),
+            };
+            if let Some(id) = exact {
+                match self.store.restart_record(&id.0) {
+                    Ok(None) => {}
+                    Ok(Some(_)) => return Output::StartRejected(StartRejection::AddressAwake),
+                    Err(_) => return persistence(),
+                }
+            }
+        }
         // A seat whose Address it could not take is never launched.
         match self.store.launch_address_refusal(&profile) {
             Ok(None) => {}

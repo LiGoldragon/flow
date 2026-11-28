@@ -172,6 +172,10 @@ pub struct RunningNexus {
     pub pane_leases: delivery::lease::PaneLeases,
     /// The metaflows a wake is running for; see `waking`.
     pub waking: waking::WakingMetaflows,
+    /// Explicit Restarts in this Nexus, never reconstructed from Memory.
+    pub(crate) restarting: waking::WakingMetaflows,
+    /// Live refresh operation, not an authority inferred from legacy rows.
+    pub(crate) refreshing: waking::WakingMetaflows,
     /// Flows confirmed after their Stop, awaiting settlement; see `waking`.
     pub stopped_at_confirmation: waking::StoppedAtConfirmation,
     /// Flows kept because their successor was refused; see `waking`.
@@ -1929,10 +1933,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             match nexus.store.restart_record(&flow_id.0) {
                 Ok(None) => {}
                 Ok(Some(record))
-                    if matches!(
-                        record.restart_phase,
-                        meta_signal_flow::RestartPhase::Failed(_)
-                    ) => {}
+                    if matches!(nexus.unresolved_restart_at(&record.address), Ok(false)) => {}
                 Ok(Some(_)) => {
                     return Err(Output::Refused(Refused_Data::Restarting(flow_id.clone())));
                 }
@@ -2276,6 +2277,8 @@ impl OpensRunningNexus for RunningNexus {
             dispatch_gate: Mutex::new(()),
             pane_leases: delivery::lease::PaneLeases::default(),
             waking: waking::WakingMetaflows::default(),
+            restarting: waking::WakingMetaflows::default(),
+            refreshing: waking::WakingMetaflows::default(),
             stopped_at_confirmation: waking::StoppedAtConfirmation::default(),
             refresh_refusals: waking::RefreshRefusals::default(),
             pane_watch_rearms: Default::default(),
@@ -4444,6 +4447,8 @@ mod tests {
                 dispatch_gate: std::sync::Mutex::new(()),
                 pane_leases: crate::delivery::lease::PaneLeases::default(),
                 waking: crate::waking::WakingMetaflows::default(),
+                restarting: crate::waking::WakingMetaflows::default(),
+                refreshing: crate::waking::WakingMetaflows::default(),
                 stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
                 refresh_refusals: crate::waking::RefreshRefusals::default(),
                 pane_watch_rearms: Default::default(),
@@ -7608,6 +7613,9 @@ mod tests {
         seat.stage_to_ambiguity(&fixture.nexus);
         assert!(fixture.nexus.store.record_stopped("908786").unwrap());
         fixture.nexus.store.leave_stale_hold("908786", &address);
+        // Now the old native seat is gone too, rather than just stopped in
+        // the store.
+        fixture.set_agents(vec![]);
         assert!(
             fixture
                 .nexus

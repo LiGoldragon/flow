@@ -259,6 +259,74 @@ impl RestartWorld {
     }
 }
 
+/// Compare only mutating fixture calls; reboot and Release may observe.
+fn native_effects(world: &RestartWorld) -> Vec<String> {
+    world
+        .fresh
+        .calls()
+        .lines()
+        .filter(|line| {
+            [
+                "workspace create",
+                "pane close",
+                "pane run",
+                "agent start",
+                "agent prompt",
+            ]
+            .iter()
+            .any(|effect| line.contains(effect))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+fn release_restart_address(fixture: &NexusFixture) {
+    use meta_signal_flow as meta;
+    let at = address(Model::Sol);
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta::Input::HoldPermaflow(at.clone())),
+        meta::Output::PermaflowHeld(at.clone())
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta::Input::ReleasePermaflow(at.clone())),
+        meta::Output::PermaflowReleased(at)
+    );
+}
+
+fn restart_is_refused(fixture: &NexusFixture) {
+    let answer = restarted(fixture);
+    assert!(matches!(answer, Output::RestartRefused(_)), "{answer:?}");
+}
+
+fn settle_original_launch(fixture: &NexusFixture, world: &RestartWorld) {
+    use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
+    let original = node(fixture);
+    fixture
+        .nexus
+        .store
+        .record_launch_outcome(
+            &world.seat.profile.launch_request_id.0,
+            LaunchOutcome::Started(crate::LaunchedRecord {
+                flow_id: original.flow_id,
+                session_id: original.session_id,
+                origin: original.origin,
+            }),
+        )
+        .unwrap();
+}
+
+fn start_at_restart_address(fixture: &NexusFixture, world: &RestartWorld) -> Output {
+    let mut profile = world.seat.profile.clone();
+    profile.launch_request_id = signal_flow::LaunchRequestId("start-after-legacy-restart".into());
+    profile.flow_kind = signal_flow::FlowKind::Simplified;
+    profile.instruction_prompt.0.clear();
+    fixture.nexus.dispatch(Input::Start(profile))
+}
+
 fn restarted(fixture: &NexusFixture) -> Output {
     fixture
         .nexus
@@ -623,6 +691,65 @@ fn restart_of_a_working_seat_is_carried_out_at_its_next_stop() {
     );
 }
 
+/// A durable queued Restart at a genuinely resting seat does not gain
+/// authority from boot or Release. A later, real native idle event can
+/// still carry out that order while its old seat actually runs.
+#[test]
+fn restart_queued_order_requires_a_live_idle_edge() {
+    use crate::store::ordered_replacement::{
+        OrderedReplacement, OrdersReplacements, ReplacementOrder,
+    };
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    let old = world.old_harness();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let order = OrderedReplacement {
+        address: at.clone(),
+        predecessor: crate::generated::memory::Predecessor(FLOW.into()),
+        replacement_order: ReplacementOrder::Restart,
+    };
+    fixture
+        .nexus
+        .store
+        .order_replacement(order.clone())
+        .unwrap();
+    let before = native_effects(&world);
+    for _ in 0..2 {
+        fixture.reopen_store();
+        fixture.nexus.recover_wakes();
+        release_restart_address(&fixture);
+        assert_eq!(record(&fixture), None);
+        assert_eq!(
+            fixture.nexus.store.ordered_replacement(&at).unwrap(),
+            Some(order.clone())
+        );
+        assert_eq!(native_effects(&world), before);
+        assert!(FlowStore::process_is_live(&old));
+    }
+
+    assert!(report_from(
+        &fixture,
+        Event::PromptSubmitted(signal_flow::NativePrompt {
+            native_session_id_option: Some(signal_flow::NativeSessionId(
+                world.seat.session.clone()
+            )),
+            prompt_id_option: None,
+            prompt_sha256: signal_flow::PromptSha256("0".repeat(64)),
+        }),
+        Some(old.clone())
+    ));
+    assert!(report_from(&fixture, stop_of(&world, &fixture), Some(old)));
+    assert_eq!(fixture.nexus.store.ordered_replacement(&at).unwrap(), None);
+    assert_eq!(record(&fixture), None);
+    assert_eq!(world.resumes().len(), 1);
+    assert_eq!(
+        world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
+        1
+    );
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+}
+
 /// A Send while the restart holds its spawn queues, and nothing reaches any
 /// pane; once bound, the queue is handed to the resumed seat exactly once,
 /// and a second drain hands it nothing more.
@@ -807,8 +934,7 @@ fn restart_resumed_hooks_report_to_live_nexus() {
 }
 
 /// Herdr refuses the close: CloseRefused, the record Failed and the flow as
-/// it was in its pane. A retry re-observes the old pane and closes it, never
-/// skipping to Closed, and resumes.
+/// it was in its pane. The historical failure is not retry authority.
 #[test]
 fn restart_close_refused_flow_unchanged() {
     let mut fixture = NexusFixture::new();
@@ -834,25 +960,18 @@ fn restart_close_refused_flow_unchanged() {
     assert!(world.calls_naming("workspace create").is_empty());
 
     fs::remove_file(world.fresh.state.join("close-refused")).unwrap();
-    assert_eq!(
-        restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
-    );
-    assert_eq!(
-        world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
-        2,
-        "the retry closes the old pane again: {}",
-        world.fresh.calls()
-    );
-    assert!(ended(&old));
-    assert_eq!(route_pane(&fixture), NEW_PANE);
+    let before = native_effects(&world);
+    restart_is_refused(&fixture);
+    assert_eq!(native_effects(&world), before);
+    assert_eq!(record(&fixture), Some(failed));
+    assert!(FlowStore::process_is_live(&old));
+    assert_eq!(route_pane(&fixture), OLD_PANE);
 }
 
 /// The resume is refused once its harness runs, and refused again when the
 /// restart reopens it by itself: ResumeRefused, the record Failed, each
-/// pane discarded, the session and queue kept. The owner's Stop records it
-/// Stopped, and a retry, the last harness proven exited, then resumes it
-/// and hands it its queue once.
+/// pane discarded, the session retained and the queue refused. The owner's Stop records it
+/// Stopped; a new Restart is not authority to resume it or drain its queue.
 #[test]
 fn restart_resume_refused_custody_kept() {
     let mut fixture = NexusFixture::new();
@@ -886,7 +1005,7 @@ fn restart_resume_refused_custody_kept() {
         1
     );
     assert_eq!(node(&fixture).session_id.0, world.seat.session);
-    assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
     fixture.nexus.drain_awake(&address(Model::Sol));
     assert_eq!(received(&world, &fixture, "kept work"), 0, "custody kept");
 
@@ -901,15 +1020,15 @@ fn restart_resume_refused_custody_kept() {
         Some(RestartPhase::Failed(RestartFailure::Stopped))
     );
     assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Active);
-    assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
 
     fs::remove_file(world.fresh.state.join("refused-after-start")).unwrap();
-    assert_eq!(
-        restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
-    );
-    assert_eq!(received(&world, &fixture, "kept work"), 1);
-    assert_eq!(record(&fixture), None);
+    let before = native_effects(&world);
+    let stopped = record(&fixture);
+    restart_is_refused(&fixture);
+    assert_eq!(native_effects(&world), before);
+    assert_eq!(received(&world, &fixture, "kept work"), 0);
+    assert_eq!(record(&fixture), stopped);
 }
 
 /// The old pane is already gone and no harness of it is seen or recorded:
@@ -1147,7 +1266,7 @@ fn restart_busy() {
     }
     assert_eq!(record(&fixture), None);
     let under_way = RestartRecord {
-        restart_phase: RestartPhase::Closed,
+        restart_phase: RestartPhase::Opening,
         ..spawning_record(&world, next_pane("restart-agent"))
     };
     fixture
@@ -1261,96 +1380,284 @@ fn restart_inspect_shows_record() {
     );
 }
 
-/// A Nexus reopened at each phase takes it up: Closing closes the old pane
-/// again and resumes; Closed resumes; Opening is Interrupted with no pane
-/// made; Spawning whose pane shows no seat is Interrupted with no harness
-/// started; Spawning whose pane runs the session binds it without starting
-/// another; Failed whose bound is spent stays Failed.
+/// Each boundary is tested first against its own untouched legacy rows.
+/// Both boot and Release are read-only unless a recorded exact pane is
+/// verified and rebound in Memory. Repeating either takes no new effect.
 #[test]
-fn restart_nexus_death_each_phase() {
-    let reopened_at = |phase: &str| {
+fn restart_boot_and_release_reconcile_only_issued_effects() {
+    for boot in [true, false] {
+        for phase in [
+            "Closing",
+            "Closed",
+            "Opening",
+            "SpawningEmpty",
+            "SpawningLive",
+            "Failed",
+        ] {
+            let mut fixture = NexusFixture::new();
+            let world = fixture.restart_world(phase == "Closing");
+            maintain(&fixture, address(Model::Sol));
+            let pane = next_pane("restart-agent");
+            let mut left = spawning_record(&world, pane.clone());
+            left.restart_phase = match phase {
+                "Closing" => {
+                    left.old_seat.process_option = Some(world.old_harness());
+                    RestartPhase::Closing
+                }
+                "Closed" => {
+                    left.old_seat.process_option = Some(exited_process());
+                    RestartPhase::Closed
+                }
+                "Opening" => RestartPhase::Opening,
+                "Failed" => {
+                    left.old_seat.process_option = Some(exited_process());
+                    RestartPhase::Failed(RestartFailure::ResumeRefused("Spawn".into()))
+                }
+                _ => RestartPhase::Spawning(pane),
+            };
+            match phase {
+                "SpawningEmpty" => left_by_dead_nexus(&fixture, &world, false),
+                "SpawningLive" => left_by_dead_nexus(&fixture, &world, true),
+                _ => {}
+            }
+            fixture.nexus.store.record_restart(left.clone()).unwrap();
+            let before = native_effects(&world);
+            for _ in 0..2 {
+                if boot {
+                    fixture.reopen_store();
+                    fixture.nexus.recover_wakes();
+                } else {
+                    release_restart_address(&fixture);
+                }
+                assert_eq!(native_effects(&world), before, "{phase}, boot={boot}");
+                if phase == "SpawningLive" {
+                    assert_eq!(record(&fixture), None);
+                    assert_eq!(route_pane(&fixture), NEW_PANE);
+                    assert_eq!(
+                        fixture
+                            .nexus
+                            .store
+                            .seat_birth(FLOW)
+                            .unwrap()
+                            .unwrap()
+                            .process,
+                        world.new_hook()
+                    );
+                } else {
+                    assert_eq!(record(&fixture), Some(left.clone()), "{phase}, boot={boot}");
+                    assert_eq!(route_pane(&fixture), OLD_PANE);
+                }
+            }
+        }
+    }
+}
+
+/// A named historical opening whose effect cannot be proved must not be
+/// replayed or bypassed by a different Start, even after boot and Release.
+#[test]
+fn restart_unresolved_custody_refuses_fresh_start() {
+    for phase in [
+        RestartPhase::Opening,
+        RestartPhase::Spawning(next_pane("restart-agent")),
+    ] {
         let mut fixture = NexusFixture::new();
-        let world = fixture.restart_world(phase == "Closing");
-        let pane = next_pane("restart-agent");
-        let at = match phase {
-            "Closing" => RestartPhase::Closing,
-            "Closed" => RestartPhase::Closed,
-            "Opening" => RestartPhase::Opening,
-            "Failed" => RestartPhase::Failed(RestartFailure::ResumeRefused("Spawn".into())),
-            _ => RestartPhase::Spawning(pane.clone()),
+        let world = fixture.restart_world(false);
+        settle_original_launch(&fixture, &world);
+        fixture
+            .nexus
+            .store
+            .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![FLOW], vec![]));
+        let left = RestartRecord {
+            restart_phase: phase,
+            ..spawning_record(&world, next_pane("restart-agent"))
         };
-        let mut left = RestartRecord {
-            restart_phase: at,
-            ..spawning_record(&world, pane.clone())
-        };
-        if phase == "Failed" {
-            left.attempts = meta_signal_flow::Attempts(2);
-        }
-        if phase == "Closing" {
-            left.old_seat.process_option = Some(world.old_harness());
-        }
-        match phase {
-            "SpawningEmpty" => left_by_dead_nexus(&fixture, &world, false),
-            "SpawningLive" => left_by_dead_nexus(&fixture, &world, true),
-            _ => {}
-        }
-        fixture.nexus.store.record_restart(left).unwrap();
+        fixture.nexus.store.record_restart(left.clone()).unwrap();
+        let before = native_effects(&world);
         fixture.reopen_store();
         fixture.nexus.recover_wakes();
-        (fixture, world)
-    };
+        release_restart_address(&fixture);
+        assert_eq!(
+            start_at_restart_address(&fixture, &world),
+            Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+        );
+        assert_eq!(record(&fixture), Some(left));
+        assert_eq!(native_effects(&world), before);
+        assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    }
+}
 
-    let (fixture, world) = reopened_at("Closing");
-    assert_eq!(
-        world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
-        1
+/// Closed is a durable witness that the old seat is gone and no successor
+/// native effect was issued. It may be kept without stranding a fresh Start.
+#[test]
+fn restart_closed_allows_explicit_start_without_replaying_the_record() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    settle_original_launch(&fixture, &world);
+    assert!(matches!(stored(&fixture, Model::Sol).state, State::Awake(id) if id.0 == FLOW));
+    let mut left = spawning_record(&world, next_pane("restart-agent"));
+    left.restart_phase = RestartPhase::Closed;
+    left.old_seat.process_option = Some(exited_process());
+    fixture.nexus.store.record_restart(left.clone()).unwrap();
+    let before = native_effects(&world);
+    fixture.reopen_store();
+    fixture.nexus.recover_wakes();
+    release_restart_address(&fixture);
+    assert_eq!(native_effects(&world), before);
+    let answer = start_at_restart_address(&fixture, &world);
+    assert!(
+        matches!(answer, Output::Started(_)),
+        "{answer:?}: {}",
+        world.fresh.calls()
     );
-    assert_eq!(world.resumes().len(), 1);
-    assert_eq!(record(&fixture), None);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
-
-    let (fixture, world) = reopened_at("Closed");
-    assert_eq!(world.resumes().len(), 1);
-    assert_eq!(record(&fixture), None);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
-
-    let (fixture, world) = reopened_at("Opening");
-    assert_eq!(
-        record(&fixture).map(|record| record.restart_phase),
-        Some(RestartPhase::Interrupted(None))
-    );
-    assert!(world.calls_naming("workspace create").is_empty());
+    assert_eq!(world.fresh.claude_starts(), 1);
     assert!(world.resumes().is_empty());
+    assert_eq!(record(&fixture), Some(left));
+    assert!(matches!(stored(&fixture, Model::Sol).state, State::Awake(id) if id.0 != FLOW));
+}
 
-    let (fixture, world) = reopened_at("SpawningEmpty");
-    assert_eq!(
-        record(&fixture).map(|record| record.restart_phase),
-        Some(RestartPhase::Interrupted(Some(next_pane("restart-agent"))))
-    );
-    assert!(world.calls_naming("agent start").is_empty(), "no respawn");
-    assert_eq!(
-        restarted(&fixture),
-        Output::RestartRefused(RestartRefusal::Interrupted(flow_ethos::FlowId(FLOW.into())))
-    );
-
-    let (fixture, world) = reopened_at("SpawningLive");
-    assert_eq!(
-        world.calls_naming("agent start").len(),
-        1,
-        "only the dead Nexus's"
-    );
+/// A matching pane alone is not a successful rebind: its native session
+/// must match. A failed observation neither loses the identity nor retries
+/// the native effect, and a later exact observation can still bind it.
+#[test]
+fn restart_recorded_pane_needs_exact_native_session_to_rebind() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    maintain(&fixture, address(Model::Sol));
+    let pane = next_pane("restart-agent");
+    left_by_dead_nexus(&fixture, &world, true);
+    let left = spawning_record(&world, pane);
+    fixture.nexus.store.record_restart(left.clone()).unwrap();
+    fs::write(
+        world.fresh.state.join("report-session"),
+        "f0f0f0f0-0000-4000-8000-00000000f0f0",
+    )
+    .unwrap();
+    let before = native_effects(&world);
+    fixture.reopen_store();
+    fixture.nexus.recover_wakes();
+    assert_eq!(record(&fixture), Some(left));
+    assert_eq!(route_pane(&fixture), OLD_PANE);
+    assert_eq!(native_effects(&world), before);
+    fs::remove_file(world.fresh.state.join("report-session")).unwrap();
+    release_restart_address(&fixture);
     assert_eq!(record(&fixture), None);
     assert_eq!(route_pane(&fixture), NEW_PANE);
+    assert_eq!(native_effects(&world), before);
+}
 
-    let (fixture, world) = reopened_at("Failed");
+/// A failed restart with an ended seat is not an address a new Send can
+/// wake. The Down request is neither retained nor delivered.
+#[test]
+fn restart_failed_ended_seat_answers_down_without_retaining_send() {
+    use crate::generated::memory::SeatStanding;
+    use crate::store::current_seat::RecordsCurrentSeats;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    fixture
+        .nexus
+        .store
+        .record_restart(failed_after_close(&world, 1))
+        .unwrap();
+    fixture
+        .nexus
+        .store
+        .record_observation(FLOW, Some(SeatStanding::Ended))
+        .unwrap();
+    let from = bound_sender(&fixture);
     assert_eq!(
-        record(&fixture).map(|record| record.restart_phase),
-        Some(RestartPhase::Failed(RestartFailure::ResumeRefused(
-            "Spawn".into()
-        )))
+        send(&fixture, &from, "must not be kept"),
+        Output::Down(address(Model::Sol))
     );
-    assert!(world.calls_naming("agent start").is_empty());
-    fixture.nexus.drain_awake(&address(Model::Sol));
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
+    assert!(native_effects(&world).is_empty());
+}
+
+/// A Send admitted during an explicit Restart is not stranded or delivered
+/// to a later Start when the Restart finishes quiescent and down.
+#[test]
+fn restart_failed_settles_send_admitted_in_native_gap() {
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::observe_sends::SendSelection;
+    use crate::store::logical_delivery::RecordsLogicalDeliveries;
+    use crate::{CarriesSignalFrames, ServesConnection};
+    use std::os::unix::net::UnixStream;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    let from = bound_sender(&fixture);
+    let release_start = Latch::closed(world.fresh.state.join("release-start"));
+    fs::write(world.fresh.state.join("hold-start"), "").unwrap();
+    fs::write(world.fresh.state.join("refused-after-start"), "").unwrap();
+
+    let (acceptance, delivery_id) = std::thread::scope(|scope| {
+        let starting = scope.spawn(|| restarted(&fixture));
+        await_path(&world.fresh.state.join("start-held"));
+        let accepted = send(&fixture, &from, "queued while restart was live");
+        let Output::SendAccepted(acceptance) = accepted else {
+            panic!("expected Send acceptance, got {accepted:?}");
+        };
+        let entries = stored(&fixture, Model::Sol).queue.0;
+        assert_eq!(entries.len(), 1);
+        let delivery_id = entries[0].logical_delivery_id.clone();
+        fs::remove_file(world.fresh.state.join("hold-start")).unwrap();
+        release_start.release();
+        assert_eq!(starting.join().unwrap(), resume_refused("SpawnRefused"));
+        (acceptance, delivery_id)
+    });
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
+    let delivery = fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        delivery.delivery_state,
+        signal_flow::DeliveryState::Failed(signal_flow::Refusal::Asleep)
+    );
+    assert_eq!(delivery.request_id, acceptance.request_id);
+    let (peer, mut observer) = UnixStream::pair().unwrap();
+    observer
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let (opened, failed) = std::thread::scope(|scope| {
+        let nexus = &fixture.nexus;
+        let cursor = acceptance.delivery_cursor.0;
+        let server = scope.spawn(move || {
+            crate::Connection {
+                peer,
+                process: None,
+            }
+            .serve_sends(
+                nexus,
+                &SendSelection::Sent(signal_flow::SentBy::Sender(sender())),
+                Some(cursor),
+            )
+        });
+        let opened = observer.read_response();
+        let failed = observer.read_response();
+        drop(observer);
+        let _ = server.join().unwrap();
+        (opened.unwrap(), failed.unwrap())
+    });
+    assert!(matches!(opened, Output::SendsObserved(_)), "{opened:?}");
+    assert_eq!(
+        failed,
+        Output::Failed(signal_flow::VisibleSendFailure::Admitted(
+            signal_flow::VisibleSendFailure_Admitted_Data {
+                request_id: acceptance.request_id,
+                visible_send_failure_reason:
+                    signal_flow::VisibleSendFailureReason::RecipientUnavailable(address(Model::Sol)),
+            },
+        ))
+    );
+    assert_eq!(
+        send(&fixture, &from, "arrived after failed restart"),
+        Output::Down(address(Model::Sol))
+    );
+    assert_eq!(
+        received(&world, &fixture, "queued while restart was live"),
+        0
+    );
 }
 
 /// Bound commits the binding and removes the lock in one write, then the
@@ -1547,10 +1854,13 @@ fn restart_interrupted_stop_needs_quiesced_spawn() {
         ended(&spawned),
         "the interrupted spawn's harness is stopped"
     );
-    assert_eq!(
-        restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
-    );
+    let before = native_effects(&world);
+    restart_is_refused(&fixture);
+    assert_eq!(native_effects(&world), before);
+    assert!(matches!(
+        record(&fixture).unwrap().restart_phase,
+        RestartPhase::Failed(RestartFailure::Stopped)
+    ));
 }
 
 /// abc123's metaflow declared with `system_modules`, the launch's own user
@@ -1842,36 +2152,48 @@ fn restart_retry_after_composition_refused_restarts() {
     assert_eq!(record(&fixture), None);
 }
 
-/// The Nexus died once Closing was written: its successor composes again,
-/// then closes the old pane once and resumes the same session, as before.
+/// A Nexus died after issuing the old pane close but before recording
+/// Closed. Neither boot nor Release may repeat the close or resume.
 #[test]
-fn restart_crash_after_closing_reconciles() {
+fn restart_crash_after_issued_close_never_replays() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
     let old = world.old_harness();
-    let mut left = RestartRecord {
-        restart_phase: RestartPhase::Closing,
-        ..spawning_record(&world, next_pane("restart-agent"))
-    };
+    let mut left = spawning_record(&world, next_pane("restart-agent"));
+    left.restart_phase = RestartPhase::Closing;
     left.old_seat.process_option = Some(old.clone());
-    fixture.nexus.store.record_restart(left).unwrap();
-    fixture.reopen_store();
-    fixture.nexus.recover_wakes();
-
-    assert_eq!(
-        world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
-        1
+    fixture.nexus.store.record_restart(left.clone()).unwrap();
+    assert!(
+        std::process::Command::new(&fixture.snapshot_program)
+            .args(["--session", "fixture-session", "pane", "close", OLD_PANE])
+            .output()
+            .expect("fixture Herdr")
+            .status
+            .success()
     );
     assert!(ended(&old));
-    assert_eq!(world.resumes().len(), 1);
-    assert!(world.resumes()[0].contains(&format!("--resume {}", world.seat.session)));
-    assert_eq!(record(&fixture), None);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
+    let before = native_effects(&world);
+    assert_eq!(before.len(), 1);
+    fixture.reopen_store();
+    fixture.nexus.recover_wakes();
+    release_restart_address(&fixture);
+    assert_eq!(native_effects(&world), before);
+    let kept = record(&fixture).unwrap();
+    assert!(matches!(
+        kept.restart_phase,
+        RestartPhase::Closing | RestartPhase::Closed
+    ));
+    assert_eq!(
+        kept,
+        RestartRecord {
+            restart_phase: kept.restart_phase.clone(),
+            ..left
+        }
+    );
 }
 
-/// The Nexus died once Closing was written, and its successor cannot
-/// compose the resume: the record is Failed NotComposed and the old pane is
-/// not touched; a retry once composition works closes it and resumes.
+/// Recovery does not compose the legacy resume. Its result is independent
+/// of configuration, and an old Closing record is not a new Restart.
 #[test]
 fn restart_crash_after_closing_composition_refused_old_harness_untouched() {
     let mut fixture = NexusFixture::new();
@@ -1887,33 +2209,18 @@ fn restart_crash_after_closing_composition_refused_old_harness_untouched() {
     fixture.reopen_store();
     fixture.nexus.recover_wakes();
 
-    let failed = RestartRecord {
-        restart_phase: RestartPhase::Failed(RestartFailure::ResumeRefused("NotComposed".into())),
-        ..left
-    };
-    old_seat_untouched(&world, &fixture, &old, Some(failed));
-
+    old_seat_untouched(&world, &fixture, &old, Some(left.clone()));
     declared_composable(&fixture);
-    assert_eq!(
-        restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
-    );
-    assert_eq!(
-        world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
-        1
-    );
-    assert!(ended(&old));
-    assert_eq!(world.resumes().len(), 1);
-    assert_eq!(record(&fixture), None);
+    release_restart_address(&fixture);
+    restart_is_refused(&fixture);
+    old_seat_untouched(&world, &fixture, &old, Some(left));
 }
 
 /// What 0.53.0 left: the old pane closed, its harness exited, then the
-/// resume not composed, the record Failed NotComposed. Retried while
-/// composition is still refused, the record stays exactly as it was;
-/// retried once it composes, the same session is resumed with `--resume`,
-/// nothing closed again.
+/// resume not composed, the record Failed NotComposed. The reason and
+/// identity are kept whether or not the current configuration composes.
 #[test]
-fn restart_failed_not_composed_by_0530_retry_resumes_same_session() {
+fn restart_failed_not_composed_by_0530_is_kept() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
     let old = world.old_harness();
@@ -1936,32 +2243,19 @@ fn restart_failed_not_composed_by_0530_retry_resumes_same_session() {
     };
     fixture.nexus.store.record_restart(left.clone()).unwrap();
 
-    declared_uncomposable(&fixture);
-    assert_eq!(restarted(&fixture), resume_refused("NotComposed"));
-    assert_eq!(record(&fixture), Some(left));
-    assert!(world.resumes().is_empty());
-
-    declared_composable(&fixture);
-    assert_eq!(
-        restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
-    );
-    assert_eq!(
-        world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
-        1,
-        "only 0.53.0's close: {}",
-        world.fresh.calls()
-    );
-    let resumes = world.resumes();
-    assert_eq!(resumes.len(), 1);
-    assert!(
-        resumes[0].contains(&format!("--resume {}", world.seat.session)),
-        "{}",
-        resumes[0]
-    );
-    assert_eq!(node(&fixture).session_id.0, world.seat.session);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
-    assert_eq!(record(&fixture), None);
+    let before = native_effects(&world);
+    assert_eq!(before.len(), 1, "only the historical close");
+    for configure in [declared_uncomposable, declared_composable] {
+        configure(&fixture);
+        fixture.reopen_store();
+        fixture.nexus.recover_wakes();
+        release_restart_address(&fixture);
+        restart_is_refused(&fixture);
+        assert_eq!(native_effects(&world), before);
+        assert_eq!(record(&fixture), Some(left.clone()));
+        assert_eq!(node(&fixture).session_id.0, world.seat.session);
+        assert_eq!(route_pane(&fixture), OLD_PANE);
+    }
 }
 
 // 0.53.1: a restart whose resume fails after the close reopens the same
@@ -2184,10 +2478,9 @@ fn restart_bind_mismatch_once_reopens_same_session() {
 
 /// Every resume is refused once its harness runs: the restart's own run
 /// and the one reopen the bound gives it, two starts, each harness proven
-/// exited, then Failed with its runs counted, the session, the Address and
-/// the queue kept and nothing delivered. A Nexus started again starts
-/// nothing more. The owner's retry resumes the same session and hands it
-/// the queue once.
+/// exited, then Failed with its runs counted, the old session retained,
+/// and nothing delivered. A Nexus started again starts
+/// nothing more, even after an owner asks for Restart again.
 #[test]
 fn restart_failure_every_time_spends_bound_custody_kept() {
     let mut fixture = NexusFixture::new();
@@ -2212,7 +2505,7 @@ fn restart_failure_every_time_spends_bound_custody_kept() {
     }
     assert_eq!(node(&fixture).session_id.0, world.seat.session);
     assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Active);
-    assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
     fixture.nexus.drain_awake(&address(Model::Sol));
     assert_eq!(received(&world, &fixture, "kept through the bound"), 0);
 
@@ -2223,36 +2516,38 @@ fn restart_failure_every_time_spends_bound_custody_kept() {
     assert_eq!(received(&world, &fixture, "kept through the bound"), 0);
 
     fs::remove_file(world.fresh.state.join("refused-after-start")).unwrap();
-    assert_eq!(
-        restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
-    );
-    let resumes = world.resumes();
-    assert_eq!(resumes.len(), 3);
-    assert!(resumes[2].contains(&format!("--resume {}", world.seat.session)));
-    assert_eq!(record(&fixture), None);
-    assert_eq!(received(&world, &fixture, "kept through the bound"), 1);
-    fixture.nexus.drain_awake(&address(Model::Sol));
-    assert_eq!(received(&world, &fixture, "kept through the bound"), 1);
-    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
+    let before = native_effects(&world);
+    let failed = record(&fixture);
+    restart_is_refused(&fixture);
+    assert_eq!(native_effects(&world), before);
+    assert_eq!(record(&fixture), failed);
+    assert_eq!(received(&world, &fixture, "kept through the bound"), 0);
     never_two_live(&world);
 }
 
-/// A failed resume whose pane Herdr will not show closed may still have a
-/// start in flight there, its harness unobserved: Interrupted, and nothing
-/// is started again, by this Nexus or by the next at its start.
+/// A live explicit Restart leaves a pane whose start is uncertain.
+/// Boot and Release cannot open, close or resume it again.
 #[test]
 fn restart_start_in_flight_not_respawned() {
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(false);
-    born_at_route(&fixture, exited_process());
-    fs::write(world.fresh.state.join("close-refused"), "").unwrap();
+    let world = fixture.restart_world(true);
     fs::write(world.fresh.state.join("resume-refused"), "").unwrap();
 
-    assert_eq!(
-        restarted(&fixture),
-        Output::RestartRefused(RestartRefusal::Interrupted(flow_ethos::FlowId(FLOW.into())))
-    );
+    // Delay the resume so the old pane can close before the fixture starts
+    // refusing closes. The new pane's close is then the refused operation.
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    let release_start = Latch::closed(world.fresh.state.join("release-start"));
+    fs::write(world.fresh.state.join("hold-start"), "").unwrap();
+    std::thread::scope(|scope| {
+        let starting = scope.spawn(|| restarted(&fixture));
+        await_path(&world.fresh.state.join("start-held"));
+        fs::write(world.fresh.state.join("close-refused"), "").unwrap();
+        release_start.release();
+        assert_eq!(
+            starting.join().unwrap(),
+            Output::RestartRefused(RestartRefusal::Interrupted(flow_ethos::FlowId(FLOW.into())))
+        );
+    });
     let interrupted = record(&fixture).expect("record");
     assert!(
         matches!(
@@ -2262,82 +2557,46 @@ fn restart_start_in_flight_not_respawned() {
         "{interrupted:?}"
     );
     assert_eq!(world.resumes().len(), 1);
+    assert!(world.resumes()[0].contains(&format!("--resume {}", world.seat.session)));
 
-    fixture.reopen_store();
-    fixture.nexus.recover_wakes();
-    assert_eq!(record(&fixture), Some(interrupted));
-    assert_eq!(world.resumes().len(), 1, "no respawn");
-    assert_eq!(world.calls_naming("workspace create").len(), 1);
+    let before = native_effects(&world);
+    for _ in 0..2 {
+        fixture.reopen_store();
+        fixture.nexus.recover_wakes();
+        release_restart_address(&fixture);
+        assert_eq!(record(&fixture), Some(interrupted.clone()));
+        assert_eq!(native_effects(&world), before);
+    }
 }
 
-/// A Nexus that died after a resume failed past the close, its pane
-/// discarded and the record Failed with the bound unspent, the harness it
-/// saw there exited: the next Nexus, the seat proven quiescent, reopens the
-/// same session at its start and hands it its queue once; a later start
-/// does nothing more. One whose reopen is refused again ends Failed with
-/// the bound spent, its old seat the pane that failed, and the start after
-/// it starts nothing.
+/// A Failed row after a discarded pane and proven exit retains its
+/// unspent attempts. Neither boundary retries it or delivers its old queue.
 #[test]
-fn restart_nexus_crash_after_post_close_failure_recovers() {
+fn restart_post_close_failed_record_is_never_automatically_reopened() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(false);
     queued_for_seat(&fixture, "queued before the crash");
-    fixture
-        .nexus
-        .store
-        .record_restart(failed_after_close(&world, 1))
-        .unwrap();
-    fixture.reopen_store();
-    fixture.nexus.recover_wakes();
-
-    let resumes = world.resumes();
-    assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
-    assert!(resumes[0].contains(&format!("--resume {}", world.seat.session)));
-    assert!(resumes[0].contains(&format!("--pane {NEW_PANE}")));
-    assert_eq!(record(&fixture), None);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
-    assert_eq!(node(&fixture).session_id.0, world.seat.session);
-    assert_eq!(received(&world, &fixture, "queued before the crash"), 1);
-    fixture.reopen_store();
-    fixture.nexus.recover_wakes();
-    assert_eq!(world.resumes().len(), 1);
-    assert_eq!(received(&world, &fixture, "queued before the crash"), 1);
-
-    let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(false);
-    fixture
-        .nexus
-        .store
-        .record_restart(failed_after_close(&world, 1))
-        .unwrap();
-    fs::write(world.fresh.state.join("resume-refused"), "").unwrap();
-    fixture.reopen_store();
-    fixture.nexus.recover_wakes();
-    assert_eq!(world.resumes().len(), 1);
-    let spent = record(&fixture).expect("record");
-    assert_eq!(
-        (spent.restart_phase.clone(), spent.attempts.0),
-        (
-            RestartPhase::Failed(RestartFailure::ResumeRefused("SpawnRefused".into())),
-            2
-        )
-    );
-    assert_eq!(spent.old_seat.herdr_route.herdr_pane_id.0, NEW_PANE);
-    assert_eq!(spent.old_seat.process_option, None, "no harness ran there");
-    fixture.reopen_store();
-    fixture.nexus.recover_wakes();
-    assert_eq!(world.resumes().len(), 1, "the bound holds across starts");
-    assert_eq!(record(&fixture), Some(spent));
+    let failed = failed_after_close(&world, 1);
+    fixture.nexus.store.record_restart(failed.clone()).unwrap();
+    let before = native_effects(&world);
+    for _ in 0..2 {
+        fixture.reopen_store();
+        fixture.nexus.recover_wakes();
+        release_restart_address(&fixture);
+        assert_eq!(record(&fixture), Some(failed.clone()));
+        assert_eq!(native_effects(&world), before);
+        assert_eq!(route_pane(&fixture), OLD_PANE);
+        assert_eq!(node(&fixture).session_id.0, world.seat.session);
+        assert_eq!(received(&world, &fixture, "queued before the crash"), 0);
+    }
 }
 
 /// The owner's Stop while the bound is unspent. A Failed record a dead
-/// Nexus left before its reopen is Stopped: the next start reopens nothing,
-/// and the owner's retry resumes the same session and hands it its queue
-/// once. While a reopen's spawn runs, Stop answers Restarting and changes
-/// nothing; the reopen then binds.
+/// Nexus left before its reopen is Stopped and is never restarted again.
+/// While a live explicit Restart's spawn runs, Stop answers Restarting
+/// and changes nothing; the same Restart can still finish.
 #[test]
 fn restart_owner_stop_during_bound() {
-    use crate::restarting::RestartsFlows;
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(false);
     queued_for_seat(&fixture, "kept through the Stop");
@@ -2359,38 +2618,36 @@ fn restart_owner_stop_during_bound() {
     );
     fixture.reopen_store();
     fixture.nexus.recover_wakes();
-    assert_eq!(record(&fixture), Some(stopped), "Stopped is the owner's");
+    assert_eq!(
+        record(&fixture),
+        Some(stopped.clone()),
+        "Stopped is the owner's"
+    );
     assert!(world.resumes().is_empty());
     assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Active);
-    assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
     assert_eq!(received(&world, &fixture, "kept through the Stop"), 0);
-    assert_eq!(
-        restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
-    );
-    assert_eq!(world.resumes().len(), 1);
-    assert_eq!(record(&fixture), None);
-    assert_eq!(received(&world, &fixture, "kept through the Stop"), 1);
+    let before = native_effects(&world);
+    restart_is_refused(&fixture);
+    assert_eq!(native_effects(&world), before);
+    assert_eq!(record(&fixture), Some(stopped.clone()));
+    assert_eq!(received(&world, &fixture, "kept through the Stop"), 0);
 
     let mut fixture = NexusFixture::new();
-    let world = fixture.restart_world(false);
-    fixture
-        .nexus
-        .store
-        .record_restart(failed_after_close(&world, 1))
-        .unwrap();
+    let world = fixture.restart_world(true);
+    fs::write(world.fresh.state.join("refused-after-start-once"), "").unwrap();
     use crate::fixture_executable::{HoldsLatch, Latch};
     let release_start = Latch::closed(world.fresh.state.join("release-start"));
     fs::write(world.fresh.state.join("hold-start"), "").unwrap();
     std::thread::scope(|scope| {
-        let recovering = scope.spawn(|| fixture.nexus.recover_restarts());
+        let restarting = scope.spawn(|| restarted(&fixture));
         await_path(&world.fresh.state.join("start-held"));
         let spawning = record(&fixture).expect("record");
         assert!(
             matches!(spawning.restart_phase, RestartPhase::Spawning(_)),
             "{spawning:?}"
         );
-        assert_eq!(spawning.attempts, meta_signal_flow::Attempts(2));
+        assert_eq!(spawning.attempts, meta_signal_flow::Attempts(1));
         assert_eq!(
             fixture
                 .nexus
@@ -2398,20 +2655,24 @@ fn restart_owner_stop_during_bound() {
             Output::StopRejected(StopRejection::Restarting)
         );
         assert_eq!(record(&fixture), Some(spawning));
+        fs::remove_file(world.fresh.state.join("hold-start")).unwrap();
         release_start.release();
-        recovering.join().unwrap();
+        assert_eq!(
+            restarting.join().unwrap(),
+            Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+        );
     });
     assert_eq!(record(&fixture), None);
-    assert_eq!(world.resumes().len(), 1);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
+    assert_eq!(world.resumes().len(), 2);
+    assert_eq!(route_pane(&fixture), REOPENED_PANE);
 }
 
 /// A Failed record from before the close, its old harness still running in
 /// its pane: a Nexus start reopens nothing and touches nothing, only reads
-/// reaching Herdr. Once the old harness is gone, the next start resumes the
-/// same session by itself, closing nothing.
+/// reaching Herdr. Even once the exact old harness is gone, no native
+/// Restart is replayed.
 #[test]
-fn restart_failed_before_close_taken_up_once_old_harness_gone() {
+fn restart_failed_before_close_stays_down_once_old_harness_gone() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
     let old = world.old_harness();
@@ -2426,7 +2687,7 @@ fn restart_failed_before_close_taken_up_once_old_harness_gone() {
     fixture.nexus.store.record_restart(left.clone()).unwrap();
     fixture.reopen_store();
     fixture.nexus.recover_wakes();
-    old_seat_untouched(&world, &fixture, &old, Some(left));
+    old_seat_untouched(&world, &fixture, &old, Some(left.clone()));
 
     assert!(
         std::process::Command::new(&fixture.snapshot_program)
@@ -2439,17 +2700,15 @@ fn restart_failed_before_close_taken_up_once_old_harness_gone() {
     assert!(ended(&old));
     fixture.reopen_store();
     fixture.nexus.recover_wakes();
-    let resumes = world.resumes();
-    assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
-    assert!(resumes[0].contains(&format!("--resume {}", world.seat.session)));
+    release_restart_address(&fixture);
+    restart_is_refused(&fixture);
     assert_eq!(
         world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
-        1,
-        "only the close by hand"
+        1
     );
-    assert_eq!(record(&fixture), None);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
-    never_two_live(&world);
+    assert!(world.resumes().is_empty());
+    assert_eq!(record(&fixture), Some(left));
+    assert_eq!(route_pane(&fixture), OLD_PANE);
 }
 
 // 0.53.1: a reopen, by itself or the owner's, needs the failed seat's
@@ -2547,7 +2806,7 @@ fn not_reopened(world: &RestartWorld, fixture: &NexusFixture) {
 
 /// The failed pane is gone but its harness runs on, holding the session:
 /// the restart does not reopen by itself, its record Failed and naming that
-/// harness by its birth, and the owner's retry is refused ExitUnproven,
+/// harness by its birth, and the owner's retry is refused,
 /// the record as it was.
 #[test]
 fn restart_live_orphan_not_reopened_in_turn() {
@@ -2561,7 +2820,7 @@ fn restart_live_orphan_not_reopened_in_turn() {
     assert!(world.calls_naming(&format!("pane close {NEW_PANE}")).len() == 1);
     not_reopened(&world, &fixture);
 
-    assert_eq!(restarted(&fixture), resume_refused("ExitUnproven"));
+    restart_is_refused(&fixture);
     assert_eq!(record(&fixture), Some(failed));
     not_reopened(&world, &fixture);
     killed(&orphan);
@@ -2590,7 +2849,7 @@ fn restart_live_orphan_not_reopened_at_start() {
 /// The resume is refused before any harness is seen in its pane: nothing
 /// proves no harness holds the session, so the restart stays Failed, its
 /// old seat the discarded pane and no harness, at its start and after a
-/// Nexus start alike. The owner's retry is refused ExitUnwitnessed and
+/// Nexus start alike. The owner's retry is refused and
 /// changes nothing; the owner's Stop stands, and a retry after it is
 /// refused alike. The session, Address and queue are held throughout.
 #[test]
@@ -2619,7 +2878,7 @@ fn restart_missing_witness_not_reopened_retry_refused() {
     assert_eq!(record(&fixture), Some(failed.clone()));
     not_reopened(&world, &fixture);
 
-    assert_eq!(restarted(&fixture), resume_refused("ExitUnwitnessed"));
+    restart_is_refused(&fixture);
     assert_eq!(record(&fixture), Some(failed.clone()));
     not_reopened(&world, &fixture);
 
@@ -2637,67 +2896,47 @@ fn restart_missing_witness_not_reopened_retry_refused() {
             ..failed
         }
     );
-    assert_eq!(restarted(&fixture), resume_refused("ExitUnwitnessed"));
+    restart_is_refused(&fixture);
     assert_eq!(record(&fixture), Some(stopped));
     not_reopened(&world, &fixture);
 }
 
-/// The orphan of the failed pane exits: the next Nexus start proves it
-/// exited by the birth the record holds and reopens the same session by
-/// itself, `claude --resume <session>` in the next pane, never beside the
-/// orphan; the flow bound there, its queue handed over once.
+/// Exit of a recorded orphan can remove uncertainty, but it gives no
+/// authority to replay the Failed row or hand its queue over.
 #[test]
-fn restart_recorded_harness_exited_reopens_same_session() {
+fn restart_recorded_harness_exit_does_not_reopen() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
     let (_, orphan) = orphaned(&world, &fixture);
-    orphan_record(&world, &fixture, &orphan);
+    let failed = orphan_record(&world, &fixture, &orphan);
     killed(&orphan);
 
+    let before = native_effects(&world);
     fixture.reopen_store();
     fixture.nexus.recover_wakes();
-    let resumes = world.resumes();
-    assert_eq!(resumes.len(), 2, "{}", world.fresh.calls());
-    assert!(
-        resumes[1].contains(&format!("--resume {}", world.seat.session)),
-        "{}",
-        resumes[1]
-    );
-    assert!(!resumes[1].contains("--session-id"), "{}", resumes[1]);
-    assert!(
-        resumes[1].contains(&format!("--pane {REOPENED_PANE}")),
-        "{}",
-        resumes[1]
-    );
-    never_two_live(&world);
-    assert_eq!(record(&fixture), None);
-    assert_eq!(route_pane(&fixture), REOPENED_PANE);
+    release_restart_address(&fixture);
+    restart_is_refused(&fixture);
+    assert_eq!(native_effects(&world), before);
+    assert_eq!(record(&fixture), Some(failed));
     assert_eq!(node(&fixture).session_id.0, world.seat.session);
     assert_eq!(
-        fixture
-            .nexus
-            .store
-            .seat_birth(FLOW)
-            .unwrap()
-            .map(|birth| birth.process),
-        FlowStore::process_identity_for_pid(pid_in(&world.fresh.state.join("pid")))
-    );
-    assert_eq!(
         received(&world, &fixture, "held until a reopen is proven"),
-        1
+        0
     );
 }
 
-/// The recorded harness's pid names a running process. Born when the
-/// record says, it is the harness, running: nothing is reopened and only
-/// reads reach Herdr. Born at another time, the recorded harness has
-/// exited and its pid was taken again: the restart reopens the same
-/// session.
+/// Start distinguishes an orphan by its exact process birth. A reused
+/// numeric PID cannot indefinitely hold an otherwise free address.
 #[test]
-fn restart_pid_reused_exited_by_birth_only() {
+fn restart_fresh_start_distinguishes_live_orphan_from_reused_pid() {
     for reused in [false, true] {
         let mut fixture = NexusFixture::new();
         let world = fixture.restart_world(false);
+        settle_original_launch(&fixture, &world);
+        fixture
+            .nexus
+            .store
+            .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![FLOW], vec![]));
         let running = live_process();
         let recorded = Process {
             pid: running.1.pid,
@@ -2707,37 +2946,33 @@ fn restart_pid_reused_exited_by_birth_only() {
         fixture.nexus.store.record_restart(left.clone()).unwrap();
         fixture.reopen_store();
         fixture.nexus.recover_wakes();
+        release_restart_address(&fixture);
 
         assert!(FlowStore::process_is_live(&running.1));
+        assert!(native_effects(&world).is_empty());
+        let answer = start_at_restart_address(&fixture, &world);
         if reused {
-            let resumes = world.resumes();
-            assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
-            assert!(resumes[0].contains(&format!("--resume {}", world.seat.session)));
-            assert_eq!(record(&fixture), None);
-            assert_eq!(route_pane(&fixture), NEW_PANE);
-        } else {
-            assert_eq!(record(&fixture), Some(left));
-            assert!(world.resumes().is_empty());
             assert!(
-                world
-                    .fresh
-                    .calls()
-                    .lines()
-                    .all(|line| line.contains("api snapshot")
-                        || line.contains("process-info")
-                        || line.contains("session list")),
-                "only reads reach Herdr: {}",
+                matches!(answer, Output::Started(_)),
+                "{answer:?}: {}",
                 world.fresh.calls()
             );
+            assert_eq!(world.fresh.claude_starts(), 1);
+        } else {
+            assert_eq!(
+                answer,
+                Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+            );
+            assert!(native_effects(&world).is_empty());
         }
+        assert!(world.resumes().is_empty());
+        assert_eq!(record(&fixture), Some(left));
     }
 }
 
-/// At its start a Nexus decides a Failed record by the harness the record
-/// names, nothing else: the failed pane gone and no pane holding the
-/// session in each case, a record naming no harness and one naming a
-/// running harness stay as they are, nothing made or started; one naming a
-/// harness that exited reopens the same session.
+/// A Failed row preserves the exact birth witness (or its absence)
+/// across boot and Release. Even an exited witness supplies no native
+/// authority to replay the historical Restart.
 #[test]
 fn restart_startup_recovery_uses_recorded_identity() {
     for named in ["none", "running", "exited"] {
@@ -2755,14 +2990,9 @@ fn restart_startup_recovery_uses_recorded_identity() {
         assert_eq!(record(&fixture), Some(left.clone()), "durable as written");
         fixture.nexus.recover_wakes();
 
-        if named == "exited" {
-            assert_eq!(world.resumes().len(), 1, "{}", world.fresh.calls());
-            assert_eq!(record(&fixture), None);
-        } else {
-            assert_eq!(record(&fixture), Some(left), "{named}");
-            assert!(world.calls_naming("workspace create").is_empty(), "{named}");
-            assert!(world.calls_naming("agent start").is_empty(), "{named}");
-        }
+        release_restart_address(&fixture);
+        assert_eq!(record(&fixture), Some(left), "{named}");
+        assert!(native_effects(&world).is_empty(), "{named}");
     }
 }
 
@@ -2879,6 +3109,8 @@ impl OpensSecondNexus for NexusFixture {
             dispatch_gate: std::sync::Mutex::new(()),
             pane_leases: crate::delivery::lease::PaneLeases::default(),
             waking: crate::waking::WakingMetaflows::default(),
+            restarting: Default::default(),
+            refreshing: Default::default(),
             stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
             refresh_refusals: crate::waking::RefreshRefusals::default(),
             pane_watch_rearms: Default::default(),
@@ -2935,12 +3167,11 @@ fn reported_to(nexus: &crate::RunningNexus, event: Event, birth: Option<Process>
 /// seat from the seat's own process and then Restarts it. The old Nexus
 /// then gets everything the old seat and its own automatic behavior give
 /// it, holding a message queued for abc123: the old hook's late Stop and
-/// SessionEnd, which it acts on, recording the exit and owing its
-/// Maintained metaflow a successor; an Observe's Gone of w1:p3; a further
-/// maintained wake and drain. Every wake of the old side is refused while
-/// the resumed session runs, so it launches nothing and keeps what it
-/// holds; its Herdr calls are reads only. The new Nexus gets the old
-/// hook's reports and an Observe's Gone of the adopted seat; none acts.
+/// SessionEnd, which it acts on, recording the exit without admitting a
+/// successor; an Observe's Gone of w1:p3; a wake and drain. The old side
+/// launches nothing and keeps what it holds; its Herdr calls are reads
+/// only. The new Nexus gets the old hook's reports and an Observe's
+/// Gone of the adopted seat; none acts.
 /// Through all of it the new custody stands: abc123 Active in w7:p1 on the
 /// same session and claim, Awake, its seat birth unchanged, no restart,
 /// exit or successor recorded; and the resumed seat's hooks, aimed at
@@ -3074,9 +3305,8 @@ fn restart_cutover_two_nexus() {
 
     // The old hook's late reports reach the old Nexus, which holds abc123
     // in w1:p3 with no restart of its own and acts on them: the Stop, then
-    // the SessionEnd, which records the exit and wakes the Maintained
-    // metaflow's successor; then an Observe's Gone of w1:p3, and a further
-    // maintained wake and drain.
+    // the SessionEnd, which records the exit; then an Observe's Gone of
+    // w1:p3, and a wake and drain.
     assert!(reported_to(
         &fixture.nexus,
         stop_of(&world, &fixture),
@@ -3102,16 +3332,19 @@ fn restart_cutover_two_nexus() {
         FlowLifecycle::Exited,
         "the old Nexus recorded the old seat's exit"
     );
-    // Its Maintained metaflow owes a successor, and every wake of it is
-    // refused while the resumed session runs in Herdr: nothing is launched,
-    // and what it holds stays with it.
+    // Its Maintained metaflow stays down after exit. The old queue is
+    // neither delivered nor used to admit another seat.
     let old_metaflow = stored(&fixture, Model::Sol);
     assert_eq!(old_metaflow.state, State::Asleep);
     assert_eq!(old_metaflow.queue.0.len(), 1);
-    assert!(matches!(
-        fixture.nexus.store.successor_intent(&address(Model::Sol)),
-        Ok(Some(intent)) if intent.predecessor.0 == FLOW
-    ));
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .successor_intent(&address(Model::Sol))
+            .unwrap(),
+        None
+    );
 
     // The same old reports reach the new Nexus, and an Observe's Gone of
     // the seat it adopted: none acts.

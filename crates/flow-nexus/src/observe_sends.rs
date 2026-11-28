@@ -82,7 +82,8 @@ impl ObservesLogicalSends for RunningNexus {
             if disconnected.load(Ordering::Acquire) {
                 return Err("the observing peer disconnected".into());
             }
-            if !opened {
+            let opening = !opened;
+            if opening {
                 let visible =
                     crate::message_projection::ProjectsSendObservation::visible_send_observation(
                         &observation,
@@ -94,10 +95,26 @@ impl ObservesLogicalSends for RunningNexus {
                     SendSelection::Every | SendSelection::Sent(_) => Output::SendsObserved(visible),
                 })?;
                 opened = true;
-            } else {
-                for snapshot in observation.delivery_snapshot_vector {
+            }
+            for snapshot in &observation.delivery_snapshot_vector {
+                if matches!(selection, SendSelection::Sent(_))
+                    && snapshot.delivery_state == signal_flow::DeliveryState::Failed(Refusal::Asleep)
+                {
+                    send(&Output::Failed(signal_flow::VisibleSendFailure::Admitted(
+                        signal_flow::VisibleSendFailure_Admitted_Data {
+                            request_id: snapshot.request_id.clone(),
+                            visible_send_failure_reason:
+                                signal_flow::VisibleSendFailureReason::RecipientUnavailable(
+                                    snapshot.address.clone(),
+                                ),
+                        },
+                    )))?;
+                }
+                if !opening {
+                    // Put the terminal answer before advancing the sender's
+                    // cursor; a disconnected sender can resume by cursor.
                     send(&Output::SendChanged(
-                        crate::message_projection::ProjectsDeliverySnapshot::visible_delivery_snapshot(&snapshot),
+                        crate::message_projection::ProjectsDeliverySnapshot::visible_delivery_snapshot(snapshot),
                     ))?;
                 }
             }

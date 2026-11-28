@@ -1,6 +1,7 @@
 //! A historical automatic wake has one durable launch identity and an
 //! exact queue prefix. Reconcile recorded effects; never authorize another
 //! launch from that prefix.
+use super::launch_cleanup::{CompletesCleanup, KeepsLaunchCleanups};
 #[cfg(test)]
 use super::logical_delivery::RecordsQueueWrites;
 use super::logical_delivery::StagesQueueStates;
@@ -15,6 +16,17 @@ use signal_flow::{DeliveryState, NativeReceipt, PromptDeliveryResult};
 pub(super) const TABLE: &str = "flow_nexus_fresh_launch_cohorts";
 pub(super) const FAMILY: &str = "flow-nexus-fresh-launch-cohort";
 pub(super) const SCHEMA: &str = "flow-nexus-fresh-launch-cohort-v1";
+
+/// Reserved alone does not prove that no native effect was possible if a
+/// malformed old row nevertheless contains evidence of a later phase.
+pub(crate) fn proves_pre_native(attempt: &signal_flow::LaunchAttempt) -> bool {
+    attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+        && attempt.native_launch_intent_option.is_none()
+        && attempt.native_launch_binding_option.is_none()
+        && attempt.registration_acknowledgement_option.is_none()
+        && attempt.prompt_delivery_intent_option.is_none()
+        && attempt.prompt_delivery_result_option.is_none()
+}
 pub(super) trait DescribesFreshCohorts {
     fn descriptor() -> TableDescriptor<FreshLaunchCohort>;
 }
@@ -134,24 +146,6 @@ impl TracksFreshLaunches for FlowStore {
             .match_records(QueryPlan::all(self.fresh_launch_cohorts))?
             .records()
         {
-            let id = &claim.launch_request_id.0;
-            if let Some(attempt) = self.launch_attempt(id)? {
-                if attempt.launch_profile.address != claim.address {
-                    return Err(StoreError::StateInvariant);
-                }
-                if attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
-                    && attempt.native_launch_intent_option.is_none()
-                    && attempt.prompt_delivery_intent_option.is_none()
-                    && self.launch_outcome(id)?.is_none()
-                {
-                    // The reservation proves no native effect occurred.
-                    // Terminally refuse it and discard its permit/park.
-                    self.record_launch_outcome(
-                        id,
-                        LaunchOutcome::StartRejected(signal_flow::StartRejection::StartRequired),
-                    )?;
-                }
-            }
             self.reconcile_fresh(claim)?;
         }
         Ok(())
@@ -163,11 +157,31 @@ impl TracksFreshLaunches for FlowStore {
         if current != *claim {
             return Ok(());
         }
-        let attempt = self.launch_attempt(&claim.launch_request_id.0)?;
+        use super::successor::OwesSuccessors;
+        if self.successor_intent(&claim.address)?.is_some_and(|intent| {
+            !intent.launch_request_id.0.is_empty()
+                && intent.launch_request_id != claim.launch_request_id
+        }) {
+            // Conflicting durable identities cannot settle each other.
+            // Keep both; a confirmed fresh cohort must not unlink a
+            // differently named successor with possible native effects.
+            return Ok(());
+        }
+        let id = &claim.launch_request_id.0;
+        let attempt = self.launch_attempt(id)?;
         if let Some(attempt) = &attempt
-            && attempt.launch_profile.address != claim.address
+            && (attempt.launch_profile.address != claim.address
+                || attempt.launch_request_id != claim.launch_request_id)
         {
             return Err(StoreError::StateInvariant);
+        }
+        if attempt.as_ref().is_some_and(proves_pre_native) && self.launch_outcome(id)?.is_none() {
+            // The reservation proves no native effect occurred. Terminally
+            // refuse it and discard its permit/park, at boot or Release.
+            self.record_launch_outcome(
+                id,
+                LaunchOutcome::StartRejected(signal_flow::StartRejection::StartRequired),
+            )?;
         }
         if let Some(attempt) = &attempt
             && let Some(PromptDeliveryResult::Observed(receipt)) =
@@ -183,18 +197,19 @@ impl TracksFreshLaunches for FlowStore {
             .write_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let refused = matches!(
-            self.launch_outcome(&claim.launch_request_id.0)?,
-            Some(LaunchOutcome::StartRejected(_))
-        );
         let possible = attempt
             .as_ref()
             .is_some_and(|a| a.prompt_delivery_intent_option.is_some());
         if !possible {
-            // A crash before native creation, or a terminal refusal before
-            // prompt intent, proves no input. A live/parked native attempt is
-            // still the owner: do not mint a new launch around it.
-            if attempt.is_some() && !refused {
+            // No prompt intent means no queued input was issued. The
+            // native seat may still exist even if launch was refused;
+            // release its identity only on pre-native or cleanup proof.
+            if let Some(attempt) = &attempt
+                && !(proves_pre_native(attempt)
+                    || self
+                        .launch_cleanup(id)?
+                        .is_some_and(|cleanup| cleanup.is_complete()))
+            {
                 return Ok(());
             }
             self.engine.commit_atomic(
@@ -242,6 +257,13 @@ impl TracksFreshLaunches for FlowStore {
             return Ok(commit);
         };
         if claim.launch_request_id != attempt.launch_request_id {
+            return Err(StoreError::StateInvariant);
+        }
+        use super::successor::OwesSuccessors;
+        if self.successor_intent(&claim.address)?.is_some_and(|intent| {
+            !intent.launch_request_id.0.is_empty()
+                && intent.launch_request_id != claim.launch_request_id
+        }) {
             return Err(StoreError::StateInvariant);
         }
         let entries = claim.take_prefix(&mut taking.metaflow)?;

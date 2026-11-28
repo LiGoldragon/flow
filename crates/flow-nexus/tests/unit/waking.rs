@@ -5715,6 +5715,244 @@ fn boot_forgets_historical_exit_intents() {
     );
 }
 
+fn assert_no_successor_native_calls(log: &std::path::Path) {
+    let calls = fs::read_to_string(log).unwrap_or_default();
+    assert!(
+        !calls.lines().any(|line| {
+            [
+                "workspace create",
+                "agent start",
+                "agent prompt",
+                "pane close",
+            ]
+            .iter()
+            .any(|operation| line.contains(operation))
+        }),
+        "recovery issued a native effect: {calls}"
+    );
+}
+
+#[test]
+fn stale_successor_reservations_are_settled_before_unlinking() {
+    use crate::generated::overriding::ResumesPermaflowWork;
+    use crate::store::metaflow::TakesLaunchAddress;
+    use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
+    use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
+    let fixture = NexusFixture::new();
+    let calls = fixture.herdr_for_replacement(0);
+    for (id, cause, predecessor, release) in [
+        ("old-exit-reserved", SuccessionCause::Exit, None, false),
+        (
+            "old-refresh-reserved",
+            SuccessionCause::Refresh,
+            Some("abc123"),
+            true,
+        ),
+    ] {
+        let launch = fixture.staged_launch(id, predecessor);
+        let address = launch.profile.address.clone();
+        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            address: address.clone(),
+            state: State::Asleep,
+            past: flow_ethos::Past(vec![flow_ethos::FlowId("abc123".into())]),
+            queue: flow_ethos::Queue(vec![]),
+        });
+        launch.reserve(&fixture.nexus);
+        fixture
+            .nexus
+            .store
+            .owe_successor(SuccessorIntent {
+                address: address.clone(),
+                predecessor: crate::generated::memory::Predecessor("abc123".into()),
+                succession_cause: cause,
+                launch_request_id: launch.profile.launch_request_id.clone(),
+            })
+            .unwrap();
+        let mut fresh = launch.profile.clone();
+        fresh.launch_request_id.0.push_str("-new");
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_address_refusal(&fresh)
+                .unwrap()
+                .is_some()
+        );
+        if release {
+            assert!(fixture.nexus.resume_permaflow(address.clone()));
+        } else {
+            fixture.nexus.recover_wakes();
+        }
+        assert_eq!(
+            fixture.nexus.store.launch_outcome(id).unwrap(),
+            Some(LaunchOutcome::StartRejected(
+                signal_flow::StartRejection::StartRequired
+            ))
+        );
+        assert_eq!(
+            fixture.nexus.store.successor_intent(&address).unwrap(),
+            None
+        );
+        assert_eq!(
+            fixture.nexus.store.launch_address_refusal(&fresh).unwrap(),
+            None
+        );
+    }
+    assert_no_successor_native_calls(&calls);
+}
+
+#[test]
+fn legacy_exit_keeps_rejected_native_only_cohort_until_proof() {
+    use crate::Dispatches;
+    use crate::generated::overriding::ResumesPermaflowWork;
+    use crate::store::fresh_launch::TracksFreshLaunches;
+    use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
+    use crate::store::{LaunchOutcome, ReadsLaunchAttempt, RecordsLaunchOutcome};
+    let mut fixture = NexusFixture::new();
+    let calls = fixture.herdr_for_replacement(0);
+    let launch = fixture.staged_launch("old-exit-native", None);
+    let address = launch.profile.address.clone();
+    let id = launch.profile.launch_request_id.clone();
+    fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        address: address.clone(),
+        state: State::Asleep,
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let exit = SuccessorIntent {
+        address: address.clone(),
+        predecessor: crate::generated::memory::Predecessor("abc123".into()),
+        succession_cause: SuccessionCause::Exit,
+        launch_request_id: signal_flow::LaunchRequestId(String::new()),
+    };
+    fixture.nexus.store.owe_successor(exit.clone()).unwrap();
+    assert!(fixture.nexus.store.claim_fresh(&address, &id, &[]).unwrap());
+    launch.reserve(&fixture.nexus);
+    launch.record_native_intent(&fixture.nexus);
+    fixture
+        .nexus
+        .store
+        .record_launch_outcome(
+            &id.0,
+            LaunchOutcome::StartRejected(signal_flow::StartRejection::LaunchPersistenceRefused),
+        )
+        .unwrap();
+    let attempt = fixture.nexus.store.launch_attempt(&id.0).unwrap();
+    let mut fresh = launch.profile.clone();
+    fresh.launch_request_id.0.push_str("-new");
+    for _ in 0..2 {
+        fixture.restarted();
+        fixture.nexus.recover_wakes();
+        assert!(fixture.nexus.resume_permaflow(address.clone()));
+        assert_eq!(
+            fixture.nexus.store.successor_intent(&address).unwrap(),
+            Some(exit.clone())
+        );
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .fresh_cohort(&address)
+                .unwrap()
+                .unwrap()
+                .launch_request_id,
+            id
+        );
+        assert_eq!(fixture.nexus.store.launch_attempt(&id.0).unwrap(), attempt);
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch(signal_flow::Input::Start(fresh.clone())),
+            signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+        );
+    }
+    assert_no_successor_native_calls(&calls);
+}
+
+#[test]
+fn issued_emergency_refresh_keeps_its_request_across_refusal_and_release() {
+    use crate::generated::memory::{EmergencyRefreshWithoutHandover_Data, RefreshCaller};
+    use crate::generated::overriding::ResumesPermaflowWork;
+    use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
+    use crate::store::{LaunchOutcome, ReadsLaunchAttempt, RecordsLaunchOutcome};
+    use crate::waking::{PermitsAutomaticSuccessors, WaitsForRestToReplace, WakesInParts};
+    let mut fixture = NexusFixture::new();
+    let calls = fixture.herdr_for_replacement(0);
+    let launch = fixture.staged_launch("old-emergency-refresh", Some("abc123"));
+    declare_launched(&fixture, &launch.profile);
+    let address = launch.profile.address.clone();
+    let metaflow = signal_flow::Metaflow {
+        address: address.clone(),
+        state: State::Awake(flow_ethos::FlowId("abc123".into())),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    };
+    fixture.nexus.store.seed_metaflow(metaflow.clone());
+    let id = &launch.profile.launch_request_id;
+    let emergency = SuccessorIntent {
+        address: address.clone(),
+        predecessor: crate::generated::memory::Predecessor("abc123".into()),
+        succession_cause: SuccessionCause::EmergencyRefreshWithoutHandover(
+            EmergencyRefreshWithoutHandover_Data {
+                flow_id: flow_ethos::FlowId("abc123".into()),
+                transcript_path_option: None,
+            },
+        ),
+        launch_request_id: id.clone(),
+    };
+    fixture
+        .nexus
+        .store
+        .owe_successor(emergency.clone())
+        .unwrap();
+    launch.reserve(&fixture.nexus);
+    launch.record_native_intent(&fixture.nexus);
+    fixture
+        .nexus
+        .store
+        .record_launch_outcome(
+            &id.0,
+            LaunchOutcome::StartRejected(signal_flow::StartRejection::LaunchPersistenceRefused),
+        )
+        .unwrap();
+    let attempt = fixture.nexus.store.launch_attempt(&id.0).unwrap();
+    fixture.restarted();
+    fixture.nexus.recover_wakes();
+    assert!(fixture.nexus.resume_permaflow(address.clone()));
+    assert_eq!(
+        fixture.nexus.store.successor_intent(&address).unwrap(),
+        Some(emergency.clone())
+    );
+    assert!(matches!(
+        fixture.nexus.refresh_successor_first(
+            "abc123",
+            &metaflow,
+            SuccessionCause::Ordered(RefreshCaller::Elsewhere(Origin::Unbound))
+        ),
+        AtStop::Kept(KeptAtStop::RefreshLaunchRefused(_))
+    ));
+    let mut conflict = launch.profile.clone();
+    conflict.flow_id_option = Some(flow_ethos::FlowId("def456".into()));
+    assert_eq!(
+        fixture.nexus.replace_owed(conflict, Origin::Unbound),
+        signal_flow::Output::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
+            signal_flow::StartRejection::LaunchRequestConflict
+        ))
+    );
+    assert_eq!(
+        fixture.nexus.store.successor_intent(&address).unwrap(),
+        Some(emergency)
+    );
+    assert_eq!(fixture.nexus.store.launch_attempt(&id.0).unwrap(), attempt);
+    assert!(
+        fixture
+            .nexus
+            .unresolved_successor(&address, &signal_flow::LaunchRequestId("new".into()))
+            .unwrap()
+    );
+    assert_no_successor_native_calls(&calls);
+}
+
 /// Nothing starts first: a Start of { Mind flow Astra } whose declared
 /// { Mind flow Sol } sleeps is the Astra's launch alone, whatever it comes
 /// to. The Sol metaflow stays Asleep as it was, and no seat is started for
@@ -6831,8 +7069,9 @@ fn check_fresh_receipt(late: bool) {
     use crate::herdr::launch::ObservesNativeTargetReceipt;
     use crate::store::RecordsPromptDeliveryResult;
     use crate::store::fresh_launch::TracksFreshLaunches;
+    use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
     let mut fixture = NexusFixture::new();
-    fixture.herdr_for_replacement(0);
+    let calls = fixture.herdr_for_replacement(0);
     let mut launch = fixture.staged_launch("fresh-cohort-proof", None);
     let at = launch.profile.address.clone();
     fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
@@ -6841,6 +7080,13 @@ fn check_fresh_receipt(late: bool) {
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
+    let exit = SuccessorIntent {
+        address: at.clone(),
+        predecessor: crate::generated::memory::Predecessor("abc123".into()),
+        succession_cause: SuccessionCause::Exit,
+        launch_request_id: signal_flow::LaunchRequestId(String::new()),
+    };
+    fixture.nexus.store.owe_successor(exit.clone()).unwrap();
     let admit = |store: &crate::store::FlowStore, body: &str| {
         let signal_flow::PrivateSendResponse::SendAccepted(accepted) = store
             .accept_logical_delivery(
@@ -6868,6 +7114,11 @@ fn check_fresh_receipt(late: bool) {
     launch.stage_to_ambiguity(&fixture.nexus);
     let terminal = if late {
         fixture.restarted();
+        fixture.nexus.recover_wakes();
+        assert_eq!(
+            fixture.nexus.store.successor_intent(&at).unwrap(),
+            Some(exit)
+        );
         let snapshot = fixture
             .nexus
             .store
@@ -6942,6 +7193,7 @@ fn check_fresh_receipt(late: bool) {
         );
     }
     assert!(fixture.nexus.store.fresh_cohort(&at).unwrap().is_none());
+    assert!(fixture.nexus.store.successor_intent(&at).unwrap().is_none());
     fixture.restarted();
     assert_eq!(
         fixture
@@ -6953,6 +7205,7 @@ fn check_fresh_receipt(late: bool) {
         delivered,
         "no second settlement/cursor increment"
     );
+    assert_no_successor_native_calls(&calls);
 }
 
 #[test]
@@ -7029,6 +7282,7 @@ fn boot_refuses_a_legacy_parked_wake_before_native_effect() {
 fn explicit_start_cannot_replace_a_confirmed_seat_by_naming_its_flow() {
     use crate::Dispatches;
     let fixture = NexusFixture::new();
+    configure_secondary_model(&fixture, "claude-fixture");
     let mut profile = launched_claude_ended_by(&fixture, |_| true).profile;
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
@@ -7052,6 +7306,7 @@ fn explicit_start_cannot_replace_a_confirmed_seat_by_naming_its_flow() {
 fn explicit_start_cannot_duplicate_a_native_session_left_after_a_durable_end() {
     use crate::Dispatches;
     let fixture = NexusFixture::new();
+    configure_secondary_model(&fixture, "claude-fixture");
     let seat = ended_claude(&fixture);
     fixture
         .nexus

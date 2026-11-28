@@ -1418,7 +1418,7 @@ fn reopen_store(fixture: &mut NexusFixture) {
 fn the_ordered_replacement_survives_a_nexus_restart() {
     use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
     use crate::waking::{RefreshesMetaflows, SleepsAndWakesSeats};
-    let (mut fixture, _) = refreshable_with_queue(Continuity::OneShot, vec![], true);
+    let (mut fixture, staged) = refreshable_with_queue(Continuity::OneShot, vec![], true);
     super::waking::claude_prompt_taken(&fixture);
     let caller = another_flows_caller();
     assert!(matches!(
@@ -1462,6 +1462,17 @@ fn the_ordered_replacement_survives_a_nexus_restart() {
     );
 
     fixture.nexus.recover_wakes();
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .successor_intent(&seat_address())
+            .unwrap()
+            .unwrap()
+            .launch_request_id,
+        staged.launch_request_id,
+        "boot cannot discard the prior attempt once its native effect is possible"
+    );
     assert!(!closed(&fixture), "the working flow is not closed at start");
     assert!(
         fixture

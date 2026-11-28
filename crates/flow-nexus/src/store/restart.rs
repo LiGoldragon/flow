@@ -99,7 +99,8 @@ pub(crate) trait RecordsRestarts {
     fn record_restart(&self, record: RestartRecord) -> Result<(), StoreError>;
     /// Binds the resumed seat in one write: the flow's route becomes the
     /// birth's, the birth is kept, and the restart record is removed. False,
-    /// writing nothing, unless the record is Spawning in the birth's pane.
+    /// writing nothing, unless the record is Spawning in the birth's pane
+    /// or an earlier observer left that exact pane Interrupted.
     fn rebind_restarted(
         &self,
         expected: &RestartRecord,
@@ -177,8 +178,14 @@ impl RecordsRestarts for FlowStore {
         let Some(record) = self.restart_record(&birth.flow_id.0)? else {
             return Ok(false);
         };
-        let RestartPhase::Spawning(pane) = &record.restart_phase else {
-            return Ok(false);
+        let pane = match &record.restart_phase {
+            RestartPhase::Spawning(pane) => pane,
+            RestartPhase::Interrupted(Some(pane))
+                if !crate::restarting::restart_pane_is(pane, &record.old_seat.herdr_route) =>
+            {
+                pane
+            }
+            _ => return Ok(false),
         };
         if &record != expected
             || record.old_seat.process_option.as_ref() == Some(&birth.process)

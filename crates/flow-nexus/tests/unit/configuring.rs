@@ -387,7 +387,7 @@ pub(crate) fn permaflow(
         prompt_modules: signal_flow::PromptModules(Vec::new()),
         flow_kind: signal_flow::FlowKind::Regular,
         tool_set: signal_flow::ToolSet::Default,
-        continuity: meta_signal_flow::Continuity::OnDemand,
+        continuity: meta_signal_flow::Continuity::OneShot,
         refresh_mode: meta_signal_flow::RefreshMode::Automatic,
         purpose: meta_signal_flow::Purpose(String::new()),
         records: meta_signal_flow::Records(Vec::new()),
@@ -1487,7 +1487,7 @@ fn an_amend_that_changes_nothing_answers_its_echo_and_writes_nothing() {
         Change::Purpose(alpha.purpose.clone()),
         Change::Workspace(None),
         Change::Kind(signal_flow::FlowKind::Regular),
-        Change::Continuity(meta_signal_flow::Continuity::OnDemand),
+        Change::Continuity(meta_signal_flow::Continuity::OneShot),
         // Held already: Curriculum is not asked (none is reachable here).
         Change::Add(Element::SystemModule(signal_flow::ModuleIdentity(
             "spirit:core:0".into(),
@@ -1653,7 +1653,7 @@ fn v6_permaflows() -> Vec<ConfigureMetaflowV6> {
         prompt_modules: signal_flow::PromptModules(Vec::new()),
         flow_kind: signal_flow::FlowKind::Regular,
         tool_set: signal_flow::ToolSet::Default,
-        continuity: meta_signal_flow::Continuity::OnDemand,
+        continuity: meta_signal_flow::Continuity::OneShot,
         purpose: meta_signal_flow::Purpose(format!("{topic} as 0.54.7 declared it")),
         records: meta_signal_flow::Records(Vec::new()),
     })

@@ -744,13 +744,6 @@
     (try (note-flows!) (catch Exception _ nil))
     (boolean (or (:pass outcome) (:skipped outcome)))))
 
-(defn on-demand-secondary
-  "The capsule's Configure.Metaflows with the Opus declared OnDemand."
-  []
-  (let [line (first (filter #(str/starts-with? % "Configure.Metaflows.")
-                            (str/split-lines (slurp (fs/file libexec "configure.datom")))))]
-    (str/replace-first line "Simplified Explicit.[] Maintained" "Simplified Explicit.[] OnDemand")))
-
 (defn workspace-configuration [workspaces]
   (let [line (first (filter #(str/starts-with? % "Configure.Metaflows.")
                             (str/split-lines (slurp (fs/file libexec "configure.datom")))))]
@@ -764,7 +757,107 @@
 (defn secondary-workspace-configuration [root]
   (workspace-configuration [[secondary root]]))
 
-(defn launch [addr] (flow (str "Launch.{ " addr " Predecessors.0 «" brief "» }")))
+(declare configure-lines metaflow-source old-package)
+
+(defn datom-text [node]
+  (cond
+    (string? node) node
+    (contains? node :string) (str "«" (str/replace (:string node) "»" "\\»") "»")
+    (:enclosure node) (let [open (:enclosure node)
+                            close ({\{ \} \[ \] \< \>} open)]
+                        (str open (if (seq (items node))
+                                    (str " " (str/join " " (map datom-text (items node))) " ")
+                                    "") close))
+    (head node) (str (head node) "." (datom-text (body node)))
+    :else (throw (ex-info "cannot write datom node" {:node node}))))
+
+(defn declared-seat [metaflows-line addr]
+  (let [want (address-items addr)
+        entries (items (loop [d (read-datom metaflows-line)]
+                         (if (head d) (recur (body d)) d)))]
+    (some #(when (= (items (first (items %))) want) (items %)) entries)))
+
+(defn configuration-line [lines family]
+  (first (filter #(str/starts-with? % (str "Configure." family ".")) lines)))
+
+(defn start-datom
+  "The explicit Start for a declared capsule seat, without a predecessor.
+  Start's workspace is resolved by the server from the actual declaration."
+  [lines addr prompt request-id]
+  (let [[_ _ _ system prompt-modules kind tool-set _ _ purpose _ effort]
+        (declared-seat (configuration-line lines "Metaflows") addr)
+        model-role (last (address-items addr))
+        model-name (some (fn [node]
+                           (let [[role model] (items node)]
+                             (when (= model-role role) model)))
+                         (items (body (body (read-datom (configuration-line lines "Models"))))))
+        model-effort (some (fn [node]
+                             (let [[role value] (items node)]
+                               (when (= model-role role) value)))
+                           (items (body (body (read-datom (configuration-line lines "ModelEfforts"))))))
+        native-effort ({"Default" "" "Low" "low" "Medium" "medium" "High" "high"}
+                       (if (= effort "Default") (or model-effort effort) effort))
+        instruction (if (str/blank? (:string purpose)) prompt (str (:string purpose) "\n\n" prompt))]
+    (when-not (and system prompt-modules kind tool-set model-name (some? native-effort))
+      (throw (ex-info "cannot compose an explicit Start without a capsule declaration and model" {:address addr})))
+    (str "Start.{ " request-id " " (datom-text system) " " (datom-text prompt-modules)
+         " Predecessors.0 " addr " " (datom-text model-name) " " (datom-text {:string native-effort})
+         " None " session " None " kind " " (datom-text tool-set)
+         " " (datom-text {:string instruction}) " }")))
+
+(defn start-seat
+  ([addr] (start-seat addr brief))
+  ([addr prompt] (flow (start-datom (configure-lines) addr prompt (str (random-uuid))))))
+
+(defn launch-datom [addr prompt]
+  (str "Launch.{ " addr " Predecessors.0 " (datom-text {:string prompt}) " }"))
+
+(defn replace-seat [addr] (flow (launch-datom addr brief)))
+(defn old-start-seat [addr prompt] (flow (launch-datom addr prompt)))
+
+(defn send-datom [addr message] (str "Send.{ " addr " " message " }"))
+
+(defn send-to [addr message pane] (flow (send-datom addr message) pane))
+
+(defn send-across-takeover [addr old-delivery message pane]
+  (if (= @package @old-package)
+    (flow (str "Send.{ " addr " " old-delivery " " message " }") pane)
+    (send-to addr message pane)))
+
+(defn down-reply? [addr reply]
+  (let [response (read-datom reply)]
+    (and (= "Down" (head response))
+         (= (address-items addr) (items (body response))))))
+
+(defn down-without-custody?
+  "A rejection is not enough: preserve the down state, past, queue and panes."
+  [addr before after panes-before panes-after replies]
+  (and (or (nil? before) (= :asleep (:state before)))
+       (empty? (:queue before))
+       (= before after)
+       (= panes-before panes-after)
+       (seq replies)
+       (every? #(down-reply? addr %) replies)))
+
+(defn down-probe
+  "Send deliberately to a down fixture, watching for any queue or birth."
+  [addr messages pane]
+  (let [before (current addr)
+        panes-before (pane-ids)
+        observed (atom nil)
+        monitor (arm [(herdr-events [{:type "pane.created"}]) (metaflow-source observed)])
+        replies (mapv #(send-to addr % pane) messages)
+        changed (monitor 5 #(let [m (or (some-> @observed listed-of (metaflow addr)) (current addr))
+                                   p (pane-ids)]
+                               (when (or (not= before m) (not= panes-before p))
+                                 {:metaflow m :panes p})))
+        after (current addr)
+        panes-after (pane-ids)]
+    {:replies replies
+     :pass (boolean (and (nil? changed)
+                         (down-without-custody? addr before after panes-before panes-after replies)))
+     :watched (str addr " before " (pr-str before) "; after " (pr-str after)
+                   "; no pane or metaflow change during the watch " (nil? changed))}))
 
 (defn awake-flow [addr] (let [m (current addr)] (when (= :awake (:state m)) (:flow m))))
 
@@ -785,18 +878,12 @@
   the Opus as its sender."
   [] (bound-pane (inspect secondary)))
 
-(defn send [delivery message pane]
-  (flow (str "Send.{ " quaternary " " delivery " " message " }") pane))
-
-(defn send-to [addr delivery message pane]
-  (flow (str "Send.{ " addr " " delivery " " message " }") pane))
-
 (declare nexus nexus-log start-nexus!)
 
 (def base-scenarios
-  [["0 sender seat: Launch { Psyche test Opus } (Maintained)"
+  [["0 sender seat: Start { Psyche test Opus } (Maintained)"
     (fn []
-      (let [reply (launch secondary)
+      (let [reply (start-seat secondary)
             awake (when (str/starts-with? reply "Started.") (watch 30 #(awake-flow secondary)))]
         {:reply reply :pass (boolean (and (str/starts-with? reply "Started.") awake))
          :watched (str "Metaflows: Opus Awake as " awake "; it is the sender of every Send below")}))]
@@ -807,7 +894,7 @@
             initial-processes (native-processes initial-flow)
             initial-cwd (native-cwd initial-flow)
             configured-a (flow-meta (secondary-workspace-configuration workspace-a))
-            replaced-a (launch secondary)
+            replaced-a (replace-seat secondary)
             flow-a (str (awake-flow secondary))
             processes-a (native-processes flow-a)
             cwd-a (native-cwd flow-a)
@@ -821,19 +908,19 @@
             continued-flow (str (awake-flow secondary))
             continued-processes (native-processes continued-flow)
             continued-cwd (native-cwd continued-flow)
-            invalid-replacement (launch secondary)
+            invalid-replacement (replace-seat secondary)
             after-invalid-flow (str (awake-flow secondary))
             after-invalid-cwd (native-cwd after-invalid-flow)
             configured-b (flow-meta (workspace-configuration [[secondary workspace-b]
                                                                [quaternary workspace-a]]))
-            replaced-b (launch secondary)
+            replaced-b (replace-seat secondary)
             flow-b (str (awake-flow secondary))
             processes-b (native-processes flow-b)
             cwd-b (native-cwd flow-b)
-            started-a (launch quaternary)
+            started-a (start-seat quaternary)
             flow-other-a (str (awake-flow quaternary))
             cwd-other-a (native-cwd flow-other-a)
-            started-default (launch tertiary-address)
+            started-default (start-seat tertiary-address)
             flow-default (str (awake-flow tertiary-address))
             cwd-default (native-cwd flow-default)
             record-files (filter fs/regular-file? (file-seq (fs/file capsule-flows)))
@@ -871,17 +958,18 @@
                        ", default flow " flow-default " cwd " cwd-default
                        "; records remain under " source-root " " records-stay)}))]
 
-   ["1 launch Haiku"
+   ["1 explicit Start of Haiku"
     (fn []
-      (let [before (pane-ids)
-            reply (launch quaternary)
+      (let [_ (watch 90 #(not (awake-flow quaternary)))
+            before (pane-ids)
+            reply (start-seat quaternary)
             after (pane-ids)
             m (current quaternary)]
         {:reply reply
          :pass (boolean (and (str/starts-with? reply "Started.") (seq (remove before after)) (= :awake (:state m))))
          :watched (str "new panes in flow-testing " (vec (remove before after)) "; Metaflows Haiku " (name (:state m)) " as " (:flow m))}))]
 
-   ["2 OnDemand sleep"
+   ["2 OneShot finishes and stays down"
     (fn []
       (let [flow-id (awake-flow quaternary)
             pane (bound-pane (inspect quaternary))
@@ -891,60 +979,42 @@
          :pass (boolean (and asleep gone (some #{flow-id} (map str (:past asleep)))))
          :watched (str "flow " flow-id " pane " pane (if gone " closed" " still open") ", 90 s watch")}))]
 
-   ["3 wake by Send"
+   ["3 Send to a stopped OneShot returns Down"
     (fn []
-      (let [old (last (map str (:past (current quaternary))))
-            reply (send "Wake" (str "Soft.Order.«" brief " Tag s3.»") (sender-pane))
-            woke (watch 60 #(awake-flow quaternary))
-            m (current quaternary)]
-        {:reply reply
-         :pass (boolean (and (str/starts-with? reply "SendAccepted.") woke (not= (str woke) old)
-                             (some #{old} (map str (:past m)))))
-         :watched (str "Metaflows Haiku Awake as " woke ", Past " (:past m))}))]
+      (let [{:keys [replies pass watched]} (down-probe quaternary ["MiddleAbrupt.Order.«Tag s3.»"] (sender-pane))]
+        {:reply (str/join " / " replies) :pass pass :watched watched}))]
 
-   ["4 Refresh.Address"
+   ["4 Refresh and Launch cannot start a down address"
     (fn []
-      (let [flow-id (str (awake-flow quaternary))
-            pane (bound-pane (inspect quaternary))
-            before (pane-text pane)
-            reply (flow (str "Refresh." quaternary))
-            successor (refresh-successor quaternary flow-id reply)
-            after (pane-text pane)]
-        {:reply reply
-         :pass (boolean (and successor
-                             (or (nil? after) (<= (occurrences after "Tag s") (occurrences before "Tag s")))))
-         :watched (str "old pane " pane (if after " still readable" " gone after the refresh")
-                       "; OnDemand successor " successor)}))]
+      (let [before (current quaternary)
+            panes-before (pane-ids)
+            refresh (flow (str "Refresh." quaternary))
+            launch (flow (launch-datom quaternary brief))
+            after (current quaternary)]
+        {:reply (str "Refresh: " refresh " / Launch: " launch)
+         :pass (boolean (and (str/includes? refresh "NotAwake")
+                             (= "StartRejected.StartRequired" launch)
+                             (= before after) (= panes-before (pane-ids))))
+         :watched (str "OneShot remains down; Metaflows " (pr-str after))}))]
 
-   ["5 Send during Refresh"
+   ["5 Send during Maintained Refresh"
     (fn []
-      ;; The Haiku starts Asleep with nothing queued, so Tag s5a wakes the
-      ;; flow that is refreshed and Tag s5b alone waits for its successor. A
-      ;; Refresh scenario 4 queued on a working flow is carried out at that
-      ;; flow's rest first; Tag s5a sent before then joins the queue the
-      ;; successor is handed, and a Simplified successor takes its oldest
-      ;; request alone.
-      (let [asleep (watch 90 #(let [m (current quaternary)]
-                                (when (and (= :asleep (:state m)) (empty? (:queue m))) m)))
-            _ (send "Wake" (str "Soft.Order.«" brief " Tag s5a.»") (sender-pane))
-            old (str (watch 60 #(awake-flow quaternary)))
-            old-pane (bound-pane (inspect quaternary))
-            refresh (flow-process (str "Refresh." quaternary) @driver-pane)
-            sending (flow-process (str "Send.{ " quaternary " Wake Soft.Order.«" brief " Tag s5b.» }") (sender-pane))
-            refresh-reply (str/trim (:out @refresh))
-            send-reply (str/trim (:out @sending))
-            old-text (pane-text old-pane)
-            fresh (str (watch 60 #(let [f (awake-flow quaternary)] (when (and f (not= (str f) old)) f))))
-            first-prompt (await-transcript 30 #(transcript-first-user (native-session (inspect quaternary))))]
+      (let [old (str (awake-flow secondary))
+            old-pane (sender-pane)
+            refresh (flow-process (str "Refresh." secondary) @driver-pane)
+            sending (flow-process (send-datom secondary (str "Soft.Order.«" brief " Tag s5.»")) @driver-pane)
+            refresh-reply (reply-text @refresh)
+            send-reply (reply-text @sending)
+            fresh (refresh-successor secondary old refresh-reply)
+            new-pane (when fresh (sender-pane))
+            handed (when new-pane (pane-holds new-pane "Tag s5" 90))]
         {:reply (str "Refresh: " refresh-reply " / Send: " send-reply)
-         :pass (boolean (and asleep
-                             (str/starts-with? send-reply "SendAccepted.")
-                             (seq fresh)
-                             (str/includes? (str first-prompt) "Tag s5b")
-                             (zero? (occurrences old-text "Tag s5b"))))
-         :watched (str "Haiku Asleep with an empty queue before " (boolean asleep)
-                       "; old flow " old " pane " old-pane (if old-text " readable" " gone")
-                       "; fresh flow " fresh " first prompt " (if (str/includes? (str first-prompt) "Tag s5b") "holds" "lacks") " Tag s5b")}))]
+         :pass (boolean (and (seq old) (str/starts-with? send-reply "SendAccepted.")
+                             fresh
+                             (or handed (some-> (pane-text old-pane) (str/includes? "Tag s5")))))
+         :watched (str "old flow " old ", fresh flow " fresh
+                       "; tag shown by successor " (boolean handed)
+                       "; only an already-running address could admit the Send")}))]
 
    ["6 Maintained Refresh"
     (fn []
@@ -984,19 +1054,24 @@
          :pass (str/starts-with? reply "Inspected.")
          :watched "state, binding, queue, locks and attempts in one reply"}))]
 
-   ["9 Withdraw"
+   ["9 Cancel admitted work on a held live seat"
     (fn []
-      (let [asleep (watch 90 #(= :asleep (:state (current quaternary))))
-            reply (send "Queue" (str "Soft.Order.«" brief " Tag s9.»") (sender-pane))
-            delivery-id (some-> (read-datom reply) body items first str)
-            queued (inspect quaternary)
-            withdrawn (flow-meta (str "Withdraw.{ " quaternary " «" delivery-id "» }"))
-            after (inspect quaternary)]
-        {:reply (str "Send: " reply " / Withdraw: " withdrawn)
-         :pass (boolean (and asleep (str/starts-with? withdrawn "Withdrawn.")
-                             (str/includes? queued "Tag s9") (not (str/includes? after "Tag s9"))))
-         :watched (str "Inspect before Withdraw " (if (str/includes? queued "Tag s9") "holds" "lacks")
-                       " the request, after " (if (str/includes? after "Tag s9") "holds" "lacks") " it")}))]
+      (let [pane (sender-pane)
+            hold (flow-meta (str "HoldPermaflow." secondary))
+            reply (send-to secondary "Soft.Order.«Tag s9.»" pane)
+            request-id (some-> (read-datom reply) body items first str)
+            queued (inspect secondary)
+            cancelled (when request-id (flow (str "Cancel." request-id) pane))
+            after (inspect secondary)
+            released (flow-meta (str "ReleasePermaflow." secondary))]
+        {:reply (str "Hold: " hold " / Send: " reply " / Cancel: " cancelled " / Release: " released)
+         :pass (boolean (and (str/starts-with? hold "PermaflowHeld.")
+                             (str/starts-with? reply "SendAccepted.")
+                             (= (str "Cancelled." request-id) cancelled)
+                             (str/starts-with? released "PermaflowReleased.")
+                             (str/includes? queued "Tag s9")
+                             (not (str/includes? after "Tag s9"))))
+         :watched "only admitted work on a known live seat has an id and can be cancelled"}))]
 
    ["10 Rebind"
     (fn []
@@ -1079,7 +1154,7 @@
 ;; ---------------------------------------------------------------- readings
 
 (defn waking-entries
-  "The entries of the first vector of NativeInputs in text, as a wake types
+  "The entries of the first vector of NativeInputs in text, oldest first, as the old wire types
   a queue: each {:id :sender :priority}, in the order typed. Nil when text
   holds none."
   [text]
@@ -1111,14 +1186,13 @@
   (- (.getEpochSecond (java.time.Instant/parse stamp)) deadline))
 
 ;; A reminder is due at its deadline and sent at the Nexus's next reminder
-;; tick (5 s), then woken or handed over to its sender's seat; 30 s holds
-;; both. It is never early.
+;; tick (5 s), then handed to its running sender. It is never early.
 (def reminder-tolerance-seconds 30)
 
 (defn on-time? [lag] (<= 0 lag reminder-tolerance-seconds))
 
 (defn accepted-id
-  "The logical delivery id a SendAccepted reply carries; nil for any other reply."
+  "The request id a SendAccepted reply carries (the old wire carried a logical id)."
   [reply]
   (let [d (read-datom reply)]
     (when (= "SendAccepted" (head d))
@@ -1170,15 +1244,10 @@
                         before))))
 
 (defn seat-declaration
-  "The FlowKind and wake policy a Configure.Metaflows line declares for the
-  Address, e.g. [\"Regular\" \"OnDemand\"]."
+  "The FlowKind and continuity declared at an Address."
   [metaflows-line addr]
-  (let [want (map str (address-items addr))]
-    (some (fn [entry]
-            (let [[a _root _leave-outs _ _ kind _ wake] (items entry)]
-              (when (= (map str (items a)) want)
-                [(str kind) (str wake)])))
-          (items (loop [d (read-datom metaflows-line)] (if (head d) (recur (body d)) d))))))
+  (when-let [[_ _ _ _ _ kind _ continuity] (declared-seat metaflows-line addr)]
+    [(str kind) (str continuity)]))
 
 ;; ---------------------------------------------------------------- capsule life
 
@@ -1689,31 +1758,25 @@
     (keep #(when (str/includes? % needle) (second (re-find #"\"timestamp\":\"([^\"]+)\"" %)))
           (when file (str/split-lines (slurp (str file)))))))
 
-;; The seat scenario 20 wakes: a Regular OnDemand seat, which takes its whole
-;; queue on a wake (a Simplified seat takes its oldest alone).
-(def waking-seat tertiary-address)
+(def down-seat tertiary-address)
 
 (def night-scenarios
-  [["13 OnDemand seat whose successor cannot compose is kept and handed its queue, and no flow is told"
+  [["13 OneShot closes after its work without composing a successor"
     (fn []
-      (let [_ (flow (str "Launch.{ " tertiary-address " Predecessors.0 «Run the shell command sleep 30, then answer with one word and stop. Tag ra1.» }"))
-            flow-id (str (watch 90 #(awake-flow tertiary-address)))
+      (let [_ (watch 90 #(not (awake-flow tertiary-address)))
+            started (start-seat tertiary-address "Run the shell command sleep 30, then answer with one word and stop. Tag ra1.")
+            flow-id (awake-flow tertiary-address)
             pane (bound-pane (inspect tertiary-address))
             broken (flow-meta (broken-metaflows tertiary-address))
-            rested (await-stops 150 #(pos? (stops-of flow-id)))
-            ;; The Nexus says it keeps the seat, at the Stop, in its log.
-            kept-line (await-log-line 60 flow-id "kept at its Stop")
-            kept (= (str (awake-flow tertiary-address)) flow-id)
-            open (contains? (pane-ids) pane)
-            untold (not (pane-holds (sender-pane) (str "(flow " flow-id ") was refused") 60))
-            queued (send-to tertiary-address "Queue" "Soft.Notice.«Answer with one word and stop. Tag ra2.»" (sender-pane))
-            handed (pane-holds pane "Tag ra2" 90)
+            down (watch 150 #(let [m (current tertiary-address)]
+                               (when (= :asleep (:state m)) m)))
+            gone (and pane (not (contains? (pane-ids) pane)))
+            {:keys [replies pass watched]} (down-probe tertiary-address ["Soft.Notice.«Tag ra2.»"] (sender-pane))
             restored (restore-configuration!)]
-        {:reply (str "Configure broken: " broken " / Send Tag ra2: " queued " / restore: " restored)
-         :pass (boolean (and (str/starts-with? broken "Configured.") rested kept open kept-line untold handed))
-         :watched (str "Sonnet flow " flow-id " rested " rested "; still Awake " kept ", pane " pane (if open " open" " closed")
-                       "; log: " kept-line "; the sender's pane shows no refusal " untold
-                       "; Tag ra2 typed into the kept seat " (boolean handed))}))]
+        {:reply (str started " / broken: " broken " / " (str/join " / " replies) " / restore: " restored)
+         :pass (boolean (and (str/starts-with? started "Started.") flow-id down gone
+                             (str/starts-with? broken "Configured.") pass))
+         :watched (str "OneShot " flow-id " closed; " watched)}))]
 
    ["14 Maintained seat whose successor cannot compose is kept and handed its queue"
     (fn []
@@ -1722,11 +1785,11 @@
             before (stops-of flow-id)
             broken (flow-meta (broken-metaflows secondary))
             low (flow-meta "Configure.Thresholds.[ { claude-haiku-5-5 1000 } ]")
-            sent (flow (str "Send.{ " secondary " Wake Soft.Notice.«Answer with one word and stop. Tag rb1.» }") pane)
+            sent (send-to secondary "MiddleAbrupt.Notice.«Answer with one word and stop. Tag rb1.»" pane)
             rested (await-stops 120 #(> (stops-of flow-id) before))
             kept-line (await-log-line 60 flow-id "RefreshLaunchRefused")
             kept (= (str (awake-flow secondary)) flow-id)
-            queued (flow (str "Send.{ " secondary " Queue Soft.Notice.«Answer with one word and stop. Tag rb2.» }") pane)
+            queued (send-to secondary "Soft.Notice.«Answer with one word and stop. Tag rb2.»" pane)
             handed (pane-holds pane "Tag rb2" 90)
             restored (restore-configuration!)]
         {:reply (str "Send Tag rb1: " sent " / Send Tag rb2: " queued " / restore: " restored)
@@ -1737,23 +1800,23 @@
    ["15 Task: Minutes zero and below refused at admission, never queued"
     (fn []
       (let [pane (sender-pane)
-            before (count (:queue (current quaternary)))
-            zero (send-to quaternary "Wake" "Soft.Task.{ 0 «Answer with one word and stop. Tag rc1.» }" pane)
-            negative (send-to quaternary "Queue" "Soft.Task.{ -1 «Answer with one word and stop. Tag rc1.» }" pane)
-            unreadable (send-to quaternary "Queue" "Soft.Task.{ soon «Answer with one word and stop. Tag rc1.» }" pane)
-            after (count (:queue (current quaternary)))]
+            before (count (:queue (current secondary)))
+            zero (send-to secondary "Soft.Task.{ 0 «Answer with one word and stop. Tag rc1.» }" pane)
+            negative (send-to secondary "Soft.Task.{ -1 «Answer with one word and stop. Tag rc1.» }" pane)
+            unreadable (send-to secondary "Soft.Task.{ soon «Answer with one word and stop. Tag rc1.» }" pane)
+            after (count (:queue (current secondary)))]
         {:reply (str "zero: " zero " / negative: " negative " / unreadable: " unreadable)
-         :pass (boolean (and (= zero "Refused.MinutesRefused.Zero")
-                             (= negative "Refused.MinutesRefused.Negative")
+         :pass (boolean (and (= zero "SendRefused.MinutesRefused.Zero")
+                             (= negative "SendRefused.MinutesRefused.Negative")
                              (str/starts-with? unreadable "exit 2")
                              (= before after)))
-         :watched (str "Psyche test Haiku's queue held " before " before and " after
+         :watched (str "Psyche test Opus's queue held " before " before and " after
                        " after; the unreadable Minutes never left the CLI")}))]
 
-   ["16 Task reminder held across a Nexus restart; the Task leaves no queued entry"
+   ["16 Task reminder held across a Nexus restart"
     (fn []
       (let [pane (sender-pane)
-            sent (send-to quaternary "Queue" "Soft.Task.{ 1 «Answer with one word and stop. Tag rd1.» }" pane)
+            sent (send-to secondary "Soft.Task.{ 1 «Answer with one word and stop. Tag rd1.» }" pane)
             id (accepted-id sent)
             n @nexus
             _ (p/destroy n)
@@ -1761,31 +1824,21 @@
             _ (fs/delete-if-exists ordinary-socket)
             _ (fs/delete-if-exists meta-socket)
             _ (start-nexus! @nexus-log)
-            reminded (transcript-holds secondary (str "Reminder 1 of 4: task " id) 150)
-            done (flow (str "Send.{ " secondary " Queue Soft.Done.{ " id " «closed» } }") pane)
-            ;; The Task was queued at an asleep seat that nothing wakes here:
-            ;; its entry is withdrawn, so no later scenario finds it queued.
-            queued (some #{id} (queued-ids (:datom (metaflows)) quaternary))
-            withdrawn (when queued (flow-meta (str "Withdraw.{ " quaternary " «" id "» }")))
-            left (queued-ids (:datom (metaflows)) quaternary)]
-        {:reply (str "Task: " sent " / Nexus stopped, exit " stopped " / restarted / Done: " done
-                     " / Withdraw: " (or withdrawn "not queued"))
-         :pass (boolean (and id (str/starts-with? sent "SendAccepted.") reminded
-                             (str/starts-with? done "SendAccepted.")
-                             (or (not queued) (str/starts-with? withdrawn "Withdrawn."))
-                             (not (some #{id} left))))
+            reminded (when id (transcript-holds secondary (str "Reminder 1 of 4: task " id) 150))
+            done (when id (send-to secondary (str "Soft.Done.{ " id " «closed» }") pane))]
+        {:reply (str "Task: " sent " / Nexus stopped, exit " stopped " / restarted / Done: " done)
+         :pass (boolean (and id reminded (str/starts-with? done "SendAccepted.")))
          :watched (str "Opus transcript shows Reminder 1 of 4 for " id " after the restart "
-                       (boolean reminded) "; the Done closes it; the Task " (if queued "withdrawn" "not queued")
-                       ", Haiku queue after " left)}))]
+                       (boolean reminded) "; the Done closes it")}))]
 
    ["17 Task reminded at its minutes; Done closes it; Done again refused"
     (fn []
       (let [pane (sender-pane)
-            sent (flow (str "Send.{ " quaternary " Wake Soft.Task.{ 1 «Answer with one word and stop. Tag re1.» } }") pane)
+            sent (send-to secondary "Soft.Task.{ 1 «Answer with one word and stop. Tag re1.» }" pane)
             id (some-> (read-datom sent) body items first str)
             reminded (transcript-holds secondary (str "Reminder 1 of 4: task " id) 150)
-            done (flow (str "Send.{ " secondary " Queue Soft.Done.{ " id " «closed» } }") pane)
-            again (flow (str "Send.{ " secondary " Queue Soft.Done.{ " id " «again» } }") pane)
+            done (send-to secondary (str "Soft.Done.{ " id " «closed» }") pane)
+            again (send-to secondary (str "Soft.Done.{ " id " «again» }") pane)
             deadline (when id (admitted-deadline (log-text) id))
             stamp (when id (first (reminder-stamps secondary (str "Reminder 1 of 4: task " id))))
             lag (when (and deadline stamp) (reminder-lag deadline stamp))
@@ -1800,34 +1853,19 @@
                        " s after it (on time: 0 to " reminder-tolerance-seconds " s)"
                        "; no Reminder 2 in the 75 s after Done " (not second-reminder))}))]
 
-   ["20 two requests queued to an asleep Regular seat reach it on its wake as one vector, oldest first"
+   ["20 down Regular seat keeps neither Send; explicit Start receives neither"
     (fn []
-      (let [asleep (watch 150 #(let [m (current waking-seat)]
-                                 (when (and (= :asleep (:state m)) (empty? (:queue m))) m)))
-            pane (sender-pane)
-            first-sent (send-to waking-seat "Queue" "Soft.Notice.«First of two. Tag w1.»" pane)
-            second-sent (send-to waking-seat "Wake" (str "Soft.Order.«Second of two. " brief " Tag w2.»") pane)
-            ids (vec (keep accepted-id [first-sent second-sent]))
-            woke (watch 60 #(awake-flow waking-seat))
-            turn (await-transcript 60 #(transcript-first-user (native-session (inspect waking-seat))))
-            entries (waking-entries turn)
-            woken-pane (bound-pane (inspect waking-seat))
-            ;; Asked again as Herdr finds each id in the pane, read as it
-            ;; searches it, lines unwrapped.
-            shown (when (and woken-pane (seq ids))
-                    (await-events 60 [(herdr-events (mapv #(output-match woken-pane %) ids))]
-                                  #(let [t (pane-text woken-pane "recent-unwrapped")]
-                                     (when (and t (every? (fn [id] (str/includes? t id)) ids)) t))))
-            _ (keep-text! "scenario-20-pane.txt" (or shown (some-> woken-pane (pane-text "recent-unwrapped"))))
-            ordered (boolean (and shown (= 2 (count ids))
-                                  (< (str/index-of shown (first ids)) (str/index-of shown (second ids)))))]
-        {:reply (str "Queue: " first-sent " / Wake: " second-sent)
-         :pass (boolean (and asleep woke (= 2 (count ids)) (= ids (mapv :id entries))
-                             (every? #(and (:sender %) (:priority %)) entries) ordered))
-         :watched (str waking-seat " Asleep with an empty queue before " (boolean asleep) ", woken as " woke
-                       "; first turn's vector " (pr-str entries) "; pane " woken-pane
-                       " shows both ids oldest first " ordered
-                       ", its text kept as scenario-20-pane.txt")}))]])
+      (let [{:keys [replies pass watched]} (down-probe down-seat
+                                                      ["Soft.Notice.«First of two. Tag w1.»"
+                                                       "MiddleAbrupt.Order.«Second of two. Tag w2.»"]
+                                                      (sender-pane))
+            started (when pass (start-seat down-seat (str brief " Tag s20-start.")))
+            turn (when (and started (str/starts-with? started "Started."))
+                   (await-transcript 60 #(transcript-first-user (native-session (inspect down-seat)))))]
+        {:reply (str (str/join " / " replies) " / explicit " started)
+         :pass (boolean (and pass turn (str/includes? turn "Tag s20-start.")
+                             (not-any? #(str/includes? turn %) ["Tag w1." "Tag w2."])))
+         :watched (str watched "; neither refused request appears in the typed Start's first prompt")}))]])
 
 (def codex-quaternary "{ Mind test Terra }")
 
@@ -1840,9 +1878,9 @@
 (def codex-scenarios
   [["18 Codex seat: launched on the capsule's own app-server, handed a queued order at rest"
     (fn []
-      (let [reply (launch codex-quaternary)
+      (let [reply (start-seat codex-quaternary)
             awake (when (str/starts-with? reply "Started.") (watch 60 #(awake-flow codex-quaternary)))
-            queued (send-to codex-quaternary "Queue" "Soft.Order.«Answer with one word and stop. Tag c1.»" (sender-pane))
+            queued (send-to codex-quaternary "Soft.Order.«Answer with one word and stop. Tag c1.»" (sender-pane))
             handed (await-codex-sessions 120 #(codex-sessions-hold "Tag c1"))]
         {:reply (str "Launch: " reply " / Send: " queued)
          :pass (boolean (and awake (str/starts-with? queued "SendAccepted.") handed))
@@ -1852,14 +1890,14 @@
    ["19 Codex and Claude exchange one Task and one Done; one reminder at the deadline"
     (fn []
       (let [codex (or (awake-flow codex-quaternary)
-                      (do (launch codex-quaternary) (watch 60 #(awake-flow codex-quaternary))))
+                      (do (start-seat codex-quaternary) (watch 60 #(awake-flow codex-quaternary))))
             codex-pane (bound-pane (inspect codex-quaternary))
             admitted (java.time.Instant/now)
-            sent (send-to codex-quaternary "Wake" "Soft.Task.{ 1 «Answer with one word and stop. Tag g1.» }" (sender-pane))
+            sent (send-to codex-quaternary "Soft.Task.{ 1 «Answer with one word and stop. Tag g1.» }" (sender-pane))
             id (some-> (read-datom sent) body items first str)
             handed (await-codex-sessions 120 #(codex-sessions-hold "Tag g1"))
             reminded (transcript-holds secondary (str "Reminder 1 of 4: task " id) 150)
-            done (send-to secondary "Queue" (str "Soft.Done.{ " id " «finished» }") codex-pane)
+            done (send-to secondary (str "Soft.Done.{ " id " «finished» }") codex-pane)
             ;; An absence: Reminder 2 is watched for through the whole window.
             second-reminder (transcript-holds secondary (str "Reminder 2 of 4: task " id) 75)
             native (native-session (inspect secondary))
@@ -1949,8 +1987,8 @@
 (defn takeover-configuration
   "The takeover's declarations from the capsule's Configure lines: every
   seat it keeps Awake is Maintained, a Codex Sol on the Codex
-  Haiku's model, leaving out what the Codex Terra does, and an OnDemand
-  Fable that stays asleep are added. :old omits DefaultMinutes, which the
+  Haiku's model, leaving out what the Codex Terra does, and a OneShot
+  Fable that stays down are added. :old omits DefaultMinutes, which the
   old Nexus does not know, and gives it the leave-outs as a LeaveOuts
   family of their own; :replay is every line, in the file's order."
   [lines]
@@ -1960,9 +1998,9 @@
         line-of (fn [line]
                   (cond
                     (str/starts-with? line "Configure.Metaflows.")
-                    (append-entries (str/replace line " OnDemand Automatic «" " Maintained Automatic «")
-                                    [(str "{ " codex-secondary " None " terra-leave-outs " [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }")
-                                     (str "{ " asleep-primary " None [] [ spirit:knowing:0 ] [] Regular Default OnDemand Automatic «» [] }")])
+                    (append-entries (str/replace line " OneShot Automatic «" " Maintained Automatic «")
+                                    [(str "{ " codex-secondary " None " terra-leave-outs " [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }")
+                                     (str "{ " asleep-primary " None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }")])
                     (and codex-model (str/starts-with? line "Configure.Models."))
                     (append-entries line [(str "{ Sol " codex-model " }")])
                     :else line))
@@ -1972,8 +2010,17 @@
                (mapcat #(if (str/starts-with? % "Configure.Metaflows.")
                           (let [[leave-outs metaflows] (split-leave-outs %)]
                             [leave-outs
-                             (str/replace metaflows #"(\{ \{ (?:Psyche|Mind|Field) [^}]+ \}) None " "$1 ")])
-                          [%]))
+                             (-> metaflows
+                                 (str/replace #"(\{ \{ (?:Psyche|Mind|Field) [^}]+ \}) None " "$1 ")
+                                 (str/replace " OneShot Automatic " " OnDemand Automatic ")
+                                 (str/replace " [] Default }" " [] }"))])
+                          [(if (str/starts-with? % "Configure.Nexus.")
+                             (-> %
+                                 (str/replace (str "Some." capsule-runtime "/message.sock")
+                                              (str capsule-runtime "/message.sock"))
+                                 (str/replace (str "Some." capsule-runtime "/no-message-nexus")
+                                              (str capsule-runtime "/no-message-nexus")))
+                             %)]))
                vec)
      :replay replay}))
 
@@ -2216,7 +2263,7 @@
   (some #(when (str/ends-with? (str (:label %)) (str " " flow-id " }")) (:pane_id %)) (panes)))
 
 (defn start-sender!
-  "The trackers' cron, stood in for: every 15 s a Wake Notice to the
+  "The trackers' cron, stood in for: every 15 s a Notice to the
   Haiku and the Sonnet, sent from pane by the client in charge. The period
   is the cron's own; a stop ends the wait for the next beat at once."
   [pane]
@@ -2227,7 +2274,7 @@
                               (loop []
                                 (doseq [addr [quaternary tertiary-address]]
                                   (swap! sent conj {:at (now) :to addr
-                                                    :reply (send-to addr "Wake" "Soft.Notice.«beat. Answer with one word and stop.»" pane)}))
+                                                    :reply (send-across-takeover addr "Wake" "Soft.Notice.«beat. Answer with one word and stop.»" pane)}))
                                 (when (= ::beat (deref stop 15000 ::beat)) (recur))))})))
 
 (defn stop-sender!
@@ -2477,7 +2524,7 @@
 (defn ids-step []
   (fn []
     (let [{:keys [seed old-ids sender-pane]} @takeover
-          sent (send-to quaternary "Queue" "Soft.Notice.«After the switch. Answer with one word and stop. Tag tk2.»" sender-pane)
+          sent (send-to quaternary "Soft.Notice.«After the switch. Answer with one word and stop. Tag tk2.»" sender-pane)
           reads (state-reads)
           new-ids (into (issued-ids sent) (:ids reads))
           again (reissued old-ids new-ids)
@@ -2567,15 +2614,21 @@
           sent (stop-sender!)
           counts (stop-poller!)
           first-panes (into {} (for [[a f] watched-for] [a (pane-of-flow f)]))
-          live (every? some? (vals first-panes))]
+          ready (get-in @takeover [:window :ready])
+          after-ready (when ready (filter #(>= (:at %) ready) sent))
+          addresses (set (keys watched-for))
+          relevant (filter #(contains? addresses (:to %)) after-ready)
+          down (and (seq addresses) (= addresses (set (map :to relevant)))
+                    (every? #(down-reply? (:to %) (:reply %)) relevant))
+          live (and (seq first-panes) (every? some? (vals first-panes)))]
       (keep-text! "takeover-arm-b-sends.txt" (str/join "\n" (map pr-str sent)))
       (keep-text! "takeover-arm-b-pane-counts.txt" (pr-str counts))
       {:reply (str "sends in the window " (pr-str (vec (filter #(> (:at %) (:start (:window @takeover))) sent))))
-       :pass (boolean (and seen (seq (:fresh seen)) live))
+       :pass (boolean (and (nil? seen) down live))
        :watched (str (if seen (str "a second seat: new panes " (:fresh seen) ", Awake under a new FlowId " (:moved seen))
                          "no second seat in 90 s")
                      "; the first panes " first-panes (if live " still live" " not all live")
-                     "; no Stop exists to remove it: teardown closes it")})))
+                     "; after readiness all replies for the watched addresses were Down: " (boolean down))})))
 
 (def takeover-steps
   [["T0 old Nexus on the capsule's sockets and store, started by a recorded command"
@@ -2597,21 +2650,21 @@
     (fn []
       (let [seats (concat [secondary quaternary tertiary-address] (when-not skip-codex [codex-quaternary]))
             launched (into {} (for [addr seats]
-                                [addr (let [reply (launch addr)] [reply (watch 90 #(awake-flow addr))])]))
+                                [addr (let [reply (old-start-seat addr brief)] [reply (watch 90 #(awake-flow addr))])]))
             sender-pane (or (some-> (get-in launched [secondary 1]) str pane-of-flow) (sender-pane))
             _ (swap! takeover assoc :sender-pane sender-pane)
             ;; A Send reaches only an Address that has a metaflow, which its
             ;; first launch makes: the Fable takes one turn and, OnDemand,
             ;; falls asleep before the Notice is queued to it.
-            primary-launch (launch asleep-primary)
+            primary-launch (old-start-seat asleep-primary brief)
             primary-woke (watch 90 #(awake-flow asleep-primary))
             primary-slept (watch 180 #(= :asleep (:state (current asleep-primary))))
-            queued (send-to asleep-primary "Queue" "Soft.Notice.«Held across the switch. Answer with one word and stop. Tag tk1.»" sender-pane)
+            queued (send-across-takeover asleep-primary "Queue" "Soft.Notice.«Held across the switch. Answer with one word and stop. Tag tk1.»" sender-pane)
             queued-id (accepted-id queued)
             _ (swap! takeover assoc :queued-id queued-id)
             _ (start-sender! sender-pane)
             busy (when-not skip-codex
-                   (let [reply (flow (str "Launch.{ " codex-secondary " Predecessors.0 «Run the shell command sleep 240, then answer with one word and stop.» }"))]
+                   (let [reply (old-start-seat codex-secondary "Run the shell command sleep 240, then answer with one word and stop.")]
                      [reply (watch 90 #(awake-flow codex-secondary))]))
             sends (sends-reached 4 45)
             primary (current asleep-primary)]
@@ -2661,7 +2714,7 @@
     (let [guard (guard-step)]
       (fn [] (start-sender! (:sender-pane @takeover)) (guard)))]
    ["B-T5 hand stop of the old, start of the new, the sender still sending" (switch-step "arm-b" false true)]
-   ["B control: a Wake in the window launches a second seat beside the live one" (duplicate-step)]])
+   ["B control: Sends before rebind cannot launch a second seat" (duplicate-step)]])
 
 (defn takeover-main [& args]
   (let [[old new & options] args]

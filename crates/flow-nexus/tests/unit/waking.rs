@@ -1,15 +1,11 @@
-//! Wake and drain against the fixture Herdr: an idle seat of any model and
-//! either harness keeps its pane and stays Awake, and work queued for it is
-//! handed into that pane; a seat whose pane is gone is Asleep, and a queued
-//! request wakes a fresh flow composed from the metaflow's declaration;
-//! queued work remains durable until native history receipts it.
+//! Live drains, continuity, and recovery under the fixture Herdr. Admitted
+//! work stays durable until native history receipts it; a down address is
+//! never started by that work.
 
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
-use crate::composition::{ComposesLaunch, FreshSeat, RendersQueuedWork};
+use crate::composition::{ComposesLaunch, RendersQueuedWork};
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
-use crate::generated::operation::Failed_Data;
 use crate::generated::operation::{Operation, Outcome};
-use crate::generated::starter::ProfilesFreshSeat;
 use crate::herdr::launch::ChecksComposedLaunch;
 use crate::herdr::reservation::ChoosesNativeSession;
 use crate::live::HoldsLiveValue;
@@ -25,8 +21,8 @@ use crate::store::{
     RecordsNativeLaunchIntent, RegistersFlowIdentity, ReservesLaunchAttempt,
 };
 use crate::waking::{
-    AnswersWakeRefusal, AtStop, FreshContext, HoldsWakingMetaflows, IdentifiesWakingLease,
-    KeptAtStop, PerformsWakeAndDrain, SleepsAndWakesSeats, WakePlan, WakeRefusal,
+    AtStop, HoldsWakingMetaflows, IdentifiesWakingLease, KeptAtStop, PerformsWakeAndDrain,
+    SleepsAndWakesSeats,
 };
 use flow_ethos::{Delivery, State};
 use signal_flow::{
@@ -35,18 +31,6 @@ use signal_flow::{
     NativeLaunchIntent, Origin, QueueEntry, Request, SentBy,
 };
 use std::fs;
-
-#[test]
-fn a_wake_refusal_notice_keeps_the_missing_module_identity() {
-    let refusal = signal_flow::ContextRefusal::ModuleMissing(Some(signal_flow::ModuleIdentity(
-        "vision:absent:0".into(),
-    )));
-    assert_eq!(
-        WakeRefusal::StartRejected(signal_flow::StartRejection::ContextRefused(refusal.clone()))
-            .failure(),
-        Failed_Data::ContextRefused(refusal)
-    );
-}
 
 pub(super) fn address(model: Model) -> Address {
     Address {
@@ -156,7 +140,7 @@ pub(super) fn maintain(fixture: &NexusFixture, address: Address) {
         .expect("metaflow declared Maintained");
 }
 
-/// Declares the permaflow at `address` OnDemand with the fixture's modules,
+/// Declares the permaflow at `address` OneShot with the fixture's modules,
 /// beside every other declaration.
 pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
     fixture
@@ -177,7 +161,7 @@ pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
                 )]),
                 flow_kind: signal_flow::FlowKind::Regular,
                 tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::OnDemand,
+                continuity: meta_signal_flow::Continuity::OneShot,
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
@@ -186,7 +170,7 @@ pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
         .expect("the permaflow is declared");
 }
 
-/// Declares the permaflow a launch of record started, OnDemand, with the
+/// Declares the permaflow a launch of record started, OneShot, with the
 /// modules, kind and tools that launch named, beside every other
 /// declaration: a wake composes its fresh flow from a declaration alone.
 pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) {
@@ -218,7 +202,7 @@ pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) 
                 } else {
                     profile.tool_set.clone()
                 },
-                continuity: meta_signal_flow::Continuity::OnDemand,
+                continuity: meta_signal_flow::Continuity::OneShot,
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
@@ -566,10 +550,10 @@ fn an_idle_maintained_codex_flow_keeps_its_pane_and_stays_awake() {
     assert_eq!(node.flow_lifecycle, FlowLifecycle::Active);
 }
 
-/// An idle OnDemand Claude flow, its turn ended with nothing queued, sleeps:
+/// An idle OneShot Claude flow, its turn ended with nothing queued, sleeps:
 /// its harness is closed, its flow recorded Stopped and its metaflow Asleep
 /// with the flow in Past, its Address and the flow's row and transcript
-/// kept. A metaflow no declaration names is OnDemand.
+/// kept.
 #[test]
 fn an_idle_on_demand_claude_flow_closes_its_harness_and_keeps_its_address() {
     let fixture = NexusFixture::new();
@@ -579,10 +563,9 @@ fn an_idle_on_demand_claude_flow_closes_its_harness_and_keeps_its_address() {
     );
     claude_seat(&fixture, 40_000);
     append_main_rows(&fixture, &[end_turn("last-turn")]);
-    // Its successor composes, so it may close.
     super::refresh_and_compaction::declare_seat(
         &fixture,
-        meta_signal_flow::Continuity::OnDemand,
+        meta_signal_flow::Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     fixture.nexus.store.seed_metaflow(metaflow(
@@ -618,7 +601,7 @@ fn an_idle_on_demand_claude_flow_closes_its_harness_and_keeps_its_address() {
     assert!(claude_transcript(&fixture).exists(), "its transcript stays");
 }
 
-/// An idle OnDemand Codex flow sleeps once its app-server shows its thread
+/// An idle OneShot Codex flow sleeps once its app-server shows its thread
 /// resting with nothing queued.
 #[test]
 fn an_idle_on_demand_codex_flow_closes_its_harness() {
@@ -628,10 +611,9 @@ fn an_idle_on_demand_codex_flow_closes_its_harness() {
         PromptFixture::Prompted("w1:p3"),
     );
     fixture.register_with(FlowLifecycle::Active);
-    // Its successor composes, so it may close.
     super::refresh_and_compaction::declare_seat(
         &fixture,
-        meta_signal_flow::Continuity::OnDemand,
+        meta_signal_flow::Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     fixture.nexus.store.seed_metaflow(metaflow(
@@ -1010,10 +992,9 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
 
 /// A flow whose pane is gone, closed by the living or crashed, is Asleep
 /// once work for it finds the pane gone: its flow is recorded Exited and
-/// joins Past, and the Order wakes a fresh flow on a new native session.
-/// The queued Order remains durable until native history receipts it.
+/// joins Past. The previously accepted Order cannot start another seat.
 #[test]
-fn a_missing_pane_does_not_wake_a_successor_until_the_native_session_ends() {
+fn a_known_ended_seat_stays_down_with_legacy_work() {
     let mut fixture = NexusFixture::new();
     let at = address(Model::Sol);
     fixture.nexus.store.seed_metaflow(metaflow(
@@ -1040,7 +1021,6 @@ fn a_missing_pane_does_not_wake_a_successor_until_the_native_session_ends() {
         State::Awake(flow_ethos::FlowId("abc123".into()))
     );
     assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
-    assert!(!fixture.nexus.wake_is_due(&stored(&fixture, Model::Sol)));
     let world = fixture.fresh_claude_world();
     let ended = signal_flow::Event::Ended(Some(signal_flow::NativeSessionId(seat.session.clone())));
     let id = flow_ethos::FlowId("abc123".into());
@@ -1075,74 +1055,11 @@ fn a_missing_pane_does_not_wake_a_successor_until_the_native_session_ends() {
             .flow_lifecycle,
         FlowLifecycle::Exited
     );
-    assert!(fixture.nexus.wake_is_due(&asleep));
-
     fixture.nexus.wake_due(at);
-    let woken = stored(&fixture, Model::Sol);
-    let State::Awake(flow_id) = &woken.state else {
-        panic!("woken fresh: {woken:?}; Herdr calls: {}", world.calls());
-    };
-    assert_ne!(flow_id.0, "abc123", "a new flow");
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert_ne!(world.session(), seat.session, "a new native session");
-    assert!(
-        woken.queue.0.is_empty(),
-        "the accepted first prompt took the queue"
-    );
-}
-
-/// An Order queued for an Asleep Primary wakes it as it wakes any model:
-/// a fresh flow on the Primary's configured model, on a new native
-/// session. The queued Order is its accepted first prompt. Its Secondary is
-/// recorded as every Primary starts.
-#[test]
-fn an_order_wakes_an_asleep_primary_fresh() {
-    let mut fixture = NexusFixture::new();
-    let seat = ended_claude(&fixture);
-    let at = address(Model::Astra);
-    let queue = vec![Request::Order("Carry the design on.".into())];
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["5ec0d0"], vec![]));
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Astra,
-        State::Asleep,
-        vec!["abc123"],
-        queue.clone(),
-    ));
-    declare_on_demand(&fixture, at.clone());
-    let world = fixture.fresh_claude_world();
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Models(vec![
-            meta_signal_flow::ConfigureModel {
-                model: Model::Astra,
-                native: meta_signal_flow::Native("claude-fixture".into()),
-            },
-        ]))
-        .expect("the Primary's model configured");
-    assert!(fixture.nexus.wake_is_due(&stored(&fixture, Model::Astra)));
-
-    fixture.nexus.wake_due(at.clone());
-
-    let woken = stored(&fixture, Model::Astra);
-    let State::Awake(flow_id) = &woken.state else {
-        panic!(
-            "the Primary wakes: {woken:?}; Herdr calls: {}",
-            world.calls()
-        );
-    };
-    assert_ne!(flow_id.0, "abc123");
-    assert!(
-        woken.queue.0.is_empty(),
-        "the accepted first prompt took the queue"
-    );
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert_ne!(world.session(), seat.session);
-    let node = fixture.nexus.store.flow_node(&flow_id.0).unwrap().unwrap();
-    assert_eq!(node.session_id, signal_flow::SessionId(world.session()));
+    fixture.nexus.recover_wakes();
+    assert_eq!(stored(&fixture, Model::Sol), asleep);
+    assert_eq!(asleep.queue.0.len(), 1);
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
 }
 
 /// A seat that goes idle with work queued hands over its whole ordered
@@ -1320,96 +1237,6 @@ fn a_flow_that_stopped_while_working_or_awaited_is_kept() {
         AtStop::Kept(KeptAtStop::Waking)
     );
     assert!(!closes(&waking));
-}
-
-/// An entry marked Wake, as a Deliver marks every entry it finds,
-/// makes a wake due without judging its request kind.
-#[test]
-fn an_entry_marked_wake_makes_a_wake_due_at_every_layer() {
-    let fixture = NexusFixture::new();
-    for model in [Model::Astra, Model::Sol, Model::Luna, Model::Terra] {
-        declare_on_demand(&fixture, address(model.clone()));
-        assert!(
-            fixture.nexus.wake_is_due(&metaflow(
-                model.clone(),
-                State::Asleep,
-                vec![],
-                vec![Request::Notice("fyi".into())],
-            )),
-            "queued work can be explicitly woken at {model:?}"
-        );
-    }
-}
-
-#[test]
-fn first_wake_needs_a_declared_virgin_address_and_a_waking_request() {
-    use crate::store::metaflow::{ProvesWakeOrigin, WakeOrigin};
-    let mut fixture = NexusFixture::new();
-    let at = address(Model::Sol);
-    let world = fixture.fresh_claude_world();
-    let first = metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec![],
-        vec![Request::Order("first request".into())],
-    );
-    fixture.nexus.store.seed_metaflow(first.clone());
-    assert_eq!(
-        fixture.nexus.store.wake_origin(&first).unwrap(),
-        WakeOrigin::Undeclared
-    );
-    assert!(!fixture.nexus.wake_is_due(&first));
-    declare_on_demand(&fixture, at.clone());
-    let mut quiet = first.clone();
-    quiet.queue.0[0].delivery = Delivery::Queue;
-    assert!(fixture.nexus.wake_is_due(&quiet), "Order itself wakes");
-    quiet.queue.0[0].message = Message::Soft(Request::Notice("no wake".into()));
-    assert!(!fixture.nexus.wake_is_due(&quiet));
-    quiet.queue.0[0].delivery = Delivery::Wake;
-    assert!(
-        fixture.nexus.wake_is_due(&quiet),
-        "explicit Wake applies even to a Notice"
-    );
-    assert_eq!(
-        fixture.nexus.store.wake_origin(&first).unwrap(),
-        WakeOrigin::FirstSeat
-    );
-    fixture.nexus.wake_due(at);
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert!(matches!(
-        stored(&fixture, Model::Sol).state,
-        State::Awake(_)
-    ));
-    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
-}
-#[test]
-fn an_orphaned_launch_with_empty_past_is_not_a_first_wake() {
-    use crate::store::metaflow::{ProvesWakeOrigin, WakeOrigin};
-    let fixture = NexusFixture::new();
-    let mut old = fixture.staged_launch("already-reserved", None);
-    old.profile.address = address(Model::Sol);
-    old.composed.launch_profile.address = address(Model::Sol);
-    let first = metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec![],
-        vec![Request::Order("wait for owner".into())],
-    );
-    declare_on_demand(&fixture, first.address.clone());
-    fixture.nexus.store.seed_metaflow(first.clone());
-    old.reserve(&fixture.nexus);
-    assert_eq!(
-        fixture.nexus.store.wake_origin(&first).unwrap(),
-        WakeOrigin::Unresolved
-    );
-    let _held = fixture.nexus.waking.hold(&first.address).unwrap();
-    assert!(matches!(
-        fixture
-            .nexus
-            .perform(Operation::Wake(first.address.clone())),
-        Outcome::Failed(Failed_Data::NoRecord)
-    ));
-    assert_eq!(stored(&fixture, Model::Sol).queue, first.queue);
 }
 
 #[test]
@@ -1600,128 +1427,6 @@ fn a_hand_over_takes_its_logical_prefix_atomically_and_preserves_the_suffix() {
             signal_flow::DeliveryState::Delivered(ref delivered) if delivered == &receipt
         ));
     }
-}
-
-/// The context a wake composes a fresh flow from: the module identities of
-/// the metaflow's declaration, in the Herdr session the Nexus declares.
-fn declared_context() -> WakePlan {
-    WakePlan::Fresh(FreshContext {
-        herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
-        system_modules: signal_flow::SystemModules(vec![
-            signal_flow::ModuleIdentity("spirit:core:0".into()),
-            signal_flow::ModuleIdentity("intent:flow:0".into()),
-        ]),
-        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-            "knowledge:main-flow:0".into(),
-        )]),
-        flow_kind: signal_flow::FlowKind::Regular,
-        tool_set: signal_flow::ToolSet::Default,
-        leave_outs_option: None,
-        purpose: crate::generated::starter::Purpose(String::new()),
-    })
-}
-
-/// An undeclared Address is never woken: a metaflow whose last flow was
-/// launched and ended has no fallback to that launch, and wakes only from
-/// its declaration.
-#[test]
-fn an_undeclared_address_is_never_woken_from_its_last_launch() {
-    let asleep = metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]);
-    let fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    assert_eq!(fixture.nexus.wake_plan(&asleep), declared_context());
-    // Its declaration removed, the Address is never woken, whatever its
-    // last flow's launch named.
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![]))
-        .expect("the declarations are removed");
-    assert_eq!(fixture.nexus.wake_plan(&asleep), WakePlan::Unplaceable);
-}
-
-#[test]
-fn a_fresh_wake_composes_modules_and_queued_work_in_the_first_prompt() {
-    let fixture = NexusFixture::new();
-    let queue = [
-        Request::Order("first".into()),
-        Request::Question("second".into()),
-    ];
-    let text = queue.to_vec().unsent().prompt_text(&address(Model::Sol));
-    let seat = FreshSeat {
-        address: address(Model::Sol),
-        launch_request_id: "wake-0-1".into(),
-        model_name: "claude-fixture".into(),
-        effort: "medium".into(),
-        flow_kind: signal_flow::FlowKind::Regular,
-        tool_set: signal_flow::ToolSet::Default,
-        herdr_session_name: "fixture-session".into(),
-        system_modules: signal_flow::SystemModules(vec![
-            signal_flow::ModuleIdentity("spirit:core:0".into()),
-            signal_flow::ModuleIdentity("intent:flow:0".into()),
-        ]),
-        prompt_modules: signal_flow::PromptModules(vec![
-            signal_flow::ModuleIdentity("knowledge:main-flow:0".into()),
-            signal_flow::ModuleIdentity("knowledge:flow:0".into()),
-        ]),
-        leave_outs_option: None,
-        prompt: text.clone(),
-    };
-    let profile = seat.fresh_profile();
-    assert_eq!(profile.address, address(Model::Sol));
-    assert_eq!(profile.instruction_prompt.0, text);
-    assert_eq!(profile.prompt_modules, seat.prompt_modules);
-    let composed = fixture
-        .nexus
-        .composer
-        .current()
-        .compose(
-            crate::composition::HarnessedProfile {
-                remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
-                harness_kind: HarnessKind::Claude,
-                launch_profile: profile.clone(),
-            },
-            Vec::<signal_flow::LeaveOut>::new(),
-        )
-        .unwrap();
-    // The same full module text a Start of these identities carries, with
-    // the fixed queue batch in that first prompt.
-    let body = composed.first_prompt_payload.first_prompt_body;
-    assert!(
-        body.0
-            .starts_with("These are your skills, given here; do not reload them.")
-    );
-    assert!(body.0.contains("Main flow body.") && body.0.contains("Knowledge body."));
-    assert!(
-        composed
-            .system_prompt
-            .system_prompt_text
-            .0
-            .contains("Spirit body.")
-    );
-    assert!(body.0.contains(&text));
-    assert!(!body.0.contains("seat"));
-}
-
-#[test]
-fn an_asleep_seat_no_launch_of_record_names_is_unplaceable() {
-    // A flow Flow holds with no launch of record (registered, not launched)
-    // names no context to wake its metaflow with.
-    let fixture = NexusFixture::new();
-    fixture.set_agents(vec![fixture.current_agent()]);
-    fixture.register_with(FlowLifecycle::Active);
-    assert_eq!(
-        fixture
-            .nexus
-            .wake_plan(&metaflow(Model::Sol, State::Asleep, vec!["908786"], vec![],)),
-        WakePlan::Unplaceable
-    );
-    assert_eq!(
-        fixture
-            .nexus
-            .wake_plan(&metaflow(Model::Sol, State::Asleep, vec![], vec![])),
-        WakePlan::Unplaceable
-    );
 }
 
 /// A short-lived process standing as a peer that Bind binds: no flow Flow
@@ -1915,12 +1620,6 @@ pub(super) struct LaunchedClaude {
 /// slept was last Awake as.
 pub(super) fn ended_claude(fixture: &NexusFixture) -> LaunchedClaude {
     launched_claude_ended_by(fixture, |store| store.record_stopped("abc123").unwrap())
-}
-
-fn ended_simplified_claude(fixture: &NexusFixture) -> LaunchedClaude {
-    launched_claude_ended_by_with(fixture, signal_flow::FlowKind::Simplified, "", |store| {
-        store.record_stopped("abc123").unwrap()
-    })
 }
 
 /// The launched Claude flow abc123, Simplified and still Active.
@@ -2170,267 +1869,6 @@ impl ReadsFreshWorld for FreshWorld {
         })
         .collect()
     }
-}
-
-/// A queued Order wakes a fresh Claude flow, never the session that slept:
-/// a new FlowId on a new native session Flow chose, its first prompt
-/// carrying the fixed oldest-first queue batch. What arrives while the wake
-/// holds the metaflow is handed to the woken flow after,
-/// and the flow that slept stays Stopped on its own session, in Past.
-#[test]
-fn a_queued_order_wakes_fresh_then_drains_the_whole_queue() {
-    let mut fixture = NexusFixture::new();
-    let seat = ended_claude(&fixture);
-    let at = address(Model::Sol);
-    let queue = vec![
-        Request::Order("A".into()),
-        Request::Notice("B".into()),
-        Request::Question("C".into()),
-    ];
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec!["abc123"],
-        queue.clone(),
-    ));
-    let world = fixture.fresh_claude_world();
-    let lease = fixture.nexus.waking.hold(&at).expect("the wake holds it");
-    assert!(
-        fixture.nexus.waking.hold(&at).is_none(),
-        "a second request starts no second wake"
-    );
-
-    let Outcome::Woken(flow_id) = fixture.nexus.perform(Operation::Wake(at.clone())) else {
-        panic!(
-            "the wake starts a fresh flow; Herdr calls: {}",
-            world.calls()
-        );
-    };
-    assert_ne!(flow_id.0, "abc123", "a new flow, never the one that slept");
-    // D arrives while the wake holds the metaflow.
-    let mut woken = stored(&fixture, Model::Sol);
-    assert!(
-        woken.queue.0.is_empty(),
-        "the startup batch left on acceptance"
-    );
-    woken.queue.0.push(Request::Order("D".into()).unsent());
-    fixture.nexus.store.seed_metaflow(woken);
-    fixture.nexus.drain_due_held(&at, lease);
-    assert!(!fixture.nexus.waking.is_waking(&at), "the hold is released");
-
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    let new_session = world.session();
-    assert_ne!(new_session, seat.session, "a new native session");
-    assert!(
-        world
-            .calls()
-            .contains(&format!("--session-id {new_session}")),
-        "{}",
-        world.calls()
-    );
-    assert!(!world.calls().contains(&seat.session), "{}", world.calls());
-    let woken = stored(&fixture, Model::Sol);
-    assert_eq!(woken.state, State::Awake(flow_id.clone()));
-    assert_eq!(
-        woken.past,
-        flow_ethos::Past(vec![flow_ethos::FlowId("abc123".to_owned())])
-    );
-    assert!(
-        woken.queue.0.is_empty(),
-        "the later arrival is delivered immediately"
-    );
-    let turns = world.user_turns(&fixture);
-    assert!(
-        turns.first().is_some_and(|turn| turn.contains("Order.{")
-            && turn.contains(" A }")
-            && turn.contains("Notice.{")
-            && turn.contains(" B }")
-            && turn.contains("Question.{")
-            && turn.contains(" C }")),
-        "the fixed batch is the first turn: {turns:?}"
-    );
-    assert_eq!(
-        turns.len(),
-        2,
-        "the later arrival is a second prompt: {turns:?}"
-    );
-    assert!(
-        turns[1].contains("Order.{") && turns[1].contains(" D }"),
-        "the later prompt carries D: {turns:?}"
-    );
-    let node = fixture.nexus.store.flow_node(&flow_id.0).unwrap().unwrap();
-    assert_eq!(node.session_id.0, new_session);
-    assert_eq!(node.harness_kind, HarnessKind::Claude);
-    let old = fixture.nexus.store.flow_node("abc123").unwrap().unwrap();
-    assert_eq!(old.session_id.0, seat.session);
-    assert_eq!(old.flow_lifecycle, FlowLifecycle::Stopped);
-}
-
-/// The rows a woken flow's first prompt was taken with, which the fixture
-/// Claude held (`startup-rows-later`), written to its transcript now.
-fn startup_rows_land(fixture: &NexusFixture, world: &FreshWorld) {
-    use std::io::Write;
-    let held = fs::read_to_string(world.state.join("held-startup-rows"))
-        .expect("the first prompt's rows are held");
-    let transcript = fixture
-        .directory
-        .path()
-        .join("native-transcripts/claude/-home-li-primary")
-        .join(format!("{}.jsonl", world.session()));
-    fs::OpenOptions::new()
-        .append(true)
-        .open(transcript)
-        .expect("the woken session's transcript")
-        .write_all(held.as_bytes())
-        .expect("the rows land");
-}
-
-/// The prompts typed into a pane after its first: each `agent prompt`.
-fn later_prompts(world: &FreshWorld) -> Vec<String> {
-    world
-        .calls()
-        .lines()
-        .filter(|line| line.contains("agent prompt"))
-        .map(str::to_owned)
-        .collect()
-}
-
-/// The first-prompt parts the woken pane took.
-fn startup_prompts(world: &FreshWorld) -> usize {
-    fs::read_to_string(world.state.join("startup-prompts"))
-        .unwrap_or_default()
-        .lines()
-        .count()
-}
-
-/// A wake a queued request makes due, whose first prompt's receipt lands
-/// after the wake looked for it, leaves the request it carried out of the
-/// queue: the turn end after it types only what arrived since, and the
-/// carried request cannot be relabelled after an ambiguous settlement.
-#[test]
-fn a_due_wake_whose_receipt_lands_late_never_types_its_carried_request_again() {
-    let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    let at = address(Model::Sol);
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec!["abc123"],
-        vec![Request::Order("A".into())],
-    ));
-    let carried = stored(&fixture, Model::Sol).queue.0[0].clone();
-    let world = fixture.fresh_claude_world();
-    fs::write(world.state.join("startup-rows-later"), "").unwrap();
-
-    fixture.nexus.wake_due(at.clone());
-    let woken = stored(&fixture, Model::Sol);
-    let State::Awake(flow_id) = woken.state.clone() else {
-        panic!(
-            "the wake starts a fresh flow: {woken:?}; Herdr calls: {}",
-            world.calls()
-        )
-    };
-    assert_ne!(flow_id.0, "abc123");
-    assert!(
-        woken.queue.0.is_empty(),
-        "the first prompt carried A: {woken:?}"
-    );
-    assert!(later_prompts(&world).is_empty(), "{}", world.calls());
-
-    // No native user receipt was available in the transcript at the
-    // claim settlement. Uncertain is already final before late evidence.
-    let before = fixture
-        .nexus
-        .store
-        .logical_delivery_snapshot(&carried.logical_delivery_id)
-        .unwrap()
-        .unwrap();
-    assert_eq!(before.delivery_state, signal_flow::DeliveryState::Uncertain);
-    assert!(world.user_turns(&fixture).is_empty());
-    // The receipt lands, D arrives, and the woken flow's turn ends.
-    startup_rows_land(&fixture, &world);
-    let mut arrived = stored(&fixture, Model::Sol);
-    let suffix = Request::Order("D".into()).unsent();
-    arrived.queue.0.push(suffix.clone());
-    fixture.nexus.store.seed_metaflow(arrived);
-    assert_eq!(stored(&fixture, Model::Sol).queue.0, vec![suffix.clone()]);
-    use std::io::Write;
-    let session = world.session();
-    let transcript = fixture
-        .directory
-        .path()
-        .join("native-transcripts/claude/-home-li-primary")
-        .join(format!("{session}.jsonl"));
-    let mut completed = end_turn("fresh-main-completed");
-    completed["sessionId"] = session.clone().into();
-    writeln!(
-        fs::OpenOptions::new()
-            .append(true)
-            .open(&transcript)
-            .unwrap(),
-        "{completed}"
-    )
-    .unwrap();
-    let stop = signal_flow::Event::Stopped(signal_flow::NativeStop {
-        native_session_id_option: Some(signal_flow::NativeSessionId(session)),
-        transcript_path_option: Some(signal_flow::TranscriptPath(
-            transcript.display().to_string(),
-        )),
-        background_work: signal_flow::BackgroundWork(vec![]),
-        last_assistant_message_option: signal_flow::LastAssistantMessageOption(None),
-    });
-    assert_eq!(
-        fixture.nexus.report(signal_flow::Report_Data {
-            flow_id: flow_id.clone(),
-            event: stop.clone(),
-            process_option: None
-        }),
-        signal_flow::Output::Reported
-    );
-    fixture.nexus.after_report(&flow_id, &stop);
-
-    assert_eq!(startup_prompts(&world), 1, "{}", world.calls());
-    let later = later_prompts(&world);
-    assert_eq!(later.len(), 1, "D alone is typed: {}", world.calls());
-    assert!(
-        later[0].contains(" D }") && !later[0].contains(" A }"),
-        "the turn end types D, never A again: {later:?}"
-    );
-    let turns = world.user_turns(&fixture);
-    assert_eq!(
-        turns.iter().filter(|turn| turn.contains(" A }")).count(),
-        1,
-        "{turns:?}"
-    );
-    assert_eq!(
-        turns.iter().filter(|turn| turn.contains(" D }")).count(),
-        1,
-        "{turns:?}"
-    );
-    let snapshot = fixture
-        .nexus
-        .store
-        .logical_delivery_snapshot(&carried.logical_delivery_id)
-        .unwrap()
-        .expect("A is held");
-    assert_eq!(
-        snapshot, before,
-        "late evidence cannot rewrite a final outcome"
-    );
-    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
-    assert!(
-        matches!(
-            fixture
-                .nexus
-                .store
-                .logical_delivery_snapshot(&suffix.logical_delivery_id)
-                .unwrap()
-                .unwrap()
-                .delivery_state,
-            signal_flow::DeliveryState::Delivered(_)
-        ),
-        "D has its own native receipt and settles independently"
-    );
 }
 
 /// A lease is a capability of its owning waking registry, not merely an
@@ -2852,160 +2290,6 @@ fn a_crash_after_the_exact_pane_lease_is_uncertain_and_never_retypes_the_dry_bat
     );
 }
 
-#[test]
-fn a_simplified_wake_sends_the_first_abrupt_request_without_an_empty_turn() {
-    let mut fixture = NexusFixture::new();
-    ended_simplified_claude(&fixture);
-    let at = address(Model::Sol);
-    let sender = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    };
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    fixture.nexus.store.seed_metaflow(Metaflow {
-        address: sender.clone(),
-        state: State::Asleep,
-        past: flow_ethos::Past(vec![]),
-        queue: flow_ethos::Queue(vec![]),
-    });
-    let signal_flow::PrivateSendResponse::SendAccepted(input) = fixture
-        .nexus
-        .store
-        .accept_logical_delivery(
-            &at,
-            SentBy::Sender(sender.clone()),
-            flow_ethos::Delivery::Wake,
-            Message::MiddleAbrupt(Request::Order("judge this".into())),
-            None,
-        )
-        .unwrap()
-    else {
-        panic!("the waking request is accepted")
-    };
-    let world = fixture.fresh_claude_world();
-
-    fixture.nexus.wake_due(at.clone());
-
-    // The woken OnDemand seat answers its one request and, with nothing
-    // queued, sleeps at its rest: its flow is the metaflow's last.
-    let woken = stored(&fixture, Model::Sol);
-    let flow_id = match &woken.state {
-        State::Awake(flow_id) => flow_id.clone(),
-        State::Asleep => match woken.past.0.last() {
-            Some(flow_id) if flow_id.0 != "abc123" => flow_id.clone(),
-            _ => panic!("simplified flow was woken: {woken:?}; {}", world.calls()),
-        },
-    };
-    assert!(woken.queue.0.is_empty(), "the first request was submitted");
-    let turns = world.user_turns(&fixture);
-    assert_eq!(turns.len(), 1, "no synthetic empty startup turn: {turns:?}");
-    assert!(
-        turns[0].contains("judge this"),
-        "actual request is the first turn: {turns:?}"
-    );
-    let crate::store::logical_delivery::SimplifiedReplyStanding::Received(binding, receipt) =
-        fixture
-            .nexus
-            .store
-            .simplified_reply_receipt(&flow_id.0)
-            .unwrap()
-    else {
-        panic!("the exact first input receipt binds its sender")
-    };
-    assert_eq!(
-        binding.input_delivery_id,
-        crate::generated::memory::InputDeliveryId(input.logical_delivery_id.0)
-    );
-    assert_eq!(
-        binding.recipient,
-        crate::generated::memory::Recipient(sender)
-    );
-    assert_eq!(
-        receipt.native_session_id,
-        signal_flow::NativeSessionId(world.session())
-    );
-}
-
-/// A Simplified startup has one reply binding, so its fixed first-prompt
-/// batch is its oldest request. Later work stays ordered for its next turn.
-#[test]
-fn a_simplified_startup_leaves_its_second_request_ordered() {
-    let mut fixture = NexusFixture::new();
-    ended_simplified_claude(&fixture);
-    let at = address(Model::Sol);
-    let sender = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    };
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    fixture.nexus.store.seed_metaflow(Metaflow {
-        address: sender.clone(),
-        state: State::Asleep,
-        past: flow_ethos::Past(vec![]),
-        queue: flow_ethos::Queue(vec![]),
-    });
-    let accept = |body: &str| {
-        let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
-            .nexus
-            .store
-            .accept_logical_delivery(
-                &at,
-                SentBy::Sender(sender.clone()),
-                flow_ethos::Delivery::Wake,
-                Message::MiddleAbrupt(Request::Order(body.into())),
-                None,
-            )
-            .unwrap()
-        else {
-            panic!("the request is accepted")
-        };
-        accepted
-    };
-    let first = accept("judge the first");
-    let second = accept("judge the second");
-    let world = fixture.fresh_claude_world();
-
-    fixture.nexus.wake_due(at.clone());
-
-    let seat = stored(&fixture, Model::Sol);
-    let State::Awake(flow_id) = seat.state else {
-        panic!("the simplified seat is awake; {}", world.calls())
-    };
-    assert_eq!(
-        seat.queue
-            .0
-            .iter()
-            .map(|entry| entry.logical_delivery_id.0.as_str())
-            .collect::<Vec<_>>(),
-        vec![second.logical_delivery_id.0.as_str()],
-        "only the request with the startup reply binding is submitted"
-    );
-    let turns = world.user_turns(&fixture);
-    assert_eq!(turns.len(), 1, "one first turn: {turns:?}");
-    assert!(turns[0].contains("judge the first"), "{turns:?}");
-    assert!(!turns[0].contains("judge the second"), "{turns:?}");
-    let crate::store::logical_delivery::SimplifiedReplyStanding::Received(binding, _) = fixture
-        .nexus
-        .store
-        .simplified_reply_receipt(&flow_id.0)
-        .unwrap()
-    else {
-        panic!("the first input alone owns the reply binding")
-    };
-    assert_eq!(
-        binding.input_delivery_id,
-        crate::generated::memory::InputDeliveryId(first.logical_delivery_id.0)
-    );
-}
-
 /// A Simplified flow already owes one reply. Further ordinary Sends are
 /// durably admitted in order and answered with their original acceptance;
 /// waiting for that native turn is not a failed delivery attempt.
@@ -3106,7 +2390,7 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
 /// An address lease never holds admission or another recipient: the held
 /// recipient answers promptly with its acceptance while the other dispatches.
 #[test]
-fn a_held_address_accepts_while_an_independent_recipient_dispatches() {
+fn a_held_down_address_refuses_without_blocking_an_independent_recipient() {
     use crate::sending::SendsRequests;
     use crate::store::{FlowStore, ReadsFlowMemory};
     use signal_flow::{Output, SendRequest};
@@ -3148,13 +2432,9 @@ fn a_held_address_accepts_while_an_independent_recipient_dispatches() {
         },
         Some(&peer),
     );
-    assert!(
-        matches!(first.response, Output::SendAccepted(_)),
-        "held: {:?}",
-        first.response
-    );
-    assert!(first.pending.is_some());
-    assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
+    assert_eq!(first.response, Output::Down(held.clone()));
+    assert!(first.pending.is_none());
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
     fixture
         .nexus
         .store
@@ -3198,14 +2478,9 @@ fn a_wake_that_cannot_start_puts_the_work_back_and_stays_asleep() {
     assert_eq!(asleep.queue, flow_ethos::Queue(queue.clone().unsent()));
 }
 
-/// A wake the last Nexus did not finish left its work queued: the next
-/// Nexus wakes the seat at its start, once, as a fresh flow, and the work
-/// remains queued until native history receipts it. A
-/// metaflow holding only a Result is not due; a Primary holding an Order is
-/// due as any model is, and with no launch of record to compose from it
-/// keeps its work queued.
+/// Boot leaves formerly admitted work at down seats without starting them.
 #[test]
-fn a_nexus_start_wakes_a_seat_whose_wake_did_not_finish() {
+fn boot_does_not_start_an_address_with_legacy_queued_work() {
     let mut fixture = NexusFixture::new();
     ended_claude(&fixture);
     let queue = vec![Request::Notice("B".into()), Request::Order("A".into())];
@@ -3231,10 +2506,6 @@ fn a_nexus_start_wakes_a_seat_whose_wake_did_not_finish() {
         vec![],
         vec![Request::Order("p".into())],
     );
-    assert!(
-        !fixture.nexus.wake_is_due(&primary),
-        "an undeclared virgin address cannot launch"
-    );
     fixture.nexus.store.seed_metaflow(primary);
     let world = fixture.fresh_claude_world();
 
@@ -3242,16 +2513,10 @@ fn a_nexus_start_wakes_a_seat_whose_wake_did_not_finish() {
     // A second pass, as a second start would make, finds nothing due.
     fixture.nexus.recover_wakes();
 
-    let woken = stored(&fixture, Model::Sol);
-    let State::Awake(flow_id) = &woken.state else {
-        panic!("the seat wakes: {woken:?}; Herdr calls: {}", world.calls());
-    };
-    assert_ne!(flow_id.0, "abc123");
-    assert!(
-        woken.queue.0.is_empty(),
-        "the recovered wake's batch was accepted"
-    );
-    assert_eq!(world.claude_starts(), 1, "woken once: {}", world.calls());
+    let down = stored(&fixture, Model::Sol);
+    assert_eq!(down.state, State::Asleep);
+    assert_eq!(down.queue, flow_ethos::Queue(queue.unsent()));
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
     assert_eq!(stored(&fixture, Model::Luna).state, State::Asleep);
     let primary = stored(&fixture, Model::Astra);
     assert_eq!(primary.state, State::Asleep);
@@ -3259,104 +2524,6 @@ fn a_nexus_start_wakes_a_seat_whose_wake_did_not_finish() {
         primary.queue,
         flow_ethos::Queue(vec![Request::Order("p".into())].unsent())
     );
-}
-
-/// A wake is refused while a pane already runs the sleeping flow's native
-/// session; the seat stays Asleep with its work queued.
-#[test]
-fn a_wake_is_refused_while_a_pane_already_runs_the_session() {
-    let fixture = NexusFixture::new();
-    let seat = ended_claude(&fixture);
-    let at = address(Model::Sol);
-    let queue = vec![Request::Order("A".into())];
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec!["abc123"],
-        queue.clone(),
-    ));
-    let running = serde_json::json!({
-        "agent": "claude",
-        "agent_status": "idle",
-        "name": "by-hand",
-        "pane_id": "w4:p2",
-        "terminal_id": "term-by-hand",
-        "workspace_id": "w4",
-        "agent_session": {"source": "herdr:claude", "agent": "claude", "kind": "id", "value": seat.session}
-    });
-    fixture.set_agents(vec![running]);
-
-    assert_eq!(
-        fixture.nexus.perform(Operation::Wake(at.clone())),
-        Outcome::Failed(crate::generated::operation::Failed_Data::ConflictingBinding)
-    );
-    let asleep = stored(&fixture, Model::Sol);
-    assert_eq!(asleep.state, State::Asleep);
-    assert_eq!(asleep.queue, flow_ethos::Queue(queue.clone().unsent()));
-}
-
-/// A Codex flow left in its recorded pane by a remote-resumed TUI: Herdr
-/// recognizes the pane's Codex agent and reports no agent session.
-fn codex_left_running(fixture: &NexusFixture) {
-    let mut node = fixture.node();
-    node.flow_lifecycle = FlowLifecycle::Active;
-    fixture
-        .nexus
-        .store
-        .register_flow(node)
-        .expect("Codex seat registered");
-    fixture
-        .nexus
-        .store
-        .record_stopped("908786")
-        .expect("Codex seat recorded Stopped");
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec!["908786"],
-        vec![Request::Order("A".into())],
-    ));
-}
-
-/// The wake check is Codex-aware: the pane Flow recorded for a Codex flow,
-/// with Herdr recognizing a Codex agent in it and no session reported,
-/// runs the flow's opened thread, so the wake is refused and the seat stays
-/// Asleep with its work queued.
-#[test]
-fn a_wake_is_refused_while_a_remote_resumed_codex_tui_runs_the_thread() {
-    let fixture = NexusFixture::new();
-    codex_left_running(&fixture);
-    fixture.set_agents(vec![fixture.settled_agent()]);
-    assert_eq!(
-        fixture.nexus.perform(Operation::Wake(address(Model::Sol))),
-        Outcome::Failed(crate::generated::operation::Failed_Data::ConflictingBinding)
-    );
-    let asleep = stored(&fixture, Model::Sol);
-    assert_eq!(asleep.state, State::Asleep);
-    assert_eq!(
-        asleep.queue,
-        flow_ethos::Queue(vec![Request::Order("A".into())].unsent())
-    );
-}
-
-/// A session Herdr does report for the recorded pane must be the flow's
-/// thread: another thread there does not run the flow, so the wake is not
-/// refused as a live session (it then has no launch of record to place).
-#[test]
-fn a_recorded_codex_pane_reporting_another_thread_does_not_hold_the_flow() {
-    let fixture = NexusFixture::new();
-    codex_left_running(&fixture);
-    let mut other = fixture.settled_agent();
-    other["agent_session"] = serde_json::json!({
-        "source":"herdr:codex","agent":"codex","kind":"id",
-        "value":"01a0b22c-0000-7000-8000-000000000000"
-    });
-    fixture.set_agents(vec![other]);
-    assert_eq!(
-        fixture.nexus.perform(Operation::Wake(address(Model::Sol))),
-        Outcome::Failed(crate::generated::operation::Failed_Data::HerdrRefused)
-    );
-    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
 }
 
 /// The pane check itself: a Codex flow is held by its recorded pane's
@@ -3580,28 +2747,26 @@ pub(super) fn message_peer(fixture: &NexusFixture) -> (super::MarkedProcess, sig
 }
 
 #[test]
-fn a_launched_seat_identifies_through_its_pane_and_its_order_wakes_an_asleep_seat() {
-    identifies_and_wakes_by_an_order(State::Asleep);
+fn a_launched_sender_identifies_but_deliver_to_a_down_seat_is_not_retained() {
+    authenticates_without_starting_the_recipient(State::Asleep);
 }
 
 /// A metaflow an older Nexus left Awake as its Stopped flow is read as
 /// Asleep: the Order queued for it is recorded against an Asleep metaflow
 /// and wakes it, as a fresh flow.
 #[test]
-fn a_metaflow_left_awake_as_an_ended_flow_is_woken_by_an_order() {
-    identifies_and_wakes_by_an_order(State::Awake(flow_ethos::FlowId("abc123".into())));
+fn stale_awake_registration_does_not_admit_locked_deliver() {
+    authenticates_without_starting_the_recipient(State::Awake(flow_ethos::FlowId("abc123".into())));
 }
 
-fn identifies_and_wakes_by_an_order(recipient: State) {
+fn authenticates_without_starting_the_recipient(recipient: State) {
     use crate::metaflow::DispatchesMetaflowPeer;
-    use crate::sending::MeasuresSendPayload;
-    use crate::store::logical_delivery::RecordsLogicalDeliveries;
     use crate::store::metaflow::TakesLaunchAddress;
     use crate::store::send_outcome::RecordsSendOutcomes;
     use crate::store::{FlowStore, ReadsFlowMemory};
     use signal_flow::{Deliver_Data, Lock_Data, Output};
 
-    let mut fixture = NexusFixture::new();
+    let fixture = NexusFixture::new();
     ended_claude(&fixture);
     let (_message_child, message) = message_peer(&fixture);
 
@@ -3716,233 +2881,32 @@ fn identifies_and_wakes_by_an_order(recipient: State) {
     else {
         panic!("the identified sender locks the recipient")
     };
-    let oversized = Request::Order("x".repeat(crate::sending::MAX_SEND_PAYLOAD_BYTES + 1));
-    let expected_size = oversized.native_prompt_bytes(&sender_address);
-    let refusal = Output::SendRefused(signal_flow::VisibleRefusal::Oversized(
-        signal_flow::SendPayloadSize {
-            actual_bytes: signal_flow::ActualBytes(expected_size as i64),
-            maximum_bytes: signal_flow::MaximumBytes(crate::sending::MAX_SEND_PAYLOAD_BYTES as i64),
-        },
-    ));
-    assert_eq!(
-        fixture
-            .nexus
-            .dispatch_metaflow_peer(
-                signal_flow::Input::Deliver(Deliver_Data {
-                    lock: lock.clone(),
-                    deliver_key: super::deliver_key(10),
-                    sendable_message: super::sendable_message(Message::Soft(oversized)),
-                }),
-                Some(&message),
-            )
-            .response,
-        refusal
-    );
-    assert!(
-        fixture
-            .nexus
-            .store
-            .metaflow(&at)
-            .unwrap()
-            .unwrap()
-            .queue
-            .0
-            .is_empty()
-    );
-    assert!(
-        fixture
-            .nexus
-            .store
-            .stored_metaflow_lock(&at)
-            .unwrap()
-            .is_none()
-    );
-    let send_outcomes = fixture.nexus.store.read_send_outcomes().unwrap();
-    assert!(matches!(
-        send_outcomes.last().map(|record| &record.ordinary_send_outcome),
-        Some(meta_signal_flow::OrdinarySendOutcome::Refused(
-            signal_flow::Refusal::Oversized(signal_flow::SendPayloadSize {
-                actual_bytes,
-                maximum_bytes,
-            })
-        )) if *actual_bytes == signal_flow::ActualBytes(expected_size as i64)
-            && *maximum_bytes == signal_flow::MaximumBytes(crate::sending::MAX_SEND_PAYLOAD_BYTES as i64)
-    ));
-    let Output::Locked(lock) = fixture
-        .nexus
-        .dispatch_metaflow_peer(
-            signal_flow::Input::Lock(Lock_Data {
-                first_address: sender_address.clone(),
-                second_address: at.clone(),
-            }),
-            Some(&message),
-        )
-        .response
-    else {
-        panic!("the rejected request releases its verified lock")
-    };
-    let order = Request::Order("Run the tier tests.".into());
-    let world = fixture.fresh_claude_world();
+    let before = fixture.nexus.store.read_send_outcomes().unwrap();
     let deliver = Deliver_Data {
         lock,
         deliver_key: super::deliver_key(11),
-        sendable_message: super::sendable_message(Message::MiddleAbrupt(order.clone())),
+        sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
+            "do not start another seat".into(),
+        ))),
     };
-    let answer = fixture
-        .nexus
-        .dispatch_metaflow_peer(signal_flow::Input::Deliver(deliver.clone()), Some(&message));
-    let Output::SendAccepted(visible) = &answer.response else {
-        panic!("Deliver has one public admission answer")
-    };
-    let signal_flow::PrivateSendResponse::SendAccepted(accepted) = &answer.private_response else {
-        panic!("Deliver answers its durable admission")
-    };
-    let accepted = accepted.clone();
-    assert_eq!(visible.request_id, accepted.request_id);
-    assert_eq!(visible.delivery_cursor, accepted.delivery_cursor);
-    let delivered = fixture
-        .nexus
-        .store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
-        .expect("delivery state reads")
-        .expect("admitted delivery remains observable");
-    assert!(matches!(
-        delivered.delivery_state,
-        signal_flow::DeliveryState::Delivered(_)
-    ));
-    assert!(delivered.delivery_cursor > accepted.delivery_cursor);
-    let message_opening = fixture
-        .nexus
-        .store
-        .read_message_delivery_snapshots(None)
-        .expect("Message delivery opening reads");
-    assert_eq!(message_opening.delivery_snapshot_vector.len(), 1);
-    assert_eq!(
-        message_opening.delivery_snapshot_vector[0].logical_delivery_id,
-        accepted.logical_delivery_id
-    );
-    drop(answer);
-    let replay = fixture
-        .nexus
-        .dispatch_metaflow_peer(signal_flow::Input::Deliver(deliver.clone()), Some(&message));
-    let signal_flow::PrivateSendResponse::SendAccepted(replayed) = &replay.private_response else {
-        panic!("a lost Deliver answer is recovered from its key alone")
-    };
-    assert_eq!(*replayed, accepted, "replay returns the exact admission");
-    let mut changed = deliver.clone();
-    changed.sendable_message =
-        super::sendable_message(Message::MiddleAbrupt(Request::Order("Different".into())));
-    assert_eq!(
-        fixture
-            .nexus
-            .dispatch_metaflow_peer(signal_flow::Input::Deliver(changed), Some(&message))
-            .response,
-        Output::DeliverKeyReused
-    );
-    assert_eq!(
-        fixture
-            .nexus
-            .dispatch_metaflow_peer(
-                signal_flow::Input::Acknowledge(vec![deliver.deliver_key.clone()]),
-                None,
-            )
-            .response,
-        Output::Acknowledged,
-        "an Acknowledge is taken from any caller"
-    );
-    assert!(
-        fixture
-            .nexus
-            .store
-            .deliver_call(&deliver.deliver_key)
-            .expect("Deliver key reads")
-            .is_none(),
-        "the Acknowledge retracted the replay row"
-    );
-    assert_eq!(
-        fixture
-            .nexus
-            .dispatch_metaflow_peer(
-                signal_flow::Input::Acknowledge(vec![
-                    deliver.deliver_key.clone(),
-                    super::deliver_key(99),
-                ]),
-                Some(&message),
-            )
-            .response,
-        Output::Acknowledged
-    );
-    assert!(
-        fixture
-            .nexus
-            .store
-            .deliver_call(&deliver.deliver_key)
-            .expect("Deliver key reads")
-            .is_none(),
-        "Acknowledge retracts the durable key"
-    );
-    assert_eq!(
-        fixture
-            .nexus
-            .store
-            .read_message_delivery_snapshots(None)
-            .expect("Message delivery provenance survives Acknowledge")
-            .delivery_snapshot_vector,
-        message_opening.delivery_snapshot_vector
-    );
-    let woken = stored(&fixture, Model::Sol);
-    let State::Awake(flow_id) = &woken.state else {
-        panic!(
-            "the Order wakes the seat: {woken:?}; Herdr calls: {}",
-            world.calls()
+    for _ in 0..2 {
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch_metaflow_peer(
+                    signal_flow::Input::Deliver(deliver.clone()),
+                    Some(&message),
+                )
+                .response,
+            Output::Down(at.clone()),
         );
-    };
-    assert_ne!(flow_id.0, "abc123", "a fresh flow");
-    // The woken flow's accepted first prompt carries the Order with the
-    // Sender its Lock named.
-    let sent = QueueEntry {
-        logical_delivery_id: accepted.logical_delivery_id.clone(),
-        request_id: accepted.request_id.clone(),
-        sent_by: SentBy::Sender(sender_address.clone()),
-        delivery: flow_ethos::Delivery::Wake,
-        message: Message::MiddleAbrupt(order.clone()),
-    };
-    assert!(woken.queue.0.is_empty());
-    let turns = world.user_turns(&fixture);
-    assert!(
-        turns
-            .iter()
-            .any(|turn| turn.contains(&[sent.clone()].prompt_text(&address(Model::Sol)))),
-        "{turns:?}"
-    );
-    assert!(
-        turns.iter().all(|turn| !turn.contains("testMessageMemory")),
-        "the Message-private key never enters the recipient pane: {turns:?}"
-    );
-    assert_eq!(
-        fixture
-            .nexus
-            .store
-            .archive_request(&accepted.request_id.0)
-            .expect("archive reads while the Deliver answer is held"),
-        Err(signal_flow::ArchiveRejection::NotYet(
-            signal_flow::ArchiveHold::AdmissionPending
-        )),
-        "the replayed Deliver answer holds archive after Acknowledge removed its key"
-    );
-    drop(replay);
-    assert_eq!(
-        fixture
-            .nexus
-            .store
-            .archive_request(&accepted.request_id.0)
-            .expect("archive reads after the Deliver answer is released"),
-        Ok(())
-    );
+    }
+    assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
+    assert_eq!(fixture.nexus.store.read_send_outcomes().unwrap(), before);
 }
 
 #[test]
-fn deliver_all_reports_empty_and_retained_queue_truthfully() {
+fn deliver_all_reports_down_and_preserves_the_existing_queue() {
     use crate::metaflow::DispatchesMetaflowPeer;
     use crate::sending::SendsRequests;
     use crate::store::metaflow::TakesLaunchAddress;
@@ -4026,10 +2990,7 @@ fn deliver_all_reports_empty_and_retained_queue_truthfully() {
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
     assert_eq!(
         fixture.nexus.deliver_all(empty.clone()),
-        Output::Drained(signal_flow::VisibleDrainOutcome {
-            address: empty.clone(),
-            visible_drain_state: signal_flow::VisibleDrainState::Delivered,
-        })
+        Output::Down(empty.clone())
     );
 
     // With no launch record the sleeping seat cannot be woken. DeliverAll
@@ -4044,10 +3005,7 @@ fn deliver_all_reports_empty_and_retained_queue_truthfully() {
     ));
     assert_eq!(
         fixture.nexus.deliver_all(queued.clone()),
-        Output::Drained(signal_flow::VisibleDrainOutcome {
-            address: queued.clone(),
-            visible_drain_state: signal_flow::VisibleDrainState::Held,
-        })
+        Output::Down(queued.clone())
     );
     assert_eq!(
         fixture
@@ -4340,10 +3298,11 @@ fn a_launched_seat_sends_an_order_from_its_first_tool_call_before_any_answer() {
             .response,
         Output::Identified(sender_address.clone())
     );
+    claude_seat(&fixture, 40_000);
     let at = address(Model::Sol);
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
-        State::Awake(flow_ethos::FlowId("abc123".into())),
+        State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         vec![],
         vec![],
     ));
@@ -4631,10 +3590,9 @@ fn the_stop_of_a_confirmed_seat_leaves_its_metaflow_asleep_to_wake_fresh() {
     );
 }
 
-/// A Retired flow joins Past as provenance, its metaflow Asleep: the queued
-/// Order wakes the seat fresh, as every wake is.
+/// A Retired flow joins Past and stays down even with old queued work.
 #[test]
-fn a_retired_seat_sleeps_its_metaflow_and_its_order_wakes_it_fresh() {
+fn a_retired_seat_stays_down_with_preexisting_queued_work() {
     let fixture = NexusFixture::new();
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
@@ -4656,7 +3614,8 @@ fn a_retired_seat_sleeps_its_metaflow_and_its_order_wakes_it_fresh() {
         .0
         .push(Request::Order("Carry on.".into()).unsent());
     fixture.nexus.store.seed_metaflow(retired.clone());
-    assert!(fixture.nexus.wake_is_due(&retired));
+    fixture.nexus.wake_due(retired.address.clone());
+    assert_eq!(stored(&fixture, Model::Sol), retired);
 }
 
 /// At the Nexus's start every metaflow left Awake as an ended flow is
@@ -4709,7 +3668,6 @@ fn naming_refused() -> signal_flow::StartRejection {
 /// opens one new thread, names it and reads its settings back.
 pub(super) struct FreshWorld {
     pub(super) state: std::path::PathBuf,
-    codex_invocations: std::path::PathBuf,
 }
 
 const FRESH_THREAD: &str = "01a0b22c-f00d-7000-8000-00000000f7e5";
@@ -5056,10 +4014,7 @@ esac
             crate::herdr::HerdrCli::at(self.snapshot_program.clone(), flows),
         );
         self.nexus.herdr = herdr.with_codex_endpoints(endpoints);
-        FreshWorld {
-            state,
-            codex_invocations: invocations,
-        }
+        FreshWorld { state }
     }
 }
 
@@ -5110,671 +4065,6 @@ fn configure_secondary_model(fixture: &NexusFixture, native: &str) {
             },
         ]))
         .expect("model configured");
-}
-
-/// A sleeping Codex address at Sol, its wake to start in the fresh world:
-/// the old Codex flow 908786 Stopped on thread OLD, with its launch of
-/// record and its rollout; `queue` queued; the model configured; and the
-/// new thread's FlowId claim installed. The new thread's rollout is the
-/// test's to write.
-struct SleepingCodex {
-    world: FreshWorld,
-    old: FlowNode,
-    old_rollout: std::path::PathBuf,
-    old_bytes: Vec<u8>,
-    /// The rollout the new thread writes.
-    fresh_rollout: std::path::PathBuf,
-    /// The first prompt part the wake gives the new thread.
-    first_part: String,
-    /// The title the new thread is named with.
-    title: String,
-}
-
-trait SleepsCodex {
-    fn sleeping_codex(&mut self, queue: Vec<Request>) -> SleepingCodex;
-}
-
-impl SleepsCodex for NexusFixture {
-    fn sleeping_codex(&mut self, queue: Vec<Request>) -> SleepingCodex {
-        use crate::title::{ShowsNativeTitle, TitlesFlow};
-        let fixture = self;
-        // The old Codex flow 908786 on thread OLD, Stopped, its launch of record.
-        let old = fixture.node();
-        let old_thread = old.session_id.0.clone();
-        let profile = LaunchProfile {
-            launch_request_id: signal_flow::LaunchRequestId("old-codex-request".into()),
-            system_modules: signal_flow::SystemModules(vec![
-                signal_flow::ModuleIdentity("spirit:core:0".into()),
-                signal_flow::ModuleIdentity("intent:flow:0".into()),
-            ]),
-            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                "knowledge:main-flow:0".into(),
-            )]),
-            address: address(Model::Sol),
-            model_name: flow_ethos::ModelName("fixture-model".into()),
-            effort: signal_flow::Effort("medium".into()),
-            flow_kind: signal_flow::FlowKind::Regular,
-            tool_set: signal_flow::ToolSet::Default,
-            flow_id_option: None,
-            remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)),
-            herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
-            leave_outs_option: None,
-            instruction_prompt: signal_flow::InstructionPrompt("fixture instruction".into()),
-        };
-        let composed = fixture
-            .nexus
-            .composer
-            .current()
-            .compose(
-                crate::composition::HarnessedProfile {
-                    remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
-                    harness_kind: HarnessKind::Codex,
-                    launch_profile: profile.clone(),
-                },
-                Vec::<signal_flow::LeaveOut>::new(),
-            )
-            .unwrap();
-        declare_launched(fixture, &profile);
-        fixture
-            .nexus
-            .store
-            .reserve_launch_attempt(&composed, Origin::Unbound)
-            .unwrap();
-        assert!(
-            fixture
-                .nexus
-                .store
-                .record_native_launch_intent(NativeLaunchIntent {
-                    launch_request_id: profile.launch_request_id.clone(),
-                    prompt_sha256: composed.first_prompt_payload.prompt_sha256.clone(),
-                    harness_kind: HarnessKind::Codex,
-                    model_name: profile.model_name.clone(),
-                    effort: profile.effort.clone(),
-                    system_prompt_sha256: composed.system_prompt.system_prompt_sha256.clone(),
-                    prompt_sha256_vector: composed.part_hashes(),
-                })
-                .unwrap()
-        );
-        assert!(
-            fixture
-                .nexus
-                .store
-                .record_native_launch_binding(NativeLaunchBinding {
-                    launch_request_id: profile.launch_request_id.clone(),
-                    flow_id: old.flow_id.clone(),
-                    native_session_id: signal_flow::NativeSessionId(old_thread.clone()),
-                    harness_kind: HarnessKind::Codex,
-                    herdr_pane_binding: signal_flow::HerdrPaneBinding {
-                        launch_request_id: profile.launch_request_id.clone(),
-                        herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
-                        herdr_agent_name: signal_flow::HerdrAgentName(composed.launch_agent_name()),
-                        herdr_workspace_id: signal_flow::HerdrWorkspaceId("w1".into()),
-                        herdr_pane_id: signal_flow::HerdrPaneId("w1:p3".into()),
-                        herdr_terminal_id: signal_flow::HerdrTerminalId("term-old".into()),
-                    },
-                })
-                .unwrap()
-        );
-        let mut old_node = old.clone();
-        old_node.herdr_route_selection = HerdrRouteSelection::Available(HerdrRoute {
-            herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
-            herdr_agent_name: signal_flow::HerdrAgentName(composed.launch_agent_name()),
-            herdr_pane_id: signal_flow::HerdrPaneId("w1:p3".into()),
-            herdr_terminal_id: signal_flow::HerdrTerminalId("term-old".into()),
-        });
-        fixture.nexus.store.register_flow(old_node).unwrap();
-        assert!(fixture.nexus.store.record_stopped(&old.flow_id.0).unwrap());
-        let rollouts = fixture.directory.path().join("native-transcripts/codex");
-        fs::create_dir_all(&rollouts).unwrap();
-        let old_rollout = rollouts.join(format!("rollout-{old_thread}.jsonl"));
-        fs::write(
-            &old_rollout,
-            format!(
-                "{}\n",
-                serde_json::json!({"type":"session_meta","payload":{"id":old_thread}})
-            ),
-        )
-        .unwrap();
-        let old_bytes = fs::read(&old_rollout).unwrap();
-        fixture.nexus.store.seed_metaflow(metaflow(
-            Model::Sol,
-            State::Asleep,
-            vec![old.flow_id.0.as_str()],
-            queue.clone(),
-        ));
-        configure_secondary_model(fixture, "fixture-model");
-        let at = address(Model::Sol);
-
-        // The fresh seat the wake composes, and so the first turn the new thread
-        // holds, and the title it is named with.
-        let fresh = FreshSeat {
-            address: at.clone(),
-            launch_request_id: "any".into(),
-            model_name: "fixture-model".into(),
-            effort: "medium".into(),
-            herdr_session_name: "fixture-session".into(),
-            system_modules: profile.system_modules.clone(),
-            prompt_modules: profile.prompt_modules.clone(),
-            leave_outs_option: None,
-            flow_kind: signal_flow::FlowKind::Regular,
-            tool_set: signal_flow::ToolSet::Default,
-            prompt: queue.clone().unsent().prompt_text(&address(Model::Sol)),
-        }
-        .fresh_profile();
-        let title = fresh.native_title(FRESH_CODEX_FLOW).unwrap();
-        let first_part = fixture
-            .nexus
-            .composer
-            .current()
-            .compose(
-                crate::composition::HarnessedProfile {
-                    remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
-                    harness_kind: HarnessKind::Codex,
-                    launch_profile: fresh,
-                },
-                Vec::<signal_flow::LeaveOut>::new(),
-            )
-            .unwrap()
-            .first_prompt_payload
-            .prompt_part_vector[0]
-            .prompt_part_text
-            .clone();
-        let world = fixture.fresh_world(title.as_str());
-        // The new thread's FlowId claim, as `flow-id codex` makes it.
-        FixtureExecutable {
-            path: fixture.directory.path().join("native-transcripts/flow-id"),
-        }
-        .install(&format!(
-            "#!/bin/sh\n[ \"$1\" = codex ] && [ \"$CODEX_SESSION_ID\" = '{FRESH_THREAD}' ] || exit 2\nprintf 'version=1\\nharness=codex\\nidentity={identity}\\nalias={FRESH_CODEX_FLOW}\\n' > \"$3/.{FRESH_CODEX_FLOW}.flow-id\"\nprintf '{FRESH_CODEX_FLOW}\\n'\n",
-            identity = FRESH_THREAD.replace('-', ""),
-        ));
-        SleepingCodex {
-            world,
-            old,
-            old_rollout,
-            old_bytes,
-            fresh_rollout: rollouts.join(format!("rollout-{FRESH_THREAD}.jsonl")),
-            first_part: first_part.0,
-            title: title.as_str().to_owned(),
-        }
-    }
-}
-
-/// The new thread's rollout as Codex writes it: its meta, its first turn's
-/// context and the first prompt as the user message, then, once Codex has
-/// answered, the flow's first answer.
-trait WritesFreshRollout {
-    /// Writes the rollout through the first prompt, and the first answer
-    /// when `answered`.
-    fn rollout(&self, answered: bool);
-    /// Appends the flow's first answer.
-    fn answer_lands(&self);
-}
-
-impl WritesFreshRollout for SleepingCodex {
-    fn rollout(&self, answered: bool) {
-        let rows = [
-            serde_json::json!({"type":"session_meta","payload":{"id":FRESH_THREAD}}),
-            serde_json::json!({"type":"turn_context","payload":{"model":"fixture-model","effort":"medium","turn_id":"turn-fresh"}}),
-            serde_json::json!({"type":"event_msg","payload":{"thread_id":FRESH_THREAD,"turn_id":"turn-fresh","item":{"type":"UserMessage","content":[{"type":"text","text":self.first_part}]}}}),
-        ];
-        fs::write(
-            &self.fresh_rollout,
-            rows.iter()
-                .map(|row| format!("{row}\n"))
-                .collect::<String>(),
-        )
-        .unwrap();
-        if answered {
-            self.answer_lands();
-        }
-    }
-
-    fn answer_lands(&self) {
-        use std::io::Write;
-        let answer = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Woken."}]}});
-        fs::OpenOptions::new()
-            .append(true)
-            .open(&self.fresh_rollout)
-            .expect("the new thread's rollout")
-            .write_all(format!("{answer}\n").as_bytes())
-            .expect("the answer lands");
-    }
-}
-
-/// A sleeping Codex address wakes fresh: the Nexus opens a new
-/// thread through the app-server, attaches a TUI to it in a new pane, binds
-/// the flow to that thread although Herdr reports no session, names it,
-/// reads its settings back, reads the receipt from the new rollout, and
-/// records the address Awake as the new flow. The old thread and its flow
-/// are untouched: its rollout is byte-identical, nothing addresses it, and
-/// the old flow stays Stopped on it.
-#[test]
-fn a_sleeping_codex_address_wakes_fresh_to_a_new_thread_and_binds_to_it() {
-    let mut fixture = NexusFixture::new();
-    let queue = vec![Request::Order("A".into())];
-    let SleepingCodex {
-        world,
-        old,
-        old_rollout,
-        old_bytes,
-        title,
-        ..
-    } = {
-        let sleeping = fixture.sleeping_codex(queue);
-        sleeping.rollout(true);
-        sleeping
-    };
-    let old_thread = old.session_id.0.clone();
-    let at = address(Model::Sol);
-
-    let outcome = fixture.nexus.perform(Operation::Wake(at.clone()));
-    assert_eq!(
-        outcome,
-        Outcome::Woken(flow_ethos::FlowId(FRESH_CODEX_FLOW.into())),
-        "Herdr calls: {}; app-server invocations: {:?}",
-        fs::read_to_string(world.state.join("calls")).unwrap_or_default(),
-        fs::read_to_string(&world.codex_invocations).ok()
-    );
-
-    let woken = stored(&fixture, Model::Sol);
-    assert_eq!(
-        woken.state,
-        State::Awake(flow_ethos::FlowId(FRESH_CODEX_FLOW.into()))
-    );
-    assert!(woken.queue.0.is_empty());
-    assert_eq!(woken.past, flow_ethos::Past(vec![old.flow_id.clone()]));
-    let new_node = fixture
-        .nexus
-        .store
-        .flow_node(FRESH_CODEX_FLOW)
-        .unwrap()
-        .unwrap();
-    assert_eq!(new_node.session_id.0, FRESH_THREAD);
-    assert_eq!(new_node.harness_kind, HarnessKind::Codex);
-    assert_eq!(new_node.flow_lifecycle, FlowLifecycle::Active);
-    let old_after = fixture
-        .nexus
-        .store
-        .flow_node(&old.flow_id.0)
-        .unwrap()
-        .unwrap();
-    assert_eq!(old_after.session_id.0, old_thread);
-    assert_eq!(old_after.flow_lifecycle, FlowLifecycle::Stopped);
-    assert_eq!(fs::read(&old_rollout).unwrap(), old_bytes);
-    // Exactly the probe, the opening, the naming and the readback reached
-    // the app-server; the naming and the readback each read back the new
-    // thread, so none addressed another.
-    assert_eq!(fs::read_to_string(&world.codex_invocations).unwrap(), "4");
-    let calls = fs::read_to_string(world.state.join("calls")).unwrap();
-    assert!(calls.contains(&format!("resume {FRESH_THREAD}")), "{calls}");
-    assert!(!calls.contains(&old_thread), "{calls}");
-    assert_eq!(
-        fs::read_to_string(world.state.join("label")).unwrap(),
-        title.as_str()
-    );
-}
-
-/// The Claude equivalent: a sleeping Claude address wakes fresh to a new
-/// native session Flow chose, never the old one; the new flow binds to that
-/// session and the old flow keeps its own.
-#[test]
-fn a_sleeping_claude_address_wakes_fresh_to_a_new_session_and_binds_to_it() {
-    let mut fixture = NexusFixture::new();
-    let seat = ended_claude(&fixture);
-    let queue = vec![Request::Order("A".into())];
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec!["abc123"],
-        queue.clone(),
-    ));
-    let at = address(Model::Sol);
-    let world = fixture.fresh_claude_world();
-
-    let Outcome::Woken(flow_id) = fixture.nexus.perform(Operation::Wake(at.clone())) else {
-        panic!(
-            "the fresh Claude wake starts; Herdr calls: {}",
-            fs::read_to_string(world.state.join("calls")).unwrap_or_default()
-        );
-    };
-    assert_ne!(flow_id.0, "abc123");
-    let woken = stored(&fixture, Model::Sol);
-    assert_eq!(woken.state, State::Awake(flow_id.clone()));
-    assert!(woken.queue.0.is_empty());
-    let new_node = fixture.nexus.store.flow_node(&flow_id.0).unwrap().unwrap();
-    let new_session = fs::read_to_string(world.state.join("session")).unwrap();
-    assert_eq!(new_node.session_id.0, new_session);
-    assert_ne!(new_session, seat.session);
-    assert_eq!(new_node.harness_kind, HarnessKind::Claude);
-    assert_eq!(new_node.flow_lifecycle, FlowLifecycle::Active);
-    let old_after = fixture.nexus.store.flow_node("abc123").unwrap().unwrap();
-    assert_eq!(old_after.session_id.0, seat.session);
-    assert_eq!(old_after.flow_lifecycle, FlowLifecycle::Stopped);
-    let calls = fs::read_to_string(world.state.join("calls")).unwrap();
-    assert!(
-        calls.contains(&format!("--session-id {new_session}")),
-        "{calls}"
-    );
-    assert!(!calls.contains(&seat.session), "{calls}");
-}
-
-/// A model Model declared as a Claude alias is not an exact native model: a
-/// fresh wake from it is refused `InexactModel` before any pane is opened,
-/// so no native session receives the queued work, and the work stays queued
-/// with the metaflow Asleep. Declared as the full name, the same wake starts and
-/// takes the work.
-#[test]
-fn a_fresh_wake_from_a_claude_alias_opens_nothing_and_keeps_its_work() {
-    let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    fixture.claims_flow_ids();
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec!["abc123"],
-        vec![Request::Order("A".into())],
-    ));
-    configure_secondary_model(&fixture, "haiku");
-    let at = address(Model::Sol);
-    let world = fixture.fresh_world("unused");
-
-    assert_eq!(
-        fixture.nexus.perform(Operation::Wake(at.clone())),
-        Outcome::Failed(
-            crate::generated::operation::Failed_Data::CompositionRefused(
-                signal_flow::CompositionRefusal::InexactModel
-            )
-        )
-    );
-    let asleep = stored(&fixture, Model::Sol);
-    assert_eq!(asleep.state, State::Asleep);
-    assert_eq!(
-        asleep.past,
-        flow_ethos::Past(vec![flow_ethos::FlowId("abc123".to_owned())])
-    );
-    assert_eq!(asleep.queue.0.len(), 1);
-    let calls = fs::read_to_string(world.state.join("calls")).unwrap_or_default();
-    assert!(!calls.contains("--session-id"), "{calls}");
-
-    configure_secondary_model(&fixture, "claude-fixture");
-    let Outcome::Woken(flow_id) = fixture.nexus.perform(Operation::Wake(at.clone())) else {
-        panic!(
-            "the exact Claude model wakes; Herdr calls: {}",
-            fs::read_to_string(world.state.join("calls")).unwrap_or_default()
-        );
-    };
-    let woken = stored(&fixture, Model::Sol);
-    assert_eq!(woken.state, State::Awake(flow_id));
-    assert!(woken.queue.0.is_empty());
-}
-
-/// A wake whose start is refused keeps every request queued, never lost,
-/// and marks each one's delivery `Retryable.WakeRefused` with the refusal,
-/// which the sender's observation shows; the next wake retries the start and
-/// the woken flow takes the same queue in its accepted first prompt.
-#[test]
-fn a_refused_wake_keeps_its_queue_and_each_delivery_names_why() {
-    let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    fixture.claims_flow_ids();
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    configure_secondary_model(&fixture, "haiku");
-    let at = address(Model::Sol);
-    let sender = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    };
-    let accepted: Vec<_> = ["A", "B"]
-        .into_iter()
-        .map(|body| {
-            match fixture
-                .nexus
-                .store
-                .accept_logical_delivery(
-                    &at,
-                    SentBy::Sender(sender.clone()),
-                    flow_ethos::Delivery::Queue,
-                    Message::Soft(Request::Order(body.into())),
-                    None,
-                )
-                .unwrap()
-            {
-                signal_flow::PrivateSendResponse::SendAccepted(accepted) => {
-                    accepted.logical_delivery_id
-                }
-                other => panic!("the send is accepted: {other:?}"),
-            }
-        })
-        .collect();
-    let world = fixture.fresh_world("unused");
-
-    assert_eq!(
-        fixture.nexus.perform(Operation::Wake(at.clone())),
-        Outcome::Failed(
-            crate::generated::operation::Failed_Data::CompositionRefused(
-                signal_flow::CompositionRefusal::InexactModel
-            )
-        )
-    );
-    let asleep = stored(&fixture, Model::Sol);
-    assert_eq!(asleep.state, State::Asleep);
-    assert_eq!(
-        asleep
-            .queue
-            .0
-            .iter()
-            .map(|entry| entry.logical_delivery_id.clone())
-            .collect::<Vec<_>>(),
-        accepted,
-        "every request stays queued, in order"
-    );
-    let refused = signal_flow::DeliveryState::Retryable(signal_flow::RetryCause::WakeRefused(
-        signal_flow::StartRejection::CompositionRefused(
-            signal_flow::CompositionRefusal::InexactModel,
-        ),
-    ));
-    let observed = fixture
-        .nexus
-        .store
-        .read_logical_delivery_snapshots(&sender, None)
-        .unwrap();
-    assert_eq!(
-        observed
-            .delivery_snapshot_vector
-            .iter()
-            .map(|snapshot| (
-                snapshot.logical_delivery_id.clone(),
-                snapshot.delivery_state.clone()
-            ))
-            .collect::<Vec<_>>(),
-        accepted
-            .iter()
-            .map(|id| (id.clone(), refused.clone()))
-            .collect::<Vec<_>>(),
-        "the sender sees why each request waits"
-    );
-    let calls = fs::read_to_string(world.state.join("calls")).unwrap_or_default();
-    assert!(!calls.contains("--session-id"), "{calls}");
-
-    configure_secondary_model(&fixture, "claude-fixture");
-    let Outcome::Woken(flow_id) = fixture.nexus.perform(Operation::Wake(at.clone())) else {
-        panic!(
-            "the retried wake starts; Herdr calls: {}",
-            fs::read_to_string(world.state.join("calls")).unwrap_or_default()
-        );
-    };
-    let woken = stored(&fixture, Model::Sol);
-    assert_eq!(woken.state, State::Awake(flow_id));
-    assert!(
-        woken.queue.0.is_empty(),
-        "the first prompt takes the same queue"
-    );
-}
-
-#[test]
-fn a_missing_module_wake_keeps_its_identity_in_the_caller_outcome_and_queue_state() {
-    let fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    fixture.claims_flow_ids();
-    let at = address(Model::Sol);
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    configure_secondary_model(&fixture, "claude-fixture");
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![
-            meta_signal_flow::ConfigureMetaflow {
-                effort: meta_signal_flow::Effort::Default,
-                leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option: None,
-                address: at.clone(),
-                system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
-                    "vision:absent:0".into(),
-                )]),
-                prompt_modules: signal_flow::PromptModules(vec![]),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::Maintained,
-                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                purpose: meta_signal_flow::Purpose(String::new()),
-                records: meta_signal_flow::Records(vec![]),
-            },
-        ]))
-        .expect("the missing module is a valid declaration");
-    let sender = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    };
-    let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
-        .nexus
-        .store
-        .accept_logical_delivery(
-            &at,
-            SentBy::Sender(sender.clone()),
-            flow_ethos::Delivery::Queue,
-            Message::Soft(Request::Order("A".into())),
-            None,
-        )
-        .unwrap()
-    else {
-        panic!("the request is accepted")
-    };
-    let refusal = signal_flow::ContextRefusal::ModuleMissing(Some(signal_flow::ModuleIdentity(
-        "vision:absent:0".into(),
-    )));
-
-    assert_eq!(
-        fixture.nexus.perform(Operation::Wake(at)),
-        Outcome::Failed(Failed_Data::ContextRefused(refusal.clone()))
-    );
-    let observed = fixture
-        .nexus
-        .store
-        .read_logical_delivery_snapshots(&sender, None)
-        .unwrap();
-    assert_eq!(
-        observed.delivery_snapshot_vector[0].logical_delivery_id,
-        accepted.logical_delivery_id
-    );
-    assert_eq!(
-        observed.delivery_snapshot_vector[0].delivery_state,
-        signal_flow::DeliveryState::Retryable(signal_flow::RetryCause::WakeRefused(
-            signal_flow::StartRejection::ContextRefused(refusal)
-        ))
-    );
-}
-
-/// A fresh wake takes the native model configured for its seat's Model,
-/// never another Model's: a Mind Sol seat while only Opus has a native
-/// model opens nothing and keeps its work queued Asleep; once Sol's native
-/// model is declared beside Opus's, the same wake launches on Sol's.
-#[test]
-fn a_fresh_wake_takes_the_model_of_its_layer_and_aspect() {
-    use crate::store::ReadsLaunchAttempt as _;
-    let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    fixture.claims_flow_ids();
-    fixture.nexus.store.seed_metaflow(metaflow(
-        Model::Sol,
-        State::Asleep,
-        vec!["abc123"],
-        vec![Request::Order("A".into())],
-    ));
-    configure_secondary_model(&fixture, "claude-fixture");
-    let models = |fixture: &NexusFixture, declared: &[(Model, &str)]| {
-        fixture
-            .nexus
-            .store
-            .configure_change(meta_signal_flow::ConfigurationChange::Models(
-                declared
-                    .iter()
-                    .map(|(model, native)| meta_signal_flow::ConfigureModel {
-                        model: model.clone(),
-                        native: meta_signal_flow::Native((*native).into()),
-                    })
-                    .collect(),
-            ))
-            .expect("models configured");
-    };
-    models(&fixture, &[(Model::Opus, "claude-fixture")]);
-    let at = address(Model::Sol);
-    assert_eq!(at.aspect, Aspect::Mind);
-    let world = fixture.fresh_world("unused");
-
-    assert_eq!(
-        fixture.nexus.perform(Operation::Wake(at.clone())),
-        Outcome::Failed(
-            crate::generated::operation::Failed_Data::CompositionRefused(
-                signal_flow::CompositionRefusal::Unconfigured
-            )
-        )
-    );
-    let asleep = stored(&fixture, Model::Sol);
-    assert_eq!(asleep.state, State::Asleep);
-    assert_eq!(asleep.queue.0.len(), 1);
-    let calls = fs::read_to_string(world.state.join("calls")).unwrap_or_default();
-    assert!(!calls.contains("--session-id"), "{calls}");
-
-    models(
-        &fixture,
-        &[
-            (Model::Opus, "claude-other"),
-            (Model::Sol, "claude-fixture"),
-        ],
-    );
-    let Outcome::Woken(flow_id) = fixture.nexus.perform(Operation::Wake(at.clone())) else {
-        panic!(
-            "Sol's native model wakes the seat; Herdr calls: {}",
-            fs::read_to_string(world.state.join("calls")).unwrap_or_default()
-        );
-    };
-    let woken = stored(&fixture, Model::Sol);
-    assert_eq!(woken.state, State::Awake(flow_id.clone()));
-    assert!(woken.queue.0.is_empty());
-    let launched = fixture
-        .nexus
-        .store
-        .launch_requests_bound_to(&flow_id.0)
-        .expect("launches read");
-    let attempt = fixture
-        .nexus
-        .store
-        .launch_attempt(launched.last().expect("the wake's launch"))
-        .expect("attempt reads")
-        .expect("attempt");
-    assert_eq!(
-        attempt.launch_profile.model_name,
-        flow_ethos::ModelName("claude-fixture".into())
-    );
 }
 
 /// The first-turn send of a fresh Codex launch, against the fresh world: a
@@ -6979,7 +5269,7 @@ fn an_interrupted_launch_whose_cleanup_fails_is_settled_and_its_cleanup_resumed(
 /// could answer, then the Nexus exited: the restarted Nexus answers the
 /// replay from its record and queues nothing more.
 #[test]
-fn a_send_committed_before_its_reply_keeps_its_one_request_and_wake_across_a_restart() {
+fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
     use crate::generated::send_tool::{HandlesSendCall, ReadsToolCall, SendOutcome, ToolCall};
     use crate::launching::ReconcilesInterruptedLaunches;
     use crate::store::send_call::KeepsSendCalls;
@@ -6987,6 +5277,13 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_and_wake_across_a_res
     let setup = interrupted_launch(&mut fixture);
     let state = setup.world.state.clone();
     declare_on_demand(&fixture, setup.recipient.clone());
+    claude_seat(&fixture, 40_000);
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
+        vec![],
+        vec![],
+    ));
     let recipient = setup.recipient.clone();
     let params = serde_json::json!({
         "threadId": FRESH_THREAD,
@@ -7068,10 +5365,6 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_and_wake_across_a_res
     assert_eq!(
         target.queue.0[0].message,
         Message::MiddleAbrupt(Request::Order(FIRST_CALL_BODY.into()))
-    );
-    assert!(
-        restarted.nexus.wake_is_due(&target),
-        "the target is due the wake the start's recover_wakes takes"
     );
 }
 
@@ -7236,13 +5529,11 @@ fn a_sender_observe_reports_gone_is_exited_and_its_lock_released() {
     );
 }
 
-/// A Maintained metaflow whose flow exits with its pane gone is owed a
-/// successor in the write that records the exit, and is due a wake with
-/// nothing queued; an OnDemand one is owed none and is not due.
+/// Neither continuity permits an unexpected exit to start another seat.
 #[test]
-fn a_maintained_metaflow_ended_by_an_exit_is_owed_a_successor() {
+fn an_exit_owes_no_successor_for_either_continuity() {
     use crate::generated::operation::Record_Data;
-    use crate::store::successor::{OwesSuccessors, SuccessionCause};
+    use crate::store::successor::OwesSuccessors;
     for maintained in [true, false] {
         let fixture = NexusFixture::new();
         claude_seat(&fixture, 40_000);
@@ -7254,6 +5545,8 @@ fn a_maintained_metaflow_ended_by_an_exit_is_owed_a_successor() {
         ));
         if maintained {
             maintain(&fixture, address(Model::Sol));
+        } else {
+            declare_on_demand(&fixture, address(Model::Sol));
         }
         assert_eq!(
             fixture
@@ -7270,18 +5563,7 @@ fn a_maintained_metaflow_ended_by_an_exit_is_owed_a_successor() {
             .unwrap();
         let asleep = stored(&fixture, Model::Sol);
         assert_eq!(asleep.state, State::Asleep);
-        if maintained {
-            let intent = intent.expect("a successor is owed");
-            assert_eq!(intent.predecessor.0, CLAUDE_SEAT);
-            assert_eq!(intent.succession_cause, SuccessionCause::Exit);
-            assert!(
-                fixture.nexus.wake_is_due(&asleep),
-                "due with nothing queued"
-            );
-        } else {
-            assert_eq!(intent, None);
-            assert!(!fixture.nexus.wake_is_due(&asleep));
-        }
+        assert_eq!(intent, None);
     }
 }
 
@@ -7363,11 +5645,9 @@ fn a_launch_remembers_its_metaflow_s_last_flows_to_its_depth_or_those_it_names()
     }
 }
 
-/// At its start the Nexus takes up every successor owed: one a flow already
-/// took the Address for is forgotten, and an Asleep metaflow owed one is due
-/// a wake.
+/// Legacy Exit intents are readable but grant no launch authority.
 #[test]
-fn a_nexus_start_forgets_a_successor_already_given_and_wakes_one_owed() {
+fn boot_forgets_historical_exit_intents() {
     use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
     let fixture = NexusFixture::new();
     fixture
@@ -7424,10 +5704,14 @@ fn a_nexus_start_forgets_a_successor_already_given_and_wakes_one_owed() {
         None,
         "the successor Awake as another flow was given"
     );
-    let owed = stored(&fixture, Model::Astra);
-    assert!(
-        fixture.nexus.wake_is_due(&owed),
-        "the Asleep metaflow is still owed its successor: {owed:?}"
+    assert_eq!(stored(&fixture, Model::Astra).state, State::Asleep);
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .successor_intent(&address(Model::Astra))
+            .unwrap(),
+        None
     );
 }
 
@@ -7463,7 +5747,7 @@ fn a_start_starts_no_other_models_seat_first() {
                 )]),
                 flow_kind: signal_flow::FlowKind::Regular,
                 tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::OnDemand,
+                continuity: meta_signal_flow::Continuity::OneShot,
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
@@ -7497,10 +5781,9 @@ fn a_start_starts_no_other_models_seat_first() {
 
 /// A Claude flow's own SessionEnd, reported by its hook, is its exit as an
 /// event: it is recorded Exited without anything looking at its pane, and
-/// a Maintained metaflow is owed its successor. A session end naming another
-/// session changes nothing.
+/// never grants a successor. A session end naming another changes nothing.
 #[test]
-fn a_reported_session_end_exits_the_flow_and_owes_a_maintained_successor() {
+fn a_reported_session_end_exits_only_the_matching_flow() {
     use crate::store::NamesLiveFlow;
     use crate::store::successor::OwesSuccessors;
     for (session, ends) in [("another-session", false), (CLAUDE_SESSION, true)] {
@@ -7528,10 +5811,7 @@ fn a_reported_session_end_exits_the_flow_and_owes_a_maintained_successor() {
         if ends {
             assert_eq!(node.flow_lifecycle, FlowLifecycle::Exited);
             assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
-            assert_eq!(
-                intent.expect("a successor is owed").predecessor.0,
-                CLAUDE_SEAT
-            );
+            assert_eq!(intent, None);
         } else {
             assert!(node.flow_lifecycle.is_live(), "{:?}", node.flow_lifecycle);
             assert_eq!(intent, None);
@@ -7539,11 +5819,9 @@ fn a_reported_session_end_exits_the_flow_and_owes_a_maintained_successor() {
     }
 }
 
-/// An owed successor is taken up by the start sequence the daemon runs
-/// (main.rs): interrupted launches reconciled, then, while the sockets
-/// serve, the owed work taken up.
+/// The actual startup sequence must not resume an old automatic Exit birth.
 #[test]
-fn start_sequence_takes_up_an_owed_successor() {
+fn daemon_start_does_not_start_a_historical_exit_successor() {
     use crate::launching::ReconcilesInterruptedLaunches;
     use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
     let mut fixture = NexusFixture::new();
@@ -7568,54 +5846,14 @@ fn start_sequence_takes_up_an_owed_successor() {
     fixture.nexus.reconcile_interrupted_launches();
     fixture.nexus.recover_wakes();
 
-    let started = stored(&fixture, Model::Sol);
-    assert!(
-        matches!(started.state, State::Awake(_)),
-        "{started:?}; {}",
-        world.calls()
-    );
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
+    let down = stored(&fixture, Model::Sol);
+    assert_eq!(down.state, State::Asleep);
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
 }
 
-/// The owed successor is taken up by recover_wakes, the start pass that
-/// takes up owed work.
+/// A witnessed native end leaves an actually down Maintained seat down.
 #[test]
-fn recover_wakes_takes_up_an_owed_successor() {
-    use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
-    let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    maintain(&fixture, address(Model::Sol));
-    fixture
-        .nexus
-        .store
-        .owe_successor(SuccessorIntent {
-            address: address(Model::Sol),
-            predecessor: crate::generated::memory::Predecessor("abc123".into()),
-            succession_cause: SuccessionCause::Exit,
-            launch_request_id: signal_flow::LaunchRequestId(String::new()),
-        })
-        .unwrap();
-    let world = fixture.fresh_claude_world();
-
-    fixture.nexus.recover_wakes();
-
-    let started = stored(&fixture, Model::Sol);
-    assert!(
-        matches!(started.state, State::Awake(_)),
-        "{started:?}; {}",
-        world.calls()
-    );
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-}
-
-/// A Maintained metaflow whose flow's own session end is reported gets its
-/// successor started, not only owed.
-#[test]
-fn reported_session_end_starts_a_maintained_successor() {
+fn reported_session_end_does_not_start_a_maintained_successor() {
     use crate::store::successor::OwesSuccessors;
     let mut fixture = NexusFixture::new();
     let seat = launched_claude_ended_by(&fixture, |_| true);
@@ -7639,12 +5877,8 @@ fn reported_session_end_starts_a_maintained_successor() {
         signal_flow::Output::Reported
     );
     fixture.nexus.after_report(&id, &end);
-    let woken = stored(&fixture, Model::Sol);
-    let State::Awake(flow_id) = &woken.state else {
-        panic!("the successor starts: {woken:?}; {}", world.calls());
-    };
-    assert_ne!(flow_id.0, "abc123", "a fresh flow");
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
     assert_eq!(
         fixture
             .nexus
@@ -7950,11 +6184,11 @@ pub(super) fn codex_seat_in_fresh_world(fixture: &mut NexusFixture) -> FreshWorl
     world
 }
 
-/// Refresh itself supplies the reason to launch, even for an OnDemand
+/// Refresh itself supplies the reason to launch, even for an OneShot
 /// Codex flow with no queued work.
 #[test]
 fn a_codex_ordered_refresh_with_nothing_queued_is_carried_out_at_its_rest() {
-    assert_codex_ordered_refresh_at_rest(meta_signal_flow::Continuity::OnDemand);
+    assert_codex_ordered_refresh_at_rest(meta_signal_flow::Continuity::OneShot);
 }
 
 #[test]
@@ -8051,13 +6285,13 @@ fn assert_codex_ordered_refresh_at_rest(continuity: meta_signal_flow::Continuity
 /// Test 2 (Part A): a Codex seat past its threshold is refreshed at its
 /// rest with nothing queued.
 #[test]
-fn a_codex_seat_past_its_threshold_is_refreshed_at_its_rest_with_nothing_queued() {
+fn a_one_shot_codex_seat_past_its_threshold_closes_without_a_successor() {
     use crate::store::SeedsRole;
     use crate::store::context::RecordsContextSize;
     let fixture = NexusFixture::new();
     let thread = codex_rest_seat(
         &fixture,
-        Some(meta_signal_flow::Continuity::OnDemand),
+        Some(meta_signal_flow::Continuity::OneShot),
         vec![],
     );
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
@@ -8082,7 +6316,7 @@ fn a_codex_seat_past_its_threshold_is_refreshed_at_its_rest_with_nothing_queued(
         .unwrap();
     let at_rest = family(&fixture, &thread, Resting);
     assert!(
-        matches!(&at_rest, Some(AtStop::Refreshed(at)) if *at == address(Model::Sol)),
+        matches!(&at_rest, Some(AtStop::Slept(at)) if *at == address(Model::Sol)),
         "{at_rest:?}"
     );
 }
@@ -8102,21 +6336,16 @@ fn a_second_idle_status_of_a_resting_codex_seat_settles_nothing() {
     );
 }
 
-/// Test 3 (Part A), the warning half: an OnDemand Codex seat whose context
-/// reaches its warning share below its threshold is sent its handover
-/// warning at a rest, typed into its pane, and is not refreshed at that
-/// rest; at the rest after the turn the warning opened it is refreshed,
-/// though it wrote no handover and never passed its threshold, and a
-/// second Status(Idle) then settles nothing.
+/// A Maintained seat is warned before its threshold refresh.
 #[test]
-fn a_warned_codex_seat_is_refreshed_at_the_rest_after_its_warning() {
+fn a_warned_codex_seat_attempts_refresh_at_its_next_rest_without_closing_early() {
     use crate::store::SeedsRole;
     use crate::store::handover_reminders::SchedulesHandoverReminders;
     const WORDS: &str = "Write your handover now.";
     let mut fixture = NexusFixture::new();
     let thread = codex_rest_seat(
         &fixture,
-        Some(meta_signal_flow::Continuity::OnDemand),
+        Some(meta_signal_flow::Continuity::Maintained),
         vec![],
     );
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
@@ -8184,18 +6413,17 @@ fn a_warned_codex_seat_is_refreshed_at_the_rest_after_its_warning() {
     // ends: that rest refreshes the seat.
     family(&fixture, &thread, Working);
     let refreshed_at = family(&fixture, &thread, Resting);
-    assert_eq!(refreshed_at, Some(AtStop::Refreshed(address(Model::Sol))));
-    assert!(closes(&fixture), "the warned seat is refreshed");
-    let refreshed = stored(&fixture, Model::Sol);
-    assert_eq!(refreshed.state, State::Asleep);
-    assert_eq!(
-        refreshed.past,
-        flow_ethos::Past(vec![flow_ethos::FlowId("908786".into())])
+    assert!(
+        matches!(
+            refreshed_at,
+            Some(AtStop::Kept(KeptAtStop::RefreshLaunchRefused(_)))
+        ),
+        "no confirmed successor was staged: {refreshed_at:?}"
     );
+    assert!(!closes(&fixture), "the running predecessor is kept");
     assert_eq!(
-        family(&fixture, &thread, Resting),
-        None,
-        "a second Status(Idle) of the refreshed seat settles nothing"
+        stored(&fixture, Model::Sol).state,
+        State::Awake(flow_ethos::FlowId("908786".into()))
     );
 }
 
@@ -8250,14 +6478,13 @@ fn a_resting_codex_seat_with_work_queued_is_handed_the_oldest_request() {
     );
 }
 
-/// Test 8 (Part A): an OnDemand Codex seat whose successor cannot be placed
-/// stays Awake, its sleep alone declined, and is told nothing.
+/// No declaration means the Nexus cannot close an adopted seat as OneShot.
 #[test]
-fn an_on_demand_codex_seat_whose_successor_cannot_compose_stays_awake_untold() {
+fn an_undeclared_adopted_codex_seat_is_not_treated_as_one_shot() {
     let fixture = NexusFixture::new();
     let thread = codex_rest_seat(&fixture, None, vec![]);
     let at_rest = family(&fixture, &thread, Resting);
-    assert_eq!(at_rest, Some(AtStop::Kept(KeptAtStop::SleepUnplaceable)));
+    assert_eq!(at_rest, Some(AtStop::Idle));
     assert!(!closes(&fixture), "the seat stays Awake");
     assert!(fixture.typed().is_none(), "no successor-refused notice");
     assert_eq!(
@@ -8335,7 +6562,7 @@ fn a_successor_refusal_routes_once_to_the_configured_investigator() {
                 fixture.typed().is_none(),
                 "nothing was typed at the kept seat"
             );
-            assert!(fixture.nexus.wake_is_due(&stored(&fixture, Model::Astra)));
+            assert_eq!(stored(&fixture, Model::Astra).state, State::Asleep);
         }
     }
 }
@@ -8485,140 +6712,29 @@ fn the_request_kind_alone_decides_whether_a_sleeping_permaflow_wakes() {
     }
 }
 
-/// A Soft Order sent to an Asleep permaflow wakes it: a fresh flow starts
-/// with the Order as its first prompt. Its priority is Soft, which on
-/// 0.59.3 queued it with nothing to wake the permaflow.
+/// Nothing about priority or continuity can promote an Address to running.
 #[test]
-fn a_soft_order_wakes_a_hand_stopped_manual_permaflow() {
+fn a_send_to_an_explicitly_stopped_seat_is_down_and_not_saved() {
     let mut fixture = NexusFixture::new();
     ended_claude(&fixture);
-    super::refresh_and_compaction::declare_seat(
-        &fixture,
-        meta_signal_flow::Continuity::OnDemand,
-        vec!["spirit:core:0".into(), "intent:flow:0".into()],
-    );
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Amend(
-            meta_signal_flow::Amend_Data {
-                address: address(Model::Sol),
-                change: meta_signal_flow::Change::RefreshMode(
-                    meta_signal_flow::RefreshMode::Manual,
-                ),
-            },
-        ))
-        .unwrap();
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let before = metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]);
+    fixture.nexus.store.seed_metaflow(before.clone());
     let world = fixture.fresh_claude_world();
-
-    let response = send_unbound(
-        &fixture,
-        Message::Soft(Request::Order("Carry the design on.".into())),
-    );
-
-    let woken = stored(&fixture, Model::Sol);
-    let State::Awake(flow_id) = &woken.state else {
-        panic!(
-            "the Soft Order wakes the permaflow: {woken:?}; answered {response:?}; Herdr calls: {}",
-            world.calls()
-        );
-    };
-    assert_ne!(flow_id.0, "abc123", "a fresh flow");
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert!(woken.queue.0.is_empty(), "the first prompt took the Order");
-    let turns = world.user_turns(&fixture);
-    assert!(
-        turns
-            .first()
-            .is_some_and(|turn| turn.contains("Order.{") && turn.contains("Carry the design on.")),
-        "the Order is the first prompt: {turns:?}"
-    );
-}
-
-/// A Notice alone, at any priority, leaves an Asleep permaflow asleep: it
-/// is queued for the next waking and no flow starts. On 0.59.3 a
-/// MiddleAbrupt Notice woke it.
-#[test]
-fn a_notice_alone_leaves_an_asleep_permaflow_asleep() {
-    let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    let world = fixture.fresh_claude_world();
-
     for message in [
-        Message::Soft(Request::Notice("The build is green.".into())),
-        Message::MiddleAbrupt(Request::Notice("The deploy is done.".into())),
+        Message::Soft(Request::Order("live work only".into())),
+        Message::HardAbrupt(Request::Question("are you running?".into())),
+        Message::MiddleAbrupt(Request::Notice("do not queue me".into())),
     ] {
-        let response = send_unbound(&fixture, message);
-        assert!(
-            matches!(response, signal_flow::Output::SendAccepted(_)),
-            "the Notice is admitted: {response:?}"
+        assert_eq!(
+            send_unbound(&fixture, message),
+            signal_flow::Output::Down(at.clone())
         );
     }
-
-    let asleep = stored(&fixture, Model::Sol);
-    assert_eq!(asleep.state, State::Asleep, "{asleep:?}");
+    fixture.nexus.recover_wakes();
+    assert_eq!(stored(&fixture, Model::Sol), before);
     assert_eq!(world.claude_starts(), 0, "{}", world.calls());
-    assert_eq!(asleep.queue.0.len(), 2, "both Notices wait: {asleep:?}");
-    assert!(
-        asleep
-            .queue
-            .0
-            .iter()
-            .all(|entry| entry.delivery == Delivery::Queue),
-        "each is recorded waiting: {asleep:?}"
-    );
-    assert!(!fixture.nexus.wake_is_due(&asleep));
-}
-
-/// A Notice queued for an Asleep permaflow arrives with the Order that
-/// later wakes it, in the fresh flow's first prompt, oldest first.
-#[test]
-fn a_queued_notice_arrives_with_the_order_that_wakes_its_permaflow_oldest_first() {
-    let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    let world = fixture.fresh_claude_world();
-
-    send_unbound(
-        &fixture,
-        Message::Soft(Request::Notice("The build is green.".into())),
-    );
-    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
-    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
-
-    send_unbound(
-        &fixture,
-        Message::Soft(Request::Order("Deploy the build.".into())),
-    );
-
-    let woken = stored(&fixture, Model::Sol);
-    assert!(
-        matches!(woken.state, State::Awake(_)),
-        "the Order wakes the permaflow: {woken:?}; Herdr calls: {}",
-        world.calls()
-    );
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert!(woken.queue.0.is_empty(), "{woken:?}");
-    let turns = world.user_turns(&fixture);
-    let first = turns.first().expect("the fresh flow's first prompt");
-    let notice = first
-        .find("The build is green.")
-        .unwrap_or_else(|| panic!("the Notice arrives with the Order: {turns:?}"));
-    let order = first
-        .find("Deploy the build.")
-        .unwrap_or_else(|| panic!("the Order is in the first prompt: {turns:?}"));
-    assert!(notice < order, "oldest first: {first}");
 }
 
 /// Pushes the Sol Address's queue at Soft, as the owner's `Push` does.
@@ -8678,186 +6794,27 @@ fn a_push_of_notices_alone_leaves_an_asleep_permaflow_asleep() {
     );
 }
 
-/// A Push of a queue holding an Order wakes its Asleep permaflow by the
-/// Order's kind: a fresh flow takes the whole queue, the Notice before it
-/// first, and the Push answers both delivered.
+/// Administrative queue treatment cannot birth a seat either.
 #[test]
-fn a_push_of_a_queue_holding_an_order_wakes_its_asleep_permaflow() {
+fn push_on_a_down_seat_does_not_start_or_deliver() {
     let mut fixture = NexusFixture::new();
     ended_claude(&fixture);
     asleep_holding(
         &fixture,
         vec![
-            Request::Notice("The build is green.".into()),
-            Request::Order("Deploy the build.".into()),
+            Request::Notice("old".into()),
+            Request::Order("carry on".into()),
         ],
     );
-    let queued = stored(&fixture, Model::Sol)
-        .queue
-        .0
-        .iter()
-        .map(|entry| entry.request_id.clone())
-        .collect::<Vec<_>>();
+    let snapshot = stored(&fixture, Model::Sol);
     let world = fixture.fresh_claude_world();
-
-    assert_eq!(push_sol(&fixture), signal_flow::Output::Pushed(queued));
-
-    let woken = stored(&fixture, Model::Sol);
-    assert!(
-        matches!(woken.state, State::Awake(_)),
-        "the Order wakes the permaflow: {woken:?}; Herdr calls: {}",
-        world.calls()
+    let _ = push_sol(&fixture);
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    assert_eq!(
+        stored(&fixture, Model::Sol).queue.0.len(),
+        snapshot.queue.0.len()
     );
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert!(woken.queue.0.is_empty(), "{woken:?}");
-    let turns = world.user_turns(&fixture);
-    let first = turns.first().expect("the fresh flow's first prompt");
-    let notice = first
-        .find("The build is green.")
-        .unwrap_or_else(|| panic!("the Notice arrives with the Order: {turns:?}"));
-    let order = first
-        .find("Deploy the build.")
-        .unwrap_or_else(|| panic!("the Order is in the first prompt: {turns:?}"));
-    assert!(notice < order, "oldest first: {first}");
-}
-
-/// Kill the wake at its actual pre-Start and post-native-submit boundaries,
-/// append later work, then reopen the same isolated store through the real opener.
-#[test]
-fn a_fresh_launch_crash_never_retypes_a_possible_submission_or_consumes_the_tail() {
-    use crate::store::fresh_launch::TracksFreshLaunches;
-    use crate::test_faults::{CrashPoint, InjectsCrashes};
-    for (point, possible) in [
-        (CrashPoint::AfterFreshClaim, false),
-        (CrashPoint::AfterFreshReservation, false),
-        (CrashPoint::AfterFreshSubmission, true),
-    ] {
-        let mut fixture = NexusFixture::new();
-        ended_claude(&fixture);
-        let at = address(Model::Sol);
-        fixture.nexus.store.seed_metaflow(metaflow(
-            Model::Sol,
-            State::Asleep,
-            vec!["abc123"],
-            vec![],
-        ));
-        let accept = |store: &crate::store::FlowStore, body: &str| {
-            let signal_flow::PrivateSendResponse::SendAccepted(accepted) = store
-                .accept_logical_delivery(
-                    &at,
-                    SentBy::Sender(address(Model::Terra)),
-                    Delivery::Wake,
-                    Message::Soft(Request::Order(body.into())),
-                    None,
-                )
-                .unwrap()
-            else {
-                panic!("admitted")
-            };
-            accepted.logical_delivery_id
-        };
-        let first = accept(&fixture.nexus.store, "exact selected first");
-        let world = fixture.fresh_claude_world();
-        fixture.nexus.store.faults.crash_at(point);
-        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            fixture.nexus.perform(Operation::Wake(at.clone()))
-        }));
-        assert!(crashed.is_err(), "did not reach {point:?}");
-        assert!(
-            fixture
-                .nexus
-                .store
-                .faults
-                .fired_by(point, std::time::Instant::now())
-        );
-        assert_eq!(startup_prompts(&world), usize::from(possible));
-        let launch = fixture
-            .nexus
-            .store
-            .fresh_cohort(&at)
-            .unwrap()
-            .expect("claim committed first")
-            .launch_request_id;
-        let tail = accept(&fixture.nexus.store, "later admitted tail");
-        fixture.restarted();
-        let state = |id: &signal_flow::LogicalDeliveryId| {
-            fixture
-                .nexus
-                .store
-                .logical_delivery_snapshot(id)
-                .unwrap()
-                .unwrap()
-                .delivery_state
-        };
-        let queue = stored(&fixture, Model::Sol)
-            .queue
-            .0
-            .into_iter()
-            .map(|q| q.logical_delivery_id)
-            .collect::<Vec<_>>();
-        if possible {
-            assert_eq!(state(&first), signal_flow::DeliveryState::Uncertain);
-            assert_eq!(queue, vec![tail.clone()]);
-            assert_eq!(
-                fixture
-                    .nexus
-                    .store
-                    .fresh_cohort(&at)
-                    .unwrap()
-                    .unwrap()
-                    .launch_request_id,
-                launch
-            );
-            let _ = fixture.nexus.perform(Operation::Wake(at.clone()));
-            assert_eq!(world.claude_starts(), 1);
-            assert_eq!(startup_prompts(&world), 1);
-        } else if point == CrashPoint::AfterFreshReservation {
-            use crate::generated::overriding::{ParksHeldLaunches, ResumesHeldLaunches};
-            use crate::store::ReadsLaunchAttempt;
-            assert!(
-                fixture
-                    .nexus
-                    .store
-                    .marked_held_launch(launch.clone())
-                    .unwrap()
-            );
-            assert_eq!(queue, vec![first.clone(), tail.clone()]);
-            assert_eq!(world.claude_starts(), 0);
-            assert!(fixture.nexus.resume_held_launches(at.clone()));
-            assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-            assert_eq!(startup_prompts(&world), 1);
-            let same = fixture
-                .nexus
-                .store
-                .launch_attempt(&launch.0)
-                .unwrap()
-                .unwrap();
-            assert!(same.native_launch_binding_option.is_some());
-            assert!(
-                !fixture
-                    .nexus
-                    .store
-                    .marked_held_launch(launch.clone())
-                    .unwrap()
-            );
-            assert!(fixture.nexus.store.fresh_cohort(&at).unwrap().is_none());
-            assert_eq!(
-                stored(&fixture, Model::Sol)
-                    .queue
-                    .0
-                    .iter()
-                    .map(|entry| &entry.logical_delivery_id)
-                    .collect::<Vec<_>>(),
-                vec![&tail]
-            );
-        } else {
-            assert_eq!(state(&first), signal_flow::DeliveryState::Queued);
-            assert_eq!(queue, vec![first.clone(), tail.clone()]);
-            assert!(fixture.nexus.store.fresh_cohort(&at).unwrap().is_none());
-            assert_eq!(world.claude_starts(), 0);
-        }
-        assert_eq!(state(&tail), signal_flow::DeliveryState::Queued);
-    }
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
 }
 
 #[test]
@@ -8999,7 +6956,7 @@ fn check_fresh_receipt(late: bool) {
 }
 
 #[test]
-fn an_undeclared_parked_fresh_launch_returns_its_unsubmitted_prefix_on_takeover() {
+fn boot_refuses_a_legacy_parked_wake_before_native_effect() {
     use crate::generated::operation::LaunchReservation;
     use crate::generated::overriding::ParksHeldLaunches;
     use crate::seat_observation::ObservesCurrentSeats;
@@ -9048,7 +7005,13 @@ fn an_undeclared_parked_fresh_launch_returns_its_unsubmitted_prefix_on_takeover(
         .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![]))
         .unwrap();
     fixture.restarted();
-    assert!(fixture.nexus.store.fresh_cohort(&at).unwrap().is_some());
+    use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
+    assert_eq!(
+        fixture.nexus.store.launch_outcome(&id.0).unwrap(),
+        Some(LaunchOutcome::StartRejected(
+            signal_flow::StartRejection::StartRequired
+        ))
+    );
     fixture.nexus.observe_takeover().unwrap();
     assert!(!fixture.nexus.store.marked_held_launch(id.clone()).unwrap());
     assert!(fixture.nexus.store.fresh_cohort(&at).unwrap().is_none());
@@ -9056,16 +7019,53 @@ fn an_undeclared_parked_fresh_launch_returns_its_unsubmitted_prefix_on_takeover(
         fixture.nexus.store.metaflow(&at).unwrap().unwrap().queue.0,
         prefix
     );
-    declare_launched(&fixture, &launch.profile);
-    assert!(
-        fixture
-            .nexus
-            .store
-            .claim_fresh(
-                &at,
-                &signal_flow::LaunchRequestId("redeclared".into()),
-                &prefix
-            )
-            .unwrap()
+    assert_eq!(
+        fixture.nexus.store.metaflow(&at).unwrap().unwrap().state,
+        State::Asleep
     );
+}
+
+#[test]
+fn explicit_start_cannot_replace_a_confirmed_seat_by_naming_its_flow() {
+    use crate::Dispatches;
+    let fixture = NexusFixture::new();
+    let mut profile = launched_claude_ended_by(&fixture, |_| true).profile;
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        State::Awake(flow_ethos::FlowId("abc123".into())),
+        vec![],
+        vec![],
+    ));
+    profile.launch_request_id = signal_flow::LaunchRequestId("start-is-not-replace".into());
+    profile.flow_id_option = Some(signal_flow::FlowId("abc123".into()));
+    assert_eq!(
+        fixture.nexus.dispatch(signal_flow::Input::Start(profile)),
+        signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+    );
+    assert_eq!(
+        stored(&fixture, Model::Sol).state,
+        State::Awake(flow_ethos::FlowId("abc123".into()))
+    );
+}
+
+#[test]
+fn explicit_start_cannot_duplicate_a_native_session_left_after_a_durable_end() {
+    use crate::Dispatches;
+    let fixture = NexusFixture::new();
+    let seat = ended_claude(&fixture);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
+    let mut live = claude_agent(&fixture);
+    live["agent_session"]["value"] = serde_json::Value::String(seat.session);
+    fixture.accept_pane_operations(vec![live], PromptFixture::Prompted("w1:p3"));
+    let mut profile = seat.profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("no-native-duplicate".into());
+    assert_eq!(
+        fixture.nexus.dispatch(signal_flow::Input::Start(profile)),
+        signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+    );
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    assert!(fixture.typed().is_none());
 }

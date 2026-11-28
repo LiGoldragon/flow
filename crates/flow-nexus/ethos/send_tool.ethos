@@ -76,11 +76,13 @@ Library
   ; An outcome names its sender, the type every sender is recorded as.
   ; Kept: a Result whose request's sender is no Address, kept with that
   ; request, which it names.
+  ; Down is transient: the target has no running flow; no call is recorded.
   SendOutcome.[ Accepted.{ SentBy Target SendAcceptance }
                 LegacyUnknown.{ SentBy Target }
                 Archived.{ SentBy Target }
                 Refused.SendRefusal
-                Kept.{ SentBy RequestId } ]
+                Kept.{ SentBy RequestId }
+                Down.Target ]
   ; A typed journal entry for each handling attempt, including a replay.
   SendInvocationId.String
   SendInvocation.{ SendInvocationId ToolCallKey ToolName ContentSha256 SendOutcome }
@@ -99,12 +101,11 @@ Library
   ReadsSendArguments.[ send_arguments.[ Option<SendArguments> ]
                        content_sha256.[ ContentSha256 ] ]
   ; The DynamicToolCallResponse a call is answered with: one inputText
-  ; item, the outcome as its datom; success only when it was queued.
+  ; item, the outcome as its datom; Down accepts and keeps nothing.
   AnswersToolCall.[ tool_response.[ JsonValue ] ]
-  ; The Nexus handles one call under the dispatch gate. A Queued outcome
-  ; names the target whose wake is then decided from Flow's records,
-  ; whether or not the answer reaches the app-server. A launch holding the
-  ; gate handles its own thread's calls as the gate's holder.
+  ; The Nexus handles one call under the dispatch gate and may then drain
+  ; admitted work to its running target. A launch holding the gate handles
+  ; its own thread's calls as the gate's holder.
   HandlesSendCall.[ handle_send_call.{ [ ToolCallCarrying ] [ SendOutcome ] }
                     handle_held_send_call.{ [ ToolCallCarrying ] [ SendOutcome ] } ] ]
 []

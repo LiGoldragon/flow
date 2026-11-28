@@ -582,74 +582,33 @@ or launch holds its Address, that launch's Address. A thread no flow of
 Flow's runs and no unsettled launch opened is `ThreadUnowned`, a Stopped, Retired or Exited flow is
 `FlowEnded`, and a flow whose metaflow is no longer Awake as it (Asleep, or
 moved on by a wake's fresh flow) is `NotAwake`; none is recorded. The
-request is queued for the target, with that sender, under the rules a Lock and a Deliver follow
-(an absent target is `UnknownRecipient`, one Message holds an unexpired lock
-on is `Held`), and the call is
-recorded with its outcome in the commit that queues it, in
-`flow_nexus_send_calls`, keyed by thread, turn and call id with the digest of
-its tool and arguments. A call whose key is recorded with the same digest is
-answered from its record and queued nothing more; with another digest it is
-`KeyReused`. The answer is one `inputText` item holding the outcome as a
-datom, `Queued.{ Sender Target }` or `Refused.SendRefusal`, with `success`
-true only when queued.
+request is queued for the target with that sender only if a confirmed flow
+is running there. A down target answers `Down.Address`, without a request id,
+delivery, send-call record, or post-reply work. A running target that another
+sender holds is refused as Held. The call that queues a request is recorded
+with its outcome in the same commit, keyed by thread, turn and call id with
+the digest of its tool and arguments. An exact replay of an existing
+record answers from that record without admitting anything; a different
+digest under the same key is KeyReused.
 
-A metaflow continues as its declaration's `Continuity.[ OnDemand
-Maintained ]` names; a metaflow no declaration names is OnDemand. A wake
-composes its fresh flow from the metaflow's declaration alone: an Address
-no declaration names is never woken (`WakePlan::Unplaceable`), whatever
-its last flow's launch named. A
-metaflow is Maintained by its exact Address, never by its Model. When a seat's turn ends
-and it rests with nothing queued, an OnDemand seat sleeps: its harness and
-pane are closed under the pane's lease (a Claude seat only once it rests,
-so background work is not ended) and its flow recorded
-Stopped, its metaflow Asleep, its Address and the flow's transcript kept.
-A Maintained seat stays Awake in its pane.
-A metaflow is Asleep once its flow has ended: slept, its pane closed by the
-living, crashed, or replaced.
-
-A Maintained metaflow always has a flow. When its flow is refreshed, or
-ends unexpectedly (recorded Exited when its Claude hook reports its own
-session's end, `Report.{ FlowId Ended.Some.«session» }` on SessionEnd, or,
-as the fallback, by a Deliver, a drain or an Observe that witnesses the
-pane absent), Flow records a successor intent
-(`flow_nexus_successor_intents`, one per Address), the exit's in the same
-write as the Exited record, and starts the successor with no queued request
-needed. The intent is given in the write in which a flow takes the Address:
-a wake's Awoken record, or the confirmation of a launch. A Stop or a Retire
-is an act, not an exit, and owes nothing. At its start the Nexus takes up
-every intent: a predecessor still Awake is refreshed again, under the
-launch request the intent names; an Asleep metaflow is woken; an intent a
-flow already took the Address for is forgotten.
+A configured metaflow continues as its exact Address's Continuity names:
+Maintained keeps its live pane at rest, and OneShot closes at confirmed
+rest after its work and admitted queue have finished. An undeclared
+binding is not assumed to be OneShot. Crashes, Stop and Retire leave the
+address Asleep. An address with no running flow stays down until an
+explicit Start. Cold store recovery does not start it, and an ordered live
+replacement cannot become a fresh Start when its predecessor disappears.
+A maintained live replacement may still confirm its successor before the
+predecessor is reaped.
 
 Every lock a metaflow holds as a sender is retracted in the write that ends
-its flow, Stopped, Exited or Retired, so a recipient is never held by a
-sender that has ended.
-Whether a target wakes is read from Flow's records, never carried with the
-answer. A metaflow of any Model is due a wake when it is Asleep and holds a
-request whose kind wakes it, whatever its priority (`request_waking`): an
-Order, a Question, a Task, the living's words, a Result or a Done. A Notice
-waits in the queue for the next waking, and a Reminder wakes by the mark it
-was queued with: Wake when a flow asked for it with Remind, Queue when it
-reminds a Task's sender. The owner's
-`Deliver`, the hand override, marks every queued entry Wake, so the metaflow
-it names is woken whatever its queue holds. A `Push` adds no mark: it wakes
-an Asleep metaflow by the kinds its queue holds, so a queue of Notices alone
-stays asleep under it. A Send or a locked Deliver to a recipient
-with no live flow starts it before answering only for an abrupt request that
-wakes it; an abrupt Notice is queued for the next waking, and a Soft request
-that wakes it is answered queued and woken after its answer. To an Awake
-seat the priority and the kind decide, as above. After every commit that queues a
-request, from a send-tool call or a Deliver, and after a replayed call is answered from its record, the
-target's Awake seat is read first: a seat whose pane Herdr shows gone has
-its flow recorded Exited, which puts the metaflow Asleep, and a seat known
-resting (a Claude transcript whose main turn ended with no later prompt, a
-Codex thread its app-server shows resting) is handed the oldest request in
-its live pane at once. Then the
-target is held against a second wake, read again under the dispatch gate,
-and woken when due; this runs whether or not the answer reached the caller.
-At its start the Nexus wakes every metaflow due a wake, so a Nexus that died
-between the commit and the wake leaves none owed. A wake already running for
-the metaflow absorbs the request: it drains what arrives during it.
+its flow, so a recipient is never held by a sender that has ended. Send,
+locked Deliver and the Codex send tool admit new messages only against
+a confirmed running recipient. The Nexus can drain admitted work to that
+live seat on rest or recovery, subject to holds and native evidence. No
+priority, existing queue, notification, or drain starts a down address.
+The old Wake delivery tag remains readable for previously admitted work;
+it is not launch authority.
 
 A hand-over takes the queue's head, the whole queue up to the first
 request still waiting for its admission reply (a Simplified seat's oldest
@@ -663,14 +622,6 @@ the next due event. Nothing is read back from native history.
 No migration runs on the delivery path: queue data from before logical
 identities is archived once, when the store opens, before anything is
 served (`archive_legacy_queue`).
-
-A wake's fresh flow takes the queued batch in its first prompt. Its launch
-answers `Started` once that prompt is submitted: that is the writer's
-result for the batch, and every request it carried is Delivered in the
-commit that takes the batch from the queue and records the woken flow
-Awake. A direct Send that woke its recipient answers `Sent` from it; one
-whose request stays queued behind the batch waits for the seat's next due
-event.
 
 A Codex seat runs no hook and reports no Stop; its turn ends and delivery
 receipts are its app-server's. For a soft placement into a Working thread,
@@ -943,17 +894,17 @@ it. The
 refresh is taken at its next idle event, a Claude Stop or a Codex thread's
 turn completed, after the warning or once past the threshold, whether or
 not the seat rests by the tests above, background work in flight included,
-and whether or not it wrote its handover: an absent one starts its
-successor from its definition and queue. A protected Address is never
+and whether or not it wrote its handover. This replaces only an existing
+running seat; it does not bring up an absent one. A protected Address is never
 refreshed for its context. Soft work is handed over at the turn's end
 whatever background work runs.
 
 A replacement ordered from outside waits for the same rest, whoever asks:
 `Refresh.Address`, the flow refreshing itself included, and a Launch or
-Replace naming a live flow. An explicit Refresh owes a successor even for
-OnDemand with an empty or Notices-only queue. The successor must confirm
-before its predecessor is reaped; failure to confirm is not a successful
-refresh. This does not change ordinary OnDemand sleep at rest.
+Replace naming a live flow. An explicit Refresh of a live flow may replace it with an empty queue.
+The successor must confirm before its predecessor is reaped; failure to
+confirm is not a successful refresh. A completed OneShot without a live
+predecessor cannot be refreshed into a new start.
 A flow that rests now is replaced at once. A working one has the order recorded in `flow_nexus_ordered_replacements`
 (a Launch's whole profile, origin and first-prompt digest with it), and is
 answered at once: `RefreshQueued.{ Address FlowId }`, or `LaunchPending`

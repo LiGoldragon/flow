@@ -161,19 +161,23 @@ impl DispatchesMetaflowPeer for RunningNexus {
                             return Output::Refused(Refusal::Store(error.to_string())).into();
                         }
                     }
-                    self.rest_ended_awake(&request.lock.second_address);
+                    let live = match self.confirmed_running_recipient(&recipient) {
+                        Ok(Some(flow_id)) => flow_id,
+                        Ok(None) => {
+                            return signal_flow::PrivateSendResponse::Down(recipient).into();
+                        }
+                        Err(error) => {
+                            return Output::Refused(Refusal::Store(error.to_string())).into();
+                        }
+                    };
                     let abrupt = !matches!(
                         &request.sendable_message,
                         signal_flow::SendableMessage::Soft(_)
                     );
-                    // A Soft request to a seat in its turn is queued for the
-                    // seat's idle event, and a Soft Notice for the next
-                    // hand-over.
-                    let live = self.live_awake_flow(&recipient);
+                    // A Soft request to a seat in its turn is queued for
+                    // that seat's idle event.
                     let direct_requested = abrupt
-                        || live.as_ref().is_some_and(|flow_id| {
-                            self.due_now(std::slice::from_ref(&request.sendable_message), flow_id)
-                        });
+                        || self.due_now(std::slice::from_ref(&request.sendable_message), &live.0);
                     // A metaflow another holds takes the request into its
                     // queue instead.
                     let direct_lease = if direct_requested {
@@ -184,14 +188,6 @@ impl DispatchesMetaflowPeer for RunningNexus {
                     } else {
                         None
                     };
-                    // A recipient with no live flow is started by the direct
-                    // call only for a request whose kind wakes it: a Notice
-                    // is queued for the next waking, and a Soft request that
-                    // wakes it is woken after its answer.
-                    use crate::request_waking::WakesSleepingPermaflow;
-                    let direct_lease = direct_lease.filter(|_| {
-                        live.is_some() || request.sendable_message.wakes_sleeping_permaflow()
-                    });
                     let mut response: MetaflowAnswer = match self.store.queue_metaflow(request, now)
                     {
                         Ok(response) => response.into(),

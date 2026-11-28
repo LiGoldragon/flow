@@ -1,5 +1,5 @@
 //! A successor's first prompt ends with its predecessor's handover: a
-//! refresh's successor and a waking's successor are given
+//! refresh's successor and an explicit Start after an ended seat are given
 //! `flows/<predecessor>/handover.md` of the launch root, whole, as the last
 //! bytes of the prompt. An absent file leaves the prompt as it was; a file
 //! that exists and cannot be read whole, a predecessor that names no flow and
@@ -21,7 +21,6 @@ use crate::store::ManagesMetaflowState as _;
 use crate::store::RecordsLaunchOutcome as _;
 use crate::store::handover::HoldsHandovers as _;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows as _};
-use crate::waking::HoldsWakingMetaflows;
 use flow_ethos::State;
 use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow, Continuity};
 use signal_flow::{
@@ -104,50 +103,34 @@ fn refused_for(predecessor: &str, fault: HandoverFault) -> CompositionRefusal {
     })
 }
 
-/// A waking of the metaflow whose last flow is `past`'s last, after the
-/// flow abc123 slept, with `left` under abc123 and Order.A queued; the
-/// metaflow `declared` with abc123's modules, or woken as abc123 launched.
-fn woken(left: Left<'_>, past: Vec<&str>, declared: bool) -> (NexusFixture, FreshWorld, Outcome) {
+/// An explicit Start after the old seat ended. Any old queued request stays
+/// separate from the supplied first instruction.
+fn explicitly_started(left: Left<'_>, past: Vec<&str>) -> (NexusFixture, FreshWorld, Output) {
+    use crate::Dispatches;
     let mut fixture = NexusFixture::new();
-    ended_claude(&fixture);
+    let mut profile = ended_claude(&fixture).profile;
     leave(fixture.directory.path(), "abc123", left);
-    let at = address(Model::Sol);
-    if declared {
-        declare(&fixture, None);
-    }
+    profile.launch_request_id = signal_flow::LaunchRequestId("handover-explicit-start".into());
+    profile.flow_id_option = past.last().map(|id| signal_flow::FlowId((*id).into()));
+    profile.instruction_prompt = signal_flow::InstructionPrompt("The explicit instruction.".into());
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
         State::Asleep,
         past,
-        vec![Request::Order("A".into())],
+        vec![Request::Order("legacy queued order".into())],
     ));
     let world = fixture.fresh_claude_world();
-    assert_eq!(
-        fixture
-            .nexus
-            .store
-            .metaflow(&at)
-            .unwrap()
-            .unwrap()
-            .queue
-            .0
-            .len(),
-        1,
-        "the first wake has not claimed or removed its queued request"
-    );
-    let lease = fixture.nexus.waking.hold(&at).expect("the wake holds it");
-    let outcome = fixture.nexus.perform(Operation::Wake(at));
-    drop(lease);
+    let outcome = fixture.nexus.dispatch(Input::Start(profile));
     (fixture, world, outcome)
 }
 
 /// The first prompt of the fresh flow a waking starts after the flow
 /// abc123 slept, with `left` under abc123.
 fn woken_first_turn(left: Left<'_>) -> String {
-    let (fixture, world, outcome) = woken(left, vec!["abc123"], false);
-    let Outcome::Woken(_) = outcome else {
+    let (fixture, world, outcome) = explicitly_started(left, vec!["abc123"]);
+    let Output::Started(_) = outcome else {
         panic!(
-            "the wake starts a fresh flow: {outcome:?}; Herdr calls: {}",
+            "Start starts a fresh flow: {outcome:?}; Herdr calls: {}",
             world.calls()
         );
     };
@@ -155,15 +138,15 @@ fn woken_first_turn(left: Left<'_>) -> String {
     turns.into_iter().next().expect("the first turn")
 }
 
-/// A waking refused for `refusal` leaves the metaflow Asleep with Order.A
-/// queued, and starts no harness.
+/// A Start refused for `refusal` leaves legacy queue evidence untouched.
 fn assert_asleep_with_its_queue(
-    (fixture, world, outcome): (NexusFixture, FreshWorld, Outcome),
+    (fixture, world, outcome): (NexusFixture, FreshWorld, Output),
     refusal: impl FnOnce(&CompositionRefusal) -> bool,
 ) {
     match &outcome {
-        Outcome::Failed(Failed_Data::CompositionRefused(refused)) if refusal(refused) => {}
-        _ => panic!("the wake is refused: {outcome:?}"),
+        Output::StartRejected(signal_flow::StartRejection::CompositionRefused(refused))
+            if refusal(refused) => {}
+        _ => panic!("Start is refused: {outcome:?}"),
     }
     let metaflow = fixture
         .nexus
@@ -180,7 +163,7 @@ fn assert_asleep_with_its_queue(
             .map(|entry| entry.message.clone())
             .collect::<Vec<_>>(),
         vec![signal_flow::Message::MiddleAbrupt(Request::Order(
-            "A".into()
+            "legacy queued order".into()
         ))],
         "the queue is kept"
     );
@@ -343,7 +326,7 @@ fn assert_predecessor_kept(
 }
 
 #[test]
-fn a_waking_successor_is_given_its_predecessors_handover_last_whole() {
+fn a_start_after_an_end_is_given_its_predecessors_handover_last_whole() {
     let without = woken_first_turn(Left::Nothing);
     assert!(!without.contains("Handover"), "{without}");
     let with = woken_first_turn(Left::Text(TEXT.as_bytes()));
@@ -365,7 +348,7 @@ fn a_refresh_successor_is_given_its_predecessors_handover_last_whole() {
 fn a_successor_whose_predecessor_left_no_file_has_its_first_prompt_unchanged() {
     let woken = woken_first_turn(Left::Nothing);
     assert!(
-        woken.contains("MiddleAbrupt.Order.{") && woken.contains(" A }"),
+        woken.contains("The explicit instruction.") && !woken.contains("legacy queued order"),
         "{woken}"
     );
     // An empty file is none left.
@@ -375,10 +358,10 @@ fn a_successor_whose_predecessor_left_no_file_has_its_first_prompt_unchanged() {
 }
 
 #[test]
-fn a_waking_whose_handover_cannot_be_read_is_refused_asleep_with_its_queue() {
+fn a_start_refusing_handover_keeps_legacy_queue_intact() {
     for (left, fault) in unreadable() {
         assert_asleep_with_its_queue(
-            woken(left, vec!["abc123"], false),
+            explicitly_started(left, vec!["abc123"]),
             |refused| matches!(refused, CompositionRefusal::HandoverUnreadable(HandoverUnreadable_Data { flow_id, handover_fault }) if flow_id.0 == "abc123" && fault(handover_fault)),
         );
     }
@@ -395,12 +378,17 @@ fn a_refresh_whose_handover_cannot_be_read_keeps_its_predecessor() {
 }
 
 #[test]
-fn a_waking_after_a_predecessor_naming_no_flow_is_refused_asleep_with_its_queue() {
-    // The metaflow's last flow is not a FlowId: it is never joined to a
-    // path, and the waking is refused naming it.
-    assert_asleep_with_its_queue(
-        woken(Left::Nothing, vec!["abc123", "../abc123"], true),
-        |refused| *refused == refused_for("../abc123", HandoverFault::InvalidPredecessor),
+fn composition_does_not_resolve_an_invalid_predecessor_path() {
+    let fixture = NexusFixture::new();
+    let profile = fixture
+        .staged_launch("invalid-predecessor", Some("../abc123"))
+        .profile;
+    assert_eq!(
+        fixture.nexus.perform(Operation::Compose(profile)),
+        Outcome::Failed(Failed_Data::CompositionRefused(refused_for(
+            "../abc123",
+            HandoverFault::InvalidPredecessor
+        )))
     );
 }
 
@@ -826,16 +814,14 @@ fn memory_source_reads_only_the_last_closed_generation_whatever_the_root() {
     );
 }
 
-/// An OnDemand seat resting with nothing queued is closed only once its
-/// successor composes: a successor refused its handover (one not UTF-8, or
-/// a root gone) keeps the seat Awake in its pane, nothing closed.
+/// OneShot completion does not compose a hypothetical next Start.
 #[test]
-fn an_on_demand_seat_whose_successor_is_refused_its_handover_is_not_closed() {
+fn one_shot_closes_without_preflighting_another_start() {
     use super::refresh_and_compaction::{declare_seat, seat_refreshing_at};
     use super::waking::{CLAUDE_SEAT, append_main_rows, claude_agent, claude_seat, end_turn};
     use super::{ControlsHerdrSnapshot as _, PromptFixture};
     use crate::store::context::RecordsContextSize as _;
-    use crate::waking::{AtStop, KeptAtStop, SleepsAndWakesSeats};
+    use crate::waking::{AtStop, SleepsAndWakesSeats};
     for gone_root in [false, true] {
         let fixture = NexusFixture::new();
         fixture.accept_pane_operations(
@@ -852,10 +838,10 @@ fn an_on_demand_seat_whose_successor_is_refused_its_handover_is_not_closed() {
             .unwrap();
         declare_seat(
             &fixture,
-            Continuity::OnDemand,
+            Continuity::OneShot,
             vec!["spirit:core:0".into(), "intent:flow:0".into()],
         );
-        let fault = if gone_root {
+        if gone_root {
             let gone = tempfile::tempdir().unwrap();
             let root = gone.path().to_string_lossy().into_owned();
             drop(gone);
@@ -876,21 +862,28 @@ fn an_on_demand_seat_whose_successor_is_refused_its_handover_is_not_closed() {
                     )]),
                     flow_kind: signal_flow::FlowKind::Regular,
                     tool_set: signal_flow::ToolSet::Default,
-                    continuity: Continuity::OnDemand,
+                    continuity: Continuity::OneShot,
                     refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                     purpose: meta_signal_flow::Purpose(String::new()),
                     records: meta_signal_flow::Records(vec![]),
                 }]))
                 .expect("metaflow declared");
-            HandoverFault::RootUnresolved
         } else {
             leave(
                 fixture.directory.path(),
                 CLAUDE_SEAT,
                 Left::Text(b"not utf-8 \xff\xfe"),
             );
-            HandoverFault::NotUtf8
         };
+        if gone_root {
+            let change = ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+                address: address(Model::Sol),
+                change: meta_signal_flow::Change::RefreshMode(
+                    meta_signal_flow::RefreshMode::Manual,
+                ),
+            });
+            fixture.nexus.store.configure_change(change).unwrap();
+        }
         fixture.nexus.store.seed_metaflow(metaflow(
             Model::Sol,
             State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
@@ -900,12 +893,7 @@ fn an_on_demand_seat_whose_successor_is_refused_its_handover_is_not_closed() {
 
         assert_eq!(
             fixture.nexus.settle_stopped(CLAUDE_SEAT),
-            AtStop::Kept(KeptAtStop::SuccessorUncomposable(Box::new(
-                Outcome::Failed(Failed_Data::CompositionRefused(refused_for(
-                    CLAUDE_SEAT,
-                    fault
-                )))
-            )))
+            AtStop::Slept(address(Model::Sol))
         );
         let metaflow = fixture
             .nexus
@@ -913,13 +901,9 @@ fn an_on_demand_seat_whose_successor_is_refused_its_handover_is_not_closed() {
             .metaflow(&address(Model::Sol))
             .unwrap()
             .expect("metaflow");
-        assert_eq!(
-            metaflow.state,
-            State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
-        );
-        for name in ["herdr-operations.log", "herdr-calls.log"] {
-            let calls = fs::read_to_string(fixture.directory.path().join(name)).unwrap_or_default();
-            assert!(!calls.contains("pane close"), "{name}: {calls}");
-        }
+        assert_eq!(metaflow.state, State::Asleep);
+        let calls = fs::read_to_string(fixture.directory.path().join("herdr-operations.log"))
+            .unwrap_or_default();
+        assert!(calls.contains("pane close"), "{calls}");
     }
 }

@@ -297,18 +297,17 @@ session, or `Unbound` for any other caller, which is recorded and not
 refused); and the harness from the model, Codex when a configured Codex endpoint serves it and Claude otherwise. Once the seat's native binding is witnessed and its flow
 registered, before its first prompt, the launch records that Address's
 metaflow Awake as the launched flow, so the seat's first tool call is
-identified and sends through Message; confirmation keeps it, so the seat,
-of any Model and either harness, stays Awake in its pane when its turn ends
-with nothing queued, and work queued for it is handed into that pane; once
-its pane is gone (closed by the living, crashed, or replaced) the metaflow is
-Asleep and a queued request wakes a fresh flow for it, and a launch refused,
-or a flow that ends, before confirmation gives the metaflow back as it found
-it; a Start whose Address a live seat holds, or another unsettled launch
-names, answers `StartRejected.AddressAwake`. A metaflow is Awake or Asleep:
-a topic never dies. A wake whose start is refused leaves its queue as it
-was, each waiting request's delivery `Retryable.WakeRefused` with the
-refusal, so its sender's `ObserveSends` shows why; the next waking request
-tries the start again. No model ranks above another: a Start is admitted by
+identified and sends through Message. Until the Nexus confirms the native
+seat, new sends to that down address are refused as `Down.<Address>`.
+Once confirmed, a Maintained flow stays Awake at rest and receives queued
+work in its own pane; a OneShot flow closes after its work ends with none
+queued. Stop or a positively observed native exit leaves either kind down.
+Only `Start` starts from down: a new Send to a down address is not given an
+id or kept, and the declared `Launch` shorthand answers
+`StartRejected.StartRequired` when no live predecessor is running. A new
+`Restart` of an ended flow answers `RestartRefused.Asleep`. A Start
+whose Address a live seat or another unsettled launch holds answers
+`StartRejected.AddressAwake`. No model ranks above another: a Start is admitted by
 its own Address alone, waits for no other model's seat, and starts nothing
 before itself. Profile producers should use the
 generated `signal-flow` Datom types rather than assembling positional text.
@@ -421,7 +420,7 @@ Replace naming any other model than the one configured for its Address's
 Model, compared name for name, is
 `StartRejected.ModelRefused.Differs.<configured>`, or
 `ModelRefused.Unconfigured` when none is, before anything is written,
-composed or opened, and a fresh wake launches on that model. A model,
+composed or opened. A model,
 declared or named by a launch, is the exact native model: a Codex model a
 configured endpoint lists, or a Claude model's full name as its transcript
 records it (`claude-haiku-5-5`); a launch naming an alias (`haiku`) or a
@@ -431,7 +430,7 @@ an entry of `Metaflows`) carries, after its workspace, the leave-outs its
 flows start without, of the harness its Model runs on, then its
 `SystemModules`, composed into the system prompt, and its `PromptModules`,
 composed into the first prompt,
-`{ { Psyche flow Opus } None [ SkillTool WorkflowTool ] [ spirit:core:0 ] [] Regular Default OnDemand Automatic «» [] Default }`;
+`{ { Psyche flow Opus } None [ SkillTool WorkflowTool ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }`;
 one naming a leave-out of the other harness is refused
 `UnknownFeature.<leave-out>` while that harness is known (the Model's
 native model configured, a Nexus declared). A Start takes its own
@@ -532,8 +531,8 @@ app-server names no client attached to a thread, so the pane binds to that
 thread once Herdr recognizes the pane's Codex agent, exact and interactively
 ready; a session Herdr does report must be the thread. Spawn records that
 thread for the launch request before the TUI attaches, so a launch recovered
-after its start binds to it the same way. A wake is refused while a pane runs
-the ended flow's session: a pane whose agent reports it, or, for Codex,
+after its start binds to it the same way. An explicit Start must not duplicate
+a pane still running the ended flow's session: a pane whose agent reports it, or, for Codex,
 the pane Flow recorded for the flow with Herdr recognizing a Codex agent in
 it and no other session reported. The launch receipt
 then reads that thread's first turn and answer. A launch refused once its

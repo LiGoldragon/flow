@@ -118,6 +118,15 @@ impl RecordsSendOutcomes for FlowStore {
         request_digest: String,
         response: PrivateSendResponse,
     ) -> Result<SendOutcomeRecord, StoreError> {
+        let ordinary_send_outcome = match response {
+            PrivateSendResponse::SendAccepted(acceptance) => {
+                OrdinarySendOutcome::Accepted(acceptance)
+            }
+            PrivateSendResponse::Refused(refusal) => OrdinarySendOutcome::Refused(refusal),
+            PrivateSendResponse::Sent(receipt) => OrdinarySendOutcome::Sent(receipt),
+            PrivateSendResponse::Failed(failure) => OrdinarySendOutcome::Failed(failure),
+            PrivateSendResponse::Down(_) => return Err(StoreError::StateInvariant),
+        };
         let _write = self
             .send_outcomes
             .write_gate
@@ -131,14 +140,6 @@ impl RecordsSendOutcomes for FlowStore {
             ))?
             .records()
             .to_vec();
-        let ordinary_send_outcome = match response {
-            PrivateSendResponse::SendAccepted(acceptance) => {
-                OrdinarySendOutcome::Accepted(acceptance)
-            }
-            PrivateSendResponse::Refused(refusal) => OrdinarySendOutcome::Refused(refusal),
-            PrivateSendResponse::Sent(receipt) => OrdinarySendOutcome::Sent(receipt),
-            PrivateSendResponse::Failed(failure) => OrdinarySendOutcome::Failed(failure),
-        };
         let existing_counter = match counters.as_slice() {
             [] => None,
             [counter] => Some(counter.clone()),

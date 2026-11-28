@@ -958,26 +958,46 @@ fn restart_first_old_pane_gone_harness_alive_refused() {
     );
 }
 
-/// The old pane is gone and the harness recorded for its seat is proven
-/// exited by its birth: the restart closes nothing and resumes the same
-/// session.
+/// An old birth known to have exited is down, even if its cached row
+/// still says Awake. A new Restart is not a Start.
 #[test]
-fn restart_first_old_pane_gone_harness_exited_proceeds() {
+fn restart_first_old_pane_gone_and_harness_exited_is_down() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(false);
-    born_at_route(&fixture, exited_process());
+    let birth = born_at_route(&fixture, exited_process());
+    let before = node(&fixture);
     assert_eq!(
         restarted(&fixture),
-        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+        Output::RestartRefused(signal_flow::RestartRefusal::Asleep(flow_ethos::FlowId(
+            FLOW.into()
+        )))
     );
-    assert!(
-        world.calls_naming("pane close").is_empty(),
-        "{}",
-        world.fresh.calls()
+    assert!(world.calls_naming("pane close").is_empty());
+    assert!(world.resumes().is_empty());
+    assert_eq!(node(&fixture), before);
+    assert_eq!(fixture.nexus.store.seat_birth(FLOW).unwrap(), Some(birth));
+    assert_eq!(record(&fixture), None);
+}
+
+#[test]
+fn restart_first_with_positive_end_evidence_is_down() {
+    use crate::generated::memory::SeatStanding;
+    use crate::store::current_seat::RecordsCurrentSeats;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    fixture
+        .nexus
+        .store
+        .record_observation(FLOW, Some(SeatStanding::Ended))
+        .unwrap();
+    assert_eq!(
+        restarted(&fixture),
+        Output::RestartRefused(signal_flow::RestartRefusal::Asleep(flow_ethos::FlowId(
+            FLOW.into()
+        )))
     );
-    assert_eq!(world.resumes().len(), 1);
-    assert_eq!(route_pane(&fixture), NEW_PANE);
-    assert_eq!(node(&fixture).session_id.0, world.seat.session);
+    assert!(world.calls_naming("pane close").is_empty());
+    assert!(world.resumes().is_empty());
     assert_eq!(record(&fixture), None);
 }
 
@@ -1570,7 +1590,7 @@ fn declared_with_tools(
                 )]),
                 flow_kind: signal_flow::FlowKind::Regular,
                 tool_set,
-                continuity: meta_signal_flow::Continuity::OnDemand,
+                continuity: meta_signal_flow::Continuity::OneShot,
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),

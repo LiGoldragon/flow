@@ -1,5 +1,5 @@
 //! An explicit Refresh confirms a successor before retiring the predecessor,
-//! including an OnDemand flow with no waking request. While the address is
+//! including an OneShot flow with no waking request. While the address is
 //! held, a Send queues and nothing reaches the ending flow.
 
 use super::refresh_and_compaction::{
@@ -35,7 +35,7 @@ fn seat_address() -> Address {
     address(Model::Sol)
 }
 
-/// The seat's metaflow is declared OnDemand, with modules the fixture
+/// The seat's metaflow is declared OneShot, with modules the fixture
 /// context verifies, so a wake can compose its successor.
 fn declare(fixture: &NexusFixture, at: Address) {
     fixture
@@ -55,7 +55,7 @@ fn declare(fixture: &NexusFixture, at: Address) {
             )]),
             flow_kind: signal_flow::FlowKind::Regular,
             tool_set: signal_flow::ToolSet::Default,
-            continuity: Continuity::OnDemand,
+            continuity: Continuity::OneShot,
             refresh_mode: meta_signal_flow::RefreshMode::Automatic,
             purpose: meta_signal_flow::Purpose(String::new()),
             records: meta_signal_flow::Records(vec![]),
@@ -132,7 +132,7 @@ fn requests(metaflow: &Metaflow) -> Vec<Request> {
 }
 
 /// An explicit Refresh always starts the successor itself, even when an
-/// OnDemand metaflow holds only Notices. The Notice keeps its original
+/// OneShot metaflow holds only Notices. The Notice keeps its original
 /// queue identity for the successor, and nothing is typed into the ending
 /// flow.
 #[test]
@@ -140,7 +140,7 @@ fn an_explicit_refresh_starts_an_on_demand_successor_for_notices() {
     let notice_id = flow_ethos::LogicalDeliveryId("refresh-notice-kept".into());
     let notice_request = flow_ethos::RequestId("n0t1".into());
     let (fixture, _) = refreshable_with_queue(
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec![signal_flow::QueueEntry {
             logical_delivery_id: notice_id.clone(),
             request_id: notice_request.clone(),
@@ -241,7 +241,7 @@ fn a_refresh_of_a_metaflow_not_awake_is_refused_not_awake() {
 /// Locked and changes nothing; once the hold is released it runs.
 #[test]
 fn a_refresh_is_refused_locked_while_another_holds_the_metaflow() {
-    let (fixture, _) = refreshable_with_queue(Continuity::OnDemand, vec![], true);
+    let (fixture, _) = refreshable_with_queue(Continuity::OneShot, vec![], true);
 
     let held = fixture
         .nexus
@@ -316,7 +316,7 @@ fn an_explicit_refresh_confirms_an_empty_simplified_successor_dry() {
     );
 }
 
-/// An explicit Refresh of an OnDemand metaflow with no queue and no owed
+/// An explicit Refresh of an OneShot metaflow with no queue and no owed
 /// successor creates and confirms exactly one successor itself. The predecessor
 /// is never given another turn and is reaped only after the successor is Awake.
 #[test]
@@ -328,7 +328,7 @@ fn an_explicit_refresh_with_no_queue_creates_its_successor() {
         .store
         .configure_change(ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
             address: seat_address(),
-            change: meta_signal_flow::Change::Continuity(Continuity::OnDemand),
+            change: meta_signal_flow::Change::Continuity(Continuity::OneShot),
         }))
         .unwrap();
     assert!(stored(&fixture).queue.0.is_empty());
@@ -495,7 +495,7 @@ fn refreshable_with_queue(
 fn a_refresh_owed_a_successor_starts_it_before_the_ending_flow_is_reaped() {
     for (continuity, delivery) in [
         (Continuity::Maintained, flow_ethos::Delivery::Queue),
-        (Continuity::OnDemand, flow_ethos::Delivery::Wake),
+        (Continuity::OneShot, flow_ethos::Delivery::Wake),
     ] {
         let (fixture, _) = refreshable_with_successor(continuity.clone(), delivery.clone());
         // The successor started and receives; the ending flow's reap is owed
@@ -566,7 +566,7 @@ fn a_refresh_owed_a_successor_starts_it_before_the_ending_flow_is_reaped() {
 /// and the lock is released.
 #[test]
 fn a_refresh_whose_successor_stays_unconfirmed_answers_successor_unconfirmed() {
-    let (fixture, _) = refreshable_with_queue(Continuity::OnDemand, vec![], false);
+    let (fixture, _) = refreshable_with_queue(Continuity::OneShot, vec![], false);
     assert_eq!(
         fixture.nexus.dispatch(Input::Refresh(seat_address())),
         Output::RefreshRejected(RefreshRejection::SuccessorUnconfirmed)
@@ -803,7 +803,7 @@ fn a_launch_to_an_awake_metaflow_names_the_replace_of_its_flow() {
     let fixture = NexusFixture::new();
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     awake_seat(&fixture, vec![]);
@@ -833,7 +833,7 @@ fn a_launch_to_an_awake_metaflow_names_the_replace_of_its_flow() {
 #[test]
 fn a_launch_ordered_replace_holds_the_metaflow_and_types_nothing_into_its_predecessor() {
     let (fixture, profile) =
-        refreshable_with_successor(Continuity::OnDemand, flow_ethos::Delivery::Queue);
+        refreshable_with_successor(Continuity::OneShot, flow_ethos::Delivery::Queue);
 
     let held = fixture
         .nexus
@@ -1072,7 +1072,7 @@ fn a_successor_that_cannot_start_answers_refresh_s_own_rejection() {
 #[test]
 fn a_launch_ordered_replace_owes_its_successor_until_it_is_confirmed() {
     let (fixture, profile) =
-        refreshable_with_successor(Continuity::OnDemand, flow_ethos::Delivery::Queue);
+        refreshable_with_successor(Continuity::OneShot, flow_ethos::Delivery::Queue);
     fixture
         .nexus
         .store
@@ -1176,11 +1176,11 @@ fn own_seat() -> Origin {
 /// A flow that refreshes itself is working: its Refresh answers
 /// RefreshQueued at once and closes nothing. At its real idle event the
 /// ordered Refresh starts and confirms the successor before reaping it,
-/// even though the OnDemand metaflow has no queued work.
+/// even though the OneShot metaflow has no queued work.
 #[test]
 fn a_self_refresh_of_a_working_seat_waits_for_its_idle_event_and_answers_refresh_queued() {
     use crate::store::ordered_replacement::OrdersReplacements;
-    let (fixture, _) = refreshable_with_queue(Continuity::OnDemand, vec![], true);
+    let (fixture, _) = refreshable_with_queue(Continuity::OneShot, vec![], true);
     super::waking::claude_prompt_taken(&fixture);
 
     assert_eq!(
@@ -1249,7 +1249,7 @@ fn a_self_refresh_of_a_working_seat_waits_for_its_idle_event_and_answers_refresh
 fn an_ordered_refresh_waits_for_the_stop_that_confirms_no_background_work() {
     use super::waking::background_task;
     use crate::store::ordered_replacement::OrdersReplacements;
-    let (fixture, _) = refreshable_with_queue(Continuity::OnDemand, vec![], true);
+    let (fixture, _) = refreshable_with_queue(Continuity::OneShot, vec![], true);
     super::waking::claude_prompt_taken(&fixture);
     assert!(matches!(
         fixture
@@ -1314,7 +1314,7 @@ fn a_replacing_launch_of_a_working_seat_answers_launch_pending_and_waits() {
     );
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     awake_seat(&fixture, vec![]);
@@ -1418,7 +1418,7 @@ fn reopen_store(fixture: &mut NexusFixture) {
 fn the_ordered_replacement_survives_a_nexus_restart() {
     use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
     use crate::waking::{RefreshesMetaflows, SleepsAndWakesSeats};
-    let (mut fixture, _) = refreshable_with_queue(Continuity::OnDemand, vec![], true);
+    let (mut fixture, _) = refreshable_with_queue(Continuity::OneShot, vec![], true);
     super::waking::claude_prompt_taken(&fixture);
     let caller = another_flows_caller();
     assert!(matches!(
@@ -1663,7 +1663,7 @@ fn the_current_flow_and_any_other_caller_refresh_the_current_flow() {
         RefreshCaller::Elsewhere(Origin::Unbound),
         RefreshCaller::Elsewhere(Origin::Flow(elsewhere.clone())),
     ] {
-        let (fixture, _) = refreshable_with_queue(Continuity::OnDemand, vec![], true);
+        let (fixture, _) = refreshable_with_queue(Continuity::OneShot, vec![], true);
         let refreshed = fixture.nexus.refresh(&seat_address(), &caller);
         assert!(
             matches!(&refreshed, Output::ReapPending(pending)

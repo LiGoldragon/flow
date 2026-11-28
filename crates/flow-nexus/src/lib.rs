@@ -1978,10 +1978,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         Ok(flow_id.clone())
     }
 
-    // The ordinary DeliverAll: an Awake seat is handed its whole queue now,
-    // an Asleep metaflow holding work is woken with it. A held Nexus hands
-    // an Awake seat its queue, the owner asking, and wakes nothing: a wake
-    // is a launch.
+    // An explicit drain hands queued work only to a running seat.
     fn deliver(
         &self,
         address: &signal_flow::Address,
@@ -1998,10 +1995,26 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         let nexus = self.nexus;
         match nexus.deliver_all(address.clone()) {
             signal_flow::Output::Drained(_) => {}
-            signal_flow::Output::Refused(signal_flow::Refusal::Unknown(_)) => {
-                return Err(Output::Refused(Refused_Data::UnknownAddress(
-                    address.clone(),
-                )));
+            signal_flow::Output::Down(_) => {
+                use crate::store::metaflow::SleepsMetaflows;
+                use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+                let known = nexus.store.metaflow(address).and_then(|row| {
+                    if row.is_some() {
+                        Ok(true)
+                    } else {
+                        nexus
+                            .store
+                            .metaflow_declaration(address)
+                            .map(|row| row.is_some())
+                    }
+                });
+                return Err(match known {
+                    Ok(true) => Output::OrdinaryRefused(signal_flow::Refusal::Asleep),
+                    Ok(false) => Output::Refused(Refused_Data::UnknownAddress(address.clone())),
+                    Err(error) => {
+                        Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
+                    }
+                });
             }
             refused => {
                 return Err(Output::Refused(Refused_Data::StoreRefused(StoreFailure(
@@ -3521,6 +3534,7 @@ mod tests {
     mod counters;
     mod curriculum;
     mod delivery;
+    mod down_admission;
     mod ending;
     mod handover;
     mod handover_archive;
@@ -3694,10 +3708,12 @@ mod tests {
     }
 
     #[test]
-    fn every_ordinary_send_answer_is_observable_as_one_durable_outcome() {
+    fn ordinary_send_outcomes_are_observable_except_down() {
         use crate::store::send_outcome::RecordsSendOutcomes;
         use meta_signal_flow::OrdinarySendOutcome;
         let fixture = NexusFixture::new();
+        fixture.set_agents(vec![fixture.current_agent()]);
+        fixture.register_with(FlowLifecycle::Active);
         let send = signal_flow::SendRequest {
             address: signal_flow::Address {
                 aspect: Aspect::Psyche,
@@ -3708,12 +3724,19 @@ mod tests {
                 signal_flow::SendableRequest::Notice("ledger witness".into()),
             ),
         };
-        // A Send no process stands behind sends as Unbound and is served.
+        // Before Start/binding, Down allocates and journals no outcome.
+        assert_eq!(
+            fixture.nexus.dispatch(Input::Send(send.clone())),
+            Output::Down(send.address.clone())
+        );
+        assert!(fixture.nexus.store.read_send_outcomes().unwrap().is_empty());
+        // Once the target is live, a Send no process stands behind is
+        // admitted as Unbound and is observable.
         {
             use crate::store::metaflow::SeedsMetaflow;
             fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
                 address: send.address.clone(),
-                state: flow_ethos::State::Asleep,
+                state: flow_ethos::State::Awake(fixture.node().flow_id),
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
             });
@@ -7185,7 +7208,7 @@ mod tests {
                 prompt_modules: profile.prompt_modules.clone(),
                 flow_kind: profile.flow_kind.clone(),
                 tool_set: profile.tool_set.clone(),
-                continuity: meta_signal_flow::Continuity::OnDemand,
+                continuity: meta_signal_flow::Continuity::OneShot,
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
@@ -7242,7 +7265,7 @@ mod tests {
                     prompt_modules: staged.profile.prompt_modules.clone(),
                     flow_kind: staged.profile.flow_kind.clone(),
                     tool_set: staged.profile.tool_set.clone(),
-                    continuity: meta_signal_flow::Continuity::OnDemand,
+                    continuity: meta_signal_flow::Continuity::OneShot,
                     refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                     purpose: meta_signal_flow::Purpose(String::new()),
                     records: meta_signal_flow::Records(vec![]),
@@ -7808,8 +7831,16 @@ mod tests {
         // predecessor keeps receiving.
         fixture.register_predecessor("fac697");
         let mut refused = fixture.staged_launch("refused-request", Some("fac697"));
+        use crate::store::metaflow::SeedsMetaflow;
+        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            address: refused.profile.address.clone(),
+            state: flow_ethos::State::Awake(flow_ethos::FlowId("fac697".into())),
+            past: flow_ethos::Past(vec![]),
+            queue: flow_ethos::Queue(vec![]),
+        });
         refused.profile.model_name = flow_ethos::ModelName("claude-fixture".into());
         fixture.configure_model_of(&refused.profile);
+        fixture.native_activity("fac697", crate::generated::memory::SeatActivity::Resting);
         let rejection = fixture.nexus.dispatch(Input::Replace(refused.request()));
         assert_eq!(
             rejection,
@@ -8121,8 +8152,8 @@ mod tests {
 
     /// A flow sends through Flow from the process it runs: the sender is
     /// the metaflow Awake as the flow bound in the caller's pane, the request
-    /// is queued under it, a recipient is the Address the Send names, and a
-    /// process in no bound pane sends nothing.
+    /// to a running recipient is queued under that sender. A process in no
+    /// bound pane is correctly attributed as Unbound.
     #[test]
     fn a_send_is_authenticated_and_primary_coordination_is_refused() {
         use crate::sending::SendsRequests;
@@ -8141,22 +8172,27 @@ mod tests {
         let sibling = address(Aspect::Mind, "flow", Model::Sol);
         let field = address(Aspect::Field, "core", Model::Sol);
         let elsewhere = address(Aspect::Psyche, "flow", Model::Sol);
-        for (held, state) in [
-            (
-                sender.clone(),
-                flow_ethos::State::Awake(flow_ethos::FlowId("a001".into())),
-            ),
-            (sibling.clone(), flow_ethos::State::Asleep),
-            (field.clone(), flow_ethos::State::Asleep),
-            (elsewhere.clone(), flow_ethos::State::Asleep),
-            (
-                address(Aspect::Mind, "core", Model::Astra),
-                flow_ethos::State::Asleep,
-            ),
-        ] {
+        for (target, flow_number) in [(&sibling, 1), (&field, 2), (&elsewhere, 3)] {
+            use crate::generated::memory::SeatActivity;
+            let mut node = fixture.node();
+            node.flow_id = flow_ethos::FlowId(format!("57000{flow_number}"));
+            node.session_id =
+                signal_flow::SessionId(format!("01a0b22c-0000-7000-8000-00000057000{flow_number}"));
+            let flow_id = node.flow_id.clone();
+            node.herdr_route_selection = HerdrRouteSelection::Available(HerdrRoute {
+                herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+                herdr_agent_name: signal_flow::HerdrAgentName(format!("test-agent-{flow_number}")),
+                herdr_pane_id: signal_flow::HerdrPaneId(format!("w1:p7{flow_number}")),
+                herdr_terminal_id: signal_flow::HerdrTerminalId(format!("test-term-{flow_number}")),
+            });
+            assert!(matches!(
+                fixture.nexus.store.register_flow(node),
+                Ok(crate::store::FlowRegistration::Registered(_))
+            ));
+            fixture.native_activity(&flow_id.0, SeatActivity::Working);
             fixture.nexus.store.seed_metaflow(Metaflow {
-                address: held,
-                state,
+                address: target.clone(),
+                state: flow_ethos::State::Awake(flow_id),
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
             });
@@ -8190,7 +8226,7 @@ mod tests {
         ));
         assert!(matches!(
             send(
-                address(Aspect::Mind, "core", Model::Astra),
+                sibling.clone(),
                 Request::Result(flow_ethos::ResultPayload::Answered(
                     flow_ethos::ResultPayload_Answered_Data {
                         logical_delivery_id: flow_ethos::LogicalDeliveryId(String::new()),
@@ -8225,7 +8261,7 @@ mod tests {
                 .all(|byte| byte.is_ascii_digit() || byte.is_ascii_lowercase())
         );
         assert_eq!(queued.sent_by, SentBy::Sender(sender));
-        assert_eq!(queued.delivery, flow_ethos::Delivery::Wake);
+        assert_eq!(queued.delivery, flow_ethos::Delivery::Queue);
         assert_eq!(queued.message, Message::Soft(order.clone()));
         let stranger = MarkedProcess::spawn("sleep", &["30"], "pane-9");
         let stranger =
@@ -8555,9 +8591,8 @@ mod tests {
         );
     }
 
-    /// A Launch starts from the metaflow's declaration in Flow's
-    /// configuration, at its Model's configured native model and effort; an
-    /// undeclared Address is refused before anything launches.
+    /// A profile is composed from the declaration. Only Start can start
+    /// a down address; Launch keeps the declared live replacement path.
     #[test]
     fn a_launch_is_composed_from_the_declaration_or_refused_undeclared() {
         use crate::sending::LaunchesDeclared;
@@ -8586,7 +8621,7 @@ mod tests {
                         ]),
                         flow_kind: signal_flow::FlowKind::Regular,
                         tool_set: signal_flow::ToolSet::Default,
-                        continuity: meta_signal_flow::Continuity::OnDemand,
+                        continuity: meta_signal_flow::Continuity::OneShot,
                         refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                         purpose: meta_signal_flow::Purpose("Publishes the books.".into()),
                         records: meta_signal_flow::Records(vec![meta_signal_flow::RecordPath(
@@ -8614,10 +8649,16 @@ mod tests {
                 "Publish the newest edition.".into(),
             ),
         };
-        let Ok(Input::Start(profile)) = fixture.nexus.declared_launch(launch(declared.clone()))
+        let Ok((profile, None)) = fixture
+            .nexus
+            .declared_profile(launch(declared.clone()), false)
         else {
-            panic!("a declared Address launches as a Start");
+            panic!("a declared down Address has a profile but no predecessor");
         };
+        assert!(matches!(
+            fixture.nexus.declared_launch(launch(declared.clone())),
+            Err(refusal) if *refusal == Output::StartRejected(StartRejection::StartRequired)
+        ));
         assert_eq!(profile.address, declared);
         assert_eq!(
             profile.system_modules.0,
@@ -8640,9 +8681,11 @@ mod tests {
             signal_flow::HerdrSessionName("messaging-build".into())
         );
         fixture.declare_launch_session("declaredSession");
-        let Ok(Input::Start(redeclared)) = fixture.nexus.declared_launch(launch(declared.clone()))
+        let Ok((redeclared, None)) = fixture
+            .nexus
+            .declared_profile(launch(declared.clone()), false)
         else {
-            panic!("a declared Address launches as a Start");
+            panic!("the profile still composes after the launch session changes");
         };
         assert_eq!(
             redeclared.herdr_session_name,
@@ -8660,6 +8703,21 @@ mod tests {
             signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1)),
             "the Launch's Remembering is the profile's"
         );
+        fixture.set_agents(vec![fixture.current_agent()]);
+        fixture.register_with(FlowLifecycle::Active);
+        {
+            use crate::store::metaflow::SeedsMetaflow;
+            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+                address: declared.clone(),
+                state: flow_ethos::State::Awake(fixture.node().flow_id),
+                past: flow_ethos::Past(vec![]),
+                queue: flow_ethos::Queue(vec![]),
+            });
+        }
+        assert!(matches!(
+            fixture.nexus.declared_launch(launch(declared)),
+            Ok(Input::Replace(profile)) if profile.flow_id_option == Some(fixture.node().flow_id)
+        ));
         assert_eq!(
             fixture.nexus.dispatch(Input::Launch(launch(Address {
                 aspect: Aspect::Mind,
@@ -8857,15 +8915,31 @@ mod tests {
                 .write_place_file(&configuration, socket.parent().unwrap());
         }
         let listener = UnixListener::bind(&socket).unwrap();
-        let binary = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("flow-meta");
+        listener.set_nonblocking(true).unwrap();
+        let executable = std::env::current_exe().unwrap();
+        let directory = executable.parent().unwrap();
+        let binary = [Some(directory), directory.parent()]
+            .into_iter()
+            .flatten()
+            .map(|path| path.join("flow-meta"))
+            .find(|path| path.is_file())
+            .expect("build the matching flow-meta client before the process witness");
         std::thread::scope(|scope| {
             let server = scope.spawn(|| {
+                use std::io::ErrorKind;
+                use std::time::{Duration, Instant};
                 for _ in 0..2 {
-                    let (peer, _) = listener.accept().unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    let peer = loop {
+                        match listener.accept() {
+                            Ok((peer, _)) => break peer,
+                            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                                assert!(Instant::now() < deadline, "meta client did not connect");
+                                std::thread::sleep(Duration::from_millis(10));
+                            }
+                            Err(error) => panic!("meta fixture accept failed: {error}"),
+                        }
+                    };
                     Connection {
                         peer,
                         process: None,

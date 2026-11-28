@@ -51,7 +51,6 @@ enum PostReplyOperation {
         event: signal_flow::Event,
         acts: bool,
     },
-    WakeDue(signal_flow::Address),
     SendAdmitted(
         crate::sending::PendingSend,
         Option<crate::store::logical_delivery::PendingAnswerHold>,
@@ -183,7 +182,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 let answer =
                     nexus.dispatch_metaflow_peer(Input::Deliver(request), caller.process.as_ref());
                 let completion = if matches!(answer.response, Output::SendAccepted(_)) {
-                    Completion::AfterAnyWrite(PostReplyOperation::WakeDue(address))
+                    Completion::AfterAnyWrite(PostReplyOperation::DrainAwake(address))
                 } else {
                     Completion::NoPostReplyWork
                 };
@@ -355,11 +354,10 @@ impl PerformsPostReply for PostReplyOperation {
                     );
                 }
             }
-            Self::WakeDue(address) => nexus.wake_due(address),
             Self::SendAdmitted(pending, answer) => {
                 drop(answer);
                 drop(pending.pane_input);
-                nexus.wake_due(pending.address);
+                nexus.drain_awake(&pending.address);
             }
             Self::DrainAwake(address) => nexus.drain_awake(&address),
             Self::SettleThenBoundExisting(bound) => {

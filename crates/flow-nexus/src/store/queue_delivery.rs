@@ -261,17 +261,6 @@ pub trait AccountsQueueDelivery {
         commit: AtomicCommit,
     ) -> AtomicCommit;
 
-    /// A queue entry whose delivery policy changes in place carries its
-    /// retained request evidence with it, in the caller's commit, so every
-    /// later comparison of request, attempt and queue head stays exact.
-    fn follow_queue_entry(
-        &self,
-        address: &Address,
-        before: &flow_ethos::QueueEntry,
-        after: &flow_ethos::QueueEntry,
-        commit: AtomicCommit,
-    ) -> Result<AtomicCommit, StoreError>;
-
     /// On open, aligns a retained request with its queue entry where the
     /// two differ only in delivery policy. Identity, order, request state
     /// and every attempt are kept as they are.
@@ -519,37 +508,6 @@ impl AccountsQueueDelivery for FlowStore {
                 request_state: RequestState::Queued,
             },
         )
-    }
-
-    fn follow_queue_entry(
-        &self,
-        address: &Address,
-        before: &flow_ethos::QueueEntry,
-        after: &flow_ethos::QueueEntry,
-        commit: AtomicCommit,
-    ) -> Result<AtomicCommit, StoreError> {
-        let rows = self.engine.match_records(QueryPlan::key(
-            self.queue_delivery.requests,
-            RecordKey::new(before.logical_delivery_id.clone().0),
-        ))?;
-        let before_evidence = QueueEvidence::Logical(before.clone());
-        let after_evidence = QueueEvidence::Logical(after.clone());
-        match rows.records() {
-            [] => Ok(commit),
-            [request]
-                if request.address == *address && request.queue_evidence == after_evidence =>
-            {
-                Ok(commit)
-            }
-            [request]
-                if request.address == *address && request.queue_evidence == before_evidence =>
-            {
-                let mut followed = request.clone();
-                followed.queue_evidence = after_evidence;
-                Ok(commit.mutate(self.queue_delivery.requests, followed))
-            }
-            _ => Err(StoreError::StateInvariant),
-        }
     }
 
     fn align_followed_requests(&self) -> Result<(), StoreError> {

@@ -1200,7 +1200,6 @@ pub(crate) trait RecordsLogicalDeliveries {
         request_id: &str,
     ) -> Result<Result<(), signal_flow::ArchiveRejection>, StoreError>;
     fn seed_missing_queued_deliveries(&self) -> Result<(), StoreError>;
-    fn force_queue_wake(&self, address: &Address) -> Result<(), StoreError>;
     /// Resolves a public message against durable private evidence; answer
     /// correlation is exact typed data. The request a Send carries, as Flow holds it: a Result or Done is
     /// resolved to the request it names, which must be open, delivered and
@@ -1306,14 +1305,6 @@ pub(crate) trait RecordsLogicalDeliveries {
         &self,
         id: &LogicalDeliveryId,
     ) -> Result<Option<DeliverySnapshot>, StoreError>;
-    /// Marks each request of `queue` that waits, Queued or Retryable,
-    /// `Retryable(cause)`, so its sender sees why it waits; the queue itself
-    /// is untouched. Answers how many changed.
-    fn mark_queue_retryable(
-        &self,
-        queue: &[QueueEntry],
-        cause: signal_flow::RetryCause,
-    ) -> Result<usize, StoreError>;
     /// Under one durable commit, takes `handed`, the head of the metaflow's
     /// queue one hand-over to flow `flow_id` carried, out of the queue and
     /// records `state`, the pane writer's own result, on each request it
@@ -2385,43 +2376,6 @@ impl RecordsLogicalDeliveries for FlowStore {
         self.launch_changes.announce();
         Ok(outcome)
     }
-    fn force_queue_wake(&self, address: &Address) -> Result<(), StoreError> {
-        let _guard = self
-            .logical_deliveries
-            .write_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let Some(mut stored) = self.stored_metaflow(address)? else {
-            return Err(StoreError::StateInvariant);
-        };
-        // An entry already handed to a native attempt keeps the evidence
-        // that attempt carries; only entries not yet handed over change.
-        let handed_over = self
-            .outstanding_delivery(address)?
-            .map(|attempt| attempt.queue_request_id);
-        let mut commit = self.engine.begin_atomic_commit();
-        let mut changed = false;
-        for entry in &mut stored.metaflow.queue.0 {
-            if entry.delivery == flow_ethos::Delivery::Wake
-                || self.queue_request_state(&entry.logical_delivery_id.0)?
-                    == Some(RequestState::InFlight)
-                || handed_over.as_ref().map(|id| id.0.as_str())
-                    == Some(entry.logical_delivery_id.0.as_str())
-            {
-                continue;
-            }
-            let before = entry.clone();
-            entry.delivery = flow_ethos::Delivery::Wake;
-            commit = self.follow_queue_entry(address, &before, entry, commit)?;
-            changed = true;
-        }
-        if changed {
-            self.engine
-                .commit_atomic(commit.mutate(self.metaflows, stored))?;
-            self.launch_changes.announce();
-        }
-        Ok(())
-    }
     fn resolve_sendable_message(
         &self,
         message: signal_flow::SendableMessage,
@@ -3009,34 +2963,6 @@ impl RecordsLogicalDeliveries for FlowStore {
             crate::generated::transitions::ReceiptTurn::Running,
             self.engine.begin_atomic_commit(),
         )
-    }
-    fn mark_queue_retryable(
-        &self,
-        queue: &[QueueEntry],
-        cause: signal_flow::RetryCause,
-    ) -> Result<usize, StoreError> {
-        let mut changed = 0;
-        for entry in queue {
-            let Some(snapshot) = self.logical_delivery_snapshot(&entry.logical_delivery_id)? else {
-                continue;
-            };
-            let retryable = DeliveryState::Retryable(cause.clone());
-            if snapshot.delivery_state != retryable
-                && matches!(
-                    snapshot.delivery_state,
-                    DeliveryState::Queued | DeliveryState::Retryable(_)
-                )
-            {
-                self.commit_logical_transition(
-                    &entry.logical_delivery_id,
-                    retryable,
-                    crate::generated::transitions::ReceiptTurn::Running,
-                    self.engine.begin_atomic_commit(),
-                )?;
-                changed += 1;
-            }
-        }
-        Ok(changed)
     }
     fn commit_logical_transition_at(
         &self,

@@ -154,7 +154,7 @@ impl DispatchesRecipientRetries for RunningNexus {
                 .remove(&FlowStore::address_record_key(address));
             if let State::Awake(id) = &row.state
                 && route.as_deref() == Some(id.0.as_str())
-                && crate::waking::ReadsRestedRefresh::refresh_due_on_route(self, &id.0, address)
+                && crate::waking::ReadsRestedRefresh::settlement_due_on_route(self, &id.0, address)
             {
                 drop(_turn);
                 self.settle_stopped(&id.0);

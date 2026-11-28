@@ -30,9 +30,8 @@
 //!
 //! The recipient state and priority determine submission: an Awake seat
 //! receives HardAbrupt and MiddleAbrupt now, and Soft at its next idle event
-//! unless it rests already. An Asleep metaflow is woken by the request's
-//! kind, whatever its priority ([`crate::request_waking`]): a Notice alone
-//! waits in its queue for the next waking.
+//! unless it rests already. A call to an address with no running flow
+//! answers Down without admitting or keeping the message.
 
 use crate::caller::NamesRootThread;
 use crate::codex::{
@@ -52,14 +51,14 @@ use crate::generated::send_tool::{
 use crate::generated::turn_ledger::{LedgerEvent, ThreadStanding};
 use crate::launching::NamesTopic;
 use crate::live::HoldsLiveValue;
-use crate::sending::{AdmitsSendPayload, MintsId};
+use crate::sending::{AdmitsSendPayload, MintsId, SendsRequests};
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::restart::RecordsRestarts;
 use crate::store::send_call::KeepsSendCalls;
 use crate::store::{NamesLiveFlow, ReadsFlowRoles, ReadsFlowRows};
 use crate::submission::NotesAppServerMessage;
-use crate::waking::{RestsEndedAwake, SleepsAndWakesSeats};
+use crate::waking::SleepsAndWakesSeats;
 use crate::{HoldsStopRequest, RunningNexus, store::AnnouncesLaunchChanges};
 use datom_codec::Datomizable;
 use protos::{Compactable, Protosizable};
@@ -84,7 +83,7 @@ impl DeclaresSendTool for SendTool {
         serde_json::json!({
             "type": "function",
             "name": Self::tool_name().0,
-            "description": "Send one request from this flow to the flow at a metaflow Address. Priority determines interruption and whether an asleep recipient wakes. An Order takes no answer. Result answers a Question, naming its id in request. The answer is a durable logical-delivery outcome or a typed refusal.",
+            "description": "Send one request from this flow to the flow at a metaflow Address. Priority determines how a running recipient is interrupted. Down means no flow is running at the address; nothing was kept. An Order takes no answer. Result answers a Question, naming its id in request. The answer is a durable logical-delivery outcome or a typed refusal.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -201,6 +200,7 @@ impl JournalsSendInvocations for RunningNexus {
     fn journal_send_invocation(&self, call: &ToolCall, outcome: SendOutcome) -> SendOutcome {
         let _ = call;
         let status = match &outcome {
+            SendOutcome::Down(_) => return outcome,
             SendOutcome::Accepted(_) => "Accepted",
             SendOutcome::LegacyUnknown(_) => "LegacyUnknown",
             SendOutcome::Archived(_) => "Archived",
@@ -394,6 +394,7 @@ enum VisibleToolOutcome {
     Archived(VisibleToolLegacyUnknown),
     Refused(SendRefusal),
     Kept(VisibleToolKept),
+    Down(Address),
 }
 
 trait ProjectsToolOutcome {
@@ -427,6 +428,7 @@ impl ProjectsToolOutcome for SendOutcome {
                     target: value.target.clone().0,
                 })
             }
+            SendOutcome::Down(value) => VisibleToolOutcome::Down(value.0.clone()),
             SendOutcome::Refused(value) => VisibleToolOutcome::Refused(value.clone()),
             SendOutcome::Kept(value) => VisibleToolOutcome::Kept(VisibleToolKept {
                 sender: value.sent_by.clone(),
@@ -589,6 +591,11 @@ impl HandlesSendCall for RunningNexus {
                     content_sha256.0,
                 );
             }
+            match self.confirmed_running_recipient(&arguments.target.0) {
+                Ok(Some(_)) => {}
+                Ok(None) => return SendOutcome::Down(arguments.target),
+                Err(error) => return store_refused(error),
+            }
             let Some(now) = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .ok()
@@ -637,6 +644,13 @@ impl HandlesSendCall for RunningNexus {
                     Err(error) => return store_refused(error),
                 }
             };
+            if target != arguments.target {
+                match self.confirmed_running_recipient(&target.0) {
+                    Ok(Some(_)) => {}
+                    Ok(None) => return SendOutcome::Down(target),
+                    Err(error) => return store_refused(error),
+                }
+            }
             let logged = message.clone();
             let admitted_at = std::time::SystemTime::now();
             let outcome = self
@@ -659,9 +673,6 @@ impl HandlesSendCall for RunningNexus {
                     }
                     .log_line()
                 );
-                // Restore a formerly-awake target only after its logical
-                // delivery and exact tool-call result are durable.
-                self.rest_ended_awake(&target.0);
             }
             outcome
         })();

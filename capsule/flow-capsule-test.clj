@@ -48,17 +48,16 @@
        (= "capsule-0.40.7-20261029T201500Z"
           (flow-capsule/witness-name "flow-nexus 0.40.7" (java.time.Instant/parse "2026-10-29T20:15:00.123Z"))))
 
-;; A wake hands an asleep seat its whole queue as one vector datom, each
-;; entry its own id, sender and priority, oldest first; the flow's first
-;; turn holds it after the context it is composed into.
+;; The incumbent's historical transcript can still carry one vector of
+;; previously admitted requests, each with id, sender and priority.
 (let [turn (str "Purpose of the seat.\n\n"
                 "[ { logical-delivery-00000000000000000007 Sender.{ Psyche test Opus } Soft.Notice.«First of two. Tag w1.» }"
                 " { logical-delivery-00000000000000000009 Flow Soft.Order.«Second of two. Tag w2.» } ]")]
-  (check "a waking reads as one vector of its entries, oldest first"
+  (check "an incumbent batch reads as one vector of entries, oldest first"
          (= [{:id "logical-delivery-00000000000000000007" :sender "Sender Psyche test Opus" :priority "Soft"}
              {:id "logical-delivery-00000000000000000009" :sender "Flow" :priority "Soft"}]
             (flow-capsule/waking-entries turn)))
-  (check "a turn holding no waking reads no entries"
+  (check "a turn with no batch reads no entries"
          (nil? (flow-capsule/waking-entries "Purpose of the seat. Tag w1.")))
   (check "two prompts of one entry each are not one vector of both"
          (= ["logical-delivery-00000000000000000007"]
@@ -125,7 +124,7 @@
           (flow-capsule/split-replay "Configure.Nexus.{ a }\n\nConfigure.Metaflows.[ { «two\nlines» } ]\n")))
 
 ;; The takeover's declarations: every seat it keeps Awake is Maintained, a
-;; Codex Sol and an asleep OnDemand Fable are declared, and the old
+;; Codex Sol and an asleep OneShot Fable are declared, and the old
 ;; Nexus is not given DefaultMinutes, which it does not know, and takes the
 ;; permaflows' leave-outs as a LeaveOuts family; the replay to the new Nexus
 ;; is the same declarations with DefaultMinutes and the leave-outs in place.
@@ -133,9 +132,9 @@
              "Configure.Models.[ { Opus haiku } { Terra luna } ]"
              "Configure.DefaultMinutes.30"
              (str "Configure.Metaflows.[ { { Psyche test Opus } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"
-                  " { { Psyche test Sonnet } None [] [ spirit:knowing:0 ] [] Regular Default OnDemand Automatic «» [] }"
-                  " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OnDemand Automatic «» [] }"
-                  " { { Mind test Terra } None [ CodexAgentsMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] OnDemand Automatic «» [] } ]")]
+                  " { { Psyche test Sonnet } None [] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
+                  " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] }"
+                  " { { Mind test Terra } None [ CodexAgentsMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
       {:keys [old replay]} (flow-capsule/takeover-configuration lines)
       metaflows (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") old))]
   (check "the old Nexus is not given DefaultMinutes"
@@ -149,18 +148,22 @@
   (check "the replay's Codex Sol leaves out what the Codex Terra does, in place"
          (clojure.string/includes?
           (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))
-          "{ { Mind test Sol } None [ CodexAgentsMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"))
+          "{ { Mind test Sol } None [ CodexAgentsMd ] [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }"))
   (check "the old declarations omit the new workspace position and the replay keeps it"
          (and (not (clojure.string/includes? metaflows "} None ["))
               (clojure.string/includes?
                (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))
                "} None [")))
-  (check "no kept seat is OnDemand but the asleep Fable"
+  (check "the old profile retains its historical continuity name"
          (= 1 (count (re-seq #"OnDemand" metaflows))))
-  (check "the asleep Fable is declared OnDemand"
-         (clojure.string/includes? metaflows "{ { Psyche test Fable } [ spirit:knowing:0 ] [] Regular Default OnDemand Automatic «» [] }"))
+  (check "the asleep Fable is declared OnDemand only to the predecessor"
+         (str/includes? metaflows "{ { Psyche test Fable } [ spirit:knowing:0 intent:work:0 ] [] Regular Default OnDemand Automatic «» [] }"))
+  (check "the replay declares the dormant Fable OneShot, without its prior wake choice"
+         (let [new (first (filter #(str/starts-with? % "Configure.Metaflows.") replay))]
+           (and (not (str/includes? new "OnDemand"))
+                (str/includes? new "{ { Psyche test Fable } None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }"))))
   (check "a Codex Sol is declared Maintained"
-         (clojure.string/includes? metaflows "{ { Mind test Sol } [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"))
+         (clojure.string/includes? metaflows "{ { Mind test Sol } [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"))
   (check "the Codex Sol runs the Codex Terra's model"
          (clojure.string/includes? (first (filter #(clojure.string/starts-with? % "Configure.Models.") old))
                                    "{ Sol luna }"))
@@ -352,6 +355,8 @@
 (check "a queued Notice's id is read from its SendAccepted"
        (= "logical-delivery-00000000000000000009"
           (flow-capsule/accepted-id "SendAccepted.{ logical-delivery-00000000000000000009 9 Queued }")))
+(check "admission reads the current public request id, not its delivery cursor"
+       (= "qwr7" (flow-capsule/accepted-id "SendAccepted.{ qwr7 202 Queued }")))
 (check "a refused Send has no id"
        (nil? (flow-capsule/accepted-id "Refused.Unknown.Address.{ Psyche test Fable }")))
 (check "a queue holds an id only where the id is written"
@@ -425,32 +430,70 @@
        (= "Configure.Nexus.{ 60 None flow-testing }"
           (flow-capsule/fill "Configure.Nexus.{ 60 None @HERDR_SESSION@ }")))
 
-;; Scenario 20 needs a seat that takes its whole queue on a wake: a Regular
-;; OnDemand seat (a Simplified seat takes its oldest alone).
-(let [metaflows (str "Configure.Metaflows.[ { { Psyche test Sonnet } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OnDemand Automatic «» [] }"
-                     " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OnDemand Automatic «» [] } ]")]
-  (check "a seat's declaration reads its FlowKind and wake policy"
-         (= ["Regular" "OnDemand"] (flow-capsule/seat-declaration metaflows "{ Psyche test Sonnet }")))
+;; Scenario 20 starts a Regular OneShot explicitly, after refusing Sends.
+(let [metaflows (str "Configure.Metaflows.[ { { Psyche test Sonnet } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
+                     " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
+  (check "a seat's declaration reads its FlowKind and continuity"
+         (= ["Regular" "OneShot"] (flow-capsule/seat-declaration metaflows "{ Psyche test Sonnet }")))
   (check "a Simplified seat reads as Simplified"
-         (= ["Simplified" "OnDemand"] (flow-capsule/seat-declaration metaflows "{ Psyche test Haiku }"))))
+         (= ["Simplified" "OneShot"] (flow-capsule/seat-declaration metaflows "{ Psyche test Haiku }"))))
+(let [address "{ Psyche test Sonnet }"
+      after-stop {:state :asleep :flow nil :past ["abcdef"] :queue []}
+      before-panes #{"w1:p1"}
+      replies ["Down.{ Psyche test Sonnet }" "Down.{ Psyche test Sonnet }"]]
+  (check "Send is the new two-field request, never a wake choice"
+         (= "Send.{ { Psyche test Sonnet } MiddleAbrupt.Order.«test» }"
+            (flow-capsule/send-datom address "MiddleAbrupt.Order.«test»")))
+  (check "a down address with no birth and no queue passes"
+         (flow-capsule/down-without-custody? address after-stop after-stop before-panes before-panes replies))
+  (check "Down is not admission and carries no request id"
+         (nil? (flow-capsule/accepted-id (first replies))))
+  (check "a Down reply for a different address cannot pass"
+         (not (flow-capsule/down-without-custody? address after-stop after-stop before-panes before-panes
+                                                 ["Down.{ Psyche test Haiku }"])))
+  (check "a Down reply with a retained message cannot pass"
+         (not (flow-capsule/down-without-custody? address after-stop (assoc after-stop :queue ["message"])
+                                                 before-panes before-panes replies)))
+  (check "a Down reply with a new pane or predecessor cannot pass"
+         (and (not (flow-capsule/down-without-custody? address after-stop after-stop before-panes
+                                                      (conj before-panes "w9:p1") replies))
+              (not (flow-capsule/down-without-custody? address after-stop (assoc after-stop :past ["abcdef" "123456"])
+                                                      before-panes before-panes replies)))))
+
+(let [address "{ Psyche test Sonnet }"
+      lines ["Configure.Models.[ { Sonnet claude-haiku-5-5 } ]"
+             "Configure.ModelEfforts.[ { Sonnet High } ]"
+             (str "Configure.Metaflows.[ { " address
+                  " None [] [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] "
+                  "Regular Explicit.[] OneShot Automatic «Seat purpose.» [] Default } ]")]]
+  (check "only an explicit typed Start starts this fixture, with no predecessor or queued work"
+         (= (str "Start.{ explicit [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] Predecessors.0 "
+                 address " claude-haiku-5-5 «high» None flow-testing None Regular Explicit.[] "
+                 "«Seat purpose.\n\nDo the work.» }")
+            (flow-capsule/start-datom lines address "Do the work." "explicit")))
+  (check "an unconfigured fixture cannot silently start with guessed settings"
+         (try (flow-capsule/start-datom lines "{ Psyche test Haiku }" "Do the work." "explicit")
+              false
+              (catch clojure.lang.ExceptionInfo _ true))))
+
 ;; and configure.datom declares scenario 20's seat so, where the file is
 ;; beside this one (the Nix check holds each file alone, so there it is not).
 (let [datoms (fs/file (fs/parent (fs/canonicalize *file*)) "configure.datom")]
   (if (fs/exists? datoms)
-    (check "scenario 20's seat is declared Regular OnDemand in configure.datom"
-           (= ["Regular" "OnDemand"]
+    (check "scenario 20's seat is declared Regular OneShot in configure.datom"
+           (= ["Regular" "OneShot"]
               (flow-capsule/seat-declaration (first (filter #(str/starts-with? % "Configure.Metaflows.")
                                                             (str/split-lines (slurp datoms))))
-                                             flow-capsule/waking-seat)))
+                                             flow-capsule/down-seat)))
     (println "skip | scenario 20's seat in configure.datom: no configure.datom beside this file")))
 
 (let [before (str "Configure.Metaflows.["
-                  " { { Psyche test Sonnet } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OnDemand Automatic «» [] Default }"
-                  " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OnDemand Automatic «» [] Default } ]")
+                  " { { Psyche test Sonnet } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+                  " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")
       address "{ Psyche test Sonnet }"
       after (str "Configure.Metaflows.["
-                 " { { Psyche test Sonnet } None [ ClaudeMd ] [ vision:no-such-module-2a9116:0 ] [] Regular Default OnDemand Automatic «» [] Default }"
-                 " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OnDemand Automatic «» [] Default } ]")]
+                 " { { Psyche test Sonnet } None [ ClaudeMd ] [ vision:no-such-module-2a9116:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+                 " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")]
   (check "the missing-module scenario replaces a present module for only its exact seat"
          (= after (flow-capsule/with-missing-seat-module before address)))
   (check "the missing-module scenario refuses to leave an already changed seat unchanged"

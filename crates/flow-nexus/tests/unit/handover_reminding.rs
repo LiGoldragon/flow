@@ -113,7 +113,7 @@ fn window_requires_boundary_qualified_current_flow_touch() {
 }
 
 #[test]
-fn runtime_tick_admits_due_middle_abrupt_notice_and_wakes_recipient() {
+fn runtime_tick_delivers_due_middle_abrupt_notice_to_a_running_seat() {
     use super::NexusFixture;
     use crate::store::context::RecordsContextSize;
     use crate::store::handover_reminders::{
@@ -478,7 +478,7 @@ fn stop_measurement_opens_first_warning_before_the_next_timer_tick() {
         });
         declare_seat(
             &fixture,
-            Continuity::OnDemand,
+            Continuity::Maintained,
             vec!["spirit:core:0".into(), "intent:flow:0".into()],
         );
         seat_metaflow(&fixture, vec![]);

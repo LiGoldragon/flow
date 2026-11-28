@@ -5349,33 +5349,9 @@ impl RecordsFlowLifecycle for FlowStore {
             return Ok(false);
         }
         flow.flow_lifecycle = FlowLifecycle::Exited;
-        // A Maintained metaflow whose flow went without Flow or an owner
-        // ending it is owed a successor, in the same write.
-        let owed = match self.address_hold(flow_id)? {
-            Some(_) => None,
-            None => metaflow::SleepsMetaflows::metaflow_awake_as(self, flow_id)?,
-        };
-        // A flow that ends before its launch was confirmed gives back the
-        // Address it held; a confirmed one puts its metaflow to sleep.
+        // An exit ends the seat. Recording it never authorizes another
+        // native launch, regardless of the declaration's continuity.
         let commit = self.engine.begin_atomic_commit().mutate(self.flows, flow);
-        let commit = match owed {
-            Some(metaflow)
-                if successor::ReadsContinuity::continuity(self, &metaflow.address)?
-                    == meta_signal_flow::Continuity::Maintained =>
-            {
-                successor::OwesSuccessors::owing_successor(
-                    self,
-                    successor::SuccessorIntent {
-                        address: metaflow.address,
-                        predecessor: crate::generated::memory::Predecessor(flow_id.to_owned()),
-                        succession_cause: successor::SuccessionCause::Exit,
-                        launch_request_id: signal_flow::LaunchRequestId(String::new()),
-                    },
-                    commit,
-                )?
-            }
-            _ => commit,
-        };
         let commit = self.ended_at_address(flow_id, commit)?;
         self.flow_end_committed(flow_id, commit)?;
         Ok(true)

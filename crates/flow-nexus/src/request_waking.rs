@@ -1,38 +1,25 @@
-//! What wakes a sleeping permaflow: the request's kind. A request for an
-//! Asleep metaflow, an Order, Question, Task, Living, Result or Done, starts
-//! a fresh flow with the metaflow's whole queue, oldest first; a Notice
-//! alone waits in the queue for the next waking. A Reminder wakes by the
-//! mark Flow records when it queues it: a Reminder a flow asked for with
-//! Remind is marked Wake, as the request its asker would have sent; a
-//! Task's reminder, from Flow, is marked Queue and waits for its sender's
-//! next waking, as a Notice does.
+//! Request classification for the next turn of a running seat. The
+//! historical names `WakesSleepingPermaflow`, `Delivery::Wake` and
+//! `Delivery::Queue` remain for API and durable-data compatibility.
+//! `Wake` means work eligible to start a turn in an already-running seat;
+//! `Queue` may wait and travel with the next eligible work. Neither record
+//! grants permission to start a new seat at a down address.
 //!
-//! Priority has no part in the decision. It says how an Awake seat receives
-//! the request: HardAbrupt interrupts, MiddleAbrupt arrives at the next tool
-//! boundary, Soft at the seat's rest.
-//!
-//! Every place that decides whether a sleeping permaflow wakes asks this one
-//! trait: the Send and the locked Deliver as they choose to start the
-//! recipient at once, the queue a wake is due for (`wake_is_due`, which the
-//! Codex send tool, Remind, a Push and the Nexus's start all reach), and the
-//! open requests a refresh carries to the successor it owes.
-//!
-//! A queue entry records the decision as its `Delivery`, Wake or Queue, when
-//! it is admitted. The owner's `Deliver`, the hand override, marks every
-//! entry it finds Wake (`force_queue_wake`), so an Asleep metaflow it is
-//! asked to deliver is woken whatever its queue holds; a `Push` adds no mark
-//! and wakes by the kinds the queue holds. A queued entry wakes by its kind
-//! or by its mark.
+//! An Order, Question, Task, Living, Result or Done is eligible. A Notice
+//! waits unless an abrupt priority makes it due. A Reminder follows the
+//! durable mark applied at admission. HardAbrupt interrupts; MiddleAbrupt
+//! and Soft still use their own running-seat delivery boundaries.
 
 use flow_ethos::Delivery;
 use signal_flow::{Message, QueueEntry, Request, SendableMessage, SendableRequest};
 
-/// Whether a request wakes the sleeping permaflow it is queued for.
+/// Historical name for whether queued work can begin a turn in a running
+/// seat at rest. It cannot start a seat.
 pub trait WakesSleepingPermaflow {
     fn wakes_sleeping_permaflow(&self) -> bool;
 
-    /// How the request is recorded in its metaflow's queue: Wake when it
-    /// wakes a sleeping permaflow, Queue when it waits for the next waking.
+    /// How work persists once admitted: Wake is due for a running seat,
+    /// Queue may wait to be carried with other work.
     fn queued_delivery(&self) -> Delivery {
         if self.wakes_sleeping_permaflow() {
             Delivery::Wake
@@ -94,7 +81,7 @@ impl WakesSleepingPermaflow for QueueEntry {
     }
 }
 
-/// Whether a queue holds a request that wakes its sleeping permaflow.
+/// Whether a queue has work eligible for a running seat at rest.
 pub trait HoldsWakingRequest {
     fn holds_waking_request(&self) -> bool;
 }

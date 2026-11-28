@@ -49,42 +49,27 @@ impl RecordsWitnessedExit for RunningNexus {
         use crate::generated::operation::{Operation, Outcome, Record_Data};
         use crate::performing::Performs;
         use crate::restarting::FencesSeatEvents;
-        use crate::store::metaflow::SleepsMetaflows;
-        use crate::waking::SleepsAndWakesSeats;
-        let address = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if !matches!(
-                self.store.current_seat(flow_id),
-                Ok(crate::store::current_seat::CurrentSeatRead::Known(_))
-            ) {
-                return;
-            }
-            if !self.witness_holds(flow_id, witness) {
-                eprintln!(
-                    "flow-nexus: flow {flow_id} was seen gone where it no longer runs; no exit is recorded"
-                );
-                return;
-            }
-            let address = self
-                .store
-                .metaflow_awake_as(flow_id)
-                .ok()
-                .flatten()
-                .map(|metaflow| metaflow.address);
-            if self.perform(Operation::Record(Record_Data::Exited(signal_flow::FlowId(
-                flow_id.to_owned(),
-            )))) != Outcome::Recorded
-            {
-                eprintln!("flow-nexus: flow {flow_id} seen gone but not recorded Exited");
-                return;
-            }
-            address
-        };
-        if let Some(address) = address {
-            self.wake_due(address);
+        let _turn = self
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !matches!(
+            self.store.current_seat(flow_id),
+            Ok(crate::store::current_seat::CurrentSeatRead::Known(_))
+        ) {
+            return;
+        }
+        if !self.witness_holds(flow_id, witness) {
+            eprintln!(
+                "flow-nexus: flow {flow_id} was seen gone where it no longer runs; no exit is recorded"
+            );
+            return;
+        }
+        if self.perform(Operation::Record(Record_Data::Exited(signal_flow::FlowId(
+            flow_id.to_owned(),
+        )))) != Outcome::Recorded
+        {
+            eprintln!("flow-nexus: flow {flow_id} seen gone but not recorded Exited");
         }
     }
 }

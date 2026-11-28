@@ -833,9 +833,17 @@ impl RestartsInSteps for RunningNexus {
             }
         }
         use crate::store::current_seat::{CurrentSeatRead, RecordsCurrentSeats};
-        if matches!(self.store.current_seat(flow_id), Ok(CurrentSeatRead::Known(row)) if !row.background_work.0.is_empty())
-        {
-            return Err(Box::new(self.queue_restart(&address, flow_id)));
+        match self.store.current_seat(flow_id) {
+            Ok(CurrentSeatRead::Known(row)) => {
+                if row.seat_standing == crate::generated::memory::SeatStanding::Ended {
+                    return refused(RestartRefusal::Asleep);
+                }
+                if !row.background_work.0.is_empty() {
+                    return Err(Box::new(self.queue_restart(&address, flow_id)));
+                }
+            }
+            Ok(CurrentSeatRead::NoRecord) => {}
+            Err(error) => return Err(Box::new(error.refused())),
         }
         let presence = self.herdr.pane_presence(&node);
         match presence {
@@ -889,11 +897,15 @@ impl RestartsInSteps for RunningNexus {
                     .answer(flow_id),
             ));
         };
-        // With its pane gone there is nothing to close: the harness is
-        // proven exited by its birth now, or the restart is refused.
-        if presence == PanePresence::Absent {
+        // A fresh Restart cannot bring an ended flow back. If the pane
+        // is missing or bare, check the old birth before admitting it.
+        // A Restart already recorded while live recovers above.
+        if matches!(presence, PanePresence::Absent | PanePresence::Bare) {
             let proof = process.exit_proof(&ProcFs);
-            if !matches!(proof, ExitProof::Exited(_)) {
+            if matches!(proof, ExitProof::Exited(_)) {
+                return refused(RestartRefusal::Asleep);
+            }
+            if presence == PanePresence::Absent {
                 eprintln!(
                     "flow-nexus: restart of flow {flow_id} refused: {:?}: its pane is gone and its harness, pid {} started {}, is {proof:?}",
                     MissingExit::ExitUnproven,

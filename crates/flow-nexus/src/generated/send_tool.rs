@@ -135,6 +135,7 @@ pub enum SendOutcome {
     Archived(Archived_Data),
     Refused(SendRefusal),
     Kept(Kept_Data),
+    Down(Target),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -55,17 +55,14 @@ fn rendered_native_prompt_budget_counts_multibyte_utf8_bytes() {
 }
 
 #[test]
-fn an_existing_sleeping_recipient_keeps_admitted_work_when_its_wake_is_unconfigured() {
-    use super::{
-        ControlsHerdrSnapshot, MarkedProcess, NexusFixture, bind_existing_caller, codex_agent_in,
-    };
+fn an_abrupt_direct_send_to_a_down_or_unknown_address_is_not_admitted() {
+    use super::NexusFixture;
     use crate::sending::SendsRequests;
-    use crate::store::FlowStore;
+    use crate::store::counters::ConfiguresCounters;
     use crate::store::metaflow::SeedsMetaflow;
-    use signal_flow::{Message, Metaflow, Output, SendRequest};
+    use signal_flow::{Metaflow, Output, SendRequest, SendableMessage, SendableRequest};
+
     let fixture = NexusFixture::new();
-    bind_existing_caller(&fixture, "a001", "pane-1");
-    fixture.set_agents(vec![codex_agent_in("pane-1", "terminal-pane-1")]);
     let target = Address {
         aspect: Aspect::Mind,
         topic: flow_ethos::Topic("directTarget".into()),
@@ -77,74 +74,27 @@ fn an_existing_sleeping_recipient_keeps_admitted_work_when_its_wake_is_unconfigu
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
-    let caller = MarkedProcess::spawn("sleep", &["30"], "pane-1");
-    let peer = FlowStore::process_identity_for_pid(caller.0.id()).unwrap();
-    let answer = fixture.nexus.send_request(
-        SendRequest {
-            address: target.clone(),
-            sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
-                "wake when configured".into(),
-            ))),
-        },
-        Some(&peer),
-    );
-    assert!(
-        matches!(
-            answer.response,
-            Output::Failed(signal_flow::VisibleSendFailure::Admitted(
-                signal_flow::VisibleSendFailure_Admitted_Data {
-                    visible_send_failure_reason: signal_flow::VisibleSendFailureReason::NotSent(_),
-                    ..
-                }
-            ))
-        ),
-        "{:?}",
-        answer.response
-    );
-    assert_eq!(
-        fixture
-            .nexus
-            .store
-            .metaflow(&target)
-            .unwrap()
-            .unwrap()
-            .queue
-            .0
-            .len(),
-        1,
-        "wake configuration failure never discards admitted work"
-    );
     let unknown = Address {
         topic: flow_ethos::Topic("unknownDirectTarget".into()),
         ..target.clone()
     };
-    let answer = fixture.nexus.send_request(
-        SendRequest {
-            address: unknown.clone(),
-            sendable_message: signal_flow::SendableMessage::HardAbrupt(
-                signal_flow::SendableRequest::Notice("no hidden queue".into()),
-            ),
-        },
-        Some(&peer),
-    );
-    assert!(matches!(
-        answer.response,
-        Output::Failed(signal_flow::VisibleSendFailure::Unadmitted(
-            signal_flow::VisibleSendFailureReason::RecipientUnavailable(_)
-        ))
-    ));
+    let counters = fixture.nexus.store.counters().unwrap();
+    for address in [target.clone(), unknown.clone()] {
+        let answer = fixture.nexus.send_request(
+            SendRequest {
+                address: address.clone(),
+                sendable_message: SendableMessage::HardAbrupt(SendableRequest::Order(
+                    "Do not retain".into(),
+                )),
+            },
+            None,
+        );
+        assert_eq!(answer.response, Output::Down(address));
+        assert!(answer.pending.is_none());
+    }
+    assert_eq!(fixture.nexus.store.counters().unwrap(), counters);
     assert!(fixture.nexus.store.metaflow(&unknown).unwrap().is_none());
-    let queued = fixture.nexus.send_request(
-        SendRequest {
-            address: target.clone(),
-            sendable_message: signal_flow::SendableMessage::Soft(
-                signal_flow::SendableRequest::Notice("explicit durable queue".into()),
-            ),
-        },
-        Some(&peer),
-    );
-    assert!(matches!(queued.response, Output::SendAccepted(_)));
-    assert_eq!(
+    assert!(
         fixture
             .nexus
             .store
@@ -153,8 +103,7 @@ fn an_existing_sleeping_recipient_keeps_admitted_work_when_its_wake_is_unconfigu
             .unwrap()
             .queue
             .0
-            .len(),
-        2
+            .is_empty()
     );
 }
 
@@ -168,19 +117,23 @@ fn an_admitted_send_holds_archive_until_its_answer_object_is_released() {
     use crate::store::logical_delivery::RecordsLogicalDeliveries;
     use crate::store::metaflow::SeedsMetaflow;
     use crate::store::queue_delivery::AccountsQueueDelivery;
-    use signal_flow::{Message, Metaflow, PrivateSendResponse, SendRequest};
+    use signal_flow::{FlowLifecycle, Message, Metaflow, PrivateSendResponse, SendRequest};
 
     let fixture = NexusFixture::new();
     bind_existing_caller(&fixture, "a001", "pane-1");
-    fixture.set_agents(vec![codex_agent_in("pane-1", "terminal-pane-1")]);
+    fixture.set_agents(vec![
+        codex_agent_in("pane-1", "terminal-pane-1"),
+        fixture.current_agent(),
+    ]);
     let target = Address {
         aspect: Aspect::Mind,
         topic: flow_ethos::Topic("answerHoldTarget".into()),
         model: Model::Sol,
     };
+    fixture.register_with(FlowLifecycle::Active);
     fixture.nexus.store.seed_metaflow(Metaflow {
         address: target.clone(),
-        state: flow_ethos::State::Asleep,
+        state: flow_ethos::State::Awake(fixture.node().flow_id),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
@@ -229,7 +182,7 @@ fn an_admitted_send_holds_archive_until_its_answer_object_is_released() {
 }
 
 #[test]
-fn direct_start_preflight_materializes_only_configured_working_state() {
+fn direct_send_lease_never_materializes_a_down_address() {
     use super::NexusFixture;
     use crate::sending::CompletesDirectSends;
     use crate::store::ManagesMetaflowState;
@@ -239,7 +192,7 @@ fn direct_start_preflight_materializes_only_configured_working_state() {
         topic: flow_ethos::Topic("newConfiguredDirect".into()),
         model: Model::Sol,
     };
-    assert!(fixture.nexus.direct_send_lease(&target).is_err());
+    assert!(matches!(fixture.nexus.direct_send_lease(&target), Ok(None)));
     assert!(fixture.nexus.store.metaflow(&target).unwrap().is_none());
     let declaration = meta_signal_flow::ConfigureMetaflow {
         effort: meta_signal_flow::Effort::Default,
@@ -252,7 +205,7 @@ fn direct_start_preflight_materializes_only_configured_working_state() {
         prompt_modules: signal_flow::PromptModules(vec![]),
         flow_kind: signal_flow::FlowKind::Regular,
         tool_set: signal_flow::ToolSet::Default,
-        continuity: meta_signal_flow::Continuity::OnDemand,
+        continuity: meta_signal_flow::Continuity::OneShot,
         refresh_mode: meta_signal_flow::RefreshMode::Automatic,
         purpose: meta_signal_flow::Purpose(String::new()),
         records: meta_signal_flow::Records(vec![]),
@@ -274,19 +227,13 @@ fn direct_start_preflight_materializes_only_configured_working_state() {
             declaration.clone(),
         ]))
         .unwrap();
-    let lease = fixture
-        .nexus
-        .direct_send_lease(&target)
-        .expect("configured address can start");
-    let working = fixture.nexus.store.metaflow(&target).unwrap().unwrap();
-    assert_eq!(working.state, flow_ethos::State::Asleep);
-    assert!(working.queue.0.is_empty());
+    assert!(matches!(fixture.nexus.direct_send_lease(&target), Ok(None)));
+    assert!(fixture.nexus.store.metaflow(&target).unwrap().is_none());
     use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
     assert_eq!(
         fixture.nexus.store.metaflow_declaration(&target).unwrap(),
         Some(declaration)
     );
-    drop(lease);
 }
 
 #[test]
@@ -379,7 +326,7 @@ fn a_task_is_admitted_only_with_minutes_above_zero_and_a_reachable_deadline() {
 
 /// The world a CLI send runs in: the flow CLI built beside this test, the
 /// sending seat 5e4de7 Awake as `{ Field flow Terra }` in pane w5:p1, which
-/// Herdr shows, and the recipient `{ Mind flow Sol }` Asleep; the Nexus
+/// Herdr shows, and the recipient `{ Mind flow Sol }` running; the Nexus
 /// serving its ordinary socket, and its meta socket, in the fixture
 /// directory.
 struct CliWorld {
@@ -417,9 +364,8 @@ trait ServesCliWorld: Sized {
 
 impl ServesCliWorld for CliWorld {
     fn serving() -> Self {
-        use super::NexusFixture;
         use super::waking::{ended_claude, metaflow};
-        use crate::fixture_executable::{FixtureExecutable, InstallsScript};
+        use super::{ControlsHerdrSnapshot, NexusFixture};
         use crate::store::RegistersFlowIdentity;
         use crate::store::metaflow::{SeedsMetaflow, TakesLaunchAddress};
         use crate::{ServesMeta, ServesOrdinary};
@@ -498,17 +444,23 @@ impl ServesCliWorld for CliWorld {
                 .awaken_metaflow(&sender_address, "5e4de7", 0)
                 .unwrap()
         );
-        // Herdr shows the sender's pane.
-        let script = std::fs::read_to_string(&fixture.snapshot_program).unwrap();
-        let sender_agent = r#"{"agent":"claude","agent_status":"working","name":"sender-agent","pane_id":"w5:p1","terminal_id":"term-sender","workspace_id":"w5"}"#;
-        FixtureExecutable {
-            path: fixture.snapshot_program.clone(),
-        }
-        .install(&script.replace(r#""agents":[]"#, &format!(r#""agents":[{sender_agent}]"#)));
-        // The recipient: Mind flow Sol, Asleep.
+        // Herdr shows both the sender and the recipient.
+        fixture.set_agents(vec![
+            serde_json::json!({
+                "agent": "claude",
+                "agent_status": "working",
+                "name": "sender-agent",
+                "pane_id": "w5:p1",
+                "terminal_id": "term-sender",
+                "workspace_id": "w5",
+            }),
+            fixture.current_agent(),
+        ]);
+        // The recipient is a confirmed working seat: Soft remains queued.
+        fixture.register_with(FlowLifecycle::Active);
         fixture.nexus.store.seed_metaflow(metaflow(
             Model::Sol,
-            flow_ethos::State::Asleep,
+            flow_ethos::State::Awake(fixture.node().flow_id),
             vec!["abc123"],
             vec![],
         ));
@@ -623,7 +575,7 @@ fn a_zero_minutes_task_from_the_cli_is_refused_minutes_refused_by_the_nexus() {
 /// escaped unbalanced guillemet, round-trips byte for byte: the flow CLI in
 /// the sender's pane reads the datom text and sends it on the ordinary
 /// socket; the Nexus names the sender, admits the Send and queues it for
-/// the recipient, Asleep; the queue holds the string as written; and the
+/// the working recipient; the queue holds the string as written; and the
 /// flow-meta CLI, reading the recipient over the meta socket, prints each
 /// message back as the very text sent.
 #[test]

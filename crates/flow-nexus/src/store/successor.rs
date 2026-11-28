@@ -1,13 +1,7 @@
-//! The successors Flow owes. A metaflow whose declaration is Maintained
-//! always has a flow: when its flow is refreshed, or ends without Flow or
-//! an owner ending it (its pane gone), Flow records that the metaflow is
-//! owed a successor, in the write that ends the flow or before a refresh
-//! starts the successor, and starts it with no queued request needed. A
-//! Refresh ordered from outside and a Replace owe theirs the same way,
-//! before the successor starts. The intent goes in the write in which a
-//! flow takes the metaflow's Address, which is the successor's
-//! confirmation, so a Nexus that dies between the two finds the intent at
-//! its next start and starts the successor then.
+//! Successors of running seats. A replacement records the intent before
+//! starting its successor and consumes it when the successor confirms.
+//! An ended seat owes no new launch. Historical Exit intents remain
+//! decodable but grant no Start authority.
 
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::{SuccessionCause, SuccessorIntent};
@@ -56,7 +50,8 @@ impl DescribesSuccessorIntentTable for SuccessorIntent {
 }
 
 /// How a metaflow continues, as its declaration names it; a metaflow no
-/// declaration names is OnDemand.
+/// declaration names is maintained: no declaration authorizes closing an
+/// existing manually registered or adopted seat as OneShot.
 pub(crate) trait ReadsContinuity {
     fn continuity(&self, address: &Address) -> Result<Continuity, StoreError>;
 }
@@ -67,7 +62,7 @@ impl ReadsContinuity for FlowStore {
         Ok(self
             .metaflow_declaration(address)?
             .map(|declared| declared.continuity)
-            .unwrap_or(Continuity::OnDemand))
+            .unwrap_or(Continuity::Maintained))
     }
 }
 

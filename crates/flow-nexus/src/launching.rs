@@ -247,6 +247,80 @@ impl NamesLaunchSession for RunningNexus {
     }
 }
 
+/// A replacement may initiate native work only while its exact predecessor
+/// is still the running seat. A persisted attempt already beyond Reserve
+/// can still reconcile its own effects without creating a new seat.
+trait KnowsRunningPredecessors {
+    fn running_predecessor(&self, address: &Address, predecessor: &str)
+    -> Result<bool, StoreError>;
+    fn check_fresh_start(&self, profile: &LaunchProfile) -> Result<(), StartRejection>;
+}
+
+impl KnowsRunningPredecessors for RunningNexus {
+    fn running_predecessor(
+        &self,
+        address: &Address,
+        predecessor: &str,
+    ) -> Result<bool, StoreError> {
+        use crate::sending::SendsRequests;
+        Ok(self
+            .confirmed_running_recipient(address)?
+            .is_some_and(|id| id.0 == predecessor))
+    }
+
+    fn check_fresh_start(&self, profile: &LaunchProfile) -> Result<(), StartRejection> {
+        use crate::sending::SendsRequests;
+        use crate::store::metaflow::SleepsMetaflows;
+        let read_failed = |_| StartRejection::LaunchPersistenceRefused;
+        if self
+            .confirmed_running_recipient(&profile.address)
+            .map_err(read_failed)?
+            .is_some()
+        {
+            return Err(StartRejection::AddressAwake);
+        }
+        let Some(seat) = self.store.metaflow(&profile.address).map_err(read_failed)? else {
+            return Ok(());
+        };
+        let predecessor = match &seat.state {
+            flow_ethos::State::Awake(id) => Some(id),
+            flow_ethos::State::Asleep => seat.past.0.last(),
+        };
+        let Some(previous) = predecessor else {
+            return Ok(());
+        };
+        let Some(node) = self.store.flow_node(&previous.0).map_err(read_failed)? else {
+            return Ok(());
+        };
+        if node.session_id.0.is_empty() {
+            return Ok(());
+        }
+        // A previous durable End is not proof that its native session is
+        // absent. Check its route's Herdr session as well as the configured
+        // destination before performing a new Start.
+        let configured = &profile.herdr_session_name.0;
+        let prior = match &node.herdr_route_selection {
+            HerdrRouteSelection::Available(route) if route.herdr_session_name.0 != *configured => {
+                Some(&route.herdr_session_name.0)
+            }
+            _ => None,
+        };
+        for session in std::iter::once(configured).chain(prior) {
+            match self.herdr.holds_native_session(session, &node) {
+                Some(false) => {}
+                Some(true) => return Err(StartRejection::AddressAwake),
+                None => {
+                    return Err(StartRejection::NativeLaunchRefused(NativeLaunchRefusal {
+                        native_launch_stage: NativeLaunchStage::Bind,
+                        native_launch_failure: NativeLaunchFailure::HerdrUnreadable,
+                    }));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl LaunchesFlows for RunningNexus {
     fn start(&self, mut profile: LaunchProfile, origin: Origin) -> Output {
         use crate::generated::overriding::{
@@ -287,6 +361,75 @@ impl LaunchesFlows for RunningNexus {
         };
         if let Some(outcome) = outcome {
             return outcome.response(&self.store);
+        }
+        // A stored wake cohort names a historical automatic attempt. It
+        // cannot start natively, nor can a different Start race the cohort's
+        // unresolved possible effect. Reconciliation owns that old attempt.
+        use crate::store::fresh_launch::TracksFreshLaunches;
+        match self.store.fresh_cohort(&profile.address) {
+            Ok(Some(claim)) if claim.launch_request_id == launch_request_id => {
+                return match existing {
+                    Some(attempt)
+                        if attempt.launch_attempt_phase != LaunchAttemptPhase::Reserved =>
+                    {
+                        Output::LaunchPending(attempt)
+                    }
+                    _ => Output::StartRejected(StartRejection::StartRequired),
+                };
+            }
+            Ok(Some(_)) => return Output::StartRejected(StartRejection::AddressAwake),
+            Ok(None) => {}
+            Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+        }
+        if existing
+            .as_ref()
+            .is_none_or(|attempt| attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved)
+        {
+            match self.store.replacement(&launch_request_id.0) {
+                Ok(Some(replacement)) => {
+                    match self.running_predecessor(&profile.address, &replacement.predecessor.0) {
+                        Ok(true) => {}
+                        Ok(false) => return Output::StartRejected(StartRejection::StartRequired),
+                        Err(_) => {
+                            return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+                        }
+                    }
+                    use crate::store::successor::{OwesSuccessors, SuccessionCause};
+                    use crate::waking::{ClassifiesSuccessorCause, PermitsAutomaticSuccessors};
+                    match self.store.successor_intent(&profile.address) {
+                        Ok(Some(intent)) if intent.launch_request_id == launch_request_id => {
+                            if intent.succession_cause == SuccessionCause::Exit {
+                                return Output::StartRejected(StartRejection::StartRequired);
+                            }
+                            if intent.succession_cause.is_automatic_refresh() {
+                                match self.automatic_successor_allowed(&profile.address) {
+                                    Ok(true) => {}
+                                    Ok(false) => {
+                                        return Output::StartRejected(
+                                            StartRejection::StartRequired,
+                                        );
+                                    }
+                                    Err(_) => {
+                                        return Output::StartRejected(
+                                            StartRejection::LaunchPersistenceRefused,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(_) => {
+                            return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+                        }
+                    }
+                }
+                Ok(None) => {
+                    if let Err(rejection) = self.check_fresh_start(&profile) {
+                        return Output::StartRejected(rejection);
+                    }
+                }
+                Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+            }
         }
         use crate::store::ordered_replacement::{
             NamesOrderedLaunch, OrdersReplacements, ShowsWaitingAttempt,
@@ -897,22 +1040,39 @@ impl LaunchesFlows for RunningNexus {
             }
             Err(_) => return persistence(),
         }
-        match self.store.launch_attempt(&launch_request_id.0) {
+        let native_intent_recorded = match self.store.launch_attempt(&launch_request_id.0) {
             Ok(Some(attempt)) if attempt.launch_profile != profile => {
                 return refused(ReplaceRejection::LaunchRefused(
                     StartRejection::LaunchRequestConflict,
                 ));
             }
-            Ok(_) => {}
+            Ok(Some(attempt)) => {
+                attempt.native_launch_intent_option.is_some()
+                    && attempt.launch_attempt_phase != LaunchAttemptPhase::Reserved
+            }
+            Ok(None) => false,
             Err(_) => return persistence(),
-        }
+        };
         match self.store.flow_node(&predecessor.0) {
             Ok(None) => return refused(ReplaceRejection::UnknownPredecessor),
-            Ok(Some(node)) if node.flow_lifecycle == FlowLifecycle::Stopped => {
+            Ok(Some(node))
+                if !native_intent_recorded && node.flow_lifecycle == FlowLifecycle::Stopped =>
+            {
                 return refused(ReplaceRejection::PredecessorStopped);
             }
             Ok(Some(_)) => {}
             Err(_) => return persistence(),
+        }
+        // A fresh or merely Reserved replacement needs its predecessor
+        // still receiving. Past native intent, Start can only observe the
+        // exact attempt already recorded; the address may already be held
+        // by its pending successor.
+        if !native_intent_recorded {
+            match self.running_predecessor(&profile.address, &predecessor.0) {
+                Ok(true) => {}
+                Ok(false) => return refused(ReplaceRejection::PredecessorStopped),
+                Err(_) => return persistence(),
+            }
         }
         if let Err(rejection) = self.launch_root(&profile.address) {
             return refused(ReplaceRejection::LaunchRefused(rejection));

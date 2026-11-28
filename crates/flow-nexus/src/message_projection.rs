@@ -132,6 +132,7 @@ impl ProjectsSendResponse for signal_flow::PrivateSendResponse {
                 Output::Sent(signal_flow::VisibleSendReceipt(value.request_id.clone()))
             }
             PrivateSendResponse::Failed(value) => Output::Failed(value.visible_send_failure()),
+            PrivateSendResponse::Down(address) => Output::Down(address.clone()),
         }
     }
 }

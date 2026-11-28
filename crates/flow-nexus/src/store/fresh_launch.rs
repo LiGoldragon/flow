@@ -1,6 +1,9 @@
-//! A fresh wake has one durable launch identity and an exact queue prefix.
-//! The launch-attempt phase is the only evidence of possible native input.
-use super::logical_delivery::{RecordsQueueWrites, StagesQueueStates};
+//! A historical automatic wake has one durable launch identity and an
+//! exact queue prefix. Reconcile recorded effects; never authorize another
+//! launch from that prefix.
+#[cfg(test)]
+use super::logical_delivery::RecordsQueueWrites;
+use super::logical_delivery::StagesQueueStates;
 use super::queue_delivery::RequestState;
 use super::*;
 use crate::generated::memory::{
@@ -31,6 +34,7 @@ impl EngineRecord for FreshLaunchCohort {
 }
 pub(crate) trait TracksFreshLaunches {
     fn fresh_cohort(&self, address: &Address) -> Result<Option<FreshLaunchCohort>, StoreError>;
+    #[cfg(test)]
     fn claim_fresh(
         &self,
         address: &Address,
@@ -78,6 +82,7 @@ impl TracksFreshLaunches for FlowStore {
             _ => return Err(StoreError::StateInvariant),
         })
     }
+    #[cfg(test)]
     fn claim_fresh(
         &self,
         address: &Address,
@@ -129,26 +134,23 @@ impl TracksFreshLaunches for FlowStore {
             .match_records(QueryPlan::all(self.fresh_launch_cohorts))?
             .records()
         {
-            use super::overriding::PositionsHeldLaunches;
-            use crate::generated::overriding::ParksHeldLaunches;
-            let id = &claim.launch_request_id;
-            if let Some(attempt) = self.launch_attempt(&id.0)?
-                && attempt.launch_profile.address == claim.address
-                && attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
-                && attempt.native_launch_intent_option.is_none()
-                && attempt.prompt_delivery_intent_option.is_none()
-                && self.launch_outcome(&id.0)?.is_none()
-                && !self.marked_held_launch(id.clone())?
-            {
-                // Reserve precedes the durable native intent, itself written
-                // before Open. Resume the exact reservation through the same
-                // ordered startup path as a previously parked one.
-                use super::overriding::DecidesParkedLaunches;
-                let commit = self
-                    .engine
-                    .begin_atomic_commit()
-                    .assert(self.held_launches, self.next_held_launch(id)?);
-                self.engine.commit_atomic(self.permit_start(commit, id)?)?;
+            let id = &claim.launch_request_id.0;
+            if let Some(attempt) = self.launch_attempt(id)? {
+                if attempt.launch_profile.address != claim.address {
+                    return Err(StoreError::StateInvariant);
+                }
+                if attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+                    && attempt.native_launch_intent_option.is_none()
+                    && attempt.prompt_delivery_intent_option.is_none()
+                    && self.launch_outcome(id)?.is_none()
+                {
+                    // The reservation proves no native effect occurred.
+                    // Terminally refuse it and discard its permit/park.
+                    self.record_launch_outcome(
+                        id,
+                        LaunchOutcome::StartRejected(signal_flow::StartRejection::StartRequired),
+                    )?;
+                }
             }
             self.reconcile_fresh(claim)?;
         }

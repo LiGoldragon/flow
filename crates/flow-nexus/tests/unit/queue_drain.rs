@@ -641,7 +641,7 @@ fn restart_settles_a_queued_stock_attempt_without_typing_it() {
 }
 
 #[test]
-fn a_fresh_wake_does_not_select_a_pane_writers_request() {
+fn a_retired_wake_cannot_select_a_pane_writers_request() {
     let fixture = NexusFixture::new();
     let request = from_core("not a fresh launch input");
     seat(&fixture, vec![request.clone()]);
@@ -664,7 +664,7 @@ fn a_fresh_wake_does_not_select_a_pane_writers_request() {
     let _lease = fixture.nexus.waking.hold(&target).unwrap();
     assert!(matches!(
         fixture.nexus.perform(Operation::Wake(target)),
-        Outcome::Failed(Failed_Data::StoreRefused)
+        Outcome::Failed(Failed_Data::NotAwake)
     ));
     assert_eq!(queue(&fixture), vec![request]);
     assert_eq!(typed_count(&fixture, "not a fresh launch input"), 0);

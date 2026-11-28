@@ -6,9 +6,9 @@
 //! thread the app-server named in that command's environment; any other
 //! caller sends as Unbound and is served.
 //!
-//! Send queues a request for a metaflow, or types it into the recipient's
-//! pane when its Priority is abrupt and the recipient's flow is live. Launch starts a
-//! metaflow from its declaration in Flow's configuration. BindSeat binds the
+//! Send admits work only for a running recipient. Launch replaces a
+//! running flow using its declaration; Start alone can start a down address.
+//! BindSeat binds the
 //! seat in the pane it names, with the FlowId its native session is claimed
 //! under, as the metaflow's flow; a Codex seat Herdr reports no session for
 //! runs the thread its pane resumes in its foreground.
@@ -18,7 +18,6 @@ use crate::binding::{ReadsProcessIdentity, VerifiesAdoptedSeat};
 use crate::caller::{AuthenticatesProcessAuthority, ProcessAuthority};
 use crate::composition::JoinsPurpose;
 use crate::generated::operation::{Failed_Data, Operation, Outcome};
-use crate::generated::overriding::HeedsOverrides;
 use crate::harness_command::{
     HarnessCommandResources, RehearsesHarnessResources, RendersShellCommand,
 };
@@ -30,15 +29,13 @@ use crate::performing::Performs;
 use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
-use crate::store::metaflow::{PreparesDeclaredMetaflow, SleepsMetaflows, TakesLaunchAddress};
+use crate::store::metaflow::{SleepsMetaflows, TakesLaunchAddress};
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::store::{ExistingSeatAdoption, NamesConfiguredModel, RegistersExistingFlow};
 #[cfg(test)]
 use crate::waking::HoldsSoftForIdle;
-use crate::waking::{
-    HoldsWakingMetaflows, PerformsWakeAndDrain, RestsEndedAwake, SleepsAndWakesSeats,
-};
+use crate::waking::{HoldsWakingMetaflows, PerformsWakeAndDrain};
 use datom_codec::Datomizable;
 use protos::{Compactable, Protosizable};
 use signal_flow::{
@@ -236,6 +233,12 @@ pub trait SendsRequests {
     fn deliver_all(&self, address: Address) -> Output;
     /// The flow the metaflow at `address` is Awake as, when it is live.
     fn live_awake_flow(&self, address: &Address) -> Option<String>;
+    /// Whether this Address has a confirmed receiving flow. Called under
+    /// the dispatch gate when deciding whether an admission may write.
+    fn confirmed_running_recipient(
+        &self,
+        address: &Address,
+    ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError>;
 }
 
 impl SendsRequests for RunningNexus {
@@ -262,37 +265,50 @@ impl SendsRequests for RunningNexus {
         .map(|value| value.0)
     }
 
+    fn confirmed_running_recipient(
+        &self,
+        address: &Address,
+    ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError> {
+        use crate::generated::memory::SeatStanding;
+        use crate::store::ReadsFlowRows;
+        use crate::store::current_seat::{CurrentSeatRead, RecordsCurrentSeats};
+        use signal_flow::FlowLifecycle;
+
+        let Some(metaflow) = self.store.metaflow(address)? else {
+            return Ok(None);
+        };
+        let flow_ethos::State::Awake(flow_id) = metaflow.state else {
+            return Ok(None);
+        };
+        let Some(node) = self.store.flow_node(&flow_id.0)? else {
+            return Ok(None);
+        };
+        if node.flow_lifecycle != FlowLifecycle::Active {
+            return Ok(None);
+        }
+        // Active is evidence of a confirmed native Start, adoption or
+        // authenticated live delivery. Missing telemetry cannot overturn
+        // that evidence; a positively observed end can. The native writer
+        // still needs its own current route and turn evidence to submit.
+        let ended = matches!(
+            self.store.current_seat(&flow_id.0)?,
+            CurrentSeatRead::Known(row) if row.seat_standing == SeatStanding::Ended
+        );
+        Ok((!ended).then_some(flow_id))
+    }
+
     fn deliver_all(&self, address: Address) -> Output {
         let turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.rest_ended_awake(&address);
-        let asleep = match self.store.metaflow(&address) {
-            Ok(Some(metaflow)) => {
-                if metaflow.queue.0.is_empty() {
-                    return Output::Drained(signal_flow::VisibleDrainOutcome {
-                        address: address.clone(),
-                        visible_drain_state: signal_flow::VisibleDrainState::Delivered,
-                    });
-                }
-                metaflow.state == flow_ethos::State::Asleep
-            }
-            Ok(None) => {
-                return Output::Refused(Refusal::Unknown(Unknown_Data::Address(address)));
-            }
+        match self.confirmed_running_recipient(&address) {
+            Ok(Some(_)) => {}
+            Ok(None) => return Output::Down(address),
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
-        };
-        if let Err(error) = self.store.force_queue_wake(&address) {
-            return Output::Refused(Refusal::Store(error.to_string()));
         }
         drop(turn);
-        if !asleep {
-            self.drain_all(address.clone());
-        }
-        if asleep {
-            self.wake_due(address.clone());
-        }
+        self.drain_all(address.clone());
         match self.store.metaflow(&address) {
             Ok(Some(metaflow)) if metaflow.queue.0.is_empty() => {
                 Output::Drained(signal_flow::VisibleDrainOutcome {
@@ -332,11 +348,7 @@ impl AnswersSend for RunningNexus {
         peer: Option<&Process>,
         boundary: SendResponseBoundary,
     ) -> SendAnswer {
-        use sha2::{Digest, Sha256};
-
         let abrupt = !matches!(&send.sendable_message, SendableMessage::Soft(_));
-        let digest_text = send.datomize(Vec::new()).protosize().compact();
-        let request_digest = format!("{:x}", Sha256::digest(digest_text.as_bytes()));
         // The sender is read when the Send arrives. A refresh may hold the
         // address until its successor is committed; that transition cannot
         // make the already-arrived caller cease to be this request's sender.
@@ -366,6 +378,16 @@ impl AnswersSend for RunningNexus {
                     .into();
                 }
             }
+            // The addressed flow must exist before interpreting the Send.
+            // In particular a Result/Done sent to a down address cannot
+            // create a kept answer or reroute around that address.
+            let running = match self.confirmed_running_recipient(&send.address) {
+                Ok(Some(flow_id)) => flow_id,
+                Ok(None) => return PrivateSendResponse::Down(send.address.clone()).into(),
+                Err(error) => {
+                    return PrivateSendResponse::Refused(Refusal::Store(error.to_string())).into();
+                }
+            };
             let Some(_now) = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .ok()
@@ -403,11 +425,10 @@ impl AnswersSend for RunningNexus {
             if let Some(refusal) = message.oversized_refusal(&sender) {
                 return PrivateSendResponse::Refused(refusal).into();
             }
-            use crate::request_waking::WakesSleepingPermaflow;
-            let delivery = message.queued_delivery();
-            // A Result or Done goes to the sender of the request it names,
-            // whatever Address the Send writes. One whose sender is no
-            // Address is kept with the request, answered Sent with its id.
+            // A Result or Done goes to the sender of the request it names.
+            // A running addressed flow does not authorize a write to a down
+            // effective recipient. An unaddressed caller still has its
+            // answer kept with the request.
             let recipient = {
                 use crate::store::kept_answer::{AnswerRoute, MarksKeptAnswer, RoutesAnswers};
                 match self.store.answer_route(&message) {
@@ -437,7 +458,18 @@ impl AnswersSend for RunningNexus {
                     }
                 }
             };
-            self.rest_ended_awake(&recipient);
+            let _running = if recipient == send.address {
+                running
+            } else {
+                match self.confirmed_running_recipient(&recipient) {
+                    Ok(Some(flow_id)) => flow_id,
+                    Ok(None) => return PrivateSendResponse::Down(recipient).into(),
+                    Err(error) => {
+                        return PrivateSendResponse::Refused(Refusal::Store(error.to_string()))
+                            .into();
+                    }
+                }
+            };
             // Own the address until the direct call has a receipt or a
             // durable non-retryable failure. Background drain/wake may not
             // submit this same request independently. A metaflow another
@@ -446,46 +478,17 @@ impl AnswersSend for RunningNexus {
             // A held Nexus delivers nothing on its own: the request is
             // queued, and handed over once it resumes.
             let direct_lease = match boundary {
-                SendResponseBoundary::Admission => {
-                    use crate::store::metaflow::PreparesDeclaredMetaflow;
-                    match self.store.prepare_declared_metaflow(&recipient) {
-                        Ok(false)
-                            if abrupt
-                                && !self.held()
-                                && !self.permaflow_held(recipient.clone()) =>
-                        {
-                            return PrivateSendResponse::Failed(
-                                signal_flow::SendFailure::Unadmitted(
-                                    signal_flow::SendFailureReason::RecipientUnavailable(
-                                        recipient.clone(),
-                                    ),
-                                ),
-                            )
-                            .into();
-                        }
-                        Ok(_) => {}
-                        Err(error) => {
-                            return PrivateSendResponse::Refused(Refusal::Store(error.to_string()))
-                                .into();
-                        }
-                    }
-                    None::<crate::waking::WakingLease>
-                }
+                SendResponseBoundary::Admission => None::<crate::waking::WakingLease>,
                 #[cfg(test)]
                 SendResponseBoundary::NativeDelivery => {
-                    let live = self.live_awake_flow(&recipient);
                     let requested = !crate::generated::overriding::HeedsOverrides::permaflow_held(
                         self,
                         recipient.clone(),
                     ) && !crate::generated::overriding::HeedsOverrides::held(self)
-                        && (abrupt
-                            || live.as_ref().is_some_and(|flow_id| {
-                                self.due_now(std::slice::from_ref(&message), flow_id)
-                            }));
+                        && (abrupt || self.due_now(std::slice::from_ref(&message), &_running.0));
                     if requested {
                         match self.direct_send_lease(&recipient) {
-                            Ok(lease) => lease
-                                .filter(|_| live.is_some() || message.wakes_sleeping_permaflow()),
+                            Ok(lease) => lease,
                             Err(refusal) => return (*refusal).into(),
                         }
                     } else {
@@ -497,7 +500,7 @@ impl AnswersSend for RunningNexus {
             let admitted = self.store.accept_logical_delivery(
                 &recipient,
                 sender,
-                delivery.clone(),
+                flow_ethos::Delivery::Queue,
                 message.clone(),
                 None,
             );
@@ -563,6 +566,9 @@ impl AnswersSend for RunningNexus {
                 }
             }
         })();
+        if matches!(answer.private_response, PrivateSendResponse::Down(_)) {
+            return answer;
+        }
         answer._pending_answer = pending_answer;
         if abrupt && let PrivateSendResponse::Refused(refusal) = &answer.private_response {
             answer.private_response =
@@ -574,6 +580,9 @@ impl AnswersSend for RunningNexus {
                     &answer.private_response,
                 );
         }
+        use sha2::{Digest, Sha256};
+        let digest_text = send.datomize(Vec::new()).protosize().compact();
+        let request_digest = format!("{:x}", Sha256::digest(digest_text.as_bytes()));
         match self.store.record_send_outcome(
             peer.cloned(),
             recorded_sender,
@@ -593,10 +602,8 @@ impl AnswersSend for RunningNexus {
 }
 
 pub trait LaunchesDeclared {
-    /// The Start a Launch names, or, when the metaflow is Awake as a live
-    /// flow, whoever asks, the Replace of that flow; Err with the refusal
-    /// when the Address is undeclared or its model unconfigured. It only
-    /// reads; the Start or Replace it names is dispatched as any other.
+    /// The Replace of the declared address's running flow. A down address
+    /// must use Start; a Launch never starts an absent flow.
     fn declared_launch(&self, launch: LaunchRequest) -> Result<signal_flow::Input, Box<Output>>;
     /// The profile and predecessor state one declared request reads, in the
     /// configured Herdr session. A rehearsal uses semantic identities and
@@ -611,10 +618,12 @@ pub trait LaunchesDeclared {
 impl LaunchesDeclared for RunningNexus {
     fn declared_launch(&self, launch: LaunchRequest) -> Result<signal_flow::Input, Box<Output>> {
         let (profile, predecessor) = self.declared_profile(launch, false)?;
-        Ok(match predecessor {
-            Some(_) => signal_flow::Input::Replace(profile),
-            None => signal_flow::Input::Start(profile),
-        })
+        match predecessor {
+            Some(_) => Ok(signal_flow::Input::Replace(profile)),
+            None => Err(Box::new(Output::StartRejected(
+                StartRejection::StartRequired,
+            ))),
+        }
     }
 
     fn declared_profile(
@@ -651,7 +660,10 @@ impl LaunchesDeclared for RunningNexus {
         };
         // A Launch addressed to an Awake metaflow refreshes it: the flow it
         // is Awake as is replaced by the launch, never typed into.
-        let predecessor = self.live_awake_flow(&address);
+        let predecessor = self
+            .confirmed_running_recipient(&address)
+            .map_err(store_refused)?
+            .map(|flow_id| flow_id.0);
         // Every launch opens in the one configured session, whoever asks.
         let herdr_session_name = if rehearsal {
             "<session>".to_owned()
@@ -1255,15 +1267,15 @@ impl AdoptsSeat for RunningNexus {
 pub(crate) trait CompletesDirectSends {
     /// The caller holds the dispatch gate until admission completes. None
     /// while the metaflow is held, by a refresh, a threshold refresh
-    /// starting its successor or a waking: the request is then queued on
+    /// starting its successor: the request is then queued on
     /// the metaflow for the flow the holder leaves Awake, never typed into
     /// an ending or starting pane.
     fn direct_send_lease(
         &self,
         address: &Address,
     ) -> Result<Option<crate::waking::WakingLease>, Box<PrivateSendResponse>>;
-    /// Hands the admitted request over now, waking its recipient when it
-    /// sleeps, and answers what the hand-over recorded: Sent once it is
+    /// Hands the admitted request over to its running recipient and
+    /// answers what the hand-over recorded: Sent once it is
     /// Delivered, accepted Uncertain when the pane writer could not tell,
     /// accepted and pending while it stays queued for its seat.
     fn complete_direct_send(
@@ -1288,62 +1300,21 @@ impl CompletesDirectSends for RunningNexus {
         if crate::generated::overriding::HeedsOverrides::permaflow_held(self, address.clone()) {
             return Ok(None);
         }
-        // A refresh owns the Address until its predecessor has become the
-        // same metaflow Asleep.  Work admitted after that hold releases
-        // belongs to this existing metaflow even when starting its next flow
-        // will need configuration that is presently absent.  Configuration
-        // is only the prerequisite for creating a metaflow that does not yet
-        // exist; wake feasibility is judged after durable admission.
-        let existing = self.store.metaflow(address).map_err(|error| {
+        let flow_id = self.confirmed_running_recipient(address).map_err(|error| {
             failed(SendFailureReason::Refused(Refusal::Store(
                 error.to_string(),
             )))
         })?;
-        if existing.is_none()
-            && !self
-                .store
-                .prepare_declared_metaflow(address)
-                .map_err(|error| {
-                    failed(SendFailureReason::Refused(Refusal::Store(
-                        error.to_string(),
-                    )))
-                })?
+        let Some(flow_id) = flow_id.as_ref().map(|id| &id.0) else {
+            return Ok(None);
+        };
+        // A restart holds the Address: the request queues for the resumed seat.
+        if !matches!(self.store.address_hold(flow_id), Ok(None))
+            || !matches!(
+                crate::store::restart::RecordsRestarts::restart_record(&*self.store, flow_id),
+                Ok(None)
+            )
         {
-            return Err(failed(SendFailureReason::RecipientUnavailable(
-                address.clone(),
-            )));
-        }
-        let flow_id = self.live_awake_flow(address);
-        if existing.is_none()
-            && flow_id.is_none()
-            && (!matches!(self.store.metaflow_declaration(address), Ok(Some(_)))
-                || !matches!(self.store.configured_model(address), Ok(Some(_))))
-        {
-            return Err(failed(SendFailureReason::RecipientUnavailable(
-                address.clone(),
-            )));
-        }
-        match self.store.metaflow(address) {
-            Ok(Some(_)) => {}
-            Ok(None) => return Ok(None),
-            Err(error) => {
-                return Err(failed(SendFailureReason::Refused(Refusal::Store(
-                    error.to_string(),
-                ))));
-            }
-        }
-        if flow_id.as_ref().is_some_and(|flow_id| {
-            !matches!(self.store.address_hold(flow_id), Ok(None))
-                    // A restart holds the Address: the request queues for
-                    // the resumed seat.
-                    || !matches!(
-                        crate::store::restart::RecordsRestarts::restart_record(
-                            &*self.store,
-                            flow_id
-                        ),
-                        Ok(None)
-                    )
-        }) {
             return Ok(None);
         }
         Ok(Some(lease))
@@ -1356,14 +1327,7 @@ impl CompletesDirectSends for RunningNexus {
     ) -> SendAnswer {
         use signal_flow::{DeliveryState, SendFailure, SendFailureReason};
         let logical_id = acceptance.logical_delivery_id.clone();
-        // A configured sleeping recipient starts through the existing
-        // fresh Curriculum composition, its first prompt carrying the
-        // queue, this request with it. The Address lease keeps any other
-        // wake or hand-over out while this direct operation owns it.
-        let outcome = match self.live_awake_flow(address) {
-            None => self.wake(address.clone()),
-            Some(_) => crate::waking::DrainsHeldSeats::drain_all_held(self, address.clone(), lease),
-        };
+        let outcome = crate::waking::DrainsHeldSeats::drain_all_held(self, address.clone(), lease);
         let state = match self.store.logical_delivery_snapshot(&logical_id) {
             Ok(Some(snapshot)) => snapshot.delivery_state,
             Ok(None) => {
@@ -1416,24 +1380,14 @@ impl CompletesDirectSends for RunningNexus {
                     _pending_answer: None,
                 }
             }
-            // Starting the next flow failed before any native submission.
-            // The existing metaflow still owns the same admitted request; a
-            // later configured wake takes it up.
+            // If a previously running recipient stopped after admission,
+            // retain the truthful receipt without starting a replacement.
             DeliveryState::Queued | DeliveryState::Retryable(_) => {
-                let rejection = if matches!(self.store.metaflow_declaration(address), Ok(None)) {
-                    signal_flow::StartRejection::Undeclared
-                } else {
-                    signal_flow::StartRejection::CompositionRefused(
-                        signal_flow::CompositionRefusal::Unconfigured,
-                    )
-                };
-                if let Ok(Some(metaflow)) = self.store.metaflow(address) {
-                    let _ = self.store.mark_queue_retryable(
-                        &metaflow.queue.0,
-                        signal_flow::RetryCause::WakeRefused(rejection),
-                    );
-                }
-                failed(SendFailureReason::NotSent(format!("{outcome:?}")))
+                PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {
+                    delivery_state: state,
+                    ..acceptance
+                })
+                .into()
             }
             _ => failed(SendFailureReason::NotSent(format!("{outcome:?}"))),
         }

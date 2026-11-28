@@ -97,6 +97,28 @@ impl DiscoversHandoverWindow for HandoverWindowObservation {
 
 /// Runtime capability used by the reminder tick. The caller supplies the
 /// clock so retry/reopen tests can exercise exact boundaries without sleeping.
+/// Warning eligibility is separate from authority to launch a successor.
+trait PermitsHandoverWarnings {
+    fn handover_warning_allowed(
+        &self,
+        address: &signal_flow::Address,
+    ) -> Result<bool, crate::store::StoreError>;
+}
+
+impl PermitsHandoverWarnings for crate::RunningNexus {
+    fn handover_warning_allowed(
+        &self,
+        address: &signal_flow::Address,
+    ) -> Result<bool, crate::store::StoreError> {
+        use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+        use crate::store::successor::ReadsContinuity;
+        Ok(
+            self.store.continuity(address)? != meta_signal_flow::Continuity::OneShot
+                && self.store.refresh_mode(address)? == meta_signal_flow::RefreshMode::Automatic,
+        )
+    }
+}
+
 pub trait RemindsHandoverCallers {
     fn send_due_handover_reminders(&self, now: i64);
 }
@@ -115,7 +137,6 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             HandoverReminderRules, OpensHandoverReminder, SchedulesHandoverReminders,
         };
         use crate::store::logical_delivery::RecordsLogicalDeliveries;
-        use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
         use crate::waking::{CorrelatesNativeEvents, SleepsAndWakesSeats};
         use meta_signal_flow::HandoverPoliciesConfiguration;
         use signal_flow::{Message, Request};
@@ -134,10 +155,7 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             let flow_ethos::State::Awake(flow_id) = metaflow.state else {
                 continue;
             };
-            if !matches!(
-                self.store.refresh_mode(&metaflow.address),
-                Ok(meta_signal_flow::RefreshMode::Automatic)
-            ) {
+            if !matches!(self.handover_warning_allowed(&metaflow.address), Ok(true)) {
                 continue;
             }
             let Ok(Some(model_name)) = self.store.flow_model(&flow_id.0) else {
@@ -220,9 +238,9 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             return;
         };
         for reminder in due {
-            match self.store.refresh_mode(&reminder.address) {
-                Ok(meta_signal_flow::RefreshMode::Automatic) => {}
-                Ok(meta_signal_flow::RefreshMode::Manual) => {
+            match self.handover_warning_allowed(&reminder.address) {
+                Ok(true) => {}
+                Ok(false) => {
                     let _ = self
                         .store
                         .close_handover_reminder(&reminder.address, reminder.handover_generation.0);
@@ -310,10 +328,7 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             };
             let accepted = {
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                if !matches!(
-                    self.store.refresh_mode(&reminder.address),
-                    Ok(meta_signal_flow::RefreshMode::Automatic)
-                ) {
+                if !matches!(self.handover_warning_allowed(&reminder.address), Ok(true)) {
                     continue;
                 }
                 self.store.accept_handover_reminder(

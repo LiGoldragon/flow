@@ -321,7 +321,7 @@ fn a_seat_resting_past_its_threshold_is_reaped_and_its_work_kept_for_the_next_fl
     seat_refreshing_at(&fixture, 200_000);
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     seat_metaflow(
@@ -392,7 +392,7 @@ fn a_seat_past_its_threshold_shown_working_is_refreshed_at_its_stop() {
     seat_warned_at(&fixture, 200_000, "fixture");
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     seat_metaflow(
@@ -433,7 +433,7 @@ fn an_overdue_refresh_preserves_live_background_work_until_a_safe_stop() {
     seat_warned_at(&fixture, 200_000, "fixture");
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     seat_metaflow(
@@ -496,7 +496,7 @@ fn an_overdue_refresh_preserves_live_background_work_until_a_safe_stop() {
 /// else; it is not
 /// refreshed until the native harness reports that its jobs are gone.
 #[test]
-fn a_busy_flow_is_warned_once_and_refreshed_only_after_its_jobs_finish() {
+fn a_busy_maintained_flow_is_warned_once_and_kept_until_a_successor_confirms() {
     use super::waking::{background_task, report_claude_stop};
     use crate::store::handover_reminders::SchedulesHandoverReminders;
     use signal_flow::BackgroundTaskKind;
@@ -522,7 +522,7 @@ fn a_busy_flow_is_warned_once_and_refreshed_only_after_its_jobs_finish() {
     seat_warned_at(&fixture, 200_000, WORDS);
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::Maintained,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     seat_metaflow(&fixture, vec![]);
@@ -594,15 +594,13 @@ fn a_busy_flow_is_warned_once_and_refreshed_only_after_its_jobs_finish() {
     );
     report_claude_stop(&fixture, vec![]);
     assert!(
-        closed(&fixture),
-        "the warned seat is refreshed at safe rest"
+        !closed(&fixture),
+        "a successor is not confirmed in this fixture"
     );
-    assert_eq!(lifecycle(&fixture, CLAUDE_SEAT), FlowLifecycle::Stopped);
-    let metaflow = seat_metaflow_now(&fixture);
-    assert_eq!(metaflow.state, State::Asleep);
+    assert_eq!(lifecycle(&fixture, CLAUDE_SEAT), FlowLifecycle::Active);
     assert_eq!(
-        metaflow.past,
-        flow_ethos::Past(vec![flow_ethos::FlowId(CLAUDE_SEAT.to_owned())])
+        seat_metaflow_now(&fixture).state,
+        State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
     );
 }
 
@@ -675,12 +673,10 @@ fn a_seat_whose_successor_cannot_compose_stays_and_is_handed_its_queue() {
     }
 }
 
-/// An idle OnDemand seat with nothing queued, never warned before, closes
-/// its harness either way: past its threshold it is refreshed, below it it
-/// sleeps, its metaflow Asleep until work wakes its next flow.
+/// A resting OneShot closes normally on both sides of a refresh threshold.
 #[test]
-fn an_idle_on_demand_seat_is_refreshed_only_past_its_threshold() {
-    for (tokens, refreshed) in [(199_999, false), (200_000, true)] {
+fn a_one_shot_finishes_without_refresh_both_sides_of_the_threshold() {
+    for tokens in [199_999, 200_000] {
         let fixture = NexusFixture::new();
         fixture.accept_pane_operations(
             vec![claude_agent(&fixture)],
@@ -705,7 +701,7 @@ fn an_idle_on_demand_seat_is_refreshed_only_past_its_threshold() {
             .unwrap();
         declare_seat(
             &fixture,
-            Continuity::OnDemand,
+            Continuity::OneShot,
             vec!["spirit:core:0".into(), "intent:flow:0".into()],
         );
         seat_metaflow(&fixture, vec![]);
@@ -715,18 +711,14 @@ fn an_idle_on_demand_seat_is_refreshed_only_past_its_threshold() {
             .record_context_size(CLAUDE_SEAT, tokens)
             .unwrap();
         let at_stop = fixture.nexus.settle_stopped(CLAUDE_SEAT);
-        if refreshed {
-            assert_eq!(at_stop, AtStop::Refreshed(seat_address()));
-        } else {
-            assert_eq!(at_stop, AtStop::Slept(seat_address()));
-        }
+        assert_eq!(at_stop, AtStop::Slept(seat_address()));
         assert_eq!(seat_metaflow_now(&fixture).state, State::Asleep);
         assert!(closed(&fixture), "{tokens}");
     }
 }
 
 #[test]
-fn a_resting_refresh_deferred_for_transport_runs_when_its_own_route_is_ready() {
+fn a_one_shot_close_retains_specific_route_failure() {
     use crate::HoldsStopRequest;
     use crate::store::recipient_retries::{ObservesRetryCompletion, RetriesRecipients};
     use std::time::{Duration, Instant};
@@ -737,7 +729,7 @@ fn a_resting_refresh_deferred_for_transport_runs_when_its_own_route_is_ready() {
     seat_warned_at(&fixture, 200_000, "threshold");
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     seat_metaflow(&fixture, vec![]);
@@ -748,7 +740,11 @@ fn a_resting_refresh_deferred_for_transport_runs_when_its_own_route_is_ready() {
         .unwrap();
     assert_eq!(
         fixture.nexus.settle_stopped(CLAUDE_SEAT),
-        AtStop::Kept(crate::waking::KeptAtStop::RefreshUnrouted)
+        AtStop::Kept(crate::waking::KeptAtStop::SleepRefused(Box::new(
+            crate::generated::operation::Outcome::Failed(
+                crate::generated::operation::Failed_Data::HerdrRefused
+            )
+        )))
     );
     assert!(!closed(&fixture));
     fixture.accept_pane_operations(
@@ -778,7 +774,7 @@ fn a_resting_refresh_deferred_for_transport_runs_when_its_own_route_is_ready() {
 }
 
 #[test]
-fn manual_on_demand_keeps_cold_context_and_drains_work_to_the_same_seat() {
+fn manual_maintained_keeps_cold_context_and_drains_work_to_the_same_seat() {
     use crate::store::handover_reminders::SchedulesHandoverReminders;
     use crate::store::logical_delivery::RecordsLogicalDeliveries;
     use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
@@ -792,7 +788,11 @@ fn manual_on_demand_keeps_cold_context_and_drains_work_to_the_same_seat() {
     old_turn["timestamp"] = serde_json::Value::String("2020-01-01T00:00:00.000Z".into());
     append_main_rows(&fixture, &[old_turn]);
     seat_warned_at(&fixture, 200_000, "automatic threshold warning");
-    declare_seat(&fixture, Continuity::OnDemand, vec!["spirit:core:0".into()]);
+    declare_seat(
+        &fixture,
+        Continuity::Maintained,
+        vec!["spirit:core:0".into()],
+    );
     seat_metaflow(&fixture, vec![]);
     owe_staged_successor(&fixture);
     let at = seat_address();
@@ -1055,130 +1055,54 @@ fn a_maintained_seat_refreshed_with_nothing_queued_starts_its_successor_first() 
     );
 }
 
-/// An OnDemand metaflow holding a request that wakes it is refreshed
-/// successor first too: the successor is confirmed before the predecessor
-/// is reaped, and the predecessor is handed none of the work.
+/// An admitted Order goes to the same live OneShot even above threshold.
 #[test]
-fn an_on_demand_seat_refreshed_with_a_waking_request_starts_its_successor_first() {
+fn one_shot_drains_due_work_on_its_current_seat_without_starting_a_successor() {
     let fixture = NexusFixture::new();
+    fixture.accept_pane_operations(
+        vec![claude_agent(&fixture)],
+        PromptFixture::Prompted("w1:p3"),
+    );
     claude_seat(&fixture, 230_000);
     append_main_rows(&fixture, &[end_turn("last-turn")]);
     seat_refreshing_at(&fixture, 200_000);
-    let mut successor = staged_refresh_successor(&fixture);
-    successor.stage_to_ambiguity(&fixture.nexus);
-    successor.write_receipt();
     declare_seat(
         &fixture,
-        Continuity::OnDemand,
+        Continuity::OneShot,
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
-    let mut waking = seat_metaflow_with(vec![Request::Order("For the successor.".into())]);
-    waking.queue.0[0].delivery = flow_ethos::Delivery::Wake;
-    waking.queue.0[0].message = Message::MiddleAbrupt(Request::Order("For the successor.".into()));
-    fixture.nexus.store.seed_metaflow(waking);
-    owe_staged_successor(&fixture);
-    fixture.herdr_for_replacement_showing(0, vec![claude_agent(&fixture)]);
-    fixture
-        .nexus
-        .store
-        .keep_handover(
-            &seat_address(),
-            &seat_address(),
-            Section {
-                title: signal_flow::Title("before".into()),
-                description: signal_flow::Description("d".into()),
-                body: signal_flow::Body("body".into()),
-            },
-            signal_flow::Touch::Known(signal_flow::Known_Data {
-                flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-                tokens: signal_flow::Tokens(230_000),
-                timestamp: signal_flow::Timestamp(1),
-            }),
-        )
-        .unwrap();
-
+    let mut due = seat_metaflow_with(vec![Request::Order("To the current seat.".into())]);
+    due.queue.0[0].delivery = flow_ethos::Delivery::Wake;
+    due.queue.0[0].message = Message::MiddleAbrupt(Request::Order("To the current seat.".into()));
+    fixture.nexus.store.seed_metaflow(due);
     fixture
         .nexus
         .store
         .record_context_size(CLAUDE_SEAT, 230_000)
         .unwrap();
-    let before = seat_metaflow_now(&fixture);
-    let standing = fixture.nexus.store.threshold_standing(CLAUDE_SEAT).unwrap();
-    let green = fixture
-        .nexus
-        .store
-        .handover_green(&seat_address(), CLAUDE_SEAT, 200_000)
-        .unwrap();
-    assert!(
-        matches!(before.state, State::Awake(ref id) if id.0 == CLAUDE_SEAT),
-        "state={:?} row={:?}",
-        before.state,
-        fixture
-            .nexus
-            .store
-            .handover_memory(&seat_address())
-            .unwrap()
-    );
-    assert!(
-        matches!(standing, ThresholdStanding::Past { .. }),
-        "standing={standing:?} model={:?}",
-        fixture.nexus.store.flow_model(CLAUDE_SEAT).unwrap()
-    );
-    assert!(
-        green,
-        "green={green} row={:?} policies={:?} model={:?}",
-        fixture
-            .nexus
-            .store
-            .handover_memory(&seat_address())
-            .unwrap(),
-        fixture.nexus.store.handover_policies().unwrap(),
-        fixture.nexus.store.flow_model(CLAUDE_SEAT).unwrap()
-    );
 
-    // The successor started first; the predecessor's reap is owed, and its
-    // worker closes the pane and hands the generation on.
-    let at_stop = fixture.nexus.settle_stopped(CLAUDE_SEAT);
+    assert!(matches!(
+        fixture.nexus.settle_stopped(CLAUDE_SEAT),
+        AtStop::Drained(_)
+    ));
     assert!(
-        matches!(
-            &at_stop,
-            AtStop::ReapPending(pending)
-                if pending.address == seat_address()
-                    && pending.reap_standing == signal_flow::ReapStanding::Owed
-        ),
-        "{at_stop:?}"
+        fixture
+            .typed()
+            .is_some_and(|s| s.contains("To the current seat."))
     );
-    super::reaping::finish_owned_reaps(&fixture);
-    assert_eq!(lifecycle(&fixture, CLAUDE_SEAT), FlowLifecycle::Stopped);
-    assert!(closed(&fixture), "the predecessor's pane is closed");
-    let metaflow = seat_metaflow_now(&fixture);
     assert_eq!(
-        metaflow.state,
-        State::Awake(flow_ethos::FlowId("908786".into()))
+        seat_metaflow_now(&fixture).state,
+        State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
     );
     assert!(
-        fixture.typed().is_none(),
-        "nothing is typed into the predecessor"
+        fixture
+            .nexus
+            .store
+            .successor_intent(&seat_address())
+            .unwrap()
+            .is_none()
     );
-    let handover = fixture
-        .nexus
-        .store
-        .handover_memory(&seat_address())
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        handover
-            .flow_id_option
-            .as_ref()
-            .map(|value| value.0.as_str()),
-        Some("908786")
-    );
-    assert_eq!(handover.touch_option, None);
-    assert_eq!(handover.closed_handover_vector.len(), 1);
-    assert_eq!(
-        handover.closed_handover_vector[0].predecessor.0,
-        CLAUDE_SEAT
-    );
+    assert!(!closed(&fixture));
 }
 
 /// A successor whose launch is refused leaves the predecessor Awake and
@@ -1477,7 +1401,7 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
             )]),
             flow_kind: signal_flow::FlowKind::Regular,
             tool_set: signal_flow::ToolSet::Default,
-            continuity: Continuity::OnDemand,
+            continuity: Continuity::OneShot,
             refresh_mode: meta_signal_flow::RefreshMode::Automatic,
             purpose: meta_signal_flow::Purpose(String::new()),
             records: meta_signal_flow::Records(vec![]),

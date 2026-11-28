@@ -984,7 +984,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 0.70.0";
+            packageId = "signal-flow 0.75.0";
             features = [ "datom" ];
           }
         ];
@@ -1107,7 +1107,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.93.0";
+            packageId = "meta-signal-flow 0.104.0";
             features = [ "datom" ];
           }
           {
@@ -1127,7 +1127,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 0.70.0";
+            packageId = "signal-flow 0.75.0";
           }
         ];
         buildDependencies = [
@@ -1235,7 +1235,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.93.0";
+            packageId = "meta-signal-flow 0.104.0";
             features = [ "datom" ];
           }
           {
@@ -1298,7 +1298,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 0.70.0";
+            packageId = "signal-flow 0.75.0";
           }
           {
             name = "signal-flow-before-request-ids";
@@ -1895,15 +1895,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
-      "meta-signal-flow 0.93.0" = rec {
+      "meta-signal-flow 0.104.0" = rec {
         crateName = "meta-signal-flow";
-        version = "0.93.0";
+        version = "0.104.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-flow";
-          rev = "b3794761f8b3f95867fd6db67452580f50d89974";
-          sha256 = "1h2faksm9c0la2b5gn2jnpcbq6sjwmv4w0k9fd20w9gdanw1rz8y";
+          rev = "cdf6a114f9f6c2ab3242cf06f5fe4b6274b9ebfb";
+          sha256 = "0cz2fgawkm3b1p2n2z3xqwga9sxiybm0x88gx0zby7a0r4g6pa01";
         };
         libName = "meta_signal_flow";
         dependencies = [
@@ -1935,7 +1935,7 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 0.70.0";
+            packageId = "signal-flow 0.75.0";
           }
         ];
         buildDependencies = [
@@ -3329,15 +3329,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "signal-flow 0.70.0" = rec {
+      "signal-flow 0.75.0" = rec {
         crateName = "signal-flow";
-        version = "0.70.0";
+        version = "0.75.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-flow";
-          rev = "5c858a180213eaed1df9bc47132e3a40ebcbf814";
-          sha256 = "0zy53dr158k6l0xkmnzi0gg23axmhpkpqbi95zx3mg4lhbvjdqw0";
+          rev = "25722180cf63c0d19e2ff2f9a492388febf19e8f";
+          sha256 = "0rj89zgmx2bpys70qj3wjb02dvjz6vcqdqg1ls7faa9z8cb1741k";
         };
         libName = "signal_flow";
         dependencies = [

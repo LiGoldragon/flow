@@ -194,7 +194,7 @@ fn crystallize_now_asks_the_flow_for_its_handover_and_records_crystallizing() {
 #[test]
 fn renew_starts_a_fresh_flow_and_closes_the_old_one() {
     let (fixture, _) = refreshable_with_successor(
-        meta_signal_flow::Continuity::OnDemand,
+        meta_signal_flow::Continuity::OneShot,
         flow_ethos::Delivery::Queue,
     );
 
@@ -238,7 +238,7 @@ fn renew_starts_a_fresh_flow_and_closes_the_old_one() {
 #[test]
 fn renew_interrupts_a_working_claude_flow_and_then_closes_its_pane() {
     let (fixture, _) = refreshable_with_successor(
-        meta_signal_flow::Continuity::OnDemand,
+        meta_signal_flow::Continuity::OneShot,
         flow_ethos::Delivery::Queue,
     );
     let mut working = claude_agent(&fixture);
@@ -536,7 +536,7 @@ fn hold_stops_deliveries_while_queries_answer_and_resume_hands_them_over() {
 /// While held, an Asleep metaflow holding an Order is not woken: nothing is
 /// launched. Resume wakes it.
 #[test]
-fn hold_stops_launches_and_resume_starts_what_is_owed() {
+fn hold_and_resume_do_not_start_down_seats_with_legacy_queue() {
     let mut fixture = NexusFixture::new();
     let _seat = ended_claude(&fixture);
     let at = address(Model::Astra);
@@ -562,7 +562,6 @@ fn hold_stops_launches_and_resume_starts_what_is_owed() {
             },
         ]))
         .expect("the Primary's model configured");
-    assert!(fixture.nexus.wake_is_due(&stored(&fixture, Model::Astra)));
 
     assert_eq!(overridden(&fixture, meta::Input::Hold), meta::Output::Held);
     fixture.nexus.wake_due(at.clone());
@@ -579,12 +578,8 @@ fn hold_stops_launches_and_resume_starts_what_is_owed() {
         overridden(&fixture, meta::Input::Resume),
         meta::Output::Resumed
     );
-    assert!(
-        matches!(stored(&fixture, Model::Astra).state, State::Awake(_)),
-        "Resume wakes what is owed: {}",
-        world.calls()
-    );
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
+    assert_eq!(stored(&fixture, Model::Astra).state, State::Asleep);
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
 }
 
 /// While held, a reminder that falls due is not sent; Resume lets the
@@ -795,7 +790,7 @@ fn releasing_one_permaflow_while_global_hold_stands_keeps_its_work_queued() {
 }
 
 #[test]
-fn permaflow_hold_leaves_other_addresses_due_to_wake() {
+fn permaflow_hold_and_release_start_neither_down_address() {
     use crate::generated::memory::SeatStanding;
     use crate::store::current_seat::RecordsCurrentSeats;
     let fixture = NexusFixture::new();
@@ -811,11 +806,13 @@ fn permaflow_hold_leaves_other_addresses_due_to_wake() {
             vec![last],
             vec![Request::Order("address work".into())],
         ));
-        assert!(fixture.nexus.wake_is_due(&stored(&fixture, model)));
+        assert_eq!(stored(&fixture, model).state, State::Asleep);
     }
     overridden(&fixture, meta::Input::HoldPermaflow(address(Model::Sol)));
-    assert!(fixture.nexus.wake_is_due(&stored(&fixture, Model::Astra)));
-    assert!(!fixture.nexus.wake_is_due(&stored(&fixture, Model::Sol)));
+    for model in [Model::Sol, Model::Astra] {
+        fixture.nexus.wake_due(address(model.clone()));
+        assert_eq!(stored(&fixture, model).state, State::Asleep);
+    }
 }
 
 #[test]
@@ -901,7 +898,7 @@ fn hold_acknowledgment_waits_for_the_admitted_effect_to_end() {
 }
 
 #[test]
-fn maintained_permaflow_without_a_flow_stays_down_until_release_even_after_restart() {
+fn held_maintained_seat_stays_down_through_release_and_restart() {
     use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
     let mut fixture = NexusFixture::new();
     let _seat = ended_claude(&fixture);
@@ -929,11 +926,8 @@ fn maintained_permaflow_without_a_flow_stays_down_until_release_even_after_resta
     assert_eq!(world.claude_starts(), 0, "{}", world.calls());
     assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
     overridden(&fixture, meta::Input::ReleasePermaflow(at));
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert!(matches!(
-        stored(&fixture, Model::Sol).state,
-        State::Awake(_)
-    ));
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
 }
 
 #[test]
@@ -1285,7 +1279,7 @@ fn refused_parked_launch_is_terminal_and_never_reexecuted_after_release_or_resta
                     prompt_modules: profile.prompt_modules.clone(),
                     flow_kind: profile.flow_kind.clone(),
                     tool_set: profile.tool_set.clone(),
-                    continuity: meta::Continuity::OnDemand,
+                    continuity: meta::Continuity::OneShot,
                     refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                     purpose: meta::Purpose(String::new()),
                     records: meta::Records(vec![]),
@@ -1408,7 +1402,7 @@ fn refused_parked_launch_is_terminal_and_never_reexecuted_after_release_or_resta
 }
 
 #[test]
-fn release_takes_up_an_orphaned_launch_order_once_without_a_nexus_restart() {
+fn release_cannot_turn_an_orphaned_replacement_into_start() {
     use crate::generated::memory::{OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256};
     use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
     let mut fixture = NexusFixture::new();
@@ -1451,21 +1445,10 @@ fn release_takes_up_an_orphaned_launch_order_once_without_a_nexus_restart() {
         ),
         meta::Output::ParkedLaunchesReleased(_)
     ));
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
-    assert!(matches!(
-        stored(&fixture, Model::Sol).state,
-        State::Awake(_)
-    ));
-    assert!(
-        fixture
-            .nexus
-            .store
-            .ordered_replacement(&at)
-            .unwrap()
-            .is_none()
-    );
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
     overridden(&fixture, meta::Input::ReleasePermaflow(at));
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
 }
 
 #[test]
@@ -1844,12 +1827,9 @@ fn a_reply_left_unwritten_fences_only_its_recipient_and_reopens_in_order() {
         },
         None,
     );
-    let signal_flow::Output::SendAccepted(accepted) = &independent.response else {
-        panic!("an unrelated admission should not wait");
-    };
     assert_eq!(
-        accepted.visible_delivery_state,
-        signal_flow::VisibleDeliveryState::Queued
+        independent.response,
+        signal_flow::Output::Down(address(Model::Astra))
     );
     drop(independent);
     let ids = |fixture: &NexusFixture| {

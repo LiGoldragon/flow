@@ -47,6 +47,21 @@ fn awake_as(fixture: &NexusFixture, address: &Address, flow_id: &flow_ethos::Flo
     });
 }
 
+// The queue's receiving state has a confirmed Flow row; test deliveries
+// remain queued until a simulated native receipt explicitly takes them.
+fn running(fixture: &NexusFixture, address: &Address) {
+    use crate::store::{FlowRegistration, RegistersFlowIdentity};
+    let mut node = fixture.node();
+    node.flow_id = flow_ethos::FlowId(address.topic.0.clone());
+    node.session_id = signal_flow::SessionId(address.topic.0.clone());
+    let id = node.flow_id.clone();
+    assert!(matches!(
+        fixture.nexus.store.register_flow(node),
+        Ok(FlowRegistration::Registered(_))
+    ));
+    awake_as(fixture, address, &id);
+}
+
 fn origin_of(flow_id: flow_ethos::FlowId) -> Origin {
     Origin::Flow(signal_flow::FlowOrigin {
         flow_id,
@@ -846,7 +861,7 @@ fn the_owner_and_an_unbound_caller_are_served_as_a_flow_is() {
     use crate::sending::IdentifiesSender;
     let fixture = NexusFixture::new();
     let recipient = at("servedRecipient");
-    asleep(&fixture, &recipient);
+    running(&fixture, &recipient);
     // The test process is the owner at a terminal: in no flow's pane.
     let owner = FlowStore::process_identity_for_pid(std::process::id()).unwrap();
     let shell = SpawnedProcess(
@@ -963,7 +978,7 @@ fn a_result_goes_to_the_requests_sender_whatever_address_it_names() {
     let answerer = at("routeAnswerer");
     let elsewhere = at("routeElsewhere");
     for address in [&asker, &answerer, &elsewhere] {
-        asleep(&fixture, address);
+        running(&fixture, address);
     }
     let question = admitted(
         &fixture,
@@ -1007,7 +1022,7 @@ fn an_answer_to_an_unbound_request_is_kept_and_read_by_answer() {
     let answerer = at("keptAnswerer");
     let elsewhere = at("keptElsewhere");
     asleep(&fixture, &answerer);
-    asleep(&fixture, &elsewhere);
+    running(&fixture, &elsewhere);
     let question = admitted(
         &fixture,
         &answerer,
@@ -1195,7 +1210,8 @@ fn close_request_closes_a_delivered_question_and_tells_no_one() {
     let sender = at("closeSender");
     let recipient = at("closeRecipient");
     let elsewhere = at("closeElsewhere");
-    for address in [&sender, &recipient, &elsewhere] {
+    running(&fixture, &elsewhere);
+    for address in [&sender, &recipient] {
         asleep(&fixture, address);
     }
     let order = admitted(
@@ -1263,7 +1279,7 @@ fn close_request_closes_a_delivered_task_with_its_reminder() {
     let sender = at("closeTaskSender");
     let recipient = at("closeTaskRecipient");
     asleep(&fixture, &sender);
-    asleep(&fixture, &recipient);
+    running(&fixture, &recipient);
     let task = admitted(
         &fixture,
         &recipient,
@@ -1355,7 +1371,7 @@ fn close_request_is_refused_as_cancel_is() {
     let fixture = NexusFixture::new();
     let sender = at("refusedSender");
     let recipient = at("refusedRecipient");
-    asleep(&fixture, &sender);
+    running(&fixture, &sender);
     asleep(&fixture, &recipient);
 
     assert_eq!(

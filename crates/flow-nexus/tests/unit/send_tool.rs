@@ -11,9 +11,9 @@ use crate::codex::{CodexAdapter, ResponderSignal, SelectsCodexEndpoint};
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::generated::send_tool::{
-    HandlesSendCall, ReadsToolCall, SendCall, SendOutcome, SendRefusal, ToolCall, ToolCallKey,
+    AnswersToolCall, HandlesSendCall, ReadsToolCall, SendCall, SendOutcome, SendRefusal, Target,
+    ToolCall, ToolCallKey,
 };
-use crate::heartbeat::DeliveryPurpose;
 use crate::live::HoldsLiveValue;
 use crate::send_tool::{
     DescribesSendInvocation, HandlesSendCallAnswers, RespondsToSendCalls, SendTool, ServesSendTool,
@@ -415,8 +415,7 @@ trait SeatsCodexFlows {
     /// A live Codex flow `flow_id` on `thread`, in pane `pane`, launched
     /// for `model`, its metaflow at `at` Awake as it.
     fn codex_seat(&self, flow_id: &str, thread: &str, pane: &str, model: &str, at: Address);
-    /// The target metaflow, Awake as a flow Flow does not hold, so nothing
-    /// queued for it wakes anything.
+    /// The target metaflow with a positively observed working seat.
     fn awake_target(&self);
     fn target_queue(&self) -> Vec<TestRequest>;
     /// The adapter of the endpoint `model` selects, its client the fake.
@@ -460,9 +459,33 @@ impl SeatsCodexFlows for NexusFixture {
     }
 
     fn awake_target(&self) {
+        use crate::generated::memory::SeatActivity;
+        let mut node = self.node();
+        node.flow_id = flow_ethos::FlowId("c0ffee".into());
+        node.session_id = signal_flow::SessionId("01a0b22c-0000-7000-8000-000000c0ffee".into());
+        node.harness_kind = signal_flow::HarnessKind::Claude;
+        node.herdr_route_selection = HerdrRouteSelection::Available(HerdrRoute {
+            herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+            herdr_agent_name: signal_flow::HerdrAgentName("fixture-tool-target".into()),
+            herdr_pane_id: signal_flow::HerdrPaneId("w1:p70".into()),
+            herdr_terminal_id: signal_flow::HerdrTerminalId("terminal-tool-target".into()),
+        });
+        let flow_id = node.flow_id.clone();
+        assert!(matches!(
+            self.nexus.store.register_flow_in_role(
+                node,
+                CallerIdentity {
+                    flow_id: flow_id.clone(),
+                    aspect: Aspect::Mind,
+                    model_name: flow_ethos::ModelName("claude-fixture".into()),
+                },
+            ),
+            Ok(crate::store::FlowRegistration::Registered(_))
+        ));
+        self.native_activity(&flow_id.0, SeatActivity::Working);
         self.nexus.store.seed_metaflow(Metaflow {
             address: target(),
-            state: State::Awake(flow_ethos::FlowId("c0ffee".into())),
+            state: State::Awake(flow_id),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
         });
@@ -926,12 +949,6 @@ impl SeatsAsleepTargets for NexusFixture {
     }
 }
 
-/// The Order a woken seat was handed, counted by its recipient-facing text.
-fn handed_orders(fixture: &NexusFixture, world: &super::waking::FreshWorld, body: &str) -> usize {
-    use super::waking::ReadsFreshWorld;
-    world.user_turns(fixture).concat().matches(body).count()
-}
-
 #[test]
 fn a_call_key_recorded_with_other_content_is_refused() {
     let fixture = NexusFixture::new();
@@ -1038,42 +1055,46 @@ fn the_declared_result_shape_names_and_requires_the_request_id_the_parser_reads(
     }
 }
 
-/// A Soft Order to an Asleep recipient is queued by the call alone and
-/// recorded to wake it: the wake follows the call's answer.
+/// Every priority is Down for a tool call to a seat with no running flow.
 #[test]
-fn soft_dynamic_admission_of_an_order_queues_it_to_wake() {
+fn dynamic_send_to_a_down_seat_keeps_nothing() {
+    use crate::store::counters::ConfiguresCounters;
+
     let fixture = NexusFixture::new();
     fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
     fixture.asleep_at(asleep_target());
-    let mut call = tool_call(THREAD_A, "queue-only", "retain this");
-    call.arguments = crate::generated::send_tool::Arguments(
-        serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "flow", "model": "Sol" },
-            "priority": "Soft",
-            "kind": "Order",
-            "body": "retain this"
-        })
-        .to_string(),
-    );
-    let outcome = fixture.nexus.handle_send_call(call);
-    assert!(matches!(outcome, SendOutcome::Accepted(_)));
+    let store = &fixture.nexus.store;
+    let before = store.counters().unwrap();
+
+    for priority in ["HardAbrupt", "MiddleAbrupt", "Soft"] {
+        let mut call = tool_call(THREAD_A, priority, "not retained");
+        call.arguments = crate::generated::send_tool::Arguments(
+            serde_json::json!({
+                "target": { "aspect": "Mind", "topic": "flow", "model": "Sol" },
+                "priority": priority,
+                "kind": "Order",
+                "body": "not retained"
+            })
+            .to_string(),
+        );
+        let key = call.tool_call_key.clone();
+        let outcome = fixture.nexus.handle_send_call(call);
+        assert_eq!(outcome, SendOutcome::Down(Target(asleep_target())));
+        let response = outcome.tool_response();
+        assert_eq!(response["success"], false);
+        assert_eq!(
+            response["contentItems"][0]["text"],
+            "Down.{ Mind flow Sol }"
+        );
+        assert!(store.send_call(&key).unwrap().is_none());
+    }
+    assert_eq!(store.counters().unwrap(), before);
     let held = fixture.stored_at(&asleep_target());
     assert_eq!(held.state, State::Asleep);
-    assert_eq!(held.queue.0.len(), 1);
-    assert_eq!(held.queue.0[0].delivery, flow_ethos::Delivery::Wake);
-    assert_eq!(
-        held.queue.0[0].message,
-        Message::Soft(Request::Order("retain this".into()))
-    );
-    let purposes = fixture.nexus.store.delivery_purposes().unwrap();
-    assert_eq!(purposes.len(), 1);
-    assert_eq!(purposes[0].delivery_purpose, DeliveryPurpose::Ordinary);
+    assert!(held.queue.0.is_empty());
+    assert!(store.delivery_purposes().unwrap().is_empty());
 }
 
-/// At the Nexus's start the send tool subscribes to every live Codex thread
-/// it holds; a connection that closes is reconnected, and the call the
-/// app-server left pending is replayed to the new connection and queued
-/// once.
 #[test]
 fn a_pending_call_is_answered_after_start_and_reconnect() {
     let mut fixture = NexusFixture::new();
@@ -1276,29 +1297,20 @@ fn start_first_turn(
     }
 }
 
-/// The integration witness, against a real scratch Codex app-server named
-/// by `FLOW_SEND_TOOL_WITNESS_CODEX` (the codex client) and
-/// `FLOW_SEND_TOOL_WITNESS_SOCKET` (its control socket), serving
-/// `gpt-6-luna`. Flow's own adapter opens the thread, declaring the send
-/// tool, with a first turn asking the model to call it once. The target is
-/// Asleep, its last flow a launched Claude seat, woken in the fresh world. A
-/// first connection subscribes and receives the call; the Nexus handles
-/// it, queueing and recording it, and the connection is closed before it
-/// answers or wakes anything, as a Nexus dying there would leave it. The
-/// responder then subscribes, the app-server replays the pending call to
-/// it, it is answered from its record, and the target is woken once, the
-/// request handed to it once with its sender. No repository
-/// holds such an app-server, so the test runs only when asked for by name
-/// with `--ignored` and both variables set.
+/// A real scratch app-server replays a call whose answer was lost on
+/// disconnect. An inactive target answers Down both times and retains
+/// nothing. Run only by name against a separately authorized scratch
+/// app-server, with the three FLOW_SEND_TOOL_WITNESS variables set.
 #[test]
-#[ignore = "needs FLOW_SEND_TOOL_WITNESS_CODEX and FLOW_SEND_TOOL_WITNESS_SOCKET naming a scratch codex app-server"]
-fn witness_a_real_call_is_queued_once_across_a_forced_reconnect() {
+#[ignore = "needs the FLOW_SEND_TOOL_WITNESS variables naming a scratch codex app-server"]
+fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
     use crate::codex::{ExchangesOnSubscription, OpensCodexThread, ProxyEvent, SubscribesThread};
     use crate::composition::ComposesLaunch;
     use crate::composition::tests::{fixture_composer, fixture_profile};
     use sha2::{Digest, Sha256};
     let client = std::env::var_os("FLOW_SEND_TOOL_WITNESS_CODEX").expect("codex client");
     let socket = std::env::var("FLOW_SEND_TOOL_WITNESS_SOCKET").expect("app-server socket");
+    let home = PathBuf::from(std::env::var_os("FLOW_SEND_TOOL_WITNESS_HOME").expect("codex home"));
     let mut fixture = NexusFixture::new();
     fixture.nexus.codex_endpoints.edit().next.client_path = PathBuf::from(client);
     fixture.nexus.codex_endpoints.edit().next.socket = socket;
@@ -1345,8 +1357,7 @@ fn witness_a_real_call_is_queued_once_across_a_forced_reconnect() {
     fixture.codex_seat("a1a1a1", &thread, "w1:p5", "gpt-6-luna", sender_a());
     fixture.asleep_at(asleep_target());
 
-    // The first connection receives the call, the Nexus queues and records
-    // it, and the connection closes unanswered.
+    // The first connection receives the call and loses the Down reply.
     let (signals, inbox) = mpsc::channel();
     let notes: std::sync::Arc<dyn crate::submission::NotesAppServerMessage> =
         fixture.nexus.seat_submissions.clone();
@@ -1379,72 +1390,72 @@ fn witness_a_real_call_is_queued_once_across_a_forced_reconnect() {
         .expect("the call reads");
     let handled = fixture.nexus.handle_send_call(tool_call.clone());
     eprintln!("witness first handling {:?}", handled);
-    assert!(matches!(handled, SendOutcome::Accepted(_)));
+    assert_eq!(handled, SendOutcome::Down(Target(asleep_target())));
+    assert!(
+        fixture
+            .nexus
+            .store
+            .send_call(&tool_call.tool_call_key)
+            .unwrap()
+            .is_none()
+    );
     first.close();
     drop(signals);
     drop(inbox);
 
-    // The responder subscribes; the pending call is replayed and answered
-    // from its record.
-    std::thread::scope(|scope| {
+    // The pending call is decided again rather than replayed from storage.
+    let replied_down = std::thread::scope(|scope| {
+        use crate::fixture_executable::AwaitsTree;
         let (signals, inbox) = mpsc::channel();
         let stop = signals.clone();
         let nexus = &fixture.nexus;
-        let thread = thread.as_str();
         let adapter = &adapter;
-        let responder = scope.spawn(move || nexus.respond_for(thread, adapter, signals, inbox));
-        // The answer reaches the app-server; the model's turn then ends.
-        // The record and the queue are what Flow witnesses here; the
-        // rollout shows the tool's output.
-        // The target is woken and its queue handed over: that is the
-        // observable end of the answered call.
-        // Asked again at each change the store announces.
-        let woken = nexus.store.launch_changes.until_holds(
-            Instant::now() + Duration::from_secs(120),
-            &mut || {
-                let woken = nexus
-                    .store
-                    .metaflow(&asleep_target())
-                    .expect("metaflow readable")
-                    .expect("metaflow held");
-                matches!(&woken.state, State::Awake(flow_id) if flow_id.0 != "abc123")
-                    && woken.queue.0.is_empty()
-            },
-        );
-        assert!(woken, "the target was never woken");
+        let native_thread = thread.as_str();
+        let responder =
+            scope.spawn(move || nexus.respond_for(native_thread, adapter, signals, inbox));
+        let sessions = home.join("sessions");
+        let answered = || {
+            walk(&sessions)
+                .into_iter()
+                .filter(|path| path.to_string_lossy().contains(&thread))
+                .filter_map(|path| std::fs::read_to_string(path).ok())
+                .any(|rollout| {
+                    rollout.lines().any(|line| {
+                        (line.contains("tool_call_output") || line.contains("function_call_output"))
+                            && line.contains("Down.{ Mind flow Sol }")
+                    })
+                })
+        };
+        let seen = sessions
+            .until_holds_below(Instant::now() + Duration::from_secs(120), &mut || {
+                answered()
+            });
         stop.send(ResponderSignal::Stop).unwrap();
         responder.join().expect("responder stops");
+        seen
     });
-    let woken = fixture.stored_at(&asleep_target());
-    eprintln!("witness target {:?} queue {:?}", woken.state, woken.queue);
-    let starts = super::waking::ReadsFreshWorld::claude_starts(&world);
-    eprintln!("witness herdr agent starts {starts}");
-    let handed = handed_orders(&fixture, &world, "witness-order");
-    eprintln!("witness handed orders {handed}");
-    assert!(matches!(&woken.state, State::Awake(flow_id) if flow_id.0 != "abc123"));
-    assert!(woken.queue.0.is_empty());
-    assert_eq!(starts, 1);
-    assert_eq!(handed, 1);
-    let recorded = fixture
-        .nexus
-        .store
-        .send_call(&tool_call.tool_call_key)
-        .unwrap()
-        .expect("the call is recorded");
-    eprintln!("witness record {:?}", recorded.send_outcome);
+    assert!(
+        replied_down,
+        "the native rollout reports Down after reconnect"
+    );
+    let target = fixture.stored_at(&asleep_target());
+    assert_eq!(target.state, State::Asleep);
+    assert!(target.queue.0.is_empty());
+    assert_eq!(super::waking::ReadsFreshWorld::claude_starts(&world), 0);
+    assert!(
+        fixture
+            .nexus
+            .store
+            .send_call(&tool_call.tool_call_key)
+            .unwrap()
+            .is_none()
+    );
 }
 
-/// Witness against a scratch codex app-server: a thread opened as a launch
-/// opens it, whose first turn calls the send tool before the turn can end,
-/// is served while the dispatch gate is held for the whole wait, as a
-/// launch holds it while Herdr waits for its seat to come to rest. The
-/// thread is recorded as the launch's before the first turn, and the
-/// connection that opened it answers; the call is queued once from the launching
-/// metaflow, the turn ends with the tool's answer, and once the gate is
-/// given back the sleeping target is woken and handed the order once. The
-/// wait stands in for Herdr's: it ends when the rollout under
-/// FLOW_SEND_TOOL_WITNESS_HOME shows the turn complete. Runs only by name
-/// with `--ignored` and the three variables set.
+/// A scratch app-server's first-turn call is served while Start holds
+/// the dispatch gate. The connection that opened the thread answers Down
+/// for the inactive target, with neither delivery nor launch. Run only by
+/// name, with the three FLOW_SEND_TOOL_WITNESS variables set.
 #[test]
 #[ignore = "needs FLOW_SEND_TOOL_WITNESS_CODEX, FLOW_SEND_TOOL_WITNESS_SOCKET and FLOW_SEND_TOOL_WITNESS_HOME naming a scratch codex app-server"]
 fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
@@ -1471,7 +1482,6 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
     let mut profile = fixture_profile();
     profile.model_name = flow_ethos::ModelName("gpt-6-luna".into());
     profile.effort = signal_flow::Effort("low".into());
-    let sender = profile.address.clone();
     let mut launch = fixture_composer()
         .compose(
             crate::composition::HarnessedProfile {
@@ -1568,25 +1578,15 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
         .collect::<Vec<_>>();
     eprintln!("witness tool outputs {outputs:?}");
     assert!(
-        outputs.iter().any(|line| line.contains("Accepted")),
+        outputs
+            .iter()
+            .any(|line| line.contains("Down.{ Mind flow Sol }")),
         "{outputs:?}"
     );
-    // Queued once, from the launching metaflow, before the target woke.
     let held = fixture.stored_at(&asleep_target());
     assert_eq!(held.state, State::Asleep);
-    assert_eq!(held.queue.0.len(), 1);
-    assert_eq!(held.queue.0[0].sent_by, SentBy::Sender(sender.clone()));
-    assert_eq!(held.queue.0[0].delivery, flow_ethos::Delivery::Wake);
-    assert_eq!(
-        held.queue.0[0].message,
-        Message::Soft(Request::Order("first-turn-witness".into()))
-    );
-    let handed = super::waking::ReadsFreshWorld::user_turns(&world, &fixture)
-        .concat()
-        .matches("first-turn-witness")
-        .count();
-    eprintln!("witness typed orders {handed}");
-    assert_eq!(handed, 0);
+    assert!(held.queue.0.is_empty());
+    assert_eq!(super::waking::ReadsFreshWorld::claude_starts(&world), 0);
 }
 
 /// The first half of a restart witness against a scratch codex app-server:
@@ -2282,7 +2282,7 @@ fn fence(request_id: u64) -> serde_json::Value {
 trait SeatsAwakeCodexSeat {
     /// The fixture's confirmed Working Codex seat 908786. The pane is
     /// writable, its metaflow Awake as it at `seat_at`
-    /// holding `queue`; gamma Awake as a flow Flow does not hold.
+    /// holding `queue`; gamma is confirmed working.
     fn awake_codex_seat(&self, queue: Vec<TestRequest>);
     fn seat_queue(&self) -> Vec<TestRequest>;
     /// How many times `request`, with its sender, was typed into the pane.
@@ -2761,8 +2761,8 @@ fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
         ] {
             let fixture = NexusFixture::new();
             fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
-            fixture.asleep_at(target());
-            fixture.asleep_at(sender_b());
+            fixture.awake_target();
+            fixture.codex_seat("b2b2b2", THREAD_B, "w1:p6", "gpt-6-sol", sender_b());
             let signal_flow::PrivateSendResponse::SendAccepted(admitted) = fixture
                 .nexus
                 .store
@@ -2827,7 +2827,7 @@ fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
 fn dynamic_result_with_an_unknown_request_is_unresolved_and_replayable() {
     let fixture = NexusFixture::new();
     fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
-    fixture.asleep_at(target());
+    fixture.awake_target();
     let mut call = tool_call(THREAD_A, "unknown-answer", "Reviewed.");
     let mut arguments: serde_json::Value = serde_json::from_str(&call.arguments.0).unwrap();
     arguments["kind"] = serde_json::json!("Result");

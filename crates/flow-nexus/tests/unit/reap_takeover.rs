@@ -2216,12 +2216,10 @@ fn copy_launch_rows(
     });
 }
 
-/// Test 13: an ordered launch left orphaned by its flow's end, started by
-/// `wake_due` (`start_ordered`, under the dispatch gate), takes the reap the
-/// Address holds over in its own settlement: TakenOver by the new flow, one
-/// settlement attempt, none refused, and no generation from the reap.
+/// An orphaned replacement cannot take over a down seat's reap or start a
+/// successor. This is not permission to reroute an old order into Start.
 #[test]
-fn an_ordered_launch_after_an_end_takes_the_address_held_reap_over() {
+fn an_orphaned_replacement_cannot_take_over_a_down_seats_reap() {
     use super::waking::{ReadsFreshWorld, WakesFreshClaude, address, ended_claude};
     use crate::store::metaflow::SeedsMetaflow;
     use crate::store::ordered_replacement::{
@@ -2286,50 +2284,21 @@ fn an_ordered_launch_after_an_end_takes_the_address_held_reap_over() {
             })),
         })
         .unwrap();
-    let attempts = fixture.nexus.store.faults.attempts().len();
     fixture.nexus.wake_due(at.clone());
+    fixture.nexus.recover_wakes();
     let store = &fixture.nexus.store;
-    let flow_ethos::State::Awake(started) = store.metaflow(&at).unwrap().unwrap().state else {
-        panic!("the ordered launch starts; Herdr calls: {}", world.calls());
-    };
-    assert_ne!(started.0, "abc123");
-    assert_eq!(world.claude_starts(), 1, "{}", world.calls());
+    assert_eq!(
+        store.metaflow(&at).unwrap().unwrap().state,
+        flow_ethos::State::Asleep
+    );
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
     assert_eq!(
         store
             .pending_reap(held)
             .unwrap()
             .map(|row| row.reap_responsibility),
-        Some(taken_over_by(&started.0)),
-        "the launch's settlement took the reap over"
-    );
-    let since = store.faults.attempts()[attempts..].to_vec();
-    assert_eq!(
-        since
-            .iter()
-            .filter(|attempt| *attempt == "StartedHandedOver" || *attempt == "HandoverOwed")
-            .count(),
-        1,
-        "one settlement attempt: {since:?}"
-    );
-    assert!(
-        since.iter().any(|attempt| attempt == "ReapsReassigned"),
-        "{since:?}"
-    );
-    assert!(
-        store.ordered_replacement(&at).unwrap().is_none(),
-        "the order is spent"
-    );
-    use crate::store::handover::HoldsHandovers;
-    let generations = store
-        .handover_memory(&at)
-        .unwrap()
-        .map(|row| row.closed_handover_vector)
-        .unwrap_or_default();
-    assert!(
-        !generations
-            .iter()
-            .any(|closed| closed.predecessor.0 == held && closed.successor.0.0 == "abc123"),
-        "{generations:?}"
+        Some(ReapResponsibility::AddressHeld),
+        "the old replacement must not take custody"
     );
 }
 

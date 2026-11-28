@@ -1,102 +1,20 @@
-//! Wake and drain: a metaflow's seat stays in its pane while it runs, and a
-//! seat whose pane is gone wakes fresh.
+//! Delivery and replacement of running seats.
 //!
-//! A metaflow continues as its declaration's `Continuity` names. When its
-//! flow's turn ends, Flow reads whether its seat rests. A Claude seat
-//! reports `Stopped` naming its own native session and transcript; one
-//! whose transcript records its main turn's `end_turn` is ready for work
-//! whatever Herdr's screen shows; otherwise Herdr is given a bounded wait to
-//! show the seat Idle or Done, since a harness's Stop hook can run while its
-//! screen still shows it working. A Codex seat reports no Stop: it rests
-//! when its app-server's thread rests. Then, with work queued, the oldest
-//! request is handed over (`Operation::Drain`). With nothing queued, an
-//! OnDemand seat sleeps: its harness is closed under the pane's lease and
-//! its flow recorded Stopped, its metaflow Asleep, keeping its Address and
-//! the flow's transcript; a Maintained seat stays Awake in its pane.
+//! An address with no running seat is down. Queue processing and recovery
+//! never start a seat there; a fresh start requires an explicit Start.
+//! Already admitted work is drained only onto a running seat. A resting
+//! Maintained seat continues to run; its replacement is confirmed before
+//! its predecessor is reaped. A OneShot seat closes when its work is done
+//! and neither a threshold nor a stale replacement starts another.
 //!
-//! A HardAbrupt or MiddleAbrupt request queued later for an Awake seat is
-//! handed over at once, with the Soft work queued before it; the delivery
-//! engine interrupts only for HardAbrupt. Soft work waits for the seat's
-//! idle event, the turn end above, and only a waking request starts the
-//! seat's next turn ([`HoldsSoftForIdle`]): an Order, Question, Task,
-//! Living, Result or Done ([`crate::request_waking`]). Its hand-over carries
-//! the whole queue, oldest first, the Soft Notices waiting in it included;
-//! a queue of Soft Notices alone is not handed over, and they ride with the
-//! next hand-over. A seat known resting by the same evidence has had its
-//! idle event, and a waking Soft request is handed over at once. Held Soft
-//! work is the metaflow's durable queue, so a Nexus that starts again holds
-//! it as before.
-//!
-//! A seat is closed, refreshed or put to sleep, only once it rests: its
-//! turn ended by the evidence above and no work it started in flight. A
-//! Claude seat's work in flight is the background work its own last Stop
-//! names; Claude wakes the seat when that work ends, into a turn whose Stop
-//! is then its rest (`JudgesClosingRest`). Soft work due at the turn's end
-//! is handed over whatever background work runs.
-//!
-//! A seat is replaced at its idle event, its Stop or its Codex thread's turn
-//! completed, once it is past its model's refresh threshold, or once it was
-//! sent its handover warning before that event: the warning goes at the
-//! warning share of the threshold, and the idle event after it refreshes
-//! the seat whether or not it rests by the tests above, background work in
-//! flight included, and whether or not it wrote its handover. A
-//! Maintained metaflow, or one holding work that wakes it, is owed its
-//! successor: the intent is recorded, the successor is started and
-//! confirmed through Replace, and only then is the predecessor recorded
-//! Stopped and its pane closed, in the replacement's reaping. Any other is
-//! closed and put Asleep, its queue kept for the next flow. A Maintained
-//! metaflow whose flow ends with its pane gone is owed a successor in the
-//! write that records the exit, and woken with no queued request needed.
-//!
-//! A refresh ordered from outside (`Refresh.Address`,
-//! [`RefreshesMetaflows`]), whoever asks, the flow itself included, and a
-//! Launch or Replace naming a live flow, wait for that flow's idle event
-//! too: a flow that does not rest has the order recorded
-//! (`WaitsForRestToReplace`), answered RefreshQueued or LaunchPending at
-//! once, and carried out at the idle event that finds it resting; a Nexus
-//! that starts again carries out what is recorded. Until it rests the flow
-//! is handed what it is sent. At its rest the refresh takes the metaflow's
-//! hold and starts and confirms the successor through Replace before the
-//! ending flow is reaped, even when an OnDemand flow has no waking work.
-//! A Launch addressed to an Awake metaflow is such a refresh, its successor
-//! the Launch's, run under the same hold. A Send that arrives
-//! while any of these holds the metaflow is queued on it.
-//!
-//! A metaflow is Asleep once its flow has ended: its seat slept, its pane
-//! closed by the living, its harness crashed, or the flow replaced. Work queued for an
-//! Awake seat whose pane Herdr shows gone records that flow Exited, which
-//! puts its metaflow Asleep. A request queued for an Asleep metaflow wakes
-//! it by its kind, whatever its priority ([`crate::request_waking`]): an
-//! Order, Question, Task, Living, Result or Done does, a Notice waits for
-//! the next waking, and a Reminder wakes by the mark it was queued with,
-//! Wake when a flow asked for it, Queue when it reminds a Task's sender. The wake (`Operation::Wake`)
-//! launches a fresh flow from the native model configured for its Model and
-//! the modules its declaration binds it to, composed again
-//! as any Start is, with the whole queue, oldest first, as its brief. The requests leave the queue only in the write that records
-//! the started flow Awake, so a Nexus that dies mid-wake loses none: at its
-//! next start it wakes every Asleep metaflow still holding work. Requests
-//! that arrive while the wake runs are handed to the woken flow once it is
-//! up, oldest first.
-//!
-//! The decision record names whether the seat rests.
-//!
-//! Whether a metaflow is due a wake is read from Flow's records alone
-//! ([`SleepsAndWakesSeats::wake_is_due`]): it is Asleep and holds work that
-//! wakes it, or is owed a successor. Nothing carried beside a commit decides it, so every path that
-//! may leave a wake owed asks the same question: the connection or
-//! send-tool responder that queued a request, after its answer was written
-//! or failed to be, a replayed send call answered from its record, and the
-//! Nexus's start.
-//!
-//! A wake runs on the thread that asked, off the dispatch gate: it takes the
-//! gate for each store step and releases it while the fresh launch settles,
-//! as Start does. While it runs, the metaflow is held in
-//! [`WakingMetaflows`], so a second request starts no second wake and a
-//! turn end does not drain the waking seat.
+//! Native rest and background-work evidence control when delivery and
+//! closure are safe. A durable launch, replacement or restart can reconcile
+//! its own effects after interruption; this is not permission to create a
+//! new seat from a queued request or an ended predecessor.
 
 use crate::RunningNexus;
 use crate::claude::{LocatesClaudeTranscript, ReadsClaudeTurns};
-use crate::composition::{FreshSeat, JoinsPurpose, RendersQueuedWork};
+use crate::composition::{FreshSeat, JoinsPurpose};
 use crate::delivery::DeliversMessages;
 use crate::delivery::lease::LeasesPanes;
 use crate::generated::memory::RefreshCaller;
@@ -109,7 +27,7 @@ use crate::herdr::pane::PaneAgent;
 use crate::herdr::{LocatesNativeTranscripts, ReadsHerdrPanes};
 use crate::launching::LaunchesFlows;
 use crate::performing::Performs;
-use crate::request_waking::{HoldsWakingRequest, WakesSleepingPermaflow};
+use crate::request_waking::WakesSleepingPermaflow;
 use crate::send_tool::ServesLaunchCalls;
 use crate::store::NamesConfiguredModel;
 use crate::store::address_hold::HoldsLaunchAddress;
@@ -236,7 +154,7 @@ impl HoldsSoftForIdle for RunningNexus {
     }
 }
 
-/// The metaflows a wake is running for. Held for the whole wake and its
+/// The metaflows under an exclusive seat effect. Held for the whole effect and its
 /// drain; released under the dispatch gate once the queue is seen empty.
 #[derive(Clone, Debug, Default)]
 pub struct WakingMetaflows {
@@ -246,7 +164,7 @@ pub struct WakingMetaflows {
     manual_control: Arc<Mutex<()>>,
 }
 
-/// One running wake's hold on its metaflow.
+/// The exclusive hold of one running-seat effect.
 pub struct WakingLease {
     held: WakingMetaflows,
     purpose: crate::generated::overriding::AddressLease,
@@ -291,7 +209,7 @@ impl IdentifiesWakingLease for WakingLease {
 }
 
 pub trait HoldsWakingMetaflows {
-    /// Holds the metaflow for a wake; None when a wake already holds it.
+    /// Holds the metaflow for one effect; None when an effect already holds it.
     fn hold(&self, address: &Address) -> Option<WakingLease>;
     fn is_waking(&self, address: &Address) -> bool;
 }
@@ -580,38 +498,19 @@ impl SettlesStopsAtConfirmation for RunningNexus {
     }
 }
 
-/// How an Asleep metaflow is woken.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WakePlan {
-    /// A new flow, launched from configuration and the context the
-    /// metaflow's declaration binds it to.
-    Fresh(FreshContext),
-    /// The Address is not declared, or no Herdr session is configured: it
-    /// is never woken.
-    Unplaceable,
-}
-
-pub use crate::generated::starter::FreshContext;
-
 /// What a flow's Stop did to its seat.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AtStop {
     /// A Maintained seat rested with nothing queued: it stays Awake in its
     /// pane.
     Idle,
-    /// An OnDemand seat rested with nothing queued: its harness was closed
+    /// A OneShot seat finished its due work: its harness was closed
     /// and its flow recorded Stopped, its metaflow Asleep with its Address
     /// and the flow's transcript kept.
     Slept(Address),
     /// The seat rested with work queued: the oldest request was typed in.
     Drained(QueueEntry),
-    /// The seat was due a refresh and stopped: its last measured context
-    /// past its model's refresh threshold, or its handover warning sent
-    /// before this idle event. A Maintained metaflow, or one holding
-    /// work that wakes it, had its successor started and confirmed first,
-    /// then the predecessor recorded Stopped and its pane closed in the
-    /// replacement's reaping. Any other had its pane closed and was recorded
-    /// Stopped, its metaflow Asleep, its queue kept for its next flow.
+    /// A confirmed replacement has begun receiving and reaped its predecessor.
     Refreshed(Address),
     /// A restart ordered while the seat worked was carried out at this
     /// idle event: its harness closed, its own session resumed and bound.
@@ -636,7 +535,7 @@ pub enum KeptAtStop {
     Unconfirmed,
     /// A previously parked launch has no explicit Start decision.
     AwaitingLaunchDisposition,
-    /// A wake holds the metaflow.
+    /// Another running-seat effect holds the metaflow.
     Waking,
     /// Flow holds no row for the flow.
     UnknownFlow,
@@ -654,34 +553,17 @@ pub enum KeptAtStop {
     ThreadNotResting,
     /// Work is queued and the Drain did not type it.
     DrainRefused(Box<Outcome>),
-    /// The seat is due a refresh and has no Herdr route to close.
-    RefreshUnrouted,
-    /// The seat is due a refresh and its close or its Stopped record was
-    /// refused; it stays due and is taken up at its next rest.
-    RefreshRefused(Box<Outcome>),
     /// The seat is owed a successor and no declared or launched context
     /// names one; it stays Awake.
     RefreshUnplaceable,
     /// The successor's launch or its replacement was refused; the
     /// predecessor stays Awake, and its next rest tries again.
     RefreshLaunchRefused(Box<Output>),
-    /// An OnDemand seat with nothing queued could not be closed: the close
+    /// A OneShot seat with nothing queued could not be closed: the close
     /// or its Stopped record was refused; it stays Awake.
     SleepRefused(Box<Outcome>),
-    /// An OnDemand seat's successor did not compose, so the seat is not
-    /// closed: a closed seat whose successor cannot compose would leave its
-    /// Address with no flow. It stays Awake and is handed its queue.
-    SuccessorUncomposable(Box<Outcome>),
     /// A restart holds the flow: nothing is settled at a Stop of it.
     Restarting,
-    /// An OnDemand seat with nothing queued was not closed: no declaration
-    /// or launch names the context its next wake would start. Only its
-    /// sleep is declined; it stays Awake.
-    SleepUnplaceable,
-    /// An OnDemand seat with nothing queued was not closed: the successor
-    /// its next wake would start does not compose. Only its sleep is
-    /// declined; it stays Awake.
-    SleepUncomposable(Box<Outcome>),
 }
 
 /// Whether the seat was kept because its successor could not be placed,
@@ -695,9 +577,7 @@ impl JudgesSuccessorRefusal for KeptAtStop {
     fn successor_refused(&self) -> bool {
         matches!(
             self,
-            Self::RefreshUnplaceable
-                | Self::RefreshLaunchRefused(_)
-                | Self::SuccessorUncomposable(_)
+            Self::RefreshUnplaceable | Self::RefreshLaunchRefused(_)
         )
     }
 }
@@ -742,112 +622,33 @@ impl NotesRefreshRefusals for RefreshRefusals {
     }
 }
 
-/// Why a wake did not leave its seat Awake. Every refusal is logged by
-/// name; the operation answers the `Failed` it maps to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WakeRefusal {
-    /// The store could not be read or written.
-    StoreUnreadable,
-    /// The metaflow is not Asleep.
-    NotAsleep,
-    /// Nothing is queued for it.
-    NothingQueued,
-    /// A caller's durable reply is still being written.
-    AdmissionReplyPending,
-    /// A pane still runs the last flow's native session.
-    SessionLive,
-    /// Herdr could not be read to see whether the session runs.
-    HerdrUnreadable,
-    /// Nothing names a Herdr session to wake the seat in.
-    Unplaceable,
-    /// A fresh launch did not start.
-    FreshNotStarted(Failed_Data),
-    /// The fresh launch was refused for this reason. The queue is kept,
-    /// each request waiting in it marked `Retryable.WakeRefused` with it.
-    StartRejected(signal_flow::StartRejection),
-}
-
-/// What a wake refusal answers on the wire.
-pub trait AnswersWakeRefusal {
-    /// The operation's answer.
-    fn failure(&self) -> Failed_Data;
-}
-
-impl AnswersWakeRefusal for WakeRefusal {
-    fn failure(&self) -> Failed_Data {
-        match self {
-            Self::StoreUnreadable => Failed_Data::StoreRefused,
-            Self::NotAsleep => Failed_Data::NotAsleep,
-            Self::NothingQueued | Self::AdmissionReplyPending => Failed_Data::NothingQueued,
-            Self::SessionLive => Failed_Data::ConflictingBinding,
-            Self::FreshNotStarted(failure) => failure.clone(),
-            Self::StartRejected(rejection) => match rejection {
-                signal_flow::StartRejection::CompositionRefused(refusal) => {
-                    Failed_Data::CompositionRefused(refusal.clone())
-                }
-                signal_flow::StartRejection::ContextRefused(refusal) => {
-                    Failed_Data::ContextRefused(refusal.clone())
-                }
-                signal_flow::StartRejection::LeaveOutRefused(refusal) => {
-                    Failed_Data::LeaveOutRefused(refusal.clone())
-                }
-                signal_flow::StartRejection::HarnessSpawnRefused(refusal) => {
-                    Failed_Data::SpawnRefused(refusal.clone())
-                }
-                signal_flow::StartRejection::NativeLaunchRefused(refusal) => {
-                    Failed_Data::LaunchRefused(refusal.clone())
-                }
-                signal_flow::StartRejection::AddressAwake => Failed_Data::AddressAwake,
-                _ => Failed_Data::Unstarted,
-            },
-            Self::HerdrUnreadable | Self::Unplaceable => Failed_Data::HerdrRefused,
-        }
-    }
-}
-
 /// The triggers: what a turn's end, a queued request and a Nexus start set
 /// going.
 pub trait SleepsAndWakesSeats {
-    /// After a flow's turn ended (a Claude `Stopped` report, a Codex
-    /// thread's rest): hands the oldest queued request to its resting seat;
-    /// with nothing queued the seat stays Awake in its pane.
+    /// After a flow's turn ended, settles its next running-seat effect.
+    /// A Maintained seat can stay running; a finished OneShot closes.
     fn settle_stopped(&self, flow_id: &str) -> AtStop;
     /// A native rest retries the attached session's pending queue. A kept
     /// seat leaves that queue to its next native rest, with no retry clock.
     fn settle_native_rest(&self, flow_id: &str, session: &str) -> AtStop;
-    /// After a request was queued for `address`, or a queued one was
-    /// answered again: holds the metaflow, and when Flow's records show it
-    /// due a wake, wakes it and drains what arrived meanwhile. Nothing when
-    /// a wake already runs or none is due, so asking twice wakes once.
+    /// After an admission reply or a delivery resolution, drains already
+    /// admitted work if the address has a running seat. Never starts one.
     fn wake_due(&self, address: Address);
-    /// After work was queued for `address`, or the owner's resolution of a
-    /// hand-over committed: when the metaflow's Awake seat has queued work,
-    /// records its flow Exited if Herdr shows its pane gone, which puts the
-    /// metaflow Asleep for a fresh wake; otherwise, when the seat is known
-    /// resting by the evidence the drain at a turn end uses (a Claude
-    /// transcript whose main turn ended with no later prompt; a Codex thread
-    /// the app-server reports resting), runs that same drain now. A seat not
-    /// known resting waits for its turn end. Takes the dispatch gate, so
-    /// the caller holds none.
+    /// Hands queued work to a running seat once its native rest is known.
+    /// Takes the dispatch gate, so the caller holds none.
     fn drain_awake(&self, address: &Address);
-    /// Whether Flow's records show the metaflow due a wake: Asleep and
-    /// holding work that wakes it.
-    fn wake_is_due(&self, metaflow: &Metaflow) -> bool;
-    fn has_due_work(&self, metaflow: &Metaflow) -> bool;
     /// Hands over newly due work and releases the Address lease under the
     /// gate when no more work is due.
     fn drain_due_held(&self, address: &Address, lease: WakingLease);
-    /// Which way an Asleep metaflow is woken.
-    fn wake_plan(&self, metaflow: &Metaflow) -> WakePlan;
-    /// At the Nexus's start: wakes every metaflow due a wake, as a wake the
-    /// last Nexus did not start or did not finish left it.
+    /// On Nexus startup, reconciles recorded effects and resumes work on
+    /// running seats. No down seat is started.
     fn recover_wakes(&self);
 }
 
-/// The bodies of the Wake and Drain operations; `perform` delegates to
-/// them.
+/// Running-seat queue effects. The historical internal Wake opcode has
+/// no launch effect.
 pub trait PerformsWakeAndDrain {
-    /// Performed off the dispatch gate; see the module documentation.
+    /// Refuses the retired internal Wake opcode without any effect.
     fn wake(&self, address: Address) -> Outcome;
     /// Performed under the dispatch gate.
     fn drain(&self, address: Address) -> Outcome;
@@ -857,68 +658,9 @@ pub trait PerformsWakeAndDrain {
     fn drain_all(&self, address: Address) -> Outcome;
 }
 
-/// Why a flow the Nexus starts itself did not start: its start was refused
-/// for a reason, or it failed before or after the start was asked.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum FreshRefusal {
-    Rejected(signal_flow::StartRejection),
-    Failed(Failed_Data),
-}
-
-/// A flow the Nexus starts itself, as a wake starts one: no calling flow is
-/// its origin. The start runs under the dispatch gate, which is released
-/// while the launch settles.
-pub(crate) trait StartsUnbound {
-    fn start_unbound(&self, profile: LaunchProfile) -> Result<FlowId, FreshRefusal>;
-}
-
-impl StartsUnbound for RunningNexus {
-    fn start_unbound(&self, profile: LaunchProfile) -> Result<FlowId, FreshRefusal> {
-        let launch_request_id = profile.launch_request_id.clone();
-        let response = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            // The Nexus starts this flow itself: no calling flow is its
-            // origin.
-            let response = self.start(profile, Origin::Unbound);
-            self.settle(&launch_request_id.0, response)
-        };
-        // A send tool call made by the flow's first turn cannot wake its
-        // target while this launch holds the dispatch gate. The gate is
-        // released now, so deliver every deferred wake before interpreting
-        // the launch result.
-        self.wake_deferred();
-        // The gate is released before the wait: the launch is settled by the
-        // Nexus's own promoter, which needs the gate to do it.
-        match response {
-            Output::Started(launched) => Ok(launched.flow_id),
-            // The flow started and receives; only its handover is owed.
-            Output::HandoverPending(pending) => Ok(pending.launched.flow_id),
-            Output::StartRejected(rejection) => Err(FreshRefusal::Rejected(rejection)),
-            _ => Err(FreshRefusal::Failed(Failed_Data::Unstarted)),
-        }
-    }
-}
-
-/// The steps a wake takes.
+/// Delivery and replacement steps for an existing seat.
 pub(crate) trait WakesInParts {
-    /// The body of `wake`, every early exit a typed refusal.
-    fn waken(&self, address: &Address) -> Result<FlowId, WakeRefusal>;
-    fn start_fresh(
-        &self,
-        metaflow: &Metaflow,
-        fresh: FreshContext,
-        text: &str,
-        startup: &[QueueEntry],
-    ) -> Result<FlowId, FreshRefusal>;
     fn last_launch_profile(&self, flow_id: &str) -> Option<LaunchProfile>;
-    /// Writes the context size the flow's native transcript shows now, the
-    /// size a Compact of the flow is judged by.
-    /// Refuses a wake while a pane already runs this flow's native session:
-    /// SessionLive when one does, HerdrUnreadable when Herdr is unreadable.
-    fn refuse_live_session(&self, node: &FlowNode, sessions: &[String]) -> Result<(), WakeRefusal>;
     /// The body of `settle_stopped`: waits, boundedly and off the dispatch
     /// gate, for Herdr to show the seat resting, then drains it.
     fn settle_rested(&self, flow_id: &str, session: &str) -> AtStop;
@@ -927,8 +669,8 @@ pub(crate) trait WakesInParts {
     /// caller holds. The refusal names why the seat stays.
     fn close_at_rest(&self, flow_id: &str, node: &FlowNode) -> Result<(), Box<Outcome>>;
     /// Replaces a resting seat owed a successor. The caller has released
-    /// the dispatch gate and holds the metaflow's waking lease, so no wake
-    /// or drain runs meanwhile: the successor is started and confirmed
+    /// the dispatch gate and holds the metaflow's effect lease, so another
+    /// replacement or drain cannot run meanwhile: the successor is started and confirmed
     /// through Replace before the predecessor is stopped and closed. The
     /// successor is owed for `cause` until it is confirmed.
     fn refresh_successor_first(
@@ -962,10 +704,6 @@ pub(crate) trait WakesInParts {
         metaflow: &Metaflow,
         launch_request_id: String,
     ) -> Option<LaunchProfile>;
-    /// Composes the successor the seat would get, launching nothing, under
-    /// the dispatch gate the caller holds: an OnDemand seat is closed only
-    /// once its successor composes.
-    fn successor_composes(&self, flow_id: &str, metaflow: &Metaflow) -> Result<(), KeptAtStop>;
     /// A seat kept because its successor was refused: notes it, so it is
     /// handed its queue though past its threshold, and hands it what is
     /// queued now, as its rest's drain would. The first time a refusal
@@ -1162,7 +900,7 @@ impl JudgesClosingRest for RunningNexus {
     }
 }
 
-trait ClassifiesSuccessorCause {
+pub(crate) trait ClassifiesSuccessorCause {
     fn is_automatic_refresh(&self) -> bool;
 }
 
@@ -1175,20 +913,40 @@ impl ClassifiesSuccessorCause for SuccessionCause {
     }
 }
 
-pub(crate) trait ReadsRestedRefresh {
-    fn refresh_standing(
+pub(crate) trait PermitsAutomaticSuccessors {
+    fn automatic_successor_allowed(
         &self,
-        flow_id: &str,
         address: &Address,
-        warned: bool,
-    ) -> Option<(meta_signal_flow::RefreshMode, bool)>;
-    fn refresh_due_on_route(&self, flow_id: &str, address: &Address) -> bool;
+    ) -> Result<bool, crate::store::StoreError>;
+}
+
+impl PermitsAutomaticSuccessors for RunningNexus {
+    fn automatic_successor_allowed(
+        &self,
+        address: &Address,
+    ) -> Result<bool, crate::store::StoreError> {
+        Ok(self
+            .store
+            .metaflow_declaration(address)?
+            .is_some_and(|declaration| {
+                declaration.continuity == Continuity::Maintained
+                    && declaration.refresh_mode == meta_signal_flow::RefreshMode::Automatic
+            }))
+    }
+}
+
+pub(crate) trait ReadsRestedRefresh {
+    fn refresh_standing(&self, flow_id: &str, address: &Address, warned: bool) -> Option<bool>;
+    fn settlement_due_on_route(&self, flow_id: &str, address: &Address) -> bool;
 }
 impl ReadsRestedRefresh for RunningNexus {
-    fn refresh_due_on_route(&self, flow_id: &str, address: &Address) -> bool {
+    fn settlement_due_on_route(&self, flow_id: &str, address: &Address) -> bool {
         use crate::store::handover_reminders::SchedulesHandoverReminders;
-        if !self.rests_now(flow_id) {
+        if !self.rests_for_closing(flow_id) {
             return false;
+        }
+        if matches!(self.store.continuity(address), Ok(Continuity::OneShot)) {
+            return true;
         }
         if matches!(self.store.ordered_replacement(address),Ok(Some(order)) if order.predecessor.0==flow_id)
         {
@@ -1198,14 +956,9 @@ impl ReadsRestedRefresh for RunningNexus {
             return false;
         };
         self.refresh_standing(flow_id, address, warned)
-            .is_some_and(|(_, due)| due)
+            .unwrap_or(false)
     }
-    fn refresh_standing(
-        &self,
-        flow_id: &str,
-        address: &Address,
-        warned: bool,
-    ) -> Option<(meta_signal_flow::RefreshMode, bool)> {
+    fn refresh_standing(&self, flow_id: &str, address: &Address, warned: bool) -> Option<bool> {
         use crate::store::context::NamesFlowModel;
         use crate::store::context_warnings::ReadsContextWarningConfiguration;
         let warning_policy_configured = match self.store.flow_model(flow_id) {
@@ -1216,11 +969,7 @@ impl ReadsRestedRefresh for RunningNexus {
             Ok(None) => false,
             Err(_) => return None,
         };
-        let refresh_mode = match self.store.refresh_mode(address) {
-            Ok(mode) => mode,
-            Err(_) => return None,
-        };
-        let refresh_due = if refresh_mode == meta_signal_flow::RefreshMode::Manual {
+        let refresh_due = if !self.automatic_successor_allowed(address).ok()? {
             false
         } else {
             match self.store.threshold_standing(flow_id) {
@@ -1243,7 +992,7 @@ impl ReadsRestedRefresh for RunningNexus {
                 Err(_) => return None,
             }
         };
-        Some((refresh_mode, refresh_due))
+        Some(refresh_due)
     }
 }
 
@@ -1297,10 +1046,7 @@ impl SleepsAndWakesSeats for RunningNexus {
             AtStop::Kept(reason) => {
                 eprintln!("flow-nexus: flow {flow_id} kept at its Stop: {reason:?}");
             }
-            // Work queued for a refreshed metaflow is handed to its
-            // successor, or wakes its next flow once the gate the refresh ran
-            // under is given back; with nothing queued an OnDemand metaflow
-            // sleeps until an Order, a Question or the living's words.
+            // Work admitted before replacement goes to the running successor.
             AtStop::Refreshed(address) => {
                 eprintln!("flow-nexus: flow {flow_id} refreshed at its rest");
                 self.refresh_refusals.clear(flow_id);
@@ -1325,8 +1071,7 @@ impl SleepsAndWakesSeats for RunningNexus {
             }
             AtStop::Idle | AtStop::Drained(_) => {}
         }
-        // The recipient of an answer queued at this rest is woken off the
-        // gate.
+        // Answers queued at this rest are drained off the gate.
         self.wake_deferred();
         at_stop
     }
@@ -1376,48 +1121,7 @@ impl SleepsAndWakesSeats for RunningNexus {
     }
 
     fn wake_due(&self, address: Address) {
-        use crate::generated::overriding::SerializesPermaflowEffects;
-        let _effect = self.waking.effect(address.clone());
-        if self.permaflow_held(address.clone()) {
-            return;
-        }
-
-        // A held Nexus delivers and launches nothing on its own.
-        if self.held() {
-            return;
-        }
-        // Work queued for an Awake seat known resting is handed to it now,
-        // as its turn's end would; one in a turn waits for the turn's end.
-        // An Awake seat whose pane is gone is put Asleep, to wake below.
         self.drain_awake(&address);
-        if self.settle_orphaned_order(&address) {
-            return;
-        }
-        let Some(lease) = self.waking.hold(&address) else {
-            return;
-        };
-        let due = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if !matches!(self.store.stored_metaflow_lock(&address), Ok(None)) {
-                return;
-            }
-            self.rest_ended_awake(&address);
-            matches!(
-                self.store.metaflow(&address),
-                Ok(Some(metaflow)) if self.wake_is_due(&metaflow)
-            )
-        };
-        if !due {
-            return;
-        }
-        // A refused wake has logged its reason; its work stays queued.
-        if let Outcome::Woken(_) = self.perform(Operation::Wake(address.clone())) {
-            self.drain_due_held(&address, lease);
-        }
-        self.settle_stops_at_confirmation();
     }
 
     fn drain_due_held(&self, address: &Address, lease: WakingLease) {
@@ -1456,80 +1160,21 @@ impl SleepsAndWakesSeats for RunningNexus {
         }
     }
 
-    fn wake_plan(&self, metaflow: &Metaflow) -> WakePlan {
-        use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
-        // Every launch opens in the one configured session.
-        let session = {
-            use crate::launching::NamesLaunchSession;
-            match self.launch_session() {
-                Ok(session) => session,
-                Err(_) => return WakePlan::Unplaceable,
-            }
-        };
-        // A metaflow wakes with the modules its declaration binds it to; an
-        // undeclared Address is never woken.
-        match self.store.metaflow_declaration(&metaflow.address) {
-            Ok(Some(declared)) => WakePlan::Fresh(FreshContext {
-                herdr_session_name: session,
-                flow_kind: declared.flow_kind,
-                tool_set: declared.tool_set,
-                system_modules: declared.system_modules,
-                prompt_modules: declared.prompt_modules,
-                leave_outs_option: None,
-                purpose: crate::generated::starter::Purpose(declared.purpose.0),
-            }),
-            _ => WakePlan::Unplaceable,
-        }
-    }
-
-    fn wake_is_due(&self, metaflow: &Metaflow) -> bool {
-        use crate::store::metaflow::{ProvesWakeOrigin, WakeOrigin};
-        if !matches!(
-            self.store.wake_origin(metaflow),
-            Ok(WakeOrigin::FirstSeat | WakeOrigin::EndedPredecessor(_))
-        ) {
-            return false;
-        }
-        self.has_due_work(metaflow)
-    }
-
-    fn has_due_work(&self, metaflow: &Metaflow) -> bool {
-        if self.permaflow_held(metaflow.address.clone()) {
-            return false;
-        }
-        if metaflow
-            .queue
-            .0
-            .iter()
-            .any(|entry| self.store.pane_input_waits_for_reply(&entry.request_id))
-        {
-            return false;
-        }
-
-        metaflow.state == flow_ethos::State::Asleep
-            && (metaflow.queue.0.holds_waking_request()
-                || self
-                    .store
-                    .successor_intent(&metaflow.address)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|intent| {
-                        !intent.succession_cause.is_automatic_refresh()
-                            || matches!(
-                                self.store.refresh_mode(&metaflow.address),
-                                Ok(meta_signal_flow::RefreshMode::Automatic)
-                            )
-                    }))
-    }
-
     fn recover_wakes(&self) {
         // A Nexus held when it starts reconciles what its store holds and
-        // acts on none of it: no restart, successor, drain or wake is taken
+        // acts on none of it: no restart, successor or drain is taken
         // up until Resume.
         if self.held() {
             crate::reaping::TakesUpObligations::recover_obligations(self);
             eprintln!("flow-nexus: the Nexus is held; what it owes is taken up at Resume");
             return;
+        }
+        {
+            let _turn = self
+                .dispatch_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.rest_every_ended_awake();
         }
         // A seat whose own turn end was recorded and which holds work is
         // settled as its Stop would settle it.
@@ -1542,7 +1187,13 @@ impl SleepsAndWakesSeats for RunningNexus {
                 .list_metaflows()
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|metaflow| !metaflow.queue.0.is_empty())
+                .filter(|metaflow| {
+                    !metaflow.queue.0.is_empty()
+                        || matches!(
+                            self.store.continuity(&metaflow.address),
+                            Ok(Continuity::OneShot)
+                        )
+                })
                 .filter_map(|metaflow| match metaflow.state {
                     flow_ethos::State::Awake(flow_id) => Some(flow_id),
                     _ => None,
@@ -1610,8 +1261,7 @@ impl SleepsAndWakesSeats for RunningNexus {
         // ordered from outside, or a Replace, has its successor started
         // whatever the predecessor's context. An intent another flow took
         // the Address for is forgotten, unless that flow's own launch is
-        // still unconfirmed. An Asleep metaflow owed one is due a wake,
-        // below.
+        // still unconfirmed. An Asleep metaflow owes no new Start.
         let (refreshes, owed) = {
             let _turn = self
                 .dispatch_gate
@@ -1620,15 +1270,9 @@ impl SleepsAndWakesSeats for RunningNexus {
             let mut refreshes = Vec::new();
             let mut owed = Vec::new();
             for intent in self.store.successor_intents().unwrap_or_default() {
-                if intent.succession_cause.is_automatic_refresh() {
-                    match self.store.refresh_mode(&intent.address) {
-                        Ok(meta_signal_flow::RefreshMode::Automatic) => {}
-                        Ok(meta_signal_flow::RefreshMode::Manual) => {
-                            let _ = self.store.forget_successor(&intent.address);
-                            continue;
-                        }
-                        Err(_) => continue,
-                    }
+                if intent.succession_cause == SuccessionCause::Exit {
+                    let _ = self.store.forget_successor(&intent.address);
+                    continue;
                 }
                 match self.store.metaflow(&intent.address) {
                     Ok(Some(metaflow)) => match metaflow.state {
@@ -1638,10 +1282,16 @@ impl SleepsAndWakesSeats for RunningNexus {
                                 // refresh: its predecessor is refreshed at
                                 // its rest, as a plain one is.
                                 SuccessionCause::Refresh
-                                | SuccessionCause::EmergencyRefreshWithoutHandover(_)
-                                | SuccessionCause::Exit => {
-                                    refreshes.push(current);
+                                | SuccessionCause::EmergencyRefreshWithoutHandover(_) => {
+                                    match self.automatic_successor_allowed(&intent.address) {
+                                        Ok(true) => refreshes.push(current),
+                                        Ok(false) => {
+                                            let _ = self.store.forget_successor(&intent.address);
+                                        }
+                                        Err(_) => {}
+                                    }
                                 }
+                                SuccessionCause::Exit => {}
                                 SuccessionCause::Ordered(_) | SuccessionCause::Replace => {
                                     owed.push(intent);
                                 }
@@ -1652,7 +1302,9 @@ impl SleepsAndWakesSeats for RunningNexus {
                                 let _ = self.store.forget_successor(&intent.address);
                             }
                         }
-                        flow_ethos::State::Asleep => {}
+                        flow_ethos::State::Asleep => {
+                            let _ = self.store.forget_successor(&intent.address);
+                        }
                     },
                     Ok(None) => {
                         let _ = self.store.forget_successor(&intent.address);
@@ -1690,30 +1342,8 @@ impl SleepsAndWakesSeats for RunningNexus {
             }
         }
         // A replacement an earlier Nexus recorded waiting for its flow's
-        // rest is carried out now if the flow rests, else at its next idle
-        // event.
+        // rest is carried out only while the predecessor is still running.
         self.recover_ordered_replacements();
-        let due = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.rest_every_ended_awake();
-            match self.store.list_metaflows() {
-                Ok(metaflows) => metaflows
-                    .into_iter()
-                    .filter(|metaflow| self.wake_is_due(metaflow))
-                    .map(|metaflow| metaflow.address)
-                    .collect::<Vec<_>>(),
-                Err(_) => {
-                    eprintln!("flow-nexus: metaflows unreadable; no unfinished wake recovered");
-                    return;
-                }
-            }
-        };
-        for address in due {
-            self.wake_due(address);
-        }
     }
 }
 
@@ -1948,15 +1578,8 @@ pub(crate) trait WaitsForRestToReplace {
         metaflow: Metaflow,
         turn: std::sync::MutexGuard<'_, ()>,
     ) -> AtStop;
-    /// A Launch ordered for a flow that ended before it rested starts as its
-    /// metaflow's next flow; a Refresh ordered for it is spent. True when a
-    /// Launch was started, whose own wake hands it the queue.
-    fn settle_orphaned_order(&self, address: &Address) -> bool;
-    /// Starts the Launch of `order` with no predecessor.
-    fn start_ordered(&self, order: OrderedReplacement, launch: OrderedLaunch);
-    /// At the Nexus's start: every order whose flow is still current is
-    /// carried out if it rests, else waits for its next idle event; one
-    /// whose metaflow is Asleep is settled as an orphan; any other is spent.
+    /// At the Nexus's start: an order is carried out only while its
+    /// predecessor is still current and running, when it rests.
     fn recover_ordered_replacements(&self);
 }
 
@@ -2238,91 +1861,13 @@ impl WaitsForRestToReplace for RunningNexus {
         }
     }
 
-    fn settle_orphaned_order(&self, address: &Address) -> bool {
-        let orphan = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match (
-                self.store.ordered_replacement(address),
-                self.store.metaflow(address),
-            ) {
-                (Ok(Some(order)), Ok(Some(metaflow)))
-                    if metaflow.state == flow_ethos::State::Asleep =>
-                {
-                    Some(order)
-                }
-                _ => None,
-            }
-        };
-        let Some(order) = orphan else {
-            return false;
-        };
-        match order.ordered_launch().cloned() {
-            Some(launch) => {
-                self.start_ordered(order, launch);
-                true
-            }
-            None => {
-                eprintln!(
-                    "flow-nexus: flow {} ended before it rested; its refresh is spent",
-                    order.predecessor.0
-                );
-                let _ = self.store.forget_ordered_replacement(address);
-                false
-            }
-        }
-    }
-
-    fn start_ordered(&self, order: OrderedReplacement, launch: OrderedLaunch) {
-        use crate::generated::overriding::SerializesPermaflowEffects;
-        let _effect = self.waking.effect(order.address.clone());
-        if self.held() || self.permaflow_held(order.address.clone()) {
-            return;
-        }
-
-        use crate::store::overriding::DecidesParkedLaunches;
-        if !matches!(
-            self.store
-                .ordered_launch_admitted(&launch.launch_profile.launch_request_id),
-            Ok(true)
-        ) {
-            return;
-        }
-        let mut profile = launch.launch_profile;
-        profile.flow_id_option = None;
-        let launch_request_id = profile.launch_request_id.clone();
-        // The start, its settlement (which takes over what the Address
-        // owes) and the order's forgetting run under the dispatch gate, as
-        // every other start's do; the gate is released before the deferred
-        // wakes, which need it.
-        let response = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let response = self.start(profile, launch.origin);
-            let response = self.settle(&launch_request_id.0, response);
-            let _ = self.store.forget_ordered_replacement(&order.address);
-            response
-        };
-        self.wake_deferred();
-        eprintln!(
-            "flow-nexus: flow {} ended before it rested; the Launch ordered for it starts: {response:?}",
-            order.predecessor.0
-        );
-        self.wake_due(order.address);
-    }
-
     fn recover_ordered_replacements(&self) {
-        let (resting, orphans) = {
+        let resting = {
             let _turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut resting = Vec::new();
-            let mut orphans = Vec::new();
             for order in self.store.ordered_replacements().unwrap_or_default() {
                 use crate::store::overriding::DecidesParkedLaunches;
                 if self.permaflow_held(order.address.clone())
@@ -2343,8 +1888,7 @@ impl WaitsForRestToReplace for RunningNexus {
                         flow_ethos::State::Awake(current) if current.0 == order.predecessor.0 => {
                             resting.push(current);
                         }
-                        flow_ethos::State::Asleep => orphans.push(order.address),
-                        flow_ethos::State::Awake(_) => {
+                        flow_ethos::State::Asleep | flow_ethos::State::Awake(_) => {
                             let _ = self.store.forget_ordered_replacement(&order.address);
                         }
                     },
@@ -2354,7 +1898,7 @@ impl WaitsForRestToReplace for RunningNexus {
                     Err(_) => {}
                 }
             }
-            (resting, orphans)
+            resting
         };
         // A flow that rests now has had its idle event; one that works is
         // kept for its next.
@@ -2363,25 +1907,13 @@ impl WaitsForRestToReplace for RunningNexus {
                 self.settle_stopped(&flow_id.0);
             }
         }
-        for address in orphans {
-            self.settle_orphaned_order(&address);
-        }
     }
 }
 
 impl PerformsWakeAndDrain for RunningNexus {
-    fn wake(&self, address: Address) -> Outcome {
-        match self.waken(&address) {
-            Ok(flow_id) => Outcome::Woken(flow_id),
-            Err(refusal) => {
-                eprintln!(
-                    "flow-nexus: wake of {:?} {} {:?} refused: {refusal:?}",
-                    address.aspect, address.topic.0, address.model
-                );
-                // Nothing was taken: the work is still queued, oldest first.
-                Outcome::Failed(refusal.failure())
-            }
-        }
+    fn wake(&self, _address: Address) -> Outcome {
+        // The retired internal operation cannot confer Start authority.
+        Outcome::Failed(Failed_Data::NotAwake)
     }
 
     fn drain(&self, address: Address) -> Outcome {
@@ -2706,278 +2238,12 @@ impl DrainsHeldSeats for RunningNexus {
 }
 
 impl WakesInParts for RunningNexus {
-    fn waken(&self, address: &Address) -> Result<FlowId, WakeRefusal> {
-        let metaflow = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.rest_ended_awake(address);
-            match self.store.metaflow(address) {
-                Ok(Some(metaflow)) if metaflow.state == flow_ethos::State::Asleep => {
-                    use crate::handover::NamesPredecessor;
-                    if let Some(predecessor) = metaflow.past.0.last()
-                        && !predecessor.0.names_predecessor()
-                    {
-                        return Err(WakeRefusal::FreshNotStarted(
-                            Failed_Data::CompositionRefused(
-                                signal_flow::CompositionRefusal::HandoverUnreadable(
-                                    signal_flow::HandoverUnreadable_Data {
-                                        flow_id: predecessor.clone(),
-                                        handover_fault:
-                                            signal_flow::HandoverFault::InvalidPredecessor,
-                                    },
-                                ),
-                            ),
-                        ));
-                    }
-                    use crate::store::metaflow::{ProvesWakeOrigin, WakeOrigin};
-                    match self
-                        .store
-                        .wake_origin(&metaflow)
-                        .map_err(|_| WakeRefusal::StoreUnreadable)?
-                    {
-                        WakeOrigin::FirstSeat | WakeOrigin::EndedPredecessor(_) => {}
-                        WakeOrigin::LivePredecessor => return Err(WakeRefusal::SessionLive),
-                        WakeOrigin::Undeclared => return Err(WakeRefusal::Unplaceable),
-                        WakeOrigin::Unresolved => {
-                            return Err(WakeRefusal::FreshNotStarted(Failed_Data::NoRecord));
-                        }
-                    }
-                    if !self.has_due_work(&metaflow) {
-                        return Err(WakeRefusal::NothingQueued);
-                    }
-                    // A store refusal after a pane write leaves its marker
-                    // intact. No fresh prompt may carry that request again.
-                    for entry in &metaflow.queue.0 {
-                        if !matches!(self.store.queue_entry_is_writable(entry), Ok(true)) {
-                            return Err(WakeRefusal::StoreUnreadable);
-                        }
-                    }
-                    metaflow
-                }
-                Ok(_) => return Err(WakeRefusal::NotAsleep),
-                Err(_) => return Err(WakeRefusal::StoreUnreadable),
-            }
-        };
-        // A metaflow owed a successor wakes with nothing queued.
-        let owed = self
-            .store
-            .successor_intent(address)
-            .ok()
-            .flatten()
-            .is_some_and(|intent| {
-                !intent.succession_cause.is_automatic_refresh()
-                    || matches!(
-                        self.store.refresh_mode(address),
-                        Ok(meta_signal_flow::RefreshMode::Automatic)
-                    )
-            });
-        if metaflow.queue.0.is_empty() && !owed {
-            return Err(WakeRefusal::NothingQueued);
-        }
-        if metaflow
-            .queue
-            .0
-            .iter()
-            .any(|entry| self.store.pane_input_waits_for_reply(&entry.request_id))
-        {
-            return Err(WakeRefusal::AdmissionReplyPending);
-        }
-        let plan = self.wake_plan(&metaflow);
-        let simplified = matches!(
-            &plan,
-            WakePlan::Fresh(fresh) if fresh.flow_kind == signal_flow::FlowKind::Simplified
-        );
-        // The wake lease fixes this oldest-first batch. Work admitted while
-        // the native launch settles is appended behind it and cannot enter a
-        // prompt already composed. A Simplified run can owe one answer to
-        // one sender, so its whole selected batch is its oldest request;
-        // the rest remains ordered for the next turn.
-        let startup = if simplified {
-            flow_ethos::Queue(metaflow.queue.0.first().cloned().into_iter().collect())
-        } else {
-            metaflow.queue.clone()
-        };
-        let startup_text = startup.0.prompt_text(&metaflow.address);
-        // The last flow's session must not be running still: a seat that
-        // flow's harness keeps, as one started by hand would, is never
-        // joined by a second flow of the same metaflow.
-        if let Some(node) = metaflow
-            .past
-            .0
-            .last()
-            .and_then(|flow_id| self.store.flow_node(&flow_id.0).ok().flatten())
-            .filter(|node| !node.session_id.0.is_empty())
-        {
-            let mut sessions = Vec::new();
-            if let WakePlan::Fresh(fresh) = &plan {
-                sessions.push(fresh.herdr_session_name.0.clone());
-            }
-            if let HerdrRouteSelection::Available(route) = &node.herdr_route_selection {
-                sessions.push(route.herdr_session_name.0.clone());
-            }
-            self.refuse_live_session(&node, &sessions)?;
-        }
-        let WakePlan::Fresh(fresh) = plan else {
-            return Err(WakeRefusal::Unplaceable);
-        };
-        {
-            // Planning and native preflight run off the gate. Recheck the
-            // selected prefix before starting: an older snapshot grants no
-            // permission to submit a removed or non-writable request. The
-            // caller's waking lease excludes another writer through Start.
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let Ok(Some(current)) = self.store.metaflow(address) else {
-                return Err(WakeRefusal::StoreUnreadable);
-            };
-            if current.state != flow_ethos::State::Asleep {
-                return Err(WakeRefusal::NotAsleep);
-            }
-            if !current.queue.0.starts_with(&startup.0)
-                || startup
-                    .0
-                    .iter()
-                    .any(|entry| !matches!(self.store.queue_entry_is_writable(entry), Ok(true)))
-            {
-                return Err(WakeRefusal::StoreUnreadable);
-            }
-        }
-        match self.start_fresh(&metaflow, fresh, &startup_text, &startup.0) {
-            Ok(id) => Ok(id),
-            Err(FreshRefusal::Failed(failure)) => Err(WakeRefusal::FreshNotStarted(failure)),
-            Err(FreshRefusal::Rejected(rejection)) => {
-                // Only the prefix, never admissions behind it. A retained
-                // ambiguous launch is not a refusal that authorizes a retry.
-                use crate::store::fresh_launch::TracksFreshLaunches;
-                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                if matches!(self.store.fresh_cohort(address), Ok(None)) {
-                    let _ = self.store.mark_queue_retryable(
-                        &startup.0,
-                        signal_flow::RetryCause::WakeRefused(rejection.clone()),
-                    );
-                }
-                Err(WakeRefusal::StartRejected(rejection))
-            }
-        }
-    }
-
-    fn start_fresh(
-        &self,
-        metaflow: &Metaflow,
-        fresh: FreshContext,
-        text: &str,
-        startup: &[QueueEntry],
-    ) -> Result<FlowId, FreshRefusal> {
-        let address = &metaflow.address;
-        // The seat's model is the one configured for its Model.
-        let model = match self.store.configured_model(address) {
-            Ok(Some(model)) => model,
-            Ok(None) => {
-                return Err(FreshRefusal::Rejected(
-                    signal_flow::StartRejection::CompositionRefused(
-                        signal_flow::CompositionRefusal::Unconfigured,
-                    ),
-                ));
-            }
-            Err(_) => return Err(FreshRefusal::Failed(Failed_Data::StoreRefused)),
-        };
-        use crate::sending::MintsId;
-        let launch_request_id = "wake".minted_id();
-        let seat = FreshSeat {
-            address: address.clone(),
-            launch_request_id: launch_request_id.clone(),
-            model_name: model,
-            effort: self
-                .store
-                .configured_effort(address)
-                .map_err(|_| FreshRefusal::Failed(Failed_Data::StoreRefused))?,
-            herdr_session_name: fresh.herdr_session_name.0,
-            system_modules: fresh.system_modules,
-            prompt_modules: fresh.prompt_modules,
-            leave_outs_option: fresh.leave_outs_option.map(|value| value.0),
-            flow_kind: fresh.flow_kind,
-            tool_set: fresh.tool_set,
-            prompt: text.with_purpose(&fresh.purpose.0),
-        };
-        // The metaflow's last flow is the predecessor this wake succeeds, and
-        // its handover is given to the new flow. The metaflow is Asleep, so
-        // the predecessor takes no part in taking its Address.
-        let mut profile = seat.fresh_profile();
-
-        use crate::store::fresh_launch::TracksFreshLaunches;
-        let claim = {
-            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            use crate::store::metaflow::{ProvesWakeOrigin, WakeOrigin};
-            let bound = self
-                .store
-                .metaflow(address)
-                .map_err(|_| FreshRefusal::Failed(Failed_Data::StoreRefused))?
-                .ok_or(FreshRefusal::Failed(Failed_Data::NoRecord))?;
-            if !matches!(self.store.metaflow_declaration(address), Ok(Some(_))) {
-                return Err(FreshRefusal::Failed(Failed_Data::NoRecord));
-            }
-            profile.flow_id_option = match self
-                .store
-                .wake_origin(&bound)
-                .map_err(|_| FreshRefusal::Failed(Failed_Data::StoreRefused))?
-            {
-                WakeOrigin::FirstSeat => None,
-                WakeOrigin::EndedPredecessor(id) => Some(id),
-                _ => return Err(FreshRefusal::Failed(Failed_Data::NoRecord)),
-            };
-            if !self
-                .store
-                .claim_fresh(address, &profile.launch_request_id, startup)
-                .map_err(|_| FreshRefusal::Failed(Failed_Data::StoreRefused))?
-            {
-                return Err(FreshRefusal::Failed(Failed_Data::StoreRefused));
-            }
-            self.store
-                .fresh_cohort(address)
-                .map_err(|_| FreshRefusal::Failed(Failed_Data::StoreRefused))?
-                .ok_or(FreshRefusal::Failed(Failed_Data::StoreRefused))?
-        };
-        let result = self.start_unbound(profile);
-        if result.is_err() {
-            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            self.store
-                .reconcile_fresh(&claim)
-                .map_err(|_| FreshRefusal::Failed(Failed_Data::StoreRefused))?;
-        }
-        result
-    }
-
     fn last_launch_profile(&self, flow_id: &str) -> Option<LaunchProfile> {
         let launch_request_id = self.store.launch_requests_bound_to(flow_id).ok()?.pop()?;
         self.store
             .composable_launch_profile(&launch_request_id)
             .ok()
             .flatten()
-    }
-
-    fn refuse_live_session(&self, node: &FlowNode, sessions: &[String]) -> Result<(), WakeRefusal> {
-        let mut checked = HashSet::new();
-        for herdr_session_name in sessions {
-            if !checked.insert(herdr_session_name) {
-                continue;
-            }
-            match self.herdr.holds_native_session(herdr_session_name, node) {
-                Some(false) => {}
-                Some(true) => {
-                    eprintln!(
-                        "flow-nexus: flow {} is already running; not woken again",
-                        node.flow_id.0
-                    );
-                    return Err(WakeRefusal::SessionLive);
-                }
-                None => return Err(WakeRefusal::HerdrUnreadable),
-            }
-        }
-        Ok(())
     }
 
     fn close_at_rest(&self, flow_id: &str, node: &FlowNode) -> Result<(), Box<Outcome>> {
@@ -3065,9 +2331,9 @@ impl WakesInParts for RunningNexus {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if automatic {
-                match self.store.refresh_mode(&address) {
-                    Ok(meta_signal_flow::RefreshMode::Automatic) => {}
-                    Ok(meta_signal_flow::RefreshMode::Manual) => {
+                match self.automatic_successor_allowed(&address) {
+                    Ok(true) => {}
+                    Ok(false) => {
                         return match self.store.forget_successor(&address) {
                             Ok(_) => AtStop::Idle,
                             Err(_) => AtStop::Kept(KeptAtStop::StoreUnreadable),
@@ -3095,44 +2361,27 @@ impl WakesInParts for RunningNexus {
         launch_request_id: String,
     ) -> Option<LaunchProfile> {
         let address = metaflow.address.clone();
-        // The successor's context is the metaflow's declaration.
-        let mut lineage = metaflow.clone();
-        lineage.past.0.retain(|past| past.0 != flow_id);
-        lineage.past.0.push(flow_ethos::FlowId(flow_id.to_owned()));
-        let WakePlan::Fresh(fresh) = self.wake_plan(&lineage) else {
-            return None;
-        };
+        // The successor's context is the running metaflow's declaration.
+        use crate::launching::NamesLaunchSession;
+        let declaration = self.store.metaflow_declaration(&address).ok().flatten()?;
+        let session = self.launch_session().ok()?;
         let model = self.store.configured_model(&address).ok().flatten()?;
         let seat = FreshSeat {
             address: address.clone(),
             launch_request_id,
             model_name: model,
             effort: self.store.configured_effort(&address).ok()?,
-            herdr_session_name: fresh.herdr_session_name.0,
-            system_modules: fresh.system_modules,
-            prompt_modules: fresh.prompt_modules,
-            leave_outs_option: fresh.leave_outs_option.map(|value| value.0),
-            flow_kind: fresh.flow_kind,
-            tool_set: fresh.tool_set,
-            prompt: "".with_purpose(&fresh.purpose.0),
+            herdr_session_name: session.0,
+            system_modules: declaration.system_modules,
+            prompt_modules: declaration.prompt_modules,
+            leave_outs_option: None,
+            flow_kind: declaration.flow_kind,
+            tool_set: declaration.tool_set,
+            prompt: "".with_purpose(&declaration.purpose.0),
         };
         let mut profile = seat.fresh_profile();
         profile.flow_id_option = Some(signal_flow::FlowId(flow_id.to_owned()));
         Some(profile)
-    }
-
-    fn successor_composes(&self, flow_id: &str, metaflow: &Metaflow) -> Result<(), KeptAtStop> {
-        let Some(profile) = self.successor_profile(
-            flow_id,
-            metaflow,
-            crate::sending::MintsId::minted_id("compose"),
-        ) else {
-            return Err(KeptAtStop::RefreshUnplaceable);
-        };
-        match self.perform(Operation::Compose(profile)) {
-            Outcome::Composed(_) => Ok(()),
-            refused => Err(KeptAtStop::SuccessorUncomposable(Box::new(refused))),
-        }
     }
 
     fn successor_refused(&self, flow_id: &str, reason: &KeptAtStop) {
@@ -3252,13 +2501,20 @@ impl WakesInParts for RunningNexus {
         if self.held() || self.permaflow_held(address.clone()) {
             return AtStop::Idle;
         }
-        if intent.succession_cause.is_automatic_refresh() {
+        {
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            match self.store.refresh_mode(&address) {
-                Ok(meta_signal_flow::RefreshMode::Automatic) => {}
-                Ok(meta_signal_flow::RefreshMode::Manual) => {
+            let allowed = if intent.succession_cause == SuccessionCause::Exit {
+                Ok(false)
+            } else if intent.succession_cause.is_automatic_refresh() {
+                self.automatic_successor_allowed(&address)
+            } else {
+                Ok(true)
+            };
+            match allowed {
+                Ok(true) => {}
+                Ok(false) => {
                     return match self.store.forget_successor(&address) {
-                        Ok(_) => AtStop::Idle,
+                        Ok(()) => AtStop::Idle,
                         Err(_) => AtStop::Kept(KeptAtStop::StoreUnreadable),
                     };
                 }
@@ -3384,19 +2640,6 @@ impl WakesInParts for RunningNexus {
         // follows and the handover at its Address, taken up once, in the
         // store alone; a reap's pane step is the worker's, armed again here.
         crate::reaping::TakesUpObligations::take_up_at_rest(self, flow_id);
-        // A seat is refreshed at this idle event once it is past its
-        // threshold, or once it was sent its handover warning, or wrote a
-        // handover qualified for the warning window, whether or not it rests
-        // and whether or not its handover is written: an absent handover
-        // starts its successor from its definition and its queue. A
-        // protected Address is never refreshed for its context. The
-        // decision is taken under the dispatch gate, as a Soft Send's
-        // hand-over at this idle event is: whichever comes first shuts out
-        // the other.
-        let Some((refresh_mode, refresh_due)) = self.refresh_standing(flow_id, &address, warned)
-        else {
-            return AtStop::Kept(KeptAtStop::StoreUnreadable);
-        };
         let stored_node = match self.store.flow_node(flow_id) {
             Ok(Some(node)) if node.session_id.0 == session => node,
             Ok(Some(_)) => return AtStop::Kept(KeptAtStop::OtherSession),
@@ -3427,26 +2670,24 @@ impl WakesInParts for RunningNexus {
         // started a turn. Do not sleep or auto-refresh it on this very
         // rest; wait for its next authoritative rest edge.
         use crate::store::handover_reminders::SchedulesHandoverReminders;
-        if !warned {
+        if continuity == Continuity::Maintained && !warned {
             match self.store.warned(&address, flow_id) {
                 Ok(true) => return AtStop::Idle,
                 Ok(false) => {}
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
         }
-        if refresh_due && !closable {
-            return AtStop::Idle;
-        }
-        if refresh_due {
-            let wakes = metaflow.queue.0.holds_waking_request();
-            // A Maintained metaflow, or one holding work that wakes it, is
-            // owed its successor, started before the predecessor rests.
-            if continuity == Continuity::Maintained || wakes {
+        if continuity == Continuity::Maintained {
+            let Some(refresh_due) = self.refresh_standing(flow_id, &address, warned) else {
+                return AtStop::Kept(KeptAtStop::StoreUnreadable);
+            };
+            if refresh_due {
+                if !closable {
+                    return AtStop::Idle;
+                }
                 let Some(refreshing) = self.waking.hold(&address) else {
                     return AtStop::Kept(KeptAtStop::Waking);
                 };
-                // Replace takes the gate for its own steps; the waking lease
-                // keeps any wake or drain of the metaflow out meanwhile.
                 drop(turn);
                 let refreshed =
                     self.refresh_successor_first(flow_id, &metaflow, SuccessionCause::Refresh);
@@ -3454,25 +2695,12 @@ impl WakesInParts for RunningNexus {
                 self.wake_deferred();
                 return refreshed;
             }
-            if let HerdrRouteSelection::Unavailable = &node.herdr_route_selection {
-                return AtStop::Kept(KeptAtStop::RefreshUnrouted);
-            }
-            // Its successor is composed at its next wake: the seat is
-            // closed only once that successor composes now.
-            if let Err(kept) = self.successor_composes(flow_id, &metaflow) {
-                return AtStop::Kept(kept);
-            }
-            return match self.close_at_rest(flow_id, &node) {
-                Ok(()) => AtStop::Refreshed(address),
-                Err(outcome) => AtStop::Kept(KeptAtStop::RefreshRefused(outcome)),
-            };
         }
         // A simplified seat's answer is queued before the seat is handed
         // more or sleeps.
         self.queue_simplified_answer(flow_id);
-        // Only work due at its rest starts the seat's next turn; Soft
-        // Notices alone stay queued for the next hand-over or waking, and
-        // the seat continues as one with nothing due.
+        // Only work due at rest starts the running seat's next turn;
+        // Soft Notices alone do not require another turn.
         let metaflow = match self.store.metaflow(&address) {
             Ok(Some(metaflow)) => metaflow,
             _ => return AtStop::Kept(KeptAtStop::StoreUnreadable),
@@ -3491,29 +2719,14 @@ impl WakesInParts for RunningNexus {
                 outcome => AtStop::Kept(KeptAtStop::DrainRefused(Box::new(outcome))),
             };
         }
-        if refresh_mode == meta_signal_flow::RefreshMode::Manual {
-            return AtStop::Idle;
-        }
-        // With nothing due, how the metaflow continues decides: a
-        // Maintained seat stays Awake in its pane; an OnDemand seat closes
-        // its harness, its Address and transcript kept, once it can be
-        // closed without ending work its harness still runs.
+        // OneShot does not owe a successor or a preflight of its next
+        // start. A notification alone must not keep it running.
         match continuity {
             Continuity::Maintained => AtStop::Idle,
-            Continuity::OnDemand if !closable => AtStop::Idle,
-            // Its successor is composed at its next wake: the seat is
-            // closed only once that successor composes now.
-            // Only its sleep is declined then: no successor was refused.
-            Continuity::OnDemand => match self.successor_composes(flow_id, &metaflow) {
-                Err(KeptAtStop::RefreshUnplaceable) => AtStop::Kept(KeptAtStop::SleepUnplaceable),
-                Err(KeptAtStop::SuccessorUncomposable(outcome)) => {
-                    AtStop::Kept(KeptAtStop::SleepUncomposable(outcome))
-                }
-                Err(kept) => AtStop::Kept(kept),
-                Ok(()) => match self.close_at_rest(flow_id, &node) {
-                    Ok(()) => AtStop::Slept(address),
-                    Err(outcome) => AtStop::Kept(KeptAtStop::SleepRefused(outcome)),
-                },
+            Continuity::OneShot if !closable => AtStop::Idle,
+            Continuity::OneShot => match self.close_at_rest(flow_id, &node) {
+                Ok(()) => AtStop::Slept(address),
+                Err(outcome) => AtStop::Kept(KeptAtStop::SleepRefused(outcome)),
             },
         }
     }
@@ -3545,15 +2758,13 @@ impl crate::generated::overriding::ResumesPermaflowWork for RunningNexus {
         {
             self.settle_stopped(&flow_id.0);
         }
-        self.settle_orphaned_order(&address);
         if let Ok(Some(intent)) = self.store.successor_intent(&address)
             && matches!(self.store.metaflow(&address), Ok(Some(metaflow))
                 if metaflow.state == flow_ethos::State::Awake(FlowId(intent.predecessor.0.clone())))
         {
             self.take_up_owed(intent);
         }
-        // Drop settles a parked fresh launch without taking its queue. Release
-        // the failed claim so normal waking work can be admitted again.
+        // Reconcile a historical wake's recorded effects, never launch it.
         use crate::store::fresh_launch::TracksFreshLaunches;
         if let Ok(Some(claim)) = self.store.fresh_cohort(&address) {
             let _ = self.store.reconcile_fresh(&claim);

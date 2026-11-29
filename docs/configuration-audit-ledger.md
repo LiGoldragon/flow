@@ -16,10 +16,10 @@ separate release disposition tied to the same finding.
 ## jnek evidence and remaining gate
 
 The inspection-only candidate is Flow
-a94b954878d5faa11423c7568a786b54929167dc with meta-signal-flow
+4b7f7ea0acb586c574ea59ee588a94c6f308bf54 with meta-signal-flow
 05d42d40d4bfd930cb77152dbe291b4e5bd05816. Prometheus receipt:
 
-    /nix/store/qzyvy6ib1x3b9zfaghxigmg2662qmsby-flow-herdr-inspection-two-stock-servers
+    /nix/store/7cq7s329ifip8r644bmbwzfkqd9mpjbs-flow-herdr-inspection-two-stock-servers
 
 It runs the ignored test from the exact Flow build against two stock Herdr
 0.8.2 processes and independently exercises the matching flow-meta
@@ -29,6 +29,14 @@ and configuration rollback completed without changing server PIDs or
 pane/terminal inventories. The route uses the same credential-checked
 connection for its snapshot; an explicit route authorizes no mutation or
 path-only watch. This is not proof of a live server switch for native work.
+
+The same production code first passed the two-server gate at
+a94b954878d5faa11423c7568a786b54929167dc (receipt
+/nix/store/qzyvy6ib1x3b9zfaghxigmg2662qmsby-flow-herdr-inspection-two-stock-servers).
+The broad recovery sweep found two configuration tests that matched a
+positional suffix before the new family existed. The test-only follow-up
+re-reads typed fields; both corrected tests passed individually, and the
+stock two-server gate was rerun above.
 
 To close the Herdr findings, the launch selector must be distinct from the
 logical session and point to a pinned server generation. Admission must pin

@@ -1,14 +1,14 @@
 finding	release_lane	state	exact_revision	proof_index	release_disposition
-1	jnek/herdr	partial	a94b954878d5faa11423c7568a786b54929167dc	Stock two-server snapshot coexistence; no new-launch selector	not_released
+1	jnek/herdr	partial	4b7f7ea0acb586c574ea59ee588a94c6f308bf54	Stock two-server snapshot coexistence; no new-launch selector	not_released
 2	jnek/herdr	open			not_released
 3	jnek/herdr	open			not_released
-4	jnek/herdr	partial	a94b954878d5faa11423c7568a786b54929167dc	Explicit snapshot does not discover ambient endpoint; legacy not migrated	not_released
-5	jnek/herdr	partial	a94b954878d5faa11423c7568a786b54929167dc	RouteInUse refusal; not a persisted server reference	not_released
-6	jnek/herdr	partial	a94b954878d5faa11423c7568a786b54929167dc	Direct snapshot checks the actual stream; no control/watch transport	not_released
+4	jnek/herdr	partial	4b7f7ea0acb586c574ea59ee588a94c6f308bf54	Explicit snapshot does not discover ambient endpoint; legacy not migrated	not_released
+5	jnek/herdr	partial	4b7f7ea0acb586c574ea59ee588a94c6f308bf54	RouteInUse refusal; not a persisted server reference	not_released
+6	jnek/herdr	partial	4b7f7ea0acb586c574ea59ee588a94c6f308bf54	Direct snapshot checks the actual stream; no control/watch transport	not_released
 7	jnek/herdr	open			not_released
-8	jnek/herdr	partial	a94b954878d5faa11423c7568a786b54929167dc	Path-only legacy watches excluded; no identity-keyed watch	not_released
-9	jnek/herdr	partial	a94b954878d5faa11423c7568a786b54929167dc	Inspection route cannot become launch target; no launch placement	not_released
-10	jnek/herdr	partial	a94b954878d5faa11423c7568a786b54929167dc	Live inspection family installed and reverted; no new-launch generation	not_released
+8	jnek/herdr	partial	4b7f7ea0acb586c574ea59ee588a94c6f308bf54	Path-only legacy watches excluded; no identity-keyed watch	not_released
+9	jnek/herdr	partial	4b7f7ea0acb586c574ea59ee588a94c6f308bf54	Inspection route cannot become launch target; no launch placement	not_released
+10	jnek/herdr	partial	4b7f7ea0acb586c574ea59ee588a94c6f308bf54	Live inspection family installed and reverted; no new-launch generation	not_released
 11	ordered/011	held_pending_reviewed_ethos			not_released
 12	ordered/012	held_pending_reviewed_ethos			not_released
 13	ordered/013	held_pending_reviewed_ethos			not_released

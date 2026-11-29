@@ -26,10 +26,14 @@ use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::down::RecordsDown;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
+use crate::store::fresh_launch::ChecksUnissuedLaunch;
 use crate::store::launch_cleanup::{
     CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups, LaunchCleanup,
 };
 use crate::store::launch_no_pane::{KeepsLaunchNoPane, NoPaneEvidence};
+use crate::store::launch_reservation_owner::{
+    ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
+};
 use crate::store::metaflow::TakesLaunchAddress;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence, NativeAbsenceRecord};
@@ -52,10 +56,10 @@ use crate::{
 };
 use signal_flow::{
     Address, BindingRefusal, ComposedLaunch, EndpointSelection, FlowLifecycle, FlowNode,
-    HarnessKind, HerdrRoute, HerdrRouteSelection, LaunchAttemptPhase, LaunchAttemptReservation,
-    LaunchInspection, LaunchProfile, LaunchStatusRejection, NativeLaunchFailure,
-    NativeLaunchIntent, NativeLaunchRefusal, NativeLaunchStage, Origin, Output,
-    RegistrationAcknowledgement, RegistrationRefusal, ReplaceRejection, StartRejection,
+    HarnessKind, HerdrRoute, HerdrRouteSelection, LaunchAttempt, LaunchAttemptPhase,
+    LaunchAttemptReservation, LaunchInspection, LaunchProfile, LaunchStatusRejection,
+    NativeLaunchFailure, NativeLaunchIntent, NativeLaunchRefusal, NativeLaunchStage, Origin,
+    Output, RegistrationAcknowledgement, RegistrationRefusal, ReplaceRejection, StartRejection,
 };
 use std::path::Path;
 
@@ -350,6 +354,28 @@ impl LaunchesFlows for RunningNexus {
             Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
         }
 
+        // An exact old profile can return the claim under its captured root
+        // even if the current model/session configuration has changed.
+        if let Ok(Some(attempt)) = self.store.launch_attempt(&profile.launch_request_id.0)
+            && attempt.launch_profile == profile
+            && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
+        {
+            match self.store.has_external_claim(&attempt.launch_request_id) {
+                Ok(false) => {}
+                Ok(true) => {
+                    let Some(_launch_effect) =
+                        self.launch_calls.try_effect(&attempt.launch_request_id.0)
+                    else {
+                        return Output::LaunchPending(attempt);
+                    };
+                    return self
+                        .reconcile_pre_intent(&attempt, None)
+                        .unwrap_or(Output::LaunchPending(attempt.clone()));
+                }
+                Err(_) => return Output::LaunchPending(attempt),
+            }
+        }
+
         profile.herdr_session_name = match self.launch_session() {
             Ok(session) => session,
             Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
@@ -389,6 +415,12 @@ impl LaunchesFlows for RunningNexus {
             .is_some_and(|attempt| attempt.launch_profile != profile)
         {
             return Output::StartRejected(StartRejection::LaunchRequestConflict);
+        }
+        if let Some(attempt) = &existing
+            && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
+            && let Some(response) = self.reconcile_pre_intent(attempt, None)
+        {
+            return response;
         }
         let outcome = match self.store.launch_outcome(&launch_request_id.0) {
             Ok(outcome) => outcome,
@@ -736,11 +768,17 @@ impl LaunchesFlows for RunningNexus {
                 return Output::StartRejected(StartRejection::LaunchRequestConflict);
             }
             Outcome::Failed(Failed_Data::ClaimRefused) => {
-                return Output::StartRejected(StartRejection::BindingRefused(
-                    BindingRefusal::ClaimUnavailable,
-                ));
+                return self.failed_reserve(
+                    &launch.launch_profile,
+                    StartRejection::BindingRefused(BindingRefusal::ClaimUnavailable),
+                );
             }
-            _ => return persistence(),
+            _ => {
+                return self.failed_reserve(
+                    &launch.launch_profile,
+                    StartRejection::LaunchPersistenceRefused,
+                );
+            }
         };
         // A Claude launch knows its FlowId now, before its harness exists,
         // and its seat is told it in its system prompt. A Codex seat is
@@ -760,6 +798,7 @@ impl LaunchesFlows for RunningNexus {
         if replacing {
             _launch_effect.admit_replacement();
         }
+        let launch_profile = launch.launch_profile.clone();
         let response = self.launch_reserved(
             launch,
             origin,
@@ -780,6 +819,14 @@ impl LaunchesFlows for RunningNexus {
                 Ok(None) => {}
                 Err(_) => return self.unsettled_launch_refusal(&launch_request_id.0),
             }
+            if let Ok(Some(attempt)) = self.store.launch_attempt(&launch_request_id.0)
+                && attempt.launch_profile == launch_profile
+                && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
+                && let Some(response) = self.reconcile_pre_intent(&attempt, Some(rejection.clone()))
+            {
+                self.close_launch_responder(&launch_request_id.0);
+                return response;
+            }
             if harness_kind == HarnessKind::Codex {
                 return self.refuse_codex_launch(&launch_request_id.0, &model, rejection);
             }
@@ -789,19 +836,6 @@ impl LaunchesFlows for RunningNexus {
                 &harness_kind,
                 reserved.as_ref().map(|value| value.0.as_str()),
             );
-            // Only release a reservation without a proof plan when no
-            // native intent was recorded. A later ambiguous failure must
-            // leave the alias and hook lane to its unresolved launch.
-            if reserved.is_some()
-                && matches!(self.store.launch_attempt(&launch_request_id.0), Ok(Some(attempt))
-                    if attempt.native_launch_intent_option.is_none())
-                && let Err(error) = self.release_launch_reservation(&launch_request_id)
-            {
-                eprintln!(
-                    "flow-nexus: launch {} reservation retained: {error}",
-                    launch_request_id.0
-                );
-            }
             // Close may refuse and leave Ack's unconfirmed successor
             // holding the Address. Settle the handback under dispatch
             // before dropping this invocation's exact admission lease.
@@ -1141,7 +1175,18 @@ impl LaunchesFlows for RunningNexus {
                     Err(_) => return self.unsettled_launch_refusal(launch_request_id),
                 }
                 let reserved = match self.store.launch_attempt(launch_request_id) {
-                    Ok(attempt) => attempt.is_some(),
+                    Ok(Some(attempt)) => {
+                        if attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
+                            && !matches!(
+                                self.pre_intent_settlement_allowed(&attempt, &rejection),
+                                Ok(true)
+                            )
+                        {
+                            return Output::LaunchPending(attempt);
+                        }
+                        true
+                    }
+                    Ok(None) => false,
                     Err(_) => return self.unsettled_launch_refusal(launch_request_id),
                 };
                 let outcome = match replacement {
@@ -1365,6 +1410,215 @@ impl crate::generated::overriding::RecognizesInterruptedLaunches for crate::stor
     }
 }
 
+/// A durable claim makes Reserved an interrupted execution, not permission
+/// to enter Reserve again. Before releasing it we need independent evidence
+/// that this exact request never reached Open.
+trait ReconcilesPreIntentClaims {
+    fn failed_reserve(&self, profile: &LaunchProfile, rejection: StartRejection) -> Output;
+    fn pre_intent_no_open(&self, attempt: &LaunchAttempt) -> Result<bool, StoreError>;
+    fn pre_intent_settlement_allowed(
+        &self,
+        attempt: &LaunchAttempt,
+        rejection: &StartRejection,
+    ) -> Result<bool, StoreError>;
+    /// The caller owns the exact launch-effect lease, not the dispatch turn.
+    /// None means there was no durable claim (including a legacy owner).
+    fn reconcile_pre_intent(
+        &self,
+        attempt: &LaunchAttempt,
+        refusal: Option<StartRejection>,
+    ) -> Option<Output>;
+    fn resume_pre_intent_claims(&self, address: &Address) -> bool;
+}
+
+impl ReconcilesPreIntentClaims for RunningNexus {
+    fn failed_reserve(&self, profile: &LaunchProfile, rejection: StartRejection) -> Output {
+        match self.store.launch_attempt(&profile.launch_request_id.0) {
+            Ok(Some(attempt)) if attempt.launch_profile == *profile => self
+                .reconcile_pre_intent(&attempt, Some(rejection.clone()))
+                .unwrap_or(Output::StartRejected(rejection)),
+            Ok(None) => Output::StartRejected(rejection),
+            _ => self.unsettled_launch_refusal(&profile.launch_request_id.0),
+        }
+    }
+
+    fn pre_intent_no_open(&self, attempt: &LaunchAttempt) -> Result<bool, StoreError> {
+        let request = &attempt.launch_request_id;
+        if self.store.launch_attempt(&request.0)?.as_ref() != Some(attempt)
+            || !self.store.launch_was_unissued(attempt)?
+            || self.store.launch_cleanup(&request.0)?.is_some()
+        {
+            return Ok(false);
+        }
+        Ok(
+            match (
+                self.store.replacement(&request.0)?,
+                &attempt.launch_profile.flow_id_option,
+            ) {
+                (None, None) => true,
+                (Some(replacement), Some(predecessor)) => {
+                    replacement.launch_request_id == *request
+                        && replacement.predecessor.0 == predecessor.0
+                }
+                _ => false,
+            },
+        )
+    }
+
+    fn pre_intent_settlement_allowed(
+        &self,
+        attempt: &LaunchAttempt,
+        rejection: &StartRejection,
+    ) -> Result<bool, StoreError> {
+        let request = &attempt.launch_request_id;
+        match self.store.launch_claim(request)? {
+            None => Ok(self.store.reservation_for_launch(request)?.is_none()),
+            Some(claim) => Ok(matches!(
+                claim.phase,
+                ClaimAttemptPhase::Returned(_) | ClaimAttemptPhase::NotClaimed
+            ) && claim.refusal.as_ref() == Some(rejection)
+                && self.store.reservation_clear(request)?
+                && self.pre_intent_no_open(attempt)?),
+        }
+    }
+
+    fn reconcile_pre_intent(
+        &self,
+        attempt: &LaunchAttempt,
+        refusal: Option<StartRejection>,
+    ) -> Option<Output> {
+        use crate::generated::overriding::HeedsOverrides;
+        let request = &attempt.launch_request_id;
+        let address = &attempt.launch_profile.address;
+        let pending = || Some(Output::LaunchPending(attempt.clone()));
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let (claim, owner) = match (
+            self.store.launch_claim(request),
+            self.store.reservation_for_launch(request),
+        ) {
+            (Ok(None), Ok(None)) => return None,
+            (Ok(claim), Ok(owner)) => (claim, owner),
+            _ => return pending(),
+        };
+        if (refusal.is_none() && (self.held() || self.permaflow_held(address.clone())))
+            || !matches!(self.pre_intent_no_open(attempt), Ok(true))
+        {
+            return pending();
+        }
+        let replacement = match self.store.replacement(&request.0) {
+            Ok(replacement) => replacement.is_some(),
+            Err(_) => return pending(),
+        };
+        let old = match self.store.launch_outcome(&request.0) {
+            Ok(old) => old,
+            Err(_) => return pending(),
+        };
+        let prior =
+            match &old {
+                None => None,
+                Some(LaunchOutcome::StartRejected(rejection)) if !replacement => Some(rejection),
+                Some(LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                    rejection,
+                ))) if replacement => Some(rejection),
+                _ => return pending(),
+            };
+        let claim = match (claim, owner) {
+            (Some(claim), _) => claim,
+            (None, Some(owner)) => match self.store.adopt_launch_claim(&owner) {
+                Ok(claim) => claim,
+                Err(_) => return pending(),
+            },
+            (None, None) => return pending(),
+        };
+        let rejection = claim
+            .refusal
+            .clone()
+            .or(refusal.clone())
+            .or_else(|| prior.cloned())
+            .unwrap_or(StartRejection::LaunchPersistenceRefused);
+        if prior.is_some_and(|old| old != &rejection)
+            || refusal.is_some_and(|new| new != rejection)
+            || rejection == StartRejection::LaunchRequestConflict
+        {
+            return pending();
+        }
+        let claim = match self
+            .store
+            .note_pre_intent_refusal(request, rejection.clone())
+        {
+            Ok(claim) => claim,
+            Err(_) => return pending(),
+        };
+        if self.held() || self.permaflow_held(address.clone()) {
+            return pending();
+        }
+        drop(turn);
+
+        if let Err(error) = self.release_launch_reservation(request) {
+            eprintln!(
+                "flow-nexus: pre-Intent launch {} reservation retained: {error}",
+                request.0
+            );
+            return pending();
+        }
+
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if !matches!(self.store.launch_claim(request), Ok(Some(current))
+                if current.request == claim.request
+                    && current.native_session_id == claim.native_session_id
+                    && current.flows_root == claim.flows_root
+                    && current.refusal == claim.refusal
+                    && matches!(&current.phase, ClaimAttemptPhase::Returned(_) | ClaimAttemptPhase::NotClaimed))
+            || !matches!(
+                self.pre_intent_settlement_allowed(attempt, &rejection),
+                Ok(true)
+            )
+        {
+            return pending();
+        }
+        let expected = if replacement {
+            LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(rejection.clone()))
+        } else {
+            LaunchOutcome::StartRejected(rejection.clone())
+        };
+        let response = self.settle_guarded(&request.0, Output::StartRejected(rejection), &turn);
+        if !matches!(self.store.launch_outcome(&request.0), Ok(Some(outcome)) if outcome == expected)
+        {
+            return pending();
+        }
+        let _ = self.store.release_down_start(address, request);
+        Some(response)
+    }
+
+    fn resume_pre_intent_claims(&self, address: &Address) -> bool {
+        use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
+        let Ok(requests) = self.store.launch_claim_requests() else {
+            return false;
+        };
+        for request in requests {
+            let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if self.held() || self.permaflow_held(address.clone()) {
+                return false;
+            }
+            let Ok(Some(attempt)) = self.store.launch_attempt(&request.0) else {
+                continue;
+            };
+            if attempt.launch_profile.address != *address
+                || attempt.launch_attempt_phase != LaunchAttemptPhase::Reserved
+            {
+                continue;
+            }
+            let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
+                continue;
+            };
+            let _effect = self.waking.effect(address.clone());
+            drop(turn);
+            self.reconcile_pre_intent(&attempt, None);
+        }
+        true
+    }
+}
+
 impl ReconcilesInterruptedLaunches for RunningNexus {
     fn reconcile_interrupted_launches(&self) {
         use crate::generated::overriding::{HeedsOverrides, ResumesPermaflowCleanup};
@@ -1391,6 +1645,7 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
                     .into_iter()
                     .map(|row| row.request),
             )
+            .chain(self.store.launch_claim_requests().unwrap_or_default())
             .filter_map(|request| self.store.launch_attempt(&request.0).ok().flatten())
             .map(|attempt| attempt.launch_profile.address)
             .collect::<std::collections::HashSet<_>>();
@@ -1738,15 +1993,14 @@ trait ReturnsProvenLaunchReservations {
 
 impl ReturnsProvenLaunchReservations for RunningNexus {
     fn release_proven_launch_reservation(&self, request: &signal_flow::LaunchRequestId) -> bool {
-        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
         if !matches!(self.store.completed_launch_no_pane(request), Ok(true))
             && !matches!(self.store.completed_native_absence(request), Ok(true))
         {
             return false;
         }
-        match self.store.reservation_for_launch(request) {
-            Ok(None) => return true,
-            Ok(Some(_)) => {}
+        match self.store.reservation_clear(request) {
+            Ok(true) => return true,
+            Ok(false) => {}
             Err(_) => return false,
         }
         #[cfg(test)]
@@ -1755,7 +2009,7 @@ impl ReturnsProvenLaunchReservations for RunningNexus {
             crate::test_faults::CrashPoint::BeforeProvenReservationRelease,
         );
         match self.release_launch_reservation(request) {
-            Ok(()) => true,
+            Ok(()) => matches!(self.store.reservation_clear(request), Ok(true)),
             Err(error) => {
                 eprintln!(
                     "flow-nexus: launch {} reservation release remains owed: {error}",
@@ -2192,7 +2446,8 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
         if self.held() || self.permaflow_held(address.clone()) {
             return false;
         }
-        if !self.resume_launches_without_panes(&address)
+        if !self.resume_pre_intent_claims(&address)
+            || !self.resume_launches_without_panes(&address)
             || !self.resume_absent_native_cleanup(&address)
         {
             return false;

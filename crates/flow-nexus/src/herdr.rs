@@ -2,6 +2,7 @@
 
 use crate::claude::{ProjectsClaudeReadiness, ReadsClaudeSessions};
 use crate::codex::SelectsCodexEndpoint;
+mod bare_inventory;
 pub(crate) mod claude_paste;
 pub(crate) mod events;
 pub mod launch;
@@ -337,9 +338,15 @@ impl ClosesBareLaunchPane for HerdrCli {
             return false;
         }
         fn bare_inventory(herdr: &HerdrCli, route: &HerdrRoute) -> Option<bool> {
-            let snapshot = herdr.snapshot(route)?;
-            let agents = snapshot.pointer("/result/snapshot/agents")?.as_array()?;
-            let panes = snapshot.pointer("/result/snapshot/panes")?.as_array()?;
+            use bare_inventory::ParsesBareSnapshot;
+            // Read the successful process's raw JSON, not the general
+            // snapshot Value that has already collapsed duplicate members.
+            let reply =
+                HerdrCommand::in_session(&route.herdr_session_name, HerdrSessionCommand::Snapshot)
+                    .emit(herdr);
+            let snapshot = serde_json::Value::parse_bare_snapshot(reply.printed()?)?;
+            let agents = snapshot.get("agents")?.as_array()?;
+            let panes = snapshot.get("panes")?.as_array()?;
             // Unidentified rows might name the target. A different pane
             // claiming its exact terminal also contradicts this route.
             if agents.iter().chain(panes).any(|entry| {

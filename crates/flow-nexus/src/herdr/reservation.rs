@@ -10,6 +10,7 @@
 
 use super::HerdrCli;
 use super::launch::ClaimsNativeIdentity;
+use super::launch::FlowIdentityClaimFailure;
 use crate::generated::emission::FlowsRoot;
 use crate::live::HoldsLiveValue;
 use sha2::{Digest, Sha256};
@@ -81,18 +82,44 @@ pub(crate) struct CapturedFlowIdentity {
     pub flows_root: String,
 }
 
+pub(crate) struct PreparedFlowIdentity {
+    pub native_session_id: String,
+    pub flows_root: String,
+}
+
 pub(crate) trait CapturesFlowIdentity {
     fn capture_flow_identity(
         &self,
         launch: &ComposedLaunch,
-    ) -> Result<Option<CapturedFlowIdentity>, String>;
+    ) -> Result<Option<CapturedFlowIdentity>, String> {
+        self.prepare_flow_identity(launch)?
+            .map(|prepared| {
+                self.claim_prepared_flow_identity(&prepared)
+                    .map_err(|error| error.to_string())
+            })
+            .transpose()
+    }
+    fn prepare_flow_identity(
+        &self,
+        launch: &ComposedLaunch,
+    ) -> Result<Option<PreparedFlowIdentity>, String>;
+    fn claim_prepared_flow_identity(
+        &self,
+        prepared: &PreparedFlowIdentity,
+    ) -> Result<CapturedFlowIdentity, FlowIdentityClaimFailure>;
+    /// A lost helper reply can be recovered by observing one exact marker,
+    /// never by choosing an alias or issuing a second claim.
+    fn observe_prepared_flow_identity(
+        &self,
+        prepared: &PreparedFlowIdentity,
+    ) -> Result<Option<String>, String>;
 }
 
 impl CapturesFlowIdentity for HerdrCli {
-    fn capture_flow_identity(
+    fn prepare_flow_identity(
         &self,
         launch: &ComposedLaunch,
-    ) -> Result<Option<CapturedFlowIdentity>, String> {
+    ) -> Result<Option<PreparedFlowIdentity>, String> {
         let Some(session) = self.reserved_native_session_id(launch) else {
             return Ok(None);
         };
@@ -101,16 +128,72 @@ impl CapturesFlowIdentity for HerdrCli {
             .to_str()
             .filter(|_| root.is_absolute())
             .ok_or_else(|| "Claude claim requires an absolute UTF-8 flows root".to_owned())?;
-        let flow_id = self.claim_flow_identity_in(
-            FlowsRoot(flows_root.into()),
-            &HarnessKind::Claude,
-            &session,
-        )?;
-        Ok(Some(CapturedFlowIdentity {
-            flow_id,
+        Ok(Some(PreparedFlowIdentity {
             native_session_id: session,
             flows_root: flows_root.into(),
         }))
+    }
+
+    fn claim_prepared_flow_identity(
+        &self,
+        prepared: &PreparedFlowIdentity,
+    ) -> Result<CapturedFlowIdentity, FlowIdentityClaimFailure> {
+        let flow_id = self.try_claim_flow_identity_in(
+            FlowsRoot(prepared.flows_root.clone()),
+            &HarnessKind::Claude,
+            &prepared.native_session_id,
+        )?;
+        Ok(CapturedFlowIdentity {
+            flow_id,
+            native_session_id: prepared.native_session_id.clone(),
+            flows_root: prepared.flows_root.clone(),
+        })
+    }
+
+    fn observe_prepared_flow_identity(
+        &self,
+        prepared: &PreparedFlowIdentity,
+    ) -> Result<Option<String>, String> {
+        use super::{DecodesFlowClaim, FlowClaim};
+        use std::fs;
+        let root = std::path::Path::new(&prepared.flows_root);
+        if !root.is_absolute() {
+            return Err("the begun claim has no exact absolute root".into());
+        }
+        let wanted = Self::canonical_native_identity(&prepared.native_session_id);
+        let mut held = None;
+        for item in fs::read_dir(root).map_err(|e| format!("claim inventory is unreadable: {e}"))? {
+            let item = item.map_err(|e| format!("claim inventory entry is unreadable: {e}"))?;
+            let name = item.file_name();
+            let Some(alias) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix('.'))
+                .and_then(|name| name.strip_suffix(".flow-id"))
+                .filter(|alias| {
+                    !alias.is_empty()
+                        && alias
+                            .bytes()
+                            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+                })
+            else {
+                continue;
+            };
+            if !item.file_type().is_ok_and(|kind| kind.is_file()) {
+                return Err("claim inventory contains an unidentifiable marker".into());
+            }
+            let value = fs::read_to_string(item.path())
+                .map_err(|e| format!("claim inventory marker is unreadable: {e}"))?;
+            let claim = FlowClaim::decode(&value)
+                .filter(|claim| claim.alias == alias)
+                .ok_or_else(|| "claim inventory contains a malformed marker".to_owned())?;
+            if claim.harness_kind == HarnessKind::Claude
+                && claim.identity == wanted
+                && held.replace(alias.to_owned()).is_some()
+            {
+                return Err("claim inventory has two aliases for the exact native identity".into());
+            }
+        }
+        Ok(held)
     }
 }
 
@@ -129,13 +212,37 @@ pub(crate) trait ReleasesExactFlowIdentity {
     /// released under the same claim lock, before allowing another owner.
     /// False means the exact marker is no longer there; the callback did
     /// not run, and a rebound alias was not touched.
+    #[cfg(test)]
     fn release_exact_flow_identity(
         &self,
         flows_root: &std::path::Path,
         flow_id: &str,
         native_session_id: &str,
         release_lane: impl FnOnce() -> Result<(), String>,
-    ) -> Result<bool, String>;
+    ) -> Result<bool, String> {
+        self.return_exact_flow_identity(
+            flows_root,
+            flow_id,
+            native_session_id,
+            release_lane,
+            |result| Ok(result == ExactClaimReturn::Removed),
+        )
+    }
+    fn return_exact_flow_identity<T>(
+        &self,
+        flows_root: &std::path::Path,
+        flow_id: &str,
+        native_session_id: &str,
+        release_lane: impl FnOnce() -> Result<(), String>,
+        finish: impl FnOnce(ExactClaimReturn) -> Result<T, String>,
+    ) -> Result<T, String>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExactClaimReturn {
+    Removed,
+    Absent,
+    Rebound,
 }
 
 impl ReleasesFlowIdentity for HerdrCli {
@@ -186,13 +293,14 @@ impl ReleasesFlowIdentity for HerdrCli {
 }
 
 impl ReleasesExactFlowIdentity for HerdrCli {
-    fn release_exact_flow_identity(
+    fn return_exact_flow_identity<T>(
         &self,
         root: &std::path::Path,
         flow_id: &str,
         native_session_id: &str,
         release_lane: impl FnOnce() -> Result<(), String>,
-    ) -> Result<bool, String> {
+        finish: impl FnOnce(ExactClaimReturn) -> Result<T, String>,
+    ) -> Result<T, String> {
         use super::{DecodesFlowClaim, FlowClaim};
         use std::fs;
         use std::io::ErrorKind;
@@ -213,14 +321,6 @@ impl ReleasesExactFlowIdentity for HerdrCli {
             .open(&lock_path)
         {
             Ok(lock) => lock,
-            Err(error)
-                if error.kind() == ErrorKind::NotFound
-                    && root.is_dir()
-                    && fs::symlink_metadata(&marker_path)
-                        .is_err_and(|error| error.kind() == ErrorKind::NotFound) =>
-            {
-                return Ok(false);
-            }
             Err(error) => return Err(format!("claim lock is unreadable: {error}")),
         };
         if !lock.metadata().is_ok_and(|metadata| metadata.is_file()) {
@@ -231,7 +331,9 @@ impl ReleasesExactFlowIdentity for HerdrCli {
         match fs::symlink_metadata(&marker_path) {
             Ok(metadata) if metadata.is_file() => {}
             Ok(_) => return Err("claim marker is not a regular file".into()),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return finish(ExactClaimReturn::Absent);
+            }
             Err(error) => return Err(format!("claim marker is unreadable: {error}")),
         }
         let marker = match fs::read_to_string(&marker_path) {
@@ -241,11 +343,13 @@ impl ReleasesExactFlowIdentity for HerdrCli {
         let Some(claim) = FlowClaim::decode(&marker) else {
             return Err("claim marker is malformed".into());
         };
-        if claim.alias != flow_id || claim.harness_kind != HarnessKind::Claude {
-            return Ok(false);
+        if claim.alias != flow_id {
+            return Err("claim marker disagrees with its locked alias".into());
         }
-        if claim.identity != HerdrCli::canonical_native_identity(native_session_id) {
-            return Ok(false);
+        if claim.harness_kind != HarnessKind::Claude
+            || claim.identity != HerdrCli::canonical_native_identity(native_session_id)
+        {
+            return finish(ExactClaimReturn::Rebound);
         }
         let lane = root.join(flow_id);
         match fs::read_dir(&lane) {
@@ -265,7 +369,7 @@ impl ReleasesExactFlowIdentity for HerdrCli {
         }
         fs::remove_file(&marker_path)
             .map_err(|error| format!("claim marker was not removed: {error}"))?;
-        Ok(true)
+        finish(ExactClaimReturn::Removed)
     }
 }
 

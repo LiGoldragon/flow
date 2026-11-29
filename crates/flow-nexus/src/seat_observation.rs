@@ -21,13 +21,14 @@ impl ObservesCurrentSeats for RunningNexus {
         // Cut addresses cannot regain launch authority as a side effect
         // of takeover. Leave their queues and audit intact.
         use crate::generated::overriding::ParksHeldLaunches;
-        use crate::store::fresh_launch::TracksFreshLaunches;
+        use crate::store::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
         use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
-        use crate::store::ordered_replacement::OrdersReplacements;
+        use crate::store::ordered_replacement::{NamesOrderedLaunch, OrdersReplacements};
         use crate::store::successor::OwesSuccessors;
         use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
         for held in self.store.held_launches()? {
             if let Some(attempt) = self.store.launch_attempt(&held.launch_request_id.0)?
+                && !self.store.has_external_claim(&held.launch_request_id)?
                 && self
                     .store
                     .metaflow_declaration(&attempt.launch_profile.address)?
@@ -51,11 +52,22 @@ impl ObservesCurrentSeats for RunningNexus {
             }
         }
         for intent in self.store.successor_intents()? {
-            if self.store.metaflow_declaration(&intent.address)?.is_none() {
+            if self.store.metaflow_declaration(&intent.address)?.is_none()
+                && !self
+                    .store
+                    .pre_intent_claim_pending(&intent.launch_request_id)?
+            {
                 self.store.forget_successor(&intent.address)?;
             }
         }
         for order in self.store.ordered_replacements()? {
+            if let Some(launch) = order.ordered_launch()
+                && self
+                    .store
+                    .pre_intent_claim_pending(&launch.launch_profile.launch_request_id)?
+            {
+                continue;
+            }
             if self.store.metaflow_declaration(&order.address)?.is_none() {
                 self.store.forget_ordered_replacement(&order.address)?;
             }

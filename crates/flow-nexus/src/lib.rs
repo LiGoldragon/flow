@@ -539,34 +539,59 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
         launch_profile: &signal_flow::LaunchProfile,
         fixture: bool,
     ) -> Result<signal_flow::Launched, Output> {
-        use crate::store::down::RecordsDown;
+        use crate::store::ReadsLaunchAttempt;
+        use crate::store::down::{DownPhase, RecordsDown};
+        use crate::store::fresh_launch::ChecksUnissuedLaunch;
         let nexus = self.nexus;
         let turn = nexus
             .dispatch_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let settled = nexus.settled(launch_profile);
-        match nexus.store.down(&launch_profile.address) {
-            Ok(None) => {}
-            Ok(Some(_)) => {
-                // Exact replay observes a prior refusal but cannot lift
-                // Down or resume an issued launch at this Address.
-                use crate::store::ReadsLaunchAttempt;
-                if let Some(answer @ Output::StartRejected(_)) = settled
-                    && matches!(
-                        nexus.store.launch_attempt(&launch_profile.launch_request_id.0),
-                        Ok(Some(attempt)) if attempt.launch_profile == *launch_profile
-                    )
-                {
-                    return Err(answer);
-                }
-                return Err(Output::StartRejected(StartRejection::StartRequired));
-            }
+        let down = match nexus.store.down(&launch_profile.address) {
+            Ok(down) => down,
             Err(_) => {
                 return Err(Output::StartRejected(
                     StartRejection::LaunchPersistenceRefused,
                 ));
             }
+        };
+        let request = &launch_profile.launch_request_id;
+        let owns_down = down
+            .as_ref()
+            .is_some_and(|row| matches!(&row.phase, DownPhase::Starting(id) if id == request));
+        if (down.is_none() || owns_down)
+            && let Ok(Some(attempt)) = nexus.store.launch_attempt(&request.0)
+            && attempt.launch_profile == *launch_profile
+            && attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+        {
+            // This is a replay of an external claim already begun, not an
+            // authorization to open a pane. The launch owner's exact lease
+            // distinguishes live work from a historical attempt to return.
+            match nexus.store.has_external_claim(request) {
+                Ok(false) => {}
+                Ok(true) => {
+                    drop(turn);
+                    return match nexus.start(launch_profile.clone(), self.origin.clone()) {
+                        Output::Started(launched) => Ok(launched),
+                        answer => Err(answer),
+                    };
+                }
+                Err(_) => return Err(Output::LaunchPending(attempt)),
+            }
+        }
+        let settled = nexus.settled(launch_profile);
+        if down.is_some() {
+            // Exact replay observes a prior refusal but cannot lift
+            // Down or resume an issued launch at this Address.
+            if let Some(answer @ Output::StartRejected(_)) = settled
+                && matches!(
+                    nexus.store.launch_attempt(&launch_profile.launch_request_id.0),
+                    Ok(Some(attempt)) if attempt.launch_profile == *launch_profile
+                )
+            {
+                return Err(answer);
+            }
+            return Err(Output::StartRejected(StartRejection::StartRequired));
         }
         let answered = match settled {
             Some(settled) => settled,
@@ -583,7 +608,6 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
                     }
                 }
                 if !fixture {
-                    use crate::store::ReadsLaunchAttempt;
                     use crate::store::fresh_launch::ProvesPreNative;
                     let request = &launch_profile.launch_request_id.0;
                     match nexus.store.launch_attempt(request) {

@@ -38,8 +38,9 @@ use crate::store::effort_configuration::ReadsEffort;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
 use crate::store::events::{IdentifiesNativeStop, RecordedStop};
-use crate::store::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
+use crate::store::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use crate::store::handover::HoldsHandovers;
+use crate::store::launch_reservation_owner::TracksLaunchClaims;
 use crate::store::logical_delivery::{
     HoldsAdmissionAnswers, RecordsLogicalDeliveries, RecordsQueueWrites, SimplifiedReplyBinding,
     SimplifiedReplyStanding,
@@ -968,6 +969,11 @@ pub(crate) trait PermitsAutomaticSuccessors {
 }
 
 trait ReadsSuccessorCustody {
+    fn protected_parked_successor(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, crate::store::StoreError>;
+
     fn successor_attempt(
         &self,
         intent: &SuccessorIntent,
@@ -992,6 +998,21 @@ trait ReadsSuccessorCustody {
 }
 
 impl ReadsSuccessorCustody for RunningNexus {
+    fn protected_parked_successor(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, crate::store::StoreError> {
+        use crate::generated::overriding::ParksHeldLaunches;
+        use crate::store::RecordsLaunchOutcome;
+        use crate::store::overriding::DecidesParkedLaunches;
+        if request.0.is_empty() || self.store.launch_outcome(&request.0)?.is_some() {
+            return Ok(false);
+        }
+        Ok(self.store.marked_held_launch(request.clone())?
+            || self.store.ordered_launch_request(&request.0)?.is_some()
+            || self.store.start_permitted(request)?)
+    }
+
     fn successor_attempt(
         &self,
         intent: &SuccessorIntent,
@@ -1023,7 +1044,6 @@ impl ReadsSuccessorCustody for RunningNexus {
     ) -> Result<bool, crate::store::StoreError> {
         use crate::store::launch_cleanup::KeepsLaunchCleanups;
         use crate::store::launch_no_pane::KeepsLaunchNoPane;
-        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
         use crate::store::native_absence::KeepsNativeAbsence;
         use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
         // The refusal belongs to the launch request, not its native
@@ -1039,10 +1059,10 @@ impl ReadsSuccessorCustody for RunningNexus {
             Some(
                 LaunchOutcome::StartRejected(_)
                 | LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(_)),
-            ) => Ok(self.store.completed_opened_cleanup(&request.0)?
-                || ((self.store.completed_native_absence(request)?
-                    || self.store.completed_launch_no_pane(request)?)
-                    && self.store.reservation_for_launch(request)?.is_none())),
+            ) => Ok(self.store.reservation_clear(request)?
+                && (self.store.completed_opened_cleanup(&request.0)?
+                    || self.store.completed_native_absence(request)?
+                    || self.store.completed_launch_no_pane(request)?)),
             _ => Ok(false),
         }
     }
@@ -1114,13 +1134,23 @@ impl PermitsAutomaticSuccessors for RunningNexus {
         if self.store.successor_intent(&intent.address)?.as_ref() != Some(intent) {
             return Ok(());
         }
+        if self
+            .store
+            .pre_intent_claim_pending(&intent.launch_request_id)?
+            || self.protected_parked_successor(&intent.launch_request_id)?
+        {
+            // An in-progress claim has its own reconciliation. A parked
+            // disposition or permit still owns an untouched request.
+            return Ok(());
+        }
         if intent.succession_cause == SuccessionCause::Exit
             && self.reconcile_historical_wake(&intent.address)?
         {
             return Ok(());
         }
+        let reservation_clear = self.store.reservation_clear(&intent.launch_request_id)?;
         if let Some(attempt) = self.successor_attempt(intent)? {
-            if attempt.proves_pre_native() {
+            if reservation_clear && self.store.launch_was_unissued(&attempt)? {
                 if self
                     .store
                     .launch_outcome(&intent.launch_request_id.0)?
@@ -1133,9 +1163,14 @@ impl PermitsAutomaticSuccessors for RunningNexus {
                         LaunchOutcome::StartRejected(signal_flow::StartRejection::StartRequired),
                     )?;
                 }
-            } else if !self.clear_successor_effect(&intent.launch_request_id)? {
+            } else if (attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+                && !reservation_clear)
+                || !self.clear_successor_effect(&intent.launch_request_id)?
+            {
                 return Ok(());
             }
+        } else if !reservation_clear {
+            return Ok(());
         }
         if self.down_successor_queue(intent)? {
             use crate::store::logical_delivery::RecordsQueueWrites;
@@ -1163,11 +1198,25 @@ impl PermitsAutomaticSuccessors for RunningNexus {
         if intent.launch_request_id == *launch_request_id {
             return Ok(false);
         }
-        Ok(self.down_successor_queue(&intent)?
-            || (self
-                .successor_attempt(&intent)?
-                .is_some_and(|attempt| !attempt.proves_pre_native())
-                && !self.clear_successor_effect(&intent.launch_request_id)?))
+        if self.down_successor_queue(&intent)?
+            || self.protected_parked_successor(&intent.launch_request_id)?
+            || self
+                .store
+                .pre_intent_claim_pending(&intent.launch_request_id)?
+        {
+            return Ok(true);
+        }
+        let reservation_clear = self.store.reservation_clear(&intent.launch_request_id)?;
+        let Some(attempt) = self.successor_attempt(&intent)? else {
+            return Ok(!reservation_clear);
+        };
+        if attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+            && !reservation_clear
+        {
+            return Ok(true);
+        }
+        Ok(!self.store.launch_was_unissued(&attempt)?
+            && !self.clear_successor_effect(&intent.launch_request_id)?)
     }
 }
 
@@ -2128,6 +2177,9 @@ impl WaitsForRestToReplace for RunningNexus {
         let Some(lock) = self.waking.hold(&address) else {
             return AtStop::Kept(KeptAtStop::Waking);
         };
+        let ordered_request = order
+            .ordered_launch()
+            .map(|launch| launch.launch_profile.launch_request_id.clone());
         eprintln!(
             "flow-nexus: flow {} rests; processing its ordered replacement",
             order.predecessor.0
@@ -2169,7 +2221,13 @@ impl WaitsForRestToReplace for RunningNexus {
                 response
             }
         };
-        let _ = self.store.forget_ordered_replacement(&address);
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if ordered_request
+            .as_ref()
+            .is_none_or(|request| matches!(self.store.pre_intent_claim_pending(request), Ok(false)))
+        {
+            let _ = self.store.forget_ordered_replacement(&address);
+        }
         match response {
             Output::Refreshed(_) | Output::Replaced(_) => AtStop::Refreshed(address),
             // The successor started and receives; the predecessor's reap is
@@ -2191,13 +2249,10 @@ impl WaitsForRestToReplace for RunningNexus {
                 if matches!(order.replacement_order, ReplacementOrder::Restart)
                     || self.permaflow_held(order.address.clone())
                     || order.ordered_launch().is_some_and(|launch| {
-                        !self.launch_known(&launch.launch_profile.launch_request_id.0)
-                            && !matches!(
-                                self.store.ordered_launch_admitted(
-                                    &launch.launch_profile.launch_request_id
-                                ),
-                                Ok(true)
-                            )
+                        let request = &launch.launch_profile.launch_request_id;
+                        !matches!(self.store.pre_intent_claim_pending(request), Ok(false))
+                            || (!self.launch_known(&request.0)
+                                && !matches!(self.store.ordered_launch_admitted(request), Ok(true)))
                     })
                 {
                     continue;
@@ -2653,10 +2708,20 @@ impl WakesInParts for RunningNexus {
                         // An explicit caller can take up a plain threshold
                         // refresh under its existing identity. Emergency
                         // provenance survives once native custody may exist.
-                        let pre_native = attempt
-                            .as_ref()
-                            .is_none_or(ProvesPreNative::proves_pre_native);
-                        if matches!(&cause, SuccessionCause::Ordered(_))
+                        let Ok(reservation_clear) =
+                            self.store.reservation_clear(&intent.launch_request_id)
+                        else {
+                            return AtStop::Kept(KeptAtStop::StoreUnreadable);
+                        };
+                        let pre_native = match attempt.as_ref() {
+                            Some(attempt) => match self.store.launch_was_unissued(attempt) {
+                                Ok(value) => value,
+                                Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+                            },
+                            None => true,
+                        };
+                        if reservation_clear
+                            && matches!(&cause, SuccessionCause::Ordered(_))
                             && (intent.succession_cause == SuccessionCause::Refresh
                                 || (pre_native && intent.succession_cause.is_automatic_refresh()))
                             && self

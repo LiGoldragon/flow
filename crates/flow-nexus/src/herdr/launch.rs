@@ -614,6 +614,20 @@ impl PreparesClaudePane for HerdrCli {
     }
 }
 
+/// Only a failed process spawn proves that the helper made no claim.
+pub(crate) enum FlowIdentityClaimFailure {
+    Unstarted(String),
+    Ambiguous(String),
+}
+
+impl std::fmt::Display for FlowIdentityClaimFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unstarted(message) | Self::Ambiguous(message) => formatter.write_str(message),
+        }
+    }
+}
+
 pub(crate) trait ClaimsNativeIdentity {
     fn canonical_native_identity(native_session_id: &str) -> String;
     fn configured_workspace_root(&self) -> Result<PathBuf, String>;
@@ -633,6 +647,12 @@ pub(crate) trait ClaimsNativeIdentity {
         harness: &HarnessKind,
         native_session_id: &str,
     ) -> Result<String, String>;
+    fn try_claim_flow_identity_in(
+        &self,
+        flows_root: FlowsRoot,
+        harness: &HarnessKind,
+        native_session_id: &str,
+    ) -> Result<String, FlowIdentityClaimFailure>;
     fn verify_native_target(
         &self,
         pane: &HerdrPaneBinding,
@@ -710,6 +730,17 @@ impl ClaimsNativeIdentity for HerdrCli {
         harness: &HarnessKind,
         native_session_id: &str,
     ) -> Result<String, String> {
+        self.try_claim_flow_identity_in(flows_root, harness, native_session_id)
+            .map_err(|error| error.to_string())
+    }
+
+    fn try_claim_flow_identity_in(
+        &self,
+        flows_root: FlowsRoot,
+        harness: &HarnessKind,
+        native_session_id: &str,
+    ) -> Result<String, FlowIdentityClaimFailure> {
+        use FlowIdentityClaimFailure::{Ambiguous, Unstarted};
         let printed = match (FlowIdentityClaim {
             harness_kind: harness.clone(),
             flows_root,
@@ -719,19 +750,23 @@ impl ClaimsNativeIdentity for HerdrCli {
         {
             ProcessReply::Succeeded(printout) => printout.stdout.0,
             ProcessReply::Failed(printout) => {
-                return Err(format!(
+                return Err(Ambiguous(format!(
                     "flow-id claim helper refused the native identity: {}",
                     printout.stderr.0.trim()
-                ));
+                )));
             }
             ProcessReply::Unstarted(error) => {
-                return Err(format!("flow-id claim helper could not start: {error}"));
+                return Err(Unstarted(format!(
+                    "flow-id claim helper could not start: {error}"
+                )));
             }
             ProcessReply::Unreadable(_) => {
-                return Err("flow-id claim helper returned non-UTF-8 output".into());
+                return Err(Ambiguous(
+                    "flow-id claim helper returned unreadable output".into(),
+                ));
             }
             ProcessReply::Cancelled | ProcessReply::TimedOut => {
-                return Err("flow-id claim helper did not finish".into());
+                return Err(Ambiguous("flow-id claim helper did not finish".into()));
             }
         };
         let flow_id = printed.trim_end_matches(['\r', '\n']);
@@ -741,7 +776,9 @@ impl ClaimsNativeIdentity for HerdrCli {
                 .bytes()
                 .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
         {
-            return Err("flow-id claim helper returned an invalid alias".into());
+            return Err(Ambiguous(
+                "flow-id claim helper returned an invalid alias".into(),
+            ));
         }
         Ok(flow_id.into())
     }

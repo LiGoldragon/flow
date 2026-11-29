@@ -5163,6 +5163,10 @@ enum BareInventoryShape {
     AgentWithoutPane,
     PaneWithoutId,
     ContradictoryPane,
+    DuplicatePane,
+    DuplicateAgent,
+    ResultAndError,
+    ErrorOnly,
 }
 
 #[derive(Clone, Copy)]
@@ -5330,19 +5334,34 @@ fn refusal_before_native_launch_with_inventory(
                 panes
                     .push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"foreign-terminal"}));
             }
+            BareInventoryShape::DuplicatePane => {
+                panes.push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"term-fresh"}));
+                panes.push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"term-fresh"}));
+            }
+            BareInventoryShape::DuplicateAgent => {
+                agents.push(serde_json::json!({"name":"one", "pane_id":"w7:p1"}));
+                agents.push(serde_json::json!({"name":"two", "pane_id":"w7:p1"}));
+            }
+            BareInventoryShape::ResultAndError | BareInventoryShape::ErrorOnly => {}
         }
+        let envelope = match shape {
+            BareInventoryShape::ResultAndError => serde_json::json!({
+                "id":"cli:api:snapshot",
+                "result":{"snapshot":{"agents":agents,"panes":panes,"protocol":20,"version":"0.8.2"}},
+                "error":{"code":"contradictory_snapshot","message":"result and error"}
+            }),
+            BareInventoryShape::ErrorOnly => serde_json::json!({
+                "id":"cli:api:snapshot",
+                "error":{"code":"snapshot_failed","message":"no snapshot"}
+            }),
+            _ => serde_json::json!({
+                "id":"cli:api:snapshot",
+                "result":{"snapshot":{"agents":agents,"panes":panes,"protocol":20,"version":"0.8.2"}, "type":"session_snapshot"},
+            }),
+        };
         fs::write(
             state.join("bare-inventory"),
-            serde_json::to_vec(&serde_json::json!({
-                "id":"cli:api:snapshot",
-                "result":{"snapshot":{
-                    "agents":agents,
-                    "panes":panes,
-                    "protocol":20,
-                    "version":"0.8.2",
-                }, "type":"session_snapshot"},
-            }))
-            .unwrap(),
+            serde_json::to_vec(&envelope).unwrap(),
         )
         .unwrap();
     } else {
@@ -5875,6 +5894,10 @@ fn malformed_pre_close_herdr_inventory_cannot_authorize_bare_pane_close() {
         BareInventoryShape::AgentWithoutPane,
         BareInventoryShape::PaneWithoutId,
         BareInventoryShape::ContradictoryPane,
+        BareInventoryShape::DuplicatePane,
+        BareInventoryShape::DuplicateAgent,
+        BareInventoryShape::ResultAndError,
+        BareInventoryShape::ErrorOnly,
     ] {
         refusal_before_native_launch_with_inventory(
             NoNativeFixture::ClaudeCommandTooLong,
@@ -5888,6 +5911,10 @@ fn malformed_post_close_herdr_inventory_cannot_release_down_start() {
     for shape in [
         BareInventoryShape::AgentWithoutPane,
         BareInventoryShape::PaneWithoutId,
+        BareInventoryShape::DuplicatePane,
+        BareInventoryShape::DuplicateAgent,
+        BareInventoryShape::ResultAndError,
+        BareInventoryShape::ErrorOnly,
     ] {
         refusal_before_native_launch_with_inventory(
             NoNativeFixture::ClaudeCommandTooLong,

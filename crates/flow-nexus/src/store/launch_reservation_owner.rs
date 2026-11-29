@@ -1,5 +1,6 @@
 //! Durable ownership of a Claude launch reservation and its external lane.
 use super::events::ReadsEventRow;
+use super::fresh_launch::ChecksUnissuedLaunch;
 use super::*;
 use crate::generated::memory::FlowEvents;
 use signal_flow::{FlowId, LaunchRequestId, NativeSessionId};
@@ -7,6 +8,9 @@ use signal_flow::{FlowId, LaunchRequestId, NativeSessionId};
 pub(super) const TABLE: &str = "flow_nexus_launch_reservation_owners";
 pub(super) const FAMILY: &str = "flow-nexus-launch-reservation-owner";
 pub(super) const SCHEMA: &str = "flow-nexus-launch-reservation-owner-v1";
+pub(super) const CLAIM_TABLE: &str = "flow_nexus_launch_claim_attempts";
+pub(super) const CLAIM_FAMILY: &str = "flow-nexus-launch-claim-attempt";
+pub(super) const CLAIM_SCHEMA: &str = "flow-nexus-launch-claim-attempt-v1";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LaunchReservationOwner {
@@ -15,6 +19,48 @@ pub(crate) struct LaunchReservationOwner {
     pub native_session_id: NativeSessionId,
     pub flows_root: String,
     pub lane_released: bool,
+}
+
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimAttemptPhase {
+    Begun,
+    Held(FlowId),
+    Returning(FlowId),
+    Returned(FlowId),
+    NotClaimed,
+}
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LaunchClaimAttempt {
+    pub request: LaunchRequestId,
+    pub native_session_id: NativeSessionId,
+    pub flows_root: String,
+    pub phase: ClaimAttemptPhase,
+    pub refusal: Option<StartRejection>,
+}
+impl EngineRecord for LaunchClaimAttempt {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(self.request.0.clone())
+    }
+}
+impl MemoryDefinition for LaunchClaimAttempt {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(CLAIM_SCHEMA)
+    }
+}
+pub(super) trait DescribesLaunchClaimAttemptTable {
+    fn descriptor() -> TableDescriptor<LaunchClaimAttempt>;
+}
+impl DescribesLaunchClaimAttemptTable for LaunchClaimAttempt {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            TableName::new(CLAIM_TABLE),
+            FamilyName::new(CLAIM_FAMILY),
+            Self::schema_hash(),
+        )
+    }
 }
 
 impl EngineRecord for LaunchReservationOwner {
@@ -43,6 +89,48 @@ impl DescribesLaunchReservationOwnerTable for LaunchReservationOwner {
     }
 }
 
+pub(crate) trait TracksLaunchClaims {
+    fn begin_launch_claim(
+        &self,
+        request: &LaunchRequestId,
+        session: &NativeSessionId,
+        root: &str,
+    ) -> Result<LaunchClaimAttempt, StoreError>;
+    fn mark_launch_claim_unstarted(&self, request: &LaunchRequestId) -> Result<(), StoreError>;
+    fn launch_claim(
+        &self,
+        request: &LaunchRequestId,
+    ) -> Result<Option<LaunchClaimAttempt>, StoreError>;
+    fn launch_claim_requests(&self) -> Result<Vec<LaunchRequestId>, StoreError>;
+    fn adopt_launch_claim(
+        &self,
+        owner: &LaunchReservationOwner,
+    ) -> Result<LaunchClaimAttempt, StoreError>;
+    fn note_pre_intent_refusal(
+        &self,
+        request: &LaunchRequestId,
+        refusal: StartRejection,
+    ) -> Result<LaunchClaimAttempt, StoreError>;
+    fn stage_launch_claim_return(
+        &self,
+        claim: &LaunchClaimAttempt,
+        alias: &str,
+    ) -> Result<(), StoreError>;
+    /// The caller holds the exact alias lock and established marker absence
+    /// or rebound. Only a legacy staged lane allows transferring that proof.
+    fn stage_legacy_return_after_marker_absence(
+        &self,
+        claim: &LaunchClaimAttempt,
+        alias: &str,
+    ) -> Result<(), StoreError>;
+    fn finish_launch_claim_return(
+        &self,
+        claim: &LaunchClaimAttempt,
+        alias: &str,
+    ) -> Result<(), StoreError>;
+    fn reservation_clear(&self, request: &LaunchRequestId) -> Result<bool, StoreError>;
+}
+
 pub(crate) trait KeepsLaunchReservationOwners {
     fn hold_launch_reservation(
         &self,
@@ -59,14 +147,292 @@ pub(crate) trait KeepsLaunchReservationOwners {
         &self,
         request: &LaunchRequestId,
     ) -> Result<Option<LaunchReservationOwner>, StoreError>;
-    fn release_launch_reservation_lane(
+}
+
+impl TracksLaunchClaims for FlowStore {
+    fn begin_launch_claim(
+        &self,
+        request: &LaunchRequestId,
+        session: &NativeSessionId,
+        root: &str,
+    ) -> Result<LaunchClaimAttempt, StoreError> {
+        // Only a newly recorded Begun grants authority to invoke the helper.
+        let attempt = self
+            .launch_attempt(&request.0)?
+            .ok_or(StoreError::StateInvariant)?;
+        if session.0.is_empty()
+            || !std::path::Path::new(root).is_absolute()
+            || self.launch_claim(request)?.is_some()
+            || self.reservation_for_launch(request)?.is_some()
+            || self.launch_outcome(&request.0)?.is_some()
+            || attempt.launch_request_id != *request
+            || !self.launch_was_unissued(&attempt)?
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        let c = LaunchClaimAttempt {
+            request: request.clone(),
+            native_session_id: session.clone(),
+            flows_root: root.into(),
+            phase: ClaimAttemptPhase::Begun,
+            refusal: None,
+        };
+        self.engine
+            .assert(Assertion::new(self.launch_claim_attempts, c.clone()))?;
+        Ok(c)
+    }
+    fn mark_launch_claim_unstarted(&self, request: &LaunchRequestId) -> Result<(), StoreError> {
+        let mut claim = self
+            .launch_claim(request)?
+            .ok_or(StoreError::StateInvariant)?;
+        let attempt = self
+            .launch_attempt(&request.0)?
+            .ok_or(StoreError::StateInvariant)?;
+        if claim.phase != ClaimAttemptPhase::Begun
+            || claim.refusal.is_some()
+            || attempt.launch_request_id != *request
+            || !self.launch_was_unissued(&attempt)?
+            || self.launch_outcome(&request.0)?.is_some()
+            || self.reservation_for_launch(request)?.is_some()
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        claim.phase = ClaimAttemptPhase::NotClaimed;
+        claim.refusal = Some(StartRejection::BindingRefused(
+            signal_flow::BindingRefusal::ClaimUnavailable,
+        ));
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .mutate(self.launch_claim_attempts, claim),
+        )?;
+        Ok(())
+    }
+    fn launch_claim(
+        &self,
+        request: &LaunchRequestId,
+    ) -> Result<Option<LaunchClaimAttempt>, StoreError> {
+        let rows = self
+            .engine
+            .match_records(QueryPlan::key(
+                self.launch_claim_attempts,
+                RecordKey::new(request.0.clone()),
+            ))?
+            .records()
+            .to_vec();
+        match rows.as_slice() {
+            [] => Ok(None),
+            [r] => Ok(Some(r.clone())),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+    fn launch_claim_requests(&self) -> Result<Vec<LaunchRequestId>, StoreError> {
+        let claims = self
+            .engine
+            .match_records(QueryPlan::all(self.launch_claim_attempts))?;
+        let owners = self
+            .engine
+            .match_records(QueryPlan::all(self.launch_reservation_owners))?;
+        let mut ids = claims
+            .records()
+            .iter()
+            .map(|claim| claim.request.0.clone())
+            .chain(owners.records().iter().map(|owner| owner.request.0.clone()))
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids.into_iter().map(LaunchRequestId).collect())
+    }
+    fn adopt_launch_claim(
         &self,
         owner: &LaunchReservationOwner,
-    ) -> Result<(), StoreError>;
-    fn finish_launch_reservation_release(
+    ) -> Result<LaunchClaimAttempt, StoreError> {
+        let _append = self
+            .event_tables
+            .append_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.launch_claim(&owner.request)?.is_some()
+            || self.reservation_for_launch(&owner.request)?.as_ref() != Some(owner)
+            || self.launch_reservation_owner(&owner.flow_id.0)?.as_ref() != Some(owner)
+            || !std::path::Path::new(&owner.flows_root).is_absolute()
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        // Legacy reserved launches already recorded the exact alias. Only
+        // the alias lock and exact marker can authorize the next transition.
+        let c = LaunchClaimAttempt {
+            request: owner.request.clone(),
+            native_session_id: owner.native_session_id.clone(),
+            flows_root: owner.flows_root.clone(),
+            phase: ClaimAttemptPhase::Held(owner.flow_id.clone()),
+            refusal: None,
+        };
+        self.engine
+            .assert(Assertion::new(self.launch_claim_attempts, c.clone()))?;
+        Ok(c)
+    }
+    fn note_pre_intent_refusal(
         &self,
-        owner: &LaunchReservationOwner,
-    ) -> Result<(), StoreError>;
+        request: &LaunchRequestId,
+        refusal: StartRejection,
+    ) -> Result<LaunchClaimAttempt, StoreError> {
+        let mut c = self
+            .launch_claim(request)?
+            .ok_or(StoreError::StateInvariant)?;
+        if let Some(existing) = &c.refusal {
+            return if existing == &refusal {
+                Ok(c)
+            } else {
+                Err(StoreError::StateInvariant)
+            };
+        }
+        c.refusal = Some(refusal);
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .mutate(self.launch_claim_attempts, c.clone()),
+        )?;
+        Ok(c)
+    }
+    fn stage_launch_claim_return(
+        &self,
+        claim: &LaunchClaimAttempt,
+        alias: &str,
+    ) -> Result<(), StoreError> {
+        // The adapter is holding the exact alias lock. Serialize lane
+        // checks and removal with Memory event writers, keeping the durable
+        // per-request Returning proof after the old alias row is retracted.
+        let _append = self
+            .event_tables
+            .append_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut c = self
+            .launch_claim(&claim.request)?
+            .ok_or(StoreError::StateInvariant)?;
+        if c != *claim || self.flow(alias)?.is_some() {
+            return Err(StoreError::StateInvariant);
+        }
+        let owner = self.launch_reservation_owner(alias)?;
+        let lane = self.event_row(alias)?;
+        let exact_owner = self.reservation_for_launch(&claim.request)?;
+        let mut commit = self.engine.begin_atomic_commit();
+        match &c.phase {
+            ClaimAttemptPhase::Begun => {
+                if owner.is_some() || lane.is_some() || exact_owner.is_some() {
+                    return Err(StoreError::StateInvariant);
+                }
+            }
+            ClaimAttemptPhase::Held(id) if id.0 == alias => {
+                let owner = owner
+                    .filter(|row| {
+                        exact_owner.as_ref() == Some(row)
+                            && row.request == claim.request
+                            && row.native_session_id == claim.native_session_id
+                            && row.flows_root == claim.flows_root
+                    })
+                    .ok_or(StoreError::StateInvariant)?;
+                if owner.lane_released {
+                    if lane.is_some() {
+                        return Err(StoreError::StateInvariant);
+                    }
+                } else if lane.is_some_and(|row| row.recorded_harness_event_vector.is_empty()) {
+                    commit = commit.retract(self.event_tables.events, RecordKey::new(alias));
+                } else {
+                    return Err(StoreError::StateInvariant);
+                }
+                commit = commit.retract(self.launch_reservation_owners, RecordKey::new(alias));
+            }
+            ClaimAttemptPhase::Returning(id)
+                if id.0 == alias && exact_owner.is_none() && owner.is_none() && lane.is_none() =>
+            {
+                return Ok(());
+            }
+            _ => return Err(StoreError::StateInvariant),
+        }
+        c.phase = ClaimAttemptPhase::Returning(FlowId(alias.into()));
+        self.engine
+            .commit_atomic(commit.mutate(self.launch_claim_attempts, c))?;
+        Ok(())
+    }
+    fn stage_legacy_return_after_marker_absence(
+        &self,
+        claim: &LaunchClaimAttempt,
+        alias: &str,
+    ) -> Result<(), StoreError> {
+        let _append = self
+            .event_tables
+            .append_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut current = self
+            .launch_claim(&claim.request)?
+            .ok_or(StoreError::StateInvariant)?;
+        if current != *claim
+            || !matches!(&current.phase, ClaimAttemptPhase::Held(id) if id.0 == alias)
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        let owner = self
+            .launch_reservation_owner(alias)?
+            .filter(|owner| {
+                owner.request == claim.request
+                    && owner.native_session_id == claim.native_session_id
+                    && owner.flows_root == claim.flows_root
+                    && owner.lane_released
+            })
+            .ok_or(StoreError::StateInvariant)?;
+        if self.reservation_for_launch(&claim.request)?.as_ref() != Some(&owner) {
+            return Err(StoreError::StateInvariant);
+        }
+        // Under the prior protocol the exact owner row remained after its
+        // lane was retracted. A rebound may now own the lane; removing this
+        // exact old owner row must neither inspect nor touch that lane.
+        current.phase = ClaimAttemptPhase::Returning(owner.flow_id);
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .retract(self.launch_reservation_owners, RecordKey::new(alias))
+                .mutate(self.launch_claim_attempts, current),
+        )?;
+        Ok(())
+    }
+    fn finish_launch_claim_return(
+        &self,
+        claim: &LaunchClaimAttempt,
+        alias: &str,
+    ) -> Result<(), StoreError> {
+        let mut c = self
+            .launch_claim(&claim.request)?
+            .ok_or(StoreError::StateInvariant)?;
+        // No access to the alias row/lane here: an old staged return may
+        // finish even after a new claimant reuses the alias.
+        if c.phase != ClaimAttemptPhase::Returning(FlowId(alias.into()))
+            || c.native_session_id != claim.native_session_id
+            || c.flows_root != claim.flows_root
+            || c.refusal != claim.refusal
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        c.phase = ClaimAttemptPhase::Returned(FlowId(alias.into()));
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .mutate(self.launch_claim_attempts, c),
+        )?;
+        Ok(())
+    }
+    fn reservation_clear(&self, request: &LaunchRequestId) -> Result<bool, StoreError> {
+        // Consult the per-request record first: the old alias row is gone
+        // while Returning and no longer proves the external release.
+        Ok(self.launch_claim(request)?.is_none_or(|claim| {
+            matches!(
+                claim.phase,
+                ClaimAttemptPhase::Returned(_) | ClaimAttemptPhase::NotClaimed
+            )
+        }) && self.reservation_for_launch(request)?.is_none())
+    }
 }
 
 impl KeepsLaunchReservationOwners for FlowStore {
@@ -96,21 +462,22 @@ impl KeepsLaunchReservationOwners for FlowStore {
         {
             return Err(StoreError::StateInvariant);
         }
-        if let Some(existing) = self.launch_reservation_owner(flow_id)? {
-            return if existing.request == *request
-                && existing.native_session_id.0 == native_session_id
-                && existing.flows_root == flows_root
-                && !existing.lane_released
-                && self.event_row(flow_id)?.is_some()
-            {
-                Ok(())
-            } else {
-                Err(StoreError::StateInvariant)
-            };
-        }
-        if self.reservation_for_launch(request)?.is_some() || self.event_row(flow_id)?.is_some() {
+        let mut claim = self
+            .launch_claim(request)?
+            .filter(|claim| {
+                claim.phase == ClaimAttemptPhase::Begun
+                    && claim.native_session_id.0 == native_session_id
+                    && claim.flows_root == flows_root
+                    && claim.refusal.is_none()
+            })
+            .ok_or(StoreError::StateInvariant)?;
+        if self.launch_reservation_owner(flow_id)?.is_some()
+            || self.reservation_for_launch(request)?.is_some()
+            || self.event_row(flow_id)?.is_some()
+        {
             return Err(StoreError::StateInvariant);
         }
+        claim.phase = ClaimAttemptPhase::Held(FlowId(flow_id.into()));
         let row = LaunchReservationOwner {
             request: request.clone(),
             flow_id: FlowId(flow_id.into()),
@@ -128,7 +495,8 @@ impl KeepsLaunchReservationOwners for FlowStore {
                         recorded_harness_event_vector: Vec::new(),
                     },
                 )
-                .assert(self.launch_reservation_owners, row),
+                .assert(self.launch_reservation_owners, row)
+                .mutate(self.launch_claim_attempts, claim),
         )?;
         Ok(())
     }
@@ -167,75 +535,5 @@ impl KeepsLaunchReservationOwners for FlowStore {
             [row] => Ok(Some(row.clone())),
             _ => Err(StoreError::StateInvariant),
         }
-    }
-    fn release_launch_reservation_lane(
-        &self,
-        owner: &LaunchReservationOwner,
-    ) -> Result<(), StoreError> {
-        let _append = self
-            .event_tables
-            .append_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let Some(mut current) = self.launch_reservation_owner(&owner.flow_id.0)? else {
-            return Err(StoreError::StateInvariant);
-        };
-        if current.request != owner.request
-            || current.flow_id != owner.flow_id
-            || current.native_session_id != owner.native_session_id
-            || current.flows_root != owner.flows_root
-            || self.flow(&owner.flow_id.0)?.is_some()
-        {
-            return Err(StoreError::StateInvariant);
-        }
-        let lane = self.event_row(&owner.flow_id.0)?;
-        if current.lane_released {
-            return if lane.is_none() {
-                Ok(())
-            } else {
-                Err(StoreError::StateInvariant)
-            };
-        }
-        if !lane.is_some_and(|row| row.recorded_harness_event_vector.is_empty()) {
-            return Err(StoreError::StateInvariant);
-        }
-        current.lane_released = true;
-        self.engine.commit_atomic(
-            self.engine
-                .begin_atomic_commit()
-                .retract(
-                    self.event_tables.events,
-                    RecordKey::new(owner.flow_id.0.clone()),
-                )
-                .mutate(self.launch_reservation_owners, current),
-        )?;
-        Ok(())
-    }
-    fn finish_launch_reservation_release(
-        &self,
-        owner: &LaunchReservationOwner,
-    ) -> Result<(), StoreError> {
-        let _append = self
-            .event_tables
-            .append_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let Some(current) = self.launch_reservation_owner(&owner.flow_id.0)? else {
-            return Ok(());
-        };
-        if current.request != owner.request
-            || current.flow_id != owner.flow_id
-            || current.native_session_id != owner.native_session_id
-            || current.flows_root != owner.flows_root
-            || !current.lane_released
-        {
-            return Err(StoreError::StateInvariant);
-        }
-        self.engine
-            .commit_atomic(self.engine.begin_atomic_commit().retract(
-                self.launch_reservation_owners,
-                RecordKey::new(owner.flow_id.0.clone()),
-            ))?;
-        Ok(())
     }
 }

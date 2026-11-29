@@ -617,6 +617,7 @@ impl DecidesParkedLaunches for FlowStore {
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
     ) -> Result<Result<(), Vec<signal_flow::LaunchRequestId>>, StoreError> {
         use crate::generated::overriding::ParksHeldLaunches;
+        use crate::store::fresh_launch::ChecksUnissuedLaunch;
         use crate::store::ordered_replacement::{
             NamesOrderedLaunch, OrdersReplacements, ShowsWaitingAttempt,
         };
@@ -638,7 +639,10 @@ impl DecidesParkedLaunches for FlowStore {
             if &attempt.launch_profile.address != address {
                 continue;
             }
-            if self.launch_outcome(&id.0)?.is_none() && (held || !self.start_permitted(&id)?) {
+            if self.launch_outcome(&id.0)?.is_none()
+                && (held || !self.start_permitted(&id)?)
+                && !self.has_external_claim(&id)?
+            {
                 if attempt.launch_attempt_phase != signal_flow::LaunchAttemptPhase::Reserved {
                     return Err(StoreError::StateInvariant);
                 }
@@ -651,6 +655,7 @@ impl DecidesParkedLaunches for FlowStore {
         if let Some(launch) = ordered {
             let id = &launch.launch_profile.launch_request_id;
             if self.launch_outcome(&id.0)?.is_none()
+                && !self.has_external_claim(id)?
                 && self.launch_attempt(&id.0)?.is_none_or(|a| {
                     a.native_launch_intent_option.is_none()
                         && a.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved

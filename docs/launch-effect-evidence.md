@@ -3,8 +3,8 @@
 The launch request, its durable native intent, and its recorded pane identity
 are separate from the native seat. After durable native intent, a terminal
 refusal does not by itself release `Down.Starting` or let a failed
-replacement's original queue settle. The two affirmative proof paths are
-recorded before settlement:
+replacement's original queue settle. Recovery distinguishes three kinds
+of affirmative proof:
 
 - `LaunchNoPaneRecord` proves Open never issued workspace creation. It names
   the exact request, native intent, and expected Start or Replace refusal.
@@ -13,19 +13,28 @@ recorded before settlement:
 - `NativeAbsence` proves no Claude Agent.Start or no Codex thread creation
   where a pane was already recorded. Its separate pane step requires the
   exact Bare pane to be closed and read back gone, or positive absence in
-  a complete Herdr inventory. Missing Binding or opened-thread rows do not
-  prove native absence.
-- Reserve records the exact Claude claim (launch request, root, alias and
-  native session) together with its event lane. After proof and terminal refusal,
-  recovery can release that lane and claim, even if the first attempt
-  crashed or failed. The lane retract and release stage commit together
-  under the matching filesystem claim lock, before the alias is freed.
-  A rebound claim is never touched; unfinished release keeps Down or
-  failed-Refresh custody fenced. Recovery does not re-claim or replay Open.
+  a complete Herdr inventory. Both reads reject duplicate raw JSON keys,
+  contradictory envelopes, and ambiguous pane/agent identities. Missing
+  Binding or opened-thread rows do not prove native absence.
+- Before invoking Claude's claim helper, Reserve records the exact request,
+  absolute flows root and native session. A successful claim stores its alias
+  and hook lane together. Recovery of a lost helper reply requires one
+  canonical marker for that session under the recorded root, rechecked
+  under the alias lock. No marker or ambiguous inventory leaves custody
+  fenced; only a typed process-spawn failure proves the helper never ran.
+- A historical Reserved attempt may prove Open was never issued, but its
+  original refusal cannot settle until the claim is accounted for. Under the
+  alias lock, the lane and alias owner are retracted in the same commit that
+  records the return in progress. After marker removal a request-only commit
+  finishes the return. If that last commit is interrupted, an absent or
+  rebound marker can finish the staged request without touching the new
+  owner. Only then can the exact refusal and its permit settle and Down
+  custody return. An untouched parked permit is not an interrupted claim.
+  Recovery does not re-claim or replay Open.
 
 | Boundary and source | Result | Evidence and custody |
 | --- | --- | --- |
-| Both, `launching.rs::launch_reserved`, authorization / recording native intent | No intent recorded | Existing pre-native handling; neither Open nor Spawn is issued. |
+| Both, `launching.rs::launch_reserved`, authorization / recording native intent | Affirmative pre-native state | No Open or Spawn was issued. For Claude, the original request stays pending until its exact reservation return is durable. |
 | Both, `herdr/launch.rs::open_launch_pane`, before workspace-create process starts | Invalid/non-UTF-8 root, or OS process spawn failure | **Definite unissued Open.** Persist no-pane proof after durable intent, then settle its exact refusal. Failure to persist the plan leaves the launch pending. Completed proof can release exact Down or failed-Refresh custody without a pane. |
 | Both, same workspace-create after process spawn | Non-success, lost/unreadable reply, or missing/empty workspace, pane, or terminal ID | A workspace or pane may exist. No no-pane proof, guessed identity, or retry; fresh inventory without that identity cannot prove creation did not happen. |
 | Both, `launching.rs::launch_reserved`, after Open returns an exact identity but before Spawn | Pane record or start-request write refused | This invocation did not issue Spawn, but Open was issued. An unrecorded exact reply does not authorize closing a guessed pane or prove no pane was created. A refused start-request write is not affirmative no-pane evidence or a reason to reissue the launch. |
@@ -40,6 +49,11 @@ recorded before settlement:
 
 ## Offline witnesses
 
+- The pre-Intent Claude fixtures simulate an Intent-write refusal combined
+  with a release error, and crashes after Reserve, after the helper but
+  before its Memory hold, and after marker removal but before finishing the
+  return. Recovery retains the old request, spares competing aliases, and
+  only a separate explicit Start can issue Open.
 - `unspawned_herdr_create_gives_back_exact_down_start_custody` and
   `root_disappearing_after_reserve_proves_no_workspace_was_created` stop Open
   after Reserve and durable intent, without a pane. Exact refusal and proof

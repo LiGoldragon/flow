@@ -748,8 +748,11 @@ trait PerformsInParts {
 
 impl PerformsInParts for RunningNexus {
     fn reserve(&self, reserve: LaunchReservation) -> Outcome {
-        use crate::herdr::reservation::{CapturesFlowIdentity, ReleasesExactFlowIdentity};
-        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
+        use crate::herdr::launch::FlowIdentityClaimFailure;
+        use crate::herdr::reservation::CapturesFlowIdentity;
+        use crate::store::launch_reservation_owner::{
+            KeepsLaunchReservationOwners, TracksLaunchClaims,
+        };
         let LaunchReservation {
             composed_launch,
             origin,
@@ -775,9 +778,9 @@ impl PerformsInParts for RunningNexus {
             }
             LaunchAttemptReservation::Conflict => false,
         };
-        let claimed = if claim {
-            match self.herdr.capture_flow_identity(&composed_launch) {
-                Ok(claim) => claim,
+        let prepared = if claim {
+            match self.herdr.prepare_flow_identity(&composed_launch) {
+                Ok(prepared) => prepared,
                 Err(error) => {
                     eprintln!(
                         "flow-nexus: launch {} FlowId not claimed: {error}",
@@ -789,37 +792,66 @@ impl PerformsInParts for RunningNexus {
         } else {
             None
         };
-        if let Some(claim) = &claimed
-            && let Err(error) = self.store.hold_launch_reservation(
-                &composed_launch.launch_profile.launch_request_id,
+        let request = &composed_launch.launch_profile.launch_request_id;
+        let flow_id_option = if let Some(prepared) = prepared {
+            // The external helper may commit without its reply surviving.
+            // A begun plan is never a permit to invoke the helper again.
+            {
+                // A concurrent parked disposition can only act before
+                // Begun, never after the claim helper acquires authority.
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+                if self
+                    .store
+                    .begin_launch_claim(
+                        request,
+                        &signal_flow::NativeSessionId(prepared.native_session_id.clone()),
+                        &prepared.flows_root,
+                    )
+                    .is_err()
+                {
+                    return Outcome::Failed(Failed_Data::StoreRefused);
+                }
+            }
+            let claim = match self.herdr.claim_prepared_flow_identity(&prepared) {
+                Ok(claim) => claim,
+                Err(FlowIdentityClaimFailure::Unstarted(error)) => {
+                    eprintln!("flow-nexus: claim {} not started: {error}", request.0);
+                    if self.store.mark_launch_claim_unstarted(request).is_err() {
+                        return Outcome::Failed(Failed_Data::StoreRefused);
+                    }
+                    return Outcome::Failed(Failed_Data::ClaimRefused);
+                }
+                Err(FlowIdentityClaimFailure::Ambiguous(error)) => {
+                    eprintln!("flow-nexus: begun claim {} unresolved: {error}", request.0);
+                    return Outcome::Failed(Failed_Data::ClaimRefused);
+                }
+            };
+            #[cfg(test)]
+            crate::test_faults::InjectsCrashes::crash_if_armed(
+                &self.store.faults,
+                crate::test_faults::CrashPoint::AfterExternalClaimBeforeHold,
+            );
+            if let Err(error) = self.store.hold_launch_reservation(
+                request,
                 &claim.flow_id,
                 &claim.native_session_id,
                 &claim.flows_root,
-            )
-        {
-            eprintln!(
-                "flow-nexus: reservation for {} not recorded: {error}",
-                claim.flow_id
-            );
-            // Only this exact claim, never the lane of an alias already
-            // owned in Memory. The failed transaction owns no events.
-            if matches!(
-                self.store.launch_reservation_owner(&claim.flow_id),
-                Ok(None)
-            ) && matches!(self.store.flow_node(&claim.flow_id), Ok(None))
-            {
-                let _ = self.herdr.release_exact_flow_identity(
-                    std::path::Path::new(&claim.flows_root),
-                    &claim.flow_id,
-                    &claim.native_session_id,
-                    || Ok(()),
+            ) {
+                eprintln!(
+                    "flow-nexus: reservation for {} not recorded: {error}",
+                    claim.flow_id
                 );
+                // Recovery still owns the exact begun plan. Do not delete
+                // a claimed alias on the strength of a refused Memory write.
+                return Outcome::Failed(Failed_Data::StoreRefused);
             }
-            return Outcome::Failed(Failed_Data::StoreRefused);
-        }
+            Some(signal_flow::FlowId(claim.flow_id))
+        } else {
+            None
+        };
         Outcome::Reserved(Reserved_Data {
             launch_attempt_reservation: reservation,
-            flow_id_option: claimed.map(|claim| signal_flow::FlowId(claim.flow_id)),
+            flow_id_option,
         })
     }
 
@@ -849,6 +881,13 @@ impl PerformsInParts for RunningNexus {
     fn record(&self, record: Record_Data) -> Outcome {
         match record {
             Record_Data::Intent(intent) => {
+                #[cfg(test)]
+                if crate::test_faults::InjectsCrashes::refused_now(
+                    &self.store.faults,
+                    crate::test_faults::RefusedWrite::NativeLaunchIntent,
+                ) {
+                    return Outcome::Failed(Failed_Data::StoreRefused);
+                }
                 self.store.record_native_launch_intent(intent).recorded()
             }
             Record_Data::Binding(binding) => {
@@ -1136,14 +1175,40 @@ impl ReleasesLaunchReservations for RunningNexus {
         &self,
         request: &signal_flow::LaunchRequestId,
     ) -> Result<(), String> {
-        use crate::herdr::reservation::ReleasesExactFlowIdentity;
-        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
-        let Some(owner) = self
+        use crate::herdr::reservation::{
+            CapturesFlowIdentity, ExactClaimReturn, PreparedFlowIdentity, ReleasesExactFlowIdentity,
+        };
+        use crate::store::launch_reservation_owner::{
+            ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
+        };
+        let claim = match self
             .store
-            .reservation_for_launch(request)
+            .launch_claim(request)
             .map_err(|error| error.to_string())?
-        else {
-            return Ok(());
+        {
+            Some(claim) => claim,
+            None => match self
+                .store
+                .reservation_for_launch(request)
+                .map_err(|error| error.to_string())?
+            {
+                Some(owner) => self
+                    .store
+                    .adopt_launch_claim(&owner)
+                    .map_err(|error| error.to_string())?,
+                None => return Ok(()),
+            },
+        };
+        let alias = match &claim.phase {
+            ClaimAttemptPhase::Begun => self
+                .herdr
+                .observe_prepared_flow_identity(&PreparedFlowIdentity {
+                    native_session_id: claim.native_session_id.0.clone(),
+                    flows_root: claim.flows_root.clone(),
+                })?
+                .ok_or_else(|| "begun external claim has no exact observable marker".to_owned())?,
+            ClaimAttemptPhase::Held(id) | ClaimAttemptPhase::Returning(id) => id.0.clone(),
+            ClaimAttemptPhase::Returned(_) | ClaimAttemptPhase::NotClaimed => return Ok(()),
         };
         #[cfg(test)]
         if crate::test_faults::InjectsCrashes::refused_now(
@@ -1152,24 +1217,48 @@ impl ReleasesLaunchReservations for RunningNexus {
         ) {
             return Err("injected launch reservation release refusal".into());
         }
-        let released = self.herdr.release_exact_flow_identity(
-            std::path::Path::new(&owner.flows_root),
-            &owner.flow_id.0,
-            &owner.native_session_id.0,
+        self.herdr.return_exact_flow_identity(
+            std::path::Path::new(&claim.flows_root),
+            &alias,
+            &claim.native_session_id.0,
             || {
                 self.store
-                    .release_launch_reservation_lane(&owner)
+                    .stage_launch_claim_return(&claim, &alias)
                     .map_err(|error| error.to_string())
             },
-        )?;
-        if !released && !owner.lane_released {
-            return Err(
-                "exact claim was absent or rebound before its event lane was released".into(),
-            );
-        }
-        self.store
-            .finish_launch_reservation_release(&owner)
-            .map_err(|error| error.to_string())
+            |after| {
+                if after == ExactClaimReturn::Removed {
+                    #[cfg(test)]
+                    crate::test_faults::InjectsCrashes::crash_if_armed(
+                        &self.store.faults,
+                        crate::test_faults::CrashPoint::AfterReservationMarkerRemoval,
+                    );
+                } else {
+                    match &claim.phase {
+                        ClaimAttemptPhase::Returning(id) if id.0 == alias => {}
+                        ClaimAttemptPhase::Held(id) if id.0 == alias => {
+                            // The prior store format staged the lane return
+                            // on the owner row itself, before marker removal.
+                            self.store
+                                .stage_legacy_return_after_marker_absence(&claim, &alias)
+                                .map_err(|error| error.to_string())?;
+                        }
+                        _ => {
+                            return Err(
+                                "claim was absent or rebound before the old lane was accounted for"
+                                    .into(),
+                            );
+                        }
+                    }
+                }
+                // Still under the same alias lock. A recovered rebound
+                // permits completing the old request only; no new alias
+                // row, event lane or disk resource is accessed here.
+                self.store
+                    .finish_launch_claim_return(&claim, &alias)
+                    .map_err(|error| error.to_string())
+            },
+        )
     }
 }
 

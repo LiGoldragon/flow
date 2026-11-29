@@ -4,10 +4,10 @@
 
 use super::address_hold::HoldsLaunchAddress;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
-use super::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
+use super::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
 use super::launch_no_pane::KeepsLaunchNoPane;
-use super::launch_reservation_owner::KeepsLaunchReservationOwners;
+use super::launch_reservation_owner::TracksLaunchClaims;
 use super::logical_delivery::StagesDownQueue;
 use super::native_absence::KeepsNativeAbsence;
 use super::pending_reap::ReassignsPendingReaps;
@@ -174,13 +174,22 @@ impl ChecksDownCustody for FlowStore {
     }
 
     fn released_start_custody(&self, request: &LaunchRequestId) -> Result<bool, StoreError> {
+        use super::created_pane::ReadsCreatedLaunchPane;
         use super::opened_thread::RecordsOpenedThreads;
+        if !self.reservation_clear(request)? {
+            return Ok(false);
+        }
         let opened = self.opened_thread(&request.0)?;
         let Some(attempt) = self.launch_attempt(&request.0)? else {
-            return Ok(opened.is_none());
+            return Ok(opened.is_none()
+                && !self.has_external_claim(request)?
+                && self.recorded_launch_pane(&request.0)?.is_none()
+                && self.native_absence(request)?.is_none()
+                && self.launch_no_pane(request)?.is_none());
         };
+        let outcome = self.launch_outcome(&request.0)?;
         let terminal = matches!(
-            self.launch_outcome(&request.0)?,
+            &outcome,
             Some(
                 LaunchOutcome::StartRejected(_)
                     | LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
@@ -188,14 +197,16 @@ impl ChecksDownCustody for FlowStore {
                     ))
             )
         );
-        Ok(terminal
+        Ok(attempt.launch_request_id == *request
+            && attempt.launch_profile.launch_request_id == *request
+            && terminal
             && match opened {
                 Some(_) => self.completed_opened_cleanup(&request.0)?,
                 None => {
-                    attempt.proves_pre_native()
-                        || ((self.completed_native_absence(request)?
-                            || self.completed_launch_no_pane(request)?)
-                            && self.reservation_for_launch(request)?.is_none())
+                    (self.launch_was_unissued(&attempt)?
+                        && self.pre_intent_claim_accounted(&attempt, outcome.as_ref())?)
+                        || self.completed_native_absence(request)?
+                        || self.completed_launch_no_pane(request)?
                 }
             })
     }

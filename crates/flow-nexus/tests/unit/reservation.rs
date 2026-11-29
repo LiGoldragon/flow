@@ -291,22 +291,505 @@ fn no_pane_permaflow_release_retries_an_exact_reserved_claude_release_write() {
     proven_reservation_release_recovers(ProvenReservationReleaseFault::RefusedMemoryWrite);
 }
 
+#[derive(Clone, Copy)]
+enum PreIntentClaudeInterruption {
+    IntentAndReturnRefused,
+    AfterReserve,
+    AfterExternalClaim,
+    AfterMarkerRemoval,
+}
+
+fn recovers_pre_intent_claude_reservation(interruption: PreIntentClaudeInterruption) {
+    use super::waking::{ReadsFreshWorld, WakesFreshClaude, address, maintain};
+    use crate::launching::ReconcilesInterruptedLaunches;
+    use crate::store::down::{DownPhase, RecordsDown};
+    use crate::store::events::RecordsHarnessEvents;
+    use crate::store::launch_reservation_owner::{
+        ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
+    };
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::store::{
+        LaunchOutcome, ReadsCreatedLaunchPane, ReadsLaunchAttempt, RecordsLaunchOutcome,
+    };
+    use crate::test_faults::{CRASH_MESSAGE, CrashPoint, InjectsCrashes, RefusedWrite};
+    use signal_flow::{FlowId, LaunchAttemptPhase, Model};
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    fs::write(world.state.join("restart-world"), "").unwrap();
+    let extended_alias = matches!(
+        interruption,
+        PreIntentClaudeInterruption::AfterExternalClaim
+    );
+    if extended_alias {
+        let helper = fixture.directory.path().join("native-transcripts/flow-id");
+        let source = fs::read_to_string(&helper).unwrap();
+        assert!(source.contains("cut -c1-6"));
+        FixtureExecutable { path: helper }.install(&source.replace("cut -c1-6", "cut -c1-8"));
+    }
+    let faults = &fixture.nexus.store.faults;
+    let crash = match interruption {
+        PreIntentClaudeInterruption::IntentAndReturnRefused => {
+            faults.refuse_next(RefusedWrite::NativeLaunchIntent);
+            faults.refuse_next(RefusedWrite::LaunchReservationRelease);
+            None
+        }
+        PreIntentClaudeInterruption::AfterReserve => Some(CrashPoint::AfterFreshReservation),
+        PreIntentClaudeInterruption::AfterExternalClaim => {
+            Some(CrashPoint::AfterExternalClaimBeforeHold)
+        }
+        PreIntentClaudeInterruption::AfterMarkerRemoval => {
+            faults.refuse_next(RefusedWrite::NativeLaunchIntent);
+            Some(CrashPoint::AfterReservationMarkerRemoval)
+        }
+    };
+    let start = || fixture.nexus.dispatch(Input::Start(at.clone()));
+    let pending = if let Some(crash) = crash {
+        faults.crash_at(crash);
+        let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(start))
+            .expect_err("launch must stop at its armed custody boundary");
+        assert_eq!(
+            error.downcast_ref::<String>().unwrap(),
+            &format!("{CRASH_MESSAGE} at {crash:?}"),
+        );
+        None
+    } else {
+        let answer = start();
+        let Output::LaunchPending(pending) = answer else {
+            panic!("an exact reserved Claude release refusal must not settle Start: {answer:?}");
+        };
+        Some(pending.launch_request_id)
+    };
+
+    let calls = fixture.flow_id_calls();
+    assert_eq!(calls.len(), 1, "one real claim, no replay");
+    let fields = calls[0].split(' ').collect::<Vec<_>>();
+    let root = std::path::Path::new(fields[2]);
+    let session = fields[4];
+    let identity = session.replace('-', "").to_ascii_lowercase();
+    let alias = &identity[..if extended_alias { 8 } else { 6 }];
+    let flow = FlowId(alias.into());
+    let marker = root.join(format!(".{alias}.flow-id"));
+    let lane = root.join(alias);
+    let after_marker_removal = matches!(
+        interruption,
+        PreIntentClaudeInterruption::AfterMarkerRemoval
+    );
+    let release_refused = matches!(
+        interruption,
+        PreIntentClaudeInterruption::IntentAndReturnRefused
+    );
+    let store = &fixture.nexus.store;
+    let mut expected_down = store.down(&at).unwrap().unwrap();
+    let DownPhase::Starting(request) = expected_down.phase.clone() else {
+        panic!("the exact Start must still own Down until recovery");
+    };
+    expected_down.phase = DownPhase::Down;
+    assert!(pending.as_ref().is_none_or(|pending| *pending == request));
+    let attempt = store.launch_attempt(&request.0).unwrap().unwrap();
+    assert_eq!(attempt.launch_profile.address, at);
+    assert_eq!(attempt.launch_attempt_phase, LaunchAttemptPhase::Reserved);
+    assert!(attempt.native_launch_intent_option.is_none());
+    assert!(store.recorded_launch_pane(&request.0).unwrap().is_none());
+    assert!(store.opened_thread(&request.0).unwrap().is_none());
+    let claim = store.launch_claim(&request).unwrap().unwrap();
+    assert_eq!(claim.request, request);
+    assert_eq!(claim.native_session_id.0, session);
+    assert_eq!(claim.flows_root, fields[2]);
+    match interruption {
+        PreIntentClaudeInterruption::IntentAndReturnRefused
+        | PreIntentClaudeInterruption::AfterReserve => {
+            assert_eq!(claim.phase, ClaimAttemptPhase::Held(flow.clone()));
+            let owner = store.reservation_for_launch(&request).unwrap().unwrap();
+            assert_eq!(owner.flow_id, flow);
+            assert!(!owner.lane_released);
+            assert_eq!(store.events(alias).unwrap(), Some(Vec::new()));
+        }
+        PreIntentClaudeInterruption::AfterExternalClaim => {
+            assert_eq!(claim.phase, ClaimAttemptPhase::Begun);
+            assert!(store.reservation_for_launch(&request).unwrap().is_none());
+            assert!(store.events(alias).unwrap().is_none());
+        }
+        PreIntentClaudeInterruption::AfterMarkerRemoval => {
+            assert_eq!(claim.phase, ClaimAttemptPhase::Returning(flow.clone()));
+            assert!(store.events(alias).unwrap().is_none());
+        }
+    }
+    assert_eq!(marker.is_file(), !after_marker_removal);
+    assert_eq!(lane.is_dir(), !after_marker_removal);
+    assert!(
+        store.launch_outcome(&request.0).unwrap().is_none(),
+        "the interrupted request cannot settle before exact reservation return finishes",
+    );
+
+    // The pre-Held claim has an actual extended alias. Its ordinary short
+    // prefix can already belong to somebody else. At the other crash cut
+    // the exact old alias was freed and may meanwhile have been reused.
+    let competing = (extended_alias || after_marker_removal).then(|| {
+        let other_alias = &identity[..6];
+        let other_marker = root.join(format!(".{other_alias}.flow-id"));
+        let other_lock = root.join(format!(".{other_alias}.flow-id.lock"));
+        let foreign_identity = if identity == "1234567890ab5def8fedcba098765432" {
+            "1234567890ab5def8fedcba098765431"
+        } else {
+            "1234567890ab5def8fedcba098765432"
+        };
+        let bytes = format!(
+            "version=1\nharness=claude\nidentity={foreign_identity}\nalias={other_alias}\nuuid-version=uuid-v5\n"
+        );
+        if !other_lock.exists() {
+            fs::write(other_lock, "").unwrap();
+        }
+        let foreign_lane = root.join(other_alias);
+        fs::create_dir(&foreign_lane).unwrap();
+        let sentinel = foreign_lane.join("foreign-data");
+        fs::write(&sentinel, b"not the interrupted launch").unwrap();
+        fs::write(&other_marker, &bytes).unwrap();
+        (other_marker, bytes, sentinel)
+    });
+    let no_native = || {
+        let log = world.calls();
+        assert!(
+            log.lines().all(|line| ![
+                "workspace create",
+                "agent start",
+                "agent prompt",
+                "pane close"
+            ]
+            .iter()
+            .any(|effect| line.contains(effect))),
+            "recovery issues no Herdr mutation: {log}"
+        );
+    };
+    no_native();
+    fixture.restarted();
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Starting(request.clone())
+    );
+    // Even the exact session name is not enough if two aliases claim
+    // it. Recovery must leave both markers and the pending request alone.
+    if extended_alias {
+        let (other_marker, foreign, sentinel) = competing.as_ref().unwrap();
+        let duplicate = format!(
+            "version=1\nharness=claude\nidentity={identity}\nalias={}\nuuid-version=uuid-v5\n",
+            &identity[..6]
+        );
+        fs::write(other_marker, &duplicate).unwrap();
+        fixture.nexus.reconcile_interrupted_launches();
+        assert_eq!(
+            fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+            DownPhase::Starting(request.clone())
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_outcome(&request.0)
+                .unwrap()
+                .is_none()
+        );
+        assert!(marker.is_file());
+        assert_eq!(fs::read_to_string(other_marker).unwrap(), duplicate);
+        assert_eq!(fs::read(sentinel).unwrap(), b"not the interrupted launch");
+        assert_eq!(fixture.flow_id_calls(), calls);
+        no_native();
+        fs::write(other_marker, foreign).unwrap();
+    }
+    if release_refused {
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch_meta(MetaQuery::ReleasePermaflow(at.clone())),
+            MetaResponse::PermaflowReleased(at.clone())
+        );
+    } else if matches!(interruption, PreIntentClaudeInterruption::AfterReserve) {
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch(Input::StartProfile(attempt.launch_profile.clone())),
+            Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+            "exact same-ID Start reconciles instead of claiming or opening again",
+        );
+    } else {
+        fixture.nexus.reconcile_interrupted_launches();
+    }
+    assert_eq!(fixture.nexus.store.down(&at).unwrap(), Some(expected_down));
+    assert!(fixture.nexus.store.reservation_clear(&request).unwrap());
+    assert!(fixture.nexus.store.events(alias).unwrap().is_none());
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .launch_claim(&request)
+            .unwrap()
+            .unwrap()
+            .phase,
+        ClaimAttemptPhase::Returned(flow),
+        "the exact alias and return survive as durable history"
+    );
+    let rejection = StartRejection::LaunchPersistenceRefused;
+    let outcome = LaunchOutcome::StartRejected(rejection.clone());
+    assert_eq!(
+        fixture.nexus.store.launch_outcome(&request.0).unwrap(),
+        Some(outcome.clone()),
+        "the original exact request is terminal before allowing a fresh Start",
+    );
+    if let Some(refusal) = claim.refusal {
+        assert_eq!(
+            rejection, refusal,
+            "return retains the exact recorded refusal"
+        );
+    }
+    if !after_marker_removal {
+        assert!(
+            !marker.exists() && !lane.exists(),
+            "the exact released claim is gone"
+        );
+    }
+    if let Some((other_marker, bytes, sentinel)) = competing {
+        assert_eq!(fs::read_to_string(other_marker).unwrap(), bytes);
+        assert_eq!(fs::read(sentinel).unwrap(), b"not the interrupted launch");
+    }
+    fixture.nexus.reconcile_interrupted_launches();
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch(Input::StartProfile(attempt.launch_profile)),
+        Output::StartRejected(rejection.clone())
+    );
+    assert_eq!(
+        fixture.flow_id_calls(),
+        calls,
+        "recovery and old replay never claim again"
+    );
+    no_native();
+
+    let fresh = fixture.nexus.dispatch(Input::Start(at));
+    assert!(
+        matches!(fresh, Output::StartedDry(_)),
+        "only a separately explicit Start may run: {fresh:?}; {}",
+        world.calls()
+    );
+    let fresh_calls = fixture.flow_id_calls();
+    assert!(fresh_calls.len() > calls.len());
+    // Successful Bind can ask the helper for the same fresh session
+    // again. No helper invocation after recovery belongs to the old ID.
+    let mut fresh_sessions = fresh_calls[calls.len()..]
+        .iter()
+        .map(|call| call.split_whitespace().last().unwrap());
+    let fresh_session = fresh_sessions.next().unwrap();
+    assert_ne!(fresh_session, session);
+    assert!(fresh_sessions.all(|claimed| claimed == fresh_session));
+    assert_eq!(world.claude_starts(), 1);
+    let log = world.calls();
+    let open = log
+        .lines()
+        .filter(|line| line.contains("workspace create"))
+        .collect::<Vec<_>>();
+    assert_eq!(open.len(), 1);
+    assert!(!open[0].contains(&format!("FLOW_LAUNCH_REQUEST_ID={}", request.0)));
+    assert_eq!(
+        fixture.nexus.store.launch_outcome(&request.0).unwrap(),
+        Some(outcome)
+    );
+}
+
 #[test]
-fn a_claude_launch_whose_flow_id_cannot_be_claimed_is_refused_before_any_pane() {
-    let fixture = NexusFixture::new();
-    // No flow-id helper: the claim at Reserve fails.
+fn pre_intent_claude_refused_return_keeps_exact_down_until_release() {
+    recovers_pre_intent_claude_reservation(PreIntentClaudeInterruption::IntentAndReturnRefused);
+}
+
+#[test]
+fn pre_intent_claude_held_reservation_recovers_after_crash() {
+    recovers_pre_intent_claude_reservation(PreIntentClaudeInterruption::AfterReserve);
+}
+
+#[test]
+fn pre_intent_claude_recovers_exact_extended_claim_before_memory_hold() {
+    recovers_pre_intent_claude_reservation(PreIntentClaudeInterruption::AfterExternalClaim);
+}
+
+#[test]
+fn pre_intent_claude_finishes_post_marker_removal_without_touching_rebound_alias() {
+    recovers_pre_intent_claude_reservation(PreIntentClaudeInterruption::AfterMarkerRemoval);
+}
+
+#[test]
+fn begun_parked_claude_permit_settles_only_with_the_exact_return() {
+    use super::waking::{ReadsFreshWorld, WakesFreshClaude, address, ended_claude, metaflow};
+    use crate::generated::overriding::{ParksHeldLaunches, ResumesHeldLaunches};
+    use crate::launching::{LaunchesFlows, ReconcilesInterruptedLaunches};
+    use crate::store::launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
+    use crate::store::metaflow::SeedsMetaflow;
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
+    use crate::test_faults::{CRASH_MESSAGE, CrashPoint, InjectsCrashes};
+
+    let mut fixture = NexusFixture::new();
+    let mut profile = ended_claude(&fixture).profile;
+    let at = address(signal_flow::Model::Sol);
+    fixture.nexus.store.seed_metaflow(metaflow(
+        signal_flow::Model::Sol,
+        flow_ethos::State::Asleep,
+        vec!["abc123"],
+        vec![],
+    ));
+    let world = fixture.fresh_claude_world();
+    profile.launch_request_id = signal_flow::LaunchRequestId("parked-before-claim".into());
+    let request = profile.launch_request_id.clone();
+    let _ = fixture
+        .nexus
+        .dispatch_meta(MetaQuery::HoldPermaflow(at.clone()));
+    assert!(matches!(
+        fixture.nexus.start(profile, signal_flow::Origin::Unbound),
+        Output::LaunchPending(_)
+    ));
+    let mut release = meta_signal_flow::ParkedLaunchRelease {
+        address: at.clone(),
+        parked_launch_disposition: meta_signal_flow::ParkedLaunchDisposition::Start,
+        launch_request_id_vector: vec![request.clone()],
+    };
+    let store = &fixture.nexus.store;
+    assert_eq!(
+        store.decide_launch_release(&at, Some(&release)).unwrap(),
+        Ok(())
+    );
+    fixture.nexus.reconcile_interrupted_launches();
+    assert!(store.start_permitted(&request).unwrap());
+    assert!(store.launch_claim(&request).unwrap().is_none());
+    assert!(fixture.flow_id_calls().is_empty());
+
+    let cut = CrashPoint::AfterFreshReservation;
+    store.faults.crash_at(cut);
+    let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fixture.nexus.resume_held_launches(at.clone())
+    }))
+    .expect_err("permitted launch must actually reach Reserve");
+    assert_eq!(
+        error.downcast_ref::<String>().unwrap(),
+        &format!("{CRASH_MESSAGE} at {cut:?}")
+    );
+    assert!(matches!(
+        store.launch_claim(&request).unwrap().unwrap().phase,
+        ClaimAttemptPhase::Held(_)
+    ));
+    assert!(store.start_permitted(&request).unwrap());
+    assert!(store.marked_held_launch(request.clone()).unwrap());
+    assert!(store.launch_outcome(&request.0).unwrap().is_none());
+    assert_eq!(fixture.flow_id_calls().len(), 1);
+
+    fixture.restarted();
+    let _ = fixture
+        .nexus
+        .dispatch_meta(MetaQuery::HoldPermaflow(at.clone()));
+    release.parked_launch_disposition = meta_signal_flow::ParkedLaunchDisposition::Drop;
+    assert!(matches!(
+        fixture.nexus.dispatch_meta(MetaQuery::ReleaseParkedLaunches(release)),
+        MetaResponse::ParkedLaunchReleaseRejected(rejected) if rejected.launch_request_id_vector.is_empty()
+    ));
+    let store = &fixture.nexus.store;
+    assert!(store.launch_outcome(&request.0).unwrap().is_none());
+    assert!(store.start_permitted(&request).unwrap());
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(MetaQuery::ReleasePermaflow(at.clone())),
+        MetaResponse::PermaflowReleased(at)
+    );
+    assert_eq!(
+        store.launch_outcome(&request.0).unwrap(),
+        Some(LaunchOutcome::StartRejected(
+            StartRejection::LaunchPersistenceRefused
+        ))
+    );
+    assert!(store.reservation_clear(&request).unwrap());
+    assert!(!store.start_permitted(&request).unwrap());
+    assert!(!store.marked_held_launch(request).unwrap());
+    assert_eq!(fixture.flow_id_calls().len(), 1);
+    assert!(!world.calls().contains("workspace create"));
+    assert_eq!(world.claude_starts(), 0);
+}
+
+#[test]
+fn a_claude_claim_helper_that_cannot_start_is_refused_before_any_pane() {
+    use crate::store::launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
+
+    let mut fixture = NexusFixture::new();
+    // The helper executable is absent; a failed spawn affirmatively means
+    // this invocation could not have left an external reservation.
     let mut launch = fixture.staged_launch("unclaimed-request", None);
     launch.profile.model_name = flow_ethos::ModelName("claude-fixture".into());
     fixture.configure_model_of(&launch.profile);
     let log = fixture.herdr_logging_every_call();
+    let input = Input::StartProfile(launch.request());
+    let refused = StartRejection::BindingRefused(signal_flow::BindingRefusal::ClaimUnavailable);
     assert_eq!(
-        fixture
-            .nexus
-            .dispatch(Input::StartProfile(launch.request())),
-        Output::StartRejected(StartRejection::BindingRefused(
-            signal_flow::BindingRefusal::ClaimUnavailable,
-        ))
+        fixture.nexus.dispatch(input.clone()),
+        Output::StartRejected(refused.clone()),
     );
+    fixture.restarted();
+    let request = &launch.profile.launch_request_id;
+    let store = &fixture.nexus.store;
+    let claim = store.launch_claim(request).unwrap().unwrap();
+    assert_eq!(claim.phase, ClaimAttemptPhase::NotClaimed);
+    assert_eq!(claim.refusal, Some(refused.clone()));
+    assert!(store.reservation_clear(request).unwrap());
+    assert_eq!(
+        fixture.nexus.dispatch(input),
+        Output::StartRejected(refused),
+    );
+    assert_eq!(fs::read_to_string(log).unwrap_or_default(), "");
+}
+
+#[test]
+fn a_claude_claim_helper_with_an_ambiguous_failure_stays_fenced_without_reclaiming() {
+    use crate::launching::ReconcilesInterruptedLaunches;
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
+
+    let mut fixture = NexusFixture::new();
+    fixture.claims_flow_ids();
+    let helper = fixture.directory.path().join("native-transcripts/flow-id");
+    let calls = fixture.directory.path().join("flow-id-calls");
+    FixtureExecutable { path: helper }.install(&format!(
+        "#!/bin/sh
+printf '%s\n' \"$*\" >> '{}'
+exit 64
+",
+        calls.display(),
+    ));
+    let mut launch = fixture.staged_launch("uncertain-claim", None);
+    launch.profile.model_name = flow_ethos::ModelName("claude-fixture".into());
+    fixture.configure_model_of(&launch.profile);
+    let log = fixture.herdr_logging_every_call();
+    let request = &launch.profile.launch_request_id;
+    let input = Input::StartProfile(launch.request());
+
+    let Output::LaunchPending(attempt) = fixture.nexus.dispatch(input.clone()) else {
+        panic!("a started helper's failure does not prove a reservation was never installed");
+    };
+    assert_eq!(attempt.launch_request_id, *request);
+    fixture.restarted();
+    fixture.nexus.reconcile_interrupted_launches();
+    assert_eq!(
+        fixture.nexus.dispatch(input),
+        Output::LaunchPending(attempt)
+    );
+    let store = &fixture.nexus.store;
+    let claim = store.launch_claim(request).unwrap().unwrap();
+    assert_eq!(claim.phase, ClaimAttemptPhase::Begun);
+    assert_eq!(
+        claim.refusal,
+        Some(StartRejection::BindingRefused(
+            signal_flow::BindingRefusal::ClaimUnavailable
+        )),
+    );
+    assert!(!store.reservation_clear(request).unwrap());
+    assert!(store.launch_outcome(&request.0).unwrap().is_none());
+    assert_eq!(fixture.flow_id_calls().len(), 1);
     assert_eq!(fs::read_to_string(log).unwrap_or_default(), "");
 }
 

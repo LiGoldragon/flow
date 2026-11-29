@@ -660,7 +660,21 @@ impl Emittable<HerdrCli> for FlowIdentityClaim {
                     .arg(&self.native_session_id.0);
             }
         }
-        command.output().process_reply()
+        let child = match command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => return ProcessReply::Unstarted(error.to_string()),
+        };
+        // Once the helper begins, inability to collect its result cannot
+        // establish that the external claim was not installed.
+        match child.wait_with_output() {
+            Ok(output) => output.status.process_reply(output.stdout, output.stderr),
+            Err(error) => ProcessReply::Unreadable(error.to_string()),
+        }
     }
 }
 

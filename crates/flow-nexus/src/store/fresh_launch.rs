@@ -2,6 +2,8 @@
 //! exact queue prefix. Reconcile recorded effects; never authorize another
 //! launch from that prefix.
 use super::launch_cleanup::KeepsLaunchCleanups;
+use super::launch_no_pane::KeepsLaunchNoPane;
+use super::launch_reservation_owner::{KeepsLaunchReservationOwners, TracksLaunchClaims};
 #[cfg(test)]
 use super::logical_delivery::RecordsQueueWrites;
 use super::logical_delivery::StagesQueueStates;
@@ -31,6 +33,100 @@ impl ProvesPreNative for signal_flow::LaunchAttempt {
             && self.registration_acknowledgement_option.is_none()
             && self.prompt_delivery_intent_option.is_none()
             && self.prompt_delivery_result_option.is_none()
+    }
+}
+
+/// Reserved is only positive no-effect evidence when the separate native
+/// evidence tables agree. Reservation return is an independent predicate.
+pub(crate) trait ChecksUnissuedLaunch {
+    fn launch_was_unissued(&self, attempt: &signal_flow::LaunchAttempt)
+    -> Result<bool, StoreError>;
+    fn has_external_claim(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, StoreError>;
+    fn pre_intent_claim_accounted(
+        &self,
+        attempt: &signal_flow::LaunchAttempt,
+        outcome: Option<&LaunchOutcome>,
+    ) -> Result<bool, StoreError>;
+    fn pre_intent_claim_pending(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, StoreError>;
+}
+
+impl ChecksUnissuedLaunch for FlowStore {
+    fn launch_was_unissued(
+        &self,
+        attempt: &signal_flow::LaunchAttempt,
+    ) -> Result<bool, StoreError> {
+        use super::created_pane::ReadsCreatedLaunchPane;
+        use super::native_absence::KeepsNativeAbsence;
+        use super::opened_thread::RecordsOpenedThreads;
+        let request = &attempt.launch_request_id;
+        Ok(attempt.proves_pre_native()
+            && attempt.launch_profile.launch_request_id == *request
+            && self.recorded_launch_pane(&request.0)?.is_none()
+            && self.opened_thread(&request.0)?.is_none()
+            && self.launch_cleanup(&request.0)?.is_none()
+            && self.native_absence(request)?.is_none()
+            && self.launch_no_pane(request)?.is_none())
+    }
+
+    fn has_external_claim(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        Ok(
+            self.launch_claim(request)?.is_some()
+                || self.reservation_for_launch(request)?.is_some(),
+        )
+    }
+
+    fn pre_intent_claim_accounted(
+        &self,
+        attempt: &signal_flow::LaunchAttempt,
+        outcome: Option<&LaunchOutcome>,
+    ) -> Result<bool, StoreError> {
+        let request = &attempt.launch_request_id;
+        if !self.reservation_clear(request)? {
+            return Ok(false);
+        }
+        let Some(claim) = self.launch_claim(request)? else {
+            return Ok(true);
+        };
+        let matches = match (attempt.launch_profile.flow_id_option.as_ref(), outcome) {
+            (None, Some(LaunchOutcome::StartRejected(refusal)))
+            | (
+                Some(_),
+                Some(LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
+                    refusal,
+                ))),
+            ) => claim.refusal.as_ref() == Some(refusal),
+            _ => false,
+        };
+        Ok(matches)
+    }
+
+    fn pre_intent_claim_pending(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        if !self.has_external_claim(request)? {
+            return Ok(false);
+        }
+        let Some(attempt) = self.launch_attempt(&request.0)? else {
+            return Ok(true);
+        };
+        Ok(
+            attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+                && (!self.launch_was_unissued(&attempt)?
+                    || !self.pre_intent_claim_accounted(
+                        &attempt,
+                        self.launch_outcome(&request.0)?.as_ref(),
+                    )?),
+        )
     }
 }
 pub(super) trait DescribesFreshCohorts {
@@ -184,13 +280,35 @@ impl TracksFreshLaunches for FlowStore {
         {
             return Err(StoreError::StateInvariant);
         }
-        if attempt
-            .as_ref()
-            .is_some_and(ProvesPreNative::proves_pre_native)
-            && self.launch_outcome(id)?.is_none()
+        let pre_native = match &attempt {
+            Some(attempt) => self.launch_was_unissued(attempt)?,
+            None => false,
+        };
+        let outcome = self.launch_outcome(id)?;
+        if outcome.is_none()
+            && attempt.as_ref().is_none_or(|attempt| {
+                attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
+            })
         {
-            // The reservation proves no native effect occurred. Terminally
-            // refuse it and discard its permit/park, at boot or Release.
+            use super::metaflow_declaration::ReadsMetaflowDeclarations;
+            use super::ordered_replacement::OrdersReplacements;
+            use super::overriding::DecidesParkedLaunches;
+            use crate::generated::overriding::ParksHeldLaunches;
+            if self.has_external_claim(&claim.launch_request_id)?
+                || self.start_permitted(&claim.launch_request_id)?
+                || ((self.marked_held_launch(claim.launch_request_id.clone())?
+                    || self.ordered_launch_request(id)?.is_some())
+                    && self.metaflow_declaration(&claim.address)?.is_some())
+            {
+                // A genuinely parked request is still governed by its
+                // disposition. A begun claim has a separate exact recovery.
+                return Ok(());
+            }
+        }
+        let reservation_clear = self.reservation_clear(&claim.launch_request_id)?;
+        if pre_native && reservation_clear && outcome.is_none() {
+            // This historical automatic attempt neither began a claim nor
+            // gained authority to open a seat.
             self.record_launch_outcome(
                 id,
                 LaunchOutcome::StartRejected(signal_flow::StartRejection::StartRequired),
@@ -217,9 +335,14 @@ impl TracksFreshLaunches for FlowStore {
             // No prompt intent means no queued input was issued. The
             // native seat may still exist even if launch was refused;
             // release its identity only on pre-native or cleanup proof.
-            if let Some(attempt) = &attempt
-                && !(attempt.proves_pre_native() || self.completed_opened_cleanup(id)?)
-            {
+            let safe = match &attempt {
+                Some(attempt) if pre_native => {
+                    self.pre_intent_claim_accounted(attempt, outcome.as_ref())?
+                }
+                Some(_) => self.completed_opened_cleanup(id)?,
+                None => !self.has_external_claim(&claim.launch_request_id)?,
+            };
+            if !reservation_clear || !safe {
                 return Ok(());
             }
             self.engine.commit_atomic(

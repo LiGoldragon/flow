@@ -4388,6 +4388,116 @@ fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_noth
     setup.shows_thread_start_then_agent_start_then_turn_start(started.join().unwrap());
 }
 
+/// A durable opened thread is not a crash while its exact owner is in
+/// Herdr attach. Meta.Resume may inspect other work, but cannot archive,
+/// close or settle that thread out from under the active launch.
+#[test]
+fn resume_leaves_a_live_codex_launch_between_open_and_bind() {
+    use super::send_tool::ReadsClientFrames;
+    use crate::Dispatches;
+    use crate::event_wait::AwaitsDirectory;
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::launch_cleanup::KeepsLaunchCleanups;
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let mut fixture = NexusFixture::new();
+    let setup = fixture.first_turn_send(address(Model::Sol));
+    fs::remove_file(setup.world.state.join("first-call")).unwrap();
+    let state = &setup.world.state;
+    let released = Latch::closed(state.join("release-codex-attach"));
+    let marker = r#"    # The Codex TUI runs"#;
+    let script = fs::read_to_string(&fixture.snapshot_program).unwrap();
+    assert!(script.contains(marker));
+    FixtureExecutable {
+        path: fixture.snapshot_program.clone(),
+    }
+    .install(&script.replacen(
+        marker,
+        &format!(
+            r#"    if [ "$harness" = codex ]; then
+      : > "$S/codex-attach-held"
+      timeout 20 sh -c ': < "$0"' "$S/release-codex-attach" || exit 1
+    fi
+{marker}"#
+        ),
+        1,
+    ));
+    let native_order = turn_started_when_requested(state.clone());
+    let (resume, replay, result) = std::thread::scope(|scope| {
+        let launch = scope.spawn(|| {
+            fixture
+                .nexus
+                .dispatch(signal_flow::Input::StartProfile(setup.sender.clone()))
+        });
+        assert!(
+            state.until_holds(Instant::now() + Duration::from_secs(5), &mut || {
+                state.join("codex-attach-held").exists()
+            })
+        );
+        let request = &setup.sender.launch_request_id.0;
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .opened_thread(request)
+                .unwrap()
+                .as_deref(),
+            Some(FRESH_THREAD)
+        );
+        let attempt =
+            crate::store::ReadsLaunchAttempt::launch_attempt(&*fixture.nexus.store, request)
+                .unwrap()
+                .unwrap();
+        assert!(attempt.native_launch_binding_option.is_none());
+        let (sent, received) = mpsc::channel();
+        let nexus = &fixture.nexus;
+        let sender = setup.sender.clone();
+        scope.spawn(move || {
+            let resume = nexus.dispatch_meta(meta_signal_flow::Input::Resume);
+            let replay = crate::DispatchesSerially::dispatch_serially(
+                nexus,
+                signal_flow::Input::StartProfile(sender),
+                Origin::Unbound,
+            );
+            let _ = sent.send((resume, replay));
+        });
+        let answer = received.recv_timeout(Duration::from_secs(5));
+        // Read this before releasing native attach; completion must not
+        // erase any historical cleanup that wrongly began.
+        let cleanup = fixture.nexus.store.launch_cleanup(request).unwrap();
+        let outcome = fixture.nexus.store.launch_outcome(request).unwrap();
+        released.release();
+        assert!(cleanup.is_none());
+        assert!(outcome.is_none());
+        let (resume, replay) = answer.expect("Resume and exact replay finish during live attach");
+        (resume, replay, launch.join().unwrap())
+    });
+    assert_eq!(resume, meta_signal_flow::Output::Resumed);
+    assert!(
+        matches!(replay, signal_flow::Output::LaunchPending(_)),
+        "{replay:?}"
+    );
+    let signal_flow::Output::Started(started) = result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(started.flow_id.0, FRESH_CODEX_FLOW);
+    setup.shows_thread_start_then_agent_start_then_turn_start(native_order.join().unwrap());
+    let calls = fs::read_to_string(state.join("calls")).unwrap();
+    assert!(!calls.contains("pane close"), "{calls}");
+    for n in 1..=4 {
+        assert!(
+            state
+                .join(format!("record-{n}"))
+                .client_messages()
+                .iter()
+                .all(|message| message["method"] != "thread/archive")
+        );
+    }
+}
+
 /// Herdr refuses the start: the launch is refused, and the thread it
 /// opened, named and idle, is accounted for and archived; no turn was
 /// ever started on it, and nothing was queued from it.

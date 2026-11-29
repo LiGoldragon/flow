@@ -16,7 +16,7 @@ use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
 use crate::performing::ClassifiesNativeLaunchFailure;
 use crate::performing::Performs;
-use crate::send_tool::ServesLaunchCalls;
+use crate::send_tool::{KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
 use crate::store::ReadsLaunchInspectionRecords;
@@ -351,6 +351,19 @@ impl LaunchesFlows for RunningNexus {
             }
         };
         let launch_request_id = profile.launch_request_id.clone();
+        // Hold exact native-effect ownership before examining this
+        // attempt. Resume can see a durable opened thread before Bind, but
+        // cannot treat a live owner of that request as an interrupted launch.
+        let Some(_launch_effect) = self.launch_calls.try_effect(&launch_request_id.0) else {
+            return match self.store.launch_attempt(&launch_request_id.0) {
+                Ok(Some(attempt)) if attempt.launch_profile == profile => {
+                    Output::LaunchPending(attempt)
+                }
+                // No durable attempt yet, or a different profile: do not
+                // settle, withdraw or otherwise change the owner's work.
+                _ => Output::StartRejected(StartRejection::LaunchRequestConflict),
+            };
+        };
         let existing = match self.store.launch_attempt(&launch_request_id.0) {
             Ok(existing) => existing,
             Err(_) => {
@@ -719,7 +732,7 @@ impl LaunchesFlows for RunningNexus {
             harness_arguments,
         );
         // The launch's own responder ends with it, whatever it came to.
-        self.close_launch_responder();
+        self.close_launch_responder(&launch_request_id.0);
         // A launch refused after its pane exists leaves nothing running: its
         // pane is closed and the flow it registered recorded Stopped. Then
         // it gives back the flow it held and the FlowId it claimed; the
@@ -1518,7 +1531,7 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
     fn resume_held_launches<N: crate::generated::overriding::Addressed>(&self, input: N) -> bool {
         use crate::generated::overriding::{HeedsOverrides, ParksHeldLaunches};
         let address = input.address();
-        let _turn = self
+        let mut turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1529,6 +1542,9 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
             return false;
         };
         for marker in markers {
+            if self.held() || self.permaflow_held(address.clone()) {
+                break;
+            }
             let Ok(Some(attempt)) = self.store.launch_attempt(&marker.launch_request_id.0) else {
                 continue;
             };
@@ -1552,7 +1568,9 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
             ) {
                 continue;
             }
+            drop(turn);
             let response = self.start(attempt.launch_profile, attempt.origin);
+            turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
             if response == Output::StartRejected(StartRejection::LaunchRequestConflict) {
                 // This is the stored parked profile, not a conflicting caller.
                 // Changed configuration refuses this request terminally.
@@ -1566,6 +1584,8 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
             use crate::store::fresh_launch::TracksFreshLaunches;
             if let Ok(Some(claim)) = self.store.fresh_cohort(&address)
                 && claim.launch_request_id == marker.launch_request_id
+                && let Some(_reconciliation) =
+                    self.launch_calls.try_effect(&claim.launch_request_id.0)
                 && self.store.reconcile_fresh(&claim).is_err()
             {
                 return false;
@@ -1587,10 +1607,6 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
         use crate::store::launch_cleanup::{
             CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups,
         };
-        let _turn = self
-            .dispatch_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if self.held() || self.permaflow_held(address.clone()) {
             return false;
         }
@@ -1602,8 +1618,17 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
             }
         };
         for opened in opened {
+            let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if self.held() || self.permaflow_held(address.clone()) {
+                return false;
+            }
             let launch_request_id = opened.launch_request_id.0;
             let thread = opened.native_session_id.0;
+            let Some(_launch_effect) = self.launch_calls.try_effect(&launch_request_id) else {
+                // An opened-but-unbound row is a live launch phase as well
+                // as a crash phase. Only this probe distinguishes them.
+                continue;
+            };
             let Ok(Some(attempt)) = self.store.launch_attempt(&launch_request_id) else {
                 continue;
             };
@@ -1657,6 +1682,9 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
                     )),
                 );
             }
+            // The exact launch lease, not the dispatch turn, protects
+            // native cleanup. Other launches can answer their callbacks.
+            drop(turn);
             if cleanup.step(CleanupPart::Thread) == CleanupStep::Pending {
                 match self
                     .codex_endpoints

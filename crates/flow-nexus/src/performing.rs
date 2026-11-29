@@ -407,17 +407,14 @@ impl Performs for RunningNexus {
                                     let refused = |detail: String| {
                                         crate::codex::CodexAdapterUnavailable::Protocol(detail)
                                     };
-                                    if !self
-                                        .store
-                                        .record_opened_thread(
-                                            &composed_launch.launch_profile.launch_request_id.0,
-                                            thread,
-                                        )
-                                        .unwrap_or(false)
+                                    let request = &composed_launch.launch_profile.launch_request_id.0;
                                     {
-                                        return Err(refused(format!(
-                                            "opened thread {thread} not recorded as the launch's"
-                                        )));
+                                        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+                                        if !self.store.record_opened_thread(request, thread).unwrap_or(false) {
+                                            return Err(refused(format!(
+                                                "opened thread {thread} not recorded as the launch's"
+                                            )));
+                                        }
                                     }
                                     let flow_id = self
                                         .herdr
@@ -431,10 +428,13 @@ impl Performs for RunningNexus {
                                 },
                             )
                         }) {
-                        // That connection answers the thread's calls while
-                        // the launch holds the gate.
+                        // Only this launch can borrow or close the
+                        // subscription that opened its thread.
                         Ok((thread, connection)) => {
-                            self.hold_launch_responder(connection);
+                            self.hold_launch_responder(
+                                &composed_launch.launch_profile.launch_request_id.0,
+                                connection,
+                            );
                             Some(thread)
                         }
                         Err(error) => {
@@ -551,22 +551,25 @@ impl Performs for RunningNexus {
             }) => {
                 let submission = match composed_launch.harness_kind {
                     // The part's turn may call the send tool at once: the
-                    // launch, holding the gate, answers it meanwhile.
+                    // launch answers it meanwhile with short dispatch turns.
                     HarnessKind::Codex => self
-                        .serving_launch_calls(|| {
-                            self.codex_endpoints
-                                .current()
-                                .adapter_for(&composed_launch.launch_profile.model_name.0)
-                                .map_err(|_| Failed_Data::CodexRefused)
-                                .and_then(|adapter| {
-                                    adapter
-                                        .submit_bound_codex_part(
-                                            &composed_launch,
-                                            &prompt_delivery_intent,
-                                        )
-                                        .map_err(|_| Failed_Data::CodexRefused)
-                                })
-                        })
+                        .serving_launch_calls(
+                            &composed_launch.launch_profile.launch_request_id.0,
+                            || {
+                                self.codex_endpoints
+                                    .current()
+                                    .adapter_for(&composed_launch.launch_profile.model_name.0)
+                                    .map_err(|_| Failed_Data::CodexRefused)
+                                    .and_then(|adapter| {
+                                        adapter
+                                            .submit_bound_codex_part(
+                                                &composed_launch,
+                                                &prompt_delivery_intent,
+                                            )
+                                            .map_err(|_| Failed_Data::CodexRefused)
+                                    })
+                            },
+                        )
                         .map(|submitted| {
                             // The part's own turn, as `turn/start` answered
                             // it: the thread works until that turn's end,
@@ -574,6 +577,8 @@ impl Performs for RunningNexus {
                             // before the turn began.
                             if let Some(turn) = submitted.opened_turn {
                                 use crate::codex_turns::TracksCodexTurns;
+                                let _turn =
+                                    self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                                 self.codex_turns.apply(
                                     &prompt_delivery_intent.native_session_id.0,
                                     crate::generated::turn_ledger::LedgerEvent::TurnOpened(turn),

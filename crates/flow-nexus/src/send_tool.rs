@@ -591,7 +591,7 @@ impl HandlesSendCall for RunningNexus {
                     content_sha256.0,
                 );
             }
-            match self.confirmed_running_recipient(&arguments.target.0) {
+            match self.ordinary_send_recipient(&arguments.target.0) {
                 Ok(Some(_)) => {}
                 Ok(None) => return SendOutcome::Down(arguments.target),
                 Err(error) => return store_refused(error),
@@ -645,7 +645,7 @@ impl HandlesSendCall for RunningNexus {
                 }
             };
             if target != arguments.target {
-                match self.confirmed_running_recipient(&target.0) {
+                match self.ordinary_send_recipient(&target.0) {
                     Ok(Some(_)) => {}
                     Ok(None) => return SendOutcome::Down(target),
                     Err(error) => return store_refused(error),
@@ -1069,44 +1069,94 @@ impl RespondsToSendCalls for RunningNexus {
     }
 }
 
-/// The responder of the thread a running Codex launch opened: the
-/// connection that opened it, subscribed to its server requests from
-/// `thread/start`, so a first turn that calls the tool while the launch
-/// submits it is served. The launch holds the dispatch gate throughout, so
-/// the launch, as the gate's holder, reads and answers this connection's
-/// calls while it waits (`ServesLaunchCalls::serving_launch_calls`).
+/// The connection that opened a Codex launch's thread. Its first turn
+/// can call the tool before Submit returns.
 pub(crate) type LaunchResponder = ThreadConnection;
 
-/// The responder of the launch running now, and the targets whose Wake
-/// policy must be considered once the gate is given back: those admitted
-/// during a launch, and the recipients of answers queued under the gate.
+/// In-process launch effects, and send responders keyed by the exact
+/// durable launch request. Neither mutex is held over a native wait or
+/// while acquiring the dispatch turn.
 #[derive(Default)]
 pub struct LaunchCalls {
-    responder: std::sync::Mutex<Option<LaunchResponder>>,
+    effects: std::sync::Mutex<std::collections::HashSet<String>>,
+    responders: std::sync::Mutex<std::collections::HashMap<String, LaunchResponder>>,
     deferred_wakes: std::sync::Mutex<Vec<Address>>,
 }
 
-/// A running Codex launch serves its own thread's calls.
+pub(crate) struct LaunchEffect<'a> {
+    calls: &'a LaunchCalls,
+    request: &'a str,
+}
+
+pub(crate) trait KeepsLaunchEffects {
+    fn try_effect<'a>(&'a self, request: &'a str) -> Option<LaunchEffect<'a>>;
+    fn take_responder(&self, request: &str) -> Option<LaunchResponder>;
+    fn put_responder(&self, request: &str, responder: LaunchResponder);
+}
+
+impl KeepsLaunchEffects for LaunchCalls {
+    /// Historical recovery must try, not wait: a live owner can need the
+    /// dispatch turn to answer its first turn while recovery holds it.
+    fn try_effect<'a>(&'a self, request: &'a str) -> Option<LaunchEffect<'a>> {
+        let claimed = self
+            .effects
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(request.to_owned());
+        if !claimed {
+            return None;
+        }
+        Some(LaunchEffect {
+            calls: self,
+            request,
+        })
+    }
+
+    fn take_responder(&self, request: &str) -> Option<LaunchResponder> {
+        self.responders
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(request)
+    }
+
+    fn put_responder(&self, request: &str, responder: LaunchResponder) {
+        let mut responders = self.responders.lock().unwrap_or_else(|e| e.into_inner());
+        if let std::collections::hash_map::Entry::Vacant(entry) =
+            responders.entry(request.to_owned())
+        {
+            entry.insert(responder);
+        } else {
+            drop(responders);
+            drop(responder);
+        }
+    }
+}
+
+impl Drop for LaunchEffect<'_> {
+    fn drop(&mut self) {
+        // Normal launch completion drains this connection explicitly. On
+        // unwind close just this connection before making recovery eligible.
+        drop(self.calls.take_responder(self.request));
+        self.calls
+            .effects
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(self.request);
+    }
+}
+
 pub(crate) trait ServesLaunchCalls {
-    /// Keeps the connection that opened the launch's thread as its
-    /// responder.
-    fn hold_launch_responder(&self, responder: LaunchResponder);
-    /// Runs `work`, an outside wait that writes nothing to the store, while
-    /// the caller, holding the dispatch gate, answers the calls the
-    /// launch's connection brings. Without a launch responder, `work` runs
-    /// alone.
-    fn serving_launch_calls<T: Send>(&self, work: impl FnOnce() -> T + Send) -> T;
-    /// Handles one server request of the launch's connection as the gate's
-    /// holder and answers it.
+    fn hold_launch_responder(&self, launch: &str, responder: LaunchResponder);
+    /// Runs an outside wait while servicing this exact launch's first turn.
+    fn serving_launch_calls<T: Send>(&self, launch: &str, work: impl FnOnce() -> T + Send) -> T;
     fn answer_launch_call(
         &self,
+        launch: &str,
         responder: &mut LaunchResponder,
         request: serde_json::Value,
     ) -> Result<(), crate::codex::CodexAdapterUnavailable>;
-    /// At the launch's end, whatever it came to: answers the calls already
-    /// read, then closes the connection. A later call is the Nexus's
-    /// responders' (`ServesSendTool`).
-    fn close_launch_responder(&self);
+    /// Drains calls already read for this launch, then closes its connection.
+    fn close_launch_responder(&self, launch: &str);
     /// Under the dispatch gate: keeps `target` to be considered for its wake
     /// once the gate is given back.
     fn defer_wake(&self, target: Address);
@@ -1117,22 +1167,12 @@ pub(crate) trait ServesLaunchCalls {
 }
 
 impl ServesLaunchCalls for RunningNexus {
-    fn hold_launch_responder(&self, responder: LaunchResponder) {
-        self.close_launch_responder();
-        *self
-            .launch_calls
-            .responder
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(responder);
+    fn hold_launch_responder(&self, launch: &str, responder: LaunchResponder) {
+        self.launch_calls.put_responder(launch, responder);
     }
 
-    fn serving_launch_calls<T: Send>(&self, work: impl FnOnce() -> T + Send) -> T {
-        let taken = self
-            .launch_calls
-            .responder
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
+    fn serving_launch_calls<T: Send>(&self, launch: &str, work: impl FnOnce() -> T + Send) -> T {
+        let taken = self.launch_calls.take_responder(launch);
         let Some(mut responder) = taken else {
             return work();
         };
@@ -1148,7 +1188,7 @@ impl ServesLaunchCalls for RunningNexus {
             });
             // The calls that arrived before the subscription was answered.
             for request in std::mem::take(&mut responder.subscription.early) {
-                if let Err(error) = self.answer_launch_call(&mut responder, request) {
+                if let Err(error) = self.answer_launch_call(launch, &mut responder, request) {
                     eprintln!("flow-nexus: launch send tool: {error}");
                     open = false;
                 }
@@ -1158,7 +1198,8 @@ impl ServesLaunchCalls for RunningNexus {
             while open {
                 match responder.subscription.next_event(&responder.inbox, None) {
                     Ok(ProxyEvent::Reply(Ok(message))) => {
-                        if let Err(error) = self.answer_launch_call(&mut responder, message) {
+                        if let Err(error) = self.answer_launch_call(launch, &mut responder, message)
+                        {
                             eprintln!("flow-nexus: launch send tool: {error}");
                             open = false;
                         }
@@ -1177,11 +1218,7 @@ impl ServesLaunchCalls for RunningNexus {
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         });
         if open {
-            *self
-                .launch_calls
-                .responder
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(responder);
+            self.launch_calls.put_responder(launch, responder);
         } else {
             responder.subscription.close();
         }
@@ -1190,26 +1227,32 @@ impl ServesLaunchCalls for RunningNexus {
 
     fn answer_launch_call(
         &self,
+        launch: &str,
         responder: &mut LaunchResponder,
         request: serde_json::Value,
     ) -> Result<(), crate::codex::CodexAdapterUnavailable> {
-        // The launch holds the dispatch gate: its thread's turn events are
-        // observed as the gate's holder.
-        if let Some(thread) = responder.subscription.thread.clone() {
-            let events = request.ledger_events(&thread);
-            if !events.is_empty() {
-                self.observe_codex_events(&thread, events);
-                return Ok(());
-            }
+        use crate::store::opened_thread::RecordsOpenedThreads;
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let thread = responder.subscription.thread.as_deref();
+        let opened = self
+            .store
+            .opened_thread(launch)
+            .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))?;
+        let Some(thread) = thread.filter(|thread| opened.as_deref() == Some(*thread)) else {
+            return Err(crate::codex::CodexAdapterUnavailable::Protocol(format!(
+                "launch {launch} does not own its responder's thread"
+            )));
+        };
+        let events = request.ledger_events(thread);
+        if !events.is_empty() {
+            self.observe_codex_events(thread, events);
+            return Ok(());
         }
-        // A first turn's context size is kept as any turn's is. A
-        // compaction in it is not raised: raising starts a flow, which
-        // waits on the gate this launch holds.
-        if let Some(thread) = responder.subscription.thread.clone()
-            && let Some(signal @ crate::compacting::CodexContextSignal::TokenUsage(_)) =
-                request.context_signal(&thread)
+        // Compaction can itself launch a seat; it cannot run in this turn.
+        if let Some(signal @ crate::compacting::CodexContextSignal::TokenUsage(_)) =
+            request.context_signal(thread)
         {
-            self.codex_context_signal_with_dispatch(&thread, signal);
+            self.codex_context_signal_with_dispatch(thread, signal);
             return Ok(());
         }
         if request.get("method").and_then(serde_json::Value::as_str) != Some("item/tool/call") {
@@ -1223,7 +1266,13 @@ impl ServesLaunchCalls for RunningNexus {
             .cloned()
             .and_then(ToolCall::read_tool_call::<serde_json::Value>)
         {
-            Some(call) => {
+            Some(call)
+                if self
+                    .codex_endpoints
+                    .current()
+                    .root_thread(&call.tool_call_key.thread_id.0)
+                    == thread =>
+            {
                 let outcome = self.handle_held_send_call(call);
                 let pending_answer = if let SendOutcome::Accepted(accepted) = &outcome {
                     use crate::store::logical_delivery::HoldsAdmissionAnswers;
@@ -1239,11 +1288,12 @@ impl ServesLaunchCalls for RunningNexus {
                     _pending_answer: pending_answer,
                 }
             }
-            None => SendCallAnswer {
+            _ => SendCallAnswer {
                 outcome: Self::refused(SendRefusal::Malformed),
                 _pending_answer: None,
             },
         };
+        drop(_turn);
         let answered = responder
             .subscription
             .answer(id, answer.outcome.tool_response());
@@ -1253,18 +1303,13 @@ impl ServesLaunchCalls for RunningNexus {
         answered
     }
 
-    fn close_launch_responder(&self) {
-        let taken = self
-            .launch_calls
-            .responder
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
+    fn close_launch_responder(&self, launch: &str) {
+        let taken = self.launch_calls.take_responder(launch);
         let Some(mut responder) = taken else {
             return;
         };
         for request in std::mem::take(&mut responder.subscription.early) {
-            let _ = self.answer_launch_call(&mut responder, request);
+            let _ = self.answer_launch_call(launch, &mut responder, request);
         }
         // The calls already read are those already in the inbox: they are
         // taken without waiting for any more.
@@ -1273,7 +1318,10 @@ impl ServesLaunchCalls for RunningNexus {
             .subscription
             .next_event(&responder.inbox, Some(read_by_now))
         {
-            if self.answer_launch_call(&mut responder, message).is_err() {
+            if self
+                .answer_launch_call(launch, &mut responder, message)
+                .is_err()
+            {
                 break;
             }
         }

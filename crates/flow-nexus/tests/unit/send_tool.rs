@@ -16,7 +16,8 @@ use crate::generated::send_tool::{
 };
 use crate::live::HoldsLiveValue;
 use crate::send_tool::{
-    DescribesSendInvocation, HandlesSendCallAnswers, RespondsToSendCalls, SendTool, ServesSendTool,
+    DescribesSendInvocation, HandlesSendCallAnswers, KeepsLaunchEffects, RespondsToSendCalls,
+    SendTool, ServesSendTool,
 };
 use crate::sending::{MAX_SEND_PAYLOAD_BYTES, MeasuresSendPayload};
 use crate::store::logical_delivery::{MintsRequestIds, RecordsLogicalDeliveries};
@@ -1095,6 +1096,159 @@ fn dynamic_send_to_a_down_seat_keeps_nothing() {
     assert!(store.delivery_purposes().unwrap().is_empty());
 }
 
+/// Real Codex opening connections carry early calls during two concurrent
+/// launch lifetimes. A Claude start between open and Submit must not close
+/// either, and callback writes share ordinary admission's dispatch turn.
+#[test]
+fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
+    use super::waking::{ReadsFreshWorld, WakesFreshClaude};
+    use crate::codex::OpensCodexThread;
+    use crate::composition::ComposesLaunch;
+    use crate::composition::tests::{fixture_composer, fixture_profile};
+    use crate::send_tool::ServesLaunchCalls;
+    use crate::store::ReservesLaunchAttempt;
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use std::sync::Barrier;
+
+    const MODEL: &str = "gpt-sol";
+    const TITLE: &str = "{ Mind alpha Luna witness }";
+    let open = |thread: &str, rpc, call, body| {
+        let fake = FakeAppServer::install(vec![FakeConnection {
+            requests: vec![tool_call_request(rpc, thread, call, body)],
+            closes: false,
+            running: None,
+        }]);
+        let frames = [
+            serde_json::json!({"id":1,"result":{}}),
+            serde_json::json!({"id":2,"result":{"thread":{"id":thread},"model":MODEL,
+                "reasoningEffort":"medium","instructionSources":[]}}),
+            serde_json::json!({"id":3,"result":{}}),
+            serde_json::json!({"id":4,"result":{"thread":{"id":thread,"name":TITLE}}}),
+            serde_json::json!({"id":5,"result":{}}),
+        ];
+        std::fs::write(
+            fake.directory.path().join("frames-2"),
+            frames.iter().map(frame).collect::<String>(),
+        )
+        .unwrap();
+        fake
+    };
+    let fake_a = open(THREAD_A, 51, "launch-a-call", "first launch");
+    let fake_b = open(THREAD_B, 52, "launch-b-call", "second launch");
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    fixture.awake_target();
+    let adapter_a = fixture.adapter(MODEL, &fake_a);
+    let adapter_b = fixture.adapter(MODEL, &fake_b);
+    let nexus = &fixture.nexus;
+    let composed = |id: &str, at| {
+        let mut profile = fixture_profile();
+        profile.address = at;
+        profile.launch_request_id.0 = id.into();
+        profile.model_name.0 = MODEL.into();
+        profile.flow_id_option = None;
+        fixture_composer()
+            .compose(
+                crate::composition::HarnessedProfile {
+                    remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
+                    harness_kind: signal_flow::HarnessKind::Codex,
+                    launch_profile: profile,
+                },
+                vec![signal_flow::LeaveOut::CodexAgentsMd],
+            )
+            .unwrap()
+    };
+    let install = |adapter: &CodexAdapter, id, launch: signal_flow::ComposedLaunch, expected| {
+        nexus
+            .store
+            .reserve_launch_attempt(&launch, signal_flow::Origin::Unbound)
+            .unwrap();
+        let (thread, responder) = adapter
+            .open_thread(&launch, &mut |thread| {
+                assert!(nexus.store.record_opened_thread(id, thread).unwrap());
+                Ok(TITLE.into())
+            })
+            .unwrap();
+        assert_eq!(thread, expected);
+        nexus.hold_launch_responder(id, responder);
+    };
+    let _a = nexus.launch_calls.try_effect("a-launch").unwrap();
+    let _b = nexus.launch_calls.try_effect("b-launch").unwrap();
+    // A failed claim must not release the live owner.
+    assert!(nexus.launch_calls.try_effect("a-launch").is_none());
+    assert!(nexus.launch_calls.try_effect("a-launch").is_none());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            install(
+                &adapter_a,
+                "a-launch",
+                composed("a-launch", sender_a()),
+                THREAD_A,
+            )
+        });
+        scope.spawn(|| {
+            install(
+                &adapter_b,
+                "b-launch",
+                composed("b-launch", sender_b()),
+                THREAD_B,
+            )
+        });
+    });
+
+    let claude_address = super::waking::address(Model::Sol);
+    super::waking::maintain(&fixture, claude_address.clone());
+    let claude = nexus.dispatch(signal_flow::Input::Start(claude_address));
+    assert!(
+        matches!(
+            claude,
+            signal_flow::Output::Started(_) | signal_flow::Output::StartedDry(_)
+        ),
+        "{claude:?}"
+    );
+    assert_eq!(world.claude_starts(), 1, "actual cross-harness cleanup");
+
+    let workers = Barrier::new(3);
+    let held = nexus.dispatch_gate.lock().unwrap();
+    let key_a = tool_call(THREAD_A, "launch-a-call", "first launch").tool_call_key;
+    let key_b = tool_call(THREAD_B, "launch-b-call", "second launch").tool_call_key;
+    let (answer_a, answer_b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| {
+            nexus.serving_launch_calls("a-launch", || {
+                workers.wait();
+                answer_to(&fake_a.written_on(2, |m| m["id"] == 51), 51)
+            })
+        });
+        let b = scope.spawn(|| {
+            nexus.serving_launch_calls("b-launch", || {
+                workers.wait();
+                answer_to(&fake_b.written_on(2, |m| m["id"] == 52), 52)
+            })
+        });
+        workers.wait();
+        // Both waits and opening connections are live. No callback can
+        // persist its admission while another dispatch owns the turn.
+        let until = Instant::now() + Duration::from_millis(200);
+        while Instant::now() < until {
+            assert!(nexus.store.send_call(&key_a).unwrap().is_none());
+            assert!(nexus.store.send_call(&key_b).unwrap().is_none());
+            std::thread::yield_now();
+        }
+        drop(held);
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    for answer in [answer_a, answer_b] {
+        let answer = answer.expect("each exact live opening connection answers its own call");
+        accepted_text(answer["contentItems"][0]["text"].as_str().unwrap());
+    }
+    nexus.close_launch_responder("a-launch");
+    nexus.close_launch_responder("b-launch");
+    assert!(nexus.store.send_call(&key_a).unwrap().is_some());
+    assert!(nexus.store.send_call(&key_b).unwrap().is_some());
+    assert_eq!(fixture.target_queue().len(), 2);
+}
+
 #[test]
 fn a_pending_call_is_answered_after_start_and_reconnect() {
     let mut fixture = NexusFixture::new();
@@ -1452,8 +1606,8 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
     );
 }
 
-/// A scratch app-server's first-turn call is served while Start holds
-/// the dispatch gate. The connection that opened the thread answers Down
+/// A scratch app-server's first-turn call is served while Start is active
+/// without holding the dispatch gate across native waiting. The connection that opened the thread answers Down
 /// for the inactive target, with neither delivery nor launch. Run only by
 /// name, with the three FLOW_SEND_TOOL_WITNESS variables set.
 #[test]
@@ -1533,11 +1687,6 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
     let world = super::waking::WakesFreshClaude::fresh_claude_world(&mut fixture);
     fixture.asleep_at(asleep_target());
 
-    let gate = fixture
-        .nexus
-        .dispatch_gate
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let nexus = &fixture.nexus;
     let (thread, mut connection) = adapter
         .open_thread(&launch, &mut |thread| {
@@ -1552,7 +1701,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
         })
         .expect("the thread opens and is named");
     start_first_turn(&mut connection, &launch, &thread);
-    nexus.hold_launch_responder(connection);
+    nexus.hold_launch_responder(&profile.launch_request_id.0, connection);
     let rollout_shows_turn_complete = || {
         use crate::fixture_executable::AwaitsTree;
         let sessions = home.join("sessions");
@@ -1568,10 +1717,10 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
         });
         found()
     };
-    let rollout = nexus.serving_launch_calls(rollout_shows_turn_complete);
-    nexus.close_launch_responder();
-    drop(gate);
-    let rollout = rollout.expect("the first turn completes while the gate is held");
+    let rollout =
+        nexus.serving_launch_calls(&profile.launch_request_id.0, rollout_shows_turn_complete);
+    nexus.close_launch_responder(&profile.launch_request_id.0);
+    let rollout = rollout.expect("the first turn completes while the launch is active");
     let outputs = rollout
         .lines()
         .filter(|line| line.contains("tool_call_output") || line.contains("function_call_output"))

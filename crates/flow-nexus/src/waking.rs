@@ -29,7 +29,7 @@ use crate::launching::LaunchesFlows;
 use crate::performing::Performs;
 use crate::request_waking::WakesSleepingPermaflow;
 use crate::restarting::ReadsRestartCustody;
-use crate::send_tool::ServesLaunchCalls;
+use crate::send_tool::{KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::NamesConfiguredModel;
 use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::context::JudgesThreshold;
@@ -1050,6 +1050,9 @@ impl ReadsSuccessorCustody for RunningNexus {
         let Some(claim) = self.store.fresh_cohort(address)? else {
             return Ok(false);
         };
+        let Some(_launch_effect) = self.launch_calls.try_effect(&claim.launch_request_id.0) else {
+            return Ok(true);
+        };
         self.store.reconcile_fresh(&claim)?;
         Ok(self.store.fresh_cohort(address)?.is_some())
     }
@@ -1506,6 +1509,17 @@ impl SleepsAndWakesSeats for RunningNexus {
             let mut refreshes = Vec::new();
             let mut owed = Vec::new();
             for intent in self.store.successor_intents().unwrap_or_default() {
+                // An in-process successor is not historical, even before it
+                // has a native intent. Its owner settles this exact queue.
+                if self.refreshing.is_waking(&intent.address)
+                    || self.waking.is_waking(&intent.address)
+                {
+                    continue;
+                }
+                let request = intent.launch_request_id.clone();
+                let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
+                    continue;
+                };
                 if intent.succession_cause == SuccessionCause::Exit {
                     let _ = self.forget_pre_native_successor(&intent);
                     continue;
@@ -2004,7 +2018,7 @@ impl WaitsForRestToReplace for RunningNexus {
     fn replace_owed(&self, profile: LaunchProfile, origin: Origin) -> Output {
         use signal_flow::{ReplaceRejection, StartRejection};
         let address = profile.address.clone();
-        let _turn = self
+        let turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -2076,7 +2090,9 @@ impl WaitsForRestToReplace for RunningNexus {
                 StartRejection::LaunchPersistenceRefused,
             ));
         }
+        drop(turn);
         let response = self.replace(profile, origin);
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         self.settle_owed(&address, &response);
         response
     }
@@ -2917,7 +2933,7 @@ impl WakesInParts for RunningNexus {
         let taken = match intent.succession_cause {
             SuccessionCause::Replace => {
                 use crate::store::{AnswersLaunchOutcome, RecordsLaunchOutcome};
-                let _turn = self
+                let turn = self
                     .dispatch_gate
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -2931,11 +2947,16 @@ impl WakesInParts for RunningNexus {
                     }
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 };
-                let response = match self.store.launch_outcome(&intent.launch_request_id.0) {
-                    Ok(Some(outcome)) => outcome.response(&self.store),
-                    Ok(None) => self.replace(attempt.launch_profile, attempt.origin),
+                let outcome = match self.store.launch_outcome(&intent.launch_request_id.0) {
+                    Ok(outcome) => outcome,
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 };
+                drop(turn);
+                let response = match outcome {
+                    Some(outcome) => outcome.response(&self.store),
+                    None => self.replace(attempt.launch_profile, attempt.origin),
+                };
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                 self.settle_owed(&address, &response);
                 match response {
                     Output::Replaced(_) => AtStop::Refreshed(address),

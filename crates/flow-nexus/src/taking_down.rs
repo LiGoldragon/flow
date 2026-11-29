@@ -14,10 +14,11 @@ use crate::store::down::{DownPhase, DownRecord, RecordsDown};
 use crate::store::fresh_launch::TracksFreshLaunches;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+use crate::store::restart::RecordsRestarts;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use crate::waking::{HoldsWakingMetaflows, RestsEndedAwake};
 use signal_flow::{
-    Address, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest, Origin, Output,
+    Address, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest, Origin, Output, Process,
     StartRejection, TakeDownRejection,
 };
 
@@ -30,6 +31,11 @@ trait ResolvesDownControl {
     fn down_profile(&self, address: &Address) -> Result<LaunchProfile, Output>;
     fn no_competing_down_effect(&self, address: &Address) -> bool;
     fn previous_has_no_native_seat(&self, node: &FlowNode) -> bool;
+    fn ended_address_process(
+        &self,
+        address: &Address,
+        recorded: Option<&Process>,
+    ) -> Result<Option<Process>, TakeDownRejection>;
     fn down_close_is_proven(&self, record: &DownRecord) -> Result<bool, TakeDownRejection>;
 }
 
@@ -83,12 +89,48 @@ impl ResolvesDownControl for RunningNexus {
         }
     }
 
+    fn ended_address_process(
+        &self,
+        address: &Address,
+        recorded: Option<&Process>,
+    ) -> Result<Option<Process>, TakeDownRejection> {
+        let store = |_| TakeDownRejection::PersistenceRefused;
+        let last = self
+            .store
+            .metaflow(address)
+            .map_err(store)?
+            .and_then(|seat| match seat.state {
+                flow_ethos::State::Awake(id) => Some(id),
+                flow_ethos::State::Asleep => seat.past.0.last().cloned(),
+            });
+        let rebound = match last {
+            Some(id) => self
+                .store
+                .seat_birth(&id.0)
+                .map_err(store)?
+                .map(|birth| birth.process),
+            None => None,
+        };
+        let bound = self.store.bound_process(address).map_err(store)?;
+        let mut exact = None;
+        for process in [recorded.cloned(), bound, rebound].into_iter().flatten() {
+            // Absence from Herdr is not a process observation. Never prefer
+            // one conflicting birth to another or discard a birth on error.
+            if exact.as_ref().is_some_and(|held| held != &process)
+                || !matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_))
+            {
+                return Err(TakeDownRejection::CustodyUnresolved);
+            }
+            exact = Some(process);
+        }
+        Ok(exact)
+    }
+
     fn down_close_is_proven(&self, record: &DownRecord) -> Result<bool, TakeDownRejection> {
         use crate::delivery::lease::LeasesPanes;
         let Some(id) = &record.flow_id else {
-            return Ok(record.process.as_ref().is_none_or(|process| {
-                matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_))
-            }));
+            self.ended_address_process(&record.address, record.process.as_ref())?;
+            return Ok(true);
         };
         if record.process.is_none() {
             // A persisted target without an exact birth has unresolved native
@@ -103,6 +145,14 @@ impl ResolvesDownControl for RunningNexus {
         let HerdrRouteSelection::Available(route) = &node.herdr_route_selection else {
             return Err(TakeDownRejection::CustodyUnresolved);
         };
+        if self
+            .store
+            .seat_birth(&id.0)
+            .map_err(|_| TakeDownRejection::PersistenceRefused)?
+            .is_some_and(|birth| record.process.as_ref() != Some(&birth.process))
+        {
+            return Err(TakeDownRejection::CustodyUnresolved);
+        }
         match self.herdr.pane_presence(&node) {
             PanePresence::Present | PanePresence::Bare => {
                 let Some(_lease) = self.pane_leases.try_hold(route) else {
@@ -144,7 +194,12 @@ impl ControlsDownAddresses for RunningNexus {
         };
         let record = match self.store.down(address) {
             Ok(Some(record)) => match record.phase {
-                DownPhase::Down => return Output::TakenDown(address.clone()),
+                DownPhase::Down => {
+                    return match self.ended_address_process(address, record.process.as_ref()) {
+                        Ok(_) => Output::TakenDown(address.clone()),
+                        Err(reason) => rejected(reason),
+                    };
+                }
                 DownPhase::Starting(_) => return rejected(TakeDownRejection::CustodyUnresolved),
                 DownPhase::TakingDown => record,
             },
@@ -185,23 +240,30 @@ impl ControlsDownAddresses for RunningNexus {
                     match self.store.flow_node(&id.0) {
                         Ok(Some(node)) => match &node.herdr_route_selection {
                             HerdrRouteSelection::Available(route) => {
-                                use crate::store::restart::RecordsRestarts;
                                 let shown = self.herdr.harness_process(route, &node.session_id.0);
                                 let stored = match self.store.seat_birth(&id.0) {
-                                    Ok(birth) => birth
-                                        .filter(|birth| {
-                                            birth.herdr_route.herdr_session_name
-                                                == route.herdr_session_name
-                                                && birth.herdr_route.herdr_pane_id
-                                                    == route.herdr_pane_id
-                                                && birth.herdr_route.herdr_terminal_id
-                                                    == route.herdr_terminal_id
-                                        })
-                                        .map(|birth| birth.process),
+                                    Ok(Some(birth))
+                                        if birth.herdr_route.herdr_session_name
+                                            == route.herdr_session_name
+                                            && birth.herdr_route.herdr_pane_id
+                                                == route.herdr_pane_id
+                                            && birth.herdr_route.herdr_terminal_id
+                                                == route.herdr_terminal_id =>
+                                    {
+                                        Some(birth.process)
+                                    }
+                                    Ok(Some(_)) => {
+                                        return rejected(TakeDownRejection::CustodyUnresolved);
+                                    }
+                                    Ok(None) => None,
                                     Err(_) => {
                                         return rejected(TakeDownRejection::PersistenceRefused);
                                     }
                                 };
+                                if matches!((&shown, &stored), (Some(shown), Some(stored)) if shown != stored)
+                                {
+                                    return rejected(TakeDownRejection::CustodyUnresolved);
+                                }
                                 // A live target must retain an exact birth;
                                 // pane absence alone cannot prove custody.
                                 match shown.or(stored) {
@@ -219,17 +281,9 @@ impl ControlsDownAddresses for RunningNexus {
                         Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
                     }
                 } else {
-                    match self.store.bound_process(address) {
-                        Ok(Some(process))
-                            if matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_)) =>
-                        {
-                            // Retain the exact orphan birth so Down retries
-                            // continue proving this process's exit.
-                            Some(process)
-                        }
-                        Ok(Some(_)) => return rejected(TakeDownRejection::CustodyUnresolved),
-                        Ok(None) => None,
-                        Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
+                    match self.ended_address_process(address, None) {
+                        Ok(process) => process,
+                        Err(reason) => return rejected(reason),
                     }
                 };
                 let Ok(sections) = self.store.handover(address) else {
@@ -289,6 +343,12 @@ impl ControlsDownAddresses for RunningNexus {
             Ok(profile) => profile,
             Err(answer) => return answer,
         };
+        let custody_refusal = |reason| {
+            rejected(match reason {
+                TakeDownRejection::PersistenceRefused => StartRejection::LaunchPersistenceRefused,
+                _ => StartRejection::AddressAwake,
+            })
+        };
         let mut origin = origin;
         let dried = match self.store.down(address) {
             Ok(Some(record)) => {
@@ -297,6 +357,11 @@ impl ControlsDownAddresses for RunningNexus {
                     DownPhase::Down => {
                         if let Err(reason) = self.check_fresh_start(&profile) {
                             return rejected(reason);
+                        }
+                        if let Err(reason) =
+                            self.ended_address_process(address, record.process.as_ref())
+                        {
+                            return custody_refusal(reason);
                         }
                         if !self.no_competing_down_effect(address)
                             || !matches!(
@@ -326,15 +391,9 @@ impl ControlsDownAddresses for RunningNexus {
                 if !self.no_competing_down_effect(address) {
                     return rejected(StartRejection::AddressAwake);
                 }
-                let process = match self.store.bound_process(address) {
-                    Ok(Some(process))
-                        if matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_)) =>
-                    {
-                        Some(process)
-                    }
-                    Ok(Some(_)) => return rejected(StartRejection::AddressAwake),
-                    Ok(None) => None,
-                    Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
+                let process = match self.ended_address_process(address, None) {
+                    Ok(process) => process,
+                    Err(reason) => return custody_refusal(reason),
                 };
                 self.rest_ended_awake(address);
                 let Ok(sections) = self.store.handover(address) else {
@@ -359,7 +418,12 @@ impl ControlsDownAddresses for RunningNexus {
             Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
         };
         let request = profile.launch_request_id.clone();
+        drop(_turn);
         let answer = self.start(profile, origin);
+        let _turn = self
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         match self.settle(&request.0, answer) {
             Output::Started(launched) if dried => Output::StartedDry(launched),
             answer @ Output::StartRejected(_) => {

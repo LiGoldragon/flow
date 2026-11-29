@@ -35,6 +35,26 @@ fn seat_address() -> Address {
     address(Model::Sol)
 }
 
+fn gap_tool_call(
+    address: &Address,
+    id: &str,
+    prompt: &str,
+) -> crate::generated::send_tool::ToolCall {
+    let mut call = super::send_tool::tool_call("refresh-tool-thread", id, prompt);
+    call.arguments = crate::generated::send_tool::Arguments(
+        serde_json::json!({
+            "target": {
+                "aspect": format!("{:?}", address.aspect),
+                "topic": address.topic.0,
+                "model": format!("{:?}", address.model),
+            },
+            "priority": "Soft", "kind": "Question", "body": prompt
+        })
+        .to_string(),
+    );
+    call
+}
+
 /// Stop a real Refresh after its successor intent authorizes the gap but
 /// before it can reserve any native work: the eventual refusal is definite.
 #[derive(Debug)]
@@ -69,6 +89,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     use crate::composition::{FixtureSuccessorRecovery, LaunchComposer, OpensLaunchComposer};
     use crate::context::ContextComposer;
     use crate::generated::memory::SeatStanding;
+    use crate::generated::send_tool::{HandlesSendCall, SendOutcome, Target};
     use crate::live::{HoldsLiveValue, Live};
     use crate::store::current_seat::RecordsCurrentSeats;
     use signal_flow::{DeliveryState, PrivateSendResponse, SendableMessage, SendableRequest};
@@ -90,7 +111,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
         address: target.clone(),
         sendable_message: SendableMessage::Soft(SendableRequest::Question(text.into())),
     };
-    let (accepted, result) = std::thread::scope(|scope| {
+    let (accepted, result, tool_acceptance) = std::thread::scope(|scope| {
         let refresh = scope.spawn(|| {
             fixture
                 .nexus
@@ -115,6 +136,15 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
             )
             .unwrap();
 
+        let tool_outcome = fixture.nexus.handle_send_call(gap_tool_call(
+            &target,
+            "refresh-tool-call",
+            "tool admitted during exact Refresh gap",
+        ));
+        let SendOutcome::Accepted(tool_acceptance) = tool_outcome else {
+            panic!("tool Send did not admit during Refresh gap: {tool_outcome:?}");
+        };
+
         let (reply, received) = mpsc::channel();
         let req = request("admitted during exact Refresh gap");
         let nexus = &fixture.nexus;
@@ -126,6 +156,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
         (
             admitted.expect("Send finished before Refresh resumed"),
             refresh.join().unwrap(),
+            tool_acceptance.send_acceptance,
         )
     });
     let PrivateSendResponse::SendAccepted(accepted) = accepted else {
@@ -142,6 +173,26 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     assert_eq!(
         delivery.delivery_state,
         DeliveryState::Failed(Refusal::Asleep)
+    );
+    let tool_delivery = fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&tool_acceptance.logical_delivery_id)
+        .unwrap()
+        .expect("tool Send delivery remains addressable by its original ID");
+    assert_eq!(
+        tool_delivery.delivery_state,
+        DeliveryState::Failed(Refusal::Asleep)
+    );
+    assert_eq!(tool_delivery.request_id, tool_acceptance.request_id);
+    let down_tool = gap_tool_call(
+        &target,
+        "refresh-tool-after-failure",
+        "must be Down after failed Refresh",
+    );
+    assert_eq!(
+        fixture.nexus.handle_send_call(down_tool),
+        SendOutcome::Down(Target(target.clone()))
     );
     assert!(stored(&fixture).queue.0.is_empty());
     assert!(
@@ -169,6 +220,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
 #[test]
 fn a_send_is_admitted_during_refresh_native_successor_start() {
     use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
     use crate::store::RegistersFlowIdentity;
     use signal_flow::{PrivateSendResponse, SendableMessage, SendableRequest};
     use std::sync::mpsc;
@@ -242,11 +294,38 @@ fn a_send_is_admitted_during_refresh_native_successor_start() {
                 let _ = reply.send(answer.private_response);
             });
         }
+        let (tool_reply, tool_received) = mpsc::channel();
+        for (recipient, id) in [
+            (target.clone(), "tool-target"),
+            (unrelated.clone(), "tool-unrelated"),
+        ] {
+            let reply = tool_reply.clone();
+            let nexus = &fixture.nexus;
+            scope.spawn(move || {
+                let turn = nexus.dispatch_gate.lock().unwrap();
+                let outcome = nexus.handle_held_send_call(gap_tool_call(&recipient, id, id));
+                drop(turn);
+                let _ = reply.send((recipient, outcome));
+            });
+        }
         let answers = [
             received.recv_timeout(Duration::from_secs(5)),
             received.recv_timeout(Duration::from_secs(5)),
         ];
+        let tool_answers = [
+            tool_received.recv_timeout(Duration::from_secs(5)),
+            tool_received.recv_timeout(Duration::from_secs(5)),
+        ];
         let queued_on_target = stored(&fixture).queue.0.len();
+        let queued_on_unrelated = fixture
+            .nexus
+            .store
+            .metaflow(&unrelated)
+            .unwrap()
+            .unwrap()
+            .queue
+            .0
+            .len();
         release.release();
         let result = refresh.join().unwrap();
         assert!(
@@ -259,7 +338,14 @@ fn a_send_is_admitted_during_refresh_native_successor_start() {
                 .all(|answer| matches!(answer, Ok(PrivateSendResponse::SendAccepted(_)))),
             "both Sends must be admitted before native release: {answers:?}"
         );
-        assert_eq!(queued_on_target, 1);
+        assert!(
+            tool_answers.iter().all(|answer| matches!(
+                answer, Ok((at, SendOutcome::Accepted(accepted))) if accepted.target.0 == *at
+            )),
+            "both tool Sends must be admitted before native release: {tool_answers:?}"
+        );
+        assert_eq!(queued_on_target, 2);
+        assert_eq!(queued_on_unrelated, 2);
         assert!(
             matches!(result, Output::ReapPending(_) | Output::Refreshed(_)),
             "{result:?}"

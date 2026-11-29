@@ -182,6 +182,64 @@ fn asleep_legacy_address_with_live_bound_process_refuses_start() {
 }
 
 #[test]
+fn asleep_rebound_birth_missing_from_roster_still_blocks_start_and_take_down() {
+    use super::MarkedProcess;
+    use super::restarting::born_at_route;
+    use crate::herdr::ReadsHerdrPanes;
+    use crate::store::RecordsFlowLifecycle;
+    use crate::store::restart::RecordsRestarts;
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    settle_original_launch(&fixture, &world);
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let child = MarkedProcess::spawn("sleep", &["60"], "w1:p3");
+    let process = crate::store::FlowStore::process_identity_for_pid(child.0.id()).unwrap();
+    let birth = born_at_route(&fixture, process.clone());
+    let store = &fixture.nexus.store;
+    assert!(store.record_stopped(&birth.flow_id.0).unwrap());
+    assert_eq!(current(&fixture, &at), Current_Data::Asleep);
+    let asleep = store.metaflow(&at).unwrap().unwrap();
+    assert_eq!(asleep.past.0.last(), Some(&birth.flow_id));
+    let node = store.flow_node(&birth.flow_id.0).unwrap().unwrap();
+    assert_eq!(
+        fixture.nexus.herdr.pane_presence(&node),
+        crate::herdr::PanePresence::Absent
+    );
+    assert_eq!(store.bound_process(&at).unwrap(), None);
+    assert_eq!(store.restart_record(&birth.flow_id.0).unwrap(), None);
+    assert_eq!(
+        store.seat_birth(&birth.flow_id.0).unwrap(),
+        Some(birth.clone())
+    );
+
+    let before = native_effects(&world.fresh);
+    assert_eq!(
+        fixture.nexus.dispatch(Input::Start(at.clone())),
+        Output::StartRejected(StartRejection::AddressAwake)
+    );
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakeDownRejected(signal_flow::TakeDownRejection::CustodyUnresolved)
+    );
+    assert_eq!(store.down(&at).unwrap(), None);
+    assert_eq!(store.seat_birth(&birth.flow_id.0).unwrap(), Some(birth));
+    assert_eq!(native_effects(&world.fresh), before);
+    assert!(crate::store::FlowStore::process_is_live(&process));
+
+    // Only a positive exit changes the answer; the Down row keeps the
+    // exact birth, not an inference from the very same absent roster.
+    drop(child);
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakenDown(at.clone())
+    );
+    assert_eq!(store.down(&at).unwrap().unwrap().process, Some(process));
+    assert_eq!(native_effects(&world.fresh), before);
+}
+
+#[test]
 fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crystals() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);

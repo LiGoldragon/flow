@@ -192,7 +192,7 @@ pub struct RunningNexus {
     pub(crate) pane_watch_hooks: reaping::PaneWatchHooks,
     /// Set once the Nexus is told to stop; see [`StopsNexus`].
     pub stopping: Stopping,
-    /// The send-tool responder of the Codex launch running now; see
+    /// Exact live launch effects and their Codex send responders; see
     /// `send_tool::ServesLaunchCalls`.
     pub launch_calls: send_tool::LaunchCalls,
     /// Whether each Codex thread is in a turn, as its app-server's events
@@ -541,6 +541,10 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
     ) -> Result<signal_flow::Launched, Output> {
         use crate::store::down::RecordsDown;
         let nexus = self.nexus;
+        let turn = nexus
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         match nexus.store.down(&launch_profile.address) {
             Ok(None) => {}
             Ok(Some(_)) => return Err(Output::StartRejected(StartRejection::StartRequired)),
@@ -606,7 +610,12 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
                         }
                     }
                 }
+                drop(turn);
                 let response = nexus.start(launch_profile.clone(), self.origin.clone());
+                let _turn = nexus
+                    .dispatch_gate
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 nexus.settle(&launch_profile.launch_request_id.0, response)
             }
         };
@@ -3375,6 +3384,8 @@ impl DispatchesSerially for RunningNexus {
 
     fn dispatch_serially(&self, query: Input, origin: Origin) -> Output {
         if let Input::Start(_)
+        | Input::StartProfile(_)
+        | Input::Launch(_)
         | Input::TakeDown(_)
         | Input::Refresh(_)
         | Input::Replace(_)
@@ -3395,6 +3406,7 @@ impl DispatchesSerially for RunningNexus {
         | Input::ClearAll
         | Input::Push(_) = &query
         {
+            let launch = matches!(query, Input::Start(_) | Input::StartProfile(_));
             let response = self.dispatch_from(query, origin);
             let _turn = self
                 .dispatch_gate
@@ -3406,6 +3418,10 @@ impl DispatchesSerially for RunningNexus {
                 )
             {
                 eprintln!("flow-nexus: request-id announcement pass failed: {error}");
+            }
+            drop(_turn);
+            if launch {
+                self.wake_deferred();
             }
             return response;
         }

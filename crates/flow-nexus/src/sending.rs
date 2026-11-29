@@ -241,6 +241,12 @@ pub trait SendsRequests {
         &self,
         address: &Address,
     ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError>;
+    /// The recipient policy for an ordinary Send, including an in-flight
+    /// Refresh successor whose predecessor still owns admission.
+    fn ordinary_send_recipient(
+        &self,
+        address: &Address,
+    ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError>;
 }
 
 impl SendsRequests for RunningNexus {
@@ -251,6 +257,13 @@ impl SendsRequests for RunningNexus {
 
     fn admit_ordinary_send(&self, send: SendRequest, peer: Option<&Process>) -> SendAnswer {
         self.answer_send(send, peer, SendResponseBoundary::Admission)
+    }
+
+    fn ordinary_send_recipient(
+        &self,
+        address: &Address,
+    ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError> {
+        self.send_recipient(address)
     }
 
     fn live_awake_flow(&self, address: &Address) -> Option<String> {

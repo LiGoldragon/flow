@@ -1122,7 +1122,7 @@ fn restart_first_with_positive_end_evidence_is_down() {
 
 /// A restart bound abc123's seat at the route it runs in now, `process` its
 /// harness: its SeatBirth, recorded as a bind records it.
-fn born_at_route(fixture: &NexusFixture, process: Process) -> SeatBirth {
+pub(super) fn born_at_route(fixture: &NexusFixture, process: Process) -> SeatBirth {
     let HerdrRouteSelection::Available(route) = node(fixture).herdr_route_selection else {
         panic!("abc123 is routed")
     };

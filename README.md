@@ -598,8 +598,35 @@ to crystallize. The address remains Down across Nexus restarts and Release;
 `flow 'Start.{ Mind topic Sol }'` starts a fresh native flow. Its first user
 prompt contains only the complete frozen Keep sections. It does not carry old
 requests or launch instructions. With no saved Keep sections it starts dry
-and answers `StartedDry`, without submitting a prompt. `StartProfile` is the
-low-level profile operation and cannot lift an explicit Down.
+and answers `StartedDry`, without submitting a prompt. The archived
+`StartProfile` request remains readable for exact recorded launch
+reconciliation; it does not authorize a new start at an absent, Asleep, or
+explicitly Down address. Capsule admits its brief separately, only after it
+has confirmed the exact seat that Start names.
+
+### Offline cut preflight
+
+Do not boot the serving daemon on populated incumbent Memory merely to check
+compatibility. A normal boot can recover queued deliveries or successors; a
+stock Hold is not an admission fence. With both service sockets and existing
+connections fenced, and producers quiescent with reports acknowledged (or
+covered by an independently proven durable buffer), stop the stock writer
+and preserve a pristine checkpoint of its state, configuration, and package
+pins. The stock Claude hook has no durable retry for a failed Report, so
+closing sockets without fencing producers is not a lossless cut.
+
+Use the candidate package's `flow-store-check '{ «/path/to/checkpoint/flow.sema» }'`
+on an isolated checkpoint. Require `Opens`, not merely exit zero: `Absent`
+also exits zero. It runs the configured opener on a private copy without
+binding sockets or running the daemon's native workers. This proves opening
+the checkpoint, not safety of an unheld serving takeover. A populated
+incumbent rehearsal and classification of restart, replacement, ambiguous
+native work and queued deliveries remain cut prerequisites, as does a
+matched greeting for both clients and the server. Do not use the old
+clients with the candidate. If separately authorized to activate, keep the
+admission/producer fence up until recovery effects are approved and accounted
+for. Roll back from the untouched stock checkpoint, never by opening
+candidate-written state with stock.
 
 ## Harness-event metadata in 0.54.6
 

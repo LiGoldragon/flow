@@ -11,14 +11,18 @@ use crate::store::down::{DownPhase, RecordsDown};
 use crate::store::handover::HoldsHandovers;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::SleepsMetaflows;
+use crate::store::metaflow::{MutatesMetaflows, SeedsMetaflow};
 use crate::store::send_outcome::RecordsSendOutcomes;
-use crate::store::{ReadsFlowRows, ReadsLaunchAttempt};
+use crate::store::{
+    ManagesMetaflowState, ReadsFlowMemory, ReadsFlowRows, ReadsLaunchAttempt, RegistersFlowIdentity,
+};
 use crate::test_faults::{InjectsCrashes, RefusedWrite};
 use crate::waking::SleepsAndWakesSeats;
 use signal_flow::{
     Address, Aspect, Body, Current_Data, Description, Input, Model, Output, Section,
     StartRejection, Title,
 };
+use std::process::Command;
 
 fn native_effects(world: &FreshWorld) -> Vec<String> {
     world
@@ -111,6 +115,70 @@ fn down_keeps_no_send(fixture: &NexusFixture, at: &Address) {
         before_deliveries
     );
     assert_eq!(fixture.nexus.store.metaflow(at).unwrap(), before_metaflow);
+}
+
+#[test]
+fn live_target_without_exact_birth_refuses_before_native_close() {
+    let fixture = NexusFixture::new();
+    let at = address(Model::Sol);
+    let mut node = fixture.node();
+    node.flow_id = flow_ethos::FlowId("live-missing-birth".into());
+    node.session_id = signal_flow::SessionId("native-session-without-birth".into());
+    fixture.nexus.store.register_flow(node).unwrap();
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        address: at.clone(),
+        state: flow_ethos::State::Awake(flow_ethos::FlowId("live-missing-birth".into())),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let before = fixture.nexus.store.flow_node("live-missing-birth").unwrap();
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakeDownRejected(signal_flow::TakeDownRejection::CustodyUnresolved)
+    );
+    assert_eq!(fixture.nexus.store.down(&at).unwrap(), None);
+    assert_eq!(
+        fixture.nexus.store.flow_node("live-missing-birth").unwrap(),
+        before
+    );
+}
+
+#[test]
+fn asleep_legacy_address_with_live_bound_process_refuses_start() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let Current_Data::Awake(old) = current(&fixture, &at) else {
+        panic!("old seat active")
+    };
+    assert!(fixture.nexus.store.sleep_metaflow(&at, &old.0).unwrap());
+
+    let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+    let process = crate::store::FlowStore::process_identity_for_pid(child.id()).unwrap();
+    assert!(matches!(
+        fixture.nexus.store.bind_metaflow(
+            signal_flow::Bind_Data {
+                address: at.clone(),
+                process: process.clone(),
+            },
+            None,
+        ),
+        Ok(Output::Bound(_))
+    ));
+    let before = native_effects(&world.fresh);
+    assert_eq!(
+        fixture.nexus.dispatch(Input::Start(at.clone())),
+        Output::StartRejected(StartRejection::AddressAwake)
+    );
+    assert_eq!(
+        fixture.nexus.store.bound_process(&at).unwrap(),
+        Some(process)
+    );
+    assert_eq!(native_effects(&world.fresh), before);
+    let _ = child.kill();
+    let _ = child.wait_with_output();
 }
 
 #[test]

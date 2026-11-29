@@ -2579,14 +2579,14 @@ impl WakesInParts for RunningNexus {
     ) -> AtStop {
         use crate::store::{AnswersLaunchOutcome, RecordsLaunchOutcome};
         let address = metaflow.address.clone();
-        let Some(in_flight) = self.refreshing.hold(&address) else {
-            return AtStop::Kept(KeptAtStop::Waking);
-        };
         let response = {
-            let _turn = self
+            let turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let Some(in_flight) = self.refreshing.hold(&address) else {
+                return AtStop::Kept(KeptAtStop::Waking);
+            };
             let mut existing = match self.store.successor_intent(&address) {
                 Ok(intent) => intent,
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
@@ -2622,13 +2622,13 @@ impl WakesInParts for RunningNexus {
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 }
             }
-            let response = if let Some(intent) = existing {
+            let launch = if let Some(intent) = existing {
                 let attempt = match self.successor_attempt(&intent) {
                     Ok(attempt) => attempt,
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 };
                 match self.store.launch_outcome(&intent.launch_request_id.0) {
-                    Ok(Some(outcome)) => outcome.response(&self.store),
+                    Ok(Some(outcome)) => Err(outcome.response(&self.store)),
                     Ok(None) => {
                         // An explicit caller can take up a plain threshold
                         // refresh under its existing identity. Emergency
@@ -2652,7 +2652,7 @@ impl WakesInParts for RunningNexus {
                         match attempt {
                             // Never mint a second ID around an issued launch.
                             // Its exact profile and origin are also immutable.
-                            Some(attempt) => self.replace(attempt.launch_profile, attempt.origin),
+                            Some(attempt) => Ok((attempt.launch_profile, attempt.origin)),
                             None => {
                                 let Some(profile) = self.successor_profile(
                                     flow_id,
@@ -2661,7 +2661,7 @@ impl WakesInParts for RunningNexus {
                                 ) else {
                                     return AtStop::Kept(KeptAtStop::RefreshUnplaceable);
                                 };
-                                self.replace(profile, Origin::Unbound)
+                                Ok((profile, Origin::Unbound))
                             }
                         }
                     }
@@ -2684,11 +2684,28 @@ impl WakesInParts for RunningNexus {
                 if self.store.owe_successor(intent).is_err() {
                     return AtStop::Kept(KeptAtStop::StoreUnreadable);
                 }
-                self.replace(profile, Origin::Unbound)
+                Ok((profile, Origin::Unbound))
             };
+            // The per-address fence and its exact durable successor are
+            // published together. Release global admission before native
+            // work; this address's input waits behind the per-address lease.
+            drop(turn);
+            let response = match launch {
+                Ok((profile, origin)) => self.replace(profile, origin),
+                Err(answered) => answered,
+            };
+            // Reacquire admission authority for the durable handoff.  A Send
+            // may have entered the address queue while native replacement ran;
+            // settling the exact successor and releasing its fence must be
+            // serialized with that admission.
+            let settle_turn = self
+                .dispatch_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             self.settle_owed(&address, &response);
             // Drop admission authority before releasing this dispatch turn.
             drop(in_flight);
+            drop(settle_turn);
             response
         };
         match response {

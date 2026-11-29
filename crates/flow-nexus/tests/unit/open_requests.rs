@@ -160,6 +160,8 @@ fn entry(accepted: &SendAcceptance, sender: &Address, request: Request) -> Queue
 /// The Maintained Mind flow Secondary, Awake as the Claude flow abc123,
 /// resting, with its handover left, ready to be refreshed in the fresh
 /// world.
+pub(super) const RESTING_SEAT: &str = "abc123";
+
 pub(super) fn resting_seat() -> (NexusFixture, FreshWorld) {
     let mut fixture = NexusFixture::new();
     let seat = launched_claude_ended_by(&fixture, |_| true);
@@ -174,7 +176,7 @@ pub(super) fn resting_seat() -> (NexusFixture, FreshWorld) {
         .record_launch_outcome(
             &seat.profile.launch_request_id.0,
             crate::store::LaunchOutcome::Started(crate::LaunchedRecord {
-                flow_id: flow_ethos::FlowId("abc123".into()),
+                flow_id: flow_ethos::FlowId(RESTING_SEAT.into()),
                 session_id: signal_flow::SessionId(seat.session.clone()),
                 origin: signal_flow::Origin::Unbound,
             }),
@@ -205,7 +207,7 @@ pub(super) fn resting_seat() -> (NexusFixture, FreshWorld) {
     maintain(&fixture, address(Model::Sol));
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
-        State::Awake(flow_ethos::FlowId("abc123".into())),
+        State::Awake(flow_ethos::FlowId(RESTING_SEAT.into())),
         vec![],
         vec![],
     ));

@@ -35,32 +35,273 @@ fn seat_address() -> Address {
     address(Model::Sol)
 }
 
+/// Stop a real Refresh after its successor intent authorizes the gap but
+/// before it can reserve any native work: the eventual refusal is definite.
+#[derive(Debug)]
+struct RefusesAfterRefreshAdmission {
+    entered: std::sync::mpsc::SyncSender<()>,
+    finish: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl crate::context::ResolvesModule for RefusesAfterRefreshAdmission {
+    fn resolve_module(&self, _: &signal_flow::ModuleIdentity) -> crate::context::ModuleStanding {
+        crate::context::ModuleStanding::Held
+    }
+}
+
+impl crate::context::ComposesContext for RefusesAfterRefreshAdmission {
+    fn compose(
+        &self,
+        _: &crate::context::ContextRequest,
+    ) -> Result<signal_curriculum_nexus::StartupComposition, signal_flow::ContextRefusal> {
+        self.entered.send(()).unwrap();
+        self.finish
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(12))
+            .unwrap();
+        Err(signal_flow::ContextRefusal::ModuleTooLarge)
+    }
+}
+
+#[test]
+fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
+    use crate::composition::{FixtureSuccessorRecovery, LaunchComposer, OpensLaunchComposer};
+    use crate::context::ContextComposer;
+    use crate::generated::memory::SeatStanding;
+    use crate::live::{HoldsLiveValue, Live};
+    use crate::store::current_seat::RecordsCurrentSeats;
+    use signal_flow::{DeliveryState, PrivateSendResponse, SendableMessage, SendableRequest};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    let (mut fixture, world) = super::open_requests::resting_seat();
+    let (entered, at_composition) = mpsc::sync_channel(1);
+    let (finish, released) = mpsc::channel();
+    fixture.nexus.composer = Live::holding(LaunchComposer::with_context(
+        ContextComposer(Arc::new(RefusesAfterRefreshAdmission {
+            entered,
+            finish: Mutex::new(released),
+        })),
+        Arc::new(FixtureSuccessorRecovery::default()),
+    ));
+    let target = seat_address();
+    let request = |text: &str| SendRequest {
+        address: target.clone(),
+        sendable_message: SendableMessage::Soft(SendableRequest::Question(text.into())),
+    };
+    let (accepted, result) = std::thread::scope(|scope| {
+        let refresh = scope.spawn(|| {
+            fixture
+                .nexus
+                .dispatch_serially(Input::Refresh(target.clone()), Origin::Unbound)
+        });
+        at_composition
+            .recv_timeout(Duration::from_secs(5))
+            .expect("real Refresh reached composition");
+        let intent = fixture
+            .nexus
+            .store
+            .successor_intent(&target)
+            .unwrap()
+            .expect("durable gap authority");
+        assert_eq!(intent.predecessor.0, super::open_requests::RESTING_SEAT);
+        fixture
+            .nexus
+            .store
+            .record_observation(
+                super::open_requests::RESTING_SEAT,
+                Some(SeatStanding::Ended),
+            )
+            .unwrap();
+
+        let (reply, received) = mpsc::channel();
+        let req = request("admitted during exact Refresh gap");
+        let nexus = &fixture.nexus;
+        scope.spawn(move || {
+            let _ = reply.send(nexus.admit_ordinary_send(req, None).private_response);
+        });
+        let admitted = received.recv_timeout(Duration::from_secs(5));
+        finish.send(()).unwrap();
+        (
+            admitted.expect("Send finished before Refresh resumed"),
+            refresh.join().unwrap(),
+        )
+    });
+    let PrivateSendResponse::SendAccepted(accepted) = accepted else {
+        panic!("gap did not admit the Send: {accepted:?}");
+    };
+    assert!(matches!(result, Output::RefreshRejected(_)), "{result:?}");
+    let delivery = fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivery.request_id, accepted.request_id);
+    assert_eq!(
+        delivery.delivery_state,
+        DeliveryState::Failed(Refusal::Asleep)
+    );
+    assert!(stored(&fixture).queue.0.is_empty());
+    assert!(
+        fixture
+            .nexus
+            .store
+            .successor_intent(&target)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .admit_ordinary_send(request("not retained after failure"), None)
+            .private_response,
+        PrivateSendResponse::Down(target)
+    );
+    assert!(world.user_turns(&fixture).is_empty());
+}
+
+/// A Send admitted while Refresh is in its native successor-start gap is
+/// retained on the exact predecessor address and does not wait on the global
+/// dispatch turn.  The fake Claude helper's start latch gives this a bounded,
+/// deterministic native boundary.
+#[test]
+fn a_send_is_admitted_during_refresh_native_successor_start() {
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::store::RegistersFlowIdentity;
+    use signal_flow::{PrivateSendResponse, SendableMessage, SendableRequest};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let (fixture, world) = super::open_requests::resting_seat();
+    let target = seat_address();
+    let unrelated = Address {
+        topic: flow_ethos::Topic("independent".into()),
+        ..target.clone()
+    };
+    let mut other = fixture
+        .nexus
+        .store
+        .flow_node(super::open_requests::RESTING_SEAT)
+        .unwrap()
+        .unwrap();
+    other.flow_id = flow_ethos::FlowId("unrelated".into());
+    other.session_id.0.clear();
+    fixture.nexus.store.register_flow(other.clone()).unwrap();
+    fixture.nexus.store.seed_metaflow(Metaflow {
+        address: unrelated.clone(),
+        state: State::Awake(other.flow_id),
+        past: flow_ethos::Past(Vec::new()),
+        queue: flow_ethos::Queue(Vec::new()),
+    });
+    declare_many(&fixture, vec![target.clone(), unrelated.clone()]);
+
+    // HOLD_START in the shared script is for Restart (native resume) only.
+    // Gate Refresh's actual successor creation instead, after native intent.
+    let entered = world.state.join("refresh-open-held");
+    let release = Latch::closed(world.state.join("release-refresh-open"));
+    let script = fs::read_to_string(&fixture.snapshot_program).unwrap();
+    let pattern = r#"  *"workspace create"*)"#;
+    assert!(script.contains(pattern));
+    FixtureExecutable { path: fixture.snapshot_program.clone() }.install(
+        &script.replacen(
+            pattern,
+            &format!(
+                "{pattern}\n    : > \"$S/refresh-open-held\"\n    timeout 20 sh -c ': < \"$0\"' \"$S/release-refresh-open\" || exit 1"
+            ),
+            1,
+        ),
+    );
+
+    std::thread::scope(|scope| {
+        let refresh = scope.spawn(|| {
+            fixture
+                .nexus
+                .dispatch_serially(Input::Refresh(target.clone()), Origin::Unbound)
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !entered.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let at_gap = entered.exists();
+        let (reply, received) = mpsc::channel();
+        for recipient in [target.clone(), unrelated.clone()] {
+            let reply = reply.clone();
+            let nexus = &fixture.nexus;
+            scope.spawn(move || {
+                let answer = nexus.admit_ordinary_send(
+                    SendRequest {
+                        address: recipient,
+                        sendable_message: SendableMessage::Soft(SendableRequest::Notice(
+                            "during refresh native gap".into(),
+                        )),
+                    },
+                    None,
+                );
+                let _ = reply.send(answer.private_response);
+            });
+        }
+        let answers = [
+            received.recv_timeout(Duration::from_secs(5)),
+            received.recv_timeout(Duration::from_secs(5)),
+        ];
+        let queued_on_target = stored(&fixture).queue.0.len();
+        release.release();
+        let result = refresh.join().unwrap();
+        assert!(
+            at_gap,
+            "refresh did not reach gated native successor creation"
+        );
+        assert!(
+            answers
+                .iter()
+                .all(|answer| matches!(answer, Ok(PrivateSendResponse::SendAccepted(_)))),
+            "both Sends must be admitted before native release: {answers:?}"
+        );
+        assert_eq!(queued_on_target, 1);
+        assert!(
+            matches!(result, Output::ReapPending(_) | Output::Refreshed(_)),
+            "{result:?}"
+        );
+    });
+}
+
 /// The seat's metaflow is declared OneShot, with modules the fixture
 /// context verifies, so a wake can compose its successor.
 fn declare(fixture: &NexusFixture, at: Address) {
+    declare_many(fixture, vec![at]);
+}
+
+fn declare_many(fixture: &NexusFixture, addresses: Vec<Address>) {
     fixture
         .nexus
         .store
-        .configure_change(ConfigurationChange::Metaflows(vec![ConfigureMetaflow {
-            effort: meta_signal_flow::Effort::Default,
-            leave_outs: signal_flow::LeaveOuts(Vec::new()),
-            root_option: None,
-            address: at,
-            system_modules: signal_flow::SystemModules(vec![
-                signal_flow::ModuleIdentity("spirit:core:0".into()),
-                signal_flow::ModuleIdentity("intent:flow:0".into()),
-            ]),
-            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                "knowledge:main-flow:0".into(),
-            )]),
-            flow_kind: signal_flow::FlowKind::Regular,
-            tool_set: signal_flow::ToolSet::Default,
-            continuity: Continuity::OneShot,
-            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-            purpose: meta_signal_flow::Purpose(String::new()),
-            records: meta_signal_flow::Records(vec![]),
-        }]))
-        .expect("metaflow declared");
+        .configure_change(ConfigurationChange::Metaflows(
+            addresses
+                .into_iter()
+                .map(|address| ConfigureMetaflow {
+                    effort: meta_signal_flow::Effort::Default,
+                    leave_outs: signal_flow::LeaveOuts(Vec::new()),
+                    root_option: None,
+                    address,
+                    system_modules: signal_flow::SystemModules(vec![
+                        signal_flow::ModuleIdentity("spirit:core:0".into()),
+                        signal_flow::ModuleIdentity("intent:flow:0".into()),
+                    ]),
+                    prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+                        "knowledge:main-flow:0".into(),
+                    )]),
+                    flow_kind: signal_flow::FlowKind::Regular,
+                    tool_set: signal_flow::ToolSet::Default,
+                    continuity: Continuity::OneShot,
+                    refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+                    purpose: meta_signal_flow::Purpose(String::new()),
+                    records: meta_signal_flow::Records(vec![]),
+                })
+                .collect(),
+        ))
+        .expect("metaflows declared");
 }
 
 /// The Claude seat Awake at the Secondary address, its pane live in Herdr,

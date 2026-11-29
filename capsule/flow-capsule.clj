@@ -805,9 +805,44 @@
          " None " session " None " kind " " (datom-text tool-set)
          " " (datom-text {:string instruction}) " }")))
 
+(declare send-datom)
+
+(defn started-flow-id [reply]
+  (when (or (str/starts-with? reply "Started.")
+            (str/starts-with? reply "StartedDry."))
+    (some-> reply read-datom body items first str)))
+
+(defn started-positive? [reply] (some? (started-flow-id reply)))
+
+(defn positive-start?
+  "True only when startup succeeded for this address and its returned FlowId
+  is the exact Awake FlowId read back at that address."
+  [addr reply state]
+  (let [flow-id (started-flow-id reply)]
+    (and flow-id (= :awake (:state state))
+         (= flow-id (some-> (:flow state) str))
+         (seq (address-items addr)))))
+
 (defn start-seat
+  "Lift an address with Start, then admit its first ordinary brief separately.
+  The brief is sent only after a positive startup and a readback proving that
+  this exact address is Awake; startup refusals and pending replies never
+  create a second request.  The returned text keeps the startup reply first,
+  while retaining the separate admission/delivery result for the witness."
   ([addr] (start-seat addr brief))
-  ([addr prompt] (flow (start-datom (configure-lines) addr prompt (str (random-uuid))))))
+  ([addr prompt]
+   (let [started (flow (str "Start." addr))
+         current-state (when (started-flow-id started)
+                         ;; Do not let an active subscription's held Listed
+                         ;; projection make a different seat look positive.
+                         (binding [*listed* nil] (current addr)))
+         positive (positive-start? addr started current-state)
+         admitted (when (and positive (some? prompt))
+                    (flow (send-datom addr
+                                      (str "Soft.Order." (datom-text {:string prompt})))))]
+     (if admitted
+       (str started " / brief " admitted)
+       started))))
 
 (defn launch-datom [addr prompt]
   (str "Launch.{ " addr " Predecessors.0 " (datom-text {:string prompt}) " }"))
@@ -884,8 +919,8 @@
   [["0 sender seat: Start { Psyche test Opus } (Maintained)"
     (fn []
       (let [reply (start-seat secondary)
-            awake (when (str/starts-with? reply "Started.") (watch 30 #(awake-flow secondary)))]
-        {:reply reply :pass (boolean (and (str/starts-with? reply "Started.") awake))
+            awake (when (started-positive? reply) (watch 30 #(awake-flow secondary)))]
+        {:reply reply :pass (boolean (and (started-positive? reply) awake))
          :watched (str "Metaflows: Opus Awake as " awake "; it is the sender of every Send below")}))]
 
    ["0a workspace: default, continuation, invalid replacement, updated replacement"
@@ -945,8 +980,8 @@
                              (str/starts-with? replaced-b "Replaced.")
                              (not= flow-b flow-a) (seq processes-b)
                              (= cwd-b workspace-b)
-                             (str/starts-with? started-a "Started.") (= cwd-other-a workspace-a)
-                             (str/starts-with? started-default "Started.") (= cwd-default source-root)
+                             (started-positive? started-a) (= cwd-other-a workspace-a)
+                             (started-positive? started-default) (= cwd-default source-root)
                              records-stay))
          :watched (str "default flow " initial-flow " processes " initial-processes " cwd " initial-cwd
                        "; A flow " flow-a " processes " processes-a " cwd " cwd-a
@@ -966,7 +1001,7 @@
             after (pane-ids)
             m (current quaternary)]
         {:reply reply
-         :pass (boolean (and (str/starts-with? reply "Started.") (seq (remove before after)) (= :awake (:state m))))
+         :pass (boolean (and (started-positive? reply) (seq (remove before after)) (= :awake (:state m))))
          :watched (str "new panes in flow-testing " (vec (remove before after)) "; Metaflows Haiku " (name (:state m)) " as " (:flow m))}))]
 
    ["2 OneShot finishes and stays down"
@@ -1774,7 +1809,7 @@
             {:keys [replies pass watched]} (down-probe tertiary-address ["Soft.Notice.«Tag ra2.»"] (sender-pane))
             restored (restore-configuration!)]
         {:reply (str started " / broken: " broken " / " (str/join " / " replies) " / restore: " restored)
-         :pass (boolean (and (str/starts-with? started "Started.") flow-id down gone
+         :pass (boolean (and (started-positive? started) flow-id down gone
                              (str/starts-with? broken "Configured.") pass))
          :watched (str "OneShot " flow-id " closed; " watched)}))]
 
@@ -1860,10 +1895,15 @@
                                                        "MiddleAbrupt.Order.«Second of two. Tag w2.»"]
                                                       (sender-pane))
             started (when pass (start-seat down-seat (str brief " Tag s20-start.")))
-            turn (when (and started (str/starts-with? started "Started."))
+            turn (when (and started
+                            (or (str/starts-with? started "Started.")
+                                (str/starts-with? started "StartedDry.")))
                    (await-transcript 60 #(transcript-first-user (native-session (inspect down-seat)))))]
         {:reply (str (str/join " / " replies) " / explicit " started)
-         :pass (boolean (and pass turn (str/includes? turn "Tag s20-start.")
+         :pass (boolean (and pass
+                             (or (str/includes? started "Started.")
+                                 (str/includes? started "StartedDry."))
+                             turn (str/includes? turn "Tag s20-start.")
                              (not-any? #(str/includes? turn %) ["Tag w1." "Tag w2."])))
          :watched (str watched "; neither refused request appears in the typed Start's first prompt")}))]])
 
@@ -1879,7 +1919,7 @@
   [["18 Codex seat: launched on the capsule's own app-server, handed a queued order at rest"
     (fn []
       (let [reply (start-seat codex-quaternary)
-            awake (when (str/starts-with? reply "Started.") (watch 60 #(awake-flow codex-quaternary)))
+            awake (when (started-positive? reply) (watch 60 #(awake-flow codex-quaternary)))
             queued (send-to codex-quaternary "Soft.Order.«Answer with one word and stop. Tag c1.»" (sender-pane))
             handed (await-codex-sessions 120 #(codex-sessions-hold "Tag c1"))]
         {:reply (str "Launch: " reply " / Send: " queued)

@@ -33,6 +33,7 @@ use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SleepsMetaflows, TakesLaunchAddress};
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::send_outcome::RecordsSendOutcomes;
+use crate::store::successor::OwesSuccessors;
 use crate::store::{ExistingSeatAdoption, NamesConfiguredModel, RegistersExistingFlow};
 #[cfg(test)]
 use crate::waking::HoldsSoftForIdle;
@@ -365,6 +366,12 @@ impl FindsSendRecipient for RunningNexus {
         if running.is_some() || !self.refreshing.is_waking(address) {
             return Ok(running);
         }
+        // A refresh's native gap is admitted only after its exact successor
+        // intent is durable.  Never fall back to a stale Awake/past flow when
+        // the refresh has not yet recorded (or no longer owns) that ID.
+        let Some(intent) = self.store.successor_intent(address)? else {
+            return Ok(None);
+        };
         // An explicit replacement currently owns this address. If its
         // predecessor ended during the native gap, continue holding
         // admission for the replacement, not for a future fresh Start.
@@ -372,8 +379,14 @@ impl FindsSendRecipient for RunningNexus {
             .store
             .metaflow(address)?
             .and_then(|metaflow| match metaflow.state {
-                flow_ethos::State::Awake(id) => Some(id),
-                flow_ethos::State::Asleep => metaflow.past.0.last().cloned(),
+                flow_ethos::State::Awake(id) if intent.predecessor.0 == id.0 => Some(id),
+                flow_ethos::State::Asleep => metaflow
+                    .past
+                    .0
+                    .last()
+                    .filter(|id| intent.predecessor.0 == id.0)
+                    .cloned(),
+                _ => None,
             }))
     }
 }

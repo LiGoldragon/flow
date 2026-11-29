@@ -10,6 +10,95 @@ use signal_flow::{Aspect, Input, Model, Output, StartRejection};
 use std::fs;
 
 #[test]
+fn public_start_profile_does_not_start_an_initial_or_ordinary_asleep_address() {
+    use super::waking::{ReadsFreshWorld, WakesFreshClaude, address, maintain};
+    use crate::DispatchesSerially;
+    use crate::store::ReadsLaunchAttempt;
+    use crate::store::metaflow::{PreparesDeclaredMetaflow, SleepsMetaflows};
+    use signal_flow::Origin;
+
+    for materialized in [false, true] {
+        let mut fixture = NexusFixture::new();
+        let world = fixture.fresh_claude_world();
+        let at = address(Model::Sol);
+        maintain(&fixture, at.clone());
+        if materialized {
+            assert!(fixture.nexus.store.prepare_declared_metaflow(&at).unwrap());
+        }
+        let before = fixture.nexus.store.metaflow(&at).unwrap();
+        assert_eq!(
+            before.as_ref().map(|row| row.state.clone()),
+            materialized.then_some(flow_ethos::State::Asleep)
+        );
+        let mut profile = seat(Aspect::Mind, Model::Sol, "claude-fixture", "public-start");
+        profile.address = at.clone();
+        profile.instruction_prompt.0 = "This caller text must not start the seat".into();
+        let calls = world.calls();
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch_serially(Input::StartProfile(profile), Origin::Unbound),
+            Output::StartRejected(StartRejection::StartRequired)
+        );
+        assert_eq!(fixture.nexus.store.metaflow(&at).unwrap(), before);
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_attempt("public-start")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(world.calls(), calls, "a refused profile reached Herdr");
+
+        let answer = fixture
+            .nexus
+            .dispatch_serially(Input::Start(at.clone()), Origin::Unbound);
+        let Output::StartedDry(started) = answer else {
+            panic!("address Start must succeed: {answer:?}\n{}", world.calls());
+        };
+        assert_eq!(
+            fixture.nexus.store.metaflow(&at).unwrap().unwrap().state,
+            flow_ethos::State::Awake(started.flow_id.clone())
+        );
+        assert_eq!(world.claude_starts(), 1);
+        assert!(world.user_turns(&fixture).is_empty());
+
+        // The archived request still reads its exact settled profile, but is
+        // neither fresh authority nor a way to change that profile.
+        let request = fixture
+            .nexus
+            .store
+            .launch_requests_bound_to(&started.flow_id.0)
+            .unwrap()
+            .pop()
+            .expect("the exact launch request");
+        let mut exact = fixture
+            .nexus
+            .store
+            .launch_attempt(&request)
+            .unwrap()
+            .unwrap()
+            .launch_profile;
+        let calls = world.calls();
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch_serially(Input::StartProfile(exact.clone()), Origin::Unbound),
+            Output::Started(started)
+        );
+        exact.instruction_prompt.0.push_str("rival");
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch_serially(Input::StartProfile(exact), Origin::Unbound),
+            Output::StartRejected(StartRejection::LaunchRequestConflict)
+        );
+        assert_eq!(world.calls(), calls);
+    }
+}
+
+#[test]
 fn a_sol_start_needs_no_other_seat() {
     let fixture = NexusFixture::new();
     fixture.claims_flow_ids();

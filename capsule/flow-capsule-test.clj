@@ -476,6 +476,43 @@
               false
               (catch clojure.lang.ExceptionInfo _ true))))
 
+(let [address "{ Psyche test Sonnet }"
+      awake {:state :awake :flow "fresh-flow"}
+      asleep {:state :asleep :flow nil}]
+  (check "a positive Started reply admits only its exact addressed FlowId"
+         (flow-capsule/positive-start? address "Started.{ fresh-flow native Unbound }" awake))
+  (check "a positive StartedDry reply admits the separate ordinary brief"
+         (flow-capsule/positive-start? address "StartedDry.{ dry-flow native Unbound }"
+                                        {:state :awake :flow "dry-flow"}))
+  (check "a refused or pending startup never admits a brief"
+         (and (not (flow-capsule/positive-start? address "StartRejected.StartRequired" awake))
+              (not (flow-capsule/positive-start? address "LaunchPending.{ req }" awake))
+              (not (flow-capsule/positive-start? address "Started.{ other-flow native Unbound }" awake))
+              (not (flow-capsule/positive-start? address "Started.{ fresh-flow native Unbound }" asleep)))))
+
+(let [address "{ Psyche test Sonnet }"
+      calls (atom [])
+      answer (fn [reply]
+               (swap! calls conj reply)
+               (if (str/starts-with? reply "Start.")
+                 "StartedDry.{ dry-flow native Unbound }"
+                 "SendAccepted.{ brief-id 1 Queued }"))]
+  (with-redefs [flow-capsule/flow answer
+                flow-capsule/current (fn [_] {:state :awake :flow "dry-flow"})]
+    (let [reply (flow-capsule/start-seat address "Do the work.")]
+      (check "Start then one separately admitted brief is ordered and representable"
+             (and (= 2 (count @calls))
+                  (str/starts-with? (first @calls) "Start.")
+                  (str/starts-with? (second @calls) "Send.")
+                  (str/includes? reply "StartedDry.")
+                  (str/includes? reply "SendAccepted.")))))
+  (reset! calls [])
+  (with-redefs [flow-capsule/flow answer
+                flow-capsule/current (fn [_] {:state :awake :flow "dry-flow"})]
+    (let [reply (flow-capsule/start-seat address nil)]
+      (check "a dry Start with no requested brief sends nothing"
+             (and (= 1 (count @calls)) (str/starts-with? reply "StartedDry."))))))
+
 ;; and configure.datom declares scenario 20's seat so, where the file is
 ;; beside this one (the Nix check holds each file alone, so there it is not).
 (let [datoms (fs/file (fs/parent (fs/canonicalize *file*)) "configure.datom")]

@@ -359,12 +359,23 @@ impl Dispatches for RunningNexus {
     /// takes it.
     fn dispatch(&self, query: Input) -> Output {
         match query {
+            // Low-level launch fixtures exercise the archived profile code,
+            // not the ordinary connection's address-start authority.
+            #[cfg(test)]
             Input::StartProfile(profile) => {
                 if let Err(rejection) = self.harness_arguments(&profile.address) {
                     return Output::StartRejected(rejection);
                 }
-                self.dispatch_from(Input::StartProfile(profile), Origin::Unbound)
+                OrdinaryCall {
+                    nexus: self,
+                    origin: Origin::Unbound,
+                }
+                .answer_start_profile(&profile, true)
+                .map(Output::Started)
+                .unwrap_or_else(|answer| answer)
             }
+            #[cfg(not(test))]
+            query @ Input::StartProfile(_) => self.dispatch_serially(query, Origin::Unbound),
             Input::Launch(launch) => match self.declared_launch(launch) {
                 Ok(query) => self.dispatch(query),
                 Err(refusal) => *refusal,
@@ -512,10 +523,19 @@ struct OrdinaryCall<'nexus> {
     origin: Origin,
 }
 
-impl signal_flow::Answering for OrdinaryCall<'_> {
-    fn start_profile(
+trait AnswersStartProfile {
+    fn answer_start_profile(
         &self,
         launch_profile: &signal_flow::LaunchProfile,
+        fixture: bool,
+    ) -> Result<signal_flow::Launched, Output>;
+}
+
+impl AnswersStartProfile for OrdinaryCall<'_> {
+    fn answer_start_profile(
+        &self,
+        launch_profile: &signal_flow::LaunchProfile,
+        fixture: bool,
     ) -> Result<signal_flow::Launched, Output> {
         use crate::store::down::RecordsDown;
         let nexus = self.nexus;
@@ -542,14 +562,65 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
                         ));
                     }
                 }
+                if !fixture {
+                    use crate::store::ReadsLaunchAttempt;
+                    use crate::store::fresh_launch::ProvesPreNative;
+                    let request = &launch_profile.launch_request_id.0;
+                    match nexus.store.launch_attempt(request) {
+                        // An exact recorded attempt may reconcile what was
+                        // already issued, never issue a first native effect
+                        // on an absent address. start() checks profile identity.
+                        Ok(Some(attempt)) if !attempt.proves_pre_native() => {}
+                        Ok(Some(attempt)) if &attempt.launch_profile != launch_profile => {
+                            return Err(Output::StartRejected(
+                                StartRejection::LaunchRequestConflict,
+                            ));
+                        }
+                        Ok(Some(_)) => {
+                            use crate::store::RecordsReplacement;
+                            match nexus.store.replacement(request) {
+                                // start() also requires the stored predecessor
+                                // still running before a replacement can begin.
+                                Ok(Some(_)) => {}
+                                Ok(None) => {
+                                    return Err(Output::StartRejected(
+                                        StartRejection::StartRequired,
+                                    ));
+                                }
+                                Err(_) => {
+                                    return Err(Output::StartRejected(
+                                        StartRejection::LaunchPersistenceRefused,
+                                    ));
+                                }
+                            }
+                        }
+                        Ok(None) => {
+                            return Err(Output::StartRejected(StartRejection::StartRequired));
+                        }
+                        Err(_) => {
+                            return Err(Output::StartRejected(
+                                StartRejection::LaunchPersistenceRefused,
+                            ));
+                        }
+                    }
+                }
                 let response = nexus.start(launch_profile.clone(), self.origin.clone());
                 nexus.settle(&launch_profile.launch_request_id.0, response)
             }
         };
         match answered {
             Output::Started(launched) => Ok(launched),
-            other => Err(other),
+            answer => Err(answer),
         }
+    }
+}
+
+impl signal_flow::Answering for OrdinaryCall<'_> {
+    fn start_profile(
+        &self,
+        launch_profile: &signal_flow::LaunchProfile,
+    ) -> Result<signal_flow::Launched, Output> {
+        self.answer_start_profile(launch_profile, false)
     }
 
     // New requests are appended without moving the old wire ordinals.

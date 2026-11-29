@@ -86,8 +86,15 @@ impl ResolvesDownControl for RunningNexus {
     fn down_close_is_proven(&self, record: &DownRecord) -> Result<bool, TakeDownRejection> {
         use crate::delivery::lease::LeasesPanes;
         let Some(id) = &record.flow_id else {
-            return Ok(true);
+            return Ok(record.process.as_ref().is_none_or(|process| {
+                matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_))
+            }));
         };
+        if record.process.is_none() {
+            // A persisted target without an exact birth has unresolved native
+            // custody; pane absence is not proof that it never existed.
+            return Err(TakeDownRejection::CustodyUnresolved);
+        }
         let node = self
             .store
             .flow_node(&id.0)
@@ -171,17 +178,6 @@ impl ControlsDownAddresses for RunningNexus {
                     },
                     Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
                 };
-                if target.is_none() {
-                    match self.store.bound_process(address) {
-                        Ok(Some(process))
-                            if !matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_)) =>
-                        {
-                            return rejected(TakeDownRejection::CustodyUnresolved);
-                        }
-                        Ok(_) => {}
-                        Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
-                    }
-                }
                 let process = if let Some(id) = &target {
                     if !matches!(self.store.address_hold(&id.0), Ok(None)) {
                         return rejected(TakeDownRejection::CustodyUnresolved);
@@ -206,7 +202,14 @@ impl ControlsDownAddresses for RunningNexus {
                                         return rejected(TakeDownRejection::PersistenceRefused);
                                     }
                                 };
-                                shown.or(stored)
+                                // A live target must retain an exact birth;
+                                // pane absence alone cannot prove custody.
+                                match shown.or(stored) {
+                                    Some(process) => Some(process),
+                                    None => {
+                                        return rejected(TakeDownRejection::CustodyUnresolved);
+                                    }
+                                }
                             }
                             HerdrRouteSelection::Unavailable => {
                                 return rejected(TakeDownRejection::CustodyUnresolved);
@@ -216,7 +219,18 @@ impl ControlsDownAddresses for RunningNexus {
                         Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
                     }
                 } else {
-                    None
+                    match self.store.bound_process(address) {
+                        Ok(Some(process))
+                            if matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_)) =>
+                        {
+                            // Retain the exact orphan birth so Down retries
+                            // continue proving this process's exit.
+                            Some(process)
+                        }
+                        Ok(Some(_)) => return rejected(TakeDownRejection::CustodyUnresolved),
+                        Ok(None) => None,
+                        Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
+                    }
                 };
                 let Ok(sections) = self.store.handover(address) else {
                     return rejected(TakeDownRejection::PersistenceRefused);
@@ -312,6 +326,16 @@ impl ControlsDownAddresses for RunningNexus {
                 if !self.no_competing_down_effect(address) {
                     return rejected(StartRejection::AddressAwake);
                 }
+                let process = match self.store.bound_process(address) {
+                    Ok(Some(process))
+                        if matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_)) =>
+                    {
+                        Some(process)
+                    }
+                    Ok(Some(_)) => return rejected(StartRejection::AddressAwake),
+                    Ok(None) => None,
+                    Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
+                };
                 self.rest_ended_awake(address);
                 let Ok(sections) = self.store.handover(address) else {
                     return rejected(StartRejection::LaunchPersistenceRefused);
@@ -319,7 +343,7 @@ impl ControlsDownAddresses for RunningNexus {
                 let crystals = sections.rendered_crystals();
                 let dried = crystals.is_empty();
                 if !matches!(
-                    self.store.begin_take_down(address, None, None, crystals),
+                    self.store.begin_take_down(address, None, process, crystals),
                     Ok(true)
                 ) || !matches!(self.store.finish_take_down(address, None), Ok(true))
                     || !matches!(

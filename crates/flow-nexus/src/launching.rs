@@ -954,6 +954,9 @@ impl LaunchesFlows for RunningNexus {
             // answered as it stands and nothing is written.
             Ok(None) => {
                 let derived = self.store.derived_reap(&launch_request_id.0).ok()??;
+                if &derived.attempt.launch_profile != profile {
+                    return Some(Output::StartRejected(StartRejection::LaunchRequestConflict));
+                }
                 let replaced = derived.replaced_record();
                 use crate::generated::starter::NamesLaunchedRoute;
                 return Some(Output::ReapPending(signal_flow::ReapPending {

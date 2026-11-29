@@ -259,7 +259,7 @@ impl RecordsDown for FlowStore {
             return Ok(!matches!(existing.phase, DownPhase::Starting(_))
                 && existing.flow_id.as_ref().map(|id| id.0.as_str()) == flow_id);
         }
-        if (process.is_some() && flow_id.is_none()) || !self.take_down_matches(address, flow_id)? {
+        if !self.take_down_matches(address, flow_id)? {
             return Ok(false);
         }
         let row = DownRecord {

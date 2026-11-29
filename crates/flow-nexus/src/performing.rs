@@ -236,7 +236,15 @@ impl Performs for RunningNexus {
     }
 }
 
-impl RunningNexus {
+trait ReportsSpawnEvidence {
+    fn perform_reporting_spawn(
+        &self,
+        operation: Operation,
+        spawn_absence: &mut Option<NativeAbsence>,
+    ) -> Outcome;
+}
+
+impl ReportsSpawnEvidence for RunningNexus {
     fn perform_reporting_spawn(
         &self,
         operation: Operation,

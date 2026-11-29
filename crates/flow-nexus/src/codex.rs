@@ -1712,7 +1712,14 @@ impl ProbesSendTool for CodexAdapter {
     }
 }
 
-impl CodexAdapter {
+trait ProbesSendToolWithProgress {
+    fn probe_send_tool_with_progress(
+        &self,
+        progress: &mut ThreadOpenProgress,
+    ) -> Result<(), CodexAdapterUnavailable>;
+}
+
+impl ProbesSendToolWithProgress for CodexAdapter {
     fn probe_send_tool_with_progress(
         &self,
         progress: &mut ThreadOpenProgress,

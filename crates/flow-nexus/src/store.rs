@@ -43,6 +43,7 @@ pub(crate) mod metaflow;
 pub(crate) mod metaflow_declaration;
 pub mod metaflow_watch;
 pub(crate) mod native_absence;
+use native_absence::{DescribesNativeAbsenceTable, MatchesNativeAbsenceOutcome};
 pub(crate) mod nexus_configuration;
 pub(crate) mod opened_thread;
 pub(crate) mod ordered_replacement;

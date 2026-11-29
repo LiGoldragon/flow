@@ -16,7 +16,7 @@ use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
 use crate::performing::ClassifiesNativeLaunchFailure;
 use crate::performing::{Performs, PerformsSpawnWithEvidence};
-use crate::send_tool::{KeepsLaunchEffects, ServesLaunchCalls};
+use crate::send_tool::{AdmitsLiveReplacement, KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
 use crate::store::ReadsLaunchInspectionRecords;

@@ -1148,10 +1148,14 @@ impl KeepsLaunchEffects for LaunchCalls {
     }
 }
 
-impl LaunchEffect<'_> {
+pub(crate) trait AdmitsLiveReplacement {
     /// Granted only by the invocation entering the native launch, never
     /// by historical observation or cleanup of an already-issued attempt.
-    pub(crate) fn admit_replacement(&self) {
+    fn admit_replacement(&self);
+}
+
+impl AdmitsLiveReplacement for LaunchEffect<'_> {
+    fn admit_replacement(&self) {
         if let Some(scope) = self
             .calls
             .effects

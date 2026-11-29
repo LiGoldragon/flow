@@ -40,7 +40,22 @@ struct DownBasis {
     bound: Option<Process>,
 }
 
-impl DownBasis {
+trait ExaminesDownBasis {
+    fn awake_target(&self) -> Option<&FlowId>;
+    fn exited_process(
+        &self,
+        recorded: Option<&Process>,
+    ) -> Result<Option<Process>, TakeDownRejection>;
+    fn exact_live_route(
+        &self,
+        expected: &FlowId,
+    ) -> Result<(&FlowNode, &signal_flow::HerdrRoute), TakeDownRejection>;
+    fn exact_exited_process(
+        processes: [Option<&Process>; 3],
+    ) -> Result<Option<Process>, TakeDownRejection>;
+}
+
+impl ExaminesDownBasis for DownBasis {
     fn awake_target(&self) -> Option<&FlowId> {
         match &self.state {
             Some(flow_ethos::State::Awake(id)) => Some(id),
@@ -52,7 +67,7 @@ impl DownBasis {
         &self,
         recorded: Option<&Process>,
     ) -> Result<Option<Process>, TakeDownRejection> {
-        exact_exited_process([
+        Self::exact_exited_process([
             recorded,
             self.bound.as_ref(),
             self.birth.as_ref().map(|birth| &birth.process),
@@ -80,23 +95,23 @@ impl DownBasis {
         }
         Ok((node, route))
     }
-}
 
-fn exact_exited_process(
-    processes: [Option<&Process>; 3],
-) -> Result<Option<Process>, TakeDownRejection> {
-    let mut exact = None;
-    for process in processes.into_iter().flatten() {
-        // Absence from Herdr is not a process observation. Never prefer
-        // one conflicting birth to another or discard a birth on error.
-        if exact.is_some_and(|held| held != process)
-            || !matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_))
-        {
-            return Err(TakeDownRejection::CustodyUnresolved);
+    fn exact_exited_process(
+        processes: [Option<&Process>; 3],
+    ) -> Result<Option<Process>, TakeDownRejection> {
+        let mut exact = None;
+        for process in processes.into_iter().flatten() {
+            // Absence from Herdr is not a process observation. Never prefer
+            // one conflicting birth to another or discard a birth on error.
+            if exact.is_some_and(|held| held != process)
+                || !matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_))
+            {
+                return Err(TakeDownRejection::CustodyUnresolved);
+            }
+            exact = Some(process);
         }
-        exact = Some(process);
+        Ok(exact.cloned())
     }
-    Ok(exact.cloned())
 }
 
 trait ResolvesDownControl {
@@ -191,7 +206,7 @@ impl ResolvesDownControl for RunningNexus {
             None => None,
         };
         let bound = self.store.bound_process(address).map_err(store)?;
-        exact_exited_process([recorded, bound.as_ref(), rebound.as_ref()])
+        DownBasis::exact_exited_process([recorded, bound.as_ref(), rebound.as_ref()])
     }
 
     fn down_basis(&self, address: &Address) -> Result<DownBasis, TakeDownRejection> {

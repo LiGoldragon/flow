@@ -16,7 +16,12 @@ pub(crate) enum NativeAbsence {
     CodexThreadNotOpened,
 }
 
-impl NativeAbsence {
+trait ClassifiesNativeAbsence {
+    fn harness(&self) -> HarnessKind;
+    fn fits_refusal(&self, rejection: &StartRejection) -> bool;
+}
+
+impl ClassifiesNativeAbsence for NativeAbsence {
     fn harness(&self) -> HarnessKind {
         match self {
             Self::ClaudeShellNotSubmitted => HarnessKind::Claude,
@@ -56,8 +61,12 @@ pub(crate) struct NativeAbsenceRecord {
     pub(crate) rejection: StartRejection,
 }
 
-impl NativeAbsenceRecord {
-    pub(super) fn matches_outcome(&self, outcome: &LaunchOutcome) -> bool {
+pub(super) trait MatchesNativeAbsenceOutcome {
+    fn matches_outcome(&self, outcome: &LaunchOutcome) -> bool;
+}
+
+impl MatchesNativeAbsenceOutcome for NativeAbsenceRecord {
+    fn matches_outcome(&self, outcome: &LaunchOutcome) -> bool {
         match outcome {
             LaunchOutcome::StartRejected(refusal)
             | LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(refusal)) => {
@@ -66,8 +75,14 @@ impl NativeAbsenceRecord {
             _ => false,
         }
     }
+}
 
-    pub(super) fn descriptor() -> TableDescriptor<Self> {
+pub(super) trait DescribesNativeAbsenceTable {
+    fn descriptor() -> TableDescriptor<NativeAbsenceRecord>;
+}
+
+impl DescribesNativeAbsenceTable for NativeAbsenceRecord {
+    fn descriptor() -> TableDescriptor<Self> {
         TableDescriptor::new(
             TableName::new(TABLE),
             FamilyName::new(FAMILY),
@@ -113,7 +128,11 @@ pub(crate) trait KeepsNativeAbsence {
     fn completed_native_absence(&self, request: &LaunchRequestId) -> Result<bool, StoreError>;
 }
 
-impl FlowStore {
+trait ValidatesNativeAbsence {
+    fn validate_native_absence(&self, row: &NativeAbsenceRecord) -> Result<(), StoreError>;
+}
+
+impl ValidatesNativeAbsence for FlowStore {
     fn validate_native_absence(&self, row: &NativeAbsenceRecord) -> Result<(), StoreError> {
         let request = &row.request.0;
         let Some(attempt) = self.launch_attempt(request)? else {

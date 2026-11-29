@@ -3,8 +3,12 @@
 Authority: Primary / flows/12fc26/configuration-audit.md, SHA256
 35513f4536a712baa391cdbb6009b3a82cb0429f8f99df8658bbdf071e49a0a4.
 The ordered TSV contains exactly one row per numbered finding, 1–219.
-Findings 1–10 are the jnek Herdr slice. Findings 11–219 are queued for
-separate releases in that order, after the Herdr/adoption gate. A partial
+Findings 1–10 remain active in the jnek Herdr and adoption gate. Per m1b4,
+findings 11–219 are held: no implementation, release, or deployment until
+Loom Fable authors the Ethos configuration types and the living reviews
+them. The audit numbering and existing proof/release columns are preserved.
+When the hold is lifted, the later findings retain their separate release
+lanes and original order. A partial
 row does not count as fixed. Promotion requires an exact candidate
 revision, executed proof artifact with its scope and negatives, and a
 separate release disposition tied to the same finding.

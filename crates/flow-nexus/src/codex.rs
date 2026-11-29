@@ -7,7 +7,7 @@ use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
 use crate::submission::{NotesAppServerMessage, NothingNoted};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde::de::{DeserializeSeed, MapAccess, Visitor};
+use serde_core::de::{DeserializeSeed, MapAccess, Visitor};
 use sha1::{Digest, Sha1};
 use signal_flow::{ComposedLaunch, HarnessKind, PromptDeliveryIntent, PromptDeliveryResult};
 use std::{
@@ -40,7 +40,10 @@ struct RpcObject {
 impl<'de> DeserializeSeed<'de> for RpcObject {
     type Value = serde_json::Value;
 
-    fn deserialize<D: serde::Deserializer<'de>>(self, json: D) -> Result<Self::Value, D::Error> {
+    fn deserialize<D: serde_core::Deserializer<'de>>(
+        self,
+        json: D,
+    ) -> Result<Self::Value, D::Error> {
         json.deserialize_map(self)
     }
 }
@@ -56,7 +59,7 @@ impl<'de> Visitor<'de> for RpcObject {
         let mut fields = serde_json::Map::new();
         while let Some(key) = wire.next_key::<String>()? {
             if fields.contains_key(&key) {
-                return Err(serde::de::Error::custom(format!(
+                return Err(serde_core::de::Error::custom(format!(
                     "duplicate JSON-RPC field {key}"
                 )));
             }

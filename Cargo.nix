@@ -1275,8 +1275,9 @@ rec {
             packageId = "sema-engine";
           }
           {
-            name = "serde";
-            packageId = "serde";
+            name = "serde_core";
+            packageId = "serde_core";
+            usesDefaultFeatures = false;
           }
           {
             name = "serde_json";
@@ -3045,7 +3046,6 @@ rec {
           "std" = [ "serde_core/std" ];
           "unstable" = [ "serde_core/unstable" ];
         };
-        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "serde_core" = rec {
         crateName = "serde_core";

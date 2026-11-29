@@ -2734,26 +2734,84 @@ fn live_process() -> LiveProcess {
     LiveProcess(child, process)
 }
 
-/// Ends a process the fixture Herdr started and left running, and waits,
-/// bounded, until the kernel shows it ended.
-fn killed(process: &Process) {
-    assert!(
-        std::process::Command::new("kill")
-            .arg(process.pid.0.to_string())
-            .status()
-            .expect("kill")
-            .success()
+/// Ends the exact, ready harness the fixture Herdr left running, and
+/// requires its kernel exit witness before exercising restart recovery.
+fn killed(world: &RestartWorld, process: &Process) {
+    use crate::event_wait::OpensExitDescriptor;
+    use std::os::fd::AsRawFd;
+
+    let pid = u32::try_from(process.pid.0).expect("the orphan has a valid pid");
+    // The resumed shell publishes this only after it has started its hook.
+    // Pane discard removed the current pid file, so tie readiness to the
+    // hook's actual parent rather than to the discarded pane.
+    let hook = pid_in(&world.fresh.state.join("hook-pid"));
+    let hook_status = fs::read_to_string(format!("/proc/{hook}/status"))
+        .expect("the resumed orphan's hook is readable");
+    let parent = hook_status
+        .lines()
+        .find_map(|line| line.strip_prefix("PPid:"))
+        .and_then(|ppid| ppid.trim().parse::<u32>().ok());
+    assert_eq!(parent, Some(pid), "the ready hook belongs to the orphan");
+    let exit = pid
+        .exit_descriptor()
+        .unwrap_or_else(|error| panic!("open exit pidfd for orphan {process:?}: {error}"));
+    assert_eq!(
+        process.exit_proof(&ProcFs),
+        ExitProof::Running,
+        "the pidfd must name the exact live orphan birth {process:?}"
     );
-    // Its exit is awaited as its pidfd; a pid already gone has ended.
-    use crate::event_wait::{AwaitsDescriptors, OpensExitDescriptor};
-    use std::os::fd::AsFd;
-    if !ended(process)
-        && let Ok(pid) = u32::try_from(process.pid.0)
-        && let Ok(exit) = pid.exit_descriptor()
-    {
-        let _ = [exit.as_fd()].ready(Some(std::time::Instant::now() + Duration::from_secs(10)));
+
+    // Signal through the pidfd; never send TERM to an already reused PID.
+    // SAFETY: exit is a live pidfd and null siginfo requests ordinary TERM.
+    let sent = unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            exit.as_raw_fd(),
+            libc::SIGTERM,
+            std::ptr::null::<libc::siginfo_t>(),
+            0u32,
+        )
+    };
+    if sent != 0 {
+        panic!(
+            "signal orphan {process:?}: {}",
+            std::io::Error::last_os_error()
+        );
     }
-    assert!(ended(process), "the orphan never ended");
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut poll = libc::pollfd {
+        fd: exit.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "orphan {process:?} exit deadline expired"
+        );
+        let millis = i32::try_from(remaining.as_nanos().div_ceil(1_000_000))
+            .expect("the bounded wait fits in poll's timeout");
+        // SAFETY: poll refers to one valid, writable entry for a live pidfd.
+        let ready = unsafe { libc::poll(&mut poll, 1, millis) };
+        if ready < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            panic!("wait for orphan {process:?} exit: {error}");
+        }
+        assert_ne!(ready, 0, "orphan {process:?} exit deadline expired");
+        assert!(
+            poll.revents & libc::POLLIN != 0
+                && poll.revents & (libc::POLLERR | libc::POLLNVAL) == 0,
+            "invalid orphan {process:?} exit event: {:#x}",
+            poll.revents,
+        );
+        // A readable pidfd proves this process exited. Do not sample /proc
+        // again during the transition between exit and reaping.
+        break;
+    }
 }
 
 /// abc123's restart whose first resumed pane reports another session and
@@ -2823,7 +2881,7 @@ fn restart_live_orphan_not_reopened_in_turn() {
     restart_is_refused(&fixture);
     assert_eq!(record(&fixture), Some(failed));
     not_reopened(&world, &fixture);
-    killed(&orphan);
+    killed(&world, &orphan);
 }
 
 /// The Nexus that left the orphaned record dies: the next one reads the
@@ -2843,7 +2901,7 @@ fn restart_live_orphan_not_reopened_at_start() {
         assert!(FlowStore::process_is_live(&orphan), "the orphan runs on");
         not_reopened(&world, &fixture);
     }
-    killed(&orphan);
+    killed(&world, &orphan);
 }
 
 /// The resume is refused before any harness is seen in its pane: nothing
@@ -2909,7 +2967,7 @@ fn restart_recorded_harness_exit_does_not_reopen() {
     let world = fixture.restart_world(true);
     let (_, orphan) = orphaned(&world, &fixture);
     let failed = orphan_record(&world, &fixture, &orphan);
-    killed(&orphan);
+    killed(&world, &orphan);
 
     let before = native_effects(&world);
     fixture.reopen_store();

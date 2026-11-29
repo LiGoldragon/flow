@@ -363,6 +363,7 @@ const RUNNING_TABLES: &[&str] = &[
     current_seat::TABLE,
     fresh_launch::TABLE,
     down::TABLE,
+    down::IMPLICIT_START_TABLE,
     native_absence::TABLE,
     launch_no_pane::TABLE,
     launch_reservation_owner::TABLE,
@@ -6102,6 +6103,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             down::TABLE => (down::FAMILY, down::SCHEMA),
+            down::IMPLICIT_START_TABLE => {
+                (down::IMPLICIT_START_FAMILY, down::IMPLICIT_START_SCHEMA)
+            }
             native_absence::TABLE => (native_absence::FAMILY, native_absence::SCHEMA),
             launch_no_pane::TABLE => (launch_no_pane::FAMILY, launch_no_pane::SCHEMA),
             launch_reservation_owner::TABLE => (
@@ -6518,6 +6522,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == down::TABLE
+                    || *name == down::IMPLICIT_START_TABLE
                     || *name == native_absence::TABLE
                     || *name == launch_no_pane::TABLE
                     || *name == launch_reservation_owner::TABLE
@@ -11929,6 +11934,126 @@ mod tests {
                 "{refused:?}"
             );
         }
+    }
+
+    fn strip_empty_implicit_start_family(path: &std::path::Path) {
+        let database = redb::Database::open(path).expect("store opens directly");
+        let write = database.begin_write().expect("catalog transaction starts");
+        {
+            let mut catalog = write
+                .open_table(super::SEMA_CATALOG_TABLE)
+                .expect("catalog opens");
+            assert!(
+                catalog
+                    .remove(super::down::IMPLICIT_START_TABLE)
+                    .expect("marker family removes")
+                    .is_some()
+            );
+        }
+        write
+            .delete_table(redb::TableDefinition::<String, &[u8]>::new(
+                super::down::IMPLICIT_START_TABLE,
+            ))
+            .expect("empty marker table drops");
+        write.commit().expect("catalog commits");
+    }
+
+    #[test]
+    fn a_present_implicit_down_start_under_a_wrong_identity_is_refused() {
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        let path = fixture.path();
+        strip_empty_implicit_start_family(&path);
+
+        let mut engine = Engine::open(EngineOpen::new(
+            &path,
+            SchemaVersion::new(super::FLOW_SCHEMA_VERSION),
+        ))
+        .expect("store opens");
+        engine
+            .register_table(TableDescriptor::<super::down::ImplicitDownStart>::new(
+                TableName::new(super::down::IMPLICIT_START_TABLE),
+                FamilyName::new(super::down::IMPLICIT_START_FAMILY),
+                SchemaHash::for_label("flow-nexus-implicit-down-start-wrong"),
+            ))
+            .expect("wrong marker identity registers in fixture");
+        drop(engine);
+
+        let before = fs::read(&path).expect("snapshot before refusal");
+        for refused in [
+            super::ConfigurationOnlyStore::open(&path).err(),
+            super::FlowStore::open_configured(&path).err(),
+        ] {
+            assert!(
+                matches!(
+                    refused,
+                    Some(super::StoreError::UnrecognizedMemory { ref reason, .. })
+                        if reason.contains(super::down::IMPLICIT_START_TABLE)
+                ),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(before, fs::read(&path).expect("snapshot after refusal"));
+    }
+
+    #[test]
+    fn an_absent_implicit_down_start_family_reopens_through_both_openers() {
+        use super::down::RecordsDown;
+
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        let path = fixture.path();
+        strip_empty_implicit_start_family(&path);
+
+        let stock_inode = fs::metadata(&path).unwrap().ino();
+        drop(super::ConfigurationOnlyStore::open(&path).expect("configuration accepts stock"));
+        assert_eq!(stock_inode, fs::metadata(&path).unwrap().ino());
+        let running =
+            super::FlowStore::open_configured(&path).expect("running open stages addition");
+        assert!(running.implicit_down_starts().unwrap().is_empty());
+        drop(running);
+        let running_inode = fs::metadata(&path).unwrap().ino();
+        assert_ne!(
+            stock_inode, running_inode,
+            "staged open must replace the stock file"
+        );
+
+        drop(super::ConfigurationOnlyStore::open(&path).expect("configuration repeat reopen"));
+        drop(super::FlowStore::open_configured(&path).expect("running repeat reopen"));
+        assert_eq!(running_inode, fs::metadata(&path).unwrap().ino());
+    }
+
+    #[test]
+    fn a_populated_implicit_down_start_marker_reopens_through_both_openers() {
+        use super::down::{DownPhase, ImplicitStartAdmission, RecordsDown};
+
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        let running = fixture.configured_store();
+        let address = signal_flow::Address {
+            aspect: signal_flow::Aspect::Mind,
+            topic: flow_ethos::Topic("configured-marker".into()),
+            model: signal_flow::Model::Sol,
+        };
+        let request = signal_flow::LaunchRequestId("marker-request".into());
+        assert_eq!(
+            running
+                .begin_implicit_down_start(&address, &request, None, String::new())
+                .unwrap(),
+            ImplicitStartAdmission::Started
+        );
+        drop(running);
+
+        let path = fixture.path();
+        drop(super::ConfigurationOnlyStore::open(&path).expect("configured populated reopen"));
+        let reopened = fixture.configured_store();
+        assert!(reopened.implicit_down_start(&address, &request).unwrap());
+        assert_eq!(
+            reopened.down(&address).unwrap().unwrap().phase,
+            DownPhase::Starting(request)
+        );
     }
 
     /// A store 0.53.0 wrote holds every running family but the one 0.53.1

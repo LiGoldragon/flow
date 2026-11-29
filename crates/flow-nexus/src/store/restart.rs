@@ -151,6 +151,10 @@ impl RecordsRestarts for FlowStore {
     }
 
     fn record_restart(&self, record: RestartRecord) -> Result<(), StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let exists = self.restart_record(&record.flow_id.0)?.is_some();
         let stored = StoredRestart {
             restart_record: record,

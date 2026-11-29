@@ -1839,7 +1839,9 @@ pub struct FlowStore {
     current_seats: TableReference<crate::generated::memory::CurrentSeat>,
     flow_transitions: TableReference<crate::generated::memory::Flow>,
     /// Taken by every write of a flow's transitions (`transitions`).
-    transitions_gate: Mutex<()>,
+    // Also held by ordered first-effect admission, after dispatch. Some
+    // authoritative seat writers (e.g. native observations) run off dispatch.
+    pub(crate) transitions_gate: Mutex<()>,
     hold: TableReference<crate::generated::memory::StoredHold>,
     permaflow_holds: TableReference<crate::generated::memory::StoredPermaflowHold>,
     launch_start_permits: TableReference<crate::generated::memory::StoredLaunchStartPermit>,
@@ -5473,6 +5475,10 @@ impl ReadsFlowRows for FlowStore {
 
 impl RecordsFlowLifecycle for FlowStore {
     fn record_active(&self, flow_id: &str) -> Result<bool, StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(mut flow) = self.flow(flow_id)? else {
             return Ok(false);
         };

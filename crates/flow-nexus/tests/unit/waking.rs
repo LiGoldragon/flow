@@ -9444,3 +9444,222 @@ fn explicit_start_cannot_duplicate_a_native_session_left_after_a_durable_end() {
     assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
     assert!(fixture.typed().is_none());
 }
+
+#[test]
+fn release_start_reconciles_only_the_target_lost_order() {
+    use crate::Dispatches;
+    use crate::generated::memory::{OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256};
+    use crate::generated::overriding::{ParksHeldLaunches, RemembersOverrides};
+    use crate::store::ordered_replacement::{
+        NamesOrderedLaunch, OrdersReplacements, ReplacementOrder,
+    };
+    use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
+    use crate::waking::WaitsForRestToReplace;
+    use meta_signal_flow::{Input as MetaInput, ParkedLaunchDisposition, ParkedLaunchRelease};
+
+    let mut fixture = NexusFixture::new();
+    let seat = ended_claude(&fixture);
+    let calls = fixture.directory.path().join("herdr-calls.log");
+    let at = address(Model::Sol);
+    let mut profile = seat.profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("release-lost-ordered".into());
+    profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+    let Outcome::Composed(composed) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("ordered launch must compose");
+    };
+    fixture
+        .nexus
+        .store
+        .order_replacement(OrderedReplacement {
+            address: at.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                launch_profile: profile.clone(),
+                origin: Origin::Unbound,
+                prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+            })),
+        })
+        .unwrap();
+    assert!(matches!(
+        fixture
+            .nexus
+            .store
+            .reserve_launch_attempt(&composed, Origin::Unbound),
+        Ok(signal_flow::LaunchAttemptReservation::Reserved(_))
+    ));
+
+    // A separate address carries an unrelated ordered request and genuine
+    // held custody; neither may be touched by this address's release.
+    let unrelated_at = address(Model::Opus);
+    let mut unrelated_profile = profile.clone();
+    unrelated_profile.address = unrelated_at.clone();
+    unrelated_profile.launch_request_id =
+        signal_flow::LaunchRequestId("release-unrelated-order".into());
+    let Outcome::Composed(unrelated_composed) = fixture
+        .nexus
+        .perform(Operation::Compose(unrelated_profile.clone()))
+    else {
+        panic!("unrelated launch must compose");
+    };
+    fixture
+        .nexus
+        .store
+        .order_replacement(OrderedReplacement {
+            address: unrelated_at.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                launch_profile: unrelated_profile.clone(),
+                origin: Origin::Unbound,
+                prompt_sha256: PromptSha256(
+                    unrelated_composed
+                        .first_prompt_payload
+                        .prompt_sha256
+                        .0
+                        .clone(),
+                ),
+            })),
+        })
+        .unwrap();
+    assert!(matches!(
+        fixture
+            .nexus
+            .store
+            .reserve_launch_attempt(&unrelated_composed, Origin::Unbound),
+        Ok(signal_flow::LaunchAttemptReservation::Reserved(_))
+    ));
+
+    let mut held_profile = unrelated_profile.clone();
+    held_profile.launch_request_id = signal_flow::LaunchRequestId("release-held-custody".into());
+    let Outcome::Composed(held_composed) = fixture
+        .nexus
+        .perform(Operation::Compose(held_profile.clone()))
+    else {
+        panic!("held launch must compose");
+    };
+    assert!(matches!(
+        fixture
+            .nexus
+            .store
+            .park_held_launch(crate::generated::operation::LaunchReservation {
+                composed_launch: held_composed,
+                origin: Origin::Unbound,
+            })
+            .unwrap(),
+        signal_flow::LaunchAttemptReservation::Reserved(_)
+    ));
+    assert!(
+        fixture
+            .nexus
+            .store
+            .marked_held_launch(held_profile.launch_request_id.clone())
+            .unwrap()
+    );
+    assert!(matches!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::HoldPermaflow(at.clone())),
+        meta_signal_flow::Output::PermaflowHeld(_)
+    ));
+    assert!(matches!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::HoldPermaflow(unrelated_at.clone())),
+        meta_signal_flow::Output::PermaflowHeld(_)
+    ));
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        State::Asleep,
+        vec![CLAUDE_SEAT],
+        vec![],
+    ));
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Opus,
+        State::Asleep,
+        vec![CLAUDE_SEAT],
+        vec![],
+    ));
+    fixture.restarted();
+    fixture.nexus.recover_ordered_replacements();
+    assert!(
+        fixture
+            .nexus
+            .store
+            .ordered_replacement(&at)
+            .unwrap()
+            .is_some()
+    );
+    assert!(fixture.nexus.store.permaflow_held(at.clone()).unwrap());
+    let response = fixture
+        .nexus
+        .dispatch_meta(MetaInput::ReleaseParkedLaunches(ParkedLaunchRelease {
+            address: at.clone(),
+            parked_launch_disposition: ParkedLaunchDisposition::Start,
+            launch_request_id_vector: vec![profile.launch_request_id.clone()],
+        }));
+    assert!(matches!(
+        response,
+        meta_signal_flow::Output::ParkedLaunchesReleased(_)
+    ));
+    assert!(
+        fixture
+            .nexus
+            .store
+            .ordered_replacement(&at)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .launch_attempt(&profile.launch_request_id.0)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .launch_outcome(&profile.launch_request_id.0)
+            .unwrap(),
+        Some(crate::store::LaunchOutcome::StartRejected(
+            signal_flow::StartRejection::StartRequired
+        )),
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .ordered_replacement(&unrelated_at)
+            .unwrap()
+            .as_ref()
+            .and_then(|order| order.ordered_launch())
+            .map(|launch| &launch.launch_profile.launch_request_id),
+        Some(&unrelated_profile.launch_request_id)
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .launch_attempt(&unrelated_profile.launch_request_id.0)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .marked_held_launch(held_profile.launch_request_id)
+            .unwrap()
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .launch_outcome("release-held-custody")
+            .unwrap()
+            .is_none()
+    );
+    assert_no_successor_native_calls(&calls);
+}

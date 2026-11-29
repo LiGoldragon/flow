@@ -739,6 +739,18 @@ pub(crate) trait PerformsInParts {
         reserve: LaunchReservation,
         order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
     ) -> Outcome;
+    fn begin_claim_with_order(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+        session: &signal_flow::NativeSessionId,
+        root: &str,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Result<(), crate::store::StoreError>;
+    fn record_intent_with_order(
+        &self,
+        intent: signal_flow::NativeLaunchIntent,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Outcome;
     fn record(&self, record: Record_Data) -> Outcome;
     /// Gives back what Reserve took for a launch that was then refused: the
     /// flow held in Memory, then the FlowId claim. Both are needed for
@@ -765,6 +777,11 @@ impl PerformsInParts for RunningNexus {
             // Creating a live Reserved row must see the same parked/order
             // disposition as its provenance gate.
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            let _seat = self
+                .store
+                .transitions_gate
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if let Some(refused) =
                 self.ordered_reservation_refusal(order, &composed_launch.launch_profile, &origin)
             {
@@ -810,21 +827,16 @@ impl PerformsInParts for RunningNexus {
         let flow_id_option = if let Some(prepared) = prepared {
             // The external helper may commit without its reply surviving.
             // A begun plan is never a permit to invoke the helper again.
+            if self
+                .begin_claim_with_order(
+                    request,
+                    &signal_flow::NativeSessionId(prepared.native_session_id.clone()),
+                    &prepared.flows_root,
+                    order,
+                )
+                .is_err()
             {
-                // A concurrent parked disposition can only act before
-                // Begun, never after the claim helper acquires authority.
-                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                if self
-                    .store
-                    .begin_launch_claim(
-                        request,
-                        &signal_flow::NativeSessionId(prepared.native_session_id.clone()),
-                        &prepared.flows_root,
-                    )
-                    .is_err()
-                {
-                    return Outcome::Failed(Failed_Data::StoreRefused);
-                }
+                return Outcome::Failed(Failed_Data::StoreRefused);
             }
             let claim = match self.herdr.claim_prepared_flow_identity(&prepared) {
                 Ok(claim) => claim,
@@ -876,6 +888,11 @@ impl PerformsInParts for RunningNexus {
     ) -> Outcome {
         use crate::generated::overriding::ParksHeldLaunches;
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let _seat = self
+            .store
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(refused) = self.ordered_reservation_refusal(
             order,
             &reserve.composed_launch.launch_profile,
@@ -890,6 +907,66 @@ impl PerformsInParts for RunningNexus {
             }),
             Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
         }
+    }
+
+    fn begin_claim_with_order(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+        session: &signal_flow::NativeSessionId,
+        root: &str,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Result<(), crate::store::StoreError> {
+        use crate::store::ReadsLaunchAttempt;
+        use crate::store::StoreError;
+        use crate::store::launch_reservation_owner::TracksLaunchClaims;
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let _seat = self
+            .store
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let attempt = self
+            .store
+            .launch_attempt(&request.0)?
+            .ok_or(StoreError::StateInvariant)?;
+        if !self.ordered_effect_authorized(order, &attempt.launch_profile, &attempt.origin, true)? {
+            return Err(StoreError::StateInvariant);
+        }
+        self.store.begin_launch_claim(request, session, root)?;
+        Ok(())
+    }
+
+    fn record_intent_with_order(
+        &self,
+        intent: signal_flow::NativeLaunchIntent,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Outcome {
+        use crate::store::ReadsLaunchAttempt;
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let _seat = self
+            .store
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Ok(Some(attempt)) = self.store.launch_attempt(&intent.launch_request_id.0) else {
+            return Outcome::Failed(Failed_Data::StoreRefused);
+        };
+        // Claude's already-begun identity claim is not authority to open
+        // a new pane. The store separately checks its exact Held claim.
+        if !matches!(
+            self.ordered_effect_authorized(order, &attempt.launch_profile, &attempt.origin, false),
+            Ok(true)
+        ) {
+            return Outcome::Failed(Failed_Data::StoreRefused);
+        }
+        #[cfg(test)]
+        if crate::test_faults::InjectsCrashes::refused_now(
+            &self.store.faults,
+            crate::test_faults::RefusedWrite::NativeLaunchIntent,
+        ) {
+            return Outcome::Failed(Failed_Data::StoreRefused);
+        }
+        self.store.record_native_launch_intent(intent).recorded()
     }
 
     fn release(&self, flow_id: &str) -> Outcome {
@@ -917,19 +994,7 @@ impl PerformsInParts for RunningNexus {
 
     fn record(&self, record: Record_Data) -> Outcome {
         match record {
-            Record_Data::Intent(intent) => {
-                // Intent and consumption of parked provenance serialize
-                // with Release/Drop; native opening is outside the gate.
-                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                #[cfg(test)]
-                if crate::test_faults::InjectsCrashes::refused_now(
-                    &self.store.faults,
-                    crate::test_faults::RefusedWrite::NativeLaunchIntent,
-                ) {
-                    return Outcome::Failed(Failed_Data::StoreRefused);
-                }
-                self.store.record_native_launch_intent(intent).recorded()
-            }
+            Record_Data::Intent(intent) => self.record_intent_with_order(intent, None),
             Record_Data::Binding(binding) => {
                 self.store.record_native_launch_binding(binding).recorded()
             }
@@ -1202,8 +1267,16 @@ impl PerformsInParts for RunningNexus {
 }
 
 trait ChecksOrderedReservation {
-    /// None is an ordinary launch or positively authorized ordered one;
-    /// a missing order is not permission to fall back to ordinary Reserve.
+    /// Called under dispatch at each first-effect admission. Explicit
+    /// authority cannot disappear into an ordinary launch; even an
+    /// untagged replay must honor persisted ordered provenance.
+    fn ordered_effect_authorized(
+        &self,
+        supplied: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+        profile: &signal_flow::LaunchProfile,
+        origin: &signal_flow::Origin,
+        needs_untouched: bool,
+    ) -> Result<bool, crate::store::StoreError>;
     fn ordered_reservation_refusal(
         &self,
         order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
@@ -1213,17 +1286,69 @@ trait ChecksOrderedReservation {
 }
 
 impl ChecksOrderedReservation for RunningNexus {
+    fn ordered_effect_authorized(
+        &self,
+        supplied: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+        profile: &signal_flow::LaunchProfile,
+        origin: &signal_flow::Origin,
+        needs_untouched: bool,
+    ) -> Result<bool, crate::store::StoreError> {
+        use crate::launching::KnowsRunningPredecessors;
+        use crate::store::ordered_replacement::OrdersReplacements;
+        use crate::store::restart::RecordsRestarts;
+        use crate::store::unbegun_launch::{TracksUnbegunLaunches, UnbegunOrigin};
+        use crate::waking::HoldsWakingMetaflows;
+
+        let request = &profile.launch_request_id;
+        let current = self.store.ordered_launch_request(&request.0)?;
+        if supplied.is_some() && supplied != current.as_ref() {
+            return Ok(false);
+        }
+        let Some(order) = current else {
+            use crate::store::overriding::DecidesParkedLaunches;
+            let proof = self.store.unbegun_launch(request)?;
+            // Older Begin consumed Ordered provenance while leaving the
+            // permit. A permitted replacement with no remaining proof
+            // or current order cannot establish ordinary origin.
+            if proof
+                .as_ref()
+                .is_some_and(|row| row.source == UnbegunOrigin::Ordered)
+                || (proof.is_none()
+                    && profile.flow_id_option.is_some()
+                    && self.store.start_permitted(request)?)
+            {
+                return Ok(false);
+            }
+            return Ok(!self.store.legacy_parked_unresolved(request)?);
+        };
+        if !self.store.ordered_launch_matches(&order, profile, origin)?
+            || (needs_untouched
+                && !self
+                    .store
+                    .ordered_reserve_authorized(&order, profile, origin)?)
+        {
+            return Ok(false);
+        }
+        // Send can accept into a live Restart's queue during its native
+        // gap. That exception is not authority to begin a replacement.
+        // Check restart custody first so the shared predicate is a
+        // durable-only read here (no legacy restart native probe).
+        if self.restarting.is_waking(&order.address)
+            || self.store.restart_at(&order.address)?.is_some()
+            || self.store.restart_record(&order.predecessor.0)?.is_some()
+        {
+            return Ok(false);
+        }
+        self.running_predecessor(&order.address, &order.predecessor.0)
+    }
+
     fn ordered_reservation_refusal(
         &self,
         order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
         profile: &signal_flow::LaunchProfile,
         origin: &signal_flow::Origin,
     ) -> Option<Outcome> {
-        use crate::store::ordered_replacement::OrdersReplacements;
-        match self
-            .store
-            .ordered_reserve_authorized(order?, profile, origin)
-        {
+        match self.ordered_effect_authorized(order, profile, origin, true) {
             Ok(true) => None,
             Ok(false) => Some(Outcome::Reserved(Reserved_Data {
                 launch_attempt_reservation: LaunchAttemptReservation::Conflict,

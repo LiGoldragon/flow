@@ -210,6 +210,7 @@ pub trait LaunchesFlows {
         reserved: Option<String>,
         root: meta_signal_flow::Root,
         harness_arguments: Vec<String>,
+        order: Option<&OrderedReplacement>,
     ) -> Output;
 }
 
@@ -881,6 +882,7 @@ impl LaunchesFlows for RunningNexus {
             reserved.clone().map(|value| value.0),
             root,
             harness_arguments,
+            order,
         );
         if let Output::StartRejected(rejection) = response {
             // The positive pre-native path has its own exact teardown and
@@ -932,6 +934,7 @@ impl LaunchesFlows for RunningNexus {
         reserved: Option<String>,
         root: meta_signal_flow::Root,
         harness_arguments: Vec<String>,
+        order: Option<&OrderedReplacement>,
     ) -> Output {
         if let Err(refusal) =
             Self::authorize_tool_catalog(&launch.harness_kind, &launch.launch_profile.tool_set)
@@ -948,8 +951,7 @@ impl LaunchesFlows for RunningNexus {
             system_prompt_sha256: launch.system_prompt.system_prompt_sha256.clone(),
             prompt_sha256_vector: launch.part_hashes(),
         };
-        if self.perform(Operation::Record(Record_Data::Intent(native_intent))) != Outcome::Recorded
-        {
+        if self.record_intent_with_order(native_intent, order) != Outcome::Recorded {
             return persistence();
         }
         let (opened, no_pane) = self.open_with_evidence(Open_Data {

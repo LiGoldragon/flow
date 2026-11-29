@@ -181,11 +181,14 @@ impl TracksLaunchClaims for FlowStore {
             phase: ClaimAttemptPhase::Begun,
             refusal: None,
         };
+        // Begin ends proof that the request is untouched but leaves its
+        // origin available until Intent or settlement. In particular, a
+        // permitted Held replacement and a permitted Ordered replacement
+        // must not become indistinguishable before authorizing Intent.
         let commit = self
             .engine
             .begin_atomic_commit()
             .assert(self.launch_claim_attempts, c.clone());
-        let commit = self.stage_forget_unbegun_launch(commit, request)?;
         self.engine.commit_atomic(commit)?;
         Ok(c)
     }

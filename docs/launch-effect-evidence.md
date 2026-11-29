@@ -53,8 +53,14 @@ before handing back custody:
   history; an actual Held disposition or ambiguous legacy or begun custody
   does not become an untouched reservation. No other request's successor
   is retracted. Recovery takes the address admission and exact launch-effect
-  lease before retiring; an ordered invocation must still present its
-  exact order, proof and permit in the Reserve admission.
+  lease before retiring. Address-scoped Release.Start applies the same
+  checks for that address, without starting an abandoned order. At
+  Reserve, Park and Claude Begin, an ordered request needs the exact
+  order, proof, permit and running predecessor. Intent checks the
+  predecessor again, including after a Claude claim begins. Persisted
+  provenance also identifies ordered replays without an in-memory
+  order. The checks and durable writes share dispatch and the seat
+  transition lock; neither is held over the external claim or native Open.
 
 | Boundary and source | Result | Evidence and custody |
 | --- | --- | --- |

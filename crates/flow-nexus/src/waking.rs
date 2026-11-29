@@ -341,28 +341,47 @@ impl ReleasesParkedLaunches for RunningNexus {
     ) -> Result<(), meta_signal_flow::Output> {
         use crate::generated::overriding::ResumesPermaflowWork;
         use crate::store::overriding::DecidesParkedLaunches;
+        let store_refused = |error: crate::store::StoreError| {
+            meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                meta_signal_flow::StoreFailure(error.to_string()),
+            ))
+        };
         {
             let _control = self
                 .waking
                 .manual_control
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let _turn = self
+            let turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let _effects = self
+            let effects = self
                 .waking
                 .effects
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            // Capture the exact order in the admission that authorizes the
+            // disposition. A later, unrelated order must not be retired.
+            let captured = if let Some(choice) = choice.filter(|choice| {
+                choice.parked_launch_disposition == meta_signal_flow::ParkedLaunchDisposition::Start
+            }) {
+                self.store
+                    .ordered_replacement(address)
+                    .map_err(store_refused)?
+                    .filter(|order| {
+                        order.ordered_launch().is_some_and(|launch| {
+                            choice
+                                .launch_request_id_vector
+                                .contains(&launch.launch_profile.launch_request_id)
+                        })
+                    })
+            } else {
+                None
+            };
             self.store
                 .decide_launch_release(address, choice)
-                .map_err(|error| {
-                    meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
-                        meta_signal_flow::StoreFailure(error.to_string()),
-                    ))
-                })?
+                .map_err(store_refused)?
                 .map_err(|ids| {
                     meta_signal_flow::Output::ParkedLaunchReleaseRejected(
                         meta_signal_flow::ParkedLaunchReleaseRejected_Data {
@@ -371,6 +390,12 @@ impl ReleasesParkedLaunches for RunningNexus {
                         },
                     )
                 })?;
+            // The helper needs to take its own address admission, but dispatch
+            // must still exclude a new order or another Hold/Release.
+            drop(effects);
+            if let Some(order) = captured {
+                self.reconcile_lost_order(&order, true, &turn);
+            }
         }
         self.resume_permaflow(address.clone());
         Ok(())
@@ -1903,6 +1928,49 @@ pub(crate) trait WaitsForRestToReplace {
     fn recover_ordered_replacements(&self);
 }
 
+trait ReconcilesLostOrders {
+    fn reconcile_lost_order(
+        &self,
+        order: &OrderedReplacement,
+        released_reservation_only: bool,
+        turn: &std::sync::MutexGuard<'_, ()>,
+    );
+}
+
+impl ReconcilesLostOrders for RunningNexus {
+    fn reconcile_lost_order(
+        &self,
+        order: &OrderedReplacement,
+        released_reservation_only: bool,
+        _turn: &std::sync::MutexGuard<'_, ()>,
+    ) {
+        if self.permaflow_held(order.address.clone()) {
+            return;
+        }
+        // Same address admission as the actual ordered invocation, plus
+        // the exact request's effect lease. The store rechecks loss and
+        // current order under the seat transition gate before writing.
+        let Some(_admission) = self.waking.hold(&order.address) else {
+            return;
+        };
+        if let Some(launch) = order.ordered_launch() {
+            let Some(_effect) = self
+                .launch_calls
+                .try_effect(&launch.launch_profile.launch_request_id.0)
+            else {
+                return;
+            };
+            if released_reservation_only {
+                let _ = self.store.retire_lost_untouched_ordered_reservation(order);
+            } else {
+                let _ = self.store.retire_lost_ordered_replacement(order);
+            }
+        } else if !released_reservation_only {
+            let _ = self.store.forget_ordered_replacement(order);
+        }
+    }
+}
+
 impl WaitsForRestToReplace for RunningNexus {
     fn refresh_held(
         &self,
@@ -2359,25 +2427,7 @@ impl WaitsForRestToReplace for RunningNexus {
                     })) if current.0 == order.predecessor.0 => {
                         resting.push(current);
                     }
-                    Ok(_) => {
-                        // The ordered invocation holds this same admission
-                        // across Replace/Start, including before Reserve.
-                        // An exact native-effect owner also precludes recovery.
-                        let Some(_admission) = self.waking.hold(&order.address) else {
-                            continue;
-                        };
-                        if let Some(launch) = order.ordered_launch() {
-                            let Some(_effect) = self
-                                .launch_calls
-                                .try_effect(&launch.launch_profile.launch_request_id.0)
-                            else {
-                                continue;
-                            };
-                            let _ = self.store.retire_lost_ordered_replacement(&order);
-                        } else {
-                            let _ = self.store.forget_ordered_replacement(&order);
-                        }
-                    }
+                    Ok(_) => self.reconcile_lost_order(&order, false, &_turn),
                     Err(_) => {}
                 }
             }

@@ -333,6 +333,10 @@ impl RecordsDown for FlowStore {
         process: Option<Process>,
         crystals: String,
     ) -> Result<bool, StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(existing) = self.down(address)? {
             return Ok(!matches!(existing.phase, DownPhase::Starting(_))
                 && existing.flow_id.as_ref().map(|id| id.0.as_str()) == flow_id);

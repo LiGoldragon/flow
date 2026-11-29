@@ -90,6 +90,13 @@ impl ShowsWaitingAttempt for OrderedLaunch {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OrderRetirement {
+    Ordinary,
+    LostPredecessor,
+    ReleaseStart,
+}
+
 /// Retires only the exact, current ordered launch which Memory still proves
 /// has crossed no launch boundary.  Its permit and a matching successor
 /// obligation are custody of that same request and leave in the same commit;
@@ -99,7 +106,7 @@ trait RetiresUntouchedOrderedLaunch {
         &self,
         commit: AtomicCommit,
         order: &OrderedReplacement,
-        predecessor_lost: bool,
+        reason: OrderRetirement,
     ) -> Result<Option<AtomicCommit>, StoreError>;
 }
 
@@ -108,7 +115,7 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
         &self,
         mut commit: AtomicCommit,
         order: &OrderedReplacement,
-        predecessor_lost: bool,
+        reason: OrderRetirement,
     ) -> Result<Option<AtomicCommit>, StoreError> {
         use super::fresh_launch::ChecksUnissuedLaunch;
         use super::overriding::DecidesParkedLaunches;
@@ -118,13 +125,15 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
         use crate::generated::overriding::ParksHeldLaunches;
 
         let Some(launch) = order.ordered_launch() else {
-            return Ok(Some(commit));
+            return Ok((reason != OrderRetirement::ReleaseStart).then_some(commit));
         };
         let request = &launch.launch_profile.launch_request_id;
         let proof = self.unbegun_launch(request)?;
         let attempt = self.launch_attempt(&request.0)?;
         let outcome = self.launch_outcome(&request.0)?;
-        if self.marked_held_launch(request.clone())? {
+        if self.marked_held_launch(request.clone())?
+            || (reason == OrderRetirement::ReleaseStart && (attempt.is_none() || proof.is_none()))
+        {
             return Ok(None);
         }
         if let Some(proof) = proof {
@@ -143,20 +152,19 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
                 {
                     return Ok(None);
                 }
-                // Codex crosses its native boundary without the Claude
-                // claim step that retracts this proof. The exact attempt's
-                // later evidence, not the proof's mere survival, moves
-                // custody away from the order.
+                // An Ordered record may still identify the original
+                // authority after Begin. Later exact evidence owns the
+                // effect; Release.Start has no business retiring it.
                 if outcome.is_some()
                     || self.has_external_claim(request)?
                     || !self.launch_was_unissued(attempt)?
                 {
-                    return Ok(Some(commit));
+                    return Ok((reason != OrderRetirement::ReleaseStart).then_some(commit));
                 }
                 // A reservation alone is not a Held disposition. Once its
                 // predecessor is gone, a plain unissued reservation needs
                 // a durable result as well as the removal of its warrants.
-                if !predecessor_lost {
+                if reason == OrderRetirement::Ordinary {
                     return Ok(None);
                 }
             }
@@ -252,6 +260,10 @@ pub(crate) trait OrdersReplacements {
     /// Only the loss of this predecessor can retire its plain reservation.
     fn retire_lost_ordered_replacement(&self, order: &OrderedReplacement)
     -> Result<(), StoreError>;
+    fn retire_lost_untouched_ordered_reservation(
+        &self,
+        order: &OrderedReplacement,
+    ) -> Result<(), StoreError>;
     fn ordered_launch_matches(
         &self,
         order: &OrderedReplacement,
@@ -270,7 +282,12 @@ trait ForgetsExactOrders {
     fn forget_exact_order(
         &self,
         order: &OrderedReplacement,
-        predecessor_lost: bool,
+        reason: OrderRetirement,
+    ) -> Result<(), StoreError>;
+    fn forget_order_after_loss(
+        &self,
+        order: &OrderedReplacement,
+        reason: OrderRetirement,
     ) -> Result<(), StoreError>;
 }
 
@@ -278,7 +295,7 @@ impl ForgetsExactOrders for FlowStore {
     fn forget_exact_order(
         &self,
         order: &OrderedReplacement,
-        predecessor_lost: bool,
+        reason: OrderRetirement,
     ) -> Result<(), StoreError> {
         if self.ordered_replacement(&order.address)?.as_ref() != Some(order) {
             return Ok(());
@@ -287,14 +304,31 @@ impl ForgetsExactOrders for FlowStore {
             self.ordered_replacements,
             RecordKey::new(FlowStore::address_record_key(&order.address)),
         );
-        let Some(commit) =
-            self.stage_retire_untouched_ordered_launch(commit, order, predecessor_lost)?
+        let Some(commit) = self.stage_retire_untouched_ordered_launch(commit, order, reason)?
         else {
             return Ok(());
         };
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(())
+    }
+
+    fn forget_order_after_loss(
+        &self,
+        order: &OrderedReplacement,
+        reason: OrderRetirement,
+    ) -> Result<(), StoreError> {
+        use super::metaflow::SleepsMetaflows;
+        let _seat = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.metaflow(&order.address)?.is_some_and(|metaflow| {
+            matches!(metaflow.state, flow_ethos::State::Awake(id) if id.0 == order.predecessor.0)
+        }) {
+            return Ok(());
+        }
+        self.forget_exact_order(order, reason)
     }
 }
 
@@ -364,7 +398,8 @@ impl OrdersReplacements for FlowStore {
             }
         }
         if let Some(old) = previous.as_ref() {
-            let Some(retired) = self.stage_retire_untouched_ordered_launch(commit, old, false)?
+            let Some(retired) =
+                self.stage_retire_untouched_ordered_launch(commit, old, OrderRetirement::Ordinary)?
             else {
                 return Err(StoreError::StateInvariant);
             };
@@ -400,20 +435,21 @@ impl OrdersReplacements for FlowStore {
     }
 
     fn forget_ordered_replacement(&self, order: &OrderedReplacement) -> Result<(), StoreError> {
-        self.forget_exact_order(order, false)
+        self.forget_exact_order(order, OrderRetirement::Ordinary)
     }
 
     fn retire_lost_ordered_replacement(
         &self,
         order: &OrderedReplacement,
     ) -> Result<(), StoreError> {
-        use super::metaflow::SleepsMetaflows;
-        if self.metaflow(&order.address)?.is_some_and(|metaflow| {
-            matches!(metaflow.state, flow_ethos::State::Awake(id) if id.0 == order.predecessor.0)
-        }) {
-            return Ok(());
-        }
-        self.forget_exact_order(order, true)
+        self.forget_order_after_loss(order, OrderRetirement::LostPredecessor)
+    }
+
+    fn retire_lost_untouched_ordered_reservation(
+        &self,
+        order: &OrderedReplacement,
+    ) -> Result<(), StoreError> {
+        self.forget_order_after_loss(order, OrderRetirement::ReleaseStart)
     }
 
     fn ordered_launch_matches(
@@ -435,15 +471,11 @@ impl OrdersReplacements for FlowStore {
         profile: &signal_flow::LaunchProfile,
         origin: &signal_flow::Origin,
     ) -> Result<bool, StoreError> {
-        use super::metaflow::SleepsMetaflows;
         use super::overriding::DecidesParkedLaunches;
         use super::unbegun_launch::TracksUnbegunLaunches;
         let request = &profile.launch_request_id;
         Ok(self.ordered_launch_matches(order, profile, origin)?
             && self.start_permitted(request)?
-            && self.start_origin_proven(request)?
-            && self.metaflow(&order.address)?.is_some_and(|metaflow| {
-                matches!(metaflow.state, flow_ethos::State::Awake(id) if id.0 == order.predecessor.0)
-            }))
+            && self.start_origin_proven(request)?)
     }
 }

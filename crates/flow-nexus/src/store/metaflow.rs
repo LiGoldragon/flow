@@ -364,6 +364,10 @@ impl MutatesMetaflows for FlowStore {
 
 impl SleepsMetaflows for FlowStore {
     fn sleep_metaflow(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(mut stored) = self.stored_metaflow(address)? else {
             return Ok(false);
         };
@@ -407,6 +411,10 @@ impl SleepsMetaflows for FlowStore {
         flow_id: &str,
         delivered: usize,
     ) -> Result<bool, StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let AddressTaking::Takes(taken) = self.address_taking(address, flow_id, None, delivered)?
         else {
             return Ok(false);

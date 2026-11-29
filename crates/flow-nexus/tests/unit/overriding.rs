@@ -1827,10 +1827,10 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
     };
     use crate::generated::operation::{LaunchReservation, Operation, Outcome};
     use crate::performing::{Performs, PerformsInParts};
-    use crate::store::launch_reservation_owner::TracksLaunchClaims;
+    use crate::store::ReadsLaunchAttempt;
     use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
     use crate::store::successor::OwesSuccessors;
-    use crate::store::{ReadsLaunchAttempt, RecordsNativeLaunchIntent};
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
     use crate::waking::WaitsForRestToReplace;
 
     let mut fixture = NexusFixture::new();
@@ -1886,7 +1886,7 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
         &fixture.nexus,
         LaunchReservation {
             composed_launch: composed.clone(),
-            origin,
+            origin: origin.clone(),
         },
         Some(&order),
     ) else {
@@ -1896,18 +1896,35 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
         reserved.launch_attempt_reservation,
         signal_flow::LaunchAttemptReservation::Conflict
     );
-    assert!(
-        store
-            .begin_launch_claim(
-                &profile.launch_request_id,
-                &signal_flow::NativeSessionId("stale-ordered-session".into()),
-                "/tmp/stale-ordered-root",
-            )
-            .is_err()
+    store.restore_ordered_unbegun_for_fixture(&order).unwrap();
+    let Outcome::Reserved(implicit) = PerformsInParts::reserve(
+        &fixture.nexus,
+        LaunchReservation {
+            composed_launch: composed.clone(),
+            origin,
+        },
+        None,
+    ) else {
+        panic!("a stale implicit Ordered proof must return its typed conflict");
+    };
+    assert_eq!(
+        implicit.launch_attempt_reservation,
+        signal_flow::LaunchAttemptReservation::Conflict
     );
     assert!(
-        !store
-            .record_native_launch_intent(signal_flow::NativeLaunchIntent {
+        PerformsInParts::begin_claim_with_order(
+            &fixture.nexus,
+            &profile.launch_request_id,
+            &signal_flow::NativeSessionId("stale-ordered-session".into()),
+            "/tmp/stale-ordered-root",
+            None,
+        )
+        .is_err()
+    );
+    assert!(matches!(
+        PerformsInParts::record_intent_with_order(
+            &fixture.nexus,
+            signal_flow::NativeLaunchIntent {
                 launch_request_id: profile.launch_request_id.clone(),
                 prompt_sha256: composed.first_prompt_payload.prompt_sha256.clone(),
                 harness_kind: signal_flow::HarnessKind::Claude,
@@ -1920,9 +1937,11 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
                     .iter()
                     .map(|part| part.prompt_sha256.clone())
                     .collect(),
-            })
-            .unwrap()
-    );
+            },
+            None,
+        ),
+        Outcome::Failed(_)
+    ));
     assert!(
         store
             .launch_attempt(&profile.launch_request_id.0)
@@ -1930,6 +1949,294 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
             .is_none()
     );
     assert_eq!(world.claude_starts(), 0, "{}", world.calls());
+}
+
+#[test]
+fn ended_current_predecessor_blocks_explicit_and_implicit_ordered_reserve_and_park() {
+    use crate::generated::memory::{OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256};
+    use crate::generated::operation::{LaunchReservation, Operation, Outcome};
+    use crate::performing::{Performs, PerformsInParts};
+    use crate::store::ReadsLaunchAttempt;
+    use crate::store::current_seat::RecordsCurrentSeats;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+
+    let profile_fixture = NexusFixture::new();
+    let mut profile = ended_claude(&profile_fixture).profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("ended-before-ordered-reserve".into());
+    profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+
+    let fixture = NexusFixture::new();
+    fixture.declare_launch_session("fixture-session");
+    resting_seat(&fixture);
+    let origin = signal_flow::Origin::Unbound;
+    let Outcome::Composed(composed) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("the ordered launch must compose");
+    };
+    let order = OrderedReplacement {
+        address: profile.address.clone(),
+        predecessor: Predecessor(CLAUDE_SEAT.into()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile.clone(),
+            origin: origin.clone(),
+            prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+        })),
+    };
+    let store = &fixture.nexus.store;
+    store.order_replacement(order.clone()).unwrap();
+    store
+        .record_observation(
+            CLAUDE_SEAT,
+            Some(crate::generated::memory::SeatStanding::Ended),
+        )
+        .unwrap();
+    assert!(matches!(
+        stored(&fixture, Model::Sol).state,
+        State::Awake(ref id) if id.0 == CLAUDE_SEAT
+    ));
+    assert_eq!(
+        store
+            .flow_node(CLAUDE_SEAT)
+            .unwrap()
+            .unwrap()
+            .flow_lifecycle,
+        signal_flow::FlowLifecycle::Active
+    );
+
+    for supplied in [Some(&order), None] {
+        for parked in [false, true] {
+            let reservation = LaunchReservation {
+                composed_launch: composed.clone(),
+                origin: origin.clone(),
+            };
+            let outcome = if parked {
+                PerformsInParts::park_with_order(&fixture.nexus, reservation, supplied)
+            } else {
+                PerformsInParts::reserve(&fixture.nexus, reservation, supplied)
+            };
+            let Outcome::Reserved(reserved) = outcome else {
+                panic!("Ended authority must return a typed reservation conflict: {outcome:?}");
+            };
+            assert_eq!(
+                reserved.launch_attempt_reservation,
+                signal_flow::LaunchAttemptReservation::Conflict
+            );
+        }
+    }
+    assert!(
+        store
+            .launch_attempt(&profile.launch_request_id.0)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        store.ordered_replacement(&profile.address).unwrap(),
+        Some(order)
+    );
+    assert!(
+        store
+            .unbegun_launch(&profile.launch_request_id)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn ended_after_ordered_reserve_blocks_begin_and_intent_but_live_controls_cross_once() {
+    use crate::generated::memory::{OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256};
+    use crate::generated::operation::{LaunchReservation, Operation, Outcome};
+    use crate::herdr::reservation::CapturesFlowIdentity;
+    use crate::performing::{Performs, PerformsInParts};
+    use crate::store::current_seat::RecordsCurrentSeats;
+    use crate::store::launch_reservation_owner::{
+        ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
+    };
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+    use crate::store::{ReadsLaunchAttempt, ReservesLaunchAttempt};
+
+    use signal_flow::HarnessKind::{Claude, Codex};
+
+    for (ended, explicit) in [(true, true), (true, false), (false, true), (false, false)] {
+        for (step, intent_harness) in [
+            ("begin", None),
+            ("codex-intent", Some(Codex)),
+            ("held-claude-intent", Some(Claude)),
+        ] {
+            let profile_fixture = NexusFixture::new();
+            let mut profile = ended_claude(&profile_fixture).profile;
+            profile.launch_request_id = signal_flow::LaunchRequestId(format!(
+                "ordered-{}-{}-{}",
+                if ended { "ended" } else { "live" },
+                step,
+                if explicit { "explicit" } else { "implicit" }
+            ));
+            profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+
+            let fixture = NexusFixture::new();
+            fixture.declare_launch_session("fixture-session");
+            resting_seat(&fixture);
+            if matches!(intent_harness, Some(Codex)) {
+                profile.model_name = flow_ethos::ModelName("fixture-model".into());
+            }
+            fixture.configure_model_of(&profile);
+            let origin = signal_flow::Origin::Unbound;
+            let Outcome::Composed(composed) =
+                fixture.nexus.perform(Operation::Compose(profile.clone()))
+            else {
+                panic!("the ordered launch must compose");
+            };
+            let is_begin = intent_harness.is_none();
+            assert_eq!(
+                &composed.harness_kind,
+                intent_harness.as_ref().unwrap_or(&Claude)
+            );
+            let order = OrderedReplacement {
+                address: profile.address.clone(),
+                predecessor: Predecessor(CLAUDE_SEAT.into()),
+                replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                    launch_profile: profile.clone(),
+                    origin: origin.clone(),
+                    prompt_sha256: PromptSha256(
+                        composed.first_prompt_payload.prompt_sha256.0.clone(),
+                    ),
+                })),
+            };
+            let store = &fixture.nexus.store;
+            store.order_replacement(order.clone()).unwrap();
+            assert!(matches!(
+                store
+                    .reserve_launch_attempt(&composed, origin.clone())
+                    .unwrap(),
+                signal_flow::LaunchAttemptReservation::Reserved(_)
+            ));
+            let supplied = explicit.then_some(&order);
+            let replay = (!explicit).then_some(&order);
+            let held = if matches!(intent_harness, Some(Claude)) {
+                fixture.claims_flow_ids();
+                let Outcome::Reserved(reserved) = PerformsInParts::reserve(
+                    &fixture.nexus,
+                    LaunchReservation {
+                        composed_launch: composed.clone(),
+                        origin,
+                    },
+                    supplied,
+                ) else {
+                    panic!("the live ordered Claude claim must be admitted");
+                };
+                let held = reserved
+                    .flow_id_option
+                    .expect("the fixture FlowId was claimed");
+                assert!(matches!(
+                    store.launch_claim(&profile.launch_request_id).unwrap(),
+                    Some(claim) if claim.phase == ClaimAttemptPhase::Held(held.clone())
+                ));
+                Some(held)
+            } else {
+                None
+            };
+            if ended {
+                store
+                    .record_observation(
+                        CLAUDE_SEAT,
+                        Some(crate::generated::memory::SeatStanding::Ended),
+                    )
+                    .unwrap();
+            }
+
+            if let Some(harness_kind) = intent_harness {
+                let intent = signal_flow::NativeLaunchIntent {
+                    launch_request_id: profile.launch_request_id.clone(),
+                    prompt_sha256: composed.first_prompt_payload.prompt_sha256.clone(),
+                    harness_kind,
+                    model_name: profile.model_name.clone(),
+                    effort: profile.effort.clone(),
+                    system_prompt_sha256: composed.system_prompt.system_prompt_sha256.clone(),
+                    prompt_sha256_vector: composed
+                        .first_prompt_payload
+                        .prompt_part_vector
+                        .iter()
+                        .map(|part| part.prompt_sha256.clone())
+                        .collect(),
+                };
+                let outcome = PerformsInParts::record_intent_with_order(
+                    &fixture.nexus,
+                    intent.clone(),
+                    supplied,
+                );
+                assert_eq!(outcome == Outcome::Recorded, !ended, "{outcome:?}");
+                let repeated = PerformsInParts::record_intent_with_order(
+                    &fixture.nexus,
+                    intent.clone(),
+                    replay,
+                );
+                assert_ne!(repeated, Outcome::Recorded);
+                assert_eq!(
+                    store
+                        .launch_attempt(&profile.launch_request_id.0)
+                        .unwrap()
+                        .unwrap()
+                        .native_launch_intent_option,
+                    (!ended).then_some(intent)
+                );
+            } else {
+                let prepared = fixture
+                    .nexus
+                    .herdr
+                    .prepare_flow_identity(&composed)
+                    .unwrap()
+                    .expect("the Claude reservation has an exact prepared identity");
+                let session = signal_flow::NativeSessionId(prepared.native_session_id);
+                let begun = PerformsInParts::begin_claim_with_order(
+                    &fixture.nexus,
+                    &profile.launch_request_id,
+                    &session,
+                    &prepared.flows_root,
+                    supplied,
+                );
+                assert_eq!(begun.is_ok(), !ended, "{begun:?}");
+                let repeated = PerformsInParts::begin_claim_with_order(
+                    &fixture.nexus,
+                    &profile.launch_request_id,
+                    &session,
+                    &prepared.flows_root,
+                    replay,
+                );
+                assert!(repeated.is_err(), "{repeated:?}");
+                let claim = store.launch_claim(&profile.launch_request_id).unwrap();
+                if ended {
+                    assert!(claim.is_none(), "{claim:?}");
+                } else {
+                    let claim = claim.expect("one surviving claim");
+                    assert_eq!(claim.phase, ClaimAttemptPhase::Begun);
+                    assert_eq!(claim.native_session_id, session);
+                }
+            }
+            if let Some(held) = held {
+                assert!(matches!(
+                    store.launch_claim(&profile.launch_request_id).unwrap(),
+                    Some(claim) if claim.phase == ClaimAttemptPhase::Held(held.clone())
+                ));
+                assert_eq!(
+                    store
+                        .reservation_for_launch(&profile.launch_request_id)
+                        .unwrap()
+                        .expect("Intent cannot dissolve held Claude custody")
+                        .flow_id,
+                    held
+                );
+            }
+            assert_eq!(
+                store
+                    .unbegun_launch(&profile.launch_request_id)
+                    .unwrap()
+                    .is_some(),
+                ended || is_begin,
+                "Begin retains ordered origin; Intent consumes it"
+            );
+        }
+    }
 }
 
 #[test]

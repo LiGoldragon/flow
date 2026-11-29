@@ -113,6 +113,14 @@ impl Unsent for Vec<Request> {
 /// Declares the metaflow at `address` Maintained: it always has a flow, and
 /// an idle seat keeps its harness.
 pub(super) fn maintain(fixture: &NexusFixture, address: Address) {
+    maintain_at_root(fixture, address, None);
+}
+
+fn maintain_at_root(
+    fixture: &NexusFixture,
+    address: Address,
+    root_option: Option<meta_signal_flow::Root>,
+) {
     fixture
         .nexus
         .store
@@ -120,7 +128,7 @@ pub(super) fn maintain(fixture: &NexusFixture, address: Address) {
             meta_signal_flow::ConfigureMetaflow {
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option: None,
+                root_option,
                 address,
                 system_modules: signal_flow::SystemModules(vec![
                     signal_flow::ModuleIdentity("spirit:core:0".into()),
@@ -3746,9 +3754,22 @@ case "$*" in
   *"workspace create"*)
     if [ -f "$S/workspace" ]; then ws=$((ws + 1)); fi; printf '%s' "$ws" > "$S/workspace"
     term=term-fresh; [ "$ws" = 7 ] || term="term-fresh-$ws"
+    # These replies are deliberately damaged *after* the workspace exists.
+    if [ -f "$S/workspace-create-missing-terminal" ]; then
+      printf '{{"result":{{"workspace":{{"workspace_id":"w%s"}},"root_pane":{{"pane_id":"w%s:p1"}}}}}}\n' "$ws" "$ws"
+      exit 0
+    fi
+    if [ -f "$S/workspace-create-unreadable" ]; then
+      printf '%s\n' 'not JSON'; exit 0
+    fi
     printf '{{"result":{{"workspace":{{"workspace_id":"w%s"}},"root_pane":{{"pane_id":"w%s:p1","terminal_id":"%s"}}}}}}\n' "$ws" "$ws" "$term" ;;
   *"pane run"*) sh -c "$6" > "$S/marker" ;;
-  *"pane wait-output"*) line=$(grep -F FLOW_CLAUDE_ENV_READY_ "$S/marker"); printf '{{"result":{{"pane_id":"%s","matched_line":"%s"}}}}\n' "$pane" "$line" ;;
+  *"pane wait-output"*)
+    line=$(grep -F FLOW_CLAUDE_ENV_READY_ "$S/marker")
+    if [ -f "$S/wrong-claude-readiness" ]; then
+      : > "$S/observed-wrong-claude-readiness"; line=unrelated-readiness
+    fi
+    printf '{{"result":{{"pane_id":"%s","matched_line":"%s"}}}}\n' "$pane" "$line" ;;
   *"agent start"*)
     printf '%s' "$5" > "$S/name"; harness=codex; prev=; resumed=
     for a in "$@"; do
@@ -3814,6 +3835,9 @@ case "$*" in
       printf '%s\n' '{{"id":"cli:agent:start","error":{{"code":"timeout","message":"timed out waiting for agent startup"}}}}'; exit 1
     fi
     if [ "$harness" = codex ] && [ -f "$S/start-refused" ]; then printf '%s\n' '{{"id":"cli:agent:start","error":{{"code":"agent_start_failed","message":"refused after the first turn"}}}}'; exit 1; fi
+    if [ "$harness" = claude ] && [ -f "$S/unreadable-claude-start-reply" ]; then
+      printf '%s\n' 'not a JSON reply'; exit 0
+    fi
     printf '{{"result":{{"agent":{{"name":"%s"}}}}}}\n' "$5" ;;
   *"agent wait"*)
     # A pane whose turn runs is not at rest.
@@ -5096,7 +5120,11 @@ fn legacy_terminal_codex_bind_refusal_backfills_exact_cleanup_after_reopen() {
 #[derive(Clone, Copy)]
 enum NoNativeFixture {
     ClaudeCommandTooLong,
+    ClaudeEnvironmentReadinessRefused,
+    ClaudeSystemPromptFdRefused,
+    ClaudeStartReplyUnreadable,
     CodexInitializationRefused,
+    CodexThreadStartRpcRefused(i64),
     CodexThreadStartDisconnected,
 }
 
@@ -5113,8 +5141,13 @@ fn refusal_before_native_launch(kind: NoNativeFixture) {
     use std::time::{Duration, Instant};
 
     let mut fixture = NexusFixture::new();
-    let codex = (!matches!(kind, NoNativeFixture::ClaudeCommandTooLong))
-        .then(|| fixture.first_turn_send(address(Model::Sol)));
+    let codex = matches!(
+        kind,
+        NoNativeFixture::CodexInitializationRefused
+            | NoNativeFixture::CodexThreadStartRpcRefused(_)
+            | NoNativeFixture::CodexThreadStartDisconnected
+    )
+    .then(|| fixture.first_turn_send(address(Model::Sol)));
     let claude = codex.is_none().then(|| fixture.fresh_claude_world());
     let at = codex
         .as_ref()
@@ -5144,6 +5177,13 @@ fn refusal_before_native_launch(kind: NoNativeFixture) {
     };
     match kind {
         NoNativeFixture::ClaudeCommandTooLong => harness_flags(&fixture, &"x".repeat(4600)),
+        NoNativeFixture::ClaudeEnvironmentReadinessRefused => {
+            fs::write(state.join("wrong-claude-readiness"), "").unwrap();
+        }
+        NoNativeFixture::ClaudeSystemPromptFdRefused => {}
+        NoNativeFixture::ClaudeStartReplyUnreadable => {
+            fs::write(state.join("unreadable-claude-start-reply"), "").unwrap();
+        }
         NoNativeFixture::CodexInitializationRefused => {
             install_codex_refusal_proof_controls(&fixture);
             fs::remove_file(state.join("first-call")).unwrap();
@@ -5152,6 +5192,17 @@ fn refusal_before_native_launch(kind: NoNativeFixture) {
                 websocket_frame(r#"{"id":1,"error":{"code":-32603,"message":"fixture initialization refused"}}"#),
             )
             .unwrap();
+        }
+        NoNativeFixture::CodexThreadStartRpcRefused(code) => {
+            install_codex_refusal_proof_controls(&fixture);
+            fs::remove_file(state.join("first-call")).unwrap();
+            // Leave connection one's ordinary ephemeral gate witness in
+            // place; reject only the real (non-ephemeral) launch request.
+            let refusal = serde_json::json!({
+                "id": 2, "error": {"code": code, "message": "method not found"}
+            })
+            .to_string();
+            write_codex_refusal_frames(state, 2, &[&refusal]);
         }
         NoNativeFixture::CodexThreadStartDisconnected => {
             let app_server = fixture.directory.path().join("fresh-codex");
@@ -5180,9 +5231,14 @@ fi
             fs::remove_file(state.join("first-call")).unwrap();
         }
     }
-    let ambiguous = matches!(kind, NoNativeFixture::CodexThreadStartDisconnected);
+    let disconnected = matches!(kind, NoNativeFixture::CodexThreadStartDisconnected);
+    let unreadable = matches!(kind, NoNativeFixture::ClaudeStartReplyUnreadable);
+    let ambiguous = disconnected
+        || unreadable
+        || matches!(kind, NoNativeFixture::CodexThreadStartRpcRefused(-32603));
+    let native_starts = usize::from(unreadable);
     let start = || fixture.nexus.dispatch(Input::Start(at.clone()));
-    let response = if ambiguous {
+    let response = if disconnected {
         let disconnect = Latch::closed(state.join("disconnect-after-start"));
         std::thread::scope(|scope| {
             let pending = scope.spawn(start);
@@ -5204,6 +5260,8 @@ fi
             );
             response
         })
+    } else if matches!(kind, NoNativeFixture::ClaudeSystemPromptFdRefused) {
+        crate::herdr::launch::with_refused_system_prompt_allocation(start)
     } else {
         start()
     };
@@ -5222,9 +5280,24 @@ fi
         ),
         _ => assert!(
             matches!(refusal, StartRejection::NativeLaunchRefused(refusal)
-                if refusal.native_launch_stage == signal_flow::NativeLaunchStage::CodexThread),
+            if refusal.native_launch_stage ==
+                if codex.is_some() {
+                    signal_flow::NativeLaunchStage::CodexThread
+                } else {
+                    signal_flow::NativeLaunchStage::Spawn
+                }),
             "{refusal:?}"
         ),
+    }
+    if matches!(kind, NoNativeFixture::ClaudeEnvironmentReadinessRefused) {
+        assert!(state.join("observed-wrong-claude-readiness").is_file());
+    }
+    if unreadable {
+        assert_eq!(fs::read_to_string(state.join("harness")).unwrap(), "claude");
+        assert!(
+            !world.session().is_empty(),
+            "native start appeared before reply"
+        );
     }
     if matches!(kind, NoNativeFixture::CodexInitializationRefused) {
         assert_eq!(next_refusal_connection(state), 2);
@@ -5234,6 +5307,34 @@ fi
                 .client_messages()
                 .iter()
                 .all(|message| message["method"] != "thread/start")
+        );
+    }
+    if matches!(kind, NoNativeFixture::CodexThreadStartRpcRefused(_)) {
+        assert_eq!(next_refusal_connection(state), 3);
+        let probe_record = state.join("record-1");
+        let start_record = state.join("record-2");
+        let exact_start = |request: &serde_json::Value| {
+            request["id"] == 2
+                && request["method"] == "thread/start"
+                && request["params"]["ephemeral"] == false
+        };
+        assert!(
+            state.until_holds(Instant::now() + Duration::from_secs(5), &mut || {
+                probe_record.client_messages().iter().any(|request| {
+                    request["method"] == "thread/start" && request["params"]["ephemeral"] == true
+                }) && start_record.client_messages().iter().any(exact_start)
+            }),
+            "both the ephemeral probe and real start were emitted"
+        );
+        let start = start_record.client_messages();
+        assert!(start.iter().any(|request| {
+            request["method"] == "initialize"
+                && request["params"]["capabilities"]["experimentalApi"] == true
+        }));
+        assert_eq!(
+            start.iter().filter(|request| exact_start(request)).count(),
+            1,
+            "{start:?}"
         );
     }
     let DownPhase::Starting(request) = fixture.nexus.store.down(&at).unwrap().unwrap().phase else {
@@ -5273,7 +5374,7 @@ fi
     if ambiguous {
         assert!(
             proof.is_none(),
-            "transport loss cannot mint no-effect proof"
+            "ambiguous native responses cannot mint no-effect proof"
         );
     } else {
         let proof = proof.unwrap();
@@ -5294,7 +5395,7 @@ fi
         assert_eq!(pane_closes(), 1, "first close was refused");
     }
     assert_eq!(workspaces(), 1);
-    assert_eq!(starts(), 0);
+    assert_eq!(starts(), native_starts);
     assert_eq!(
         fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
         response
@@ -5316,12 +5417,15 @@ fi
         DownPhase::Starting(request.clone())
     );
     assert_eq!(workspaces(), 1, "Resume never starts a second launch");
-    assert_eq!(starts(), 0);
+    assert_eq!(starts(), native_starts);
 
     fs::remove_file(state.join("close-refused")).unwrap();
     if ambiguous {
         // Even positive pane absence alone cannot absolve unknown effects.
         fs::write(state.join("closed-7"), "").unwrap();
+        if unreadable {
+            fs::remove_file(state.join("harness")).unwrap();
+        }
     }
     assert_eq!(
         fixture
@@ -5336,7 +5440,7 @@ fi
         meta_signal_flow::Output::PermaflowReleased(at.clone())
     );
     assert_eq!(workspaces(), 1, "Release never starts a second launch");
-    assert_eq!(starts(), 0);
+    assert_eq!(starts(), native_starts);
     assert_eq!(
         fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
         response
@@ -5355,11 +5459,15 @@ fi
             DownPhase::Starting(request)
         );
         assert_eq!(fixture.nexus.dispatch(Input::Start(at)), response);
-        assert_eq!(
-            next_refusal_connection(state),
-            3,
-            "no retry after ambiguity"
-        );
+        if codex.is_some() {
+            assert_eq!(
+                next_refusal_connection(state),
+                3,
+                "no retry after ambiguity"
+            );
+        }
+        assert_eq!(starts(), native_starts, "no retry after ambiguity");
+        assert_eq!(workspaces(), 1, "no new pane after ambiguity");
         return;
     }
 
@@ -5389,7 +5497,14 @@ fi
     if let Some(setup) = &codex {
         script_another_codex_thread(&fixture, setup);
     } else {
-        harness_flags(&fixture, "");
+        match kind {
+            NoNativeFixture::ClaudeCommandTooLong => harness_flags(&fixture, ""),
+            NoNativeFixture::ClaudeEnvironmentReadinessRefused => {
+                fs::remove_file(state.join("wrong-claude-readiness")).unwrap();
+            }
+            NoNativeFixture::ClaudeSystemPromptFdRefused => {}
+            _ => unreachable!("only affirmative Claude cases can release custody"),
+        }
     }
     let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
     assert!(
@@ -5413,13 +5528,317 @@ fn claude_bare_pane_pre_submit_refusal_replays_until_release_proves_close() {
 }
 
 #[test]
+fn claude_pane_environment_readiness_refusal_keeps_exact_custody() {
+    refusal_before_native_launch(NoNativeFixture::ClaudeEnvironmentReadinessRefused);
+}
+
+#[test]
+fn claude_system_prompt_fd_refusal_keeps_exact_custody() {
+    refusal_before_native_launch(NoNativeFixture::ClaudeSystemPromptFdRefused);
+}
+
+#[test]
+fn claude_unreadable_reply_after_agent_start_never_proves_absence() {
+    refusal_before_native_launch(NoNativeFixture::ClaudeStartReplyUnreadable);
+}
+
+#[test]
 fn codex_pre_thread_init_refusal_replays_until_release_proves_close() {
     refusal_before_native_launch(NoNativeFixture::CodexInitializationRefused);
 }
 
 #[test]
+fn codex_thread_start_method_not_found_replays_until_exact_pane_proof() {
+    refusal_before_native_launch(NoNativeFixture::CodexThreadStartRpcRefused(-32601));
+}
+
+#[test]
+fn codex_generic_rpc_refusal_after_thread_start_does_not_prove_absence() {
+    refusal_before_native_launch(NoNativeFixture::CodexThreadStartRpcRefused(-32603));
+}
+
+#[test]
 fn codex_disconnect_after_thread_start_remains_fenced_even_if_pane_is_gone() {
     refusal_before_native_launch(NoNativeFixture::CodexThreadStartDisconnected);
+}
+
+/// Reserve actually runs the Claude flow-id helper before Open. A fixture
+/// latch there captures the exact Down.Starting request and can make the
+/// fake Herdr binary genuinely unspawnable before workspace/create.
+#[derive(Clone, Copy)]
+enum WorkspaceCreateFixture {
+    Unspawned,
+    RootGoneAfterReserve,
+    MissingTerminalAfterCreate,
+    UnreadableAfterCreate,
+    UnrecordedAfterCreate,
+}
+
+fn refused_workspace_create(kind: WorkspaceCreateFixture) {
+    use crate::event_wait::AwaitsDirectory;
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::store::down::{DownPhase, RecordsDown};
+    use crate::store::launch_no_pane::KeepsLaunchNoPane;
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::store::{ReadsCreatedLaunchPane, ReadsLaunchAttempt};
+    use crate::test_faults::{InjectsCrashes, RefusedWrite};
+    use crate::{Dispatches, DispatchesSerially};
+    use signal_flow::{Input, LaunchAttemptPhase, NativeLaunchStage, Output, StartRejection};
+    use std::time::{Duration, Instant};
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let state = &world.state;
+    let at = address(Model::Sol);
+    let root = state.join("launch-root");
+    fs::create_dir(&root).unwrap();
+    maintain_at_root(
+        &fixture,
+        at.clone(),
+        Some(meta_signal_flow::Root(root.to_string_lossy().into_owned())),
+    );
+    fs::write(state.join("restart-world"), "").unwrap();
+    let proved_no_workspace = matches!(
+        kind,
+        WorkspaceCreateFixture::Unspawned | WorkspaceCreateFixture::RootGoneAfterReserve
+    );
+    match kind {
+        WorkspaceCreateFixture::Unspawned => {
+            fs::write(state.join("remove-herdr-on-reserve"), "").unwrap();
+        }
+        WorkspaceCreateFixture::RootGoneAfterReserve => {
+            fs::write(state.join("remove-root-on-reserve"), "").unwrap();
+        }
+        WorkspaceCreateFixture::MissingTerminalAfterCreate => {
+            fs::write(state.join("workspace-create-missing-terminal"), "").unwrap();
+        }
+        WorkspaceCreateFixture::UnreadableAfterCreate => {
+            fs::write(state.join("workspace-create-unreadable"), "").unwrap();
+        }
+        WorkspaceCreateFixture::UnrecordedAfterCreate => {
+            fixture
+                .nexus
+                .store
+                .faults
+                .refuse_next(RefusedWrite::CreatedLaunchPane);
+        }
+    }
+
+    let helper = fixture.directory.path().join("native-transcripts/flow-id");
+    let mut script = fs::read_to_string(&helper).unwrap();
+    let release = Latch::closed(state.join("release-workspace-reserve"));
+    let hidden_herdr = state.join("herdr-unspawnable");
+    script.push_str(&format!(
+        r#"
+if [ -p '{latch}' ]; then
+    : > '{state}/workspace-reserve-entered'
+    timeout 10 sh -c ': < "$0"' '{latch}' || exit 1
+fi
+if [ -f '{state}/remove-herdr-on-reserve' ]; then
+    mv '{herdr}' '{hidden}' || exit 1
+    rm '{state}/remove-herdr-on-reserve'
+fi
+if [ -f '{state}/remove-root-on-reserve' ]; then
+    rmdir '{root}' || exit 1
+    rm '{state}/remove-root-on-reserve'
+fi
+"#,
+        latch = release.path.display(),
+        state = state.display(),
+        herdr = fixture.snapshot_program.display(),
+        hidden = hidden_herdr.display(),
+        root = root.display(),
+    ));
+    FixtureExecutable { path: helper }.install(&script);
+
+    let (response, request) = std::thread::scope(|scope| {
+        let start = scope.spawn(|| fixture.nexus.dispatch(Input::Start(at.clone())));
+        let entered = state.until_holds(Instant::now() + Duration::from_secs(5), &mut || {
+            state.join("workspace-reserve-entered").is_file()
+        });
+        let down = fixture.nexus.store.down(&at).unwrap();
+        release.release();
+        let response = start.join().unwrap();
+        assert!(entered, "the real Reserve was reached: {response:?}");
+        let DownPhase::Starting(request) = down.expect("exact issued Start fence").phase else {
+            panic!("Reserve did not have an exact Start owner");
+        };
+        (response, request)
+    });
+    drop(release);
+    let Output::StartRejected(rejection) = &response else {
+        panic!("workspace/create refused: {response:?}; {}", world.calls());
+    };
+    if matches!(kind, WorkspaceCreateFixture::UnrecordedAfterCreate) {
+        assert_eq!(*rejection, StartRejection::LaunchPersistenceRefused);
+    } else {
+        assert!(
+            matches!(rejection, StartRejection::NativeLaunchRefused(refusal)
+            if refusal.native_launch_stage == NativeLaunchStage::Open)
+        );
+    }
+    let attempt = fixture
+        .nexus
+        .store
+        .launch_attempt(&request.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        attempt.launch_attempt_phase,
+        LaunchAttemptPhase::NativeLaunchIntentRecorded
+    );
+    assert_eq!(
+        attempt
+            .native_launch_intent_option
+            .unwrap()
+            .launch_request_id,
+        request
+    );
+    assert!(attempt.native_launch_binding_option.is_none());
+    assert_eq!(fixture.nexus.store.opened_thread(&request.0).unwrap(), None);
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .recorded_launch_pane(&request.0)
+            .unwrap(),
+        None
+    );
+    let replay = || Input::StartProfile(attempt.launch_profile.clone());
+    let expected_phase = if proved_no_workspace {
+        DownPhase::Down
+    } else {
+        DownPhase::Starting(request.clone())
+    };
+    let assert_custody = |fixture: &NexusFixture| {
+        let store = &fixture.nexus.store;
+        assert_eq!(store.down(&at).unwrap().unwrap().phase, expected_phase);
+        assert_eq!(
+            store.completed_launch_no_pane(&request).unwrap(),
+            proved_no_workspace
+        );
+        let proof = store.launch_no_pane(&request).unwrap();
+        if proved_no_workspace {
+            let proof = proof.expect("affirmative no-workspace evidence survives reopen");
+            assert_eq!(proof.request, request);
+            assert_eq!(&proof.rejection, rejection);
+        } else {
+            assert!(proof.is_none(), "an unrecorded pane cannot mint a proof");
+        }
+    };
+    assert_custody(&fixture);
+    let workspaces = || {
+        world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("workspace create"))
+            .count()
+    };
+    assert_eq!(workspaces(), usize::from(!proved_no_workspace));
+    assert_eq!(world.claude_starts(), 0);
+    assert!(
+        !world.calls().contains("pane close"),
+        "no known pane may be closed"
+    );
+    if proved_no_workspace {
+        assert!(!state.join("workspace").exists());
+        match kind {
+            WorkspaceCreateFixture::Unspawned => {
+                assert!(hidden_herdr.is_file());
+                assert!(!fixture.snapshot_program.exists());
+                fs::rename(&hidden_herdr, &fixture.snapshot_program).unwrap();
+            }
+            WorkspaceCreateFixture::RootGoneAfterReserve => {
+                assert!(!root.exists());
+                fs::create_dir(&root).unwrap();
+            }
+            _ => unreachable!(),
+        }
+    } else {
+        assert_eq!(fs::read_to_string(state.join("workspace")).unwrap(), "7");
+        // The unknown effect remains fenced even when Herdr later reports
+        // an empty inventory: an absent mapping is not a no-create proof.
+        fs::write(state.join("closed-7"), "").unwrap();
+    }
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        response
+    );
+    fixture.restarted();
+    assert_custody(&fixture);
+    assert_eq!(
+        fixture.nexus.dispatch_meta(meta_signal_flow::Input::Resume),
+        meta_signal_flow::Output::Resumed
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::HoldPermaflow(at.clone())),
+        meta_signal_flow::Output::PermaflowHeld(at.clone()),
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::ReleasePermaflow(at.clone())),
+        meta_signal_flow::Output::PermaflowReleased(at.clone()),
+    );
+    assert_custody(&fixture);
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        response
+    );
+    assert_eq!(workspaces(), usize::from(!proved_no_workspace));
+    assert_eq!(world.claude_starts(), 0, "Resume/Release never opens again");
+
+    let separately_explicit = fixture.nexus.dispatch(Input::Start(at.clone()));
+    if proved_no_workspace {
+        assert!(
+            matches!(separately_explicit, Output::StartedDry(_)),
+            "{separately_explicit:?}; {}",
+            world.calls()
+        );
+        assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+        assert_eq!(world.claude_starts(), 1);
+    } else {
+        assert_eq!(separately_explicit, response);
+        assert_custody(&fixture);
+        assert_eq!(world.claude_starts(), 0);
+    }
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        response
+    );
+    assert_eq!(
+        workspaces(),
+        1,
+        "neither recovery nor same-request replay creates a second workspace"
+    );
+    assert!(!world.calls().contains("pane close"));
+}
+
+#[test]
+fn unspawned_herdr_create_gives_back_exact_down_start_custody() {
+    refused_workspace_create(WorkspaceCreateFixture::Unspawned);
+}
+
+#[test]
+fn root_disappearing_after_reserve_proves_no_workspace_was_created() {
+    refused_workspace_create(WorkspaceCreateFixture::RootGoneAfterReserve);
+}
+
+#[test]
+fn herdr_create_with_missing_terminal_keeps_unknown_workspace_effect_fenced() {
+    refused_workspace_create(WorkspaceCreateFixture::MissingTerminalAfterCreate);
+}
+
+#[test]
+fn unreadable_herdr_create_reply_keeps_unknown_workspace_effect_fenced() {
+    refused_workspace_create(WorkspaceCreateFixture::UnreadableAfterCreate);
+}
+
+#[test]
+fn unrecorded_herdr_pane_keeps_known_workspace_effect_fenced() {
+    refused_workspace_create(WorkspaceCreateFixture::UnrecordedAfterCreate);
 }
 
 /// A Codex launch as a Nexus that exited mid-way left it: reserved, its

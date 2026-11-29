@@ -330,6 +330,12 @@ pub(crate) trait ClosesBareLaunchPane {
 
 impl ClosesBareLaunchPane for HerdrCli {
     fn close_bare_launch_pane(&self, route: &HerdrRoute) -> bool {
+        if route.herdr_session_name.0.is_empty()
+            || route.herdr_pane_id.0.is_empty()
+            || route.herdr_terminal_id.0.is_empty()
+        {
+            return false;
+        }
         fn bare_inventory(herdr: &HerdrCli, route: &HerdrRoute) -> Option<bool> {
             let snapshot = herdr.snapshot(route)?;
             let agents = snapshot.pointer("/result/snapshot/agents")?.as_array()?;

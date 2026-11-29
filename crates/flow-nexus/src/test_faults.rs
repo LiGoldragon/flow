@@ -46,6 +46,8 @@ pub(crate) enum CrashPoint {
 /// The writes a refusal switch fails once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RefusedWrite {
+    /// Record the workspace/pane identity after Open answered.
+    CreatedLaunchPane,
     /// Record the exact binding after the native harness has attached.
     NativeLaunchBinding,
     /// A native hook and its current state, at their shared commit boundary.
@@ -106,6 +108,13 @@ pub(crate) trait PausesRefusalHandback {
     fn await_refusal_handback(&self);
 }
 
+/// Pause after the inner Start returned its refusal and before the outer
+/// Replace can take a settlement turn. No dispatch guard is held here.
+pub(crate) trait PausesOuterReplacement {
+    fn hold_outer_replacement(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
+    fn await_outer_replacement(&self);
+}
+
 /// Pause just after a tool Send has staged its queue write.
 pub(crate) trait PausesToolAdmission {
     fn hold_tool_admission(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
@@ -143,6 +152,7 @@ pub(crate) struct StoreFaults {
     fired: Condvar,
     ack_snapshot: Mutex<Option<HeldSnapshot>>,
     handback_snapshot: Mutex<Option<HeldSnapshot>>,
+    outer_replacement: Mutex<Option<HeldSnapshot>>,
     tool_snapshot: Mutex<Option<HeldSnapshot>>,
 }
 
@@ -163,6 +173,16 @@ impl PausesRefusalHandback for StoreFaults {
 
     fn await_refusal_handback(&self) {
         await_snapshot(&self.handback_snapshot);
+    }
+}
+
+impl PausesOuterReplacement for StoreFaults {
+    fn hold_outer_replacement(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        hold_snapshot(&self.outer_replacement)
+    }
+
+    fn await_outer_replacement(&self) {
+        await_snapshot(&self.outer_replacement);
     }
 }
 

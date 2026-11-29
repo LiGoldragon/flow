@@ -6,12 +6,15 @@ use super::address_hold::HoldsLaunchAddress;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
+use super::launch_no_pane::KeepsLaunchNoPane;
 use super::logical_delivery::StagesDownQueue;
 use super::native_absence::KeepsNativeAbsence;
 use super::pending_reap::ReassignsPendingReaps;
+use super::restart::RecordsRestarts;
 use super::{
     AnnouncesLaunchChanges, FlowStore, LaunchOutcome, ManagesMetaflowState, NamesLiveFlow,
-    ReadsFlowMemory, ReadsFlowStore, ReadsLaunchAttempt, RecordsLaunchOutcome, StoreError,
+    ReadsFlowMemory, ReadsFlowRows, ReadsFlowStore, ReadsLaunchAttempt, RecordsLaunchOutcome,
+    StoreError,
 };
 use crate::generated::memory::{Cause, Flow, Moment, Transition};
 use crate::reminding::CountsUnixSeconds;
@@ -19,7 +22,9 @@ use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::{Address, FlowId, FlowLifecycle, LaunchRequestId, Process};
+use signal_flow::{
+    Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchRequestId, Process,
+};
 
 pub(super) const TABLE: &str = "flow_nexus_down_permaflows";
 pub(super) const FAMILY: &str = "flow-nexus-down-permaflow";
@@ -77,6 +82,9 @@ impl DescribesDownTable for DownRecord {
 pub(crate) trait RecordsDown {
     fn down(&self, address: &Address) -> Result<Option<DownRecord>, StoreError>;
     fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError>;
+    /// Whether an in-flight TakeDown owns the observer's native close.
+    /// A competing identity or unreadable custody is not permission to close.
+    fn taking_down_owns_exit(&self, exiting: &FlowNode) -> Result<bool, StoreError>;
 
     /// Fence before close; a retry keeps the exact original target and crystals.
     /// A target of None represents TakeDown of an already-unoccupied address.
@@ -182,7 +190,11 @@ impl ChecksDownCustody for FlowStore {
         Ok(terminal
             && match opened {
                 Some(_) => self.completed_opened_cleanup(&request.0)?,
-                None => attempt.proves_pre_native() || self.completed_native_absence(request)?,
+                None => {
+                    attempt.proves_pre_native()
+                        || self.completed_native_absence(request)?
+                        || self.completed_launch_no_pane(request)?
+                }
             })
     }
 
@@ -233,6 +245,48 @@ impl RecordsDown for FlowStore {
             [row] => Ok(Some(row.clone())),
             _ => Err(StoreError::StateInvariant),
         }
+    }
+
+    fn taking_down_owns_exit(&self, exiting: &FlowNode) -> Result<bool, StoreError> {
+        let active = self
+            .engine
+            .match_records(QueryPlan::all(self.down_permaflows))?;
+        for record in active.records() {
+            if record.phase != DownPhase::TakingDown {
+                continue;
+            }
+            let Some(original) = &record.flow_id else {
+                continue;
+            };
+            if original == &exiting.flow_id {
+                if record.process.is_none()
+                    || !self.take_down_matches(&record.address, Some(&original.0))?
+                {
+                    return Err(StoreError::StateInvariant);
+                }
+                if let Some(birth) = self.seat_birth(&original.0)?
+                    && (record.process.as_ref() != Some(&birth.process)
+                        || !matches!(&exiting.herdr_route_selection,
+                            HerdrRouteSelection::Available(route) if *route == birth.herdr_route))
+                {
+                    return Err(StoreError::StateInvariant);
+                }
+                return Ok(true);
+            }
+            let Some(node) = self.flow_node(&original.0)? else {
+                return Err(StoreError::StateInvariant);
+            };
+            if matches!((&node.herdr_route_selection, &exiting.herdr_route_selection),
+                (HerdrRouteSelection::Available(pane), HerdrRouteSelection::Available(other))
+                    if pane.herdr_session_name == other.herdr_session_name
+                        && pane.herdr_pane_id == other.herdr_pane_id)
+            {
+                // TakeDown owns this physical pane ID. A foreign session
+                // or terminal cannot race a Close of that same pane.
+                return Err(StoreError::StateInvariant);
+            }
+        }
+        Ok(false)
     }
 
     fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError> {

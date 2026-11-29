@@ -400,10 +400,22 @@ impl ReadsPrintedText for std::process::ExitStatus {
 /// One `herdr` process: its words, its status and what it printed.
 impl Emittable<HerdrCli> for HerdrCommand {
     fn emit(&self, herdr: &HerdrCli) -> ProcessReply {
-        Command::new(&herdr.executable)
+        let child = match Command::new(&herdr.executable)
             .args(self.herdr_words())
-            .output()
-            .process_reply()
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => return ProcessReply::Unstarted(error.to_string()),
+        };
+        // After spawn the command might already have taken effect. A
+        // collection or wait error is not an affirmative non-submission.
+        match child.wait_with_output() {
+            Ok(output) => output.status.process_reply(output.stdout, output.stderr),
+            Err(error) => ProcessReply::Unreadable(error.to_string()),
+        }
     }
 }
 
@@ -470,7 +482,7 @@ impl Emittable<CancellableHerdr<'_>> for HerdrCommand {
         }
         match child.wait() {
             Ok(status) => status.process_reply(output, Vec::new()),
-            Err(error) => ProcessReply::Unstarted(error.to_string()),
+            Err(error) => ProcessReply::Unreadable(error.to_string()),
         }
     }
 }

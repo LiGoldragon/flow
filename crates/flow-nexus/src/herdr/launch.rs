@@ -60,6 +60,28 @@ pub trait CreatesHerdrLaunchPane {
     ) -> Result<HerdrPaneBinding, String>;
 }
 
+/// Affirmative knowledge that Open issued no workspace-create operation.
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NoPaneEvidence {
+    InvalidRoot,
+    RootNotUtf8,
+    WorkspaceProcessUnstarted,
+}
+
+#[derive(Debug)]
+pub(crate) enum OpenLaunchPaneFailure {
+    NotIssued(NoPaneEvidence, String),
+    Unresolved(String),
+}
+
+pub(crate) trait OpensLaunchPaneWithEvidence {
+    fn open_launch_pane(
+        &self,
+        launch: &ComposedLaunch,
+        root: &Path,
+    ) -> Result<HerdrPaneBinding, OpenLaunchPaneFailure>;
+}
+
 /// Starts the selected native interactive harness without a positional prompt.
 /// `reserved` is the FlowId Reserve claimed for this launch, if any: the
 /// harness is started with it as FLOW_ID in its environment and with the
@@ -1757,38 +1779,67 @@ impl CreatesHerdrLaunchPane for HerdrCli {
         launch: &ComposedLaunch,
         root: &Path,
     ) -> Result<HerdrPaneBinding, String> {
+        self.open_launch_pane(launch, root)
+            .map_err(|error| match error {
+                OpenLaunchPaneFailure::NotIssued(_, detail)
+                | OpenLaunchPaneFailure::Unresolved(detail) => detail,
+            })
+    }
+}
+
+impl OpensLaunchPaneWithEvidence for HerdrCli {
+    fn open_launch_pane(
+        &self,
+        launch: &ComposedLaunch,
+        root: &Path,
+    ) -> Result<HerdrPaneBinding, OpenLaunchPaneFailure> {
+        use OpenLaunchPaneFailure::{NotIssued, Unresolved};
         if !root.is_absolute() || !root.is_dir() {
-            return Err("configured metaflow root is not an absolute directory".into());
+            return Err(NotIssued(
+                NoPaneEvidence::InvalidRoot,
+                "configured metaflow root is not an absolute directory".into(),
+            ));
         }
+        let cwd = root.to_str().ok_or_else(|| {
+            NotIssued(
+                NoPaneEvidence::RootNotUtf8,
+                "configured metaflow root is not UTF-8".into(),
+            )
+        })?;
         let agent_name = launch.launch_agent_name();
         // No label: the agent name is internal, and the workspace is
         // labelled with the title once the Flow ID is claimed.
-        let response = HerdrCommand::in_session(
+        let reply = HerdrCommand::in_session(
             &launch.launch_profile.herdr_session_name,
             HerdrSessionCommand::CreateWorkspace(CreateWorkspace_Data {
-                working_directory: WorkingDirectory(
-                    root.to_str()
-                        .ok_or_else(|| "configured metaflow root is not UTF-8".to_owned())?
-                        .into(),
-                ),
+                working_directory: WorkingDirectory(cwd.into()),
                 launch_request_id: launch.launch_profile.launch_request_id.clone(),
                 focus: Focus::Unfocused,
             }),
         )
-        .emit(self)
-        .json()?;
+        .emit(self);
+        if let ProcessReply::Unstarted(error) = &reply {
+            return Err(NotIssued(
+                NoPaneEvidence::WorkspaceProcessUnstarted,
+                format!("Herdr could not start: {error}"),
+            ));
+        }
+        let response = reply.json().map_err(Unresolved)?;
         let workspace = response
             .pointer("/result/workspace/workspace_id")
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| "Herdr workspace create returned no workspace id".to_owned())?;
+            .filter(|identity| !identity.is_empty())
+            .ok_or_else(|| Unresolved("Herdr workspace create returned no workspace id".into()))?;
         let pane = response
             .pointer("/result/root_pane/pane_id")
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| "Herdr workspace create returned no root pane id".to_owned())?;
+            .filter(|identity| !identity.is_empty())
+            .ok_or_else(|| Unresolved("Herdr workspace create returned no root pane id".into()))?;
         let terminal = response
             .pointer("/result/root_pane/terminal_id")
             .and_then(serde_json::Value::as_str)
-            .ok_or_else(|| "Herdr workspace create returned no terminal id".to_owned())?;
+            .filter(|identity| !identity.is_empty())
+            .ok_or_else(|| Unresolved("Herdr workspace create returned no terminal id".into()))?;
         Ok(HerdrPaneBinding {
             launch_request_id: launch.launch_profile.launch_request_id.clone(),
             herdr_session_name: launch.launch_profile.herdr_session_name.clone(),
@@ -1894,13 +1945,13 @@ impl ConstructsHarnessCommand for HerdrCli {
     ) -> Result<HerdrCommand, SpawnFailure> {
         self.executable
             .to_str()
-            .ok_or_else(|| SpawnFailure::Unattempted("Herdr path must be valid UTF-8".into()))?;
+            .ok_or_else(|| SpawnFailure::NotSubmitted("Herdr path must be valid UTF-8".into()))?;
         let configured_harness_arguments = ConfiguredHarnessArguments(harness_arguments.to_vec());
         let command_line = match launch.harness_kind {
             HarnessKind::Claude => {
                 let required = |value: Option<String>, name: &str| {
                     value.ok_or_else(|| {
-                        SpawnFailure::Unattempted(format!("Claude command needs {name}"))
+                        SpawnFailure::NotSubmitted(format!("Claude command needs {name}"))
                     })
                 };
                 HarnessCommandLine::Claude(ClaudeCommandLine {
@@ -2003,7 +2054,10 @@ impl SpawnsNativeHarness for HerdrCli {
             eprintln!("flow-nexus: title not shown before the agent ran: {error}");
         }
         if launch.harness_kind == HarnessKind::Claude {
-            self.prepare_claude_pane_environment(launch, pane, reserved)?;
+            // The environment commands only prepare and read the shell.
+            // Even a lost marker cannot have submitted Agent.Start.
+            self.prepare_claude_pane_environment(launch, pane, reserved)
+                .map_err(SpawnFailure::NotSubmitted)?;
         }
         // The program Herdr types first: Herdr's own name for the kind, or
         // the configured Codex client.
@@ -2028,7 +2082,10 @@ impl SpawnsNativeHarness for HerdrCli {
             None
         };
         let prompt_fd = if launch.harness_kind == HarnessKind::Claude {
-            Some(self.hold_system_prompt(launch)?)
+            Some(
+                self.hold_system_prompt(launch)
+                    .map_err(SpawnFailure::NotSubmitted)?,
+            )
         } else {
             None
         };
@@ -2081,8 +2138,11 @@ pub enum SpawnFailure {
     Refused(signal_flow::SpawnRefusalCause),
     #[error("the native command was refused before submission")]
     RefusedBeforeSubmit(signal_flow::SpawnRefusalCause),
+    /// Affirmative local evidence: Agent.Start was not submitted.
     #[error("{0}")]
     NotSubmitted(String),
+    /// No affirmative evidence: the reply can be after the effect, or
+    /// the launch did not establish exact identity.
     #[error("{0}")]
     Unattempted(String),
 }
@@ -2178,12 +2238,39 @@ pub(crate) trait HoldsSystemPrompt {
     fn held_system_prompt_path(&self, launch_request_id: &str) -> Option<String>;
 }
 
+#[cfg(test)]
+thread_local! {
+    static REFUSE_SYSTEM_PROMPT_ALLOCATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_refused_system_prompt_allocation<T>(start: impl FnOnce() -> T) -> T {
+    REFUSE_SYSTEM_PROMPT_ALLOCATION.with(|refuse| {
+        assert!(
+            !refuse.replace(true),
+            "system prompt allocation fault already armed"
+        );
+        let result = start();
+        assert!(
+            !refuse.replace(false),
+            "start did not attempt descriptor allocation"
+        );
+        result
+    })
+}
+
 impl HoldsSystemPrompt for HerdrCli {
     fn hold_system_prompt(&self, launch: &ComposedLaunch) -> Result<String, String> {
         use std::os::fd::AsRawFd;
-        let descriptor =
+        let allocate = || {
+            #[cfg(test)]
+            if REFUSE_SYSTEM_PROMPT_ALLOCATION.with(|refuse| refuse.replace(false)) {
+                return Err(rustix::io::Errno::MFILE);
+            }
             rustix::fs::memfd_create("flow-system-prompt", rustix::fs::MemfdFlags::CLOEXEC)
-                .map_err(|error| format!("cannot create the in-memory system prompt: {error}"))?;
+        };
+        let descriptor = allocate()
+            .map_err(|error| format!("cannot create the in-memory system prompt: {error}"))?;
         let mut file = File::from(descriptor);
         file.write_all(launch.system_prompt.system_prompt_text.0.as_bytes())
             .map_err(|error| format!("cannot write the in-memory system prompt: {error}"))?;
@@ -3396,6 +3483,57 @@ printf '%s\n' "$alias"
         assert_eq!(
             adapter.held_system_prompt_path(&launch.launch_profile.launch_request_id.0),
             None
+        );
+    }
+
+    #[test]
+    fn invalid_open_root_issues_no_workspace_create() {
+        let launch = launch(HarnessKind::Claude);
+        let (root, adapter) = fixture_herdr(
+            "claude",
+            "12345678-1234-4abc-8def-123456789abc",
+            "1234567812344abc8def123456789abc",
+            &launch.launch_agent_name(),
+        );
+        assert_eq!(
+            adapter.create_launch_pane_in(&launch, &root.path().join("absent-root")),
+            Err("configured metaflow root is not an absolute directory".into())
+        );
+        assert!(!root.path().join("calls").exists());
+    }
+
+    #[test]
+    fn workspace_create_may_run_without_returning_an_exact_terminal() {
+        let launch = launch(HarnessKind::Codex);
+        let (root, adapter) = fixture_herdr(
+            "codex",
+            "12345678-1234-4abc-8def-123456789abc",
+            "1234567812344abc8def123456789abc",
+            &launch.launch_agent_name(),
+        );
+        let submitted = root.path().join("create-submitted");
+        FixtureExecutable {
+            path: adapter.executable.clone(),
+        }
+        .install(&format!(
+            r#"#!/bin/sh
+case "$*" in
+  *"workspace create"*)
+    : > '{}'
+    printf '%s\n' '{{"result":{{"workspace":{{"workspace_id":"w7"}},"root_pane":{{"pane_id":"w7:p1","terminal_id":""}}}}}}'
+    ;;
+  *) exit 1 ;;
+esac
+"#,
+            submitted.display(),
+        ));
+        assert_eq!(
+            adapter.create_launch_pane_in(&launch, root.path()),
+            Err("Herdr workspace create returned no terminal id".into())
+        );
+        assert!(
+            submitted.is_file(),
+            "rejection happened after workspace create"
         );
     }
 

@@ -15,7 +15,7 @@ use crate::herdr::launch::{ChecksComposedLaunch, ObservesNativeLaunchBinding};
 use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
 use crate::performing::ClassifiesNativeLaunchFailure;
-use crate::performing::{Performs, PerformsSpawnWithEvidence};
+use crate::performing::{Performs, PerformsOpenWithEvidence, PerformsSpawnWithEvidence};
 use crate::send_tool::{AdmitsLiveReplacement, KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
@@ -27,6 +27,7 @@ use crate::store::events::RecordsHarnessEvents;
 use crate::store::launch_cleanup::{
     CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups, LaunchCleanup,
 };
+use crate::store::launch_no_pane::{KeepsLaunchNoPane, NoPaneEvidence};
 use crate::store::metaflow::TakesLaunchAddress;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence, NativeAbsenceRecord};
@@ -402,6 +403,10 @@ impl LaunchesFlows for RunningNexus {
             Ok(None) => {}
             Err(_) => return self.unsettled_launch_refusal(&launch_request_id.0),
         }
+        match self.store.launch_no_pane(&launch_request_id) {
+            Ok(None) => {}
+            _ => return self.unsettled_launch_refusal(&launch_request_id.0),
+        }
         // A stored wake cohort names a historical automatic attempt. It
         // cannot start natively, nor can a different Start race the cohort's
         // unresolved possible effect. Reconciliation owns that old attempt.
@@ -749,7 +754,8 @@ impl LaunchesFlows for RunningNexus {
             &self.store.faults,
             crate::test_faults::CrashPoint::AfterFreshReservation,
         );
-        if launch.launch_profile.flow_id_option.is_some() {
+        let replacing = launch.launch_profile.flow_id_option.is_some();
+        if replacing {
             _launch_effect.admit_replacement();
         }
         let response = self.launch_reserved(
@@ -767,6 +773,11 @@ impl LaunchesFlows for RunningNexus {
                 Ok(None) => {}
                 Err(_) => return self.unsettled_launch_refusal(&launch_request_id.0),
             }
+            match self.store.launch_no_pane(&launch_request_id) {
+                Ok(Some(_)) => return Output::StartRejected(rejection),
+                Ok(None) => {}
+                Err(_) => return self.unsettled_launch_refusal(&launch_request_id.0),
+            }
             if harness_kind == HarnessKind::Codex {
                 return self.refuse_codex_launch(&launch_request_id.0, &model, rejection);
             }
@@ -778,6 +789,13 @@ impl LaunchesFlows for RunningNexus {
             );
             if let Some(flow_id) = reserved {
                 let _ = self.perform(Operation::Release(flow_id));
+            }
+            // Close may refuse and leave Ack's unconfirmed successor
+            // holding the Address. Settle the handback under dispatch
+            // before dropping this invocation's exact admission lease.
+            // No dispatch turn was held over native Close or Release.
+            if replacing {
+                return self.settle(&launch_request_id.0, Output::StartRejected(rejection));
             }
             return Output::StartRejected(rejection);
         }
@@ -812,12 +830,24 @@ impl LaunchesFlows for RunningNexus {
         {
             return persistence();
         }
-        let pane = match self.perform(Operation::Open(Open_Data {
+        let (opened, no_pane) = self.open_with_evidence(Open_Data {
             composed_launch: launch.clone(),
             root: root.clone(),
-        })) {
+        });
+        let pane = match opened {
             Outcome::Opened(pane) => pane,
-            outcome => return Self::native_refused(NativeLaunchStage::Open, outcome),
+            outcome => {
+                let response = Self::native_refused(NativeLaunchStage::Open, outcome);
+                if let (Some(proof), Output::StartRejected(rejection)) = (no_pane, &response) {
+                    return self.refuse_launch_without_pane(
+                        &launch.launch_profile.launch_request_id,
+                        proof,
+                        rejection.clone(),
+                        reserved,
+                    );
+                }
+                return response;
+            }
         };
         if !self.store.record_created_launch_pane(pane).unwrap_or(false) {
             return persistence();
@@ -1156,6 +1186,18 @@ impl LaunchesFlows for RunningNexus {
             ))
         };
         let launch_request_id = profile.launch_request_id.clone();
+        let settle_replacement = |response| {
+            #[cfg(test)]
+            if matches!(
+                &response,
+                Output::StartRejected(_)
+                    | Output::ReplaceRejected(ReplaceRejection::LaunchRefused(_))
+            ) {
+                use crate::test_faults::PausesOuterReplacement;
+                self.store.faults.await_outer_replacement();
+            }
+            Self::as_replacement(self.settle(&launch_request_id.0, response))
+        };
         let Some(predecessor) = profile.flow_id_option.clone() else {
             return refused(ReplaceRejection::PredecessorAbsent);
         };
@@ -1166,7 +1208,7 @@ impl LaunchesFlows for RunningNexus {
                     return Self::as_replacement(settled);
                 }
                 let response = self.start(profile, origin);
-                return Self::as_replacement(self.settle(&launch_request_id.0, response));
+                return settle_replacement(response);
             }
             Ok(None) => {}
             Err(_) => return persistence(),
@@ -1225,7 +1267,7 @@ impl LaunchesFlows for RunningNexus {
             return persistence();
         }
         let response = self.start(profile, origin);
-        Self::as_replacement(self.settle(&launch_request_id.0, response))
+        settle_replacement(response)
     }
 
     fn launch_status(&self, launch_request_id: &str) -> Output {
@@ -1331,6 +1373,13 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
             .chain(
                 self.store
                     .native_absences()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|row| row.request),
+            )
+            .chain(
+                self.store
+                    .launches_without_panes()
                     .unwrap_or_default()
                     .into_iter()
                     .map(|row| row.request),
@@ -1592,6 +1641,83 @@ impl CleansAbsentNativeLaunches for RunningNexus {
             self.clean_absent_native_pane(&plan);
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
             if matches!(self.store.completed_native_absence(request), Ok(true)) {
+                let _ = self.store.release_down_start(address, request);
+            }
+        }
+        true
+    }
+}
+
+trait SettlesLaunchesWithoutPanes {
+    fn refuse_launch_without_pane(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+        proof: NoPaneEvidence,
+        rejection: StartRejection,
+        reserved: Option<String>,
+    ) -> Output;
+    fn resume_launches_without_panes(&self, address: &Address) -> bool;
+}
+
+impl SettlesLaunchesWithoutPanes for RunningNexus {
+    fn refuse_launch_without_pane(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+        proof: NoPaneEvidence,
+        rejection: StartRejection,
+        reserved: Option<String>,
+    ) -> Output {
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let response = match self
+            .store
+            .begin_launch_no_pane(request, proof, rejection.clone())
+        {
+            Ok(_) => self.settle_guarded(&request.0, Output::StartRejected(rejection), &turn),
+            Err(error) => {
+                eprintln!(
+                    "flow-nexus: launch {} no-pane proof not recorded: {error}",
+                    request.0
+                );
+                self.unsettled_launch_refusal(&request.0)
+            }
+        };
+        drop(turn);
+        if let Some(flow_id) = reserved {
+            let _ = self.perform(Operation::Release(signal_flow::FlowId(flow_id)));
+        }
+        response
+    }
+
+    fn resume_launches_without_panes(&self, address: &Address) -> bool {
+        use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
+        let Ok(plans) = self.store.launches_without_panes() else {
+            return false;
+        };
+        for candidate in plans {
+            let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if self.held() || self.permaflow_held(address.clone()) {
+                return false;
+            }
+            let request = &candidate.request;
+            let Ok(Some(attempt)) = self.store.launch_attempt(&request.0) else {
+                continue;
+            };
+            if attempt.launch_profile.address != *address {
+                continue;
+            }
+            let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
+                continue;
+            };
+            if !matches!(self.store.launch_no_pane(request), Ok(Some(plan)) if plan == candidate) {
+                continue;
+            }
+            let _effect = self.waking.effect(address.clone());
+            self.settle_guarded(
+                &request.0,
+                Output::StartRejected(candidate.rejection),
+                &turn,
+            );
+            if matches!(self.store.completed_launch_no_pane(request), Ok(true)) {
                 let _ = self.store.release_down_start(address, request);
             }
         }
@@ -2024,7 +2150,9 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
         if self.held() || self.permaflow_held(address.clone()) {
             return false;
         }
-        if !self.resume_absent_native_cleanup(&address) {
+        if !self.resume_launches_without_panes(&address)
+            || !self.resume_absent_native_cleanup(&address)
+        {
             return false;
         }
         let opened = match self.store.opened_threads() {

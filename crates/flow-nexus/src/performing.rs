@@ -17,8 +17,9 @@ use crate::generated::operation::{
 };
 use crate::generated::starter::DerivesHarness;
 use crate::herdr::launch::{
-    CreatesHerdrLaunchPane, NativeTargetRefusal, ObservesNativeLaunchBinding, SpawnFailure,
-    StartsConfiguredNativeHerdrHarness, SubmitsStartupPart, TitleRefusal, TitlesNativeFlow,
+    NativeTargetRefusal, NoPaneEvidence, ObservesNativeLaunchBinding, OpenLaunchPaneFailure,
+    OpensLaunchPaneWithEvidence, SpawnFailure, StartsConfiguredNativeHerdrHarness,
+    SubmitsStartupPart, TitleRefusal, TitlesNativeFlow,
 };
 use crate::herdr::{OperatesHerdrPane, ReadsHerdrPanes};
 use crate::launching::ResolvesLaunchRoot;
@@ -38,6 +39,36 @@ use signal_flow::{
     HarnessKind, LaunchAttemptReservation, NativeLaunchFailure, NativeLaunchRefusal,
     NativeLaunchStage, Output, StartRejection,
 };
+
+/// Performs Open while retaining affirmative evidence before workspace creation.
+pub(crate) trait PerformsOpenWithEvidence {
+    fn open_with_evidence(&self, open: Open_Data) -> (Outcome, Option<NoPaneEvidence>);
+}
+
+impl PerformsOpenWithEvidence for RunningNexus {
+    fn open_with_evidence(
+        &self,
+        Open_Data {
+            composed_launch,
+            root,
+        }: Open_Data,
+    ) -> (Outcome, Option<NoPaneEvidence>) {
+        match self
+            .herdr
+            .open_launch_pane(&composed_launch, std::path::Path::new(&root.0))
+        {
+            Ok(pane) => (Outcome::Opened(pane), None),
+            Err(OpenLaunchPaneFailure::NotIssued(proof, detail)) => (
+                NativeLaunchRefusal::refused(NativeLaunchStage::Open, detail),
+                Some(proof),
+            ),
+            Err(OpenLaunchPaneFailure::Unresolved(detail)) => (
+                NativeLaunchRefusal::refused(NativeLaunchStage::Open, detail),
+                None,
+            ),
+        }
+    }
+}
 
 /// Perform Spawn without erasing the decision made at the native boundary.
 pub(crate) trait PerformsSpawnWithEvidence {
@@ -394,16 +425,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                 Ok(_) => Outcome::Failed(Failed_Data::Unstarted),
                 Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
             },
-            Operation::Open(Open_Data {
-                composed_launch,
-                root,
-            }) => match self
-                .herdr
-                .create_launch_pane_in(&composed_launch, std::path::Path::new(&root.0))
-            {
-                Ok(pane) => Outcome::Opened(pane),
-                Err(error) => NativeLaunchRefusal::refused(NativeLaunchStage::Open, error),
-            },
+            Operation::Open(open) => self.open_with_evidence(open).0,
             Operation::Spawn(PaneLaunch {
                 composed_launch,
                 root,
@@ -416,7 +438,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                 // and named with its title, then the TUI attaches to it while
                 // it is idle; its first turn is started at Submit, once the
                 // pane is bound.
-                let mut progress = ThreadOpenProgress::NotSent;
+                let mut progress = ThreadOpenProgress::NoThread;
                 let opened = match composed_launch.harness_kind {
                     HarnessKind::Codex => match self
                         .codex_endpoints
@@ -476,7 +498,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                                 "flow-nexus: launch {} Codex thread startup refused: {error}",
                                 composed_launch.launch_profile.launch_request_id.0
                             );
-                            *spawn_absence = (progress == ThreadOpenProgress::NotSent)
+                            *spawn_absence = (progress == ThreadOpenProgress::NoThread)
                                 .then_some(NativeAbsence::CodexThreadNotOpened);
                             return NativeLaunchRefusal {
                                 native_launch_stage: NativeLaunchStage::CodexThread,
@@ -846,7 +868,17 @@ impl PerformsInParts for RunningNexus {
                 Outcome::Failed(Failed_Data::Restarting)
             }
             Record_Data::Exited(flow_id) => {
-                let node = self.store.flow_node(&flow_id.0).ok().flatten();
+                use crate::store::down::RecordsDown;
+                // Read the custodian before recording exit moves Awake to
+                // Asleep. Its exact TakingDown fence owns native teardown;
+                // this observer still records Exited but doesn't race Close
+                // or probe Herdr while holding dispatch for that same seat.
+                let node = self
+                    .store
+                    .flow_node(&flow_id.0)
+                    .ok()
+                    .flatten()
+                    .filter(|node| matches!(self.store.taking_down_owns_exit(node), Ok(false)));
                 let recorded = self.store.record_exited(&flow_id.0).recorded();
                 if recorded == Outcome::Recorded
                     && let Some(node) = node

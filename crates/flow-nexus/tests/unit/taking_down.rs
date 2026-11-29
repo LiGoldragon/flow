@@ -473,15 +473,46 @@ fn start_address_from_no_crystals_confirms_without_native_prompt() {
 
 #[test]
 fn take_down_fences_only_its_address_while_native_close_is_held() {
+    take_down_with_session_end(CloseInterleave::ExactExit);
+}
+
+#[test]
+fn take_down_exit_cannot_validate_a_foreign_lineage() {
+    take_down_with_session_end(CloseInterleave::ForeignLineage);
+}
+
+#[test]
+fn take_down_exit_cannot_validate_a_rebound_birth() {
+    take_down_with_session_end(CloseInterleave::ReboundBirth);
+}
+
+#[derive(Clone, Copy)]
+enum CloseInterleave {
+    ExactExit,
+    ForeignLineage,
+    ReboundBirth,
+}
+
+/// The real attributed Claude SessionEnd reaches Record.Exited under dispatch
+/// while its pane is still owned and the original TakeDown Close is latched.
+fn take_down_with_session_end(interleave: CloseInterleave) {
+    use super::restarting::born_at_route;
     use super::send_tool::tool_call;
     use crate::event_wait::AwaitsDirectory;
     use crate::fixture_executable::{FixtureExecutable, InstallsScript};
     use crate::generated::memory::{SeatActivity, SeatStanding};
     use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome, Target};
+    use crate::herdr::{PanePresence, ReadsHerdrPanes};
+    use crate::reporting::RecordsReports;
+    use crate::restarting::FencesSeatEvents;
     use crate::sending::SendsRequests;
-    use crate::store::current_seat::RecordsCurrentSeats;
+    use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
+    use crate::store::restart::RecordsRestarts;
     use crate::store::send_call::KeepsSendCalls;
-    use signal_flow::{PrivateSendResponse, SendRequest, SendableMessage, SendableRequest};
+    use signal_flow::{
+        Event, FlowLifecycle, NativeSessionId, PrivateSendResponse, Report_Data, SendRequest,
+        SendableMessage, SendableRequest, TakeDownRejection,
+    };
     use std::fs;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
@@ -498,6 +529,27 @@ fn take_down_fences_only_its_address_while_native_close_is_held() {
     b.topic = flow_ethos::Topic("otherTakeDownTarget".into());
     let nexus = &fixture.nexus;
     let store = &nexus.store;
+    let pid = fs::read_to_string(world.fresh.state.join("old-pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let original_process = crate::store::FlowStore::process_identity_for_pid(pid).unwrap();
+    let original_birth = match store.seat_birth(&old.0).unwrap() {
+        Some(birth) => birth,
+        None => {
+            let birth = born_at_route(&fixture, original_process.clone());
+            store
+                .record_observation(&old.0, Some(SeatStanding::Alive(SeatActivity::Resting)))
+                .unwrap();
+            birth
+        }
+    };
+    assert_eq!(original_birth.process, original_process);
+    let original_node = store.flow_node(&old.0).unwrap().unwrap();
+    let mut original_lineage = store.metaflow(&a).unwrap().unwrap();
+    original_lineage.past.0 = vec![flow_ethos::FlowId("first-history".into())];
+    store.seed_metaflow(original_lineage);
     let mut other = fixture.node();
     other.flow_id = flow_ethos::FlowId("b0b111".into());
     other.session_id = signal_flow::SessionId("fixture-unrelated-session".into());
@@ -525,7 +577,7 @@ fn take_down_fences_only_its_address_while_native_close_is_held() {
       : > "$S/take-down-close-entered"
       n=0
       while [ ! -f "$S/take-down-close-released" ]; do
-        n=$((n+1)); [ "$n" -lt 300 ] || exit 75; sleep 0.02
+        n=$((n+1)); [ "$n" -lt 450 ] || exit 75; sleep 0.02
       done
     fi"#,
         1,
@@ -534,7 +586,7 @@ fn take_down_fences_only_its_address_while_native_close_is_held() {
         path: fixture.snapshot_program.clone(),
     }
     .install(&latched);
-    let before_a = store.metaflow(&a).unwrap();
+    let before_a = store.metaflow(&a).unwrap().unwrap();
     let a_deliveries = || {
         store
             .read_every_delivery_snapshot(None)
@@ -580,6 +632,69 @@ fn take_down_fences_only_its_address_while_native_close_is_held() {
         let fenced = store.down(&a).unwrap().unwrap();
         assert_eq!(fenced.phase, DownPhase::TakingDown);
         assert_eq!(fenced.flow_id.as_ref(), Some(&old));
+        assert_eq!(fenced.process.as_ref(), Some(&original_process));
+        assert_eq!(
+            nexus.herdr.pane_presence(&original_node),
+            PanePresence::Present
+        );
+        let (observed, observation) = mpsc::channel();
+        let event = Event::Ended(Some(NativeSessionId(original_node.session_id.0.clone())));
+        let hook_flow = old.clone();
+        let hook_birth = original_process.clone();
+        scope.spawn(move || {
+            assert!(nexus.report_acts(&hook_flow.0, Some(&hook_birth)));
+            let reply = nexus.report(Report_Data {
+                flow_id: hook_flow.clone(),
+                process_option: Some(hook_birth),
+                event: event.clone(),
+            });
+            assert_eq!(reply, Output::Reported);
+            nexus.after_attributed_report(&hook_flow, &event);
+            let _ = observed.send(());
+        });
+        let ended_before_unlatch = observation.recv_timeout(Duration::from_secs(2));
+        if ended_before_unlatch.is_ok() {
+            assert_eq!(
+                store.flow_node(&old.0).unwrap().unwrap().flow_lifecycle,
+                FlowLifecycle::Exited
+            );
+            assert!(matches!(
+                store.seat_decision(&old.0).unwrap(),
+                SeatDecision::Observed(SeatStanding::Ended)
+            ));
+            let mut ended = store.metaflow(&a).unwrap().unwrap();
+            assert_eq!(ended.state, flow_ethos::State::Asleep);
+            assert_eq!(
+                ended.past.0,
+                vec![flow_ethos::FlowId("first-history".into()), old.clone()]
+            );
+            let _turn = nexus.dispatch_gate.lock().unwrap();
+            match interleave {
+                CloseInterleave::ExactExit => {}
+                CloseInterleave::ForeignLineage => {
+                    // Same terminal seat id isn't authorization to discard a
+                    // second lineage change that the Exit could not produce.
+                    ended
+                        .past
+                        .0
+                        .insert(1, flow_ethos::FlowId("foreign-history".into()));
+                    store.seed_metaflow(ended);
+                }
+                CloseInterleave::ReboundBirth => {
+                    let rebound =
+                        crate::store::FlowStore::process_identity_for_pid(std::process::id())
+                            .unwrap();
+                    assert_ne!(rebound, original_process);
+                    let birth = born_at_route(&fixture, rebound);
+                    assert_eq!(store.seat_birth(&old.0).unwrap(), Some(birth));
+                    // Keep the same durable Exited and terminal standing. A
+                    // different birth alone has to invalidate Close proof.
+                    store
+                        .record_observation(&old.0, Some(SeatStanding::Ended))
+                        .unwrap();
+                }
+            }
+        }
 
         let (a_sender, a_reader) = mpsc::channel();
         let (b_sender, b_reader) = mpsc::channel();
@@ -597,13 +712,14 @@ fn take_down_fences_only_its_address_while_native_close_is_held() {
         });
         let while_closed_a = a_reader.recv_timeout(Duration::from_secs(2));
         let while_closed_b = b_reader.recv_timeout(Duration::from_secs(2));
-        let a_unchanged =
-            store.metaflow(&a).unwrap() == before_a && a_deliveries() == before_a_deliveries;
+        let a_unchanged = store.metaflow(&a).unwrap().unwrap().queue == before_a.queue
+            && a_deliveries() == before_a_deliveries;
         let tool_a_not_kept = store.send_call(&a_tool_key).unwrap().is_none();
         let still_fenced = store.down(&a).unwrap().as_ref() == Some(&fenced);
         // Always unblock the fake before a failed timing assertion unwinds.
         fs::write(world.fresh.state.join("take-down-close-released"), "").unwrap();
         let taken = take_down.join().unwrap();
+        ended_before_unlatch.expect("exact SessionEnd recorded without another native Close");
         let (a_ordinary, a_tool) = while_closed_a.expect("A rejected before Close returned");
         let (b_ordinary, b_tool) = while_closed_b.expect("B admitted before A's Close returned");
         assert!(a_unchanged && tool_a_not_kept && still_fenced);
@@ -631,15 +747,32 @@ fn take_down_fences_only_its_address_while_native_close_is_held() {
             .expect("exact B ID kept");
         assert_eq!(delivery.delivery_state, signal_flow::DeliveryState::Queued);
     }
-    assert_eq!(
-        taken,
-        Output::TakenDown(a.clone()),
-        "{}",
-        world.fresh.calls()
-    );
     let down = store.down(&a).unwrap().unwrap();
-    assert_eq!(down.phase, DownPhase::Down);
+    match interleave {
+        CloseInterleave::ExactExit => {
+            assert_eq!(
+                taken,
+                Output::TakenDown(a.clone()),
+                "{}",
+                world.fresh.calls()
+            );
+            assert_eq!(down.phase, DownPhase::Down);
+            assert_eq!(current(&fixture, &a), Current_Data::Down);
+            assert_eq!(
+                fixture.nexus.dispatch(Input::TakeDown(a.clone())),
+                Output::TakenDown(a.clone())
+            );
+        }
+        CloseInterleave::ForeignLineage | CloseInterleave::ReboundBirth => {
+            assert_eq!(
+                taken,
+                Output::TakeDownRejected(TakeDownRejection::CustodyUnresolved)
+            );
+            assert_eq!(down.phase, DownPhase::TakingDown);
+        }
+    }
     assert_eq!(down.flow_id, Some(old));
+    assert_eq!(down.process, Some(original_process));
     let after = native_effects(&world.fresh);
     assert_eq!(&after[..native_before.len()], &native_before);
     assert_eq!(after.len(), native_before.len() + 1);

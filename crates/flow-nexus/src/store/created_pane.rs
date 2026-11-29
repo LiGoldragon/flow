@@ -48,6 +48,13 @@ impl RecordsCreatedLaunchPane for FlowStore {
         {
             return Ok(false);
         }
+        #[cfg(test)]
+        if crate::test_faults::InjectsCrashes::refused_now(
+            &self.faults,
+            crate::test_faults::RefusedWrite::CreatedLaunchPane,
+        ) {
+            return Err(StoreError::StateInvariant);
+        }
         self.engine.assert(Assertion::new(
             self.launch_panes,
             StoredLaunchPane {

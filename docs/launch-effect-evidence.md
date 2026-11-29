@@ -1,0 +1,62 @@
+# Launch effect evidence
+
+The launch request, its durable native intent, and its recorded pane identity
+are separate from the native seat. After durable native intent, a terminal
+refusal does not by itself release `Down.Starting` or let a failed
+replacement's original queue settle. The two affirmative proof paths are
+recorded before settlement:
+
+- `LaunchNoPaneRecord` proves Open never issued workspace creation. It names
+  the exact request, native intent, and expected Start or Replace refusal.
+  No pane is invented or closed. Boot, Resume and Release can settle the
+  recorded refusal under exact launch ownership without repeating Open.
+- `NativeAbsence` proves no Claude Agent.Start or no Codex thread creation
+  where a pane was already recorded. Its separate pane step requires the
+  exact Bare pane to be closed and read back gone, or positive absence in
+  a complete Herdr inventory. Missing Binding or opened-thread rows do not
+  prove native absence.
+
+| Boundary and source | Result | Evidence and custody |
+| --- | --- | --- |
+| Both, `launching.rs::launch_reserved`, authorization / recording native intent | No intent recorded | Existing pre-native handling; neither Open nor Spawn is issued. |
+| Both, `herdr/launch.rs::open_launch_pane`, before workspace-create process starts | Invalid/non-UTF-8 root, or OS process spawn failure | **Definite unissued Open.** Persist no-pane proof after durable intent, then settle its exact refusal. Failure to persist the plan leaves the launch pending. Completed proof can release exact Down or failed-Refresh custody without a pane. |
+| Both, same workspace-create after process spawn | Non-success, lost/unreadable reply, or missing/empty workspace, pane, or terminal ID | A workspace or pane may exist. No no-pane proof, guessed identity, or retry; fresh inventory without that identity cannot prove creation did not happen. |
+| Both, `launching.rs::launch_reserved`, after Open returns an exact identity but before Spawn | Pane record or start-request write refused | This invocation did not issue Spawn, but Open was issued. An unrecorded exact reply does not authorize closing a guessed pane or prove no pane was created. A refused start-request write is not affirmative no-pane evidence or a reason to reissue the launch. |
+| Claude, `herdr/launch.rs::spawn_native_harness`, identity checks | Pane mismatches launch, missing reserved identity, or invalid FlowId in title | Refusal stays fenced: conflicting/inexact identity is not a cleanup authority. Label display failure is nonterminal. |
+| Claude, same, environment setup, system-prompt FD, final local argv | Environment command/marker refusal (including lost environment response), local FD create/write/hold failure, or local command refusal | Affirmative no Claude submission. Environment setup runs only the fixed unset/export/marker shell and its readback, not Agent.Start. The exact separately recorded pane must still be proved gone. |
+| Claude, `emission.rs::Emittable<HerdrCli>` and `herdr/launch.rs::run_agent_start` | Actual Herdr command process spawn fails | Affirmative no Agent.Start submission. Post-spawn pipe/wait errors, process error replies, malformed success, timeout or cancellation are not affirmative. |
+| Claude, after Agent.Start / Bind / registration / Ack / title / submit / receipt / confirm | Success or an unsuccessful/ambiguous observation or store commit | A native session may exist. Trust exact established binding/lifecycle only; never manufacture no-session proof from a declined Bind or terminal refusal. |
+| Codex, `performing.rs` adapter selection and `codex.rs::open_thread_with_progress` before probe or thread/start | Adapter/root/preflight refusal; connection setup failure before dispatch | Affirmative no thread only while neither the ephemeral probe nor durable open could have started one. |
+| Codex, `codex.rs::probe_send_tool_with_progress` | Exact dynamic-tool gate or RPC method-not-found | Proven pre-dispatch denial; the expected dynamic-tool gate allows connection setup for the next stage. Probe transport, arbitrary refused response, or an executed probe even with best-effort archive do not yield no-thread proof. |
+| Codex, actual `thread/start` exchange | Correlated trusted dynamic-tool gate or RPC method-not-found | Exact affirmative pre-dispatch denial. Other RPC errors, disconnect, missing ID or malformed success, and rejected readback before durable mapping are not no-thread proof. |
+| Codex, opened thread mapped to exact launch | Naming/readback/archive, attach, Bind/record Binding, or later registration/prompt/confirmation fails | The existing exact thread and pane cleanup owns the effects; it must not be replaced by absence proof. If the thread opened but the mapping was not stored, custody remains unresolved. |
+
+## Offline witnesses
+
+- `unspawned_herdr_create_gives_back_exact_down_start_custody` and
+  `root_disappearing_after_reserve_proves_no_workspace_was_created` stop Open
+  after Reserve and durable intent, without a pane. Exact refusal and proof
+  survive reopen, Resume and Release do not launch, and only a separately
+  explicit Start opens a workspace. The reservation fixture also checks that
+  the unspent Claude identity is given back.
+- `herdr_create_with_missing_terminal_keeps_unknown_workspace_effect_fenced`,
+  `unreadable_herdr_create_reply_keeps_unknown_workspace_effect_fenced`, and
+  `unrecorded_herdr_pane_keeps_known_workspace_effect_fenced` actually run
+  workspace creation. In the last case Herdr returns the exact identity, but
+  its store write is refused. The original owner stays fenced even if a later
+  inventory is empty. Neither replay nor recovery creates another workspace
+  or issues a guessed close.
+- The environment-readiness and system-prompt memfd refusal fixtures
+  establish no Agent.Start submission, then require independent exact pane
+  proof before a fresh Start. The unreadable Agent.Start reply fixture
+  instead records actual fake submission and stays fenced.
+- The Codex initialization and correlated thread/start method-not-found
+  fixtures prove no thread, separately from their pane proof. Generic RPC
+  refusal and disconnect after dispatch do not prove absence. The exact
+  opened-thread fixtures retain archive and pane custody as a separate path.
+- Historical failed-Refresh fixtures retain the original ordinary and tool
+  Send IDs and settle those same IDs only on completed exact proof, never by
+  inventing a pane. A terminal refusal alone leaves both entries queued.
+
+These are deterministic local-adapter/store witnesses, not provider
+reproductions or populated-incumbent rehearsals.

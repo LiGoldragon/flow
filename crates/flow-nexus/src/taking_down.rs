@@ -19,8 +19,8 @@ use crate::store::restart::RecordsRestarts;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use crate::waking::{HoldsWakingMetaflows, RestsEndedAwake};
 use signal_flow::{
-    Address, FlowId, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest, Origin, Output,
-    Process, StartRejection, TakeDownRejection,
+    Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest,
+    Origin, Output, Process, StartRejection, TakeDownRejection,
 };
 
 pub(crate) trait ControlsDownAddresses {
@@ -34,6 +34,7 @@ pub(crate) trait ControlsDownAddresses {
 #[derive(PartialEq)]
 struct DownBasis {
     state: Option<flow_ethos::State>,
+    past: Vec<FlowId>,
     seat_id: Option<FlowId>,
     node: Option<FlowNode>,
     birth: Option<SeatBirth>,
@@ -42,6 +43,8 @@ struct DownBasis {
 
 trait ExaminesDownBasis {
     fn awake_target(&self) -> Option<&FlowId>;
+    /// Whether the exact Awake seat advanced only through its observed exit.
+    fn advanced_through_exit(&self, current: &DownBasis, id: &FlowId) -> bool;
     fn exited_process(
         &self,
         recorded: Option<&Process>,
@@ -61,6 +64,33 @@ impl ExaminesDownBasis for DownBasis {
             Some(flow_ethos::State::Awake(id)) => Some(id),
             _ => None,
         }
+    }
+
+    fn advanced_through_exit(&self, current: &DownBasis, id: &FlowId) -> bool {
+        if self.awake_target() != Some(id)
+            || current.state != Some(flow_ethos::State::Asleep)
+            || current.seat_id.as_ref() != Some(id)
+            || self.birth != current.birth
+            || self.bound != current.bound
+            || !current.past.iter().eq(self
+                .past
+                .iter()
+                .filter(|previous| *previous != id)
+                .chain(std::iter::once(id)))
+        {
+            return false;
+        }
+        let Some(mut exited) = self
+            .node
+            .clone()
+            .filter(|node| &node.flow_id == id && node.flow_lifecycle == FlowLifecycle::Active)
+        else {
+            return false;
+        };
+        // The end may move the lineage and lifecycle, never the bound
+        // session, route, process birth, or any other part of the seat.
+        exited.flow_lifecycle = FlowLifecycle::Exited;
+        current.node.as_ref() == Some(&exited)
     }
 
     fn exited_process(
@@ -223,8 +253,13 @@ impl ResolvesDownControl for RunningNexus {
             ),
             None => (None, None),
         };
+        let (state, past) = match metaflow {
+            Some(metaflow) => (Some(metaflow.state), metaflow.past.0),
+            None => (None, Vec::new()),
+        };
         Ok(DownBasis {
-            state: metaflow.map(|seat| seat.state),
+            state,
+            past,
             seat_id,
             node,
             birth,
@@ -445,13 +480,28 @@ impl ControlsDownAddresses for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        match (self.store.down(address), self.down_basis(address)) {
-            (Ok(Some(current)), Ok(current_basis))
-                if current == record && current_basis == basis => {}
+        let current_basis = match (self.store.down(address), self.down_basis(address)) {
+            (Ok(Some(current)), Ok(current_basis)) if current == record => current_basis,
             (Err(_), _) | (_, Err(TakeDownRejection::PersistenceRefused)) => {
                 return rejected(TakeDownRejection::PersistenceRefused);
             }
             _ => return rejected(TakeDownRejection::CustodyUnresolved),
+        };
+        if current_basis != basis {
+            let Some(id) = record
+                .flow_id
+                .as_ref()
+                .filter(|id| basis.advanced_through_exit(&current_basis, id))
+            else {
+                return rejected(TakeDownRejection::CustodyUnresolved);
+            };
+            use crate::generated::memory::SeatStanding;
+            use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
+            match self.store.seat_decision(&id.0) {
+                Ok(SeatDecision::Observed(SeatStanding::Ended)) => {}
+                Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
+                _ => return rejected(TakeDownRejection::CustodyUnresolved),
+            }
         }
         if !self.no_competing_down_effect(address) {
             return rejected(TakeDownRejection::CustodyUnresolved);

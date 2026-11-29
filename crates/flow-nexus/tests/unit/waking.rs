@@ -9815,3 +9815,166 @@ fn release_start_reconciles_exact_ended_awake_order_without_inferring_unknown_lo
         assert_no_successor_native_calls(&calls);
     }
 }
+
+#[test]
+fn release_start_reconciles_exact_order_when_seat_ends_during_resume() {
+    use crate::Dispatches;
+    use crate::generated::memory::{
+        OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256, SeatActivity, SeatStanding,
+    };
+    use crate::generated::overriding::RemembersOverrides;
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
+    use crate::store::launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::test_faults::PausesReleaseNormalization;
+    use meta_signal_flow::{Input as MetaInput, ParkedLaunchDisposition, ParkedLaunchRelease};
+    use std::time::Duration;
+
+    for begun in [false, true] {
+        let fixture = NexusFixture::new();
+        let seat = launched_claude_ended_by(&fixture, |_| true);
+        let calls = fixture.directory.path().join("herdr-calls.log");
+        let at = address(Model::Sol);
+        fixture.nexus.store.seed_metaflow(metaflow(
+            Model::Sol,
+            State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
+            vec![],
+            vec![],
+        ));
+        let mut profile = seat.profile;
+        profile.launch_request_id =
+            signal_flow::LaunchRequestId("release-ends-during-resume".into());
+        profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+        let Outcome::Composed(composed) =
+            fixture.nexus.perform(Operation::Compose(profile.clone()))
+        else {
+            panic!("ordered launch must compose");
+        };
+        let order = OrderedReplacement {
+            address: at.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                launch_profile: profile.clone(),
+                origin: Origin::Unbound,
+                prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+            })),
+        };
+        fixture
+            .nexus
+            .store
+            .order_replacement(order.clone())
+            .unwrap();
+        assert!(matches!(
+            fixture
+                .nexus
+                .store
+                .reserve_launch_attempt(&composed, Origin::Unbound),
+            Ok(signal_flow::LaunchAttemptReservation::Reserved(_))
+        ));
+        assert!(matches!(
+            fixture
+                .nexus
+                .dispatch_meta(MetaInput::HoldPermaflow(at.clone())),
+            meta_signal_flow::Output::PermaflowHeld(_)
+        ));
+        fixture
+            .nexus
+            .store
+            .record_observation(
+                CLAUDE_SEAT,
+                Some(SeatStanding::Alive(SeatActivity::Working)),
+            )
+            .unwrap();
+        let (reached, release) = fixture.nexus.store.faults.hold_release_normalization();
+        let response = std::thread::scope(|scope| {
+            let task = scope.spawn(|| {
+                fixture
+                    .nexus
+                    .dispatch_meta(MetaInput::ReleaseParkedLaunches(ParkedLaunchRelease {
+                        address: at.clone(),
+                        parked_launch_disposition: ParkedLaunchDisposition::Start,
+                        launch_request_id_vector: vec![profile.launch_request_id.clone()],
+                    }))
+            });
+            reached
+                .recv_timeout(Duration::from_secs(5))
+                .expect("release paused before seat normalization");
+            assert!(!fixture.nexus.store.permaflow_held(at.clone()).unwrap());
+            assert!(matches!(
+                fixture.nexus.store.seat_decision(CLAUDE_SEAT).unwrap(),
+                SeatDecision::Observed(SeatStanding::Alive(SeatActivity::Working))
+            ));
+            if begun {
+                fixture
+                    .nexus
+                    .store
+                    .begin_launch_claim(
+                        &profile.launch_request_id,
+                        &signal_flow::NativeSessionId("live-ordered-session".into()),
+                        "/tmp/live-ordered-root",
+                    )
+                    .unwrap();
+            }
+            fixture
+                .nexus
+                .store
+                .record_observation(CLAUDE_SEAT, Some(SeatStanding::Ended))
+                .unwrap();
+            release.send(()).unwrap();
+            task.join().unwrap()
+        });
+        assert!(matches!(
+            response,
+            meta_signal_flow::Output::ParkedLaunchesReleased(_)
+        ));
+        assert_eq!(
+            fixture.nexus.store.metaflow(&at).unwrap().unwrap().state,
+            State::Asleep
+        );
+        if begun {
+            assert_eq!(
+                fixture.nexus.store.ordered_replacement(&at).unwrap(),
+                Some(order)
+            );
+            assert_eq!(
+                fixture
+                    .nexus
+                    .store
+                    .launch_claim(&profile.launch_request_id)
+                    .unwrap()
+                    .unwrap()
+                    .phase,
+                ClaimAttemptPhase::Begun
+            );
+            assert!(
+                fixture
+                    .nexus
+                    .store
+                    .launch_outcome(&profile.launch_request_id.0)
+                    .unwrap()
+                    .is_none()
+            );
+        } else {
+            assert!(
+                fixture
+                    .nexus
+                    .store
+                    .ordered_replacement(&at)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(
+                fixture
+                    .nexus
+                    .store
+                    .launch_outcome(&profile.launch_request_id.0)
+                    .unwrap(),
+                Some(crate::store::LaunchOutcome::StartRejected(
+                    signal_flow::StartRejection::StartRequired
+                ))
+            );
+        }
+        assert_no_successor_native_calls(&calls);
+    }
+}

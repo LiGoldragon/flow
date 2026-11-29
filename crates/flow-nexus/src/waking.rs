@@ -339,24 +339,23 @@ impl ReleasesParkedLaunches for RunningNexus {
         address: &Address,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
     ) -> Result<(), meta_signal_flow::Output> {
-        use crate::generated::overriding::ResumesPermaflowWork;
         use crate::store::overriding::DecidesParkedLaunches;
         let store_refused = |error: crate::store::StoreError| {
             meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
                 meta_signal_flow::StoreFailure(error.to_string()),
             ))
         };
-        {
+        let captured = {
             let _control = self
                 .waking
                 .manual_control
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let turn = self
+            let _turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let effects = self
+            let _effects = self
                 .waking
                 .effects
                 .lock()
@@ -390,14 +389,9 @@ impl ReleasesParkedLaunches for RunningNexus {
                         },
                     )
                 })?;
-            // The helper needs to take its own address admission, but dispatch
-            // must still exclude a new order or another Hold/Release.
-            drop(effects);
-            if let Some(order) = captured {
-                self.reconcile_lost_order(&order, true, &turn);
-            }
-        }
-        self.resume_permaflow(address.clone());
+            captured
+        };
+        self.resume_released_permaflow(address.clone(), captured.as_ref());
         Ok(())
     }
 }
@@ -1932,16 +1926,20 @@ trait ReconcilesLostOrders {
     fn reconcile_lost_order(
         &self,
         order: &OrderedReplacement,
-        released_reservation_only: bool,
         turn: &std::sync::MutexGuard<'_, ()>,
     );
+    fn normalize_released_order(
+        &self,
+        order: &OrderedReplacement,
+        normalize_seat: bool,
+        turn: &std::sync::MutexGuard<'_, ()>,
+    ) -> bool;
 }
 
 impl ReconcilesLostOrders for RunningNexus {
     fn reconcile_lost_order(
         &self,
         order: &OrderedReplacement,
-        released_reservation_only: bool,
         _turn: &std::sync::MutexGuard<'_, ()>,
     ) {
         if self.permaflow_held(order.address.clone()) {
@@ -1960,14 +1958,38 @@ impl ReconcilesLostOrders for RunningNexus {
             else {
                 return;
             };
-            if released_reservation_only {
-                let _ = self.store.retire_lost_untouched_ordered_reservation(order);
-            } else {
-                let _ = self.store.retire_lost_ordered_replacement(order);
-            }
-        } else if !released_reservation_only {
+            let _ = self.store.retire_lost_ordered_replacement(order);
+        } else {
             let _ = self.store.forget_ordered_replacement(order);
         }
+    }
+
+    fn normalize_released_order(
+        &self,
+        order: &OrderedReplacement,
+        normalize_seat: bool,
+        _turn: &std::sync::MutexGuard<'_, ()>,
+    ) -> bool {
+        // Failure to take custody is not permission for a second seat
+        // normalization without the captured order.
+        if self.permaflow_held(order.address.clone()) || self.refreshing.is_waking(&order.address) {
+            return true;
+        }
+        let Some(launch) = order.ordered_launch() else {
+            return false;
+        };
+        let Some(_admission) = self.waking.hold(&order.address) else {
+            return true;
+        };
+        let Some(_effect) = self
+            .launch_calls
+            .try_effect(&launch.launch_profile.launch_request_id.0)
+        else {
+            return true;
+        };
+        self.store
+            .reconcile_released_order(order, normalize_seat)
+            .unwrap_or(true)
     }
 }
 
@@ -2427,7 +2449,7 @@ impl WaitsForRestToReplace for RunningNexus {
                     })) if current.0 == order.predecessor.0 => {
                         resting.push(current);
                     }
-                    Ok(_) => self.reconcile_lost_order(&order, false, &_turn),
+                    Ok(_) => self.reconcile_lost_order(&order, &_turn),
                     Err(_) => {}
                 }
             }
@@ -3365,15 +3387,38 @@ impl WakesInParts for RunningNexus {
 
 impl crate::generated::overriding::ResumesPermaflowWork for RunningNexus {
     fn resume_permaflow<N: crate::generated::overriding::Addressed>(&self, input: N) -> bool {
+        self.resume_released_permaflow(input.address(), None)
+    }
+}
+
+trait ResumesReleasedPermaflow {
+    fn resume_released_permaflow(
+        &self,
+        address: Address,
+        order: Option<&OrderedReplacement>,
+    ) -> bool;
+}
+
+impl ResumesReleasedPermaflow for RunningNexus {
+    fn resume_released_permaflow(
+        &self,
+        address: Address,
+        order: Option<&OrderedReplacement>,
+    ) -> bool {
         use crate::generated::overriding::{
             RecoversRecordedRestarts, ResumesHeldLaunches, ResumesPermaflowCleanup,
             SerializesPermaflowEffects,
         };
         use crate::reaping::ReapsPredecessors;
         use crate::store::restart::RecordsRestarts;
-        let address = input.address();
         let _effect = self.waking.effect(address.clone());
         if self.held() || self.permaflow_held(address.clone()) {
+            if let Some(order) = order {
+                let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+                // Explicit Release.Start can still settle the exact abandoned
+                // attempt, but a broader hold suppresses ordinary seat work.
+                self.normalize_released_order(order, false, &turn);
+            }
             return false;
         }
         // Only this Address's deferred work is taken up by its release.
@@ -3385,11 +3430,18 @@ impl crate::generated::overriding::ResumesPermaflowWork for RunningNexus {
             }
         }
         {
-            let _turn = self
+            #[cfg(test)]
+            if order.is_some() {
+                use crate::test_faults::PausesReleaseNormalization;
+                self.store.faults.await_release_normalization();
+            }
+            let turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            self.rest_ended_awake(&address);
+            if !order.is_some_and(|order| self.normalize_released_order(order, true, &turn)) {
+                self.rest_ended_awake(&address);
+            }
         }
         if let Ok(Some(metaflow)) = self.store.metaflow(&address)
             && let flow_ethos::State::Awake(flow_id) = metaflow.state

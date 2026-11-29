@@ -260,10 +260,13 @@ pub(crate) trait OrdersReplacements {
     /// Only the loss of this predecessor can retire its plain reservation.
     fn retire_lost_ordered_replacement(&self, order: &OrderedReplacement)
     -> Result<(), StoreError>;
-    fn retire_lost_untouched_ordered_reservation(
+    /// Reconcile only this captured Release.Start order. True means the
+    /// exact Awake seat was handled, including a decision to leave it Awake.
+    fn reconcile_released_order(
         &self,
         order: &OrderedReplacement,
-    ) -> Result<(), StoreError>;
+        normalize_seat: bool,
+    ) -> Result<bool, StoreError>;
     fn ordered_launch_matches(
         &self,
         order: &OrderedReplacement,
@@ -284,11 +287,11 @@ trait ForgetsExactOrders {
         order: &OrderedReplacement,
         reason: OrderRetirement,
     ) -> Result<(), StoreError>;
-    fn forget_order_after_loss(
+    fn stage_forget_exact_order(
         &self,
         order: &OrderedReplacement,
         reason: OrderRetirement,
-    ) -> Result<(), StoreError>;
+    ) -> Result<Option<AtomicCommit>, StoreError>;
 }
 
 impl ForgetsExactOrders for FlowStore {
@@ -297,57 +300,26 @@ impl ForgetsExactOrders for FlowStore {
         order: &OrderedReplacement,
         reason: OrderRetirement,
     ) -> Result<(), StoreError> {
+        if let Some(commit) = self.stage_forget_exact_order(order, reason)? {
+            self.engine.commit_atomic(commit)?;
+            self.launch_changes.announce();
+        }
+        Ok(())
+    }
+
+    fn stage_forget_exact_order(
+        &self,
+        order: &OrderedReplacement,
+        reason: OrderRetirement,
+    ) -> Result<Option<AtomicCommit>, StoreError> {
         if self.ordered_replacement(&order.address)?.as_ref() != Some(order) {
-            return Ok(());
+            return Ok(None);
         }
         let commit = self.engine.begin_atomic_commit().retract(
             self.ordered_replacements,
             RecordKey::new(FlowStore::address_record_key(&order.address)),
         );
-        let Some(commit) = self.stage_retire_untouched_ordered_launch(commit, order, reason)?
-        else {
-            return Ok(());
-        };
-        self.engine.commit_atomic(commit)?;
-        self.launch_changes.announce();
-        Ok(())
-    }
-
-    fn forget_order_after_loss(
-        &self,
-        order: &OrderedReplacement,
-        reason: OrderRetirement,
-    ) -> Result<(), StoreError> {
-        use super::address_hold::HoldsLaunchAddress;
-        use super::current_seat::{RecordsCurrentSeats, SeatDecision};
-        use super::down::RecordsDown;
-        use super::metaflow::SleepsMetaflows;
-        use super::restart::RecordsRestarts;
-        use crate::generated::memory::SeatStanding;
-        let _seat = self
-            .transitions_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(metaflow) = self.metaflow(&order.address)?
-            && let flow_ethos::State::Awake(id) = metaflow.state
-            && id.0 == order.predecessor.0
-        {
-            // Release runs before ordinary resume can normalize this seat to
-            // Asleep. Only its own durable Ended is positive loss evidence,
-            // and existing seat custody may still own the transition.
-            let ended_without_seat_custody = reason == OrderRetirement::ReleaseStart
-                && matches!(
-                    self.seat_decision(&id.0)?,
-                    SeatDecision::Observed(SeatStanding::Ended)
-                )
-                && self.down(&order.address)?.is_none()
-                && self.restart_record(&id.0)?.is_none()
-                && self.address_hold(&id.0)?.is_none();
-            if !ended_without_seat_custody {
-                return Ok(());
-            }
-        }
-        self.forget_exact_order(order, reason)
+        self.stage_retire_untouched_ordered_launch(commit, order, reason)
     }
 }
 
@@ -461,14 +433,74 @@ impl OrdersReplacements for FlowStore {
         &self,
         order: &OrderedReplacement,
     ) -> Result<(), StoreError> {
-        self.forget_order_after_loss(order, OrderRetirement::LostPredecessor)
+        use super::metaflow::SleepsMetaflows;
+        let _seat = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.metaflow(&order.address)?.is_some_and(|metaflow| {
+            matches!(metaflow.state, flow_ethos::State::Awake(id) if id.0 == order.predecessor.0)
+        }) {
+            return Ok(());
+        }
+        self.forget_exact_order(order, OrderRetirement::LostPredecessor)
     }
 
-    fn retire_lost_untouched_ordered_reservation(
+    fn reconcile_released_order(
         &self,
         order: &OrderedReplacement,
-    ) -> Result<(), StoreError> {
-        self.forget_order_after_loss(order, OrderRetirement::ReleaseStart)
+        normalize_seat: bool,
+    ) -> Result<bool, StoreError> {
+        use super::address_hold::HoldsLaunchAddress;
+        use super::current_seat::{RecordsCurrentSeats, SeatDecision};
+        use super::down::RecordsDown;
+        use super::metaflow::{SleepsMetaflows, StagesMetaflowSleep};
+        use super::restart::RecordsRestarts;
+        use crate::generated::memory::SeatStanding;
+        let _seat = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.ordered_replacement(&order.address)?.as_ref() != Some(order) {
+            return Ok(false);
+        }
+        let address = &order.address;
+        let predecessor = &order.predecessor.0;
+        if !self.metaflow(address)?.is_some_and(|metaflow| {
+            matches!(metaflow.state, flow_ethos::State::Awake(id) if &id.0 == predecessor)
+        }) {
+            self.forget_exact_order(order, OrderRetirement::ReleaseStart)?;
+            return Ok(false);
+        }
+        // This is the exact seat's authoritative normalization decision.
+        // In particular a live/unknown answer cannot fall through to a
+        // second read that could sleep an ended seat without its order.
+        if !matches!(
+            self.seat_decision(predecessor)?,
+            SeatDecision::Observed(SeatStanding::Ended)
+        ) || self.down(address)?.is_some()
+            || self.restart_record(predecessor)?.is_some()
+            || self.address_hold(predecessor)?.is_some()
+        {
+            return Ok(true);
+        }
+        if normalize_seat {
+            let retirement = self.stage_forget_exact_order(order, OrderRetirement::ReleaseStart)?;
+            let retired = retirement.is_some();
+            let commit = retirement.unwrap_or_else(|| self.engine.begin_atomic_commit());
+            let Some(rested) = self.stage_metaflow_sleep(commit, address, predecessor)? else {
+                return Err(StoreError::StateInvariant);
+            };
+            // The exact Ended seat and its eligible reservation change in
+            // the same commit; a refusal cannot leave one change behind.
+            self.engine.commit_atomic(rested.commit)?;
+            if retired || rested.moved > 0 {
+                self.launch_changes.announce();
+            }
+        } else {
+            self.forget_exact_order(order, OrderRetirement::ReleaseStart)?;
+        }
+        Ok(true)
     }
 
     fn ordered_launch_matches(

@@ -5,6 +5,7 @@ use super::pending_reap::ReassignsPendingReaps;
 use super::*;
 use crate::sending::AdmitsSendPayload;
 use crate::sending::RefusesUnidentified;
+use sema_engine::AtomicCommit;
 use signal_flow::{
     Bind_Data, Deliver_Data, FlowId, LaunchProfile, Lock_Data, Refusal, StartRejection,
     Unknown_Data,
@@ -362,17 +363,28 @@ impl MutatesMetaflows for FlowStore {
     }
 }
 
-impl SleepsMetaflows for FlowStore {
-    fn sleep_metaflow(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError> {
-        let _state = self
-            .transitions_gate
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+pub(super) trait StagesMetaflowSleep {
+    /// Called with the seat transition gate held by the committing caller.
+    fn stage_metaflow_sleep(
+        &self,
+        commit: AtomicCommit,
+        address: &Address,
+        flow_id: &str,
+    ) -> Result<Option<super::pending_reap::ReassignedReaps>, StoreError>;
+}
+
+impl StagesMetaflowSleep for FlowStore {
+    fn stage_metaflow_sleep(
+        &self,
+        commit: AtomicCommit,
+        address: &Address,
+        flow_id: &str,
+    ) -> Result<Option<super::pending_reap::ReassignedReaps>, StoreError> {
         let Some(mut stored) = self.stored_metaflow(address)? else {
-            return Ok(false);
+            return Ok(None);
         };
         if stored.metaflow.state != MetaflowState::Awake(flow_ethos::FlowId(flow_id.to_owned())) {
-            return Ok(false);
+            return Ok(None);
         }
         stored.metaflow.state = MetaflowState::Asleep;
         stored
@@ -382,10 +394,7 @@ impl SleepsMetaflows for FlowStore {
             .push(flow_ethos::FlowId(flow_id.to_owned()));
         // The ended flow's locks as a sender go in the same write.
         use super::address_hold::HoldsLaunchAddress;
-        let commit = self
-            .engine
-            .begin_atomic_commit()
-            .mutate(self.metaflows, stored);
+        let commit = commit.mutate(self.metaflows, stored);
         let commit = self.sender_locks_released(address, commit)?;
         // The Address receives as nobody from this commit: what the ended
         // flow owed there is held by the Address, in it.
@@ -398,6 +407,21 @@ impl SleepsMetaflows for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
         }
+        Ok(Some(reassigned))
+    }
+}
+
+impl SleepsMetaflows for FlowStore {
+    fn sleep_metaflow(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(reassigned) =
+            self.stage_metaflow_sleep(self.engine.begin_atomic_commit(), address, flow_id)?
+        else {
+            return Ok(false);
+        };
         self.engine.commit_atomic(reassigned.commit)?;
         if reassigned.moved > 0 {
             self.launch_changes.announce();

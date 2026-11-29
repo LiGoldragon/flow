@@ -128,6 +128,14 @@ pub(crate) trait PausesToolAdmission {
     fn await_tool_admission(&self);
 }
 
+/// Pause immediately before release-local normalization of an ordered launch.
+/// Tests use this to mutate the predecessor evidence while Release.Start is
+/// between its disposition and reconciliation steps.
+pub(crate) trait PausesReleaseNormalization {
+    fn hold_release_normalization(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
+    fn await_release_normalization(&self);
+}
+
 fn hold_snapshot(slot: &Mutex<Option<HeldSnapshot>>) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (staged, reached) = mpsc::channel();
     let (release, resumed) = mpsc::channel();
@@ -161,6 +169,7 @@ pub(crate) struct StoreFaults {
     handback_snapshot: Mutex<Option<HeldSnapshot>>,
     outer_replacement: Mutex<Option<HeldSnapshot>>,
     tool_snapshot: Mutex<Option<HeldSnapshot>>,
+    release_normalization_snapshot: Mutex<Option<HeldSnapshot>>,
 }
 
 impl PausesAckCommit for StoreFaults {
@@ -200,6 +209,16 @@ impl PausesToolAdmission for StoreFaults {
 
     fn await_tool_admission(&self) {
         await_snapshot(&self.tool_snapshot);
+    }
+}
+
+impl PausesReleaseNormalization for StoreFaults {
+    fn hold_release_normalization(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        hold_snapshot(&self.release_normalization_snapshot)
+    }
+
+    fn await_release_normalization(&self) {
+        await_snapshot(&self.release_normalization_snapshot);
     }
 }
 

@@ -56,8 +56,10 @@ before handing back custody:
   lease before retiring. Address-scoped Release.Start applies the same
   checks for that address, without starting an abandoned order. It can
   settle an exact predecessor whose durable seat is Ended even if the
-  metaflow still reads Awake. That check shares the seat transition
-  lock and does not infer an end from missing or unreadable evidence.
+  metaflow still reads Awake. At release-local seat normalization it
+  evaluates the captured order under the seat transition lock and
+  commits eligible retirement with the exact Ended seat's normalization.
+  Missing or unreadable evidence does not establish an end.
   At Reserve, Park and Claude Begin, an ordered request needs the exact
   order, proof, permit and running predecessor. Intent checks the
   predecessor again, including after a Claude claim begins. Persisted

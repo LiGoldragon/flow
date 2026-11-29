@@ -1907,8 +1907,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-flow";
-          rev = "03740b3762dc5ba6535e206c69325f98ee7396b4";
-          sha256 = "0xwp0m0qarh592kz440a0mxwqz1bv53njy248fn5n6dzpfgh0bwc";
+          rev = "05d42d40d4bfd930cb77152dbe291b4e5bd05816";
+          sha256 = "1krpnqjzvdj6wsafmxj2wvf7b2p5n0m3pgrl98zggsf9z4y9xrwx";
         };
         libName = "meta_signal_flow";
         dependencies = [

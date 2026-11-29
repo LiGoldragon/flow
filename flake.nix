@@ -506,9 +506,9 @@
               pkgs.runCommand "flow-request-id-immutable-contract-pins" { nativeBuildInputs = [ pkgs.gnugrep ]; }
                 ''
                   grep -F 'rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38"' ${./Cargo.toml}
-                  grep -F 'rev = "03740b3762dc5ba6535e206c69325f98ee7396b4"' ${./Cargo.toml}
+                  grep -F 'rev = "05d42d40d4bfd930cb77152dbe291b4e5bd05816"' ${./Cargo.toml}
                   grep -F 'signal-flow?rev=b2adcb59f9f000b2cc5d5120a767fc8019d03c38#b2adcb59f9f000b2cc5d5120a767fc8019d03c38' ${./Cargo.lock}
-                  grep -F 'meta-signal-flow?rev=03740b3762dc5ba6535e206c69325f98ee7396b4#03740b3762dc5ba6535e206c69325f98ee7396b4' ${./Cargo.lock}
+                  grep -F 'meta-signal-flow?rev=05d42d40d4bfd930cb77152dbe291b4e5bd05816#05d42d40d4bfd930cb77152dbe291b4e5bd05816' ${./Cargo.lock}
                   touch "$out"
                 '';
 

@@ -1,5 +1,6 @@
 //! Herdr roster validation for durable Flow routes.
 
+pub(crate) mod server_routes;
 use crate::claude::{ProjectsClaudeReadiness, ReadsClaudeSessions};
 use crate::codex::SelectsCodexEndpoint;
 mod bare_inventory;
@@ -172,6 +173,7 @@ impl LocatesNativeTranscripts for HerdrCli {
 
 /// The production Herdr roster reader.
 pub struct HerdrCli {
+    pub(crate) servers: Live<Vec<meta_signal_flow::HerdrServer>>,
     pub(crate) session_streams: session_stream::SessionStreams,
     pub(crate) executable: PathBuf,
     pub(crate) flow_id_executable: PathBuf,
@@ -224,6 +226,7 @@ impl Default for HerdrCli {
         let flows_root = workspace_root.join("flows");
         Self {
             session_streams: Default::default(),
+            servers: Live::holding(Vec::new()),
             executable: PathBuf::from("herdr"),
             flow_id_executable: PathBuf::from("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
@@ -331,7 +334,10 @@ impl ReadsHerdrRoster for HerdrCli {
         let HerdrRouteSelection::Available(route) = &node.herdr_route_selection else {
             return None;
         };
-        if !self.identity_is_claimed(node) {
+        use server_routes::RoutesHerdrServers;
+        if self.declared_server(&route.herdr_session_name.0).is_some()
+            || !self.identity_is_claimed(node)
+        {
             return None;
         }
         let snapshot = self.snapshot(route)?;
@@ -564,6 +570,7 @@ impl ConfiguresHerdrCli for HerdrCli {
             .join("native-transcripts");
         Self {
             session_streams: Default::default(),
+            servers: Live::holding(Vec::new()),
             executable,
             flow_id_executable: fixture_root.join("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
@@ -684,7 +691,9 @@ impl ReadsHerdrPanes for HerdrCli {
         let HerdrRouteSelection::Available(route) = &node.herdr_route_selection else {
             return false;
         };
-        self.identity_is_claimed(node)
+        use server_routes::RoutesHerdrServers;
+        self.declared_server(&route.herdr_session_name.0).is_none()
+            && self.identity_is_claimed(node)
             && self
                 .snapshot(route)
                 .is_some_and(|snapshot| snapshot.has_binding(route, &node.harness_kind))
@@ -896,18 +905,14 @@ impl ReadsHerdrPanes for HerdrCli {
 impl crate::caller::KnowsHerdrServers for HerdrCli {
     /// `herdr session list --json` names each session with its socket.
     fn herdr_sessions(&self) -> Option<Vec<crate::caller::HerdrSession>> {
-        let listing = HerdrCommand::ListSessions.emit(self).json().ok()?;
-        listing
-            .get("sessions")?
-            .as_array()?
-            .iter()
-            .map(|session| {
-                Some(crate::caller::HerdrSession {
-                    name: session.get("name")?.as_str()?.to_owned(),
-                    socket: PathBuf::from(session.get("socket_path")?.as_str()?),
-                })
-            })
-            .collect()
+        use server_routes::RoutesHerdrServers;
+        self.without_explicit_keys(
+            HerdrCommand::ListSessions
+                .emit(self)
+                .json()
+                .ok()
+                .and_then(|listing| listing.sessions_in_listing()),
+        )
     }
 }
 
@@ -1570,6 +1575,10 @@ impl ReadsHerdrUntilCancelled for HerdrCli {
         session: &str,
         cancellation: &crate::observation_lifetime::ObservationCancellation,
     ) -> Result<Option<PathBuf>, crate::observation_lifetime::ObservationCancellationCause> {
+        use server_routes::RoutesHerdrServers;
+        if self.declared_server(session).is_some() {
+            return Ok(None);
+        }
         let Some(output) = self.output_until(&HerdrCommand::ListSessions, cancellation)? else {
             return Ok(None);
         };

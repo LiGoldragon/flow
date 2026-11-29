@@ -616,6 +616,7 @@ fn each_family_is_its_last_declaration() {
     assert_eq!(
         snapshot(&reopened),
         ConfigurationSnapshot {
+            configured_herdr_servers: meta_signal_flow::ConfiguredHerdrServers(vec![]),
             configured_model_efforts: snapshot(&reopened).configured_model_efforts,
             successor_recovery_text: meta_signal_flow::SuccessorRecoveryText(
                 APPROVED_RECOVERY_TEXT.into()
@@ -2651,4 +2652,343 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
         reopened.store.configured_effort(&alpha.address).unwrap(),
         "low"
     );
+}
+
+/// A protocol fixture shares no socket, configuration, store or pane with
+/// the machine running it. The only requests accepted are snapshot probes.
+struct HerdrServerFixture {
+    listener: std::os::unix::net::UnixListener,
+    socket: std::path::PathBuf,
+}
+
+impl HerdrServerFixture {
+    fn at(socket: std::path::PathBuf) -> Self {
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        Self {
+            listener: std::os::unix::net::UnixListener::bind(&socket).unwrap(),
+            socket,
+        }
+    }
+
+    fn binding(&self, session: &str) -> meta_signal_flow::HerdrServer {
+        use crate::binding::ReadsProcessIdentity;
+        meta_signal_flow::HerdrServer {
+            herdr_session_name: signal_flow::HerdrSessionName(session.into()),
+            herdr_server_socket_path: meta_signal_flow::HerdrServerSocketPath(
+                self.socket.to_str().unwrap().into(),
+            ),
+            process_identity: meta_signal_flow::ProcessIdentity::of(std::process::id()).unwrap(),
+        }
+    }
+
+    fn answer_snapshot(&self, valid: bool) -> std::thread::JoinHandle<()> {
+        let listener = self.listener.try_clone().unwrap();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
+            loop {
+                let (mut peer, _) = listener.accept().unwrap();
+                peer.set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                    .unwrap();
+                let mut line = String::new();
+                if BufReader::new(&peer).read_line(&mut line).unwrap() == 0 {
+                    // A peer-credential check, without any API action.
+                    continue;
+                }
+                let query: serde_json::Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(query["method"], "session.snapshot");
+                let reply = if valid {
+                    serde_json::json!({
+                        "id": query["id"], "site":"alternate",
+                        "result": {"type":"session_snapshot", "snapshot":{
+                            "protocol":20, "version":"fixture", "agents":[], "workspaces":[],
+                            "layouts":[], "tabs":[], "panes":[]
+                        }}
+                    })
+                } else {
+                    serde_json::json!({"id":query["id"], "result":{"type":"unrelated"}})
+                };
+                writeln!(peer, "{reply}").unwrap();
+                return;
+            }
+        })
+    }
+}
+
+#[test]
+fn herdr_server_configure_switches_only_the_named_route_and_rolls_back_live() {
+    use crate::DispatchesSerially;
+    use crate::caller::KnowsHerdrServers;
+    use crate::fixture_executable::{FixtureExecutable, InstallsScript};
+    use crate::herdr::{ReadsHerdrPanes, ReadsHerdrRoster};
+    use meta_signal_flow::HerdrServerRefusal as Refusal;
+
+    let fixture = super::NexusFixture::new();
+    let root = fixture.directory.path().canonicalize().unwrap();
+    let old = root.join("default.sock");
+    let _old_listener = std::os::unix::net::UnixListener::bind(&old).unwrap();
+    let next = HerdrServerFixture::at(root.join("elsewhere/herdr/herdr.sock"));
+    let wrong = HerdrServerFixture::at(root.join("wrong-api/herdr/herdr.sock"));
+    let foreign = HerdrServerFixture::at(root.join("other/herdr/sessions/foreign/herdr.sock"));
+    let private = root.join("private.sock");
+    let _private_listener = std::os::unix::net::UnixListener::bind(&private).unwrap();
+    let configure = |servers| {
+        fixture.nexus.dispatch_meta_serially(
+            meta_signal_flow::Input::Configure(ConfigurationChange::HerdrServers(servers)),
+            None,
+        )
+    };
+    let listed = || {
+        fixture
+            .nexus
+            .herdr
+            .herdr_sessions()
+            .unwrap()
+            .into_iter()
+            .map(|route| (route.name, route.socket))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    fixture.list_herdr_sessions(&[
+        ("default", old.clone()),
+        ("messaging-build", private.clone()),
+    ]);
+    let private_snapshot = serde_json::json!({
+        "site": "private",
+        "result": {"snapshot": {"agents": [fixture.current_agent()]}}
+    });
+    let node = fixture.node();
+    let snapshot_script = format!(
+        r#"#!/bin/sh
+{}
+case "$*" in
+  '--session default api snapshot') printf '%s\n' '{{"site":"old"}}' ;;
+  '--session messaging-build api snapshot') printf '%s\n' '{}' ;;
+  *) exit 64 ;;
+esac
+"#,
+        fixture.session_listing(),
+        private_snapshot
+    );
+    FixtureExecutable {
+        path: fixture.snapshot_program.clone(),
+    }
+    .install(&snapshot_script);
+    assert!(matches!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::RegisterFlow(node.clone())),
+        MetaResponse::FlowRegistered(_)
+    ));
+    let private_route = || fixture.nexus.herdr.current_route(&node);
+    let original = private_route().expect("the existing private seat is controllable");
+    let site = |name| {
+        fixture.nexus.herdr.session_snapshot(name).unwrap()["site"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(site("default"), "old");
+    assert_eq!(site("messaging-build"), "private");
+    assert_eq!(private_route().as_ref(), Some(&original));
+    let server = next.binding("default");
+    let probe = next.answer_snapshot(true);
+    assert_eq!(
+        configure(vec![server.clone()]),
+        MetaResponse::Configured(ConfigurationChange::HerdrServers(vec![server.clone()]))
+    );
+    probe.join().unwrap();
+    assert_eq!(
+        snapshot(&fixture.nexus).configured_herdr_servers.0,
+        vec![server.clone()]
+    );
+    assert!(
+        !listed().contains_key("default"),
+        "legacy path-only observer cannot attach"
+    );
+    assert_eq!(listed()["messaging-build"], private);
+    let observed = next.answer_snapshot(true);
+    assert_eq!(site("default"), "alternate");
+    let mut foreign_node = node.clone();
+    let HerdrRouteSelection::Available(route) = &mut foreign_node.herdr_route_selection else {
+        unreachable!();
+    };
+    route.herdr_session_name = signal_flow::HerdrSessionName("default".into());
+    assert!(matches!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::RegisterFlow(foreign_node)),
+        MetaResponse::FlowRegistrationRejected(_)
+    ));
+    observed.join().unwrap();
+    assert_eq!(site("messaging-build"), "private");
+    assert_eq!(private_route().as_ref(), Some(&original));
+
+    let rejected =
+        |reason| MetaResponse::ConfigureRefused(ConfigureRefusal::HerdrServersRefused(reason));
+    let mut unavailable = server.clone();
+    unavailable.herdr_server_socket_path.0 = root
+        .join("absent/herdr/herdr.sock")
+        .to_str()
+        .unwrap()
+        .into();
+    assert_eq!(configure(vec![unavailable]), rejected(Refusal::Unavailable));
+    let mut wrong_birth = server.clone();
+    wrong_birth.process_identity.process_start_token.0.push('0');
+    assert_eq!(configure(vec![wrong_birth]), rejected(Refusal::WrongServer));
+    // A socket of another valid logical session is not a candidate for
+    // default, including when the declared process birth is correct.
+    assert_eq!(
+        configure(vec![foreign.binding("default")]),
+        rejected(Refusal::WrongServer)
+    );
+    let probe = wrong.answer_snapshot(false);
+    assert_eq!(
+        configure(vec![wrong.binding("default")]),
+        rejected(Refusal::WrongServer)
+    );
+    probe.join().unwrap();
+    assert_eq!(
+        configure(vec![next.binding("messaging-build")]),
+        rejected(Refusal::RouteInUse)
+    );
+    assert_eq!(
+        snapshot(&fixture.nexus).configured_herdr_servers.0,
+        vec![server]
+    );
+    let observed = next.answer_snapshot(true);
+    assert_eq!(site("default"), "alternate");
+    observed.join().unwrap();
+    assert_eq!(site("messaging-build"), "private");
+    assert_eq!(private_route().as_ref(), Some(&original));
+
+    // Disappearing explicit targets fail closed; they never silently hit old.
+    std::fs::remove_file(&next.socket).unwrap();
+    assert!(fixture.nexus.herdr.session_snapshot("default").is_none());
+
+    use crate::emission::AddressesHerdrSession;
+    use crate::generated::emission::{Emittable, HerdrCommand, HerdrSessionCommand, ProcessReply};
+    use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
+    let default = signal_flow::HerdrSessionName("default".into());
+    let mutation = HerdrCommand::in_session(
+        &default,
+        HerdrSessionCommand::ClosePane(signal_flow::HerdrPaneId("synthetic-only".into())),
+    );
+    assert!(matches!(
+        mutation.emit(&fixture.nexus.herdr),
+        ProcessReply::Unstarted(_)
+    ));
+    let cancellation =
+        ObservationCancellation::open(crate::store::LaunchChanges::default()).unwrap();
+    assert!(matches!(
+        mutation.emit(&crate::emission::CancellableHerdr {
+            herdr: &fixture.nexus.herdr,
+            cancellation: &cancellation,
+        }),
+        ProcessReply::Unstarted(_)
+    ));
+    assert_eq!(
+        configure(vec![]),
+        MetaResponse::Configured(ConfigurationChange::HerdrServers(vec![]))
+    );
+    assert!(
+        snapshot(&fixture.nexus)
+            .configured_herdr_servers
+            .0
+            .is_empty()
+    );
+    assert_eq!(listed()["default"], old);
+    assert_eq!(site("default"), "old");
+    assert_eq!(site("messaging-build"), "private");
+    assert_eq!(private_route().as_ref(), Some(&original));
+}
+
+/// The outer gate starts stock Herdr in isolated namespaces and supplies
+/// only the verified fixture identities. This test starts no Herdr, panes
+/// or provider processes and never touches a seat outside those namespaces.
+#[test]
+#[ignore = "requires the two-server gate to supply isolated stock Herdr sockets"]
+fn herdr_inspection_two_stock_servers_keep_the_private_pane_and_revert() {
+    use crate::DispatchesSerially;
+    use crate::binding::ReadsProcessIdentity;
+    use crate::herdr::{ReadsHerdrPanes, ReadsHerdrUntilCancelled};
+    use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
+    use meta_signal_flow::HerdrServerRefusal as Refusal;
+
+    let var = |key| std::env::var(key).unwrap();
+    let mut fixture = super::NexusFixture::new();
+    fixture.nexus.herdr.executable = var("FLOW_TEST_HERDR_BIN").into();
+    let private = var("FLOW_TEST_HERDR_PRIVATE");
+    fixture.declare_launch_session(&private);
+
+    let herdr = &fixture.nexus.herdr;
+    let read = |session| herdr.session_snapshot(session).unwrap()["result"]["snapshot"].clone();
+    let private_before = read(&private);
+    assert!(!private_before["panes"].as_array().unwrap().is_empty());
+    assert!(herdr.session_snapshot("default").is_none());
+    let server = meta_signal_flow::HerdrServer {
+        herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+        herdr_server_socket_path: meta_signal_flow::HerdrServerSocketPath(var(
+            "FLOW_TEST_HERDR_EXPLICIT_SOCKET",
+        )),
+        process_identity: meta_signal_flow::ProcessIdentity::of(
+            var("FLOW_TEST_HERDR_EXPLICIT_PID").parse().unwrap(),
+        )
+        .unwrap(),
+    };
+    let change = |servers| {
+        fixture.nexus.dispatch_meta_serially(
+            meta_signal_flow::Input::Configure(ConfigurationChange::HerdrServers(servers)),
+            None,
+        )
+    };
+    let installed =
+        MetaResponse::Configured(ConfigurationChange::HerdrServers(vec![server.clone()]));
+    assert_eq!(change(vec![server.clone()]), installed);
+    assert_eq!(
+        snapshot(&fixture.nexus).configured_herdr_servers.0,
+        vec![server.clone()]
+    );
+    let explicit = read("default");
+    assert!(!explicit["panes"].as_array().unwrap().is_empty());
+    let bindings = |inventory: &serde_json::Value| {
+        inventory["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pane| (pane["pane_id"].clone(), pane["terminal_id"].clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(bindings(&explicit), bindings(&private_before));
+    assert_eq!(bindings(&read(&private)), bindings(&private_before));
+
+    let refusal =
+        |reason| MetaResponse::ConfigureRefused(ConfigureRefusal::HerdrServersRefused(reason));
+    let mut wrong = server.clone();
+    wrong.process_identity.process_start_token.0.push('0');
+    assert_eq!(change(vec![wrong]), refusal(Refusal::WrongServer));
+    let mut missing = server.clone();
+    missing.herdr_server_socket_path.0 = var("FLOW_TEST_HERDR_UNAVAILABLE_SOCKET");
+    assert_eq!(change(vec![missing]), refusal(Refusal::Unavailable));
+    assert_eq!(
+        snapshot(&fixture.nexus).configured_herdr_servers.0,
+        vec![server]
+    );
+    assert_eq!(bindings(&read("default")), bindings(&explicit));
+    let cancel = ObservationCancellation::open(crate::store::LaunchChanges::default()).unwrap();
+    assert_eq!(
+        herdr.session_socket_until("default", &cancel),
+        Ok(None),
+        "legacy watch refuses rather than opening unverified path"
+    );
+    assert_eq!(
+        change(vec![]),
+        MetaResponse::Configured(ConfigurationChange::HerdrServers(vec![]))
+    );
+    assert!(
+        snapshot(&fixture.nexus)
+            .configured_herdr_servers
+            .0
+            .is_empty()
+    );
+    assert!(herdr.session_snapshot("default").is_none());
+    assert_eq!(bindings(&read(&private)), bindings(&private_before));
 }

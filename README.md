@@ -641,3 +641,40 @@ receipt; the hook message is never their source. Existing v5 event rows and
 supported v4-era Memory upgrade before serving, preserving original row keys,
 metadata and order. This is logical removal from current rows, not physical
 erasure of historical database pages or external transcripts.
+
+### Inspecting an explicit Herdr server at runtime
+
+The Nexus's launch session and the Herdr server socket are separate. An
+explicit inspection route affects only its named logical session; unmentioned
+sessions (including a private NEXT launch session) keep their prior
+routing. For example, from the matching build's `flow-meta`, with the
+intended Flow place already selected:
+
+```sh
+flow-meta 'Configure.HerdrServers.[ { default /absolute/config-home/herdr/herdr.sock { PID UID START_TOKEN } } ]'
+flow-meta 'Configuration'
+flow-meta 'Configure.HerdrServers.[]'
+```
+
+Use the intended Herdr server's kernel Unix-socket peer PID and UID and
+field 22 of that PID's `/proc/<pid>/stat` as the process start token. The
+key `default` is a routing name; the name alone does not prove the peer.
+The path must be canonical and in the stock Herdr layout (`herdr/herdr.sock`
+for default, `herdr/sessions/<name>/herdr.sock` for a named session).
+Arbitrary custom socket paths are not supported by this declaration.
+`Configure.HerdrServers` replaces the whole override family, so retain
+other overrides in both the switch and the rollback.
+
+The Nexus checks the socket peer and a read-only Herdr snapshot before
+committing. Bad paths, wrong peers or protocol, and changes to a session
+already named by a Flow or launch record or selected for launches are refused.
+Configure will probe at most eight declared endpoints serially, each over
+its own credential-checked connection with a one-second wall-clock deadline
+and an 8 MiB limit. The supported snapshot protocol is 20. An unavailable
+explicit route never falls back to another server.
+
+This candidate's explicit routes support only inventory snapshots on the
+same socket that was verified. It refuses commands, prompts, watches, and
+launch placement on explicit routes instead of giving a pathname to an
+unverified client. It is not a server switch for launch or delivery and
+does not adopt panes, authorize old hooks, or transfer queue ownership.

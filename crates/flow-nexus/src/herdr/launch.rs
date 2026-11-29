@@ -452,7 +452,11 @@ const CODEX_LEFT_OUT_OPENINGS: &[(signal_flow::LeaveOut, &str)] = &[
 impl PromptsThroughHerdrSocket for HerdrCli {
     fn herdr_session_socket<N: Textual>(&self, input: N) -> Result<String, String> {
         use crate::caller::KnowsHerdrServers;
+        use crate::herdr::server_routes::RoutesHerdrServers;
         let herdr_session_name = input.text();
+        if self.declared_server(&herdr_session_name).is_some() {
+            return Err("explicit Herdr inspection route is not a path-only transport".into());
+        }
         self.herdr_sessions()
             .ok_or_else(|| "Herdr sessions could not be listed".to_owned())?
             .into_iter()

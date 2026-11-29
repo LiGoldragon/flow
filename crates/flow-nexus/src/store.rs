@@ -25,6 +25,7 @@ pub mod events;
 pub(crate) mod handover;
 pub(crate) mod handover_configuration;
 pub(crate) mod handover_reminders;
+pub(crate) mod herdr_servers;
 pub(crate) mod kept_answer;
 pub(crate) mod launch_cleanup;
 pub(crate) mod launch_no_pane;
@@ -104,6 +105,7 @@ use context_warnings::{
 use created_pane::StoredLaunchPane;
 pub use created_pane::{ReadsCreatedLaunchPane, RecordsCreatedLaunchPane};
 use flow_ethos::State as MetaflowState;
+use herdr_servers::{DescribesHerdrServers, StoredHerdrServer};
 pub(crate) use logical_delivery::RecordsLogicalDeliveries;
 use logical_delivery::{DeclaresLogicalDeliveryTables, LogicalDeliveryTables};
 use metaflow::{TakesLaunchAddress, WritesTakenAddress};
@@ -296,6 +298,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     "flow_nexus_meta_handover_configuration",
     OPTIONAL_HARNESS_HOOK_TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
+    herdr_servers::TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -360,6 +363,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_PENDING_REAP_TABLE,
     OPTIONAL_PENDING_HANDOVER_TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
+    herdr_servers::TABLE,
     current_seat::TABLE,
     fresh_launch::TABLE,
     down::TABLE,
@@ -1644,6 +1648,8 @@ impl AnnouncesLaunchChanges for LaunchChanges {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    #[error("Herdr server configuration refused: {0:?}")]
+    HerdrServersRefused(meta_signal_flow::HerdrServerRefusal),
     #[error("RefreshMode Memory upgrade failed: {0}")]
     RefreshModeUpgrade(String),
     #[error("sema-engine operation failed: {0}")]
@@ -1735,6 +1741,7 @@ pub(crate) struct MetaConfigurationTables {
     context_warnings: ContextWarningConfigurationTables,
     handover: TableReference<handover_configuration::StoredHandoverConfiguration>,
     nexus: TableReference<StoredMetaNexusConfiguration>,
+    herdr_servers: TableReference<StoredHerdrServer>,
     models: TableReference<StoredMetaModelConfiguration>,
     model_efforts: TableReference<StoredModelEffort>,
     thresholds: TableReference<StoredMetaThresholdConfiguration>,
@@ -1761,6 +1768,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             context_warnings: ContextWarningConfigurationTables::register(engine, origin)?,
             handover: <handover_configuration::StoredHandoverConfiguration as handover_configuration::UpgradesHandoverConfiguration>::upgrade_or_register(engine).map_err(StoreError::HandoverConfigurationUpgrade)?,
             nexus,
+            herdr_servers: engine.register_table(StoredHerdrServer::descriptor())?,
             models: engine.register_table(StoredMetaModelConfiguration::descriptor())?,
             model_efforts: StoredModelEffort::register(engine)?,
             thresholds: engine.register_table(StoredMetaThresholdConfiguration::descriptor())?,
@@ -2007,6 +2015,7 @@ impl SetsRequestIdDrawerForTests for FlowStore {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfiguredFamilies {
     pub nexus: ConfigureNexus,
+    pub herdr_servers: Vec<meta_signal_flow::HerdrServer>,
     pub models: Vec<ConfigureModel>,
     pub model_efforts: Vec<meta_signal_flow::ModelEffort>,
     pub thresholds: Vec<ConfigureThreshold>,
@@ -2040,6 +2049,7 @@ impl CompletesSnapshot for ConfiguredFamilies {
         ConfigurationSnapshot {
             successor_recovery_text: self.successor_recovery_text,
             configured_nexus: meta_signal_flow::ConfiguredNexus(self.nexus),
+            configured_herdr_servers: meta_signal_flow::ConfiguredHerdrServers(self.herdr_servers),
             configured_models: meta_signal_flow::ConfiguredModels(self.models),
             configured_model_efforts: meta_signal_flow::ConfiguredModelEfforts(self.model_efforts),
             configured_thresholds: meta_signal_flow::ConfiguredThresholds(self.thresholds),
@@ -2170,6 +2180,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&runtime_configuration_descriptor)
                 .with_family(&delivery_configuration_descriptor)
                 .with_family(&meta_nexus_descriptor)
+                .with_family(&StoredHerdrServer::descriptor())
                 .with_family(&meta_models_descriptor)
                 .with_family(&meta_thresholds_descriptor)
                 .with_family(&meta_send_servers_descriptor)
@@ -2210,6 +2221,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             handover: <handover_configuration::StoredHandoverConfiguration as handover_configuration::UpgradesHandoverConfiguration>::upgrade_or_register(&mut engine)
                 .map_err(StoreError::HandoverConfigurationUpgrade)?,
             nexus,
+            herdr_servers: engine.register_table(StoredHerdrServer::descriptor())?,
             models: engine.register_table(meta_models_descriptor)?,
             model_efforts: StoredModelEffort::register(&mut engine)?,
             thresholds: engine.register_table(meta_thresholds_descriptor)?,
@@ -2272,6 +2284,11 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         &self,
         change: ConfigurationChange,
     ) -> Result<ConfigurationCommit, StoreError> {
+        if matches!(&change, ConfigurationChange::HerdrServers(_)) {
+            return Err(StoreError::HerdrServersRefused(
+                meta_signal_flow::HerdrServerRefusal::RouteInUse,
+            ));
+        }
         FlowStore::configure_meta_change(
             &self.engine,
             &self.meta_configuration_tables,
@@ -2766,6 +2783,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&pane_lease_descriptor)
                 .with_family(&delivery_configuration_descriptor)
                 .with_family(&meta_nexus_descriptor)
+                .with_family(&StoredHerdrServer::descriptor())
                 .with_family(&meta_models_descriptor)
                 .with_family(&meta_thresholds_descriptor)
                 .with_family(&<send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor())
@@ -6061,6 +6079,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 "flow-nexus-delivery-configuration",
                 "flow-nexus-delivery-configuration-v2",
             ),
+            herdr_servers::TABLE => (herdr_servers::FAMILY, herdr_servers::SCHEMA),
             "flow_nexus_meta_nexus_configuration" => {
                 return Some((
                     nexus_configuration::META_NEXUS_CONFIGURATION_FAMILY,
@@ -6524,6 +6543,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_PENDING_HANDOVER_TABLE
                     || *name == OPTIONAL_HARNESS_HOOK_TABLE
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
+                    || *name == herdr_servers::TABLE
                     || *name == fresh_launch::TABLE
                     || *name == down::TABLE
                     || *name == down::IMPLICIT_START_TABLE
@@ -6775,6 +6795,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             }
             _ => return Err(StoreError::StateInvariant),
         };
+        let herdr_server_rows = engine.match_records(QueryPlan::all(tables.herdr_servers))?;
         let models_rows = engine.match_records(QueryPlan::all(tables.models))?;
         let effort_rows = engine.match_records(QueryPlan::all(tables.model_efforts))?;
         let thresholds_rows = engine.match_records(QueryPlan::all(tables.thresholds))?;
@@ -6794,7 +6815,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             .cloned()
             .unwrap_or_else(<handover_configuration::StoredHandoverConfiguration as handover_configuration::DefaultsToUnconfigured>::unconfigured);
         let metaflow_rows = engine.match_records(QueryPlan::all(tables.metaflows))?;
-        if effort_rows.database_marker() != marker
+        if herdr_server_rows.database_marker() != marker
+            || effort_rows.database_marker() != marker
             || models_rows.database_marker() != marker
             || metaflow_rows.database_marker() != marker
             || thresholds_rows.database_marker() != marker
@@ -6907,8 +6929,16 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             .map(|row| row.model_effort.clone())
             .collect::<Vec<_>>();
         model_efforts.sort_by_key(|entry| FlowStore::model_record_key(&entry.model));
+        let mut herdr_servers = herdr_server_rows
+            .records()
+            .iter()
+            .map(|row| row.0.clone())
+            .collect::<Vec<_>>();
+        herdr_servers
+            .sort_by(|left, right| left.herdr_session_name.0.cmp(&right.herdr_session_name.0));
         Ok(Some(ConfiguredFamilies {
             nexus,
+            herdr_servers,
             models,
             model_efforts,
             thresholds,
@@ -7455,6 +7485,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     }],
                 )
             }
+            ConfigurationChange::HerdrServers(servers) => FlowStore::replace_configuration_family(
+                engine,
+                tables.herdr_servers,
+                servers.into_iter().map(StoredHerdrServer).collect(),
+            ),
             ConfigurationChange::Nexus(nexus) => {
                 if nexus
                     .first_codex_endpoint

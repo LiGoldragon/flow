@@ -355,6 +355,48 @@ impl WritesHerdrCommandLine for HerdrCli {
     }
 }
 
+trait EmitsConfiguredHerdrCommand {
+    fn emit_configured(
+        &self,
+        command: &HerdrCommand,
+        cancellation: Option<&ObservationCancellation>,
+    ) -> Option<ProcessReply>;
+}
+
+impl EmitsConfiguredHerdrCommand for HerdrCli {
+    fn emit_configured(
+        &self,
+        command: &HerdrCommand,
+        cancellation: Option<&ObservationCancellation>,
+    ) -> Option<ProcessReply> {
+        use crate::herdr::server_routes::{RoutesHerdrServers, VerifiesHerdrServer};
+        use crate::observation_lifetime::CancelsObservation;
+        let HerdrCommand::InSession(addressed) = command else {
+            return None;
+        };
+        let server = self.declared_server(&addressed.herdr_session_name.0)?;
+        if !matches!(
+            addressed.herdr_session_command,
+            HerdrSessionCommand::Snapshot
+        ) {
+            return Some(ProcessReply::Unstarted(
+                "explicit Herdr route has no verified transport for this command".into(),
+            ));
+        }
+        let reply = server.verified_snapshot(cancellation);
+        if cancellation.is_some_and(|cancel| cancel.cause().is_some()) {
+            return Some(ProcessReply::Cancelled);
+        }
+        Some(match reply {
+            Ok(body) => ProcessReply::Succeeded(Printout {
+                stdout: Stdout(body),
+                stderr: Stderr(String::new()),
+            }),
+            Err(reason) => ProcessReply::Unstarted(format!("declared Herdr server: {reason:?}")),
+        })
+    }
+}
+
 /// What a finished process is observed to have done: run and succeeded or
 /// failed, with what it printed, or not started at all.
 trait ObservesFinishedProcess {
@@ -400,6 +442,9 @@ impl ReadsPrintedText for std::process::ExitStatus {
 /// One `herdr` process: its words, its status and what it printed.
 impl Emittable<HerdrCli> for HerdrCommand {
     fn emit(&self, herdr: &HerdrCli) -> ProcessReply {
+        if let Some(reply) = herdr.emit_configured(self, None) {
+            return reply;
+        }
         let child = match Command::new(&herdr.executable)
             .args(self.herdr_words())
             .stdin(std::process::Stdio::null())
@@ -436,6 +481,12 @@ impl Emittable<CancellableHerdr<'_>> for HerdrCommand {
         let cancellation = translator.cancellation;
         if cancellation.cause().is_some() {
             return ProcessReply::Cancelled;
+        }
+        if let Some(reply) = translator
+            .herdr
+            .emit_configured(self, Some(translator.cancellation))
+        {
+            return reply;
         }
         let mut child = match Command::new(&translator.herdr.executable)
             .args(self.herdr_words())
@@ -772,6 +823,12 @@ impl ExchangesHerdrSocketLine for HerdrSocketCall {
         line.push('\n');
         if line.len() > crate::composition::HERDR_REQUEST_LINE_LIMIT {
             return Err("Herdr prompt request exceeds its line limit".into());
+        }
+        use crate::herdr::server_routes::RoutesHerdrServers;
+        if herdr.declared_server(&self.herdr_session_name.0).is_some() {
+            return Err(
+                "explicit Herdr routes are observation-only until custody is pinned".into(),
+            );
         }
         let socket = herdr.herdr_session_socket(&self.herdr_session_name.0)?;
         let mut stream = std::os::unix::net::UnixStream::connect(&socket)

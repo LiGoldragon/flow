@@ -412,6 +412,7 @@ mod tests {
             })
             .collect();
         let snapshot = ConfigurationSnapshot {
+            configured_herdr_servers: meta_signal_flow::ConfiguredHerdrServers(vec![]),
             configured_model_efforts: meta_signal_flow::ConfiguredModelEfforts(vec![]),
             configured_nexus: meta_signal_flow::ConfiguredNexus(ConfigureNexus {
                 source_root: flow_ethos::SourceRoot("/source".into()),

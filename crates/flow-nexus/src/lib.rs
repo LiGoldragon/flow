@@ -2472,15 +2472,20 @@ impl OpensRunningNexus for RunningNexus {
         });
         // The socket this Nexus serves is its place's, never the store's.
         let ordinary_socket = place.ordinary_socket();
+        let herdr = herdr::HerdrCli::default()
+            .with_source_root(&configured.source_root)
+            .with_codex_endpoints(configured.codex_endpoints.clone())
+            .with_harness_hook(&harness_hook)
+            .with_harness_hook_events(harness_hook_events)
+            .with_ordinary_socket(&ordinary_socket);
+        if let Some(snapshot) = &snapshot {
+            use herdr::server_routes::RoutesHerdrServers;
+            herdr.configure_servers(snapshot.configured_herdr_servers.0.clone());
+        }
         Ok(Self {
             store: store.clone(),
             codex_endpoints: Live::holding(configured.codex_endpoints.clone()),
-            herdr: herdr::HerdrCli::default()
-                .with_source_root(&configured.source_root)
-                .with_codex_endpoints(configured.codex_endpoints.clone())
-                .with_harness_hook(&harness_hook)
-                .with_harness_hook_events(harness_hook_events)
-                .with_ordinary_socket(&ordinary_socket),
+            herdr,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
             composer: Live::holding(configured.composer(store.clone())),
@@ -2987,8 +2992,47 @@ pub trait ConfiguresFromMeta {
 
 impl ConfiguresFromMeta for RunningNexus {
     fn configure_meta(&self, edit: store::ConfigurationEdit) -> meta_signal_flow::Output {
+        use herdr::server_routes::RoutesHerdrServers;
+        use meta_signal_flow::{ConfigurationChange, ConfigureRefusal, HerdrServerRefusal};
         use store::EchoesConfigurationEdit;
+        use store::herdr_servers::FencesHerdrServerEdits;
         let before = self.store.configuration_snapshot().ok().flatten();
+        if let store::ConfigurationEdit::Declare(change) = &edit
+            && let ConfigurationChange::Nexus(nexus) = &**change
+            && self
+                .herdr
+                .declared_server(&nexus.herdr_session_name.0)
+                .is_some()
+        {
+            return meta_signal_flow::Output::ConfigureRefused(
+                ConfigureRefusal::HerdrServersRefused(HerdrServerRefusal::RouteInUse),
+            );
+        }
+        let server_edit = match &edit {
+            store::ConfigurationEdit::Declare(change) => match &**change {
+                ConfigurationChange::HerdrServers(servers) => Some(servers.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(servers) = &server_edit {
+            let refused = |reason| {
+                meta_signal_flow::Output::ConfigureRefused(ConfigureRefusal::HerdrServersRefused(
+                    reason,
+                ))
+            };
+            let Some(before) = &before else {
+                return refused(HerdrServerRefusal::Unavailable);
+            };
+            match self.store.fence_herdr_server_edit(before, servers) {
+                Ok(()) => {}
+                Err(store::StoreError::HerdrServersRefused(reason)) => return refused(reason),
+                Err(_) => return refused(HerdrServerRefusal::Unavailable),
+            }
+            if let Err(reason) = self.herdr.verify_server_declaration(servers) {
+                return refused(reason);
+            }
+        }
         // A taken edit is answered by its echo, whether or not it wrote.
         let echo = edit.echo();
         // A module an Amend adds is resolved by the composer this Nexus
@@ -2996,6 +3040,9 @@ impl ConfiguresFromMeta for RunningNexus {
         let composer = self.composer.current();
         match self.store.edit_configuration(edit, &*composer) {
             Ok(commit) => {
+                if let Some(servers) = server_edit {
+                    self.herdr.configure_servers(servers);
+                }
                 if commit == store::ConfigurationCommit::Written {
                     if let Err(error) = self.apply_configuration(before.as_ref()) {
                         eprintln!("flow-nexus: a committed configuration was not applied: {error}");

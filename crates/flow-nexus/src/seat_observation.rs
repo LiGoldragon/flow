@@ -25,10 +25,14 @@ impl ObservesCurrentSeats for RunningNexus {
         use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
         use crate::store::ordered_replacement::{NamesOrderedLaunch, OrdersReplacements};
         use crate::store::successor::OwesSuccessors;
+        use crate::store::unbegun_launch::TracksUnbegunLaunches;
         use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
         for held in self.store.held_launches()? {
             if let Some(attempt) = self.store.launch_attempt(&held.launch_request_id.0)?
                 && !self.store.has_external_claim(&held.launch_request_id)?
+                && !self
+                    .store
+                    .legacy_parked_unresolved(&held.launch_request_id)?
                 && self
                     .store
                     .metaflow_declaration(&attempt.launch_profile.address)?
@@ -56,15 +60,21 @@ impl ObservesCurrentSeats for RunningNexus {
                 && !self
                     .store
                     .pre_intent_claim_pending(&intent.launch_request_id)?
+                && !self
+                    .store
+                    .legacy_parked_unresolved(&intent.launch_request_id)?
             {
                 self.store.forget_successor(&intent.address)?;
             }
         }
         for order in self.store.ordered_replacements()? {
             if let Some(launch) = order.ordered_launch()
-                && self
+                && (self
                     .store
                     .pre_intent_claim_pending(&launch.launch_profile.launch_request_id)?
+                    || self
+                        .store
+                        .legacy_parked_unresolved(&launch.launch_profile.launch_request_id)?)
             {
                 continue;
             }

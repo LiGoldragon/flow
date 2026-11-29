@@ -156,6 +156,8 @@ impl TracksLaunchClaims for FlowStore {
         session: &NativeSessionId,
         root: &str,
     ) -> Result<LaunchClaimAttempt, StoreError> {
+        use super::overriding::DecidesParkedLaunches;
+        use super::unbegun_launch::TracksUnbegunLaunches;
         // Only a newly recorded Begun grants authority to invoke the helper.
         let attempt = self
             .launch_attempt(&request.0)?
@@ -167,6 +169,8 @@ impl TracksLaunchClaims for FlowStore {
             || self.launch_outcome(&request.0)?.is_some()
             || attempt.launch_request_id != *request
             || !self.launch_was_unissued(&attempt)?
+            || (self.has_parked_origin(request)?
+                && (!self.start_permitted(request)? || !self.start_origin_proven(request)?))
         {
             return Err(StoreError::StateInvariant);
         }
@@ -177,8 +181,12 @@ impl TracksLaunchClaims for FlowStore {
             phase: ClaimAttemptPhase::Begun,
             refusal: None,
         };
-        self.engine
-            .assert(Assertion::new(self.launch_claim_attempts, c.clone()))?;
+        let commit = self
+            .engine
+            .begin_atomic_commit()
+            .assert(self.launch_claim_attempts, c.clone());
+        let commit = self.stage_forget_unbegun_launch(commit, request)?;
+        self.engine.commit_atomic(commit)?;
         Ok(c)
     }
     fn mark_launch_claim_unstarted(&self, request: &LaunchRequestId) -> Result<(), StoreError> {

@@ -142,23 +142,64 @@ impl OrdersReplacements for FlowStore {
         &self,
         launch_request_id: &str,
     ) -> Result<Option<OrderedReplacement>, StoreError> {
-        Ok(self.ordered_replacements()?.into_iter().find(|order| {
+        let mut orders = self.ordered_replacements()?.into_iter().filter(|order| {
             order.ordered_launch().is_some_and(|launch| {
                 launch.launch_profile.launch_request_id.0 == launch_request_id
             })
-        }))
+        });
+        let order = orders.next();
+        if orders.next().is_some() {
+            return Err(StoreError::StateInvariant);
+        }
+        Ok(order)
     }
 
     fn order_replacement(&self, order: OrderedReplacement) -> Result<(), StoreError> {
+        use super::fresh_launch::ChecksUnissuedLaunch;
         use super::overriding::DecidesParkedLaunches;
+        use super::unbegun_launch::{TracksUnbegunLaunches, UnbegunLaunch, UnbegunOrigin};
         use crate::generated::overriding::RemembersOverrides;
-        let mut commit = self.engine.begin_atomic_commit();
-        if let Some(launch) = order.ordered_launch()
-            && !self.permaflow_held(order.address.clone())?
-        {
-            commit = self.permit_start(commit, &launch.launch_profile.launch_request_id)?;
+        let previous = self.ordered_replacement(&order.address)?;
+        if previous.as_ref() == Some(&order) {
+            return Ok(());
         }
-        let commit: AtomicCommit = match self.ordered_replacement(&order.address)? {
+        let mut commit = self.engine.begin_atomic_commit();
+        if let Some(old) = previous
+            .as_ref()
+            .and_then(NamesOrderedLaunch::ordered_launch)
+        {
+            let request = &old.launch_profile.launch_request_id;
+            if self.legacy_parked_unresolved(request)?
+                || self.pre_intent_claim_pending(request)?
+                || order
+                    .ordered_launch()
+                    .is_some_and(|launch| launch.launch_profile.launch_request_id == *request)
+            {
+                return Err(StoreError::StateInvariant);
+            }
+            commit = self.stage_forget_unbegun_launch(commit, request)?;
+        }
+        if let Some(launch) = order.ordered_launch() {
+            let profile = &launch.launch_profile;
+            if profile.address != order.address
+                || profile.flow_id_option.as_ref().map(|id| id.0.as_str())
+                    != Some(order.predecessor.0.as_str())
+            {
+                return Err(StoreError::StateInvariant);
+            }
+            commit = self.stage_new_unbegun_launch(
+                commit,
+                UnbegunLaunch {
+                    profile: profile.clone(),
+                    origin: launch.origin.clone(),
+                    source: UnbegunOrigin::Ordered,
+                },
+            )?;
+            if !self.permaflow_held(order.address.clone())? {
+                commit = self.permit_start(commit, &profile.launch_request_id)?;
+            }
+        }
+        let commit: AtomicCommit = match previous {
             Some(_) => commit.mutate(self.ordered_replacements, order),
             None => commit.assert(self.ordered_replacements, order),
         };
@@ -168,13 +209,29 @@ impl OrdersReplacements for FlowStore {
     }
 
     fn forget_ordered_replacement(&self, address: &Address) -> Result<(), StoreError> {
-        if self.ordered_replacement(address)?.is_none() {
+        use super::fresh_launch::ChecksUnissuedLaunch;
+        use super::unbegun_launch::TracksUnbegunLaunches;
+        use crate::generated::overriding::ParksHeldLaunches;
+        let Some(order) = self.ordered_replacement(address)? else {
             return Ok(());
-        }
-        let commit = self.engine.begin_atomic_commit().retract(
+        };
+        let mut commit = self.engine.begin_atomic_commit().retract(
             self.ordered_replacements,
             RecordKey::new(FlowStore::address_record_key(address)),
         );
+        if let Some(launch) = order.ordered_launch() {
+            let request = &launch.launch_profile.launch_request_id;
+            if self.legacy_parked_unresolved(request)?
+                || self.pre_intent_claim_pending(request)?
+                // An authorized order can be parked again before its
+                // first effect; the held row still needs this provenance.
+                || (self.marked_held_launch(request.clone())?
+                    && self.start_origin_proven(request)?)
+            {
+                return Ok(());
+            }
+            commit = self.stage_forget_unbegun_launch(commit, request)?;
+        }
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(())

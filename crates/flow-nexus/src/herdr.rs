@@ -338,49 +338,14 @@ impl ClosesBareLaunchPane for HerdrCli {
             return false;
         }
         fn bare_inventory(herdr: &HerdrCli, route: &HerdrRoute) -> Option<bool> {
-            use bare_inventory::ParsesBareSnapshot;
-            // Read the successful process's raw JSON, not the general
-            // snapshot Value that has already collapsed duplicate members.
+            use bare_inventory::{ParsesBareSnapshot, QualifiesBareSnapshot};
+            // Qualify the raw inventory before and after Close, not an
+            // ordinary view that collapsed duplicate JSON member names.
             let reply =
                 HerdrCommand::in_session(&route.herdr_session_name, HerdrSessionCommand::Snapshot)
                     .emit(herdr);
             let snapshot = serde_json::Value::parse_bare_snapshot(reply.printed()?)?;
-            let agents = snapshot.get("agents")?.as_array()?;
-            let panes = snapshot.get("panes")?.as_array()?;
-            // Unidentified rows might name the target. A different pane
-            // claiming its exact terminal also contradicts this route.
-            if agents.iter().chain(panes).any(|entry| {
-                entry
-                    .get("pane_id")
-                    .and_then(serde_json::Value::as_str)
-                    .is_none_or(|pane| {
-                        pane.is_empty()
-                            || (pane != route.herdr_pane_id.0
-                                && entry.get("terminal_id").and_then(serde_json::Value::as_str)
-                                    == Some(route.herdr_terminal_id.0.as_str()))
-                    })
-            }) {
-                return None;
-            }
-            let on_pane = |entry: &serde_json::Value| {
-                entry.get("pane_id").and_then(serde_json::Value::as_str)
-                    == Some(route.herdr_pane_id.0.as_str())
-            };
-            if agents.iter().any(on_pane) {
-                return None;
-            }
-            let mut same_id = panes.iter().filter(|entry| on_pane(entry));
-            match same_id.next() {
-                None => Some(false),
-                Some(pane)
-                    if same_id.next().is_none()
-                        && pane.get("terminal_id").and_then(serde_json::Value::as_str)
-                            == Some(route.herdr_terminal_id.0.as_str()) =>
-                {
-                    Some(true)
-                }
-                Some(_) => None, // Foreign, duplicated, or unidentifiable.
-            }
+            snapshot.bare_pane(&route.herdr_pane_id.0, &route.herdr_terminal_id.0)
         }
         match bare_inventory(self, route) {
             Some(false) => true,

@@ -398,6 +398,7 @@ impl ReportsSpawnEvidence for RunningNexus {
             Operation::Reserve(reserve) => self.reserve(reserve),
             Operation::ParkLaunch(reserve) => {
                 use crate::generated::overriding::ParksHeldLaunches;
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                 match self.store.park_held_launch(reserve) {
                     Ok(launch_attempt_reservation) => Outcome::Reserved(Reserved_Data {
                         launch_attempt_reservation,
@@ -757,24 +758,29 @@ impl PerformsInParts for RunningNexus {
             composed_launch,
             origin,
         } = reserve;
-        let reservation = match self.store.reserve_launch_attempt(&composed_launch, origin) {
-            Ok(reservation) => reservation,
-            Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+        let reservation = {
+            // Creating a live Reserved row must see the same parked/order
+            // disposition as its provenance gate.
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            match self.store.reserve_launch_attempt(&composed_launch, origin) {
+                Ok(reservation) => reservation,
+                Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+            }
         };
-        use crate::generated::overriding::ParksHeldLaunches;
+        use crate::store::unbegun_launch::TracksUnbegunLaunches;
         let claim = match &reservation {
             LaunchAttemptReservation::Reserved(_) => true,
             LaunchAttemptReservation::Existing(attempt) => {
                 use crate::store::overriding::DecidesParkedLaunches;
                 attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
                     && matches!(
+                        self.store.start_origin_proven(&attempt.launch_request_id),
+                        Ok(true)
+                    )
+                    && matches!(
                         self.store.start_permitted(&attempt.launch_request_id),
                         Ok(true)
                     )
-                    && self
-                        .store
-                        .marked_held_launch(attempt.launch_request_id.clone())
-                        .unwrap_or(false)
             }
             LaunchAttemptReservation::Conflict => false,
         };
@@ -881,6 +887,9 @@ impl PerformsInParts for RunningNexus {
     fn record(&self, record: Record_Data) -> Outcome {
         match record {
             Record_Data::Intent(intent) => {
+                // Intent and consumption of parked provenance serialize
+                // with Release/Drop; native opening is outside the gate.
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                 #[cfg(test)]
                 if crate::test_faults::InjectsCrashes::refused_now(
                     &self.store.faults,

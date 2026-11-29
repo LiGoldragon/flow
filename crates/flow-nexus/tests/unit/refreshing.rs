@@ -478,16 +478,18 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
     }
 }
 
-/// A terminal failed Refresh with no mapped thread still owns its gap
-/// until it has affirmative native absence and exact pane absence. The
-/// queue stores both Send channels' original IDs across reopen and Release.
+/// A failed Refresh with no mapped thread still owns its gap until it
+/// has affirmative native absence and exact pane absence. The queue
+/// keeps both Send channels' original IDs across reopen and Release.
 #[test]
 fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
     use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
     use crate::store::RecordsCreatedLaunchPane;
     use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence};
     use crate::store::opened_thread::RecordsOpenedThreads;
-    use crate::store::{LaunchOutcome, RecordsFlowLifecycle, RecordsLaunchOutcome};
+    use crate::store::{
+        LaunchOutcome, RecordsFlowLifecycle, RecordsLaunchOutcome, RecordsReplacement, Replacement,
+    };
     use meta_signal_flow::{Input::ReleasePermaflow, Output::PermaflowReleased};
     use signal_flow::{
         DeliveryState, NativeLaunchFailure, NativeLaunchRefusal, NativeLaunchStage,
@@ -536,6 +538,14 @@ fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
         let mut staged = fixture.staged_launch(&request.0, Some(predecessor));
         staged.profile.address = target.clone();
         staged.composed.launch_profile = staged.profile.clone();
+        fixture
+            .nexus
+            .store
+            .record_replacement(Replacement {
+                launch_request_id: request.clone(),
+                predecessor: intent.predecessor.clone(),
+            })
+            .unwrap();
         staged.reserve(&fixture.nexus);
         staged.record_native_intent(&fixture.nexus);
         assert!(
@@ -570,11 +580,21 @@ fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
                 .unwrap();
         }
         let refusal = LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(refusal));
-        fixture
+        let settle = fixture
             .nexus
             .store
-            .record_launch_outcome(&request.0, refusal.clone())
-            .unwrap();
+            .record_launch_outcome(&request.0, refusal.clone());
+        if affirmative {
+            assert!(settle.is_err(), "a native-absence plan is not pane proof");
+            assert_eq!(
+                fixture.nexus.store.launch_outcome(&request.0).unwrap(),
+                None
+            );
+        } else {
+            // A legacy terminal refusal without an exact proof still
+            // cannot release the gap.
+            settle.unwrap();
+        }
         drop(active);
 
         // The first inventory cannot rule out the exact recorded pane
@@ -590,11 +610,10 @@ printf '%s
 ' "$*" >> '{}'
 case "$*" in
   *"api snapshot"*) if [ -f '{}' ]; then
-    printf '%s
-' '{{"result":{{"snapshot":{{"agents":[],"panes":[],"protocol":20,"version":"0.8.2"}}}}}}'
+    printf '%s\n' '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{"agents":[],"panes":[],"workspaces":[],"tabs":[],"layouts":[],"protocol":20,"version":"0.8.2"}}}}}}'
     exit 0
   fi
-  printf '%s\n' '{{"result":{{"snapshot":{{"agents":[{{}}],"panes":[{{}}],"protocol":20,"version":"0.8.2"}}}}}}'
+  printf '%s\n' '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{"agents":[{{}}],"panes":[{{}}],"workspaces":[],"tabs":[],"layouts":[],"protocol":20,"version":"0.8.2"}}}}}}'
   exit 0 ;;
 esac
 exit 1
@@ -1690,7 +1709,7 @@ pub(super) fn refreshable_with_successor(
     continuity: Continuity,
     delivery: Delivery,
 ) -> (NexusFixture, signal_flow::LaunchProfile) {
-    refreshable_with_staged_successor(continuity, delivery, true)
+    refreshable_with_staged_successor(continuity, delivery, true, false)
 }
 
 /// As [`refreshable_with_successor`], the successor's receipt written only
@@ -1699,8 +1718,9 @@ fn refreshable_with_staged_successor(
     continuity: Continuity,
     delivery: Delivery,
     confirmed: bool,
+    ordered: bool,
 ) -> (NexusFixture, signal_flow::LaunchProfile) {
-    refreshable_with_queue(
+    refreshable_with_queue_and_order(
         continuity,
         vec![signal_flow::QueueEntry {
             logical_delivery_id: flow_ethos::LogicalDeliveryId("refreshing-successor-0".into()),
@@ -1717,6 +1737,7 @@ fn refreshable_with_staged_successor(
             },
         }],
         confirmed,
+        ordered,
     )
 }
 
@@ -1728,9 +1749,42 @@ fn refreshable_with_queue(
     queue: Vec<signal_flow::QueueEntry>,
     confirmed: bool,
 ) -> (NexusFixture, signal_flow::LaunchProfile) {
+    refreshable_with_queue_and_order(continuity, queue, confirmed, false)
+}
+
+fn refreshable_with_queue_and_order(
+    continuity: Continuity,
+    queue: Vec<signal_flow::QueueEntry>,
+    confirmed: bool,
+    ordered: bool,
+) -> (NexusFixture, signal_flow::LaunchProfile) {
     let fixture = NexusFixture::new();
     claude_seat(&fixture, 40_000);
     let mut successor = staged_refresh_successor(&fixture);
+    if ordered {
+        use crate::generated::memory::{OrderedLaunch, OrderedReplacement, ReplacementOrder};
+        use crate::store::ordered_replacement::OrdersReplacements;
+        fixture
+            .nexus
+            .store
+            .order_replacement(OrderedReplacement {
+                address: seat_address(),
+                predecessor: crate::generated::memory::Predecessor(CLAUDE_SEAT.into()),
+                replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                    launch_profile: successor.request(),
+                    origin: successor.origin.clone(),
+                    prompt_sha256: crate::generated::memory::PromptSha256(
+                        successor
+                            .composed
+                            .first_prompt_payload
+                            .prompt_sha256
+                            .0
+                            .clone(),
+                    ),
+                })),
+            })
+            .unwrap();
+    }
     successor.stage_to_ambiguity(&fixture.nexus);
     if confirmed {
         successor.write_receipt();
@@ -2154,13 +2208,12 @@ fn a_launch_ordered_replace_holds_the_metaflow_and_types_nothing_into_its_predec
 
 #[test]
 fn an_idle_unwritable_claude_predecessor_yields_queued_work_to_its_ordered_successor() {
-    use crate::generated::memory::{OrderedLaunch, OrderedReplacement, ReplacementOrder};
     use crate::generated::transitions::{ReportedEvent, ReportsEvents};
     use crate::reporting::RecordsReports;
     use crate::store::ordered_replacement::OrdersReplacements;
 
-    let (mut fixture, profile) =
-        refreshable_with_successor(Continuity::Maintained, Delivery::Queue);
+    let (mut fixture, _) =
+        refreshable_with_staged_successor(Continuity::Maintained, Delivery::Queue, true, true);
     let at = seat_address();
     let startup_entry = stored(&fixture).queue.0.remove(0);
     assert!(
@@ -2192,19 +2245,6 @@ fn an_idle_unwritable_claude_predecessor_yields_queued_work_to_its_ordered_succe
         flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
         event: crate::generated::memory::Event::Working(signal_flow::Tokens(40_000)),
     });
-    fixture
-        .nexus
-        .store
-        .order_replacement(OrderedReplacement {
-            address: at.clone(),
-            predecessor: crate::generated::memory::Predecessor(CLAUDE_SEAT.into()),
-            replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
-                launch_profile: profile,
-                origin: Origin::Unbound,
-                prompt_sha256: crate::generated::memory::PromptSha256(String::new()),
-            })),
-        })
-        .unwrap();
     let mut idle = claude_agent(&fixture);
     idle["agent_status"] = "idle".into();
     idle["interactive_ready"] = false.into();
@@ -2773,6 +2813,7 @@ fn a_queued_refresh_hands_its_caller_to_the_succession_it_causes() {
         Continuity::Maintained,
         flow_ethos::Delivery::Queue,
         false,
+        false,
     );
     super::waking::claude_prompt_taken(&fixture);
     let caller = another_flows_caller();
@@ -2843,6 +2884,7 @@ fn an_immediate_refresh_records_its_caller_on_the_succession_it_causes() {
     let (fixture, _) = refreshable_with_staged_successor(
         Continuity::Maintained,
         flow_ethos::Delivery::Queue,
+        false,
         false,
     );
     let caller = another_flows_caller();

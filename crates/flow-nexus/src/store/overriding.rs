@@ -489,6 +489,8 @@ impl crate::generated::overriding::ParksHeldLaunches for FlowStore {
         &self,
         input: N,
     ) -> Result<signal_flow::LaunchAttemptReservation, StoreError> {
+        use super::ordered_replacement::{NamesOrderedLaunch, OrdersReplacements};
+        use super::unbegun_launch::{TracksUnbegunLaunches, UnbegunLaunch, UnbegunOrigin};
         use crate::store::{ChecksEmptyPromptShape, ReadsFlowStore};
         if !input.launch().has_consistent_empty_prompt_shape() {
             return Ok(signal_flow::LaunchAttemptReservation::Conflict);
@@ -506,10 +508,31 @@ impl crate::generated::overriding::ParksHeldLaunches for FlowStore {
                 },
             );
         }
+        let order = self.ordered_launch_request(&attempt.launch_request_id.0)?;
+        if let Some(order) = &order
+            && !order.ordered_launch().is_some_and(|launch| {
+                launch.launch_profile == attempt.launch_profile && launch.origin == attempt.origin
+            })
+        {
+            return Ok(signal_flow::LaunchAttemptReservation::Conflict);
+        }
         let marker = self.next_held_launch(&attempt.launch_request_id)?;
-        let commit = self
-            .engine
-            .begin_atomic_commit()
+        let mut commit = self.engine.begin_atomic_commit();
+        if order.is_none() {
+            commit = self.stage_new_unbegun_launch(
+                commit,
+                UnbegunLaunch {
+                    profile: attempt.launch_profile.clone(),
+                    origin: attempt.origin.clone(),
+                    source: UnbegunOrigin::Held,
+                },
+            )?;
+        } else if !self.start_origin_proven(&attempt.launch_request_id)? {
+            // Parking an already ordered legacy request must not turn
+            // its old order into an authorization to begin.
+            return Err(StoreError::StateInvariant);
+        }
+        let commit = commit
             .assert(
                 self.launch_attempts,
                 crate::generated::memory::StoredLaunchAttempt {
@@ -520,6 +543,38 @@ impl crate::generated::overriding::ParksHeldLaunches for FlowStore {
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(signal_flow::LaunchAttemptReservation::Reserved(attempt))
+    }
+}
+
+#[cfg(test)]
+pub(crate) trait RestoresHeldMarkerForFixture {
+    fn restore_held_marker_for_fixture(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<(), StoreError>;
+}
+
+#[cfg(test)]
+impl RestoresHeldMarkerForFixture for FlowStore {
+    fn restore_held_marker_for_fixture(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<(), StoreError> {
+        use super::unbegun_launch::TracksUnbegunLaunches;
+        use crate::generated::overriding::ParksHeldLaunches;
+        use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
+        if self.launch_attempt(&request.0)?.is_none()
+            || self.launch_outcome(&request.0)?.is_none()
+            || self.marked_held_launch(request.clone())?
+            || self.unbegun_launch(request)?.is_some()
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        self.engine.assert(sema_engine::Assertion::new(
+            self.held_launches,
+            self.next_held_launch(request)?,
+        ))?;
+        Ok(())
     }
 }
 
@@ -578,12 +633,13 @@ impl DecidesParkedLaunches for FlowStore {
         &self,
         id: &signal_flow::LaunchRequestId,
     ) -> Result<bool, StoreError> {
+        use super::unbegun_launch::TracksUnbegunLaunches;
         use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
-        Ok(self.start_permitted(id)?
-            || self.launch_outcome(&id.0)?.is_some()
+        Ok(self.launch_outcome(&id.0)?.is_some()
             || self
                 .launch_attempt(&id.0)?
-                .is_some_and(|a| a.native_launch_intent_option.is_some()))
+                .is_some_and(|a| a.native_launch_intent_option.is_some())
+            || (self.start_permitted(id)? && !self.legacy_parked_unresolved(id)?))
     }
     fn start_permitted(&self, id: &signal_flow::LaunchRequestId) -> Result<bool, StoreError> {
         Ok(!self
@@ -616,6 +672,8 @@ impl DecidesParkedLaunches for FlowStore {
         address: &signal_flow::Address,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
     ) -> Result<Result<(), Vec<signal_flow::LaunchRequestId>>, StoreError> {
+        use super::native_absence::KeepsNativeAbsence;
+        use super::unbegun_launch::TracksUnbegunLaunches;
         use crate::generated::overriding::ParksHeldLaunches;
         use crate::store::fresh_launch::ChecksUnissuedLaunch;
         use crate::store::ordered_replacement::{
@@ -642,6 +700,8 @@ impl DecidesParkedLaunches for FlowStore {
             if self.launch_outcome(&id.0)?.is_none()
                 && (held || !self.start_permitted(&id)?)
                 && !self.has_external_claim(&id)?
+                && self.native_absence(&id)?.is_none()
+                && !self.legacy_parked_unresolved(&id)?
             {
                 if attempt.launch_attempt_phase != signal_flow::LaunchAttemptPhase::Reserved {
                     return Err(StoreError::StateInvariant);
@@ -656,6 +716,8 @@ impl DecidesParkedLaunches for FlowStore {
             let id = &launch.launch_profile.launch_request_id;
             if self.launch_outcome(&id.0)?.is_none()
                 && !self.has_external_claim(id)?
+                && self.native_absence(id)?.is_none()
+                && !self.legacy_parked_unresolved(id)?
                 && self.launch_attempt(&id.0)?.is_none_or(|a| {
                     a.native_launch_intent_option.is_none()
                         && a.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
@@ -699,6 +761,7 @@ impl DecidesParkedLaunches for FlowStore {
                         commit = self.permit_start(commit, &id)?;
                     }
                     ParkedLaunchDisposition::Drop => {
+                        commit = self.stage_forget_unbegun_launch(commit, &id)?;
                         let key = RecordKey::new(id.0.clone());
                         if markers.contains(&id) {
                             commit = commit.retract(self.held_launches, key.clone());

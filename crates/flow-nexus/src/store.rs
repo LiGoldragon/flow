@@ -29,10 +29,12 @@ pub(crate) mod kept_answer;
 pub(crate) mod launch_cleanup;
 pub(crate) mod launch_no_pane;
 pub(crate) mod launch_reservation_owner;
+pub(crate) mod unbegun_launch;
 use launch_no_pane::{DescribesLaunchNoPaneTable, MatchesLaunchNoPaneOutcome};
 use launch_reservation_owner::{
     DescribesLaunchClaimAttemptTable, DescribesLaunchReservationOwnerTable,
 };
+use unbegun_launch::{DescribesUnbegunLaunchTable, TracksUnbegunLaunches};
 pub(crate) mod leave_out_upgrade;
 use effort_configuration::{RegistersModelEfforts, StoredModelEffort};
 pub(crate) mod current_seat;
@@ -365,6 +367,7 @@ const RUNNING_TABLES: &[&str] = &[
     launch_no_pane::TABLE,
     launch_reservation_owner::TABLE,
     launch_reservation_owner::CLAIM_TABLE,
+    unbegun_launch::TABLE,
     OPTIONAL_FLOW_TRANSITIONS_TABLE,
     OPTIONAL_HOLD_TABLE,
     OPTIONAL_PERMAFLOW_HOLD_TABLE,
@@ -1823,6 +1826,7 @@ pub struct FlowStore {
     launches_without_panes: TableReference<launch_no_pane::LaunchNoPaneRecord>,
     launch_reservation_owners: TableReference<launch_reservation_owner::LaunchReservationOwner>,
     launch_claim_attempts: TableReference<launch_reservation_owner::LaunchClaimAttempt>,
+    unbegun_launches: TableReference<unbegun_launch::UnbegunLaunch>,
     compactions: TableReference<compaction::Compaction>,
     reminders: TableReference<reminder::Reminder>,
     successor_intents: TableReference<successor::SuccessorIntent>,
@@ -2926,6 +2930,7 @@ impl OpensFlowStore for FlowStore {
             .register_table(launch_reservation_owner::LaunchReservationOwner::descriptor())?;
         let launch_claim_attempts =
             engine.register_table(launch_reservation_owner::LaunchClaimAttempt::descriptor())?;
+        let unbegun_launches = engine.register_table(unbegun_launch::UnbegunLaunch::descriptor())?;
         let compactions = engine.register_table(compactions_descriptor)?;
         let reminders = engine.register_table(reminders_descriptor)?;
         let successor_intents = engine.register_table(successor_intents_descriptor)?;
@@ -3015,6 +3020,7 @@ impl OpensFlowStore for FlowStore {
             launches_without_panes,
             launch_reservation_owners,
             launch_claim_attempts,
+            unbegun_launches,
             compactions,
             reminders,
             successor_intents,
@@ -3189,6 +3195,7 @@ impl OpensFlowStore for FlowStore {
             .register_table(launch_reservation_owner::LaunchReservationOwner::descriptor())?;
         let launch_claim_attempts =
             engine.register_table(launch_reservation_owner::LaunchClaimAttempt::descriptor())?;
+        let unbegun_launches = engine.register_table(unbegun_launch::UnbegunLaunch::descriptor())?;
         let compactions = engine.register_table(
             <compaction::Compaction as compaction::DescribesCompactionTable>::descriptor(),
         )?;
@@ -3291,6 +3298,7 @@ impl OpensFlowStore for FlowStore {
             launches_without_panes,
             launch_reservation_owners,
             launch_claim_attempts,
+            unbegun_launches,
             compactions,
             reminders,
             successor_intents,
@@ -4384,6 +4392,19 @@ impl ReservesLaunchAttempt for FlowStore {
                 },
             );
         }
+        if self.has_parked_origin(&launch_request_id)? {
+            use overriding::DecidesParkedLaunches;
+            if !self.start_permitted(&launch_request_id)?
+                || !self.start_origin_proven(&launch_request_id)?
+                || !self
+                    .unbegun_launch(&launch_request_id)?
+                    .is_some_and(|proof| {
+                        proof.profile == launch.launch_profile && proof.origin == origin
+                    })
+            {
+                return Err(StoreError::StateInvariant);
+            }
+        }
         use crate::generated::overriding::ParkedLaunch;
         let attempt = crate::generated::operation::LaunchReservation {
             composed_launch: launch.clone(),
@@ -4420,6 +4441,8 @@ impl AllowsEmptyComposition for signal_flow::LaunchProfile {
 
 impl RecordsNativeLaunchIntent for FlowStore {
     fn record_native_launch_intent(&self, intent: NativeLaunchIntent) -> Result<bool, StoreError> {
+        use launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
+        use overriding::DecidesParkedLaunches;
         use sha2::{Digest, Sha256};
         let Some(mut stored) = self.stored_launch_attempt(&intent.launch_request_id.0)? else {
             return Ok(false);
@@ -4472,13 +4495,24 @@ impl RecordsNativeLaunchIntent for FlowStore {
         {
             return Ok(false);
         }
+        let request = intent.launch_request_id.clone();
+        if self.has_parked_origin(&request)?
+            && !matches!(self.launch_claim(&request)?, Some(claim)
+                if intent.harness_kind == HarnessKind::Claude
+                    && matches!(claim.phase, ClaimAttemptPhase::Held(_))
+                    && claim.refusal.is_none())
+            && (!self.start_permitted(&request)? || !self.start_origin_proven(&request)?)
+        {
+            return Ok(false);
+        }
         stored.launch_attempt.launch_attempt_phase = LaunchAttemptPhase::NativeLaunchIntentRecorded;
         let request_key = RecordKey::new(intent.launch_request_id.0.clone());
         stored.launch_attempt.native_launch_intent_option = Some(intent);
-        let mut commit = self
+        let commit = self
             .engine
             .begin_atomic_commit()
             .mutate(self.launch_attempts, stored);
+        let mut commit = self.stage_forget_unbegun_launch(commit, &request)?;
         if !self
             .engine
             .match_records(QueryPlan::key(
@@ -4859,6 +4893,9 @@ impl RecordsLaunchOutcome for FlowStore {
         use self::launch_no_pane::KeepsLaunchNoPane;
         use self::native_absence::KeepsNativeAbsence;
         let request = signal_flow::LaunchRequestId(launch_request_id.to_owned());
+        if self.legacy_parked_unresolved(&request)? {
+            return Err(StoreError::StateInvariant);
+        }
         if let Some(no_pane) = self.launch_no_pane(&request)? {
             if !no_pane.matches_outcome(&outcome) {
                 return Err(StoreError::StateInvariant);
@@ -4882,6 +4919,9 @@ impl RecordsLaunchOutcome for FlowStore {
                     Err(StoreError::StateInvariant)
                 };
             }
+            if !no_native.pane_done {
+                return Err(StoreError::StateInvariant);
+            }
         }
         if let Some(thread) = self.opened_thread(launch_request_id)? {
             if refused {
@@ -4903,7 +4943,8 @@ impl RecordsLaunchOutcome for FlowStore {
             launch_request_id: signal_flow::LaunchRequestId(launch_request_id.to_owned()),
             launch_outcome: outcome,
         };
-        let commit = self.engine.begin_atomic_commit();
+        let commit =
+            self.stage_forget_unbegun_launch(self.engine.begin_atomic_commit(), &request)?;
         let mut commit = if existing.is_some() {
             commit.mutate(self.launch_outcomes, stored)
         } else {
@@ -6057,6 +6098,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 launch_reservation_owner::CLAIM_FAMILY,
                 launch_reservation_owner::CLAIM_SCHEMA,
             ),
+            unbegun_launch::TABLE => (unbegun_launch::FAMILY, unbegun_launch::SCHEMA),
             current_seat::TABLE => (current_seat::FAMILY, current_seat::SCHEMA),
             "flow_nexus_flow_transitions" => (
                 overriding::TRANSITIONS_FAMILY,
@@ -6466,6 +6508,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == launch_no_pane::TABLE
                     || *name == launch_reservation_owner::TABLE
                     || *name == launch_reservation_owner::CLAIM_TABLE
+                    || *name == unbegun_launch::TABLE
                     || *name == current_seat::TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE
                     || *name == OPTIONAL_HOLD_TABLE
@@ -9137,9 +9180,17 @@ mod tests {
                     "a competing refusal must not overwrite the exact result"
                 );
             }
-            store
-                .record_launch_outcome(&request.0, LaunchOutcome::StartRejected(refusal.clone()))
-                .unwrap();
+            let outcome = LaunchOutcome::StartRejected(refusal.clone());
+            let settle = store.record_launch_outcome(&request.0, outcome.clone());
+            if known {
+                assert!(
+                    settle.is_err(),
+                    "the exact planned refusal cannot settle before pane proof"
+                );
+                assert_eq!(store.launch_outcome(&request.0).unwrap(), None);
+            } else {
+                settle.unwrap();
+            }
             assert!(!store.released_start_custody(&request).unwrap());
             assert!(store.orphan_launch_pane(&request.0).unwrap());
             drop(store);
@@ -9157,6 +9208,8 @@ mod tests {
                     store.finish_native_absence_pane(&request).unwrap(),
                     Some(completed),
                 );
+                assert!(!store.released_start_custody(&request).unwrap());
+                store.record_launch_outcome(&request.0, outcome).unwrap();
                 assert!(store.released_start_custody(&request).unwrap());
             } else {
                 assert_eq!(completed, None);

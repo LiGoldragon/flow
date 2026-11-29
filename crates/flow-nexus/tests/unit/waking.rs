@@ -3732,7 +3732,7 @@ agent() {{
   session=''
   reported=$(cat "$S/report-session" 2>/dev/null || cat "$S/session")
   [ "$harness" = claude ] && session=$(printf ',"agent_session":{{"source":"herdr:claude","agent":"claude","kind":"id","value":"%s"}}' "$reported")
-  printf '{{"name":"%s","agent":"%s","agent_status":"idle","workspace_id":"w%s","tab_id":"w%s:t1","pane_id":"%s","terminal_id":"%s","interactive_ready":true,"terminal_title_stripped":"%s"%s}}' "$(cat "$S/name")" "$harness" "$ws" "$ws" "$pane" "$term" "$title" "$session"
+  printf '{{"name":"%s","agent":"%s","agent_status":"idle","workspace_id":"w%s","tab_id":"w%s:t1","pane_id":"%s","terminal_id":"%s","focused":false,"revision":1,"interactive_ready":true,"terminal_title_stripped":"%s"%s}}' "$(cat "$S/name")" "$harness" "$ws" "$ws" "$pane" "$term" "$title" "$session"
 }}
 # A restart world also shows the seat a restart replaces (OLD_AGENT, its
 # harness OLD_PID in pane OLD_PANE) and lists the panes it made, so a pane
@@ -3743,7 +3743,7 @@ agents() {{
   printf '%s' "$list"
 }}
 panes() {{
-  [ -f "$S/restart-world" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ] && printf '{{"pane_id":"%s","terminal_id":"%s"}}' "$pane" "$term"
+  [ -f "$S/restart-world" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ] && printf '{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"w%s:t1","focused":false,"agent_status":"unknown","revision":1}}' "$pane" "$term" "$ws" "$ws"
 }}
 # A process's end, awaited on its pidfd (util-linux waitpid): one already
 # ended, a zombie included, is not waited for.
@@ -3845,6 +3845,9 @@ case "$*" in
     printf '%s\n' '{{"result":{{"status":"idle"}}}}' ;;
   *"agent get"*) printf '{{"result":{{"agent":%s}}}}\n' "$(agent)" ;;
   *"api snapshot"*)
+    if [ -f "$S/bare-inventory-post" ] && [ -f "$S/closed-$ws" ]; then
+      : > "$S/bare-inventory-certified"; cat "$S/bare-inventory-post"; exit 0
+    fi
     if [ -f "$S/bare-inventory" ] && [ -f "$S/workspace" ]; then
       if [ ! -f "$S/bare-inventory-after-close" ] || [ -f "$S/closed-$ws" ]; then
         : > "$S/bare-inventory-replied"; cat "$S/bare-inventory"; exit 0
@@ -5159,12 +5162,25 @@ enum CodexThreadStartReply {
 }
 
 #[derive(Clone, Copy)]
+enum BareInventoryField {
+    Missing,
+    WrongType,
+    Empty,
+}
+
+#[derive(Clone, Copy)]
 enum BareInventoryShape {
-    AgentWithoutPane,
-    PaneWithoutId,
+    PaneField(&'static str, BareInventoryField),
+    AgentField(&'static str, BareInventoryField),
     ContradictoryPane,
     DuplicatePane,
+    DuplicateTerminal,
     DuplicateAgent,
+    MissingAgentPane,
+    MissingLabeledPaneAgent,
+    AgentTerminalMismatch,
+    AgentSessionMismatch,
+    TargetNativeSession,
     ResultAndError,
     ErrorOnly,
 }
@@ -5173,6 +5189,94 @@ enum BareInventoryShape {
 enum BareInventoryFault {
     BeforeClose(BareInventoryShape),
     AfterClose(BareInventoryShape),
+}
+
+fn bare_inventory_wire(
+    target_present: bool,
+    shape: Option<BareInventoryShape>,
+) -> serde_json::Value {
+    use BareInventoryField::{Empty, Missing, WrongType};
+    use BareInventoryShape::*;
+    use serde_json::{Value, json};
+    let target = json!({
+        "pane_id":"w7:p1", "terminal_id":"term-fresh", "workspace_id":"w7",
+        "tab_id":"w7:t1", "focused":false, "agent_status":"unknown", "revision":1
+    });
+    let other_pane = json!({
+        "pane_id":"w5:p2", "terminal_id":"term-other", "workspace_id":"w5",
+        "tab_id":"w5:t1", "focused":false, "agent_status":"idle", "revision":1,
+        "agent":"claude",
+        "agent_session":{"source":"herdr:claude","agent":"claude","kind":"id","value":"unrelated-session"}
+    });
+    let mut other_agent = other_pane.clone();
+    other_agent["name"] = json!("unrelated");
+    let mut panes = vec![other_pane];
+    let mut agents = vec![other_agent];
+    if target_present {
+        panes.push(target.clone());
+    }
+    let break_field = |row: &mut Value, field: &str, malformed| match malformed {
+        Missing => {
+            row.as_object_mut().unwrap().remove(field);
+        }
+        WrongType => row[field] = json!([]),
+        Empty => row[field] = json!(""),
+    };
+    match shape {
+        Some(PaneField(field, malformed)) => break_field(&mut panes[0], field, malformed),
+        Some(AgentField(field, malformed)) => break_field(&mut agents[0], field, malformed),
+        Some(ContradictoryPane) => {
+            let mut contradiction = target.clone();
+            contradiction["terminal_id"] = json!("foreign-terminal");
+            panes.push(contradiction);
+        }
+        Some(DuplicatePane) => panes.push(panes[0].clone()),
+        Some(DuplicateTerminal) => {
+            let mut contradiction = panes[0].clone();
+            contradiction["pane_id"] = json!("w5:p3");
+            panes.push(contradiction);
+        }
+        Some(DuplicateAgent) => agents.push(agents[0].clone()),
+        Some(MissingAgentPane) => {
+            panes.remove(0);
+        }
+        Some(MissingLabeledPaneAgent) => agents.clear(),
+        Some(AgentTerminalMismatch) => agents[0]["terminal_id"] = json!("foreign-terminal"),
+        Some(AgentSessionMismatch) => {
+            agents[0]["agent_session"]["value"] = json!("different-session")
+        }
+        Some(TargetNativeSession) => {
+            let mut occupied = target;
+            occupied["agent_session"] = json!({
+                "source":"herdr:claude", "agent":"claude", "kind":"id",
+                "value":"4334b0d0-73f9-4d56-8eec-3c7362e52dd1"
+            });
+            if target_present {
+                panes[1] = occupied;
+            } else {
+                panes.push(occupied);
+            }
+        }
+        Some(ResultAndError | ErrorOnly) | None => {}
+    }
+    let snapshot = json!({
+        "agents":agents, "panes":panes, "protocol":20, "version":"0.8.2"
+    });
+    match shape {
+        Some(ResultAndError) => json!({
+            "id":"cli:api:snapshot",
+            "result":{"snapshot":snapshot,"type":"session_snapshot"},
+            "error":{"code":"contradictory_snapshot","message":"result and error"}
+        }),
+        Some(ErrorOnly) => json!({
+            "id":"cli:api:snapshot",
+            "error":{"code":"snapshot_failed","message":"no snapshot"}
+        }),
+        _ => json!({
+            "id":"cli:api:snapshot",
+            "result":{"snapshot":snapshot,"type":"session_snapshot"}
+        }),
+    }
 }
 
 #[test]
@@ -5279,10 +5383,10 @@ fn refusal_before_native_launch_with_inventory(
     use super::send_tool::ReadsClientFrames;
     use crate::event_wait::AwaitsDirectory;
     use crate::fixture_executable::{HoldsLatch, Latch};
-    use crate::store::ReadsLaunchAttempt;
     use crate::store::down::{DownPhase, RecordsDown};
     use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence};
     use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
     use crate::{Dispatches, DispatchesSerially};
     use signal_flow::{Input, Output, StartRejection};
     use std::time::{Duration, Instant};
@@ -5316,49 +5420,7 @@ fn refusal_before_native_launch_with_inventory(
                 (shape, true)
             }
         };
-        let mut agents = Vec::new();
-        let mut panes = Vec::new();
-        if !after_close {
-            // A valid exact Bare row may coexist with an unreadable sibling:
-            // the former does not make the whole inventory trustworthy.
-            panes.push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"term-fresh"}));
-        }
-        match shape {
-            BareInventoryShape::AgentWithoutPane => {
-                agents.push(serde_json::json!({"name":"unlocated-agent"}));
-            }
-            BareInventoryShape::PaneWithoutId => {
-                panes.push(serde_json::json!({"terminal_id":"unlocated-terminal"}));
-            }
-            BareInventoryShape::ContradictoryPane => {
-                panes
-                    .push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"foreign-terminal"}));
-            }
-            BareInventoryShape::DuplicatePane => {
-                panes.push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"term-fresh"}));
-                panes.push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"term-fresh"}));
-            }
-            BareInventoryShape::DuplicateAgent => {
-                agents.push(serde_json::json!({"name":"one", "pane_id":"w7:p1"}));
-                agents.push(serde_json::json!({"name":"two", "pane_id":"w7:p1"}));
-            }
-            BareInventoryShape::ResultAndError | BareInventoryShape::ErrorOnly => {}
-        }
-        let envelope = match shape {
-            BareInventoryShape::ResultAndError => serde_json::json!({
-                "id":"cli:api:snapshot",
-                "result":{"snapshot":{"agents":agents,"panes":panes,"protocol":20,"version":"0.8.2"}},
-                "error":{"code":"contradictory_snapshot","message":"result and error"}
-            }),
-            BareInventoryShape::ErrorOnly => serde_json::json!({
-                "id":"cli:api:snapshot",
-                "error":{"code":"snapshot_failed","message":"no snapshot"}
-            }),
-            _ => serde_json::json!({
-                "id":"cli:api:snapshot",
-                "result":{"snapshot":{"agents":agents,"panes":panes,"protocol":20,"version":"0.8.2"}, "type":"session_snapshot"},
-            }),
-        };
+        let envelope = bare_inventory_wire(!after_close, Some(shape));
         fs::write(
             state.join("bare-inventory"),
             serde_json::to_vec(&envelope).unwrap(),
@@ -5559,21 +5621,57 @@ fi
     } else {
         start()
     };
-    let Output::StartRejected(refusal) = &response else {
-        panic!(
-            "expected a terminal refusal: {response:?}; {}",
-            world.calls()
-        );
+    let DownPhase::Starting(request) = fixture.nexus.store.down(&at).unwrap().unwrap().phase else {
+        panic!("the exact attempt still owns Down.Starting")
     };
+    let attempt = fixture
+        .nexus
+        .store
+        .launch_attempt(&request.0)
+        .unwrap()
+        .unwrap();
+    assert!(attempt.native_launch_binding_option.is_none());
+    assert_eq!(fixture.nexus.store.opened_thread(&request.0).unwrap(), None);
+    let proof = fixture.nexus.store.native_absence(&request).unwrap();
+    let refusal = if ambiguous {
+        let Output::StartRejected(refusal) = &response else {
+            panic!(
+                "expected the prior ambiguous refusal: {response:?}; {}",
+                world.calls()
+            );
+        };
+        assert!(
+            proof.is_none(),
+            "ambiguous native responses cannot mint no-effect proof"
+        );
+        refusal.clone()
+    } else {
+        assert_eq!(response, Output::LaunchPending(attempt.clone()));
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_outcome(&request.0)
+                .unwrap()
+                .is_none(),
+            "uncertified pane teardown cannot terminalize the original ID"
+        );
+        proof
+            .as_ref()
+            .expect("durable native-absence plan")
+            .rejection
+            .clone()
+    };
+    let terminal = Output::StartRejected(refusal.clone());
     match kind {
         NoNativeFixture::ClaudeCommandTooLong => assert!(
-            matches!(refusal, StartRejection::HarnessSpawnRefused(refusal)
+            matches!(&refusal, StartRejection::HarnessSpawnRefused(refusal)
                 if refusal.spawn_refusal_cause == signal_flow::SpawnRefusalCause::CommandTooLong
                     && refusal.opened_thread_option.is_none()),
             "{refusal:?}"
         ),
         _ => assert!(
-            matches!(refusal, StartRejection::NativeLaunchRefused(refusal)
+            matches!(&refusal, StartRejection::NativeLaunchRefused(refusal)
             if refusal.native_launch_stage ==
                 if codex.is_some() {
                     signal_flow::NativeLaunchStage::CodexThread
@@ -5632,17 +5730,6 @@ fi
             "{start:?}"
         );
     }
-    let DownPhase::Starting(request) = fixture.nexus.store.down(&at).unwrap().unwrap().phase else {
-        panic!("the exact attempt still owns Down.Starting")
-    };
-    let attempt = fixture
-        .nexus
-        .store
-        .launch_attempt(&request.0)
-        .unwrap()
-        .unwrap();
-    assert!(attempt.native_launch_binding_option.is_none());
-    assert_eq!(fixture.nexus.store.opened_thread(&request.0).unwrap(), None);
     let replay = || Input::StartProfile(attempt.launch_profile.clone());
     let pane_closes = || {
         world
@@ -5665,13 +5752,7 @@ fi
             .filter(|line| line.contains("workspace create"))
             .count()
     };
-    let proof = fixture.nexus.store.native_absence(&request).unwrap();
-    if ambiguous {
-        assert!(
-            proof.is_none(),
-            "ambiguous native responses cannot mint no-effect proof"
-        );
-    } else {
+    if !ambiguous {
         let proof = proof.unwrap();
         assert_eq!(proof.request, request);
         assert_eq!(proof.pane.launch_request_id, request);
@@ -5685,7 +5766,7 @@ fi
                 NativeAbsence::ClaudeShellNotSubmitted
             }
         );
-        assert_eq!(&proof.rejection, refusal);
+        assert_eq!(proof.rejection, refusal);
         assert!(!proof.pane_done);
         match inventory {
             Some(BareInventoryFault::BeforeClose(_)) => {
@@ -5732,6 +5813,17 @@ fi
     assert_eq!(workspaces(), 1, "Resume never starts a second launch");
     assert_eq!(starts(), native_starts);
 
+    if !ambiguous {
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_outcome(&request.0)
+                .unwrap()
+                .is_none(),
+            "Resume still cannot settle without a certified absence"
+        );
+    }
     if let Some(fault) = inventory {
         assert_eq!(
             pane_closes(),
@@ -5745,7 +5837,15 @@ fi
                 .completed_native_absence(&request)
                 .unwrap()
         );
-        fs::remove_file(state.join("bare-inventory")).unwrap();
+        // Restore a full, consistent roster: the target is Bare before
+        // any still-owed Close; after Close, only an unrelated seat remains.
+        for (name, present) in [("bare-inventory", true), ("bare-inventory-post", false)] {
+            fs::write(
+                state.join(name),
+                serde_json::to_vec(&bare_inventory_wire(present, None)).unwrap(),
+            )
+            .unwrap();
+        }
     } else {
         fs::remove_file(state.join("close-refused")).unwrap();
     }
@@ -5772,7 +5872,7 @@ fi
     assert_eq!(starts(), native_starts);
     assert_eq!(
         fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
-        response
+        terminal
     );
     if ambiguous {
         assert!(
@@ -5821,8 +5921,16 @@ fi
         fixture.nexus.store.down(&at).unwrap().unwrap().phase,
         DownPhase::Down
     );
+    assert_eq!(
+        fixture.nexus.store.launch_outcome(&request.0).unwrap(),
+        Some(crate::store::LaunchOutcome::StartRejected(refusal)),
+        "the certified cleanup settles the original ID with its recorded refusal"
+    );
     let closes = pane_closes();
     if inventory.is_some() {
+        assert!(state.join("bare-inventory-certified").is_file());
+        fs::remove_file(state.join("bare-inventory")).unwrap();
+        fs::remove_file(state.join("bare-inventory-post")).unwrap();
         assert_eq!(
             closes, 1,
             "a known exact Bare pane closes once and a complete empty readback releases custody"
@@ -5838,7 +5946,7 @@ fi
     assert_eq!(pane_closes(), closes, "proved teardown is not repeated");
     assert_eq!(
         fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
-        response
+        terminal
     );
     if let Some(setup) = &codex {
         script_another_codex_thread(&fixture, setup);
@@ -5863,7 +5971,7 @@ fi
     assert!(fixture.nexus.store.down(&at).unwrap().is_none());
     assert_eq!(
         fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
-        response
+        terminal
     );
     assert_eq!(starts(), 1, "old request replay remains a refusal");
 }
@@ -5888,17 +5996,45 @@ fn claude_unreadable_reply_after_agent_start_never_proves_absence() {
     refusal_before_native_launch(NoNativeFixture::ClaudeStartReplyUnreadable);
 }
 
+const UNCERTIFIED_BARE_ROSTERS: &[BareInventoryShape] = {
+    use BareInventoryField::{Empty, Missing, WrongType};
+    use BareInventoryShape::*;
+    &[
+        PaneField("pane_id", Missing),
+        PaneField("terminal_id", Missing),
+        PaneField("terminal_id", WrongType),
+        PaneField("terminal_id", Empty),
+        PaneField("workspace_id", Empty),
+        PaneField("tab_id", WrongType),
+        PaneField("focused", WrongType),
+        PaneField("agent_status", Empty),
+        PaneField("revision", Missing),
+        AgentField("pane_id", Missing),
+        AgentField("terminal_id", Missing),
+        AgentField("terminal_id", WrongType),
+        AgentField("terminal_id", Empty),
+        AgentField("workspace_id", WrongType),
+        AgentField("tab_id", Empty),
+        AgentField("focused", Missing),
+        AgentField("agent_status", WrongType),
+        AgentField("revision", Empty),
+        ContradictoryPane,
+        DuplicatePane,
+        DuplicateTerminal,
+        DuplicateAgent,
+        MissingAgentPane,
+        MissingLabeledPaneAgent,
+        AgentTerminalMismatch,
+        AgentSessionMismatch,
+        TargetNativeSession,
+        ResultAndError,
+        ErrorOnly,
+    ]
+};
+
 #[test]
 fn malformed_pre_close_herdr_inventory_cannot_authorize_bare_pane_close() {
-    for shape in [
-        BareInventoryShape::AgentWithoutPane,
-        BareInventoryShape::PaneWithoutId,
-        BareInventoryShape::ContradictoryPane,
-        BareInventoryShape::DuplicatePane,
-        BareInventoryShape::DuplicateAgent,
-        BareInventoryShape::ResultAndError,
-        BareInventoryShape::ErrorOnly,
-    ] {
+    for &shape in UNCERTIFIED_BARE_ROSTERS {
         refusal_before_native_launch_with_inventory(
             NoNativeFixture::ClaudeCommandTooLong,
             Some(BareInventoryFault::BeforeClose(shape)),
@@ -5908,14 +6044,7 @@ fn malformed_pre_close_herdr_inventory_cannot_authorize_bare_pane_close() {
 
 #[test]
 fn malformed_post_close_herdr_inventory_cannot_release_down_start() {
-    for shape in [
-        BareInventoryShape::AgentWithoutPane,
-        BareInventoryShape::PaneWithoutId,
-        BareInventoryShape::DuplicatePane,
-        BareInventoryShape::DuplicateAgent,
-        BareInventoryShape::ResultAndError,
-        BareInventoryShape::ErrorOnly,
-    ] {
+    for &shape in UNCERTIFIED_BARE_ROSTERS {
         refusal_before_native_launch_with_inventory(
             NoNativeFixture::ClaudeCommandTooLong,
             Some(BareInventoryFault::AfterClose(shape)),

@@ -14,7 +14,10 @@ of affirmative proof:
   where a pane was already recorded. Its separate pane step requires the
   exact Bare pane to be closed and read back gone, or positive absence in
   a complete Herdr inventory. Both reads reject duplicate raw JSON keys,
-  contradictory envelopes, and ambiguous pane/agent identities. Missing
+  contradictory envelopes, incomplete PaneInfo/AgentInfo identities, and
+  disagreeing pane, terminal, or native evidence. An agent or native
+  session on the target pane defeats Bare even if the agent list omits it.
+  Only certified pane absence can settle the original refusal. Missing
   Binding or opened-thread rows do not prove native absence.
 - Before invoking Claude's claim helper, Reserve records the exact request,
   absolute flows root and native session. A successful claim stores its alias
@@ -29,8 +32,11 @@ of affirmative proof:
   finishes the return. If that last commit is interrupted, an absent or
   rebound marker can finish the staged request without touching the new
   owner. Only then can the exact refusal and its permit settle and Down
-  custody return. An untouched parked permit is not an interrupted claim.
-  Recovery does not re-claim or replay Open.
+  custody return. A newly parked or ordered launch has positive Memory
+  provenance before its permit can execute. An old permitted Reserved
+  row without that provenance does not prove the helper never ran: it is
+  fenced, even when no claim or owner row survived. Recovery does not
+  re-claim or replay Open.
 
 | Boundary and source | Result | Evidence and custody |
 | --- | --- | --- |

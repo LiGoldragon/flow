@@ -1010,6 +1010,7 @@ fn explicit_launch_is_parked_atomically_and_resumed_once_by_release() {
     // Simulate the crash immediately after the transaction commits but
     // before resume_permaflow can start the authorized request.
     use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
     let release = meta::ParkedLaunchRelease {
         address: at.clone(),
         parked_launch_disposition: meta::ParkedLaunchDisposition::Start,
@@ -1022,6 +1023,13 @@ fn explicit_launch_is_parked_atomically_and_resumed_once_by_release() {
             .decide_launch_release(&at, Some(&release))
             .unwrap(),
         Ok(())
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .start_origin_proven(&profile.launch_request_id)
+            .unwrap()
     );
     assert_eq!(world.claude_starts(), 0);
     fixture.restarted();
@@ -1036,6 +1044,220 @@ fn explicit_launch_is_parked_atomically_and_resumed_once_by_release() {
     );
     overridden(&fixture, meta::Input::ReleasePermaflow(at));
     assert_eq!(world.claude_starts(), 1, "{}", world.calls());
+}
+
+/// An old permit does not establish that its Claude helper had not
+/// already run. None of the entry points may decide that uncertainty.
+fn legacy_claude_permit_survives_recovery(
+    fixture: &mut NexusFixture,
+    profile: &signal_flow::LaunchProfile,
+    world: &impl ReadsFreshWorld,
+) {
+    use crate::store::launch_reservation_owner::{
+        KeepsLaunchReservationOwners, TracksLaunchClaims,
+    };
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
+
+    let at = &profile.address;
+    let id = &profile.launch_request_id;
+    let attempt = fixture.nexus.store.launch_attempt(&id.0).unwrap().unwrap();
+    assert_eq!(
+        attempt.launch_attempt_phase,
+        signal_flow::LaunchAttemptPhase::Reserved
+    );
+    assert!(attempt.native_launch_intent_option.is_none());
+    let helper_log = fixture.directory.path().join("flow-id-calls");
+    let before = std::fs::read_to_string(&helper_log).unwrap_or_default();
+    fixture.restarted();
+    let still_fenced = |fixture: &NexusFixture| {
+        let store = &fixture.nexus.store;
+        assert_eq!(
+            store.launch_attempt(&id.0).unwrap().as_ref(),
+            Some(&attempt)
+        );
+        assert!(store.launch_outcome(&id.0).unwrap().is_none());
+        assert!(store.launch_claim(id).unwrap().is_none());
+        assert!(store.reservation_for_launch(id).unwrap().is_none());
+        assert!(store.start_permitted(id).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(&helper_log).unwrap_or_default(),
+            before
+        );
+        let calls = world.calls();
+        assert!(
+            !calls.lines().any(|line| {
+                [
+                    "workspace create",
+                    "agent start",
+                    "agent prompt",
+                    "pane close",
+                ]
+                .iter()
+                .any(|effect| line.contains(effect))
+            }),
+            "{calls}"
+        );
+    };
+    fixture.nexus.recover_wakes();
+    still_fenced(fixture);
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch(signal_flow::Input::StartProfile(profile.clone())),
+        signal_flow::Output::LaunchPending(attempt.clone())
+    );
+    still_fenced(fixture);
+    overridden(fixture, meta::Input::Hold);
+    assert_eq!(
+        overridden(fixture, meta::Input::Resume),
+        meta::Output::Resumed
+    );
+    still_fenced(fixture);
+    overridden(fixture, meta::Input::ReleasePermaflow(at.clone()));
+    still_fenced(fixture);
+    for disposition in [
+        meta::ParkedLaunchDisposition::Start,
+        meta::ParkedLaunchDisposition::Drop,
+    ] {
+        assert!(matches!(
+            decide(fixture, at, disposition, vec![id.clone()]),
+            meta::Output::ParkedLaunchReleaseRejected(_)
+        ));
+        still_fenced(fixture);
+    }
+}
+
+#[test]
+fn legacy_permitted_held_claude_reservation_stays_fenced() {
+    use crate::generated::operation::{Operation, Outcome};
+    use crate::generated::overriding::ParksHeldLaunches;
+    use crate::herdr::reservation::CapturesFlowIdentity;
+    use crate::launching::LaunchesFlows;
+    use crate::performing::Performs;
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+
+    let mut fixture = NexusFixture::new();
+    let mut profile = ended_claude(&fixture).profile;
+    let at = profile.address.clone();
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
+    let world = fixture.fresh_claude_world();
+    profile.launch_request_id = signal_flow::LaunchRequestId("legacy-permitted-held".into());
+    let id = &profile.launch_request_id;
+    overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
+    assert!(matches!(
+        fixture
+            .nexus
+            .start(profile.clone(), signal_flow::Origin::Unbound),
+        signal_flow::Output::LaunchPending(_)
+    ));
+    let store = &fixture.nexus.store;
+    let release = meta::ParkedLaunchRelease {
+        address: at,
+        parked_launch_disposition: meta::ParkedLaunchDisposition::Start,
+        launch_request_id_vector: vec![id.clone()],
+    };
+    assert_eq!(
+        store
+            .decide_launch_release(&release.address, Some(&release))
+            .unwrap(),
+        Ok(())
+    );
+    store.forget_unbegun_launch_for_fixture(id).unwrap();
+
+    // An old helper really could complete before recording a Memory
+    // owner. Leave its exact external marker and lane in that cut.
+    let Outcome::Composed(launch) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("the parked Claude launch must compose");
+    };
+    let prepared = fixture
+        .nexus
+        .herdr
+        .prepare_flow_identity(&launch)
+        .unwrap()
+        .unwrap();
+    let Ok(claim) = fixture.nexus.herdr.claim_prepared_flow_identity(&prepared) else {
+        panic!("the fixture helper must create the exact legacy claim");
+    };
+    let root = std::path::Path::new(&claim.flows_root);
+    let marker = root.join(format!(".{}.flow-id", claim.flow_id));
+    let lane = root.join(&claim.flow_id);
+    let marker_bytes = std::fs::read(&marker).unwrap();
+    assert!(lane.is_dir());
+    assert_eq!(
+        std::fs::read_to_string(fixture.directory.path().join("flow-id-calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        1,
+        "the legacy helper actually claimed once"
+    );
+    legacy_claude_permit_survives_recovery(&mut fixture, &profile, &world);
+    assert!(fixture.nexus.store.marked_held_launch(id.clone()).unwrap());
+    assert_eq!(std::fs::read(&marker).unwrap(), marker_bytes);
+    assert!(lane.is_dir());
+}
+
+#[test]
+fn legacy_permitted_ordered_claude_reservation_stays_fenced() {
+    use crate::generated::memory::{OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256};
+    use crate::generated::operation::{Operation, Outcome};
+    use crate::performing::Performs;
+    use crate::store::ReservesLaunchAttempt;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+
+    let mut fixture = NexusFixture::new();
+    let mut profile = ended_claude(&fixture).profile;
+    resting_seat(&fixture);
+    let world = fixture.fresh_claude_world();
+    profile.launch_request_id = signal_flow::LaunchRequestId("legacy-permitted-order".into());
+    profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+    let origin = signal_flow::Origin::Unbound;
+    let Outcome::Composed(launch) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("the ordered Claude launch must compose");
+    };
+    let order = OrderedReplacement {
+        address: profile.address.clone(),
+        predecessor: Predecessor(CLAUDE_SEAT.into()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile.clone(),
+            origin: origin.clone(),
+            prompt_sha256: PromptSha256(launch.first_prompt_payload.prompt_sha256.0.clone()),
+        })),
+    };
+    let store = &fixture.nexus.store;
+    store.order_replacement(order.clone()).unwrap();
+    assert!(matches!(
+        store.reserve_launch_attempt(&launch, origin).unwrap(),
+        signal_flow::LaunchAttemptReservation::Reserved(_)
+    ));
+    store
+        .forget_unbegun_launch_for_fixture(&profile.launch_request_id)
+        .unwrap();
+    assert!(store.start_permitted(&profile.launch_request_id).unwrap());
+    assert!(
+        !store
+            .ordered_launch_admitted(&profile.launch_request_id)
+            .unwrap()
+    );
+
+    legacy_claude_permit_survives_recovery(&mut fixture, &profile, &world);
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .ordered_replacement(&profile.address)
+            .unwrap(),
+        Some(order)
+    );
 }
 
 #[test]
@@ -1415,6 +1637,7 @@ fn release_cannot_turn_an_orphaned_replacement_into_start() {
     let world = fixture.fresh_claude_world();
     let mut profile = seat.profile;
     profile.launch_request_id = signal_flow::LaunchRequestId("held-orphaned-launch".into());
+    profile.flow_id_option = Some(signal_flow::FlowId("abc123".into()));
     overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
     let order = OrderedReplacement {
         address: at.clone(),
@@ -1457,6 +1680,7 @@ fn a_retained_settled_marker_is_removed_without_executing_its_launch() {
     use crate::generated::overriding::ParksHeldLaunches;
     use crate::launching::LaunchesFlows;
     use crate::performing::Performs;
+    use crate::store::overriding::RestoresHeldMarkerForFixture;
     use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
     let mut fixture = NexusFixture::new();
     let seat = ended_claude(&fixture);
@@ -1475,12 +1699,8 @@ fn a_retained_settled_marker_is_removed_without_executing_its_launch() {
     };
     let outcome =
         LaunchOutcome::StartRejected(signal_flow::StartRejection::LaunchPersistenceRefused);
-    // Seed the state an older writer could leave: terminal outcome plus parked marker.
-    fixture
-        .nexus
-        .store
-        .record_launch_outcome(&profile.launch_request_id.0, outcome.clone())
-        .unwrap();
+    // The current writer removes the park and its provenance atomically.
+    // Restore only the marker an older writer could leave after settlement.
     assert!(matches!(
         fixture
             .nexus
@@ -1492,6 +1712,16 @@ fn a_retained_settled_marker_is_removed_without_executing_its_launch() {
             .unwrap(),
         signal_flow::LaunchAttemptReservation::Reserved(_)
     ));
+    fixture
+        .nexus
+        .store
+        .record_launch_outcome(&profile.launch_request_id.0, outcome.clone())
+        .unwrap();
+    fixture
+        .nexus
+        .store
+        .restore_held_marker_for_fixture(&profile.launch_request_id)
+        .unwrap();
     fixture.restarted();
     overridden(&fixture, meta::Input::ReleasePermaflow(at.clone()));
     assert_eq!(world.claude_starts(), 0, "{}", world.calls());
@@ -2068,6 +2298,7 @@ fn parked_launch_drop_checks_the_whole_cohort_then_settles_every_id_across_resta
     // replacement order, however, is independent of the parked fresh row.
     let mut second = attempt.launch_profile;
     second.launch_request_id = signal_flow::LaunchRequestId("parked-b".into());
+    second.flow_id_option = Some(signal_flow::FlowId("abc123".into()));
     fixture
         .nexus
         .store
@@ -2169,7 +2400,7 @@ fn inherited_unheld_parked_row_needs_explicit_authority_after_reopen() {
     else {
         panic!("the old attempt composes");
     };
-    // The exact old row shape, no hold row, no positive authorization.
+    // Current-format parked birth, no hold row, no operator authorization.
     fixture
         .nexus
         .store

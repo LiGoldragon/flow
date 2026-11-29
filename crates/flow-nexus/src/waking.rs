@@ -2012,7 +2012,9 @@ impl WaitsForRestToReplace for RunningNexus {
         origin: Origin,
         predecessor: FlowId,
     ) -> Output {
-        use crate::launching::{InterpretsLaunchObservations, ResumesReplacement};
+        use crate::launching::{
+            InterpretsLaunchObservations, NamesLaunchSession, ResumesReplacement,
+        };
         use signal_flow::{ReplaceRejection, StartRejection};
         let persistence = || {
             Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
@@ -2020,6 +2022,12 @@ impl WaitsForRestToReplace for RunningNexus {
             ))
         };
         let address = profile.address.clone();
+        // Persist the same session-normalized profile the eventually
+        // admitted replacement will use for its exact provenance.
+        profile.herdr_session_name = match self.launch_session() {
+            Ok(session) => session,
+            Err(_) => return persistence(),
+        };
         // The model the Replace launches with, as it will at the rest.
         match self.store.configured_model(&address) {
             Ok(Some(model)) => profile.model_name = signal_flow::ModelName(model),
@@ -2080,6 +2088,19 @@ impl WaitsForRestToReplace for RunningNexus {
                 StartRejection::LaunchRequestConflict,
             ))
         };
+        use crate::launching::AnswersLegacyParkedLaunch;
+        use crate::store::unbegun_launch::TracksUnbegunLaunches;
+        if !matches!(
+            self.store
+                .legacy_parked_unresolved(&profile.launch_request_id),
+            Ok(false)
+        ) {
+            return self
+                .legacy_parked_reply(&profile)
+                .ok()
+                .flatten()
+                .unwrap_or_else(conflict);
+        }
         match self.store.launch_attempt(&profile.launch_request_id.0) {
             Ok(Some(attempt))
                 if attempt.launch_profile.address != address
@@ -2246,11 +2267,13 @@ impl WaitsForRestToReplace for RunningNexus {
             let mut resting = Vec::new();
             for order in self.store.ordered_replacements().unwrap_or_default() {
                 use crate::store::overriding::DecidesParkedLaunches;
+                use crate::store::unbegun_launch::TracksUnbegunLaunches;
                 if matches!(order.replacement_order, ReplacementOrder::Restart)
                     || self.permaflow_held(order.address.clone())
                     || order.ordered_launch().is_some_and(|launch| {
                         let request = &launch.launch_profile.launch_request_id;
-                        !matches!(self.store.pre_intent_claim_pending(request), Ok(false))
+                        !matches!(self.store.legacy_parked_unresolved(request), Ok(false))
+                            || !matches!(self.store.pre_intent_claim_pending(request), Ok(false))
                             || (!self.launch_known(&request.0)
                                 && !matches!(self.store.ordered_launch_admitted(request), Ok(true)))
                     })

@@ -38,6 +38,7 @@ use crate::store::metaflow::TakesLaunchAddress;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence, NativeAbsenceRecord};
 use crate::store::opened_thread::RecordsOpenedThreads;
+use crate::store::unbegun_launch::TracksUnbegunLaunches;
 use crate::store::{
     AnnouncesLaunchChanges, ReadsCreatedLaunchPane, RecordsCreatedLaunchPane,
     RecordsNativeLaunchBinding,
@@ -339,11 +340,38 @@ impl KnowsRunningPredecessors for RunningNexus {
     }
 }
 
+pub(crate) trait AnswersLegacyParkedLaunch {
+    fn legacy_parked_reply(&self, profile: &LaunchProfile) -> Result<Option<Output>, StoreError>;
+}
+
+impl AnswersLegacyParkedLaunch for RunningNexus {
+    fn legacy_parked_reply(&self, profile: &LaunchProfile) -> Result<Option<Output>, StoreError> {
+        use crate::store::ordered_replacement::{
+            NamesOrderedLaunch, OrdersReplacements, ShowsWaitingAttempt,
+        };
+        let request = &profile.launch_request_id;
+        if !self.store.legacy_parked_unresolved(request)? {
+            return Ok(None);
+        }
+        if let Some(attempt) = self.store.launch_attempt(&request.0)? {
+            return Ok(
+                (attempt.launch_profile == *profile).then_some(Output::LaunchPending(attempt))
+            );
+        }
+        Ok(self
+            .store
+            .ordered_launch_request(&request.0)?
+            .and_then(|order| {
+                let launch = order.ordered_launch()?;
+                (launch.launch_profile == *profile)
+                    .then(|| Output::LaunchPending(launch.waiting_attempt()))
+            }))
+    }
+}
+
 impl LaunchesFlows for RunningNexus {
     fn start(&self, mut profile: LaunchProfile, origin: Origin) -> Output {
-        use crate::generated::overriding::{
-            HeedsOverrides, ParksHeldLaunches, SerializesPermaflowEffects,
-        };
+        use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
         let _effect = self.waking.effect(profile.address.clone());
         use crate::store::down::{DownPhase, RecordsDown};
         match self.store.down(&profile.address) {
@@ -352,6 +380,10 @@ impl LaunchesFlows for RunningNexus {
                 {}
             Ok(Some(_)) => return Output::StartRejected(StartRejection::StartRequired),
             Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+        }
+
+        if let Ok(Some(response)) = self.legacy_parked_reply(&profile) {
+            return response;
         }
 
         // An exact old profile can return the claim under its captured root
@@ -415,6 +447,17 @@ impl LaunchesFlows for RunningNexus {
             .is_some_and(|attempt| attempt.launch_profile != profile)
         {
             return Output::StartRejected(StartRejection::LaunchRequestConflict);
+        }
+        match self.store.legacy_parked_unresolved(&launch_request_id) {
+            Ok(false) => {}
+            Ok(true) => {
+                return self
+                    .legacy_parked_reply(&profile)
+                    .ok()
+                    .flatten()
+                    .unwrap_or(Output::StartRejected(StartRejection::LaunchRequestConflict));
+            }
+            Err(_) => return self.unsettled_launch_refusal(&launch_request_id.0),
         }
         if let Some(attempt) = &existing
             && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
@@ -567,12 +610,9 @@ impl LaunchesFlows for RunningNexus {
         }
         let resumable = existing.as_ref().is_some_and(|attempt| {
             permitted
+                && matches!(self.store.start_origin_proven(&launch_request_id), Ok(true))
                 && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
                 && !self.permaflow_held(profile.address.clone())
-                && self
-                    .store
-                    .marked_held_launch(attempt.launch_request_id.clone())
-                    .unwrap_or(false)
         });
         if let Some(attempt) = existing.filter(|_| !resumable) {
             if attempt.launch_profile != profile {
@@ -780,6 +820,9 @@ impl LaunchesFlows for RunningNexus {
                 );
             }
         };
+        if launch.harness_kind == HarnessKind::Claude && reserved.is_none() {
+            return self.unsettled_launch_refusal(&launch_request_id.0);
+        }
         // A Claude launch knows its FlowId now, before its harness exists,
         // and its seat is told it in its system prompt. A Codex seat is
         // told it when Bind has claimed it, before its first turn.
@@ -1253,6 +1296,11 @@ impl LaunchesFlows for RunningNexus {
         let Some(predecessor) = profile.flow_id_option.clone() else {
             return refused(ReplaceRejection::PredecessorAbsent);
         };
+        match self.legacy_parked_reply(&profile) {
+            Ok(Some(response)) => return response,
+            Ok(None) => {}
+            Err(_) => return self.unsettled_launch_refusal(&launch_request_id.0),
+        }
         match self.store.replacement(&launch_request_id.0) {
             Ok(Some(_)) => {
                 // A replacement already under way or settled: resume it.
@@ -1471,6 +1519,9 @@ impl ReconcilesPreIntentClaims for RunningNexus {
         rejection: &StartRejection,
     ) -> Result<bool, StoreError> {
         let request = &attempt.launch_request_id;
+        if self.store.legacy_parked_unresolved(request)? {
+            return Ok(false);
+        }
         match self.store.launch_claim(request)? {
             None => Ok(self.store.reservation_for_launch(request)?.is_none()),
             Some(claim) => Ok(matches!(
@@ -1810,6 +1861,7 @@ trait CleansAbsentNativeLaunches {
         proof: NativeAbsence,
         rejection: StartRejection,
     ) -> Output;
+    fn settle_absent_native_after_pane(&self, plan: &NativeAbsenceRecord) -> Output;
     fn clean_absent_native_pane(&self, plan: &NativeAbsenceRecord);
     fn resume_absent_native_cleanup(&self, address: &Address) -> bool;
 }
@@ -1835,9 +1887,25 @@ impl CleansAbsentNativeLaunches for RunningNexus {
                 return self.unsettled_launch_refusal(&request.0);
             }
         };
-        let response = self.settle_guarded(&request.0, Output::StartRejected(rejection), &turn);
         drop(turn);
-        self.clean_absent_native_pane(&plan);
+        self.settle_absent_native_after_pane(&plan)
+    }
+
+    fn settle_absent_native_after_pane(&self, plan: &NativeAbsenceRecord) -> Output {
+        self.clean_absent_native_pane(plan);
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let mut complete = plan.clone();
+        complete.pane_done = true;
+        let request = &plan.request;
+        if !matches!(self.store.native_absence(request), Ok(Some(current)) if current == complete) {
+            return self.unsettled_launch_refusal(&request.0);
+        }
+        let response = self.settle_guarded(
+            &request.0,
+            Output::StartRejected(plan.rejection.clone()),
+            &turn,
+        );
+        drop(turn);
         self.release_proven_launch_reservation(request);
         response
     }
@@ -1895,14 +1963,9 @@ impl CleansAbsentNativeLaunches for RunningNexus {
                 continue;
             };
             let _effect = self.waking.effect(address.clone());
-            self.settle_guarded(
-                &request.0,
-                Output::StartRejected(plan.rejection.clone()),
-                &turn,
-            );
             drop(turn);
-            self.clean_absent_native_pane(&plan);
-            if self.release_proven_launch_reservation(request) {
+            self.settle_absent_native_after_pane(&plan);
+            if matches!(self.store.reservation_clear(request), Ok(true)) {
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = self.store.release_down_start(address, request);
             }
@@ -2401,6 +2464,15 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
                 }
                 Ok(None) => {}
                 Err(_) => continue,
+            }
+            if attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
+                && !matches!(
+                    self.store
+                        .legacy_parked_unresolved(&marker.launch_request_id),
+                    Ok(false)
+                )
+            {
+                continue;
             }
             use crate::store::overriding::DecidesParkedLaunches;
             if !matches!(

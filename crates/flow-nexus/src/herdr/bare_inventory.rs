@@ -105,3 +105,131 @@ impl ParsesBareSnapshot for Value {
         result.remove("snapshot")
     }
 }
+
+/// The proof projection of Herdr v0.8.2 PaneInfo and AgentInfo. Both
+/// carry these required fields; AgentInfo is built from the same PaneInfo.
+/// Presentation-only optional fields are not evidence of a native agent.
+#[derive(PartialEq, Eq)]
+struct RosterIdentity<'a> {
+    pane: &'a str,
+    terminal: &'a str,
+    workspace: &'a str,
+    tab: &'a str,
+    focused: bool,
+    revision: u64,
+    status: &'a str,
+    agent: Option<&'a str>,
+    session: Option<NativeSession<'a>>,
+}
+
+#[derive(PartialEq, Eq)]
+struct NativeSession<'a> {
+    source: &'a str,
+    agent: &'a str,
+    kind: &'a str,
+    value: &'a str,
+}
+
+trait ReadsRosterIdentity {
+    fn nonblank(&self) -> Option<&str>;
+    fn roster_identity(&self) -> Option<RosterIdentity<'_>>;
+    fn native_session(&self) -> Option<NativeSession<'_>>;
+}
+
+impl ReadsRosterIdentity for Value {
+    fn nonblank(&self) -> Option<&str> {
+        self.as_str().filter(|value| !value.trim().is_empty())
+    }
+
+    fn roster_identity(&self) -> Option<RosterIdentity<'_>> {
+        let status = self.get("agent_status")?.as_str()?;
+        if !matches!(status, "unknown" | "idle" | "done" | "working" | "blocked") {
+            return None;
+        }
+        let agent = match self.get("agent") {
+            None | Some(Value::Null) => None,
+            Some(agent) => Some(agent.nonblank()?),
+        };
+        let session = match self.get("agent_session") {
+            None | Some(Value::Null) => None,
+            Some(session) => Some(session.native_session()?),
+        };
+        Some(RosterIdentity {
+            pane: self.get("pane_id")?.nonblank()?,
+            terminal: self.get("terminal_id")?.nonblank()?,
+            workspace: self.get("workspace_id")?.nonblank()?,
+            tab: self.get("tab_id")?.nonblank()?,
+            focused: self.get("focused")?.as_bool()?,
+            revision: self.get("revision")?.as_u64()?,
+            status,
+            agent,
+            session,
+        })
+    }
+
+    fn native_session(&self) -> Option<NativeSession<'_>> {
+        let kind = self.get("kind")?.as_str()?;
+        if !matches!(kind, "id" | "path") {
+            return None;
+        }
+        Some(NativeSession {
+            source: self.get("source")?.nonblank()?,
+            agent: self.get("agent")?.nonblank()?,
+            kind,
+            value: self.get("value")?.nonblank()?,
+        })
+    }
+}
+
+pub(super) trait QualifiesBareSnapshot {
+    /// Some(true) is the exact Bare route, Some(false) its certified
+    /// absence; incomplete, occupied or contradictory evidence is None.
+    fn bare_pane(&self, pane: &str, terminal: &str) -> Option<bool>;
+}
+
+impl QualifiesBareSnapshot for Value {
+    fn bare_pane(&self, pane: &str, terminal: &str) -> Option<bool> {
+        use std::collections::{HashMap, HashSet};
+
+        let mut panes = HashMap::new();
+        let mut terminals = HashSet::new();
+        for entry in self.get("panes")?.as_array()? {
+            let row = entry.roster_identity()?;
+            if !terminals.insert(row.terminal) || panes.insert(row.pane, row).is_some() {
+                return None;
+            }
+        }
+        let mut agents = HashSet::new();
+        for entry in self.get("agents")?.as_array()? {
+            let row = entry.roster_identity()?;
+            // Herdr derives the roster from the exact pane/terminal in the
+            // same snapshot; a dangling or discordant row defeats absence.
+            if !agents.insert(row.pane) || panes.get(row.pane) != Some(&row) {
+                return None;
+            }
+        }
+
+        // Herdr includes every effective native agent label in its agent
+        // roster. A persisted session by itself need not have an agent row.
+        if panes
+            .values()
+            .any(|row| row.agent.is_some() && !agents.contains(row.pane))
+        {
+            return None;
+        }
+
+        match panes.get(pane) {
+            None if !terminals.contains(terminal) => Some(false),
+            Some(row)
+                if row.terminal == terminal
+                    && !agents.contains(pane)
+                    && row.status == "unknown"
+                    && row.agent.is_none()
+                    && row.session.is_none() =>
+            {
+                Some(true)
+            }
+            _ => None,
+        }
+    }
+}

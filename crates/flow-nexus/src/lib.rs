@@ -559,6 +559,12 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
         let owns_down = down
             .as_ref()
             .is_some_and(|row| matches!(&row.phase, DownPhase::Starting(id) if id == request));
+        if down.is_none() || owns_down {
+            use crate::launching::AnswersLegacyParkedLaunch;
+            if let Ok(Some(response)) = nexus.legacy_parked_reply(launch_profile) {
+                return Err(response);
+            }
+        }
         if (down.is_none() || owns_down)
             && let Ok(Some(attempt)) = nexus.store.launch_attempt(&request.0)
             && attempt.launch_profile == *launch_profile
@@ -577,6 +583,18 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
                     };
                 }
                 Err(_) => return Err(Output::LaunchPending(attempt)),
+            }
+        }
+        if owns_down
+            && let Ok(Some(attempt)) = nexus.store.launch_attempt(&request.0)
+            && attempt.launch_profile == *launch_profile
+        {
+            use crate::store::RecordsLaunchOutcome;
+            use crate::store::native_absence::KeepsNativeAbsence;
+            if !matches!(nexus.store.native_absence(request), Ok(None))
+                && !matches!(nexus.store.launch_outcome(&request.0), Ok(Some(_)))
+            {
+                return Err(Output::LaunchPending(attempt));
             }
         }
         let settled = nexus.settled(launch_profile);

@@ -60,3 +60,43 @@ For an isolated place only, using the matching meta contract:
 Supply the actual fixture peer PID, UID and start token. The final command
 is the fixture rollback because its previous override family is empty.
 A nonempty family rolls back by replacing it with the exact prior list.
+
+## Active Herdr acceptance matrix (1–10)
+
+| Finding | Release evidence still required |
+| ---: | --- |
+| 1 | One running Nexus moves only the new-launch selector to a second real Herdr server. Both servers may use the same session and pane IDs; verify delivery uses the exact intended server, not either reused ID. |
+| 2 | A declared external server is never spawned by Nexus; for a managed server the launched executable, config roots, session and working directory match the typed declaration. |
+| 3 | Prove readiness and configured behavior on managed exit with a disposable service manager. Requalifying a restarted server must not reactivate a stale route reference. |
+| 4 | Exercise explicit registry operation with ambient discovery broken and a wrong ambient server available. Failure must not fall through to ambient routing. |
+| 5 | Under a blocked native effect, change the new-launch selector. Reopen the isolated Nexus and verify old attempt and seat references still resolve to their original server generation. |
+| 6 | Verify the peer on the connection that sends each command or carries each watch. Rebind the pathname between validation and use; wrong birth, timeout, protocol mismatch and saturation must never write to a foreign server. |
+| 7 | Verify the declared client path, or declare that the selected direct transport needs no executable. A PATH-shifted binary must never acquire authority over an explicit route. |
+| 8 | Show two independent streams with overlapping IDs and generations. Reconnection or cancellation of one route must not move the other's watch or supply false native exit evidence. |
+| 9 | Test default and per-address placement before and after a running selector change. Recovery must resume the admitted request's pinned placement, not adopt the current selector. |
+| 10 | During concurrent Configure and native work, capture the whole route configuration once per admission and observe the effective generation after commit. Revert the selector without moving existing seats, attempts or watches. |
+
+Treat a server generation as an immutable descriptor, not a mutable
+registry row addressed only by session. Pin the generation on the exact
+launch reservation before the first native effect, and on the exact Flow
+binding before publishing registration or adoption. Keep pinned
+descriptors while referenced; rotate a server by declaring a new
+generation and changing only future placement. Existing legacy bindings
+need independent provenance before requalification. An unreadable
+reference does not grant an effect permit.
+
+The adoption gate adds three required checks beyond rows 1–10:
+
+1. Start with a running incumbent, pending queue entries and at least one
+   possibly-issued request. Fence only the exact source seat, account for
+   both classes without replay, and prove a second controller cannot issue
+   an effect before or after the transfer boundary.
+2. Run stock hook handshake, caller authentication and lifecycle events
+   through an isolated old-path ingress with the same native FlowId,
+   process birth, session and pane. Wrong identity, stale binding,
+   duplicate report and disconnect must not establish ownership.
+3. Fail at each durable cut stage; show the still-authoritative writer and
+   the evidence accounting for the accepted and in-flight requests.
+   Rollback is a reverse ownership transfer, not just a socket rename.
+
+The table is an acceptance contract, not evidence that the rows passed.

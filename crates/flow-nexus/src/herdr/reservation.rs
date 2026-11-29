@@ -369,11 +369,10 @@ mod tests {
             &identity[16..20],
             &identity[20..32]
         );
-        assert_eq!(
+        assert!(
             herdr
                 .release_exact_flow_identity(&flows, alias, &session, || Ok(()))
-                .unwrap(),
-            true
+                .unwrap()
         );
         assert!(!flows.join(format!(".{alias}.flow-id")).exists());
 

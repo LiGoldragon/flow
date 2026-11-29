@@ -789,33 +789,33 @@ impl PerformsInParts for RunningNexus {
         } else {
             None
         };
-        if let Some(claim) = &claimed {
-            if let Err(error) = self.store.hold_launch_reservation(
+        if let Some(claim) = &claimed
+            && let Err(error) = self.store.hold_launch_reservation(
                 &composed_launch.launch_profile.launch_request_id,
                 &claim.flow_id,
                 &claim.native_session_id,
                 &claim.flows_root,
-            ) {
-                eprintln!(
-                    "flow-nexus: reservation for {} not recorded: {error}",
-                    claim.flow_id
+            )
+        {
+            eprintln!(
+                "flow-nexus: reservation for {} not recorded: {error}",
+                claim.flow_id
+            );
+            // Only this exact claim, never the lane of an alias already
+            // owned in Memory. The failed transaction owns no events.
+            if matches!(
+                self.store.launch_reservation_owner(&claim.flow_id),
+                Ok(None)
+            ) && matches!(self.store.flow_node(&claim.flow_id), Ok(None))
+            {
+                let _ = self.herdr.release_exact_flow_identity(
+                    std::path::Path::new(&claim.flows_root),
+                    &claim.flow_id,
+                    &claim.native_session_id,
+                    || Ok(()),
                 );
-                // Only this exact claim, never the lane of an alias already
-                // owned in Memory. The failed transaction owns no events.
-                if matches!(
-                    self.store.launch_reservation_owner(&claim.flow_id),
-                    Ok(None)
-                ) && matches!(self.store.flow_node(&claim.flow_id), Ok(None))
-                {
-                    let _ = self.herdr.release_exact_flow_identity(
-                        std::path::Path::new(&claim.flows_root),
-                        &claim.flow_id,
-                        &claim.native_session_id,
-                        || Ok(()),
-                    );
-                }
-                return Outcome::Failed(Failed_Data::StoreRefused);
             }
+            return Outcome::Failed(Failed_Data::StoreRefused);
         }
         Outcome::Reserved(Reserved_Data {
             launch_attempt_reservation: reservation,

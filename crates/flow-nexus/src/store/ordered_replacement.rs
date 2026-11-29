@@ -14,7 +14,7 @@ use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::{Address, LaunchAttempt, LaunchAttemptPhase};
+use signal_flow::{Address, LaunchAttempt, LaunchAttemptPhase, Metaflow};
 
 pub(super) const ORDERED_REPLACEMENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_ordered_replacements");
@@ -95,12 +95,20 @@ enum OrderRetirement {
     Ordinary,
     LostPredecessor,
     ReleaseStart,
+    OwedPredecessorLost,
+}
+
+pub(crate) enum OwedOrderedDecision {
+    NoMatchingOrder,
+    Awake(Metaflow),
+    Preserve,
+    Lost,
 }
 
 /// Retires only the exact, current ordered launch which Memory still proves
-/// has crossed no launch boundary.  Its permit and a matching successor
-/// obligation are custody of that same request and leave in the same commit;
-/// historical or already-begun custody is not inferred away.
+/// has crossed no launch boundary. Its permit leaves in the same commit.
+/// The owed path keeps its successor until the exact Down queue is settled;
+/// historical or already-begun launch custody is not inferred away.
 trait RetiresUntouchedOrderedLaunch {
     fn stage_retire_untouched_ordered_launch(
         &self,
@@ -124,15 +132,20 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
         use super::{ReadsLaunchAttempt, RecordsLaunchOutcome, RecordsReplacement};
         use crate::generated::overriding::ParksHeldLaunches;
 
+        let untouched_only = matches!(
+            reason,
+            OrderRetirement::ReleaseStart | OrderRetirement::OwedPredecessorLost
+        );
         let Some(launch) = order.ordered_launch() else {
-            return Ok((reason != OrderRetirement::ReleaseStart).then_some(commit));
+            return Ok((!untouched_only).then_some(commit));
         };
         let request = &launch.launch_profile.launch_request_id;
         let proof = self.unbegun_launch(request)?;
         let attempt = self.launch_attempt(&request.0)?;
         let outcome = self.launch_outcome(&request.0)?;
         if self.marked_held_launch(request.clone())?
-            || (reason == OrderRetirement::ReleaseStart && (attempt.is_none() || proof.is_none()))
+            || (untouched_only && proof.is_none())
+            || (reason == OrderRetirement::ReleaseStart && attempt.is_none())
         {
             return Ok(None);
         }
@@ -154,12 +167,12 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
                 }
                 // An Ordered record may still identify the original
                 // authority after Begin. Later exact evidence owns the
-                // effect; Release.Start has no business retiring it.
+                // effect; an untouched-only path cannot retire it.
                 if outcome.is_some()
                     || self.has_external_claim(request)?
                     || !self.launch_was_unissued(attempt)?
                 {
-                    return Ok((reason != OrderRetirement::ReleaseStart).then_some(commit));
+                    return Ok((!untouched_only).then_some(commit));
                 }
                 // A reservation alone is not a Held disposition. Once its
                 // predecessor is gone, a plain unissued reservation needs
@@ -184,13 +197,14 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
                 // This is neither our exact obligation nor a foreign ID.
                 return Ok(None);
             }
-            if attempt.is_some() {
-                if self
+            if (attempt.is_some() || reason == OrderRetirement::OwedPredecessorLost)
+                && self
                     .replacement(&request.0)?
                     .is_some_and(|replacement| replacement.predecessor != order.predecessor)
-                {
-                    return Ok(None);
-                }
+            {
+                return Ok(None);
+            }
+            if attempt.is_some() {
                 commit = commit.assert(
                     self.launch_outcomes,
                     crate::generated::memory::StoredLaunchOutcome {
@@ -206,7 +220,9 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
                 commit =
                     commit.retract(self.launch_start_permits, RecordKey::new(request.0.clone()));
             }
-            if successor.is_some_and(|intent| intent.launch_request_id == *request) {
+            if reason != OrderRetirement::OwedPredecessorLost
+                && successor.is_some_and(|intent| intent.launch_request_id == *request)
+            {
                 commit = commit.retract(
                     self.successor_intents,
                     RecordKey::new(FlowStore::address_record_key(&order.address)),
@@ -267,6 +283,12 @@ pub(crate) trait OrdersReplacements {
         order: &OrderedReplacement,
         normalize_seat: bool,
     ) -> Result<bool, StoreError>;
+    /// The caller holds dispatch, the address admission and the exact
+    /// launch effect lease. Keep the owed decision on this seat snapshot.
+    fn reconcile_owed_order(
+        &self,
+        intent: &crate::generated::memory::SuccessorIntent,
+    ) -> Result<OwedOrderedDecision, StoreError>;
     fn ordered_launch_matches(
         &self,
         order: &OrderedReplacement,
@@ -292,6 +314,12 @@ trait ForgetsExactOrders {
         order: &OrderedReplacement,
         reason: OrderRetirement,
     ) -> Result<Option<AtomicCommit>, StoreError>;
+    fn ordered_seat_custody(&self, order: &OrderedReplacement) -> Result<bool, StoreError>;
+    fn commit_order_and_sleep(
+        &self,
+        order: &OrderedReplacement,
+        retirement: Option<AtomicCommit>,
+    ) -> Result<(), StoreError>;
 }
 
 impl ForgetsExactOrders for FlowStore {
@@ -320,6 +348,38 @@ impl ForgetsExactOrders for FlowStore {
             RecordKey::new(FlowStore::address_record_key(&order.address)),
         );
         self.stage_retire_untouched_ordered_launch(commit, order, reason)
+    }
+
+    fn ordered_seat_custody(&self, order: &OrderedReplacement) -> Result<bool, StoreError> {
+        use super::address_hold::HoldsLaunchAddress;
+        use super::down::RecordsDown;
+        use super::restart::RecordsRestarts;
+        let predecessor = &order.predecessor.0;
+        Ok(self.down(&order.address)?.is_some()
+            || self.restart_record(predecessor)?.is_some()
+            || self.address_hold(predecessor)?.is_some())
+    }
+
+    fn commit_order_and_sleep(
+        &self,
+        order: &OrderedReplacement,
+        retirement: Option<AtomicCommit>,
+    ) -> Result<(), StoreError> {
+        use super::metaflow::StagesMetaflowSleep;
+        let retired = retirement.is_some();
+        let commit = retirement.unwrap_or_else(|| self.engine.begin_atomic_commit());
+        let Some(rested) =
+            self.stage_metaflow_sleep(commit, &order.address, &order.predecessor.0)?
+        else {
+            return Err(StoreError::StateInvariant);
+        };
+        // A refusal cannot leave the exact Ended seat and its eligible
+        // retirement in different states.
+        self.engine.commit_atomic(rested.commit)?;
+        if retired || rested.moved > 0 {
+            self.launch_changes.announce();
+        }
+        Ok(())
     }
 }
 
@@ -451,11 +511,8 @@ impl OrdersReplacements for FlowStore {
         order: &OrderedReplacement,
         normalize_seat: bool,
     ) -> Result<bool, StoreError> {
-        use super::address_hold::HoldsLaunchAddress;
         use super::current_seat::{RecordsCurrentSeats, SeatDecision};
-        use super::down::RecordsDown;
-        use super::metaflow::{SleepsMetaflows, StagesMetaflowSleep};
-        use super::restart::RecordsRestarts;
+        use super::metaflow::SleepsMetaflows;
         use crate::generated::memory::SeatStanding;
         let _seat = self
             .transitions_gate
@@ -478,29 +535,90 @@ impl OrdersReplacements for FlowStore {
         if !matches!(
             self.seat_decision(predecessor)?,
             SeatDecision::Observed(SeatStanding::Ended)
-        ) || self.down(address)?.is_some()
-            || self.restart_record(predecessor)?.is_some()
-            || self.address_hold(predecessor)?.is_some()
+        ) || self.ordered_seat_custody(order)?
         {
             return Ok(true);
         }
         if normalize_seat {
             let retirement = self.stage_forget_exact_order(order, OrderRetirement::ReleaseStart)?;
-            let retired = retirement.is_some();
-            let commit = retirement.unwrap_or_else(|| self.engine.begin_atomic_commit());
-            let Some(rested) = self.stage_metaflow_sleep(commit, address, predecessor)? else {
-                return Err(StoreError::StateInvariant);
-            };
-            // The exact Ended seat and its eligible reservation change in
-            // the same commit; a refusal cannot leave one change behind.
-            self.engine.commit_atomic(rested.commit)?;
-            if retired || rested.moved > 0 {
-                self.launch_changes.announce();
-            }
+            self.commit_order_and_sleep(order, retirement)?;
         } else {
             self.forget_exact_order(order, OrderRetirement::ReleaseStart)?;
         }
         Ok(true)
+    }
+
+    fn reconcile_owed_order(
+        &self,
+        intent: &crate::generated::memory::SuccessorIntent,
+    ) -> Result<OwedOrderedDecision, StoreError> {
+        use super::current_seat::{RecordsCurrentSeats, SeatDecision};
+        use super::metaflow::SleepsMetaflows;
+        use super::successor::OwesSuccessors;
+        use crate::generated::memory::{SeatStanding, SuccessionCause};
+        use OwedOrderedDecision::*;
+        let _seat = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Some(order) = self.ordered_replacement(&intent.address)?.filter(|order| {
+            intent.succession_cause == SuccessionCause::Replace
+                && order.predecessor == intent.predecessor
+                && order.ordered_launch().is_some_and(|launch| {
+                    launch.launch_profile.launch_request_id == intent.launch_request_id
+                        && launch.launch_profile.address == intent.address
+                        && launch
+                            .launch_profile
+                            .flow_id_option
+                            .as_ref()
+                            .is_some_and(|id| id.0 == intent.predecessor.0)
+                })
+        }) else {
+            return Ok(NoMatchingOrder);
+        };
+        if self.successor_intent(&intent.address)?.as_ref() != Some(intent)
+            || self.ordered_seat_custody(&order)?
+        {
+            return Ok(Preserve);
+        }
+        let Some(metaflow) = self.metaflow(&intent.address)? else {
+            return Ok(Preserve);
+        };
+        let normalize = match &metaflow.state {
+            flow_ethos::State::Awake(id) if id.0 == intent.predecessor.0 => {
+                if !matches!(
+                    self.seat_decision(&id.0)?,
+                    SeatDecision::Observed(SeatStanding::Ended)
+                ) {
+                    return Ok(Awake(metaflow));
+                }
+                true
+            }
+            flow_ethos::State::Asleep
+                if metaflow
+                    .past
+                    .0
+                    .last()
+                    .is_some_and(|id| id.0 == intent.predecessor.0) =>
+            {
+                false
+            }
+            _ => return Ok(Preserve),
+        };
+        let Some(retirement) =
+            self.stage_forget_exact_order(&order, OrderRetirement::OwedPredecessorLost)?
+        else {
+            // Preserve the order and let the existing custody checks handle
+            // any independently settled effect or its retained Down queue.
+            return Ok(Lost);
+        };
+        if normalize {
+            self.commit_order_and_sleep(&order, Some(retirement))?;
+        } else {
+            self.engine.commit_atomic(retirement)?;
+            self.launch_changes.announce();
+        }
+        Ok(Lost)
     }
 
     fn ordered_launch_matches(

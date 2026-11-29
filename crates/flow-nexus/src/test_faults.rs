@@ -136,6 +136,13 @@ pub(crate) trait PausesReleaseNormalization {
     fn await_release_normalization(&self);
 }
 
+/// Pause after owed-successor intent admission, before predecessor
+/// normalization/reconciliation.
+pub(crate) trait PausesOwedReconciliation {
+    fn hold_owed_reconciliation(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
+    fn await_owed_reconciliation(&self);
+}
+
 fn hold_snapshot(slot: &Mutex<Option<HeldSnapshot>>) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (staged, reached) = mpsc::channel();
     let (release, resumed) = mpsc::channel();
@@ -170,6 +177,7 @@ pub(crate) struct StoreFaults {
     outer_replacement: Mutex<Option<HeldSnapshot>>,
     tool_snapshot: Mutex<Option<HeldSnapshot>>,
     release_normalization_snapshot: Mutex<Option<HeldSnapshot>>,
+    owed_reconciliation_snapshot: Mutex<Option<HeldSnapshot>>,
 }
 
 impl PausesAckCommit for StoreFaults {
@@ -219,6 +227,16 @@ impl PausesReleaseNormalization for StoreFaults {
 
     fn await_release_normalization(&self) {
         await_snapshot(&self.release_normalization_snapshot);
+    }
+}
+
+impl PausesOwedReconciliation for StoreFaults {
+    fn hold_owed_reconciliation(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        hold_snapshot(&self.owed_reconciliation_snapshot)
+    }
+
+    fn await_owed_reconciliation(&self) {
+        await_snapshot(&self.owed_reconciliation_snapshot);
     }
 }
 

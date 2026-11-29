@@ -60,6 +60,9 @@ before handing back custody:
   evaluates the captured order under the seat transition lock and
   commits eligible retirement with the exact Ended seat's normalization.
   Missing or unreadable evidence does not establish an end.
+  The fenced owed decision also reconciles its matching order when the
+  exact seat is Ended or already Asleep as that predecessor. Retirement
+  leaves its successor obligation until the proved-down queue is rejected.
   At Reserve, Park and Claude Begin, an ordered request needs the exact
   order, proof, permit and running predecessor. Intent checks the
   predecessor again, including after a Claude claim begins. Persisted

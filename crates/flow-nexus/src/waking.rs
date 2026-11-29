@@ -3119,6 +3119,7 @@ impl WakesInParts for RunningNexus {
         let address = intent.address.clone();
         use crate::generated::overriding::SerializesPermaflowEffects;
         use crate::store::down::RecordsDown;
+        use crate::store::ordered_replacement::OwedOrderedDecision;
         let _effect = self.waking.effect(address.clone());
         let (lock, metaflow) = {
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
@@ -3146,19 +3147,40 @@ impl WakesInParts for RunningNexus {
                 Ok(_) => return AtStop::Idle,
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
-            let metaflow = match self.store.metaflow(&address) {
-                Ok(Some(metaflow))
-                    if matches!(&metaflow.state, flow_ethos::State::Awake(id)
-                        if id.0 == intent.predecessor.0) =>
-                {
-                    metaflow
-                }
-                Ok(_) => {
+            #[cfg(test)]
+            {
+                use crate::test_faults::PausesOwedReconciliation;
+                self.store.faults.await_owed_reconciliation();
+            }
+            let metaflow = match self.store.reconcile_owed_order(&intent) {
+                // Use the same fenced snapshot that decided not to retire.
+                // Ended after it still cannot authorize a first effect.
+                Ok(OwedOrderedDecision::Awake(metaflow)) => metaflow,
+                Ok(OwedOrderedDecision::Preserve) => return AtStop::Idle,
+                Ok(OwedOrderedDecision::Lost) => {
+                    // Retire only eligible order custody; existing recovery
+                    // preserves other custody and rejects the exact Down
+                    // queue before giving up its successor obligation.
                     return match self.forget_pre_native_successor(&intent) {
                         Ok(()) => AtStop::Idle,
                         Err(_) => AtStop::Kept(KeptAtStop::StoreUnreadable),
                     };
                 }
+                Ok(OwedOrderedDecision::NoMatchingOrder) => match self.store.metaflow(&address) {
+                    Ok(Some(metaflow))
+                        if matches!(&metaflow.state, flow_ethos::State::Awake(id)
+                            if id.0 == intent.predecessor.0) =>
+                    {
+                        metaflow
+                    }
+                    Ok(_) => {
+                        return match self.forget_pre_native_successor(&intent) {
+                            Ok(()) => AtStop::Idle,
+                            Err(_) => AtStop::Kept(KeptAtStop::StoreUnreadable),
+                        };
+                    }
+                    Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+                },
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             };
             let allowed = if intent.succession_cause == SuccessionCause::Exit {

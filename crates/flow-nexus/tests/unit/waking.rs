@@ -9978,3 +9978,257 @@ fn release_start_reconciles_exact_order_when_seat_ends_during_resume() {
         assert_no_successor_native_calls(&calls);
     }
 }
+
+#[test]
+fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
+    use crate::generated::memory::{OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256};
+    use crate::generated::overriding::ParksHeldLaunches;
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::queue_delivery::AccountsQueueDelivery;
+    use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+    use crate::test_faults::PausesOwedReconciliation;
+    use crate::waking::WakesInParts;
+    use std::time::Duration;
+
+    for custody in [
+        "untouched",
+        "already-asleep",
+        "held",
+        "begun",
+        "foreign-past",
+    ] {
+        let fixture = NexusFixture::new();
+        let seat = launched_claude_ended_by(&fixture, |_| true);
+        let calls = fixture.directory.path().join("herdr-calls.log");
+        let at = address(Model::Sol);
+        let before = metaflow(
+            Model::Sol,
+            match custody {
+                "already-asleep" | "foreign-past" => State::Asleep,
+                _ => State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
+            },
+            match custody {
+                "already-asleep" => vec![CLAUDE_SEAT],
+                "foreign-past" => vec!["different-predecessor"],
+                _ => vec![],
+            },
+            vec![Request::Order("owed pending work".into())],
+        );
+        let queued = before.queue.0[0].logical_delivery_id.clone();
+        fixture.nexus.store.seed_metaflow(before.clone());
+        let mut profile = seat.profile;
+        profile.launch_request_id = signal_flow::LaunchRequestId("owed-ended-order".into());
+        profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+        let Outcome::Composed(composed) =
+            fixture.nexus.perform(Operation::Compose(profile.clone()))
+        else {
+            panic!("owed launch must compose");
+        };
+        let order = OrderedReplacement {
+            address: at.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                launch_profile: profile.clone(),
+                origin: Origin::Unbound,
+                prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+            })),
+        };
+        fixture
+            .nexus
+            .store
+            .order_replacement(order.clone())
+            .unwrap();
+        let reserved = if custody == "held" {
+            fixture
+                .nexus
+                .store
+                .park_held_launch(crate::generated::operation::LaunchReservation {
+                    composed_launch: composed,
+                    origin: Origin::Unbound,
+                })
+        } else {
+            fixture
+                .nexus
+                .store
+                .reserve_launch_attempt(&composed, Origin::Unbound)
+        };
+        assert!(matches!(
+            reserved,
+            Ok(signal_flow::LaunchAttemptReservation::Reserved(_))
+        ));
+        let intent = SuccessorIntent {
+            address: at.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            succession_cause: SuccessionCause::Replace,
+            launch_request_id: profile.launch_request_id.clone(),
+        };
+        fixture.nexus.store.owe_successor(intent.clone()).unwrap();
+        let foreign = address(Model::Opus);
+        let foreign_intent = SuccessorIntent {
+            address: foreign.clone(),
+            predecessor: Predecessor("foreign-predecessor".into()),
+            succession_cause: SuccessionCause::Replace,
+            launch_request_id: signal_flow::LaunchRequestId("foreign-owed".into()),
+        };
+        fixture.nexus.store.seed_metaflow(metaflow(
+            Model::Opus,
+            State::Asleep,
+            vec![],
+            vec![Request::Order("foreign pending".into())],
+        ));
+        fixture
+            .nexus
+            .store
+            .owe_successor(foreign_intent.clone())
+            .unwrap();
+        fixture
+            .nexus
+            .store
+            .record_observation(
+                CLAUDE_SEAT,
+                Some(crate::generated::memory::SeatStanding::Alive(
+                    crate::generated::memory::SeatActivity::Working,
+                )),
+            )
+            .unwrap();
+        assert!(matches!(
+            fixture.nexus.store.seat_decision(CLAUDE_SEAT).unwrap(),
+            crate::store::current_seat::SeatDecision::Observed(
+                crate::generated::memory::SeatStanding::Alive(_)
+            )
+        ));
+        if custody == "begun" {
+            fixture
+                .nexus
+                .store
+                .begin_launch_claim(
+                    &profile.launch_request_id,
+                    &signal_flow::NativeSessionId("owed-begun".into()),
+                    "/tmp",
+                )
+                .unwrap();
+        }
+        let (reached, release) = fixture.nexus.store.faults.hold_owed_reconciliation();
+        std::thread::scope(|scope| {
+            let run = scope.spawn(|| fixture.nexus.take_up_owed(intent.clone()));
+            reached
+                .recv_timeout(Duration::from_secs(5))
+                .expect("owed decision paused after intent admission");
+            if custody != "foreign-past" {
+                fixture
+                    .nexus
+                    .store
+                    .record_observation(
+                        CLAUDE_SEAT,
+                        Some(crate::generated::memory::SeatStanding::Ended),
+                    )
+                    .unwrap();
+            }
+            release.send(()).unwrap();
+            assert!(matches!(run.join().unwrap(), AtStop::Idle));
+        });
+        let after = fixture.nexus.store.metaflow(&at).unwrap().unwrap();
+        if matches!(custody, "untouched" | "already-asleep") {
+            assert_eq!(after.state, State::Asleep);
+            assert!(after.queue.0.is_empty(), "owed queue was not rejected");
+            assert_eq!(
+                fixture.nexus.store.queue_request_state(&queued.0).unwrap(),
+                Some(crate::generated::memory::RequestState::Parked)
+            );
+            assert!(
+                fixture
+                    .nexus
+                    .store
+                    .ordered_replacement(&at)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(
+                fixture
+                    .nexus
+                    .store
+                    .launch_outcome(&profile.launch_request_id.0)
+                    .unwrap(),
+                Some(crate::store::LaunchOutcome::StartRejected(
+                    signal_flow::StartRejection::StartRequired
+                ))
+            );
+            assert!(fixture.nexus.store.successor_intent(&at).unwrap().is_none());
+            assert!(
+                !fixture
+                    .nexus
+                    .store
+                    .start_permitted(&profile.launch_request_id)
+                    .unwrap()
+            );
+            assert!(
+                fixture
+                    .nexus
+                    .store
+                    .unbegun_launch(&profile.launch_request_id)
+                    .unwrap()
+                    .is_none()
+            );
+        } else {
+            assert_eq!(after, before);
+            assert_eq!(
+                fixture.nexus.store.ordered_replacement(&at).unwrap(),
+                Some(order)
+            );
+            assert_eq!(
+                fixture.nexus.store.successor_intent(&at).unwrap(),
+                Some(intent)
+            );
+            assert!(
+                fixture
+                    .nexus
+                    .store
+                    .launch_outcome(&profile.launch_request_id.0)
+                    .unwrap()
+                    .is_none()
+            );
+            if custody == "held" {
+                assert!(
+                    fixture
+                        .nexus
+                        .store
+                        .marked_held_launch(profile.launch_request_id.clone())
+                        .unwrap()
+                );
+            }
+            if custody == "begun" {
+                assert_eq!(
+                    fixture
+                        .nexus
+                        .store
+                        .launch_claim(&profile.launch_request_id)
+                        .unwrap()
+                        .unwrap()
+                        .phase,
+                    ClaimAttemptPhase::Begun,
+                );
+            }
+        }
+        assert_eq!(
+            fixture.nexus.store.successor_intent(&foreign).unwrap(),
+            Some(foreign_intent)
+        );
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .metaflow(&foreign)
+                .unwrap()
+                .unwrap()
+                .queue
+                .0
+                .len(),
+            1
+        );
+        assert_no_successor_native_calls(&calls);
+    }
+}

@@ -318,15 +318,34 @@ impl ForgetsExactOrders for FlowStore {
         order: &OrderedReplacement,
         reason: OrderRetirement,
     ) -> Result<(), StoreError> {
+        use super::address_hold::HoldsLaunchAddress;
+        use super::current_seat::{RecordsCurrentSeats, SeatDecision};
+        use super::down::RecordsDown;
         use super::metaflow::SleepsMetaflows;
+        use super::restart::RecordsRestarts;
+        use crate::generated::memory::SeatStanding;
         let _seat = self
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if self.metaflow(&order.address)?.is_some_and(|metaflow| {
-            matches!(metaflow.state, flow_ethos::State::Awake(id) if id.0 == order.predecessor.0)
-        }) {
-            return Ok(());
+        if let Some(metaflow) = self.metaflow(&order.address)?
+            && let flow_ethos::State::Awake(id) = metaflow.state
+            && id.0 == order.predecessor.0
+        {
+            // Release runs before ordinary resume can normalize this seat to
+            // Asleep. Only its own durable Ended is positive loss evidence,
+            // and existing seat custody may still own the transition.
+            let ended_without_seat_custody = reason == OrderRetirement::ReleaseStart
+                && matches!(
+                    self.seat_decision(&id.0)?,
+                    SeatDecision::Observed(SeatStanding::Ended)
+                )
+                && self.down(&order.address)?.is_none()
+                && self.restart_record(&id.0)?.is_none()
+                && self.address_hold(&id.0)?.is_none();
+            if !ended_without_seat_custody {
+                return Ok(());
+            }
         }
         self.forget_exact_order(order, reason)
     }

@@ -54,8 +54,11 @@ before handing back custody:
   does not become an untouched reservation. No other request's successor
   is retracted. Recovery takes the address admission and exact launch-effect
   lease before retiring. Address-scoped Release.Start applies the same
-  checks for that address, without starting an abandoned order. At
-  Reserve, Park and Claude Begin, an ordered request needs the exact
+  checks for that address, without starting an abandoned order. It can
+  settle an exact predecessor whose durable seat is Ended even if the
+  metaflow still reads Awake. That check shares the seat transition
+  lock and does not infer an end from missing or unreadable evidence.
+  At Reserve, Park and Claude Begin, an ordered request needs the exact
   order, proof, permit and running predecessor. Intent checks the
   predecessor again, including after a Claude claim begins. Persisted
   provenance also identifies ordered replays without an in-memory

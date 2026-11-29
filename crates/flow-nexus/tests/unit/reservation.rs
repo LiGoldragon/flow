@@ -329,6 +329,14 @@ fn recovers_pre_intent_claude_reservation(interruption: PreIntentClaudeInterrupt
         assert!(source.contains("cut -c1-6"));
         FixtureExecutable { path: helper }.install(&source.replace("cut -c1-6", "cut -c1-8"));
     }
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakenDown(at.clone())
+    );
+    assert!(matches!(
+        fixture.nexus.store.down(&at).unwrap().map(|row| row.phase),
+        Some(DownPhase::Down)
+    ));
     let faults = &fixture.nexus.store.faults;
     let crash = match interruption {
         PreIntentClaudeInterruption::IntentAndReturnRefused => {
@@ -386,6 +394,7 @@ fn recovers_pre_intent_claude_reservation(interruption: PreIntentClaudeInterrupt
     let DownPhase::Starting(request) = expected_down.phase.clone() else {
         panic!("the exact Start must still own Down until recovery");
     };
+    assert!(!store.implicit_down_start(&at, &request).unwrap());
     expected_down.phase = DownPhase::Down;
     assert!(pending.as_ref().is_none_or(|pending| *pending == request));
     let attempt = store.launch_attempt(&request.0).unwrap().unwrap();
@@ -615,6 +624,132 @@ fn pre_intent_claude_recovers_exact_extended_claim_before_memory_hold() {
 #[test]
 fn pre_intent_claude_finishes_post_marker_removal_without_touching_rebound_alias() {
     recovers_pre_intent_claude_reservation(PreIntentClaudeInterruption::AfterMarkerRemoval);
+}
+
+#[test]
+fn implicit_pre_intent_claude_held_crash_retains_exact_start_and_queue() {
+    use super::waking::{ReadsFreshWorld, WakesFreshClaude, address, maintain, metaflow};
+    use crate::launching::ReconcilesInterruptedLaunches;
+    use crate::store::down::{DownPhase, RecordsDown};
+    use crate::store::events::RecordsHarnessEvents;
+    use crate::store::launch_reservation_owner::{
+        ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
+    };
+    use crate::store::logical_delivery::RecordsLogicalDeliveries;
+    use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
+    use crate::store::{ReadsCreatedLaunchPane, ReadsLaunchAttempt, RecordsLaunchOutcome};
+    use crate::test_faults::{CRASH_MESSAGE, CrashPoint, InjectsCrashes};
+    use flow_ethos::{Delivery, State};
+    use signal_flow::{
+        DeliveryState, LaunchAttemptPhase, Message, Model, PrivateSendResponse, Request, SentBy,
+    };
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    fs::write(world.state.join("restart-world"), "").unwrap();
+    let store = &fixture.nexus.store;
+    store.seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let sender = SentBy::Sender(address(Model::Opus));
+    let PrivateSendResponse::SendAccepted(accepted) = store
+        .accept_logical_delivery(
+            &at,
+            sender.clone(),
+            Delivery::Queue,
+            Message::Soft(Request::Order("held by the exact implicit Start".into())),
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("delivery must be admitted");
+    };
+    let queue = store.metaflow(&at).unwrap().unwrap().queue;
+    assert_eq!(queue.0.len(), 1);
+    assert_eq!(queue.0[0].logical_delivery_id, accepted.logical_delivery_id);
+
+    let crash = CrashPoint::AfterFreshReservation;
+    store.faults.crash_at(crash);
+    let error = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fixture.nexus.dispatch(Input::Start(at.clone()))
+    }))
+    .expect_err("implicit Start must stop after taking the Claude reservation");
+    assert_eq!(
+        error.downcast_ref::<String>().unwrap(),
+        &format!("{CRASH_MESSAGE} at {crash:?}"),
+    );
+    let down = store.down(&at).unwrap().unwrap();
+    let DownPhase::Starting(request) = &down.phase else {
+        panic!("the interrupted Start must own the address");
+    };
+    assert!(store.implicit_down_start(&at, request).unwrap());
+    let attempt = store.launch_attempt(&request.0).unwrap().unwrap();
+    assert_eq!(attempt.launch_attempt_phase, LaunchAttemptPhase::Reserved);
+    assert!(attempt.native_launch_intent_option.is_none());
+    let claim = store.launch_claim(request).unwrap().unwrap();
+    let owner = store.reservation_for_launch(request).unwrap().unwrap();
+    assert_eq!(claim.phase, ClaimAttemptPhase::Held(owner.flow_id.clone()));
+    assert_eq!(&owner.request, request);
+    assert!(!owner.lane_released);
+    let root = std::path::Path::new(&owner.flows_root);
+    let alias = &owner.flow_id.0;
+    let marker = root.join(format!(".{alias}.flow-id"));
+    let marker_bytes = fs::read(&marker).unwrap();
+    let calls = fixture.flow_id_calls();
+    assert_eq!(calls.len(), 1);
+
+    fixture.restarted();
+    fixture.nexus.reconcile_interrupted_launches();
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(MetaQuery::ReleasePermaflow(at.clone())),
+        MetaResponse::PermaflowReleased(at.clone())
+    );
+    assert_eq!(
+        fixture.nexus.dispatch(Input::Start(at.clone())),
+        Output::LaunchPending(attempt.clone())
+    );
+    let store = &fixture.nexus.store;
+    assert_eq!(store.down(&at).unwrap().as_ref(), Some(&down));
+    assert!(store.implicit_down_start(&at, request).unwrap());
+    assert_eq!(store.launch_attempt(&request.0).unwrap(), Some(attempt));
+    assert!(store.launch_outcome(&request.0).unwrap().is_none());
+    assert!(store.recorded_launch_pane(&request.0).unwrap().is_none());
+    assert_eq!(store.launch_claim(request).unwrap(), Some(claim));
+    assert_eq!(
+        store.reservation_for_launch(request).unwrap().as_ref(),
+        Some(&owner)
+    );
+    assert_eq!(store.events(alias).unwrap(), Some(Vec::new()));
+    assert_eq!(fs::read(marker).unwrap(), marker_bytes);
+    assert!(root.join(alias).is_dir());
+    assert_eq!(store.metaflow(&at).unwrap().unwrap().queue, queue);
+    let delivery = store
+        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivery.sent_by, sender);
+    assert_eq!(delivery.request_id, accepted.request_id);
+    assert_eq!(delivery.delivery_state, DeliveryState::Queued);
+    assert_eq!(
+        fixture.flow_id_calls(),
+        calls,
+        "no reclaim or replacement claim"
+    );
+    let log = world.calls();
+    assert!(
+        log.lines().all(|line| ![
+            "workspace create",
+            "pane run",
+            "agent start",
+            "agent prompt",
+            "pane close"
+        ]
+        .iter()
+        .any(|effect| line.contains(effect))),
+        "Unknown recovery issues no Herdr mutation: {log}"
+    );
 }
 
 #[test]

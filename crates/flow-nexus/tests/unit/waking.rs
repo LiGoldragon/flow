@@ -4361,7 +4361,7 @@ impl ShowsCodexLaunchOrder for FirstTurnSend {
 /// Started all the same.
 #[test]
 fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_nothing() {
-    use crate::DispatchesSerially;
+    use crate::Dispatches;
     let mut fixture = NexusFixture::new();
     ended_claude(&fixture);
     let recipient = address(Model::Sol);
@@ -4374,10 +4374,11 @@ fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_noth
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
     let started = turn_started_when_requested(setup.world.state.clone());
 
-    let response = fixture.nexus.dispatch_serially(
-        signal_flow::Input::StartProfile(setup.sender.clone()),
-        Origin::Unbound,
-    );
+    // This native-ordering witness uses the cfg(test) direct fixture path;
+    // public StartProfile authority is covered by start_admission tests.
+    let response = fixture
+        .nexus
+        .dispatch(signal_flow::Input::StartProfile(setup.sender.clone()));
 
     let calls = fs::read_to_string(setup.world.state.join("calls")).unwrap_or_default();
     let signal_flow::Output::Started(started_flow) = &response else {
@@ -4393,7 +4394,7 @@ fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_noth
 #[test]
 fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
     use super::send_tool::ReadsClientFrames;
-    use crate::DispatchesSerially;
+    use crate::Dispatches;
     use crate::store::send_call::KeepsSendCalls;
     let mut fixture = NexusFixture::new();
     let recipient = address(Model::Astra);
@@ -4405,10 +4406,11 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
     fs::write(setup.world.state.join("start-refused"), "").unwrap();
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
 
-    let response = fixture.nexus.dispatch_serially(
-        signal_flow::Input::StartProfile(setup.sender.clone()),
-        Origin::Unbound,
-    );
+    // This native-abort witness uses the cfg(test) direct fixture path;
+    // public StartProfile authority is covered by start_admission tests.
+    let response = fixture
+        .nexus
+        .dispatch(signal_flow::Input::StartProfile(setup.sender.clone()));
 
     let signal_flow::Output::StartRejected(signal_flow::StartRejection::HarnessSpawnRefused(
         refusal,

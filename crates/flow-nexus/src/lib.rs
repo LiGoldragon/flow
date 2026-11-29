@@ -123,7 +123,9 @@ use delivery::{DeliversMessages, lease::LeasesPanes};
 use handover_observation::{
     ObservesHandoverRetirement, ReadsRetirementSubscription, RetirementSubscription,
 };
-use launching::{AdmitsLaunch, LaunchesFlows, ObservesLaunch, ReadsHarnessArguments};
+#[cfg(test)]
+use launching::ReadsHarnessArguments;
+use launching::{AdmitsLaunch, LaunchesFlows, ObservesLaunch};
 use observe_agent::ObservesAgent;
 use observe_sends::ObservesLogicalSends;
 use peer::{NamesMetaPeer, ResolvesPeer};

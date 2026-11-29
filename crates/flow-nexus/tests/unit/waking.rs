@@ -3844,7 +3844,13 @@ case "$*" in
     if [ -f "$S/turn-started" ]; then printf '%s\n' '{{"id":"cli:agent:wait","error":{{"code":"timeout","message":"timed out"}}}}'; exit 1; fi
     printf '%s\n' '{{"result":{{"status":"idle"}}}}' ;;
   *"agent get"*) printf '{{"result":{{"agent":%s}}}}\n' "$(agent)" ;;
-  *"api snapshot"*) if [ -f "$S/restart-world" ]; then printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"panes":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$(agents)" "$(panes)"; else a=; [ -f "$S/harness" ] && a=$(agent); printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$a"; fi ;;
+  *"api snapshot"*)
+    if [ -f "$S/bare-inventory" ] && [ -f "$S/workspace" ]; then
+      if [ ! -f "$S/bare-inventory-after-close" ] || [ -f "$S/closed-$ws" ]; then
+        : > "$S/bare-inventory-replied"; cat "$S/bare-inventory"; exit 0
+      fi
+    fi
+    if [ -f "$S/restart-world" ]; then printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"panes":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$(agents)" "$(panes)"; else a=; [ -f "$S/harness" ] && a=$(agent); printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$a"; fi ;;
   *"pane rename "*) printf '%s' "$6" > "$S/label"; printf '%s\n' '{{"result":{{}}}}' ;;
   *"pane report-metadata "*) printf '%s' "$9" > "$S/display-agent"; printf '%s\n' '{{"result":{{}}}}' ;;
   *"pane get "*) printf '{{"result":{{"pane":{{"pane_id":"%s","terminal_id":"%s","label":"%s","display_agent":"%s"}}}}}}\n' "$pane" "$term" "$(cat "$S/label")" "$(cat "$S/display-agent")" ;;
@@ -4681,6 +4687,10 @@ if [ -f "$S/refusal-frames-$n" ]; then
         : > "$S/first-archive-entered"
         timeout 10 sh -c ': < "$0"' "$S/allow-first-archive" || exit 1
     fi
+    if [ -p "$S/release-refusal-reply-$n" ]; then
+        printf '%b' "$(cat "$S/refusal-initialized-$n")"
+        timeout 10 sh -c ': < "$0"' "$S/release-refusal-reply-$n" || exit 1
+    fi
     printf '%b' "$(cat "$S/refusal-frames-$n")"
     wait
     exit
@@ -5124,11 +5134,144 @@ enum NoNativeFixture {
     ClaudeSystemPromptFdRefused,
     ClaudeStartReplyUnreadable,
     CodexInitializationRefused,
-    CodexThreadStartRpcRefused(i64),
+    CodexThreadStartReply {
+        ephemeral: bool,
+        reply: CodexThreadStartReply,
+    },
     CodexThreadStartDisconnected,
 }
 
+#[derive(Clone, Copy)]
+enum CodexThreadStartReply {
+    ExperimentalGate,
+    ContradictoryGate,
+    CodeOnly,
+    NonObjectError,
+    ReplyWithParams,
+    InvalidRpcVersion,
+    GateLookalike,
+    GateWithData,
+    UncorrelatedGate,
+    DuplicateEnvelopeId,
+    DuplicateErrorCode,
+    MethodNotFound,
+    GenericError,
+}
+
+#[derive(Clone, Copy)]
+enum BareInventoryShape {
+    AgentWithoutPane,
+    PaneWithoutId,
+    ContradictoryPane,
+}
+
+#[derive(Clone, Copy)]
+enum BareInventoryFault {
+    BeforeClose(BareInventoryShape),
+    AfterClose(BareInventoryShape),
+}
+
+#[test]
+fn bare_pane_boot_recovers_the_exact_reserved_claude_flow_after_crash() {
+    use crate::Dispatches;
+    use crate::launching::ReconcilesInterruptedLaunches;
+    use crate::store::down::{DownPhase, RecordsDown};
+    use crate::store::events::RecordsHarnessEvents;
+    use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
+    use crate::store::native_absence::KeepsNativeAbsence;
+    use crate::test_faults::{CRASH_MESSAGE, CrashPoint, InjectsCrashes};
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    fs::write(world.state.join("restart-world"), "").unwrap();
+    fs::write(world.state.join("wrong-claude-readiness"), "").unwrap();
+    fixture
+        .nexus
+        .store
+        .faults
+        .crash_at(CrashPoint::BeforeProvenReservationRelease);
+    let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fixture
+            .nexus
+            .dispatch(signal_flow::Input::Start(at.clone()))
+    }))
+    .expect_err("proof and terminal refusal are durable before release");
+    assert!(
+        crash
+            .downcast_ref::<String>()
+            .is_some_and(|message| message.starts_with(CRASH_MESSAGE))
+    );
+    let DownPhase::Starting(request) = fixture.nexus.store.down(&at).unwrap().unwrap().phase else {
+        panic!("the issued Start remains fenced");
+    };
+    let owner = fixture
+        .nexus
+        .store
+        .reservation_for_launch(&request)
+        .unwrap()
+        .unwrap();
+    let marker =
+        std::path::Path::new(&owner.flows_root).join(format!(".{}.flow-id", owner.flow_id.0));
+    let retained = |fixture: &NexusFixture| {
+        assert!(marker.is_file(), "the exact claim remains");
+        assert_eq!(
+            fixture.nexus.store.events(&owner.flow_id.0).unwrap(),
+            Some(Vec::new())
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .completed_native_absence(&request)
+                .unwrap()
+        );
+    };
+    retained(&fixture);
+    let before = world.calls();
+    assert_eq!(
+        before
+            .lines()
+            .filter(|line| line.contains("pane close"))
+            .count(),
+        1
+    );
+    assert_eq!(world.claude_starts(), 0);
+    fixture.restarted();
+    retained(&fixture);
+    for _ in 0..2 {
+        fixture.nexus.reconcile_interrupted_launches();
+        assert!(
+            fixture
+                .nexus
+                .store
+                .reservation_for_launch(&request)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(fixture.nexus.store.events(&owner.flow_id.0).unwrap(), None);
+        assert_eq!(
+            fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+            DownPhase::Down
+        );
+        assert!(!marker.exists());
+    }
+    assert_eq!(
+        world.calls(),
+        before,
+        "recovery never re-opens or re-closes"
+    );
+}
+
 fn refusal_before_native_launch(kind: NoNativeFixture) {
+    refusal_before_native_launch_with_inventory(kind, None);
+}
+
+fn refusal_before_native_launch_with_inventory(
+    kind: NoNativeFixture,
+    inventory: Option<BareInventoryFault>,
+) {
     use super::send_tool::ReadsClientFrames;
     use crate::event_wait::AwaitsDirectory;
     use crate::fixture_executable::{HoldsLatch, Latch};
@@ -5144,7 +5287,7 @@ fn refusal_before_native_launch(kind: NoNativeFixture) {
     let codex = matches!(
         kind,
         NoNativeFixture::CodexInitializationRefused
-            | NoNativeFixture::CodexThreadStartRpcRefused(_)
+            | NoNativeFixture::CodexThreadStartReply { .. }
             | NoNativeFixture::CodexThreadStartDisconnected
     )
     .then(|| fixture.first_turn_send(address(Model::Sol)));
@@ -5160,8 +5303,50 @@ fn refusal_before_native_launch(kind: NoNativeFixture) {
         .or(claude.as_ref())
         .unwrap();
     let state = &world.state;
-    for marker in ["restart-world", "close-refused"] {
-        fs::write(state.join(marker), "").unwrap();
+    fs::write(state.join("restart-world"), "").unwrap();
+    if let Some(fault) = inventory {
+        let (shape, after_close) = match fault {
+            BareInventoryFault::BeforeClose(shape) => (shape, false),
+            BareInventoryFault::AfterClose(shape) => {
+                fs::write(state.join("bare-inventory-after-close"), "").unwrap();
+                (shape, true)
+            }
+        };
+        let mut agents = Vec::new();
+        let mut panes = Vec::new();
+        if !after_close {
+            // A valid exact Bare row may coexist with an unreadable sibling:
+            // the former does not make the whole inventory trustworthy.
+            panes.push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"term-fresh"}));
+        }
+        match shape {
+            BareInventoryShape::AgentWithoutPane => {
+                agents.push(serde_json::json!({"name":"unlocated-agent"}));
+            }
+            BareInventoryShape::PaneWithoutId => {
+                panes.push(serde_json::json!({"terminal_id":"unlocated-terminal"}));
+            }
+            BareInventoryShape::ContradictoryPane => {
+                panes
+                    .push(serde_json::json!({"pane_id":"w7:p1", "terminal_id":"foreign-terminal"}));
+            }
+        }
+        fs::write(
+            state.join("bare-inventory"),
+            serde_json::to_vec(&serde_json::json!({
+                "id":"cli:api:snapshot",
+                "result":{"snapshot":{
+                    "agents":agents,
+                    "panes":panes,
+                    "protocol":20,
+                    "version":"0.8.2",
+                }, "type":"session_snapshot"},
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    } else {
+        fs::write(state.join("close-refused"), "").unwrap();
     }
     let harness_flags = |fixture: &NexusFixture, flags: &str| {
         fixture
@@ -5193,16 +5378,84 @@ fn refusal_before_native_launch(kind: NoNativeFixture) {
             )
             .unwrap();
         }
-        NoNativeFixture::CodexThreadStartRpcRefused(code) => {
+        NoNativeFixture::CodexThreadStartReply { ephemeral, reply } => {
             install_codex_refusal_proof_controls(&fixture);
             fs::remove_file(state.join("first-call")).unwrap();
-            // Leave connection one's ordinary ephemeral gate witness in
-            // place; reject only the real (non-ephemeral) launch request.
-            let refusal = serde_json::json!({
-                "id": 2, "error": {"code": code, "message": "method not found"}
-            })
-            .to_string();
-            write_codex_refusal_frames(state, 2, &[&refusal]);
+            let gate = serde_json::json!({
+                "code":-32600,
+                "message":"thread/start.dynamicTools requires experimentalApi capability",
+            });
+            let generic = serde_json::json!({
+                "id":2, "error":{"code":-32603, "message":"fixture refused thread/start"}
+            });
+            let messages = match reply {
+                CodexThreadStartReply::ExperimentalGate => {
+                    vec![serde_json::json!({"id":2, "error":gate})]
+                }
+                CodexThreadStartReply::ContradictoryGate => vec![serde_json::json!({
+                    "id":2,
+                    "error":gate,
+                    "result":{"thread":{"id":"unaccounted-thread"}},
+                })],
+                CodexThreadStartReply::CodeOnly => {
+                    vec![serde_json::json!({"id":2, "error":{"code":-32601}})]
+                }
+                CodexThreadStartReply::NonObjectError => {
+                    vec![serde_json::json!({"id":2, "error":gate.to_string()})]
+                }
+                CodexThreadStartReply::ReplyWithParams => {
+                    vec![serde_json::json!({"id":2, "params":{}, "error":gate})]
+                }
+                CodexThreadStartReply::InvalidRpcVersion => {
+                    vec![serde_json::json!({"id":2, "jsonrpc":"1.0", "error":gate})]
+                }
+                CodexThreadStartReply::GateLookalike => vec![serde_json::json!({
+                    "id":2,
+                    "error":{
+                        "code":-32600,
+                        "message":"thread/start.dynamicTools reported failure after experimentalApi initialization",
+                    },
+                })],
+                CodexThreadStartReply::GateWithData => {
+                    let mut error = gate;
+                    error["data"] = serde_json::json!({"origin":"application"});
+                    vec![serde_json::json!({"id":2, "error":error})]
+                }
+                CodexThreadStartReply::UncorrelatedGate => vec![
+                    serde_json::json!({"id":9, "error":gate}),
+                    serde_json::json!({"id":"2", "error":gate}),
+                    serde_json::json!({"id":2, "method":"fixture/request", "error":gate}),
+                    generic,
+                ],
+                CodexThreadStartReply::DuplicateEnvelopeId
+                | CodexThreadStartReply::DuplicateErrorCode => Vec::new(),
+                CodexThreadStartReply::MethodNotFound => vec![serde_json::json!({
+                    "id":2, "error":{"code":-32601, "message":"method not found"}
+                })],
+                CodexThreadStartReply::GenericError => vec![generic],
+            };
+            let connection = if ephemeral { 1 } else { 2 };
+            fs::write(
+                state.join(format!("refusal-initialized-{connection}")),
+                websocket_frame(r#"{"id":1,"result":{}}"#),
+            )
+            .unwrap();
+            // Keep duplicate members literal: json! would collapse them
+            // before the reply reaches the wire decoder.
+            let frames = match reply {
+                CodexThreadStartReply::DuplicateEnvelopeId => websocket_frame(
+                    r#"{"id":9,"id":2,"error":{"code":-32600,"message":"thread/start.dynamicTools requires experimentalApi capability"}}"#,
+                ),
+                CodexThreadStartReply::DuplicateErrorCode => websocket_frame(
+                    r#"{"id":2,"error":{"code":-32603,"code":-32600,"message":"thread/start.dynamicTools requires experimentalApi capability"}}"#,
+                ),
+                _ => messages
+                    .iter()
+                    .map(|message| websocket_frame(&message.to_string()))
+                    .collect::<String>(),
+            };
+            fs::write(state.join(format!("refusal-frames-{connection}")), frames).unwrap();
+            fixture.nexus.codex_endpoints.edit().timeout = Duration::from_secs(10);
         }
         NoNativeFixture::CodexThreadStartDisconnected => {
             let app_server = fixture.directory.path().join("fresh-codex");
@@ -5235,10 +5488,32 @@ fi
     let unreadable = matches!(kind, NoNativeFixture::ClaudeStartReplyUnreadable);
     let ambiguous = disconnected
         || unreadable
-        || matches!(kind, NoNativeFixture::CodexThreadStartRpcRefused(-32603));
+        || matches!(kind, NoNativeFixture::CodexThreadStartReply { reply, .. }
+            if !matches!(reply, CodexThreadStartReply::ExperimentalGate));
     let native_starts = usize::from(unreadable);
     let start = || fixture.nexus.dispatch(Input::Start(at.clone()));
-    let response = if disconnected {
+    let response = if let NoNativeFixture::CodexThreadStartReply { ephemeral, .. } = kind {
+        let connection = if ephemeral { 1 } else { 2 };
+        let reply = Latch::closed(state.join(format!("release-refusal-reply-{connection}")));
+        let recording = state.join(format!("record-{connection}"));
+        std::thread::scope(|scope| {
+            let pending = scope.spawn(start);
+            let observed = state.until_holds(Instant::now() + Duration::from_secs(5), &mut || {
+                recording.client_messages().iter().any(|message| {
+                    message["id"] == 2
+                        && message["method"] == "thread/start"
+                        && message["params"]["ephemeral"] == ephemeral
+                })
+            });
+            reply.release();
+            let response = pending.join().unwrap();
+            assert!(
+                observed,
+                "the exact thread/start preceded its reply: {response:?}"
+            );
+            response
+        })
+    } else if disconnected {
         let disconnect = Latch::closed(state.join("disconnect-after-start"));
         std::thread::scope(|scope| {
             let pending = scope.spawn(start);
@@ -5309,14 +5584,15 @@ fi
                 .all(|message| message["method"] != "thread/start")
         );
     }
-    if matches!(kind, NoNativeFixture::CodexThreadStartRpcRefused(_)) {
-        assert_eq!(next_refusal_connection(state), 3);
+    if let NoNativeFixture::CodexThreadStartReply { ephemeral, .. } = kind {
+        let connection = if ephemeral { 1 } else { 2 };
+        assert_eq!(next_refusal_connection(state), connection + 1);
         let probe_record = state.join("record-1");
-        let start_record = state.join("record-2");
+        let start_record = state.join(format!("record-{connection}"));
         let exact_start = |request: &serde_json::Value| {
             request["id"] == 2
                 && request["method"] == "thread/start"
-                && request["params"]["ephemeral"] == false
+                && request["params"]["ephemeral"] == ephemeral
         };
         assert!(
             state.until_holds(Instant::now() + Duration::from_secs(5), &mut || {
@@ -5324,12 +5600,12 @@ fi
                     request["method"] == "thread/start" && request["params"]["ephemeral"] == true
                 }) && start_record.client_messages().iter().any(exact_start)
             }),
-            "both the ephemeral probe and real start were emitted"
+            "the probe and the expected exact thread/start were emitted"
         );
         let start = start_record.client_messages();
         assert!(start.iter().any(|request| {
             request["method"] == "initialize"
-                && request["params"]["capabilities"]["experimentalApi"] == true
+                && (request["params"]["capabilities"]["experimentalApi"] == true) != ephemeral
         }));
         assert_eq!(
             start.iter().filter(|request| exact_start(request)).count(),
@@ -5392,7 +5668,25 @@ fi
         );
         assert_eq!(&proof.rejection, refusal);
         assert!(!proof.pane_done);
-        assert_eq!(pane_closes(), 1, "first close was refused");
+        match inventory {
+            Some(BareInventoryFault::BeforeClose(_)) => {
+                assert!(state.join("bare-inventory-replied").is_file());
+                assert_eq!(
+                    pane_closes(),
+                    0,
+                    "malformed pre-Close view authorizes no Close"
+                );
+            }
+            Some(BareInventoryFault::AfterClose(_)) => {
+                assert!(
+                    state.join("closed-7").is_file(),
+                    "the exact Close succeeded"
+                );
+                assert!(state.join("bare-inventory-replied").is_file());
+                assert_eq!(pane_closes(), 1, "only the positively Bare pane was closed");
+            }
+            None => assert_eq!(pane_closes(), 1, "first close was refused"),
+        }
     }
     assert_eq!(workspaces(), 1);
     assert_eq!(starts(), native_starts);
@@ -5419,7 +5713,23 @@ fi
     assert_eq!(workspaces(), 1, "Resume never starts a second launch");
     assert_eq!(starts(), native_starts);
 
-    fs::remove_file(state.join("close-refused")).unwrap();
+    if let Some(fault) = inventory {
+        assert_eq!(
+            pane_closes(),
+            usize::from(matches!(fault, BareInventoryFault::AfterClose(_))),
+            "recovery must not authorize an additional Close from malformed inventory"
+        );
+        assert!(
+            !fixture
+                .nexus
+                .store
+                .completed_native_absence(&request)
+                .unwrap()
+        );
+        fs::remove_file(state.join("bare-inventory")).unwrap();
+    } else {
+        fs::remove_file(state.join("close-refused")).unwrap();
+    }
     if ambiguous {
         // Even positive pane absence alone cannot absolve unknown effects.
         fs::write(state.join("closed-7"), "").unwrap();
@@ -5462,7 +5772,17 @@ fi
         if codex.is_some() {
             assert_eq!(
                 next_refusal_connection(state),
-                3,
+                if matches!(
+                    kind,
+                    NoNativeFixture::CodexThreadStartReply {
+                        ephemeral: true,
+                        ..
+                    }
+                ) {
+                    2
+                } else {
+                    3
+                },
                 "no retry after ambiguity"
             );
         }
@@ -5483,7 +5803,14 @@ fi
         DownPhase::Down
     );
     let closes = pane_closes();
-    assert_eq!(closes, 3, "two refused closes and one exact close");
+    if inventory.is_some() {
+        assert_eq!(
+            closes, 1,
+            "a known exact Bare pane closes once and a complete empty readback releases custody"
+        );
+    } else {
+        assert_eq!(closes, 3, "two refused closes and one exact close");
+    }
     fixture.restarted();
     assert_eq!(
         fixture.nexus.dispatch_meta(meta_signal_flow::Input::Resume),
@@ -5543,18 +5870,93 @@ fn claude_unreadable_reply_after_agent_start_never_proves_absence() {
 }
 
 #[test]
+fn malformed_pre_close_herdr_inventory_cannot_authorize_bare_pane_close() {
+    for shape in [
+        BareInventoryShape::AgentWithoutPane,
+        BareInventoryShape::PaneWithoutId,
+        BareInventoryShape::ContradictoryPane,
+    ] {
+        refusal_before_native_launch_with_inventory(
+            NoNativeFixture::ClaudeCommandTooLong,
+            Some(BareInventoryFault::BeforeClose(shape)),
+        );
+    }
+}
+
+#[test]
+fn malformed_post_close_herdr_inventory_cannot_release_down_start() {
+    for shape in [
+        BareInventoryShape::AgentWithoutPane,
+        BareInventoryShape::PaneWithoutId,
+    ] {
+        refusal_before_native_launch_with_inventory(
+            NoNativeFixture::ClaudeCommandTooLong,
+            Some(BareInventoryFault::AfterClose(shape)),
+        );
+    }
+}
+
+#[test]
 fn codex_pre_thread_init_refusal_replays_until_release_proves_close() {
     refusal_before_native_launch(NoNativeFixture::CodexInitializationRefused);
 }
 
 #[test]
-fn codex_thread_start_method_not_found_replays_until_exact_pane_proof() {
-    refusal_before_native_launch(NoNativeFixture::CodexThreadStartRpcRefused(-32601));
+fn codex_thread_start_exact_gate_replays_until_exact_pane_proof() {
+    refusal_before_native_launch(NoNativeFixture::CodexThreadStartReply {
+        ephemeral: false,
+        reply: CodexThreadStartReply::ExperimentalGate,
+    });
 }
 
 #[test]
 fn codex_generic_rpc_refusal_after_thread_start_does_not_prove_absence() {
-    refusal_before_native_launch(NoNativeFixture::CodexThreadStartRpcRefused(-32603));
+    refusal_before_native_launch(NoNativeFixture::CodexThreadStartReply {
+        ephemeral: false,
+        reply: CodexThreadStartReply::GenericError,
+    });
+}
+
+#[test]
+fn codex_method_not_found_on_thread_start_does_not_prove_absence() {
+    for ephemeral in [true, false] {
+        refusal_before_native_launch(NoNativeFixture::CodexThreadStartReply {
+            ephemeral,
+            reply: CodexThreadStartReply::MethodNotFound,
+        });
+    }
+}
+
+#[test]
+fn codex_contradictory_thread_start_gate_never_proves_absence() {
+    for ephemeral in [true, false] {
+        refusal_before_native_launch(NoNativeFixture::CodexThreadStartReply {
+            ephemeral,
+            reply: CodexThreadStartReply::ContradictoryGate,
+        });
+    }
+}
+
+#[test]
+fn codex_malformed_or_untrusted_thread_start_gate_never_proves_absence() {
+    for ephemeral in [true, false] {
+        for reply in [
+            CodexThreadStartReply::CodeOnly,
+            CodexThreadStartReply::NonObjectError,
+            CodexThreadStartReply::ReplyWithParams,
+            CodexThreadStartReply::InvalidRpcVersion,
+            CodexThreadStartReply::GateLookalike,
+            CodexThreadStartReply::GateWithData,
+            CodexThreadStartReply::UncorrelatedGate,
+            CodexThreadStartReply::DuplicateEnvelopeId,
+            CodexThreadStartReply::DuplicateErrorCode,
+        ] {
+            refusal_before_native_launch(NoNativeFixture::CodexThreadStartReply {
+                ephemeral,
+                reply,
+            });
+        }
+    }
 }
 
 #[test]

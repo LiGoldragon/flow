@@ -19,6 +19,9 @@ pub(crate) enum CrashPoint {
     AfterFreshClaim,
     AfterFreshReservation,
     AfterFreshSubmission,
+    /// Both kinds of no-native proof and terminal result are durable, but
+    /// the exact Claude reservation has not yet been returned.
+    BeforeProvenReservationRelease,
     /// K0: W1 landed; the successor holds its Address, unconfirmed.
     AfterAcknowledgement,
     /// K1, K6, K8, and K10 at a later launch: W2 landed, before the
@@ -46,6 +49,7 @@ pub(crate) enum CrashPoint {
 /// The writes a refusal switch fails once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RefusedWrite {
+    LaunchReservationRelease,
     /// Record the workspace/pane identity after Open answered.
     CreatedLaunchPane,
     /// Record the exact binding after the native harness has attached.

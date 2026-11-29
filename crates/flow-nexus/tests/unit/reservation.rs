@@ -27,7 +27,7 @@ impl NexusFixture {
             r#"#!/bin/sh
 printf '%s\n' "$*" >> '{calls}'
 [ "$1" = claude ] && [ "$2" = --flows-root ] && [ "$4" = --parent-session ] || exit 2
-identity=$(printf '%s' "$5" | tr -d -)
+identity=$(printf '%s' "$5" | tr -d - | tr 'A-F' 'a-f')
 alias=$(printf '%s' "$identity" | cut -c1-6)
 : > "$3/.$alias.flow-id.lock"
 mkdir -p "$3/$alias"
@@ -134,6 +134,161 @@ fn a_claude_launch_refused_after_reserve_gives_back_its_flow_and_claim() {
         ))
     );
     assert_eq!(fixture.flow_id_calls().len(), 1);
+}
+
+#[derive(Clone, Copy)]
+enum ProvenReservationReleaseFault {
+    Crash,
+    RefusedMemoryWrite,
+}
+
+fn proven_reservation_release_recovers(fault: ProvenReservationReleaseFault) {
+    use crate::launching::ReconcilesInterruptedLaunches;
+    use crate::store::events::RecordsHarnessEvents;
+    use crate::store::launch_no_pane::KeepsLaunchNoPane;
+    use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
+    use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
+    use crate::test_faults::{CRASH_MESSAGE, CrashPoint, InjectsCrashes, RefusedWrite};
+
+    let mut fixture = NexusFixture::new();
+    fixture.claims_flow_ids();
+    assert!(
+        !fixture.snapshot_program.exists(),
+        "the fixture's Herdr process must fail to spawn"
+    );
+    let mut launch = fixture.staged_launch("proven-reservation-release", None);
+    launch.profile.model_name = flow_ethos::ModelName("claude-fixture".into());
+    fixture.configure_model_of(&launch.profile);
+    let request = &launch.profile.launch_request_id;
+    let expected = StartRejection::NativeLaunchRefused(signal_flow::NativeLaunchRefusal {
+        native_launch_stage: signal_flow::NativeLaunchStage::Open,
+        native_launch_failure: signal_flow::NativeLaunchFailure::AdapterRefused,
+    });
+    let start = Input::StartProfile(launch.request());
+    match fault {
+        ProvenReservationReleaseFault::Crash => {
+            fixture
+                .nexus
+                .store
+                .faults
+                .crash_at(CrashPoint::BeforeProvenReservationRelease);
+            let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                fixture.nexus.dispatch(start.clone())
+            }))
+            .expect_err("crash after terminal settlement, before claim release");
+            assert!(
+                crash
+                    .downcast_ref::<String>()
+                    .is_some_and(|message| message.starts_with(CRASH_MESSAGE)),
+                "only the armed crash can stop this launch here"
+            );
+        }
+        ProvenReservationReleaseFault::RefusedMemoryWrite => {
+            fixture
+                .nexus
+                .store
+                .faults
+                .refuse_next(RefusedWrite::LaunchReservationRelease);
+            let _ = fixture.nexus.dispatch(start.clone());
+        }
+    }
+
+    let calls = fixture.flow_id_calls();
+    assert_eq!(calls.len(), 1, "only the real Reserve claimed a FlowId");
+    let fields = calls[0].split(' ').collect::<Vec<_>>();
+    let flows_root = std::path::Path::new(fields[2]);
+    let native_session = fields[4].replace('-', "").to_ascii_lowercase();
+    let flow_id = &native_session[..6];
+    let marker = flows_root.join(format!(".{flow_id}.flow-id"));
+    let lane = flows_root.join(flow_id);
+    let terminal = LaunchOutcome::StartRejected(expected.clone());
+    let held = |fixture: &NexusFixture| {
+        assert!(
+            marker.is_file(),
+            "the exact Claude claim still needs release"
+        );
+        assert!(lane.is_dir());
+        let store = &fixture.nexus.store;
+        assert_eq!(store.events(flow_id).unwrap(), Some(Vec::new()));
+        let owner = store.reservation_for_launch(request).unwrap().unwrap();
+        assert_eq!(owner.request, *request);
+        assert_eq!(owner.flow_id.0, flow_id);
+        assert_eq!(
+            owner
+                .native_session_id
+                .0
+                .replace('-', "")
+                .to_ascii_lowercase(),
+            native_session,
+        );
+        assert!(!owner.lane_released);
+        assert!(store.completed_launch_no_pane(request).unwrap());
+        assert_eq!(
+            store.launch_outcome(&request.0).unwrap(),
+            Some(terminal.clone())
+        );
+    };
+    held(&fixture);
+    let log = fixture.herdr_logging_every_call();
+    fixture.restarted();
+    held(&fixture);
+
+    let resume = |fixture: &NexusFixture| match fault {
+        ProvenReservationReleaseFault::Crash => fixture.nexus.reconcile_interrupted_launches(),
+        ProvenReservationReleaseFault::RefusedMemoryWrite => {
+            let at = launch.profile.address.clone();
+            assert_eq!(
+                fixture
+                    .nexus
+                    .dispatch_meta(MetaQuery::ReleasePermaflow(at.clone())),
+                MetaResponse::PermaflowReleased(at)
+            );
+        }
+    };
+    for _ in 0..2 {
+        resume(&fixture);
+        assert!(!marker.exists(), "recovery released the exact claim");
+        assert!(!lane.exists(), "recovery removed its empty lane");
+        assert_eq!(fixture.nexus.store.events(flow_id).unwrap(), None);
+        assert!(
+            fixture
+                .nexus
+                .store
+                .reservation_for_launch(request)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            fixture.nexus.dispatch(start.clone()),
+            Output::StartRejected(expected.clone()),
+            "same-request replay retains its recorded refusal"
+        );
+        assert_eq!(fixture.flow_id_calls(), calls, "no recovery-time re-claim");
+    }
+    assert!(
+        fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .all(|line| ![
+                "workspace create",
+                "agent start",
+                "agent prompt",
+                "pane close"
+            ]
+            .iter()
+            .any(|effect| line.contains(effect))),
+        "release recovery and refused replay issue no native operations"
+    );
+}
+
+#[test]
+fn no_pane_boot_recovers_the_exact_reserved_claude_flow_after_crash() {
+    proven_reservation_release_recovers(ProvenReservationReleaseFault::Crash);
+}
+
+#[test]
+fn no_pane_permaflow_release_retries_an_exact_reserved_claude_release_write() {
+    proven_reservation_release_recovers(ProvenReservationReleaseFault::RefusedMemoryWrite);
 }
 
 #[test]

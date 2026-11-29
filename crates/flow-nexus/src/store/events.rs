@@ -138,7 +138,7 @@ impl DescribesEventTable for FlowEvents {
 /// may be lost.
 pub struct EventTables {
     pub(super) events: TableReference<FlowEvents>,
-    append_gate: Mutex<()>,
+    pub(super) append_gate: Mutex<()>,
 }
 
 pub trait RegistersEventTables: Sized {
@@ -178,7 +178,7 @@ pub trait RecordsHarnessEvents {
     fn events(&self, flow_id: &str) -> Result<Option<Vec<RecordedHarnessEvent>>, StoreError>;
 }
 
-trait ReadsEventRow {
+pub(super) trait ReadsEventRow {
     fn event_row(&self, flow_id: &str) -> Result<Option<FlowEvents>, StoreError>;
 }
 

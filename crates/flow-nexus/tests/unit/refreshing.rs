@@ -577,8 +577,8 @@ fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
             .unwrap();
         drop(active);
 
-        // First the recorded pane cannot be observed at all, then Herdr
-        // can positively enumerate a snapshot with no remaining pane.
+        // The first inventory cannot rule out the exact recorded pane
+        // or its agent. Only a subsequent complete empty view can.
         let calls = fixture.directory.path().join("no-native-refresh-herdr.log");
         let gone = fixture.directory.path().join("exact-pane-gone");
         FixtureExecutable {
@@ -593,7 +593,9 @@ case "$*" in
     printf '%s
 ' '{{"result":{{"snapshot":{{"agents":[],"panes":[],"protocol":20,"version":"0.8.2"}}}}}}'
     exit 0
-  fi ;;
+  fi
+  printf '%s\n' '{{"result":{{"snapshot":{{"agents":[{{}}],"panes":[{{}}],"protocol":20,"version":"0.8.2"}}}}}}'
+  exit 0 ;;
 esac
 exit 1
 "#,

@@ -340,6 +340,21 @@ impl ClosesBareLaunchPane for HerdrCli {
             let snapshot = herdr.snapshot(route)?;
             let agents = snapshot.pointer("/result/snapshot/agents")?.as_array()?;
             let panes = snapshot.pointer("/result/snapshot/panes")?.as_array()?;
+            // Unidentified rows might name the target. A different pane
+            // claiming its exact terminal also contradicts this route.
+            if agents.iter().chain(panes).any(|entry| {
+                entry
+                    .get("pane_id")
+                    .and_then(serde_json::Value::as_str)
+                    .is_none_or(|pane| {
+                        pane.is_empty()
+                            || (pane != route.herdr_pane_id.0
+                                && entry.get("terminal_id").and_then(serde_json::Value::as_str)
+                                    == Some(route.herdr_terminal_id.0.as_str()))
+                    })
+            }) {
+                return None;
+            }
             let on_pane = |entry: &serde_json::Value| {
                 entry.get("pane_id").and_then(serde_json::Value::as_str)
                     == Some(route.herdr_pane_id.0.as_str())

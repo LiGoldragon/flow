@@ -7,6 +7,7 @@ use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
 use crate::submission::{NotesAppServerMessage, NothingNoted};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde::de::{DeserializeSeed, MapAccess, Visitor};
 use sha1::{Digest, Sha1};
 use signal_flow::{ComposedLaunch, HarnessKind, PromptDeliveryIntent, PromptDeliveryResult};
 use std::{
@@ -29,6 +30,101 @@ use tungstenite::{
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
+/// Preserve the exclusivity of response members on the wire: a plain
+/// Value would silently replace duplicate ids, results or error fields.
+struct RpcObject {
+    envelope: bool,
+}
+
+impl<'de> DeserializeSeed<'de> for RpcObject {
+    type Value = serde_json::Value;
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, json: D) -> Result<Self::Value, D::Error> {
+        json.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for RpcObject {
+    type Value = serde_json::Value;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a JSON-RPC object with unique members")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut wire: A) -> Result<Self::Value, A::Error> {
+        let mut fields = serde_json::Map::new();
+        while let Some(key) = wire.next_key::<String>()? {
+            if fields.contains_key(&key) {
+                return Err(serde::de::Error::custom(format!(
+                    "duplicate JSON-RPC field {key}"
+                )));
+            }
+            let value = if self.envelope && key == "error" {
+                wire.next_value_seed(Self { envelope: false })?
+            } else {
+                wire.next_value()?
+            };
+            fields.insert(key, value);
+        }
+        Ok(serde_json::Value::Object(fields))
+    }
+}
+
+trait ReadsRpcReply: Sized {
+    fn from_rpc_frame(frame: &str) -> Result<Self, serde_json::Error>;
+    fn is_server_message(&self) -> bool;
+    fn read_correlated_reply(self, method: &str) -> Result<Self, CodexAdapterUnavailable>;
+}
+
+impl ReadsRpcReply for serde_json::Value {
+    fn from_rpc_frame(frame: &str) -> Result<Self, serde_json::Error> {
+        let mut json = serde_json::Deserializer::from_str(frame);
+        let message = RpcObject { envelope: true }.deserialize(&mut json)?;
+        json.end()?;
+        Ok(message)
+    }
+
+    fn is_server_message(&self) -> bool {
+        self.get("method").is_some() && self.get("result").is_none() && self.get("error").is_none()
+    }
+
+    fn read_correlated_reply(self, method: &str) -> Result<Self, CodexAdapterUnavailable> {
+        let malformed = || {
+            CodexAdapterUnavailable::Protocol(format!("{method} response has an invalid envelope"))
+        };
+        let mut fields = match self {
+            Self::Object(fields) => fields,
+            _ => return Err(malformed()),
+        };
+        fields.remove("id");
+        if fields
+            .remove("jsonrpc")
+            .is_some_and(|version| version.as_str() != Some("2.0"))
+        {
+            return Err(malformed());
+        }
+        if fields.len() != 1 {
+            return Err(malformed());
+        }
+        if let Some(result) = fields.remove("result") {
+            return Ok(result);
+        }
+        if let Some(error) = fields.remove("error")
+            && error.get("code").and_then(Self::as_i64).is_some()
+            && error
+                .get("message")
+                .and_then(Self::as_str)
+                .is_some_and(|text| !text.is_empty())
+        {
+            return Err(CodexAdapterUnavailable::Refused {
+                method: method.into(),
+                detail: error.to_string(),
+            });
+        }
+        Err(malformed())
+    }
+}
 
 /// The nonce of one WebSocket upgrade: sixteen bytes, unique per upgrade.
 pub trait ProducesNonce: Send + Sync {
@@ -606,12 +702,14 @@ impl SpawnsCodexProxy for CodexAdapter {
             );
             loop {
                 let event = match socket.read() {
-                    Ok(Message::Text(message)) => match serde_json::from_str(message.as_ref()) {
-                        Ok(message) => ProxyEvent::Reply(Ok(message)),
-                        Err(error) => ProxyEvent::Reply(Err(CodexAdapterUnavailable::Protocol(
-                            error.to_string(),
-                        ))),
-                    },
+                    Ok(Message::Text(message)) => {
+                        match serde_json::Value::from_rpc_frame(message.as_ref()) {
+                            Ok(message) => ProxyEvent::Reply(Ok(message)),
+                            Err(error) => ProxyEvent::Reply(Err(
+                                CodexAdapterUnavailable::Protocol(error.to_string()),
+                            )),
+                        }
+                    }
                     Ok(Message::Ping(_)) => match socket.flush() {
                         Ok(()) => continue,
                         Err(error) => ProxyEvent::Reply(Err(CodexAdapterUnavailable::Protocol(
@@ -773,18 +871,12 @@ impl ExchangesCodexRpc for ProxySession {
             };
             // A server request or notification is no reply, whatever its
             // id: the app-server numbers its own requests apart from ours.
-            if reply.get("method").is_some() || reply.get("id") != Some(&serde_json::json!(id)) {
+            if reply.is_server_message()
+                || reply.get("id").and_then(serde_json::Value::as_u64) != Some(id)
+            {
                 continue;
             }
-            if let Some(error) = reply.get("error") {
-                return Err(CodexAdapterUnavailable::Refused {
-                    method: method.into(),
-                    detail: error.to_string(),
-                });
-            }
-            return reply.get("result").cloned().ok_or_else(|| {
-                CodexAdapterUnavailable::Protocol(format!("{method} response has no result"))
-            });
+            return reply.read_correlated_reply(method);
         }
     }
 }
@@ -1681,6 +1773,7 @@ impl SubscribesCodexUserItems for CodexAdapter {
 /// refusal naming the dynamic tools is the tool unsupported.
 trait SendToolRefusal {
     const GATE_CODE: i64 = -32600;
+    const GATE_MESSAGE: &str = "thread/start.dynamicTools requires experimentalApi capability";
     /// Whether a refusal's detail is the experimental-API gate on the tool.
     fn is_tool_gate(detail: &str) -> bool;
     /// Only the exact pre-dispatch protocol refusals of thread/start.
@@ -1692,13 +1785,10 @@ trait SendToolRefusal {
 impl SendToolRefusal for CodexAdapterUnavailable {
     fn is_tool_gate(detail: &str) -> bool {
         serde_json::from_str::<serde_json::Value>(detail).is_ok_and(|error| {
-            error.get("code").and_then(serde_json::Value::as_i64) == Some(Self::GATE_CODE)
-                && error
-                    .get("message")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(|message| {
-                        message.contains("dynamicTools") && message.contains("experimentalApi")
-                    })
+            error.as_object().is_some_and(|fields| fields.len() == 2)
+                && error.get("code").and_then(serde_json::Value::as_i64) == Some(Self::GATE_CODE)
+                && error.get("message").and_then(serde_json::Value::as_str)
+                    == Some(Self::GATE_MESSAGE)
         })
     }
 
@@ -1706,11 +1796,9 @@ impl SendToolRefusal for CodexAdapterUnavailable {
         let Self::Refused { method, detail } = self else {
             return false;
         };
-        method == "thread/start"
-            && (Self::is_tool_gate(detail)
-                || serde_json::from_str::<serde_json::Value>(detail).is_ok_and(|error| {
-                    error.get("code").and_then(serde_json::Value::as_i64) == Some(-32601)
-                }))
+        // The app-server can map UnsupportedOperation to -32601 even
+        // after calling create_thread. It is not a pre-dispatch witness.
+        method == "thread/start" && Self::is_tool_gate(detail)
     }
 
     fn named(error: CodexAdapterUnavailable) -> CodexAdapterUnavailable {
@@ -1784,11 +1872,7 @@ impl ProbesSendToolWithProgress for CodexAdapter {
             *progress = ThreadOpenProgress::NoThread;
         }
         match probed {
-            Err(CodexAdapterUnavailable::Refused { detail, .. })
-                if <CodexAdapterUnavailable as SendToolRefusal>::is_tool_gate(&detail) =>
-            {
-                Ok(())
-            }
+            Err(error) if error.proves_no_thread() => Ok(()),
             Err(CodexAdapterUnavailable::Refused { method, detail }) => Err(
                 CodexAdapterUnavailable::SendToolUnsupported(format!("{method}: {detail}")),
             ),
@@ -1978,24 +2062,16 @@ impl ExchangesOnSubscription for ThreadSubscription {
                 ProxyEvent::Reply(Err(error)) => return Err(SubscriptionEnd::Failed(error)),
                 ProxyEvent::Upgraded | ProxyEvent::Ping(_) => continue,
             };
-            if message.get("method").is_some() {
+            if message.is_server_message() {
                 self.early.push(message);
                 continue;
             }
-            if message.get("id") != Some(&serde_json::json!(id)) {
+            if message.get("id").and_then(serde_json::Value::as_u64) != Some(id) {
                 continue;
             }
-            if let Some(error) = message.get("error") {
-                return Err(SubscriptionEnd::Failed(CodexAdapterUnavailable::Refused {
-                    method: method.into(),
-                    detail: error.to_string(),
-                }));
-            }
-            return message.get("result").cloned().ok_or_else(|| {
-                SubscriptionEnd::Failed(CodexAdapterUnavailable::Protocol(format!(
-                    "{method} response has no result"
-                )))
-            });
+            return message
+                .read_correlated_reply(method)
+                .map_err(SubscriptionEnd::Failed);
         }
     }
 

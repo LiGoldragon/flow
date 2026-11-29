@@ -28,7 +28,9 @@ pub(crate) mod handover_reminders;
 pub(crate) mod kept_answer;
 pub(crate) mod launch_cleanup;
 pub(crate) mod launch_no_pane;
+pub(crate) mod launch_reservation_owner;
 use launch_no_pane::{DescribesLaunchNoPaneTable, MatchesLaunchNoPaneOutcome};
+use launch_reservation_owner::DescribesLaunchReservationOwnerTable;
 pub(crate) mod leave_out_upgrade;
 use effort_configuration::{RegistersModelEfforts, StoredModelEffort};
 pub(crate) mod current_seat;
@@ -359,6 +361,7 @@ const RUNNING_TABLES: &[&str] = &[
     down::TABLE,
     native_absence::TABLE,
     launch_no_pane::TABLE,
+    launch_reservation_owner::TABLE,
     OPTIONAL_FLOW_TRANSITIONS_TABLE,
     OPTIONAL_HOLD_TABLE,
     OPTIONAL_PERMAFLOW_HOLD_TABLE,
@@ -1815,6 +1818,7 @@ pub struct FlowStore {
     launch_cleanups: TableReference<launch_cleanup::LaunchCleanup>,
     native_absences: TableReference<native_absence::NativeAbsenceRecord>,
     launches_without_panes: TableReference<launch_no_pane::LaunchNoPaneRecord>,
+    launch_reservation_owners: TableReference<launch_reservation_owner::LaunchReservationOwner>,
     compactions: TableReference<compaction::Compaction>,
     reminders: TableReference<reminder::Reminder>,
     successor_intents: TableReference<successor::SuccessorIntent>,
@@ -2914,6 +2918,8 @@ impl OpensFlowStore for FlowStore {
             engine.register_table(native_absence::NativeAbsenceRecord::descriptor())?;
         let launches_without_panes =
             engine.register_table(launch_no_pane::LaunchNoPaneRecord::descriptor())?;
+        let launch_reservation_owners = engine
+            .register_table(launch_reservation_owner::LaunchReservationOwner::descriptor())?;
         let compactions = engine.register_table(compactions_descriptor)?;
         let reminders = engine.register_table(reminders_descriptor)?;
         let successor_intents = engine.register_table(successor_intents_descriptor)?;
@@ -3001,6 +3007,7 @@ impl OpensFlowStore for FlowStore {
             launch_cleanups,
             native_absences,
             launches_without_panes,
+            launch_reservation_owners,
             compactions,
             reminders,
             successor_intents,
@@ -3171,6 +3178,8 @@ impl OpensFlowStore for FlowStore {
             engine.register_table(native_absence::NativeAbsenceRecord::descriptor())?;
         let launches_without_panes =
             engine.register_table(launch_no_pane::LaunchNoPaneRecord::descriptor())?;
+        let launch_reservation_owners = engine
+            .register_table(launch_reservation_owner::LaunchReservationOwner::descriptor())?;
         let compactions = engine.register_table(
             <compaction::Compaction as compaction::DescribesCompactionTable>::descriptor(),
         )?;
@@ -3271,6 +3280,7 @@ impl OpensFlowStore for FlowStore {
             launch_cleanups,
             native_absences,
             launches_without_panes,
+            launch_reservation_owners,
             compactions,
             reminders,
             successor_intents,
@@ -6029,6 +6039,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             down::TABLE => (down::FAMILY, down::SCHEMA),
             native_absence::TABLE => (native_absence::FAMILY, native_absence::SCHEMA),
             launch_no_pane::TABLE => (launch_no_pane::FAMILY, launch_no_pane::SCHEMA),
+            launch_reservation_owner::TABLE => (
+                launch_reservation_owner::FAMILY,
+                launch_reservation_owner::SCHEMA,
+            ),
             current_seat::TABLE => (current_seat::FAMILY, current_seat::SCHEMA),
             "flow_nexus_flow_transitions" => (
                 overriding::TRANSITIONS_FAMILY,
@@ -6436,6 +6450,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == down::TABLE
                     || *name == native_absence::TABLE
                     || *name == launch_no_pane::TABLE
+                    || *name == launch_reservation_owner::TABLE
                     || *name == current_seat::TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE
                     || *name == OPTIONAL_HOLD_TABLE

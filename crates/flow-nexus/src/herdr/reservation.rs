@@ -10,6 +10,7 @@
 
 use super::HerdrCli;
 use super::launch::ClaimsNativeIdentity;
+use crate::generated::emission::FlowsRoot;
 use crate::live::HoldsLiveValue;
 use sha2::{Digest, Sha256};
 use signal_flow::{ComposedLaunch, HarnessKind};
@@ -66,11 +67,50 @@ pub trait ReservesFlowIdentity {
 
 impl ReservesFlowIdentity for HerdrCli {
     fn reserve_flow_identity(&self, launch: &ComposedLaunch) -> Result<Option<String>, String> {
+        Ok(self
+            .capture_flow_identity(launch)?
+            .map(|claim| claim.flow_id))
+    }
+}
+
+/// The exact claim operands as sent, not reconstructed from later live
+/// configuration. FlowsRoot can change independently of this launch.
+pub(crate) struct CapturedFlowIdentity {
+    pub flow_id: String,
+    pub native_session_id: String,
+    pub flows_root: String,
+}
+
+pub(crate) trait CapturesFlowIdentity {
+    fn capture_flow_identity(
+        &self,
+        launch: &ComposedLaunch,
+    ) -> Result<Option<CapturedFlowIdentity>, String>;
+}
+
+impl CapturesFlowIdentity for HerdrCli {
+    fn capture_flow_identity(
+        &self,
+        launch: &ComposedLaunch,
+    ) -> Result<Option<CapturedFlowIdentity>, String> {
         let Some(session) = self.reserved_native_session_id(launch) else {
             return Ok(None);
         };
-        self.claim_flow_identity(&HarnessKind::Claude, &session)
-            .map(Some)
+        let root = self.flows_root.current();
+        let flows_root = root
+            .to_str()
+            .filter(|_| root.is_absolute())
+            .ok_or_else(|| "Claude claim requires an absolute UTF-8 flows root".to_owned())?;
+        let flow_id = self.claim_flow_identity_in(
+            FlowsRoot(flows_root.into()),
+            &HarnessKind::Claude,
+            &session,
+        )?;
+        Ok(Some(CapturedFlowIdentity {
+            flow_id,
+            native_session_id: session,
+            flows_root: flows_root.into(),
+        }))
     }
 }
 
@@ -81,6 +121,21 @@ pub trait ReleasesFlowIdentity {
     /// something already wrote into is kept; a marker that is absent or
     /// names another harness is left as it is.
     fn release_flow_identity(&self, flow_id: &str) -> Result<(), String>;
+}
+
+pub(crate) trait ReleasesExactFlowIdentity {
+    /// Gives back a Claude claim only when its marker still names the exact
+    /// native session reserved for the launch. The durable event lane is
+    /// released under the same claim lock, before allowing another owner.
+    /// False means the exact marker is no longer there; the callback did
+    /// not run, and a rebound alias was not touched.
+    fn release_exact_flow_identity(
+        &self,
+        flows_root: &std::path::Path,
+        flow_id: &str,
+        native_session_id: &str,
+        release_lane: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String>;
 }
 
 impl ReleasesFlowIdentity for HerdrCli {
@@ -130,9 +185,93 @@ impl ReleasesFlowIdentity for HerdrCli {
     }
 }
 
+impl ReleasesExactFlowIdentity for HerdrCli {
+    fn release_exact_flow_identity(
+        &self,
+        root: &std::path::Path,
+        flow_id: &str,
+        native_session_id: &str,
+        release_lane: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        use super::{DecodesFlowClaim, FlowClaim};
+        use std::fs;
+        use std::io::ErrorKind;
+        use std::os::unix::fs::OpenOptionsExt;
+        if flow_id.is_empty()
+            || !flow_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || native_session_id.is_empty()
+            || !root.is_absolute()
+        {
+            return Err("released FlowId or native session is invalid".into());
+        }
+        let lock_path = root.join(format!(".{flow_id}.flow-id.lock"));
+        let marker_path = root.join(format!(".{flow_id}.flow-id"));
+        let lock = match fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&lock_path)
+        {
+            Ok(lock) => lock,
+            Err(error)
+                if error.kind() == ErrorKind::NotFound
+                    && root.is_dir()
+                    && fs::symlink_metadata(&marker_path)
+                        .is_err_and(|error| error.kind() == ErrorKind::NotFound) =>
+            {
+                return Ok(false);
+            }
+            Err(error) => return Err(format!("claim lock is unreadable: {error}")),
+        };
+        if !lock.metadata().is_ok_and(|metadata| metadata.is_file()) {
+            return Err("claim lock is not a regular file".into());
+        }
+        lock.lock()
+            .map_err(|error| format!("claim lock was not taken: {error}"))?;
+        match fs::symlink_metadata(&marker_path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Err("claim marker is not a regular file".into()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(format!("claim marker is unreadable: {error}")),
+        }
+        let marker = match fs::read_to_string(&marker_path) {
+            Ok(marker) => marker,
+            Err(error) => return Err(format!("claim marker is unreadable: {error}")),
+        };
+        let Some(claim) = FlowClaim::decode(&marker) else {
+            return Err("claim marker is malformed".into());
+        };
+        if claim.alias != flow_id || claim.harness_kind != HarnessKind::Claude {
+            return Ok(false);
+        }
+        if claim.identity != HerdrCli::canonical_native_identity(native_session_id) {
+            return Ok(false);
+        }
+        let lane = root.join(flow_id);
+        match fs::read_dir(&lane) {
+            Ok(mut entries) => {
+                if entries.next().is_some() {
+                    return Err("claim lane is nonempty".into());
+                }
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("claim lane is unreadable: {error}")),
+        }
+        release_lane()?;
+        match fs::remove_dir(&lane) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("claim lane was not removed: {error}")),
+        }
+        fs::remove_file(&marker_path)
+            .map_err(|error| format!("claim marker was not removed: {error}"))?;
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ChoosesNativeSession, ReleasesFlowIdentity};
+    use super::{ChoosesNativeSession, ReleasesExactFlowIdentity, ReleasesFlowIdentity};
     use crate::herdr::{ConfiguresHerdrCli, HerdrCli};
     use signal_flow::{ComposedLaunch, HarnessKind};
     use std::fs;
@@ -211,5 +350,51 @@ mod tests {
         assert!(flows.join(".0c0d0e.flow-id").exists());
         herdr.release_flow_identity("777777").unwrap();
         assert!(herdr.release_flow_identity("../x").is_err());
+    }
+
+    #[test]
+    fn exact_release_requires_the_reserved_native_session_and_empty_lane() {
+        let directory = tempfile::tempdir().unwrap();
+        let flows = directory.path().join("flows");
+        fs::create_dir(&flows).unwrap();
+        let herdr = HerdrCli::at(directory.path().join("herdr"), flows.clone());
+        let alias = "a1b2c3";
+        claimed(&flows, alias, "claude");
+        let identity = format!("{alias}000000500080{}", "0".repeat(14));
+        let session = format!(
+            "{}-{}-{}-{}-{}",
+            &identity[0..8],
+            &identity[8..12],
+            &identity[12..16],
+            &identity[16..20],
+            &identity[20..32]
+        );
+        assert_eq!(
+            herdr
+                .release_exact_flow_identity(&flows, alias, &session, || Ok(()))
+                .unwrap(),
+            true
+        );
+        assert!(!flows.join(format!(".{alias}.flow-id")).exists());
+
+        claimed(&flows, alias, "claude");
+        assert!(
+            herdr
+                .release_exact_flow_identity(
+                    &flows,
+                    alias,
+                    "00000000-0000-5000-8000-000000000000",
+                    || panic!("rebound claim")
+                )
+                .is_ok_and(|released| !released)
+        );
+        assert!(flows.join(format!(".{alias}.flow-id")).exists());
+        fs::write(flows.join(alias).join("log.md"), "written").unwrap();
+        assert!(
+            herdr
+                .release_exact_flow_identity(&flows, alias, &session, || panic!("nonempty lane"))
+                .is_err()
+        );
+        assert!(flows.join(format!(".{alias}.flow-id")).exists());
     }
 }

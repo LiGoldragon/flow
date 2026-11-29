@@ -7,6 +7,7 @@ use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
 use super::launch_no_pane::KeepsLaunchNoPane;
+use super::launch_reservation_owner::KeepsLaunchReservationOwners;
 use super::logical_delivery::StagesDownQueue;
 use super::native_absence::KeepsNativeAbsence;
 use super::pending_reap::ReassignsPendingReaps;
@@ -192,8 +193,9 @@ impl ChecksDownCustody for FlowStore {
                 Some(_) => self.completed_opened_cleanup(&request.0)?,
                 None => {
                     attempt.proves_pre_native()
-                        || self.completed_native_absence(request)?
-                        || self.completed_launch_no_pane(request)?
+                        || ((self.completed_native_absence(request)?
+                            || self.completed_launch_no_pane(request)?)
+                            && self.reservation_for_launch(request)?.is_none())
                 }
             })
     }

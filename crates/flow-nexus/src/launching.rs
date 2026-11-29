@@ -15,7 +15,9 @@ use crate::herdr::launch::{ChecksComposedLaunch, ObservesNativeLaunchBinding};
 use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
 use crate::performing::ClassifiesNativeLaunchFailure;
-use crate::performing::{Performs, PerformsOpenWithEvidence, PerformsSpawnWithEvidence};
+use crate::performing::{
+    Performs, PerformsOpenWithEvidence, PerformsSpawnWithEvidence, ReleasesLaunchReservations,
+};
 use crate::send_tool::{AdmitsLiveReplacement, KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
@@ -767,7 +769,7 @@ impl LaunchesFlows for RunningNexus {
         );
         if let Output::StartRejected(rejection) = response {
             // The positive pre-native path has its own exact teardown and
-            // has already given back any reserved Claude identity.
+            // durable reservation-release custody.
             match self.store.native_absence(&launch_request_id) {
                 Ok(Some(_)) => return Output::StartRejected(rejection),
                 Ok(None) => {}
@@ -787,8 +789,18 @@ impl LaunchesFlows for RunningNexus {
                 &harness_kind,
                 reserved.as_ref().map(|value| value.0.as_str()),
             );
-            if let Some(flow_id) = reserved {
-                let _ = self.perform(Operation::Release(flow_id));
+            // Only release a reservation without a proof plan when no
+            // native intent was recorded. A later ambiguous failure must
+            // leave the alias and hook lane to its unresolved launch.
+            if reserved.is_some()
+                && matches!(self.store.launch_attempt(&launch_request_id.0), Ok(Some(attempt))
+                    if attempt.native_launch_intent_option.is_none())
+                && let Err(error) = self.release_launch_reservation(&launch_request_id)
+            {
+                eprintln!(
+                    "flow-nexus: launch {} reservation retained: {error}",
+                    launch_request_id.0
+                );
             }
             // Close may refuse and leave Ack's unconfirmed successor
             // holding the Address. Settle the handback under dispatch
@@ -843,7 +855,6 @@ impl LaunchesFlows for RunningNexus {
                         &launch.launch_profile.launch_request_id,
                         proof,
                         rejection.clone(),
-                        reserved,
                     );
                 }
                 return response;
@@ -881,15 +892,11 @@ impl LaunchesFlows for RunningNexus {
                     outcome => Self::native_refused(NativeLaunchStage::Spawn, outcome),
                 };
                 if let (Some(proof), Output::StartRejected(rejection)) = (absence, &response) {
-                    let response = self.refuse_absent_native_launch(
+                    return self.refuse_absent_native_launch(
                         &launch.launch_profile.launch_request_id,
                         proof,
                         rejection.clone(),
                     );
-                    if let Some(flow_id) = reserved {
-                        let _ = self.perform(Operation::Release(signal_flow::FlowId(flow_id)));
-                    }
-                    return response;
                 }
                 return response;
             }
@@ -1576,6 +1583,7 @@ impl CleansAbsentNativeLaunches for RunningNexus {
         let response = self.settle_guarded(&request.0, Output::StartRejected(rejection), &turn);
         drop(turn);
         self.clean_absent_native_pane(&plan);
+        self.release_proven_launch_reservation(request);
         response
     }
 
@@ -1639,8 +1647,8 @@ impl CleansAbsentNativeLaunches for RunningNexus {
             );
             drop(turn);
             self.clean_absent_native_pane(&plan);
-            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            if matches!(self.store.completed_native_absence(request), Ok(true)) {
+            if self.release_proven_launch_reservation(request) {
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = self.store.release_down_start(address, request);
             }
         }
@@ -1654,7 +1662,6 @@ trait SettlesLaunchesWithoutPanes {
         request: &signal_flow::LaunchRequestId,
         proof: NoPaneEvidence,
         rejection: StartRejection,
-        reserved: Option<String>,
     ) -> Output;
     fn resume_launches_without_panes(&self, address: &Address) -> bool;
 }
@@ -1665,7 +1672,6 @@ impl SettlesLaunchesWithoutPanes for RunningNexus {
         request: &signal_flow::LaunchRequestId,
         proof: NoPaneEvidence,
         rejection: StartRejection,
-        reserved: Option<String>,
     ) -> Output {
         let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         let response = match self
@@ -1682,9 +1688,7 @@ impl SettlesLaunchesWithoutPanes for RunningNexus {
             }
         };
         drop(turn);
-        if let Some(flow_id) = reserved {
-            let _ = self.perform(Operation::Release(signal_flow::FlowId(flow_id)));
-        }
+        self.release_proven_launch_reservation(request);
         response
     }
 
@@ -1717,11 +1721,49 @@ impl SettlesLaunchesWithoutPanes for RunningNexus {
                 Output::StartRejected(candidate.rejection),
                 &turn,
             );
-            if matches!(self.store.completed_launch_no_pane(request), Ok(true)) {
+            drop(turn);
+            if self.release_proven_launch_reservation(request) {
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = self.store.release_down_start(address, request);
             }
         }
         true
+    }
+}
+
+trait ReturnsProvenLaunchReservations {
+    /// The caller holds exact launch-effect ownership, not dispatch.
+    fn release_proven_launch_reservation(&self, request: &signal_flow::LaunchRequestId) -> bool;
+}
+
+impl ReturnsProvenLaunchReservations for RunningNexus {
+    fn release_proven_launch_reservation(&self, request: &signal_flow::LaunchRequestId) -> bool {
+        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
+        if !matches!(self.store.completed_launch_no_pane(request), Ok(true))
+            && !matches!(self.store.completed_native_absence(request), Ok(true))
+        {
+            return false;
+        }
+        match self.store.reservation_for_launch(request) {
+            Ok(None) => return true,
+            Ok(Some(_)) => {}
+            Err(_) => return false,
+        }
+        #[cfg(test)]
+        crate::test_faults::InjectsCrashes::crash_if_armed(
+            &self.store.faults,
+            crate::test_faults::CrashPoint::BeforeProvenReservationRelease,
+        );
+        match self.release_launch_reservation(request) {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!(
+                    "flow-nexus: launch {} reservation release remains owed: {error}",
+                    request.0
+                );
+                false
+            }
+        }
     }
 }
 

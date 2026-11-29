@@ -15,6 +15,13 @@ recorded before settlement:
   exact Bare pane to be closed and read back gone, or positive absence in
   a complete Herdr inventory. Missing Binding or opened-thread rows do not
   prove native absence.
+- Reserve records the exact Claude claim (launch request, root, alias and
+  native session) together with its event lane. After proof and terminal refusal,
+  recovery can release that lane and claim, even if the first attempt
+  crashed or failed. The lane retract and release stage commit together
+  under the matching filesystem claim lock, before the alias is freed.
+  A rebound claim is never touched; unfinished release keeps Down or
+  failed-Refresh custody fenced. Recovery does not re-claim or replay Open.
 
 | Boundary and source | Result | Evidence and custody |
 | --- | --- | --- |
@@ -27,8 +34,8 @@ recorded before settlement:
 | Claude, `emission.rs::Emittable<HerdrCli>` and `herdr/launch.rs::run_agent_start` | Actual Herdr command process spawn fails | Affirmative no Agent.Start submission. Post-spawn pipe/wait errors, process error replies, malformed success, timeout or cancellation are not affirmative. |
 | Claude, after Agent.Start / Bind / registration / Ack / title / submit / receipt / confirm | Success or an unsuccessful/ambiguous observation or store commit | A native session may exist. Trust exact established binding/lifecycle only; never manufacture no-session proof from a declined Bind or terminal refusal. |
 | Codex, `performing.rs` adapter selection and `codex.rs::open_thread_with_progress` before probe or thread/start | Adapter/root/preflight refusal; connection setup failure before dispatch | Affirmative no thread only while neither the ephemeral probe nor durable open could have started one. |
-| Codex, `codex.rs::probe_send_tool_with_progress` | Exact dynamic-tool gate or RPC method-not-found | Proven pre-dispatch denial; the expected dynamic-tool gate allows connection setup for the next stage. Probe transport, arbitrary refused response, or an executed probe even with best-effort archive do not yield no-thread proof. |
-| Codex, actual `thread/start` exchange | Correlated trusted dynamic-tool gate or RPC method-not-found | Exact affirmative pre-dispatch denial. Other RPC errors, disconnect, missing ID or malformed success, and rejected readback before durable mapping are not no-thread proof. |
+| Codex, `codex.rs::probe_send_tool_with_progress` | Exact, correlated experimental dynamic-tool gate | The expected pre-dispatch denial lets the probe advance to connection setup for the next stage. Probe transport, arbitrary refused response, or an executed probe even with best-effort archive do not yield no-thread proof. |
+| Codex, actual `thread/start` exchange | Exact, correlated experimental dynamic-tool gate | Only the typed `-32600` denial with the documented gate message is affirmative. Reject contradictory result/error envelopes, malformed or uncorrelated replies, and lookalike messages. A well-formed `-32601` is also not proof: Codex can map an unsupported operation during thread creation to this code. Other RPC errors, disconnect, missing thread ID or malformed success, and rejected readback before durable mapping are not no-thread proof. |
 | Codex, opened thread mapped to exact launch | Naming/readback/archive, attach, Bind/record Binding, or later registration/prompt/confirmation fails | The existing exact thread and pane cleanup owns the effects; it must not be replaced by absence proof. If the thread opened but the mapping was not stored, custody remains unresolved. |
 
 ## Offline witnesses
@@ -50,10 +57,13 @@ recorded before settlement:
   establish no Agent.Start submission, then require independent exact pane
   proof before a fresh Start. The unreadable Agent.Start reply fixture
   instead records actual fake submission and stays fenced.
-- The Codex initialization and correlated thread/start method-not-found
-  fixtures prove no thread, separately from their pane proof. Generic RPC
-  refusal and disconnect after dispatch do not prove absence. The exact
-  opened-thread fixtures retain archive and pane custody as a separate path.
+- The Codex initialization refusal and exact correlated thread/start gate
+  fixtures prove no thread, separately from their pane proof. Contradictory,
+  malformed, uncorrelated, and lookalike replies stay fenced on both the
+  ephemeral probe and the durable thread/start; so does a well-formed method-not-found.
+  Generic RPC refusal and disconnect after dispatch do not prove absence.
+  The exact opened-thread fixtures retain archive and pane custody as a
+  separate path.
 - Historical failed-Refresh fixtures retain the original ordinary and tool
   Send IDs and settle those same IDs only on completed exact proof, never by
   inventing a pane. A terminal refusal alone leaves both entries queued.

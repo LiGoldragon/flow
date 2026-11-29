@@ -748,8 +748,8 @@ trait PerformsInParts {
 
 impl PerformsInParts for RunningNexus {
     fn reserve(&self, reserve: LaunchReservation) -> Outcome {
-        use crate::herdr::reservation::ReservesFlowIdentity;
-        use crate::store::events::RecordsHarnessEvents;
+        use crate::herdr::reservation::{CapturesFlowIdentity, ReleasesExactFlowIdentity};
+        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
         let LaunchReservation {
             composed_launch,
             origin,
@@ -775,9 +775,9 @@ impl PerformsInParts for RunningNexus {
             }
             LaunchAttemptReservation::Conflict => false,
         };
-        let flow_id_option = if claim {
-            match self.herdr.reserve_flow_identity(&composed_launch) {
-                Ok(flow_id_option) => flow_id_option,
+        let claimed = if claim {
+            match self.herdr.capture_flow_identity(&composed_launch) {
+                Ok(claim) => claim,
                 Err(error) => {
                     eprintln!(
                         "flow-nexus: launch {} FlowId not claimed: {error}",
@@ -789,22 +789,50 @@ impl PerformsInParts for RunningNexus {
         } else {
             None
         };
-        if let Some(flow_id) = &flow_id_option
-            && self.store.hold_reserved_flow(flow_id).is_err()
-        {
-            // The claim was made but the flow is not held: give it back.
-            let _ = self.release(flow_id);
-            return Outcome::Failed(Failed_Data::StoreRefused);
+        if let Some(claim) = &claimed {
+            if let Err(error) = self.store.hold_launch_reservation(
+                &composed_launch.launch_profile.launch_request_id,
+                &claim.flow_id,
+                &claim.native_session_id,
+                &claim.flows_root,
+            ) {
+                eprintln!(
+                    "flow-nexus: reservation for {} not recorded: {error}",
+                    claim.flow_id
+                );
+                // Only this exact claim, never the lane of an alias already
+                // owned in Memory. The failed transaction owns no events.
+                if matches!(
+                    self.store.launch_reservation_owner(&claim.flow_id),
+                    Ok(None)
+                ) && matches!(self.store.flow_node(&claim.flow_id), Ok(None))
+                {
+                    let _ = self.herdr.release_exact_flow_identity(
+                        std::path::Path::new(&claim.flows_root),
+                        &claim.flow_id,
+                        &claim.native_session_id,
+                        || Ok(()),
+                    );
+                }
+                return Outcome::Failed(Failed_Data::StoreRefused);
+            }
         }
         Outcome::Reserved(Reserved_Data {
             launch_attempt_reservation: reservation,
-            flow_id_option: flow_id_option.map(signal_flow::FlowId),
+            flow_id_option: claimed.map(|claim| signal_flow::FlowId(claim.flow_id)),
         })
     }
 
     fn release(&self, flow_id: &str) -> Outcome {
         use crate::herdr::reservation::ReleasesFlowIdentity;
         use crate::store::events::RecordsHarnessEvents;
+        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
+        // The legacy alias-only operation cannot present proof of which
+        // launch still owns a reservation. Tracked claims have an exact
+        // release route and must never fall through here.
+        if !matches!(self.store.launch_reservation_owner(flow_id), Ok(None)) {
+            return Outcome::Failed(Failed_Data::ClaimRefused);
+        }
         if let Err(error) = self.store.release_reserved_flow(flow_id) {
             eprintln!("flow-nexus: reserved flow {flow_id} not released: {error:?}");
             return Outcome::Failed(Failed_Data::StoreRefused);
@@ -1091,6 +1119,57 @@ impl PerformsInParts for RunningNexus {
                 }
             }
         }
+    }
+}
+
+/// Releases the exact reservation of this launch, not whichever launch or
+/// registered seat might later own a recycled alias.
+pub(crate) trait ReleasesLaunchReservations {
+    fn release_launch_reservation(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<(), String>;
+}
+
+impl ReleasesLaunchReservations for RunningNexus {
+    fn release_launch_reservation(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<(), String> {
+        use crate::herdr::reservation::ReleasesExactFlowIdentity;
+        use crate::store::launch_reservation_owner::KeepsLaunchReservationOwners;
+        let Some(owner) = self
+            .store
+            .reservation_for_launch(request)
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(());
+        };
+        #[cfg(test)]
+        if crate::test_faults::InjectsCrashes::refused_now(
+            &self.store.faults,
+            crate::test_faults::RefusedWrite::LaunchReservationRelease,
+        ) {
+            return Err("injected launch reservation release refusal".into());
+        }
+        let released = self.herdr.release_exact_flow_identity(
+            std::path::Path::new(&owner.flows_root),
+            &owner.flow_id.0,
+            &owner.native_session_id.0,
+            || {
+                self.store
+                    .release_launch_reservation_lane(&owner)
+                    .map_err(|error| error.to_string())
+            },
+        )?;
+        if !released && !owner.lane_released {
+            return Err(
+                "exact claim was absent or rebound before its event lane was released".into(),
+            );
+        }
+        self.store
+            .finish_launch_reservation_release(&owner)
+            .map_err(|error| error.to_string())
     }
 }
 

@@ -627,6 +627,12 @@ pub(crate) trait ClaimsNativeIdentity {
         harness: &HarnessKind,
         native_session_id: &str,
     ) -> Result<String, String>;
+    fn claim_flow_identity_in(
+        &self,
+        flows_root: FlowsRoot,
+        harness: &HarnessKind,
+        native_session_id: &str,
+    ) -> Result<String, String>;
     fn verify_native_target(
         &self,
         pane: &HerdrPaneBinding,
@@ -691,9 +697,22 @@ impl ClaimsNativeIdentity for HerdrCli {
         harness: &HarnessKind,
         native_session_id: &str,
     ) -> Result<String, String> {
+        self.claim_flow_identity_in(
+            FlowsRoot(self.flows_root.current().to_string_lossy().into_owned()),
+            harness,
+            native_session_id,
+        )
+    }
+
+    fn claim_flow_identity_in(
+        &self,
+        flows_root: FlowsRoot,
+        harness: &HarnessKind,
+        native_session_id: &str,
+    ) -> Result<String, String> {
         let printed = match (FlowIdentityClaim {
             harness_kind: harness.clone(),
-            flows_root: FlowsRoot(self.flows_root.current().to_string_lossy().into_owned()),
+            flows_root,
             native_session_id: signal_flow::NativeSessionId(native_session_id.to_owned()),
         })
         .emit(self)

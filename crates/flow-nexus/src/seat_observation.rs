@@ -74,7 +74,7 @@ impl ObservesCurrentSeats for RunningNexus {
                     .store
                     .legacy_parked_unresolved(&intent.launch_request_id)?
             {
-                self.store.forget_successor(&intent.address)?;
+                self.store.forget_successor_without_work(&intent)?;
             }
         }
         for order in self.store.ordered_replacements()? {

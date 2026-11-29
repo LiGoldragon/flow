@@ -1801,6 +1801,7 @@ pub struct FlowStore {
     state: TableReference<FlowStoreState>,
     metaflows: TableReference<StoredMetaflow>,
     down_permaflows: TableReference<down::DownRecord>,
+    implicit_down_starts: TableReference<down::ImplicitDownStart>,
     metaflow_processes: TableReference<StoredMetaflowProcess>,
     metaflow_locks: TableReference<StoredMetaflowLock>,
     configuration: TableReference<FlowStoreConfiguration>,
@@ -2969,6 +2970,7 @@ impl OpensFlowStore for FlowStore {
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
+        let implicit_down_starts = engine.register_table(down::ImplicitDownStart::descriptor())?;
         let flow_transitions = engine.register_table(
             <crate::generated::memory::Flow as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
@@ -2997,6 +2999,7 @@ impl OpensFlowStore for FlowStore {
             state,
             metaflows,
             down_permaflows,
+            implicit_down_starts,
             metaflow_processes,
             metaflow_locks,
             configuration,
@@ -3247,6 +3250,7 @@ impl OpensFlowStore for FlowStore {
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
+        let implicit_down_starts = engine.register_table(down::ImplicitDownStart::descriptor())?;
         let flow_transitions = engine.register_table(
             <crate::generated::memory::Flow as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
@@ -3275,6 +3279,7 @@ impl OpensFlowStore for FlowStore {
             state,
             metaflows,
             down_permaflows,
+            implicit_down_starts,
             metaflow_processes,
             metaflow_locks,
             configuration,

@@ -11,16 +11,16 @@ use crate::performing::Performs;
 use crate::restarting::{ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ReadsRestartCustody};
 use crate::sending::LaunchesDeclared;
 use crate::store::address_hold::HoldsLaunchAddress;
-use crate::store::down::{DownPhase, DownRecord, RecordsDown};
+use crate::store::down::{DownPhase, DownRecord, ImplicitStartAdmission, RecordsDown};
 use crate::store::fresh_launch::TracksFreshLaunches;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::restart::RecordsRestarts;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
-use crate::waking::{HoldsWakingMetaflows, RestsEndedAwake};
+use crate::waking::{HoldsWakingMetaflows, RestsEndedAwake, SleepsAndWakesSeats};
 use signal_flow::{
     Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest,
-    Origin, Output, Process, StartRejection, TakeDownRejection,
+    LaunchRequestId, Origin, Output, Process, StartRejection, TakeDownRejection,
 };
 
 pub(crate) trait ControlsDownAddresses {
@@ -542,6 +542,8 @@ impl ControlsDownAddresses for RunningNexus {
             })
         };
         let mut origin = origin;
+        let mut fresh_implicit = false;
+        let mut replay_implicit = false;
         let dried = match self.store.down(address) {
             Ok(Some(record)) => {
                 match record.phase {
@@ -565,12 +567,21 @@ impl ControlsDownAddresses for RunningNexus {
                             return rejected(StartRejection::LaunchPersistenceRefused);
                         }
                     }
-                    DownPhase::Starting(id) => match self.store.launch_attempt(&id.0) {
-                        Ok(Some(attempt)) => {
-                            profile = attempt.launch_profile;
-                            origin = attempt.origin;
+                    DownPhase::Starting(id) => match self.store.implicit_down_start(address, &id) {
+                        Ok(true) => {
+                            replay_implicit = true;
+                            profile.launch_request_id = id;
                         }
-                        Ok(None) => profile.launch_request_id = id,
+                        Ok(false) => match self.store.launch_attempt(&id.0) {
+                            Ok(Some(attempt)) => {
+                                profile = attempt.launch_profile;
+                                origin = attempt.origin;
+                            }
+                            Ok(None) => profile.launch_request_id = id,
+                            Err(_) => {
+                                return rejected(StartRejection::LaunchPersistenceRefused);
+                            }
+                        },
                         Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
                     },
                 }
@@ -593,17 +604,19 @@ impl ControlsDownAddresses for RunningNexus {
                 };
                 let crystals = sections.rendered_crystals();
                 let dried = crystals.is_empty();
-                if !matches!(
-                    self.store.begin_take_down(address, None, process, crystals),
-                    Ok(true)
-                ) || !matches!(self.store.finish_take_down(address, None), Ok(true))
-                    || !matches!(
-                        self.store
-                            .authorize_down_start(address, &profile.launch_request_id),
-                        Ok(true)
-                    )
-                {
-                    return rejected(StartRejection::LaunchPersistenceRefused);
+                match self.store.begin_implicit_down_start(
+                    address,
+                    &profile.launch_request_id,
+                    process,
+                    crystals,
+                ) {
+                    Ok(ImplicitStartAdmission::Started) => fresh_implicit = true,
+                    Ok(ImplicitStartAdmission::QueueFenced) => {
+                        return rejected(StartRejection::AddressAwake);
+                    }
+                    Ok(ImplicitStartAdmission::Refused) | Err(_) => {
+                        return rejected(StartRejection::LaunchPersistenceRefused);
+                    }
                 }
                 dried
             }
@@ -611,6 +624,20 @@ impl ControlsDownAddresses for RunningNexus {
         };
         let request = profile.launch_request_id.clone();
         drop(_turn);
+        if fresh_implicit || replay_implicit {
+            let answer = if fresh_implicit {
+                self.start_fresh_implicit(profile, origin)
+            } else {
+                self.recover_implicit_down_start(address, &request)
+            };
+            let answer =
+                self.finish_implicit_start(address, &request, answer, dried, fresh_implicit);
+            drop(_address);
+            if matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
+                self.wake_due(address.clone());
+            }
+            return answer;
+        }
         let answer = self.start(profile, origin);
         let _turn = self
             .dispatch_gate
@@ -625,6 +652,77 @@ impl ControlsDownAddresses for RunningNexus {
                 answer
             }
             answer => answer,
+        }
+    }
+}
+
+impl RunningNexus {
+    fn finish_implicit_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        answer: Output,
+        dried: bool,
+        fresh: bool,
+    ) -> Output {
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        // A recovery observation is not a launch refusal. Do not synthesize
+        // an outcome or return the queue on the strength of Unknown.
+        let answer = if fresh || matches!(answer, Output::Started(_)) {
+            self.settle_guarded(&request.0, answer, &turn)
+        } else {
+            answer
+        };
+        match answer {
+            Output::Started(launched) if dried => Output::StartedDry(launched),
+            Output::StartRejected(refusal) => {
+                if fresh {
+                    let _ = self.store.fail_unreserved_implicit_down_start(
+                        address,
+                        request,
+                        refusal.clone(),
+                    );
+                } else {
+                    let _ = self.store.release_down_start(address, request);
+                }
+                Output::StartRejected(refusal)
+            }
+            answer => answer,
+        }
+    }
+
+    pub(crate) fn recover_implicit_down_starts(&self) {
+        let markers = match self.store.implicit_down_starts() {
+            Ok(markers) => markers,
+            Err(error) => {
+                eprintln!("flow-nexus: implicit Start custody unreadable: {error}");
+                return;
+            }
+        };
+        for marker in markers {
+            let address = marker.address;
+            let request = marker.request;
+            let Ok(_effect) = self.ordinary_control(Subject::Permaflow(address.clone())) else {
+                continue;
+            };
+            let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(admission) = self.waking.hold(&address) else {
+                continue;
+            };
+            if !matches!(self.store.implicit_down_start(&address, &request), Ok(true)) {
+                continue;
+            }
+            let Ok(Some(crystals)) = self.store.down_start_crystals(&address, &request) else {
+                continue;
+            };
+            drop(turn);
+            let answer = self.recover_implicit_down_start(&address, &request);
+            let answer =
+                self.finish_implicit_start(&address, &request, answer, crystals.is_empty(), false);
+            drop(admission);
+            if matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
+                self.wake_due(address);
+            }
         }
     }
 }

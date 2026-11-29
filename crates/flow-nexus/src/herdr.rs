@@ -21,7 +21,8 @@ use std::collections::BTreeSet;
 use std::{fs, path::PathBuf};
 
 use signal_flow::{
-    EndpointSelection, FlowNode, HarnessKind, HerdrRoute, HerdrRouteSelection, RouteReadiness,
+    EndpointSelection, FlowNode, HarnessKind, HerdrPaneBinding, HerdrRoute, HerdrRouteSelection,
+    RouteReadiness,
 };
 
 /// Reads Herdr's documented session snapshot and validates one complete route.
@@ -55,6 +56,46 @@ pub enum PanePresence {
     /// pane ID is shown under a different binding: the pane's fate is not
     /// known, so it is neither closed nor counted as reaped.
     Unknown,
+}
+
+/// Strict observation of a pane recorded for a launch, not a proof of its
+/// provider session or of whether a harness start had been submitted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RecordedLaunchPanePresence {
+    Present,
+    Bare,
+    Absent,
+    Unknown,
+}
+
+impl HerdrCli {
+    pub(crate) fn recorded_launch_pane_presence(
+        &self,
+        binding: &HerdrPaneBinding,
+        harness: &HarnessKind,
+    ) -> RecordedLaunchPanePresence {
+        use bare_inventory::{ParsesBareSnapshot, QualifiesRecordedLaunchSnapshot};
+        use launch::NamesHerdrHarness;
+
+        if [
+            &binding.herdr_session_name.0,
+            &binding.herdr_workspace_id.0,
+            &binding.herdr_pane_id.0,
+            &binding.herdr_terminal_id.0,
+            &binding.herdr_agent_name.0,
+        ]
+        .into_iter()
+        .any(|field| field.trim().is_empty())
+        {
+            return RecordedLaunchPanePresence::Unknown;
+        }
+        HerdrCommand::in_session(&binding.herdr_session_name, HerdrSessionCommand::Snapshot)
+            .emit(self)
+            .printed()
+            .and_then(serde_json::Value::parse_bare_snapshot)
+            .and_then(|snapshot| snapshot.recorded_launch_pane(binding, harness.expected_harness()))
+            .unwrap_or(RecordedLaunchPanePresence::Unknown)
+    }
 }
 
 /// What a fresh Herdr snapshot proves of whether the pane recorded for a

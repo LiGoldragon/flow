@@ -2684,6 +2684,13 @@ impl RecordsLogicalDeliveries for FlowStore {
             .write_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        use super::down::{DownPhase, RecordsDown};
+        if self
+            .down(address)?
+            .is_some_and(|row| row.phase == DownPhase::Down)
+        {
+            return Ok(signal_flow::PrivateSendResponse::Down(address.clone()));
+        }
         // Reminder admission follows the global order logical -> handover.
         // Keep/Drop takes only the handover gate, so its mutation cannot race
         // the green check and the atomic Notice/state commit below.

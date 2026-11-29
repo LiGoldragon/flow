@@ -3764,6 +3764,7 @@ mod tests {
     mod handover_memory;
     mod handover_reminding;
     mod heartbeat_production;
+    mod implicit_start_recovery;
     mod launching_nexus;
     mod model;
     mod observe_metaflows;

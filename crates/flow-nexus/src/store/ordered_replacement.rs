@@ -107,7 +107,7 @@ pub(crate) enum OwedOrderedDecision {
 
 /// Retires only the exact, current ordered launch which Memory still proves
 /// has crossed no launch boundary. Its permit leaves in the same commit.
-/// The owed path keeps its successor until the exact Down queue is settled;
+/// Retirement keeps its successor while the exact queue still needs disposition;
 /// historical or already-begun launch custody is not inferred away.
 trait RetiresUntouchedOrderedLaunch {
     fn stage_retire_untouched_ordered_launch(
@@ -222,6 +222,7 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
             }
             if reason != OrderRetirement::OwedPredecessorLost
                 && successor.is_some_and(|intent| intent.launch_request_id == *request)
+                && !self.has_successor_queue_work(&order.address)?
             {
                 commit = commit.retract(
                     self.successor_intents,
@@ -486,6 +487,11 @@ impl OrdersReplacements for FlowStore {
     }
 
     fn forget_ordered_replacement(&self, order: &OrderedReplacement) -> Result<(), StoreError> {
+        let _queue = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         self.forget_exact_order(order, OrderRetirement::Ordinary)
     }
 
@@ -494,6 +500,11 @@ impl OrdersReplacements for FlowStore {
         order: &OrderedReplacement,
     ) -> Result<(), StoreError> {
         use super::metaflow::SleepsMetaflows;
+        let _queue = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let _seat = self
             .transitions_gate
             .lock()
@@ -514,6 +525,11 @@ impl OrdersReplacements for FlowStore {
         use super::current_seat::{RecordsCurrentSeats, SeatDecision};
         use super::metaflow::SleepsMetaflows;
         use crate::generated::memory::SeatStanding;
+        let _queue = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let _seat = self
             .transitions_gate
             .lock()

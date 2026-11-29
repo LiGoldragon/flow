@@ -4,10 +4,12 @@
 use super::NexusFixture;
 use super::model::seat;
 use super::restarting::{SeatsRestartWorld, settle_original_launch};
-use super::waking::{FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain};
+use super::waking::{FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, metaflow};
 use crate::Dispatches;
+use crate::generated::overriding::RemembersOverrides;
 use crate::generated::transitions::{AskedFlow, RecordsTransitions};
-use crate::store::down::{DownPhase, RecordsDown};
+use crate::store::RecordsLaunchOutcome;
+use crate::store::down::{DownPhase, ImplicitStartAdmission, RecordsDown};
 use crate::store::handover::HoldsHandovers;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::SleepsMetaflows;
@@ -18,9 +20,10 @@ use crate::store::{
 };
 use crate::test_faults::{InjectsCrashes, RefusedWrite};
 use crate::waking::SleepsAndWakesSeats;
+use flow_ethos::Delivery;
 use signal_flow::{
-    Address, Aspect, Body, Current_Data, Description, Input, Model, Output, Section,
-    StartRejection, Title,
+    Address, Aspect, Body, Current_Data, Description, Input, Message, Model, Output,
+    PrivateSendResponse, Request, Section, SentBy, StartRejection, Title,
 };
 use std::process::Command;
 
@@ -115,6 +118,276 @@ fn down_keeps_no_send(fixture: &NexusFixture, at: &Address) {
         before_deliveries
     );
     assert_eq!(fixture.nexus.store.metaflow(at).unwrap(), before_metaflow);
+}
+
+/// An implicit Start owns the address and its admitted queue atomically.  If
+/// the process dies before a launch attempt exists, reopening must leave the
+/// exact Starting marker and queue in place: Unknown is not a refusal and may
+/// not discard sender-visible work.
+#[test]
+fn implicit_start_without_attempt_reopens_fenced_with_admitted_queue() {
+    use flow_ethos::State;
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let sender = address(Model::Opus);
+    let PrivateSendResponse::SendAccepted(accepted) = fixture
+        .nexus
+        .store
+        .accept_logical_delivery(
+            &at,
+            SentBy::Sender(sender.clone()),
+            Delivery::Queue,
+            Message::Soft(Request::Order("retained while Starting".into())),
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("logical delivery must be admitted");
+    };
+    let request = signal_flow::LaunchRequestId("implicit-start-no-attempt".into());
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .begin_implicit_down_start(&at, &request, None, String::new())
+            .unwrap(),
+        ImplicitStartAdmission::Started
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .implicit_down_start(&at, &request)
+            .unwrap()
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Starting(request.clone())
+    );
+    fixture.restarted();
+    fixture.nexus.recover_implicit_down_starts();
+    assert!(native_effects(&world).is_empty());
+    assert!(
+        fixture
+            .nexus
+            .store
+            .implicit_down_start(&at, &request)
+            .unwrap()
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Starting(request)
+    );
+    let stored = fixture.nexus.store.metaflow(&at).unwrap().unwrap();
+    assert_eq!(stored.state, State::Asleep);
+    assert_eq!(stored.queue.0.len(), 1);
+    assert_eq!(
+        stored.queue.0[0].logical_delivery_id,
+        accepted.logical_delivery_id
+    );
+    let delivery = fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivery.sent_by, SentBy::Sender(sender));
+    assert_eq!(delivery.request_id, accepted.request_id);
+    assert_eq!(delivery.delivery_state, signal_flow::DeliveryState::Queued);
+    assert!(!fixture.nexus.store.permaflow_held(at.clone()).unwrap());
+}
+
+/// Once the exact implicit Start is durably refused, releasing its marker
+/// settles only the writable queue entries as Failed.Asleep and leaves the
+/// address Down.  No permaflow hold is invented by this cleanup.
+#[test]
+fn implicit_start_refusal_releases_marker_and_projects_admitted_queue() {
+    use flow_ethos::State;
+
+    let fixture = NexusFixture::new();
+    let at = address(Model::Sol);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let sender = address(Model::Opus);
+    let PrivateSendResponse::SendAccepted(accepted) = fixture
+        .nexus
+        .store
+        .accept_logical_delivery(
+            &at,
+            SentBy::Sender(sender.clone()),
+            Delivery::Queue,
+            Message::Soft(Request::Order("refused implicit Start".into())),
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("logical delivery must be admitted");
+    };
+    let request = signal_flow::LaunchRequestId("implicit-start-refused".into());
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .begin_implicit_down_start(&at, &request, None, String::new())
+            .unwrap(),
+        ImplicitStartAdmission::Started
+    );
+    fixture
+        .nexus
+        .store
+        .record_launch_outcome(
+            &request.0,
+            crate::store::LaunchOutcome::StartRejected(StartRejection::StartRequired),
+        )
+        .unwrap();
+    assert!(
+        fixture
+            .nexus
+            .store
+            .release_down_start(&at, &request)
+            .unwrap()
+    );
+    assert!(
+        !fixture
+            .nexus
+            .store
+            .implicit_down_start(&at, &request)
+            .unwrap()
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Down
+    );
+    assert!(!fixture.nexus.store.permaflow_held(at.clone()).unwrap());
+    assert!(
+        fixture
+            .nexus
+            .store
+            .metaflow(&at)
+            .unwrap()
+            .unwrap()
+            .queue
+            .0
+            .is_empty()
+    );
+    let delivery = fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivery.sent_by, SentBy::Sender(sender));
+    assert_eq!(delivery.request_id, accepted.request_id);
+    assert_eq!(
+        delivery.delivery_state,
+        signal_flow::DeliveryState::Failed(signal_flow::Refusal::Asleep)
+    );
+    down_keeps_no_send(&fixture, &at);
+    let before = fixture
+        .nexus
+        .store
+        .read_every_delivery_snapshot(None)
+        .unwrap();
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .accept_logical_delivery(
+                &at,
+                SentBy::Flow,
+                Delivery::Queue,
+                Message::Soft(Request::Order("not admitted while Down".into())),
+                None,
+            )
+            .unwrap(),
+        PrivateSendResponse::Down(at)
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .read_every_delivery_snapshot(None)
+            .unwrap(),
+        before
+    );
+}
+
+#[test]
+fn implicit_start_success_delivers_the_original_admitted_queue() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        flow_ethos::State::Asleep,
+        vec![],
+        vec![],
+    ));
+    let sender = address(Model::Opus);
+    let words = "accepted before implicit Start";
+    let PrivateSendResponse::SendAccepted(accepted) = fixture
+        .nexus
+        .store
+        .accept_logical_delivery(
+            &at,
+            SentBy::Sender(sender.clone()),
+            Delivery::Queue,
+            Message::Soft(Request::Order(words.into())),
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("logical delivery must be admitted");
+    };
+    let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::StartedDry(started) = answer else {
+        panic!(
+            "implicit Start did not confirm: {answer:?}\n{}",
+            world.calls()
+        );
+    };
+    assert_eq!(current(&fixture, &at), Current_Data::Awake(started.flow_id));
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+    assert!(
+        fixture
+            .nexus
+            .store
+            .implicit_down_starts()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(world.claude_starts(), 1);
+    let turns = world.user_turns(&fixture);
+    assert_eq!(
+        turns.len(),
+        1,
+        "the admitted queue is typed once: {turns:?}"
+    );
+    assert!(turns[0].contains(words));
+    let delivery = fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivery.request_id, accepted.request_id);
+    assert_eq!(delivery.sent_by, SentBy::Sender(sender));
+    assert!(
+        matches!(
+            delivery.delivery_state,
+            signal_flow::DeliveryState::Delivered(_) | signal_flow::DeliveryState::Read
+        ),
+        "{delivery:?}"
+    );
 }
 
 #[test]

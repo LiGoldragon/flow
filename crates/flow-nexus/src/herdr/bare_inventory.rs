@@ -1,6 +1,7 @@
 //! Strict CLI output evidence for the Herdr snapshot that can prove a pane
-//! Bare or absent. Ordinary snapshot consumers keep their usual decoding.
+//! bare, present, or absent. Ordinary snapshot consumers keep their usual decoding.
 
+use super::RecordedLaunchPanePresence;
 use std::collections::{HashMap, HashSet};
 
 use serde_core::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
@@ -472,29 +473,29 @@ impl ChecksSnapshotTopology for Value {
     }
 }
 
-pub(super) trait QualifiesBareSnapshot {
-    /// Some(true) is the exact Bare route, Some(false) its certified
-    /// absence; incomplete, occupied or contradictory evidence is None.
-    fn bare_pane(&self, pane: &str, terminal: &str) -> Option<bool>;
+struct SnapshotInventory<'a> {
+    panes: HashMap<&'a str, RosterIdentity<'a>>,
+    terminals: HashSet<&'a str>,
+    agents: HashMap<&'a str, &'a Value>,
 }
 
-impl QualifiesBareSnapshot for Value {
-    fn bare_pane(&self, pane: &str, terminal: &str) -> Option<bool> {
+impl<'a> SnapshotInventory<'a> {
+    fn read(snapshot: &'a Value) -> Option<Self> {
         let mut panes = HashMap::new();
         let mut terminals = HashSet::new();
-        for entry in self.get("panes")?.as_array()? {
+        for entry in snapshot.get("panes")?.as_array()? {
             let row = entry.roster_identity()?;
             if !terminals.insert(row.terminal) || panes.insert(row.pane, row).is_some() {
                 return None;
             }
         }
-        self.check_topology(&panes)?;
-        let mut agents = HashSet::new();
-        for entry in self.get("agents")?.as_array()? {
+        snapshot.check_topology(&panes)?;
+        let mut agents = HashMap::new();
+        for entry in snapshot.get("agents")?.as_array()? {
             let row = entry.roster_identity()?;
             // Herdr derives the roster from the exact pane/terminal in the
             // same snapshot; a dangling or discordant row defeats absence.
-            if !agents.insert(row.pane) || panes.get(row.pane) != Some(&row) {
+            if agents.insert(row.pane, entry).is_some() || panes.get(row.pane) != Some(&row) {
                 return None;
             }
         }
@@ -503,23 +504,191 @@ impl QualifiesBareSnapshot for Value {
         // roster. A persisted session by itself need not have an agent row.
         if panes
             .values()
-            .any(|row| row.agent.is_some() && !agents.contains(row.pane))
+            .any(|row| row.agent.is_some() && !agents.contains_key(row.pane))
         {
             return None;
         }
+        Some(Self {
+            panes,
+            terminals,
+            agents,
+        })
+    }
 
-        match panes.get(pane) {
-            None if !terminals.contains(terminal) => Some(false),
-            Some(row)
-                if row.terminal == terminal
-                    && !agents.contains(pane)
-                    && row.status == Attention::Unknown
-                    && row.agent.is_none()
-                    && row.session.is_none() =>
-            {
-                Some(true)
+    fn exact_bare(&self, row: &RosterIdentity<'_>) -> bool {
+        !self.agents.contains_key(row.pane)
+            && row.status == Attention::Unknown
+            && row.agent.is_none()
+            && row.session.is_none()
+    }
+}
+
+pub(super) trait QualifiesBareSnapshot {
+    /// Some(true) is the exact Bare route, Some(false) its certified
+    /// absence; incomplete, occupied or contradictory evidence is None.
+    fn bare_pane(&self, pane: &str, terminal: &str) -> Option<bool>;
+}
+
+impl QualifiesBareSnapshot for Value {
+    fn bare_pane(&self, pane: &str, terminal: &str) -> Option<bool> {
+        let inventory = SnapshotInventory::read(self)?;
+        match inventory.panes.get(pane) {
+            None if !inventory.terminals.contains(terminal) => Some(false),
+            Some(row) if row.terminal == terminal && inventory.exact_bare(row) => Some(true),
+            _ => None,
+        }
+    }
+}
+
+pub(super) trait QualifiesRecordedLaunchSnapshot {
+    fn recorded_launch_pane(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        harness: &str,
+    ) -> Option<RecordedLaunchPanePresence>;
+}
+
+impl QualifiesRecordedLaunchSnapshot for Value {
+    fn recorded_launch_pane(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        harness: &str,
+    ) -> Option<RecordedLaunchPanePresence> {
+        use RecordedLaunchPanePresence::{Absent, Bare, Present};
+
+        let inventory = SnapshotInventory::read(self)?;
+        let pane = binding.herdr_pane_id.0.as_str();
+        let terminal = binding.herdr_terminal_id.0.as_str();
+        let workspace = binding.herdr_workspace_id.0.as_str();
+        let name = binding.herdr_agent_name.0.as_str();
+
+        // The recorded launch name found at another pane is contrary
+        // evidence even when neither of the recorded physical IDs is seen.
+        for (&id, agent) in &inventory.agents {
+            if agent.optional_id("name")? == Some(name) && id != pane {
+                return None;
+            }
+        }
+
+        match inventory.panes.get(pane) {
+            None if !inventory.terminals.contains(terminal) => Some(Absent),
+            Some(row) if row.terminal == terminal && row.workspace == workspace => {
+                if inventory.exact_bare(row) {
+                    return Some(Bare);
+                }
+                let agent = inventory.agents.get(pane)?;
+                (agent.optional_id("name")? == Some(name)
+                    && row.agent == Some(harness)
+                    && row
+                        .session
+                        .as_ref()
+                        .is_none_or(|session| session.agent == harness))
+                .then_some(Present)
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QualifiesRecordedLaunchSnapshot, RecordedLaunchPanePresence};
+    use serde_json::{Value, json};
+    use signal_flow::{
+        HerdrAgentName, HerdrPaneBinding, HerdrPaneId, HerdrSessionName, HerdrTerminalId,
+        HerdrWorkspaceId, LaunchRequestId,
+    };
+
+    fn binding() -> HerdrPaneBinding {
+        HerdrPaneBinding {
+            launch_request_id: LaunchRequestId("request".into()),
+            herdr_session_name: HerdrSessionName("recorded-session".into()),
+            herdr_agent_name: HerdrAgentName("claude-recorded".into()),
+            herdr_workspace_id: HerdrWorkspaceId("w1".into()),
+            herdr_pane_id: HerdrPaneId("w1:p1".into()),
+            herdr_terminal_id: HerdrTerminalId("recorded-terminal".into()),
+        }
+    }
+
+    fn snapshot(harness: Option<&str>) -> Value {
+        let status = if harness.is_some() { "idle" } else { "unknown" };
+        let rect = json!({"x":0,"y":0,"width":80,"height":24});
+        let mut pane = json!({
+            "pane_id":"w1:p1","terminal_id":"recorded-terminal","workspace_id":"w1",
+            "tab_id":"w1:t1","focused":true,"agent_status":status,"revision":1
+        });
+        let mut agents = Vec::new();
+        if let Some(harness) = harness {
+            pane["agent"] = json!(harness);
+            let mut agent = pane.clone();
+            agent["name"] = json!("claude-recorded");
+            agents.push(agent);
+        }
+        json!({
+            "version":"0.8.2","protocol":20,
+            "focused_workspace_id":"w1","focused_tab_id":"w1:t1","focused_pane_id":"w1:p1",
+            "workspaces":[{
+                "workspace_id":"w1","number":1,"label":"fixture","focused":true,
+                "pane_count":1,"tab_count":1,"active_tab_id":"w1:t1","agent_status":status
+            }],
+            "tabs":[{
+                "tab_id":"w1:t1","workspace_id":"w1","number":1,"label":"fixture",
+                "focused":true,"pane_count":1,"agent_status":status
+            }],
+            "layouts":[{
+                "workspace_id":"w1","tab_id":"w1:t1","zoomed":false,"area":rect,
+                "focused_pane_id":"w1:p1",
+                "panes":[{"pane_id":"w1:p1","focused":true,"rect":rect}],"splits":[]
+            }],
+            "panes":[pane],"agents":agents
+        })
+    }
+
+    #[test]
+    fn launch_inventory_distinguishes_exact_present_bare_and_absent() {
+        use RecordedLaunchPanePresence::{Absent, Bare, Present};
+        let binding = binding();
+        assert_eq!(
+            snapshot(Some("claude")).recorded_launch_pane(&binding, "claude"),
+            Some(Present)
+        );
+        assert_eq!(
+            snapshot(None).recorded_launch_pane(&binding, "claude"),
+            Some(Bare)
+        );
+
+        let mut unrelated = binding.clone();
+        unrelated.herdr_pane_id = HerdrPaneId("w1:p2".into());
+        unrelated.herdr_terminal_id = HerdrTerminalId("missing-terminal".into());
+        assert_eq!(
+            snapshot(None).recorded_launch_pane(&unrelated, "claude"),
+            Some(Absent)
+        );
+        // The complete snapshot still contains the recorded launch's agent
+        // name, contrary to physical absence of both requested IDs.
+        assert_eq!(
+            snapshot(Some("claude")).recorded_launch_pane(&unrelated, "claude"),
+            None
+        );
+    }
+
+    #[test]
+    fn launch_inventory_refuses_foreign_or_incomplete_evidence() {
+        let binding = binding();
+        assert_eq!(
+            snapshot(Some("codex")).recorded_launch_pane(&binding, "claude"),
+            None
+        );
+        let mut reused = snapshot(None);
+        reused["panes"][0]["terminal_id"] = json!("replacement-terminal");
+        assert_eq!(reused.recorded_launch_pane(&binding, "claude"), None);
+
+        let mut renamed = snapshot(Some("claude"));
+        renamed["agents"][0]["name"] = json!("foreign-name");
+        assert_eq!(renamed.recorded_launch_pane(&binding, "claude"), None);
+
+        let mut incomplete = snapshot(None);
+        incomplete["panes"] = json!([]);
+        assert_eq!(incomplete.recorded_launch_pane(&binding, "claude"), None);
     }
 }

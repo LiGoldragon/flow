@@ -8,16 +8,17 @@ use super::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
 use super::launch_no_pane::KeepsLaunchNoPane;
 use super::launch_reservation_owner::TracksLaunchClaims;
-use super::logical_delivery::StagesDownQueue;
+use super::logical_delivery::{RecordsQueueWrites, StagesDownQueue};
 use super::native_absence::KeepsNativeAbsence;
 use super::pending_reap::ReassignsPendingReaps;
 use super::restart::RecordsRestarts;
+use super::successor::{OwesSuccessors, SuccessionCause};
 use super::{
     AnnouncesLaunchChanges, FlowStore, LaunchOutcome, ManagesMetaflowState, NamesLiveFlow,
     ReadsFlowMemory, ReadsFlowRows, ReadsFlowStore, ReadsLaunchAttempt, RecordsLaunchOutcome,
     StoreError,
 };
-use crate::generated::memory::{Cause, Flow, Moment, Transition};
+use crate::generated::memory::{Cause, Flow, Moment, StoredLaunchOutcome, Transition};
 use crate::reminding::CountsUnixSeconds;
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
@@ -25,6 +26,7 @@ use sema_engine::{
 };
 use signal_flow::{
     Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchRequestId, Process,
+    StartRejection,
 };
 
 pub(super) const TABLE: &str = "flow_nexus_down_permaflows";
@@ -48,6 +50,47 @@ pub(crate) struct DownRecord {
     pub(crate) process: Option<Process>,
     pub(crate) phase: DownPhase,
     pub(crate) crystals: String,
+}
+
+/// Provenance for a Start that acquired an unoccupied address directly,
+/// not a Start authorized by an operator's prior TakeDown.
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ImplicitDownStart {
+    pub(crate) address: Address,
+    pub(crate) request: LaunchRequestId,
+}
+
+impl EngineRecord for ImplicitDownStart {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(FlowStore::address_record_key(&self.address))
+    }
+}
+
+impl MemoryDefinition for ImplicitDownStart {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label("flow-nexus-implicit-down-start-v1")
+    }
+}
+
+impl ImplicitDownStart {
+    pub(super) fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            TableName::new("flow_nexus_implicit_down_starts"),
+            FamilyName::new("flow-nexus-implicit-down-start"),
+            Self::schema_hash(),
+        )
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ImplicitStartAdmission {
+    Started,
+    Refused,
+    QueueFenced,
 }
 
 impl EngineRecord for DownRecord {
@@ -83,6 +126,27 @@ impl DescribesDownTable for DownRecord {
 pub(crate) trait RecordsDown {
     fn down(&self, address: &Address) -> Result<Option<DownRecord>, StoreError>;
     fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError>;
+    fn implicit_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError>;
+    fn implicit_down_starts(&self) -> Result<Vec<ImplicitDownStart>, StoreError>;
+    fn begin_implicit_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        process: Option<Process>,
+        crystals: String,
+    ) -> Result<ImplicitStartAdmission, StoreError>;
+    /// Only the live invocation may report a refusal before any attempt.
+    /// A crash-found empty attempt is not failure evidence.
+    fn fail_unreserved_implicit_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        refusal: StartRejection,
+    ) -> Result<bool, StoreError>;
     /// Whether an in-flight TakeDown owns the observer's native close.
     /// A competing identity or unreadable custody is not permission to close.
     fn taking_down_owns_exit(&self, exiting: &FlowNode) -> Result<bool, StoreError>;
@@ -326,6 +390,114 @@ impl RecordsDown for FlowStore {
         Ok(false)
     }
 
+    fn implicit_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        let Some(marker) = self.implicit_start_at(address)? else {
+            return Ok(false);
+        };
+        if !self
+            .down(address)?
+            .is_some_and(|row| row.phase == DownPhase::Starting(marker.request.clone()))
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        Ok(marker.request == *request)
+    }
+
+    fn implicit_down_starts(&self) -> Result<Vec<ImplicitDownStart>, StoreError> {
+        Ok(self
+            .engine
+            .match_records(QueryPlan::all(self.implicit_down_starts))?
+            .records()
+            .to_vec())
+    }
+
+    fn begin_implicit_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        process: Option<Process>,
+        crystals: String,
+    ) -> Result<ImplicitStartAdmission, StoreError> {
+        use super::queue_delivery::AccountsQueueDelivery;
+        use ImplicitStartAdmission::*;
+        let _queue = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.down(address)?.is_some()
+            || self.implicit_start_at(address)?.is_some()
+            || !self.take_down_matches(address, None)?
+            || self.launch_attempt(&request.0)?.is_some()
+            || self.launch_outcome(&request.0)?.is_some()
+        {
+            return Ok(Refused);
+        }
+        if self.fresh_cohort(address)?.is_some()
+            || (self
+                .successor_intent(address)?
+                .is_some_and(|intent| intent.succession_cause != SuccessionCause::Exit)
+                && self.has_successor_queue_work(address)?)
+            || !self.unsettled_deliveries(address)?.is_empty()
+        {
+            return Ok(QueueFenced);
+        }
+        // The new authority can keep admitted, pending work, not take over
+        // an earlier native delivery whose disposition is still unknown.
+        if let Some(stored) = self.stored_metaflow(address)? {
+            for entry in &stored.metaflow.queue.0 {
+                if !self.queue_entry_is_writable(entry)? {
+                    return Ok(QueueFenced);
+                }
+            }
+        }
+        let mut commit = self.engine.begin_atomic_commit();
+        if let Some(binding) = self.stored_metaflow_process(address)? {
+            commit = commit.retract(self.metaflow_processes, binding.record_key());
+        }
+        commit = self.sender_locks_released(address, commit)?;
+        commit = self.reaps_reassigned(address, None, commit)?.commit;
+        let row = DownRecord {
+            address: address.clone(),
+            flow_id: None,
+            process,
+            phase: DownPhase::Starting(request.clone()),
+            crystals,
+        };
+        let marker = ImplicitDownStart {
+            address: address.clone(),
+            request: request.clone(),
+        };
+        #[cfg(test)]
+        {
+            use crate::test_faults::{InjectsCrashes, RefusedWrite};
+            self.faults.attempted("FlowEnded");
+            if self.faults.refused_now(RefusedWrite::FlowEnded) {
+                return Err(StoreError::StateInvariant);
+            }
+        }
+        self.engine.commit_atomic(
+            commit
+                .assert(self.down_permaflows, row)
+                .assert(self.implicit_down_starts, marker),
+        )?;
+        #[cfg(test)]
+        crate::test_faults::InjectsCrashes::crash_if_armed(
+            &self.faults,
+            crate::test_faults::CrashPoint::AfterFlowEnded,
+        );
+        self.launch_changes.announce();
+        Ok(Started)
+    }
+
     fn begin_take_down(
         &self,
         address: &Address,
@@ -488,6 +660,9 @@ impl RecordsDown for FlowStore {
         address: &Address,
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError> {
+        if self.implicit_down_start(address, request)? {
+            return self.release_implicit_down_start(address, request, None);
+        }
         let Some(mut row) = self.down(address)? else {
             return Ok(false);
         };
@@ -501,6 +676,96 @@ impl RecordsDown for FlowStore {
             self.engine
                 .begin_atomic_commit()
                 .mutate(self.down_permaflows, row),
+        )?;
+        self.launch_changes.announce();
+        Ok(true)
+    }
+
+    fn fail_unreserved_implicit_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        refusal: StartRejection,
+    ) -> Result<bool, StoreError> {
+        self.release_implicit_down_start(address, request, Some(refusal))
+    }
+}
+
+impl FlowStore {
+    pub(super) fn implicit_start_at(
+        &self,
+        address: &Address,
+    ) -> Result<Option<ImplicitDownStart>, StoreError> {
+        let found = self.engine.match_records(QueryPlan::key(
+            self.implicit_down_starts,
+            RecordKey::new(Self::address_record_key(address)),
+        ))?;
+        match found.records() {
+            [] => Ok(None),
+            [marker] => Ok(Some(marker.clone())),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+
+    fn release_implicit_down_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        unreserved: Option<StartRejection>,
+    ) -> Result<bool, StoreError> {
+        let _queue = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if !self.implicit_down_start(address, request)?
+            || !self.released_start_custody(request)?
+            || self.fresh_cohort(address)?.is_some()
+        {
+            return Ok(false);
+        }
+        let row = self.down(address)?.ok_or(StoreError::StateInvariant)?;
+        let mut commit = self.engine.begin_atomic_commit();
+        match self.launch_outcome(&request.0)? {
+            Some(LaunchOutcome::StartRejected(_)) => {}
+            None if self.launch_attempt(&request.0)?.is_none() => {
+                let Some(refusal) = unreserved else {
+                    return Ok(false);
+                };
+                commit = commit.assert(
+                    self.launch_outcomes,
+                    StoredLaunchOutcome {
+                        launch_request_id: request.clone(),
+                        launch_outcome: LaunchOutcome::StartRejected(refusal),
+                    },
+                );
+            }
+            _ => return Ok(false),
+        }
+        if let Some(mut stored) = self.stored_metaflow(address)? {
+            let (staged, cleared) = self.stage_down_queue(address, &mut stored, commit)?;
+            if !cleared {
+                return Ok(false);
+            }
+            commit = staged.mutate(self.metaflows, stored);
+        }
+        self.engine.commit_atomic(
+            commit
+                .mutate(
+                    self.down_permaflows,
+                    DownRecord {
+                        phase: DownPhase::Down,
+                        ..row
+                    },
+                )
+                .retract(
+                    self.implicit_down_starts,
+                    RecordKey::new(Self::address_record_key(address)),
+                ),
         )?;
         self.launch_changes.announce();
         Ok(true)
@@ -526,7 +791,13 @@ impl ConfirmsDownStart for FlowStore {
         match self.down(address)? {
             None => Ok(commit),
             Some(row) if row.phase == DownPhase::Starting(request.clone()) => {
-                Ok(commit.retract(self.down_permaflows, row.record_key()))
+                let key = row.record_key();
+                let commit = commit.retract(self.down_permaflows, key.clone());
+                Ok(if self.implicit_down_start(address, request)? {
+                    commit.retract(self.implicit_down_starts, key)
+                } else {
+                    commit
+                })
             }
             Some(_) => Err(StoreError::StateInvariant),
         }

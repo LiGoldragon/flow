@@ -388,12 +388,23 @@ impl AnswersLegacyParkedLaunch for RunningNexus {
     }
 }
 
-impl LaunchesFlows for RunningNexus {
-    fn start_with_order(
+trait StartsWithAuthority {
+    fn start_with_authority(
+        &self,
+        profile: LaunchProfile,
+        origin: Origin,
+        order: Option<&OrderedReplacement>,
+        fresh_implicit: bool,
+    ) -> Output;
+}
+
+impl StartsWithAuthority for RunningNexus {
+    fn start_with_authority(
         &self,
         mut profile: LaunchProfile,
         origin: Origin,
         order: Option<&OrderedReplacement>,
+        fresh_implicit: bool,
     ) -> Output {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
         if let Some(order) = order {
@@ -407,12 +418,20 @@ impl LaunchesFlows for RunningNexus {
             }
         }
         let _effect = self.waking.effect(profile.address.clone());
-        use crate::store::down::{DownPhase, RecordsDown};
+        use crate::store::down::DownPhase;
         match self.store.down(&profile.address) {
             Ok(None) => {}
             Ok(Some(record)) if matches!(&record.phase, DownPhase::Starting(id) if id == &profile.launch_request_id) =>
                 {}
             Ok(Some(_)) => return Output::StartRejected(StartRejection::StartRequired),
+            Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+        }
+        match self
+            .store
+            .implicit_down_start(&profile.address, &profile.launch_request_id)
+        {
+            Ok(implicit) if implicit == fresh_implicit => {}
+            Ok(_) => return Output::StartRejected(StartRejection::StartRequired),
             Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
         }
 
@@ -476,6 +495,11 @@ impl LaunchesFlows for RunningNexus {
                 return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
             }
         };
+        if fresh_implicit && let Some(attempt) = existing.as_ref() {
+            // Fresh authority comes only from the invocation that asserted
+            // Starting. Once an attempt exists, use evidence recovery.
+            return Output::LaunchPending(attempt.clone());
+        }
         if existing
             .as_ref()
             .is_some_and(|attempt| attempt.launch_profile != profile)
@@ -926,6 +950,17 @@ impl LaunchesFlows for RunningNexus {
         self.close_launch_responder(&launch_request_id.0);
         response
     }
+}
+
+impl LaunchesFlows for RunningNexus {
+    fn start_with_order(
+        &self,
+        profile: LaunchProfile,
+        origin: Origin,
+        order: Option<&OrderedReplacement>,
+    ) -> Output {
+        self.start_with_authority(profile, origin, order, false)
+    }
 
     fn launch_reserved(
         &self,
@@ -975,187 +1010,7 @@ impl LaunchesFlows for RunningNexus {
         if !self.store.record_created_launch_pane(pane).unwrap_or(false) {
             return persistence();
         }
-        let Some(pane) = self
-            .store
-            .request_harness_start(&launch.launch_profile.launch_request_id.0)
-            .unwrap_or(None)
-        else {
-            return persistence();
-        };
-        let pane_launch = PaneLaunch {
-            composed_launch: launch.clone(),
-            root,
-            herdr_pane_binding: pane,
-            flow_id_option: reserved.clone().map(flow_ethos::FlowId),
-            native_session_id_option: None,
-            harness_arguments: crate::generated::operation::HarnessArguments(harness_arguments),
-        };
-        // A Codex Spawn names the thread it opened, idle and titled, that
-        // the TUI attached to; Bind requires that thread, and Submit gives
-        // it its first turn.
-        let (spawned, absence) = self.spawn_with_evidence(pane_launch.clone());
-        let opened = match spawned {
-            Outcome::Spawned(opened) => opened,
-            outcome => {
-                let response = match outcome {
-                    Outcome::Failed(Failed_Data::SpawnRefused(refusal)) => {
-                        Output::StartRejected(StartRejection::HarnessSpawnRefused(refusal))
-                    }
-                    outcome => Self::native_refused(NativeLaunchStage::Spawn, outcome),
-                };
-                if let (Some(proof), Output::StartRejected(rejection)) = (absence, &response) {
-                    return self.refuse_absent_native_launch(
-                        &launch.launch_profile.launch_request_id,
-                        proof,
-                        rejection.clone(),
-                    );
-                }
-                return response;
-            }
-        };
-        let binding = match self.perform(Operation::Bind(PaneLaunch {
-            native_session_id_option: opened,
-            ..pane_launch
-        })) {
-            Outcome::Bound(binding) => binding,
-            outcome => return Self::native_refused(NativeLaunchStage::Bind, outcome),
-        };
-        if self.perform(Operation::Record(Record_Data::Binding(binding.clone())))
-            != Outcome::Recorded
-        {
-            return persistence();
-        }
-        let node = FlowNode {
-            flow_id: binding.flow_id.clone(),
-            session_id: signal_flow::SessionId(binding.native_session_id.0.clone()),
-            harness_kind: binding.harness_kind.clone(),
-            endpoint_selection: EndpointSelection::Unavailable,
-            herdr_route_selection: HerdrRouteSelection::Available(HerdrRoute {
-                herdr_session_name: binding.herdr_pane_binding.herdr_session_name.clone(),
-                herdr_agent_name: binding.herdr_pane_binding.herdr_agent_name.clone(),
-                herdr_pane_id: binding.herdr_pane_binding.herdr_pane_id.clone(),
-                herdr_terminal_id: binding.herdr_pane_binding.herdr_terminal_id.clone(),
-            }),
-            origin,
-            flow_lifecycle: FlowLifecycle::Pending,
-        };
-        if !self.herdr.validate_registration(&node) {
-            return Output::StartRejected(StartRejection::RegistrationRefused(
-                RegistrationRefusal::RouteUnverified,
-            ));
-        }
-        let caller = signal_flow::CallerIdentity {
-            flow_id: binding.flow_id.clone(),
-            aspect: launch.launch_profile.address.aspect.clone(),
-            model_name: launch.launch_profile.model_name.clone(),
-        };
-        let registered = match self.perform(Operation::Register(Register_Data {
-            flow_node: node,
-            caller_identity: caller,
-        })) {
-            Outcome::Registered(node) => node,
-            Outcome::Failed(Failed_Data::ConflictingBinding) => {
-                return Output::StartRejected(StartRejection::RegistrationRefused(
-                    RegistrationRefusal::RoleConflict,
-                ));
-            }
-            _ => {
-                return Output::StartRejected(StartRejection::RegistrationRefused(
-                    RegistrationRefusal::RoleUnrecorded,
-                ));
-            }
-        };
-        let acknowledgement = RegistrationAcknowledgement {
-            launch_request_id: binding.launch_request_id.clone(),
-            flow_id: registered.flow_id.clone(),
-            native_session_id: signal_flow::NativeSessionId(registered.session_id.0.clone()),
-            herdr_pane_binding: binding.herdr_pane_binding.clone(),
-        };
-        // The acknowledgement takes the seat's Address in the same write, so
-        // the seat is identified before its first prompt; an Address taken
-        // meanwhile refuses it.
-        if self.perform(Operation::Record(Record_Data::Acknowledgement(
-            acknowledgement.clone(),
-        ))) != Outcome::Recorded
-        {
-            return match self.store.launch_address_refusal(&launch.launch_profile) {
-                Ok(Some(rejection)) => Output::StartRejected(rejection),
-                _ => persistence(),
-            };
-        }
-        // The claimed Flow names its own pane before any prompt: a new pane
-        // never keeps a title another Flow left behind.
-        match self.perform(Operation::Title(Title_Data {
-            composed_launch: launch.clone(),
-            native_launch_binding: binding.clone(),
-        })) {
-            Outcome::Titled => {}
-            outcome => return Self::native_refused(NativeLaunchStage::Naming, outcome),
-        }
-        let mut delivery_intent =
-            match self
-                .herdr
-                .accept_registration(&launch, &binding, &acknowledgement)
-            {
-                Ok(intent) => intent,
-                Err(refusal) => {
-                    eprintln!(
-                        "flow-nexus: registration of flow {} refused at {refusal:?}: {refusal}",
-                        binding.flow_id.0
-                    );
-                    return Output::StartRejected(StartRejection::RegistrationRefused(
-                        (&refusal).into(),
-                    ));
-                }
-            };
-        // A later part waits for a Stop reported after this one.
-        delivery_intent.stops_reported =
-            signal_flow::StopsReported(self.stops_reported(&binding.flow_id.0));
-        if self.perform(Operation::Record(Record_Data::Delivery(
-            delivery_intent.clone(),
-        ))) != Outcome::Recorded
-        {
-            return Output::StartRejected(StartRejection::IntentPersistenceRefused);
-        }
-        // A dry seat is ready after registration and title; its first
-        // model turn belongs to a later admitted request, not this Start.
-        if launch.first_prompt_payload.prompt_part_vector.is_empty() {
-            return self.confirmed(&binding.flow_id.0);
-        }
-        match self.perform(Operation::Submit(Submit_Data {
-            composed_launch: launch,
-            prompt_delivery_intent: delivery_intent.clone(),
-        })) {
-            Outcome::Submitted(result) => {
-                #[cfg(test)]
-                crate::test_faults::InjectsCrashes::crash_if_armed(
-                    &self.store.faults,
-                    crate::test_faults::CrashPoint::AfterFreshSubmission,
-                );
-                // A transport acceptance alone never names a native turn.
-                // Preserve it as ambiguous unless the harness positively
-                // receipts this exact launch and all submitted prompt parts.
-                use crate::herdr::launch::ObservesNativeTargetReceipt;
-                let result = match result {
-                    signal_flow::PromptDeliveryResult::Ambiguous(intent) => {
-                        match self.herdr.observe_native_target_receipt(&intent) {
-                            Ok(crate::generated::starter::StartupProgress::Received(receipt)) => {
-                                signal_flow::PromptDeliveryResult::Observed(receipt)
-                            }
-                            _ => signal_flow::PromptDeliveryResult::Ambiguous(intent),
-                        }
-                    }
-                    receipt => receipt,
-                };
-                if self.perform(Operation::Record(Record_Data::Delivered(result)))
-                    != Outcome::Recorded
-                {
-                    return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
-                }
-                self.confirmed(&binding.flow_id.0)
-            }
-            outcome => Self::native_refused(NativeLaunchStage::Confirm, outcome),
-        }
+        self.spawn_in_recorded_pane(launch, origin, reserved, root, harness_arguments)
     }
 
     fn settled(&self, profile: &LaunchProfile) -> Option<Output> {
@@ -1457,6 +1312,446 @@ impl LaunchesFlows for RunningNexus {
     }
 }
 
+impl RunningNexus {
+    pub(crate) fn start_fresh_implicit(&self, profile: LaunchProfile, origin: Origin) -> Output {
+        self.start_with_authority(profile, origin, None, true)
+    }
+
+    /// Resume only the exact implicit Start. The caller has address
+    /// admission, but not dispatch; the effect lease covers evidence and
+    /// the native action it authorizes.
+    pub(crate) fn recover_implicit_down_start(
+        &self,
+        address: &Address,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Output {
+        use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
+        let _effect = self.waking.effect(address.clone());
+        let refused = || Output::StartRejected(StartRejection::StartRequired);
+        let unreadable = || Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+        match self.store.implicit_down_start(address, request) {
+            Ok(true) if !self.held() && !self.permaflow_held(address.clone()) => {}
+            Ok(_) => return refused(),
+            Err(_) => return unreadable(),
+        }
+        let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
+            return refused();
+        };
+        let attempt = match self.store.launch_attempt(&request.0) {
+            Ok(Some(attempt))
+                if attempt.launch_request_id == *request
+                    && attempt.launch_profile.launch_request_id == *request
+                    && attempt.launch_profile.address == *address
+                    && attempt.launch_profile.flow_id_option.is_none() =>
+            {
+                attempt
+            }
+            Ok(_) => {
+                eprintln!(
+                    "flow-nexus: implicit Start {} has no exact attempt; pane unknown",
+                    request.0
+                );
+                return refused();
+            }
+            Err(_) => return unreadable(),
+        };
+        let response = self.recover_implicit_attempt(&attempt);
+        self.close_launch_responder(&request.0);
+        response
+    }
+
+    fn recover_implicit_attempt(&self, attempt: &LaunchAttempt) -> Output {
+        use crate::herdr::RecordedLaunchPanePresence;
+        use crate::store::fresh_launch::TracksFreshLaunches;
+        let request = &attempt.launch_request_id;
+        let address = &attempt.launch_profile.address;
+        let keep = |reason: &str| {
+            eprintln!(
+                "flow-nexus: implicit Start {} kept fenced: {reason}",
+                request.0
+            );
+            Output::LaunchPending(attempt.clone())
+        };
+        match self.store.launch_outcome(&request.0) {
+            Ok(Some(outcome)) => return outcome.response(&self.store),
+            Ok(None) => {}
+            Err(_) => return keep("outcome unreadable"),
+        }
+        if !matches!(self.store.fresh_cohort(address), Ok(None))
+            || !matches!(self.store.native_absence(request), Ok(None))
+            || !matches!(self.store.launch_no_pane(request), Ok(None))
+        {
+            return keep("independent proof or custody still outstanding");
+        }
+        let Some(intent) = &attempt.native_launch_intent_option else {
+            return keep("no exact native launch intent; pane unknown");
+        };
+        let stored = match self.store.launch_pane_custody(&request.0) {
+            Ok(Some(pane)) if !pane.orphaned.0 => pane,
+            _ => return keep("no usable recorded pane; pane unknown"),
+        };
+        let mut pane = stored.herdr_pane_binding;
+        if pane.launch_request_id != *request
+            || pane.herdr_session_name != attempt.launch_profile.herdr_session_name
+        {
+            return keep("recorded pane does not match the attempt");
+        }
+        let presence = self
+            .herdr
+            .recorded_launch_pane_presence(&pane, &intent.harness_kind);
+        if presence == RecordedLaunchPanePresence::Unknown {
+            return keep("Herdr cannot prove the recorded pane's state");
+        }
+        if stored.harness_start_requested.0 && presence != RecordedLaunchPanePresence::Present {
+            return keep("Spawn may have been issued; pane evidence alone cannot retry it");
+        }
+        if !stored.harness_start_requested.0
+            && presence != RecordedLaunchPanePresence::Bare
+            && presence != RecordedLaunchPanePresence::Absent
+        {
+            return keep("the pre-Spawn pane reports an unexpected agent");
+        }
+        if attempt.launch_attempt_phase != LaunchAttemptPhase::NativeLaunchIntentRecorded {
+            // A later phase already owns its exact native binding. Check
+            // only durable prompt receipt recovery; never resubmit it.
+            let Some(binding) = &attempt.native_launch_binding_option else {
+                return keep("later attempt has no exact binding");
+            };
+            if !stored.harness_start_requested.0 || binding.herdr_pane_binding != pane {
+                return keep("later attempt has conflicting pane evidence");
+            }
+            if attempt.launch_attempt_phase == LaunchAttemptPhase::PromptObserved {
+                return self.confirmed(&binding.flow_id.0);
+            }
+            if matches!(
+                attempt.launch_attempt_phase,
+                LaunchAttemptPhase::PromptIntentRecorded | LaunchAttemptPhase::PromptAmbiguous
+            ) && let Some(prompt) = &attempt.prompt_delivery_intent_option
+            {
+                use crate::generated::starter::StartupProgress;
+                use crate::herdr::launch::ObservesNativeTargetReceipt;
+                if let Ok(StartupProgress::Received(receipt)) =
+                    self.herdr.observe_native_target_receipt(prompt)
+                    && self.perform(Operation::Record(Record_Data::Delivered(
+                        signal_flow::PromptDeliveryResult::Observed(receipt),
+                    ))) == Outcome::Recorded
+                {
+                    return self.confirmed(&binding.flow_id.0);
+                }
+            }
+            return keep("later attempt remains bound to its existing pane");
+        }
+        let owner = match self.store.reservation_for_launch(request) {
+            Ok(Some(row)) if intent.harness_kind == HarnessKind::Claude && !row.lane_released => {
+                Some(row)
+            }
+            Ok(None) if intent.harness_kind == HarnessKind::Codex => None,
+            _ => return keep("exact Flow identity reservation unavailable"),
+        };
+        let reserved = owner.as_ref().map(|row| row.flow_id.0.clone());
+        let launch = match self.perform(Operation::Compose(attempt.launch_profile.clone())) {
+            Outcome::Composed(launch) => match &reserved {
+                Some(flow_id) => launch.carrying_flow_id(flow_id),
+                None => launch,
+            },
+            _ => return keep("exact launch cannot be composed"),
+        };
+        if launch.launch_profile != attempt.launch_profile
+            || intent.launch_request_id != *request
+            || launch.harness_kind != intent.harness_kind
+            || launch.launch_profile.model_name != intent.model_name
+            || launch.launch_profile.effort != intent.effort
+            || launch.first_prompt_payload.prompt_sha256 != intent.prompt_sha256
+            || launch.system_prompt.system_prompt_sha256 != intent.system_prompt_sha256
+            || launch.part_hashes() != intent.prompt_sha256_vector
+            || launch.binding_matches_launch(&pane).is_err()
+        {
+            return keep("composition or recorded pane differs from native intent");
+        }
+        if let Some(owner) = &owner {
+            use crate::herdr::HerdrCli;
+            use crate::herdr::launch::ClaimsNativeIdentity;
+            use crate::herdr::reservation::ChoosesNativeSession;
+            if self.herdr.flows_root.current().as_path() != Path::new(&owner.flows_root)
+                || self.herdr.reserved_native_session_id(&launch).as_deref()
+                    != Some(owner.native_session_id.0.as_str())
+                || !matches!(
+                    self.herdr.claimed_native_identity(&owner.flow_id.0, &intent.harness_kind),
+                    Ok(identity)
+                        if identity == HerdrCli::canonical_native_identity(&owner.native_session_id.0)
+                )
+            {
+                return keep("the reserved native identity no longer matches");
+            }
+        }
+        if stored.harness_start_requested.0 {
+            let observed = match intent.harness_kind {
+                HarnessKind::Claude => {
+                    self.herdr
+                        .observe_native_binding(&launch, &pane, reserved.as_deref())
+                }
+                HarnessKind::Codex => {
+                    let Ok(Some(thread)) = self.store.opened_thread(&request.0) else {
+                        return keep("Codex has no exact recorded thread");
+                    };
+                    self.herdr
+                        .observe_attached_codex_binding(&launch, &pane, &thread)
+                }
+            };
+            return match observed {
+                Ok(binding) => self.finish_bound_launch(launch, attempt.origin.clone(), binding),
+                Err(_) => keep("present agent does not prove the exact native binding"),
+            };
+        }
+        if !matches!(self.store.opened_thread(&request.0), Ok(None))
+            || Self::authorize_tool_catalog(&launch.harness_kind, &launch.launch_profile.tool_set)
+                .is_err()
+        {
+            return keep("pre-Spawn custody is inconsistent");
+        }
+        let Ok(root) = self.launch_root(address) else {
+            return keep("launch root unreadable");
+        };
+        let Ok(harness_arguments) = self.harness_arguments(address) else {
+            return keep("harness arguments unreadable");
+        };
+        if presence == RecordedLaunchPanePresence::Absent {
+            if !matches!(self.store.consume_absent_implicit_pane(&pane), Ok(true)) {
+                return keep("could not consume the recorded absence");
+            }
+            let (opened, _) = self.open_with_evidence(Open_Data {
+                composed_launch: launch.clone(),
+                root: root.clone(),
+            });
+            let Outcome::Opened(new) = opened else {
+                return keep("retry did not positively record a new pane");
+            };
+            if launch.binding_matches_launch(&new).is_err()
+                || !matches!(
+                    self.store.record_reopened_implicit_pane(&pane, new.clone()),
+                    Ok(true)
+                )
+            {
+                return keep("retry pane receipt could not be recorded");
+            }
+            pane = new;
+        }
+        if !matches!(self.store.recorded_launch_pane(&request.0), Ok(Some(current)) if current == pane)
+        {
+            return keep("recorded pane changed");
+        }
+        self.spawn_in_recorded_pane(
+            launch,
+            attempt.origin.clone(),
+            reserved,
+            root,
+            harness_arguments,
+        )
+    }
+
+    fn spawn_in_recorded_pane(
+        &self,
+        launch: ComposedLaunch,
+        origin: Origin,
+        reserved: Option<String>,
+        root: meta_signal_flow::Root,
+        harness_arguments: Vec<String>,
+    ) -> Output {
+        let persistence = || Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+        let Some(pane) = self
+            .store
+            .request_harness_start(&launch.launch_profile.launch_request_id.0)
+            .unwrap_or(None)
+        else {
+            return persistence();
+        };
+        let pane_launch = PaneLaunch {
+            composed_launch: launch.clone(),
+            root,
+            herdr_pane_binding: pane,
+            flow_id_option: reserved.clone().map(flow_ethos::FlowId),
+            native_session_id_option: None,
+            harness_arguments: crate::generated::operation::HarnessArguments(harness_arguments),
+        };
+        // A Codex Spawn names the thread it opened, idle and titled, that
+        // the TUI attached to; Bind requires that thread, and Submit gives
+        // it its first turn.
+        let (spawned, absence) = self.spawn_with_evidence(pane_launch.clone());
+        let opened = match spawned {
+            Outcome::Spawned(opened) => opened,
+            outcome => {
+                let response = match outcome {
+                    Outcome::Failed(Failed_Data::SpawnRefused(refusal)) => {
+                        Output::StartRejected(StartRejection::HarnessSpawnRefused(refusal))
+                    }
+                    outcome => Self::native_refused(NativeLaunchStage::Spawn, outcome),
+                };
+                if let (Some(proof), Output::StartRejected(rejection)) = (absence, &response) {
+                    return self.refuse_absent_native_launch(
+                        &launch.launch_profile.launch_request_id,
+                        proof,
+                        rejection.clone(),
+                    );
+                }
+                return response;
+            }
+        };
+        let binding = match self.perform(Operation::Bind(PaneLaunch {
+            native_session_id_option: opened,
+            ..pane_launch
+        })) {
+            Outcome::Bound(binding) => binding,
+            outcome => return Self::native_refused(NativeLaunchStage::Bind, outcome),
+        };
+        self.finish_bound_launch(launch, origin, binding)
+    }
+
+    fn finish_bound_launch(
+        &self,
+        launch: ComposedLaunch,
+        origin: Origin,
+        binding: signal_flow::NativeLaunchBinding,
+    ) -> Output {
+        let persistence = || Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+        if self.perform(Operation::Record(Record_Data::Binding(binding.clone())))
+            != Outcome::Recorded
+        {
+            return persistence();
+        }
+        let node = FlowNode {
+            flow_id: binding.flow_id.clone(),
+            session_id: signal_flow::SessionId(binding.native_session_id.0.clone()),
+            harness_kind: binding.harness_kind.clone(),
+            endpoint_selection: EndpointSelection::Unavailable,
+            herdr_route_selection: HerdrRouteSelection::Available(HerdrRoute {
+                herdr_session_name: binding.herdr_pane_binding.herdr_session_name.clone(),
+                herdr_agent_name: binding.herdr_pane_binding.herdr_agent_name.clone(),
+                herdr_pane_id: binding.herdr_pane_binding.herdr_pane_id.clone(),
+                herdr_terminal_id: binding.herdr_pane_binding.herdr_terminal_id.clone(),
+            }),
+            origin,
+            flow_lifecycle: FlowLifecycle::Pending,
+        };
+        if !self.herdr.validate_registration(&node) {
+            return Output::StartRejected(StartRejection::RegistrationRefused(
+                RegistrationRefusal::RouteUnverified,
+            ));
+        }
+        let caller = signal_flow::CallerIdentity {
+            flow_id: binding.flow_id.clone(),
+            aspect: launch.launch_profile.address.aspect.clone(),
+            model_name: launch.launch_profile.model_name.clone(),
+        };
+        let registered = match self.perform(Operation::Register(Register_Data {
+            flow_node: node,
+            caller_identity: caller,
+        })) {
+            Outcome::Registered(node) => node,
+            Outcome::Failed(Failed_Data::ConflictingBinding) => {
+                return Output::StartRejected(StartRejection::RegistrationRefused(
+                    RegistrationRefusal::RoleConflict,
+                ));
+            }
+            _ => {
+                return Output::StartRejected(StartRejection::RegistrationRefused(
+                    RegistrationRefusal::RoleUnrecorded,
+                ));
+            }
+        };
+        let acknowledgement = RegistrationAcknowledgement {
+            launch_request_id: binding.launch_request_id.clone(),
+            flow_id: registered.flow_id.clone(),
+            native_session_id: signal_flow::NativeSessionId(registered.session_id.0.clone()),
+            herdr_pane_binding: binding.herdr_pane_binding.clone(),
+        };
+        // The acknowledgement takes the seat's Address in the same write, so
+        // the seat is identified before its first prompt; an Address taken
+        // meanwhile refuses it.
+        if self.perform(Operation::Record(Record_Data::Acknowledgement(
+            acknowledgement.clone(),
+        ))) != Outcome::Recorded
+        {
+            return match self.store.launch_address_refusal(&launch.launch_profile) {
+                Ok(Some(rejection)) => Output::StartRejected(rejection),
+                _ => persistence(),
+            };
+        }
+        // The claimed Flow names its own pane before any prompt: a new pane
+        // never keeps a title another Flow left behind.
+        match self.perform(Operation::Title(Title_Data {
+            composed_launch: launch.clone(),
+            native_launch_binding: binding.clone(),
+        })) {
+            Outcome::Titled => {}
+            outcome => return Self::native_refused(NativeLaunchStage::Naming, outcome),
+        }
+        let mut delivery_intent =
+            match self
+                .herdr
+                .accept_registration(&launch, &binding, &acknowledgement)
+            {
+                Ok(intent) => intent,
+                Err(refusal) => {
+                    eprintln!(
+                        "flow-nexus: registration of flow {} refused at {refusal:?}: {refusal}",
+                        binding.flow_id.0
+                    );
+                    return Output::StartRejected(StartRejection::RegistrationRefused(
+                        (&refusal).into(),
+                    ));
+                }
+            };
+        // A later part waits for a Stop reported after this one.
+        delivery_intent.stops_reported =
+            signal_flow::StopsReported(self.stops_reported(&binding.flow_id.0));
+        if self.perform(Operation::Record(Record_Data::Delivery(
+            delivery_intent.clone(),
+        ))) != Outcome::Recorded
+        {
+            return Output::StartRejected(StartRejection::IntentPersistenceRefused);
+        }
+        // A dry seat is ready after registration and title; its first
+        // model turn belongs to a later admitted request, not this Start.
+        if launch.first_prompt_payload.prompt_part_vector.is_empty() {
+            return self.confirmed(&binding.flow_id.0);
+        }
+        match self.perform(Operation::Submit(Submit_Data {
+            composed_launch: launch,
+            prompt_delivery_intent: delivery_intent.clone(),
+        })) {
+            Outcome::Submitted(result) => {
+                #[cfg(test)]
+                crate::test_faults::InjectsCrashes::crash_if_armed(
+                    &self.store.faults,
+                    crate::test_faults::CrashPoint::AfterFreshSubmission,
+                );
+                // A transport acceptance alone never names a native turn.
+                // Preserve it as ambiguous unless the harness positively
+                // receipts this exact launch and all submitted prompt parts.
+                use crate::herdr::launch::ObservesNativeTargetReceipt;
+                let result = match result {
+                    signal_flow::PromptDeliveryResult::Ambiguous(intent) => {
+                        match self.herdr.observe_native_target_receipt(&intent) {
+                            Ok(crate::generated::starter::StartupProgress::Received(receipt)) => {
+                                signal_flow::PromptDeliveryResult::Observed(receipt)
+                            }
+                            _ => signal_flow::PromptDeliveryResult::Ambiguous(intent),
+                        }
+                    }
+                    receipt => receipt,
+                };
+                if self.perform(Operation::Record(Record_Data::Delivered(result)))
+                    != Outcome::Recorded
+                {
+                    return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+                }
+                self.confirmed(&binding.flow_id.0)
+            }
+            outcome => Self::native_refused(NativeLaunchStage::Confirm, outcome),
+        }
+    }
+}
+
 /// A Codex launch an earlier Nexus left between opening its thread and
 /// acknowledging its seat is never finished: nothing replays it. At the
 /// unheld Nexus start, before any socket or responder is served, each such
@@ -1711,6 +2006,13 @@ impl ReconcilesPreIntentClaims for RunningNexus {
             {
                 continue;
             }
+            match self.store.implicit_down_start(address, &request) {
+                Ok(false) => {}
+                Ok(true) if matches!(self.store.launch_outcome(&request.0), Ok(Some(_))) => {}
+                // An unsettled implicit Start with no recorded pane must
+                // retain its exact request even if the claim was pre-native.
+                _ => continue,
+            }
             let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
                 continue;
             };
@@ -1728,6 +2030,7 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
         if self.held() {
             return;
         }
+        self.recover_implicit_down_starts();
         let addresses = self
             .store
             .opened_threads()
@@ -2641,6 +2944,15 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
                 Err(_) => continue,
             };
             let interrupted = if outcome.is_none() && held.is_none() {
+                // Marked Starts own their queue until exact recovery; do
+                // not turn a possible adoption into historical cleanup.
+                if !matches!(
+                    self.store
+                        .implicit_down_start(&address, &attempt.launch_request_id),
+                    Ok(false)
+                ) {
+                    continue;
+                }
                 match self.store.launch_is_interrupted(attempt.clone()) {
                     Ok(interrupted) => interrupted,
                     Err(_) => continue,

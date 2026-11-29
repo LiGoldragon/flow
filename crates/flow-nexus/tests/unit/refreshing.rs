@@ -2376,13 +2376,18 @@ fn a_successor_that_cannot_start_answers_refresh_s_own_rejection() {
 /// intent is recorded before the launch and given with the confirmation.
 #[test]
 fn a_launch_ordered_replace_owes_its_successor_until_it_is_confirmed() {
-    let (fixture, profile) =
-        refreshable_with_successor(Continuity::OneShot, flow_ethos::Delivery::Queue);
-    fixture
-        .nexus
-        .store
-        .forget_successor(&seat_address())
-        .unwrap();
+    let (fixture, profile) = refreshable_with_queue(Continuity::OneShot, vec![], true);
+    let at = seat_address();
+    let store = &fixture.nexus.store;
+    let setup = store
+        .successor_intent(&at)
+        .unwrap()
+        .expect("the fixture owes its staged successor");
+    store.forget_successor_without_work(&setup).unwrap();
+    assert!(
+        store.successor_intent(&at).unwrap().is_none(),
+        "the setup intent is gone before Replace"
+    );
     let replaced = fixture.nexus.dispatch(Input::Replace(profile));
     assert!(
         matches!(&replaced, Output::ReapPending(pending) if pending.predecessor.0.0 == CLAUDE_SEAT),

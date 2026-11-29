@@ -10232,3 +10232,335 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
         assert_no_successor_native_calls(&calls);
     }
 }
+
+#[test]
+fn release_start_disposes_only_proved_down_ordered_queue_entries() {
+    for in_flight in [true, false] {
+        retired_order_disposes_its_accepted_queue(false, in_flight);
+    }
+}
+
+#[test]
+fn boot_resume_disposes_only_proved_down_ordered_queue_entries() {
+    for in_flight in [true, false] {
+        retired_order_disposes_its_accepted_queue(true, in_flight);
+    }
+}
+
+fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
+    use crate::Dispatches;
+    use crate::generated::memory::{
+        OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256, RequestState, SeatStanding,
+    };
+    use crate::observe_sends::SendSelection;
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::down::RecordsDown;
+    use crate::store::metaflow::SleepsMetaflows;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::queue_delivery::AccountsQueueDelivery;
+    use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
+    use crate::waking::{PermitsAutomaticSuccessors, WakesInParts};
+    use crate::{CarriesSignalFrames, ServesConnection};
+    use meta_signal_flow::{Input as MetaInput, ParkedLaunchDisposition, ParkedLaunchRelease};
+    use signal_flow::{DeliveryState, Output, PrivateSendResponse, Refusal};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    let mut fixture = NexusFixture::new();
+    let seat = launched_claude_ended_by(&fixture, |_| true);
+    configure_secondary_model(&fixture, "claude-fixture");
+    let calls = fixture.directory.path().join("herdr-calls.log");
+    let at = address(Model::Sol);
+    let predecessor = flow_ethos::FlowId(CLAUDE_SEAT.into());
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        State::Awake(predecessor.clone()),
+        vec![],
+        vec![],
+    ));
+    let mut profile = seat.profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("retired-order-real-queue".into());
+    profile.flow_id_option = Some(predecessor.clone());
+    let Outcome::Composed(composed) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("ordered launch must compose");
+    };
+    let order = OrderedReplacement {
+        address: at.clone(),
+        predecessor: Predecessor(predecessor.0.clone()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile.clone(),
+            origin: Origin::Unbound,
+            prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+        })),
+    };
+    let intent = SuccessorIntent {
+        address: at.clone(),
+        predecessor: order.predecessor.clone(),
+        succession_cause: SuccessionCause::Replace,
+        launch_request_id: profile.launch_request_id.clone(),
+    };
+    fixture
+        .nexus
+        .store
+        .order_replacement(order.clone())
+        .unwrap();
+    fixture.nexus.store.owe_successor(intent.clone()).unwrap();
+    assert!(matches!(
+        fixture
+            .nexus
+            .store
+            .reserve_launch_attempt(&composed, Origin::Unbound),
+        Ok(signal_flow::LaunchAttemptReservation::Reserved(_))
+    ));
+
+    let accept = |sender: &Address, body: &str| {
+        let PrivateSendResponse::SendAccepted(accepted) = fixture
+            .nexus
+            .store
+            .accept_logical_delivery(
+                &at,
+                SentBy::Sender(sender.clone()),
+                Delivery::Queue,
+                Message::Soft(Request::Order(body.into())),
+                None,
+            )
+            .unwrap()
+        else {
+            panic!("delivery must be accepted");
+        };
+        accepted
+    };
+    let first_sender = address(Model::Opus);
+    let second_sender = address(Model::Terra);
+    let first = accept(
+        &first_sender,
+        "first may already be in the predecessor's pane",
+    );
+    let second = accept(
+        &second_sender,
+        "second never reached the predecessor's pane",
+    );
+    assert_ne!(first.logical_delivery_id, second.logical_delivery_id);
+    if boot {
+        if !in_flight {
+            fixture
+                .nexus
+                .store
+                .record_observation(&predecessor.0, Some(SeatStanding::Ended))
+                .unwrap();
+        }
+        fixture.restarted();
+        assert_eq!(
+            fixture.nexus.store.ordered_replacement(&at).unwrap(),
+            Some(order)
+        );
+        assert_eq!(
+            fixture.nexus.store.successor_intent(&at).unwrap(),
+            Some(intent.clone())
+        );
+    } else {
+        assert!(matches!(
+            fixture
+                .nexus
+                .dispatch_meta(MetaInput::HoldPermaflow(at.clone())),
+            meta_signal_flow::Output::PermaflowHeld(_)
+        ));
+    }
+    let store = &fixture.nexus.store;
+    let queued = store.metaflow(&at).unwrap().unwrap().queue.0;
+    assert_eq!(
+        queued
+            .iter()
+            .map(|q| &q.logical_delivery_id)
+            .collect::<Vec<_>>(),
+        [&first.logical_delivery_id, &second.logical_delivery_id]
+    );
+    if in_flight {
+        // Crash-open itself already accounts for pre-open InFlight writes.
+        // In the cold fixture, make this cut after reopening but before the
+        // real recover_wakes pass; the accepted rows and intent were durable.
+        assert!(
+            store
+                .begin_queue_write(&at, &predecessor.0, &queued[..1])
+                .unwrap()
+        );
+        assert_eq!(
+            store
+                .queue_request_state(&first.logical_delivery_id.0)
+                .unwrap(),
+            Some(RequestState::InFlight)
+        );
+    }
+    let first_before = store
+        .logical_delivery_snapshot(&first.logical_delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(first_before.delivery_state, DeliveryState::Queued);
+    if !boot || in_flight {
+        store
+            .record_observation(&predecessor.0, Some(SeatStanding::Ended))
+            .unwrap();
+    }
+    assert!(matches!(
+        store.seat_decision(&predecessor.0).unwrap(),
+        crate::store::current_seat::SeatDecision::Observed(SeatStanding::Ended)
+    ));
+    assert_eq!(
+        store.metaflow(&at).unwrap().unwrap().state,
+        State::Awake(predecessor.clone())
+    );
+
+    if boot {
+        // Exercise the non-Awake recovery branch directly, with exact
+        // predecessor history and no change to either accepted entry.
+        assert!(store.sleep_metaflow(&at, &predecessor.0).unwrap());
+        assert_eq!(store.metaflow(&at).unwrap().unwrap().state, State::Asleep);
+        fixture.nexus.recover_wakes();
+    } else {
+        assert!(matches!(
+            fixture
+                .nexus
+                .dispatch_meta(MetaInput::ReleaseParkedLaunches(ParkedLaunchRelease {
+                    address: at.clone(),
+                    parked_launch_disposition: ParkedLaunchDisposition::Start,
+                    launch_request_id_vector: vec![profile.launch_request_id.clone()],
+                })),
+            meta_signal_flow::Output::ParkedLaunchesReleased(_)
+        ));
+    }
+
+    let after = store.metaflow(&at).unwrap().unwrap();
+    assert_eq!(after.state, State::Asleep);
+    assert_eq!(after.past.0.last(), Some(&predecessor));
+    assert!(store.ordered_replacement(&at).unwrap().is_none());
+    assert_eq!(
+        store.launch_outcome(&profile.launch_request_id.0).unwrap(),
+        Some(crate::store::LaunchOutcome::StartRejected(
+            signal_flow::StartRejection::StartRequired
+        ))
+    );
+    let second_after = store
+        .logical_delivery_snapshot(&second.logical_delivery_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(second_after.request_id, second.request_id);
+    assert_eq!(second_after.sent_by, SentBy::Sender(second_sender.clone()));
+    assert_eq!(
+        second_after.delivery_state,
+        DeliveryState::Failed(Refusal::Asleep)
+    );
+    assert_eq!(
+        store
+            .queue_request_state(&second.logical_delivery_id.0)
+            .unwrap(),
+        Some(RequestState::Parked)
+    );
+
+    let (peer, mut observer) = UnixStream::pair().unwrap();
+    observer
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let (opened, failed) = std::thread::scope(|scope| {
+        let nexus = &fixture.nexus;
+        let cursor = second.delivery_cursor.0;
+        let server = scope.spawn(move || {
+            crate::Connection {
+                peer,
+                process: None,
+            }
+            .serve_sends(
+                nexus,
+                &SendSelection::Sent(SentBy::Sender(second_sender)),
+                Some(cursor),
+            )
+        });
+        let opened = observer.read_response();
+        let failed = observer.read_response();
+        drop(observer);
+        let _ = server.join().unwrap();
+        (opened.unwrap(), failed.unwrap())
+    });
+    assert!(matches!(opened, Output::SendsObserved(_)), "{opened:?}");
+    assert_eq!(
+        failed,
+        Output::Failed(signal_flow::VisibleSendFailure::Admitted(
+            signal_flow::VisibleSendFailure_Admitted_Data {
+                request_id: second.request_id,
+                visible_send_failure_reason:
+                    signal_flow::VisibleSendFailureReason::RecipientUnavailable(at.clone()),
+            },
+        ))
+    );
+
+    let rival = signal_flow::LaunchRequestId("different-start".into());
+    if in_flight {
+        assert_eq!(&after.queue.0, &queued[..1]);
+        assert_eq!(
+            store
+                .queue_request_state(&first.logical_delivery_id.0)
+                .unwrap(),
+            Some(RequestState::InFlight)
+        );
+        assert_eq!(
+            store
+                .logical_delivery_snapshot(&first.logical_delivery_id)
+                .unwrap(),
+            Some(first_before)
+        );
+        assert_eq!(store.successor_intent(&at).unwrap(), Some(intent.clone()));
+        assert!(fixture.nexus.unresolved_successor(&at, &rival).unwrap());
+        assert!(
+            fixture
+                .nexus
+                .unresolved_successor(&at, &intent.launch_request_id)
+                .unwrap()
+        );
+
+        // Public Start cannot claim this address while the possible write
+        // and its exact successor still own the queue.
+        assert!(store.down(&at).unwrap().is_none());
+        assert_eq!(
+            fixture
+                .nexus
+                .dispatch(signal_flow::Input::Start(at.clone())),
+            Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+        );
+        assert!(store.down(&at).unwrap().is_none());
+
+        // Accounting for the possible write is an independent terminal
+        // disposition. Only then is it safe to unlink the exact intent.
+        assert!(
+            store
+                .finish_queue_write(
+                    &at,
+                    &predecessor.0,
+                    &queued[..1],
+                    Some(DeliveryState::Uncertain),
+                )
+                .unwrap()
+        );
+        assert!(matches!(fixture.nexus.take_up_owed(intent), AtStop::Idle));
+        assert_eq!(
+            store
+                .logical_delivery_snapshot(&first.logical_delivery_id)
+                .unwrap()
+                .unwrap()
+                .delivery_state,
+            DeliveryState::Uncertain
+        );
+    } else {
+        assert!(after.queue.0.is_empty());
+        assert_eq!(
+            store
+                .logical_delivery_snapshot(&first.logical_delivery_id)
+                .unwrap()
+                .unwrap()
+                .delivery_state,
+            DeliveryState::Failed(Refusal::Asleep)
+        );
+    }
+    assert!(store.successor_intent(&at).unwrap().is_none());
+    assert!(!fixture.nexus.unresolved_successor(&at, &rival).unwrap());
+    assert_no_successor_native_calls(&calls);
+}

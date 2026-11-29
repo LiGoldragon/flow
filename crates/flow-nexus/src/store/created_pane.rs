@@ -10,7 +10,8 @@ impl EngineRecord for StoredLaunchPane {
 }
 
 /// Records the exact pane created for an intent before the harness is asked
-/// to start.  The record is one-shot and is never replaced by a retry.
+/// to start. The ordinary record is one-shot; only an exact implicit Start
+/// with positive pre-Spawn pane absence may consume it and record a replacement.
 pub trait RecordsCreatedLaunchPane {
     fn record_created_launch_pane(&self, pane: HerdrPaneBinding) -> Result<bool, StoreError>;
     fn request_harness_start(
@@ -18,6 +19,16 @@ pub trait RecordsCreatedLaunchPane {
         launch_request_id: &str,
     ) -> Result<Option<HerdrPaneBinding>, StoreError>;
     fn orphan_launch_pane(&self, launch_request_id: &str) -> Result<bool, StoreError>;
+    /// Consume the authority of a positively absent pre-Spawn pane before a
+    /// retry can Open. The caller holds the exact launch-effect lease.
+    fn consume_absent_implicit_pane(&self, pane: &HerdrPaneBinding) -> Result<bool, StoreError>;
+    /// The invocation that consumed the old pane may record the result of
+    /// its one Open. A later invocation must not use the orphan as evidence.
+    fn record_reopened_implicit_pane(
+        &self,
+        old: &HerdrPaneBinding,
+        new: HerdrPaneBinding,
+    ) -> Result<bool, StoreError>;
 }
 
 /// Reads only a recoverable created pane. An orphan remains durable but is
@@ -33,6 +44,10 @@ pub trait ReadsCreatedLaunchPane {
         &self,
         launch_request_id: &str,
     ) -> Result<Option<HerdrPaneBinding>, StoreError>;
+    fn launch_pane_custody(
+        &self,
+        launch_request_id: &str,
+    ) -> Result<Option<StoredLaunchPane>, StoreError>;
 }
 
 impl RecordsCreatedLaunchPane for FlowStore {
@@ -93,6 +108,54 @@ impl RecordsCreatedLaunchPane for FlowStore {
         self.mutate_launch_pane(stored)?;
         Ok(true)
     }
+
+    fn consume_absent_implicit_pane(&self, pane: &HerdrPaneBinding) -> Result<bool, StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(mut stored) = self.pre_spawn_implicit_pane(pane)? else {
+            return Ok(false);
+        };
+        if stored.orphaned.0 {
+            return Ok(false);
+        }
+        stored.orphaned.0 = true;
+        self.mutate_launch_pane(stored)?;
+        Ok(true)
+    }
+
+    fn record_reopened_implicit_pane(
+        &self,
+        old: &HerdrPaneBinding,
+        new: HerdrPaneBinding,
+    ) -> Result<bool, StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(mut stored) = self.pre_spawn_implicit_pane(old)? else {
+            return Ok(false);
+        };
+        if !stored.orphaned.0
+            || new.launch_request_id != old.launch_request_id
+            || new.herdr_session_name != old.herdr_session_name
+            || new.herdr_agent_name != old.herdr_agent_name
+        {
+            return Ok(false);
+        }
+        #[cfg(test)]
+        if crate::test_faults::InjectsCrashes::refused_now(
+            &self.faults,
+            crate::test_faults::RefusedWrite::CreatedLaunchPane,
+        ) {
+            return Err(StoreError::StateInvariant);
+        }
+        stored.herdr_pane_binding = new;
+        stored.orphaned.0 = false;
+        self.mutate_launch_pane(stored)?;
+        Ok(true)
+    }
 }
 
 impl ReadsCreatedLaunchPane for FlowStore {
@@ -113,14 +176,50 @@ impl ReadsCreatedLaunchPane for FlowStore {
             .stored_launch_pane(launch_request_id)?
             .map(|row| row.herdr_pane_binding))
     }
+
+    fn launch_pane_custody(
+        &self,
+        launch_request_id: &str,
+    ) -> Result<Option<StoredLaunchPane>, StoreError> {
+        self.stored_launch_pane(launch_request_id)
+    }
 }
 
 trait StoresCreatedLaunchPane {
     fn stored_launch_pane(&self, id: &str) -> Result<Option<StoredLaunchPane>, StoreError>;
     fn mutate_launch_pane(&self, pane: StoredLaunchPane) -> Result<(), StoreError>;
+    fn pre_spawn_implicit_pane(
+        &self,
+        pane: &HerdrPaneBinding,
+    ) -> Result<Option<StoredLaunchPane>, StoreError>;
 }
 
 impl StoresCreatedLaunchPane for FlowStore {
+    fn pre_spawn_implicit_pane(
+        &self,
+        pane: &HerdrPaneBinding,
+    ) -> Result<Option<StoredLaunchPane>, StoreError> {
+        use super::down::RecordsDown;
+        use super::opened_thread::RecordsOpenedThreads;
+        let request = &pane.launch_request_id;
+        let Some(attempt) = self.launch_attempt(&request.0)? else {
+            return Ok(None);
+        };
+        if attempt.launch_request_id != *request
+            || attempt.launch_attempt_phase != LaunchAttemptPhase::NativeLaunchIntentRecorded
+            || attempt.native_launch_binding_option.is_some()
+            || attempt.launch_profile.herdr_session_name != pane.herdr_session_name
+            || !self.implicit_down_start(&attempt.launch_profile.address, request)?
+            || self.launch_outcome(&request.0)?.is_some()
+            || self.opened_thread(&request.0)?.is_some()
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .stored_launch_pane(&request.0)?
+            .filter(|row| !row.harness_start_requested.0 && row.herdr_pane_binding == *pane))
+    }
+
     fn stored_launch_pane(
         &self,
         launch_request_id: &str,

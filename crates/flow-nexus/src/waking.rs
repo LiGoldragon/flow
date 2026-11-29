@@ -978,8 +978,8 @@ pub(crate) trait PermitsAutomaticSuccessors {
         &self,
         intent: &SuccessorIntent,
     ) -> Result<(), crate::store::StoreError>;
-    /// Exact unresolved successor other than the proposed launch at this
-    /// address. A rejected outcome is not itself proof of native teardown.
+    /// Queue custody, or an exact unresolved successor other than the
+    /// proposed launch. A rejection is not proof of native teardown.
     fn unresolved_successor(
         &self,
         address: &Address,
@@ -1006,13 +1006,6 @@ trait ReadsSuccessorCustody {
     fn reconcile_historical_wake(
         &self,
         address: &Address,
-    ) -> Result<bool, crate::store::StoreError>;
-
-    /// A definitive predecessor end still ties its accepted queue to this
-    /// replacement; do not forget the intent or pass the queue to a Start.
-    fn down_successor_queue(
-        &self,
-        intent: &SuccessorIntent,
     ) -> Result<bool, crate::store::StoreError>;
 }
 
@@ -1099,37 +1092,6 @@ impl ReadsSuccessorCustody for RunningNexus {
         self.store.reconcile_fresh(&claim)?;
         Ok(self.store.fresh_cohort(address)?.is_some())
     }
-
-    fn down_successor_queue(
-        &self,
-        intent: &SuccessorIntent,
-    ) -> Result<bool, crate::store::StoreError> {
-        use crate::generated::memory::SeatStanding;
-        use crate::store::current_seat::SeatDecision;
-        if intent.succession_cause == SuccessionCause::Exit {
-            return Ok(false);
-        }
-        let Some(metaflow) = self.store.metaflow(&intent.address)? else {
-            return Ok(false);
-        };
-        if metaflow.queue.0.is_empty() {
-            return Ok(false);
-        }
-        Ok(match metaflow.state {
-            flow_ethos::State::Asleep => metaflow
-                .past
-                .0
-                .last()
-                .is_some_and(|id| id.0 == intent.predecessor.0),
-            flow_ethos::State::Awake(id) if id.0 == intent.predecessor.0 => {
-                matches!(
-                    self.store.seat_decision(&id.0)?,
-                    SeatDecision::Observed(SeatStanding::Ended)
-                )
-            }
-            _ => false,
-        })
-    }
 }
 
 impl PermitsAutomaticSuccessors for RunningNexus {
@@ -1191,19 +1153,7 @@ impl PermitsAutomaticSuccessors for RunningNexus {
         } else if !reservation_clear {
             return Ok(());
         }
-        if self.down_successor_queue(intent)? {
-            use crate::store::logical_delivery::RecordsQueueWrites;
-            if !self
-                .store
-                .reject_down_queue(&intent.address, &intent.predecessor.0)?
-            {
-                return Ok(());
-            }
-        }
-        if self.store.successor_intent(&intent.address)?.as_ref() == Some(intent) {
-            self.store.forget_successor(&intent.address)?;
-        }
-        Ok(())
+        self.store.settle_successor_queue(intent)
     }
 
     fn unresolved_successor(
@@ -1214,11 +1164,16 @@ impl PermitsAutomaticSuccessors for RunningNexus {
         let Some(intent) = self.store.successor_intent(address)? else {
             return Ok(false);
         };
+        use crate::store::down::RecordsDown;
+        if self.store.successor_queue_fenced(&intent)?
+            && !self.store.implicit_down_start(address, launch_request_id)?
+        {
+            return Ok(true);
+        }
         if intent.launch_request_id == *launch_request_id {
             return Ok(false);
         }
-        if self.down_successor_queue(&intent)?
-            || self.protected_parked_successor(&intent.launch_request_id)?
+        if self.protected_parked_successor(&intent.launch_request_id)?
             || self
                 .store
                 .pre_intent_claim_pending(&intent.launch_request_id)?
@@ -1623,6 +1578,18 @@ impl SleepsAndWakesSeats for RunningNexus {
                             if matches!(self.store.address_hold(&current.0), Ok(None)) {
                                 let _ = self.forget_pre_native_successor(&intent);
                             }
+                        }
+                        flow_ethos::State::Asleep
+                            if intent.succession_cause == SuccessionCause::Replace
+                                && metaflow
+                                    .past
+                                    .0
+                                    .last()
+                                    .is_some_and(|id| id.0 == intent.predecessor.0) =>
+                        {
+                            // Retire the exact order before disposing of its
+                            // queue. take_up_owed takes its own effect leases.
+                            owed.push(intent);
                         }
                         flow_ethos::State::Asleep => {
                             let _ = self.forget_pre_native_successor(&intent);

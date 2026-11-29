@@ -36,7 +36,10 @@ a94b954878d5faa11423c7568a786b54929167dc (receipt
 The broad recovery sweep found two configuration tests that matched a
 positional suffix before the new family existed. The test-only follow-up
 re-reads typed fields; both corrected tests passed individually, and the
-stock two-server gate was rerun above.
+stock two-server gate was rerun above. The exact corrected revision's
+Prometheus Flow Nexus recovery suite then passed: 1,158 passed, zero
+failed, 11 ignored (the stock two-server case ran separately).
+Receipt: /nix/store/zdl70ggjk5vkakx1j6ln6lwdm0s5fw1k-check-flow-nexus.
 
 To close the Herdr findings, the launch selector must be distinct from the
 logical session and point to a pinned server generation. Admission must pin

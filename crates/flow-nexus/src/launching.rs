@@ -16,7 +16,8 @@ use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
 use crate::performing::ClassifiesNativeLaunchFailure;
 use crate::performing::{
-    Performs, PerformsOpenWithEvidence, PerformsSpawnWithEvidence, ReleasesLaunchReservations,
+    Performs, PerformsInParts, PerformsOpenWithEvidence, PerformsSpawnWithEvidence,
+    ReleasesLaunchReservations,
 };
 use crate::send_tool::{AdmitsLiveReplacement, KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::ManagesMetaflowState;
@@ -38,6 +39,7 @@ use crate::store::metaflow::TakesLaunchAddress;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence, NativeAbsenceRecord};
 use crate::store::opened_thread::RecordsOpenedThreads;
+use crate::store::ordered_replacement::{OrderedReplacement, OrdersReplacements};
 use crate::store::unbegun_launch::TracksUnbegunLaunches;
 use crate::store::{
     AnnouncesLaunchChanges, ReadsCreatedLaunchPane, RecordsCreatedLaunchPane,
@@ -168,7 +170,15 @@ impl AdmitsLaunch for RunningNexus {
 /// reaps the predecessor before the successor becomes routable.
 pub trait LaunchesFlows {
     /// Runs or resumes the launch a profile names, for its origin.
-    fn start(&self, profile: LaunchProfile, origin: Origin) -> Output;
+    fn start(&self, profile: LaunchProfile, origin: Origin) -> Output {
+        self.start_with_order(profile, origin, None)
+    }
+    fn start_with_order(
+        &self,
+        profile: LaunchProfile,
+        origin: Origin,
+        order: Option<&OrderedReplacement>,
+    ) -> Output;
     /// The recorded outcome of a request already settled, or None.
     fn settled(&self, profile: &LaunchProfile) -> Option<Output>;
     /// Records what a Start-path response settles, completing a replacement.
@@ -180,7 +190,15 @@ pub trait LaunchesFlows {
         turn: &std::sync::MutexGuard<'_, ()>,
     ) -> Output;
     /// Starts the successor through the Start path, then replaces.
-    fn replace(&self, profile: LaunchProfile, origin: Origin) -> Output;
+    fn replace(&self, profile: LaunchProfile, origin: Origin) -> Output {
+        self.replace_with_order(profile, origin, None)
+    }
+    fn replace_with_order(
+        &self,
+        profile: LaunchProfile,
+        origin: Origin,
+        order: Option<&OrderedReplacement>,
+    ) -> Output;
     /// Answers once: the outcome, else the pending attempt.
     fn launch_status(&self, launch_request_id: &str) -> Output;
     /// Everything a new launch does after Reserve, from the native intent
@@ -370,8 +388,23 @@ impl AnswersLegacyParkedLaunch for RunningNexus {
 }
 
 impl LaunchesFlows for RunningNexus {
-    fn start(&self, mut profile: LaunchProfile, origin: Origin) -> Output {
+    fn start_with_order(
+        &self,
+        mut profile: LaunchProfile,
+        origin: Origin,
+        order: Option<&OrderedReplacement>,
+    ) -> Output {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
+        if let Some(order) = order {
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            match self.store.ordered_launch_matches(order, &profile, &origin) {
+                Ok(true) => {}
+                Ok(false) => return Output::StartRejected(StartRejection::LaunchRequestConflict),
+                Err(_) => {
+                    return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+                }
+            }
+        }
         let _effect = self.waking.effect(profile.address.clone());
         use crate::store::down::{DownPhase, RecordsDown};
         match self.store.down(&profile.address) {
@@ -771,7 +804,7 @@ impl LaunchesFlows for RunningNexus {
             origin: origin.clone(),
         };
         if self.permaflow_held(launch.launch_profile.address.clone()) {
-            return match self.perform(Operation::ParkLaunch(reservation)) {
+            return match self.park_with_order(reservation, order) {
                 Outcome::Reserved(Reserved_Data {
                     launch_attempt_reservation:
                         LaunchAttemptReservation::Reserved(attempt)
@@ -786,7 +819,7 @@ impl LaunchesFlows for RunningNexus {
             };
         }
         // A Claude identity is claimed only when the parked launch executes.
-        let reserved = match self.perform(Operation::Reserve(reservation)) {
+        let reserved = match self.reserve(reservation, order) {
             Outcome::Reserved(Reserved_Data {
                 launch_attempt_reservation: LaunchAttemptReservation::Reserved(_),
                 flow_id_option,
@@ -1257,7 +1290,12 @@ impl LaunchesFlows for RunningNexus {
         }
     }
 
-    fn replace(&self, mut profile: LaunchProfile, origin: Origin) -> Output {
+    fn replace_with_order(
+        &self,
+        mut profile: LaunchProfile,
+        origin: Origin,
+        order: Option<&OrderedReplacement>,
+    ) -> Output {
         profile.herdr_session_name = match self.launch_session() {
             Ok(session) => session,
             Err(_) => {
@@ -1280,6 +1318,18 @@ impl LaunchesFlows for RunningNexus {
                 StartRejection::LaunchPersistenceRefused,
             ))
         };
+        if let Some(order) = order {
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            match self.store.ordered_launch_matches(order, &profile, &origin) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return refused(ReplaceRejection::LaunchRefused(
+                        StartRejection::LaunchRequestConflict,
+                    ));
+                }
+                Err(_) => return persistence(),
+            }
+        }
         let launch_request_id = profile.launch_request_id.clone();
         let settle_replacement = |response| {
             #[cfg(test)]
@@ -1307,7 +1357,7 @@ impl LaunchesFlows for RunningNexus {
                 if let Some(settled) = self.settled(&profile) {
                     return Self::as_replacement(settled);
                 }
-                let response = self.start(profile, origin);
+                let response = self.start_with_order(profile, origin, order);
                 return settle_replacement(response);
             }
             Ok(None) => {}
@@ -1366,7 +1416,7 @@ impl LaunchesFlows for RunningNexus {
         {
             return persistence();
         }
-        let response = self.start(profile, origin);
+        let response = self.start_with_order(profile, origin, order);
         settle_replacement(response)
     }
 
@@ -2481,8 +2531,26 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
             ) {
                 continue;
             }
+            let order = match self
+                .store
+                .ordered_launch_request(&marker.launch_request_id.0)
+            {
+                Ok(order) => order,
+                Err(_) => continue,
+            };
+            if order.as_ref().is_some_and(|order| {
+                !matches!(
+                    self.running_predecessor(&order.address, &order.predecessor.0),
+                    Ok(true)
+                )
+            }) {
+                // Held still owns the attempt; it is not authority to
+                // start a replacement without its predecessor.
+                continue;
+            }
             drop(turn);
-            let response = self.start(attempt.launch_profile, attempt.origin);
+            let response =
+                self.start_with_order(attempt.launch_profile, attempt.origin, order.as_ref());
             turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
             if response == Output::StartRejected(StartRejection::LaunchRequestConflict) {
                 // This is the stored parked profile, not a conflicting caller.

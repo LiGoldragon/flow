@@ -21,14 +21,21 @@ impl ObservesCurrentSeats for RunningNexus {
         // Cut addresses cannot regain launch authority as a side effect
         // of takeover. Leave their queues and audit intact.
         use crate::generated::overriding::ParksHeldLaunches;
+        use crate::send_tool::KeepsLaunchEffects;
         use crate::store::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
         use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
         use crate::store::ordered_replacement::{NamesOrderedLaunch, OrdersReplacements};
         use crate::store::successor::OwesSuccessors;
         use crate::store::unbegun_launch::TracksUnbegunLaunches;
         use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
+        use crate::waking::HoldsWakingMetaflows;
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         for held in self.store.held_launches()? {
             if let Some(attempt) = self.store.launch_attempt(&held.launch_request_id.0)?
+                && self
+                    .store
+                    .ordered_launch_request(&held.launch_request_id.0)?
+                    .is_none()
                 && !self.store.has_external_claim(&held.launch_request_id)?
                 && !self
                     .store
@@ -57,6 +64,9 @@ impl ObservesCurrentSeats for RunningNexus {
         }
         for intent in self.store.successor_intents()? {
             if self.store.metaflow_declaration(&intent.address)?.is_none()
+                // Leave exact ordered custody to the same atomic retirement
+                // that disposes of its order and proven plain reservation.
+                && self.store.ordered_launch_request(&intent.launch_request_id.0)?.is_none()
                 && !self
                     .store
                     .pre_intent_claim_pending(&intent.launch_request_id)?
@@ -79,9 +89,23 @@ impl ObservesCurrentSeats for RunningNexus {
                 continue;
             }
             if self.store.metaflow_declaration(&order.address)?.is_none() {
-                self.store.forget_ordered_replacement(&order)?;
+                let Some(_admission) = self.waking.hold(&order.address) else {
+                    continue;
+                };
+                if let Some(launch) = order.ordered_launch() {
+                    let Some(_effect) = self
+                        .launch_calls
+                        .try_effect(&launch.launch_profile.launch_request_id.0)
+                    else {
+                        continue;
+                    };
+                    self.store.retire_lost_ordered_replacement(&order)?;
+                } else {
+                    self.store.forget_ordered_replacement(&order)?;
+                }
             }
         }
+        drop(turn);
         for seat in self.store.list_metaflows()? {
             if let flow_ethos::State::Awake(id) = seat.state
                 && let Some(node) = self.store.flow_node(&id.0)?

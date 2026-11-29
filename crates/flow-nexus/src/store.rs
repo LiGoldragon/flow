@@ -4496,6 +4496,9 @@ impl RecordsNativeLaunchIntent for FlowStore {
             return Ok(false);
         }
         let request = intent.launch_request_id.clone();
+        if self.launch_outcome(&request.0)?.is_some() {
+            return Ok(false);
+        }
         if self.has_parked_origin(&request)?
             && !matches!(self.launch_claim(&request)?, Some(claim)
                 if intent.harness_kind == HarnessKind::Claude

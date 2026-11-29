@@ -48,8 +48,13 @@ before handing back custody:
   re-claim or replay Open.
 - Superseding or forgetting a positively untouched current order retires
   its exact launch proof, permit and matching owed successor together.
-  Neither a legacy unknown nor a begun launch can be retired as untouched,
-  and no other request's successor is retracted.
+  After predecessor loss, a plain Reserved attempt with the same positive
+  proof settles as `StartRequired` in that commit. Its attempt remains as
+  history; an actual Held disposition or ambiguous legacy or begun custody
+  does not become an untouched reservation. No other request's successor
+  is retracted. Recovery takes the address admission and exact launch-effect
+  lease before retiring; an ordered invocation must still present its
+  exact order, proof and permit in the Reserve admission.
 
 | Boundary and source | Result | Evidence and custody |
 | --- | --- | --- |

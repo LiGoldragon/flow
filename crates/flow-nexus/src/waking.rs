@@ -1881,6 +1881,12 @@ pub(crate) trait WaitsForRestToReplace {
     /// successor owed until confirmed, started and confirmed, then its
     /// predecessor reaped. Takes the gate.
     fn replace_owed(&self, profile: LaunchProfile, origin: Origin) -> Output;
+    fn replace_owed_with_order(
+        &self,
+        profile: LaunchProfile,
+        origin: Origin,
+        order: Option<&OrderedReplacement>,
+    ) -> Output;
     /// Whether Flow already holds an attempt, an outcome or a replacement of
     /// this launch request.
     fn launch_known(&self, launch_request_id: &str) -> bool;
@@ -2077,6 +2083,15 @@ impl WaitsForRestToReplace for RunningNexus {
     }
 
     fn replace_owed(&self, profile: LaunchProfile, origin: Origin) -> Output {
+        self.replace_owed_with_order(profile, origin, None)
+    }
+
+    fn replace_owed_with_order(
+        &self,
+        profile: LaunchProfile,
+        origin: Origin,
+        ordered: Option<&OrderedReplacement>,
+    ) -> Output {
         use signal_flow::{ReplaceRejection, StartRejection};
         let address = profile.address.clone();
         let turn = self
@@ -2088,6 +2103,38 @@ impl WaitsForRestToReplace for RunningNexus {
                 StartRejection::LaunchRequestConflict,
             ))
         };
+        let captured;
+        let ordered = if let Some(order) = ordered {
+            if !matches!(self.store.ordered_replacement(&address), Ok(Some(current)) if current == *order)
+            {
+                return conflict();
+            }
+            Some(order)
+        } else {
+            captured = match self
+                .store
+                .ordered_launch_request(&profile.launch_request_id.0)
+            {
+                Ok(order) => order,
+                Err(_) => {
+                    return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                        StartRejection::LaunchPersistenceRefused,
+                    ));
+                }
+            };
+            captured.as_ref()
+        };
+        if ordered.is_some_and(|order| {
+            order.address != address
+                || profile.flow_id_option.as_ref().map(|id| id.0.as_str())
+                    != Some(order.predecessor.0.as_str())
+                || order.ordered_launch().is_none_or(|launch| {
+                    launch.launch_profile.launch_request_id != profile.launch_request_id
+                        || launch.origin != origin
+                })
+        }) {
+            return conflict();
+        }
         use crate::launching::AnswersLegacyParkedLaunch;
         use crate::store::unbegun_launch::TracksUnbegunLaunches;
         if !matches!(
@@ -2107,6 +2154,22 @@ impl WaitsForRestToReplace for RunningNexus {
                     || attempt.launch_profile.flow_id_option != profile.flow_id_option =>
             {
                 return conflict();
+            }
+            Ok(_) => {}
+            Err(_) => {
+                return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                    StartRejection::LaunchPersistenceRefused,
+                ));
+            }
+        }
+        use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
+        match self.store.launch_outcome(&profile.launch_request_id.0) {
+            Ok(Some(LaunchOutcome::StartRejected(StartRejection::StartRequired))) => {
+                // This exact reservation was already handed back. A replay
+                // only reads its result; it cannot compete for the intent
+                // now owed to another request.
+                drop(turn);
+                return self.replace_with_order(profile, origin, ordered);
             }
             Ok(_) => {}
             Err(_) => {
@@ -2165,9 +2228,14 @@ impl WaitsForRestToReplace for RunningNexus {
             ));
         }
         drop(turn);
-        let response = self.replace(profile, origin);
+        let request = profile.launch_request_id.clone();
+        let response = self.replace_with_order(profile, origin, ordered);
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-        self.settle_owed(&address, &response);
+        if matches!(self.store.successor_intent(&address), Ok(Some(intent))
+            if intent.launch_request_id == request)
+        {
+            self.settle_owed(&address, &response);
+        }
         response
     }
 
@@ -2198,6 +2266,7 @@ impl WaitsForRestToReplace for RunningNexus {
         let Some(lock) = self.waking.hold(&address) else {
             return AtStop::Kept(KeptAtStop::Waking);
         };
+        let mut lease = Some(lock);
         let ordered_request = order
             .ordered_launch()
             .map(|launch| launch.launch_profile.launch_request_id.clone());
@@ -2212,7 +2281,7 @@ impl WaitsForRestToReplace for RunningNexus {
             ReplacementOrder::Restart => {
                 let _ = self.store.forget_ordered_replacement(&processed_order);
                 drop(turn);
-                drop(lock);
+                drop(lease);
                 let response = crate::restarting::RestartsFlows::restart_at_idle_event(
                     self,
                     &order.predecessor.0,
@@ -2228,7 +2297,7 @@ impl WaitsForRestToReplace for RunningNexus {
                 signal_flow::FlowId(order.predecessor.0),
                 &caller,
                 turn,
-                lock,
+                lease.take().expect("ordered refresh owns its address"),
             ),
             ReplacementOrder::Launch(launch) => {
                 drop(turn);
@@ -2237,10 +2306,7 @@ impl WaitsForRestToReplace for RunningNexus {
                     origin,
                     ..
                 } = *launch;
-                let response = self.replace_owed(launch_profile, origin);
-                drop(lock);
-                self.wake_deferred();
-                response
+                self.replace_owed_with_order(launch_profile, origin, Some(&processed_order))
             }
         };
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
@@ -2249,6 +2315,11 @@ impl WaitsForRestToReplace for RunningNexus {
             .is_none_or(|request| matches!(self.store.pre_intent_claim_pending(request), Ok(false)))
         {
             let _ = self.store.forget_ordered_replacement(&processed_order);
+        }
+        drop(_turn);
+        drop(lease);
+        if ordered_request.is_some() {
+            self.wake_deferred();
         }
         match response {
             Output::Refreshed(_) | Output::Replaced(_) => AtStop::Refreshed(address),
@@ -2282,16 +2353,30 @@ impl WaitsForRestToReplace for RunningNexus {
                     continue;
                 }
                 match self.store.metaflow(&order.address) {
-                    Ok(Some(metaflow)) => match metaflow.state {
-                        flow_ethos::State::Awake(current) if current.0 == order.predecessor.0 => {
-                            resting.push(current);
-                        }
-                        flow_ethos::State::Asleep | flow_ethos::State::Awake(_) => {
+                    Ok(Some(Metaflow {
+                        state: flow_ethos::State::Awake(current),
+                        ..
+                    })) if current.0 == order.predecessor.0 => {
+                        resting.push(current);
+                    }
+                    Ok(_) => {
+                        // The ordered invocation holds this same admission
+                        // across Replace/Start, including before Reserve.
+                        // An exact native-effect owner also precludes recovery.
+                        let Some(_admission) = self.waking.hold(&order.address) else {
+                            continue;
+                        };
+                        if let Some(launch) = order.ordered_launch() {
+                            let Some(_effect) = self
+                                .launch_calls
+                                .try_effect(&launch.launch_profile.launch_request_id.0)
+                            else {
+                                continue;
+                            };
+                            let _ = self.store.retire_lost_ordered_replacement(&order);
+                        } else {
                             let _ = self.store.forget_ordered_replacement(&order);
                         }
-                    },
-                    Ok(None) => {
-                        let _ = self.store.forget_ordered_replacement(&order);
                     }
                     Err(_) => {}
                 }
@@ -3045,13 +3130,27 @@ impl WakesInParts for RunningNexus {
                     Ok(outcome) => outcome,
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 };
+                let order = match self
+                    .store
+                    .ordered_launch_request(&intent.launch_request_id.0)
+                {
+                    Ok(order) => order,
+                    Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+                };
                 drop(turn);
                 let response = match outcome {
                     Some(outcome) => outcome.response(&self.store),
-                    None => self.replace(attempt.launch_profile, attempt.origin),
+                    None => self.replace_with_order(
+                        attempt.launch_profile,
+                        attempt.origin,
+                        order.as_ref(),
+                    ),
                 };
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                self.settle_owed(&address, &response);
+                if matches!(self.store.successor_intent(&address), Ok(Some(current)) if current == intent)
+                {
+                    self.settle_owed(&address, &response);
+                }
                 match response {
                     Output::Replaced(_) => AtStop::Refreshed(address),
                     Output::ReapPending(pending) => AtStop::ReapPending(Box::new(pending)),

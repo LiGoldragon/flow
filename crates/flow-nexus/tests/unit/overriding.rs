@@ -1516,6 +1516,423 @@ fn begun_order_retires_without_retiring_launch_custody() {
 }
 
 #[test]
+fn lost_predecessor_settles_only_an_exact_plain_ordered_reservation() {
+    use crate::generated::memory::{
+        LaunchOutcome, OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256,
+        SuccessionCause, SuccessorIntent,
+    };
+    use crate::generated::operation::{Operation, Outcome};
+    use crate::performing::Performs;
+    use crate::send_tool::KeepsLaunchEffects;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::successor::OwesSuccessors;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+    use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome, ReservesLaunchAttempt};
+    use crate::waking::{HoldsWakingMetaflows, WaitsForRestToReplace};
+
+    for other_successor in [false, true] {
+        let mut fixture = NexusFixture::new();
+        resting_seat(&fixture);
+        let world = fixture.fresh_claude_world();
+        let mut profile = ended_claude(&fixture).profile;
+        profile.launch_request_id = signal_flow::LaunchRequestId(format!(
+            "lost-predecessor-ordered-{}",
+            if other_successor { "other" } else { "exact" }
+        ));
+        profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+        let origin = signal_flow::Origin::Unbound;
+        let Outcome::Composed(composed) =
+            fixture.nexus.perform(Operation::Compose(profile.clone()))
+        else {
+            panic!("the ordered launch must compose");
+        };
+        let order = OrderedReplacement {
+            address: profile.address.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                launch_profile: profile.clone(),
+                origin: origin.clone(),
+                prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+            })),
+        };
+        let store = &fixture.nexus.store;
+        store.order_replacement(order.clone()).unwrap();
+        assert!(matches!(
+            store.reserve_launch_attempt(&composed, origin).unwrap(),
+            signal_flow::LaunchAttemptReservation::Reserved(_)
+        ));
+        let successor_request = if other_successor {
+            signal_flow::LaunchRequestId("other-request-still-owed".into())
+        } else {
+            profile.launch_request_id.clone()
+        };
+        store
+            .owe_successor(SuccessorIntent {
+                address: profile.address.clone(),
+                predecessor: Predecessor(CLAUDE_SEAT.into()),
+                succession_cause: SuccessionCause::Replace,
+                launch_request_id: successor_request.clone(),
+            })
+            .unwrap();
+        store.seed_metaflow(metaflow(
+            Model::Sol,
+            State::Asleep,
+            vec![CLAUDE_SEAT],
+            vec![],
+        ));
+
+        fixture.restarted();
+        let wake_lease =
+            (!other_successor).then(|| fixture.nexus.waking.hold(&profile.address).unwrap());
+        let effect_lease = other_successor.then(|| {
+            fixture
+                .nexus
+                .launch_calls
+                .try_effect(&profile.launch_request_id.0)
+                .unwrap()
+        });
+        fixture.nexus.recover_ordered_replacements();
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .ordered_replacement(&profile.address)
+                .unwrap(),
+            Some(order.clone()),
+            "either live gate blocks predecessor-loss settlement"
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_outcome(&profile.launch_request_id.0)
+                .unwrap()
+                .is_none()
+        );
+        drop(wake_lease);
+        drop(effect_lease);
+        fixture.nexus.recover_ordered_replacements();
+        fixture.nexus.recover_ordered_replacements();
+
+        let store = &fixture.nexus.store;
+        assert_eq!(world.claude_starts(), 0, "{}", world.calls());
+        assert_eq!(store.ordered_replacement(&profile.address).unwrap(), None);
+        assert!(
+            store
+                .unbegun_launch(&profile.launch_request_id)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!store.start_permitted(&profile.launch_request_id).unwrap());
+        let attempt = store
+            .launch_attempt(&profile.launch_request_id.0)
+            .unwrap()
+            .expect("the Reserved attempt remains as terminal history");
+        assert_eq!(
+            attempt.launch_attempt_phase,
+            signal_flow::LaunchAttemptPhase::Reserved
+        );
+        assert_eq!(attempt.launch_profile, profile);
+        assert_eq!(
+            store.launch_outcome(&attempt.launch_request_id.0).unwrap(),
+            Some(LaunchOutcome::StartRejected(
+                signal_flow::StartRejection::StartRequired
+            ))
+        );
+        assert_eq!(
+            store
+                .successor_intent(&attempt.launch_profile.address)
+                .unwrap()
+                .map(|intent| intent.launch_request_id),
+            other_successor.then_some(successor_request)
+        );
+    }
+}
+
+#[test]
+fn lost_predecessor_keeps_a_held_ordered_reservation_whole() {
+    use crate::generated::memory::{
+        OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256, SuccessionCause,
+        SuccessorIntent,
+    };
+    use crate::generated::operation::{LaunchReservation, Operation, Outcome};
+    use crate::generated::overriding::ParksHeldLaunches;
+    use crate::performing::Performs;
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::successor::OwesSuccessors;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+    use crate::waking::WaitsForRestToReplace;
+
+    let mut fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let world = fixture.fresh_claude_world();
+    let mut profile = ended_claude(&fixture).profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("lost-predecessor-held-order".into());
+    profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+    let origin = signal_flow::Origin::Unbound;
+    let Outcome::Composed(composed) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("the ordered launch must compose");
+    };
+    let order = OrderedReplacement {
+        address: profile.address.clone(),
+        predecessor: Predecessor(CLAUDE_SEAT.into()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile.clone(),
+            origin: origin.clone(),
+            prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+        })),
+    };
+    let store = &fixture.nexus.store;
+    store.order_replacement(order.clone()).unwrap();
+    assert!(matches!(
+        store
+            .park_held_launch(LaunchReservation {
+                composed_launch: composed,
+                origin,
+            })
+            .unwrap(),
+        signal_flow::LaunchAttemptReservation::Reserved(_)
+    ));
+    store
+        .owe_successor(SuccessorIntent {
+            address: profile.address.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            succession_cause: SuccessionCause::Replace,
+            launch_request_id: profile.launch_request_id.clone(),
+        })
+        .unwrap();
+    store.seed_metaflow(metaflow(
+        Model::Sol,
+        State::Asleep,
+        vec![CLAUDE_SEAT],
+        vec![],
+    ));
+
+    fixture.restarted();
+    fixture.nexus.recover_ordered_replacements();
+    fixture.nexus.recover_ordered_replacements();
+
+    let store = &fixture.nexus.store;
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
+    assert_eq!(
+        store.ordered_replacement(&profile.address).unwrap(),
+        Some(order)
+    );
+    assert!(
+        store
+            .unbegun_launch(&profile.launch_request_id)
+            .unwrap()
+            .is_some()
+    );
+    assert!(store.start_permitted(&profile.launch_request_id).unwrap());
+    assert!(
+        store
+            .marked_held_launch(profile.launch_request_id.clone())
+            .unwrap()
+    );
+    assert!(
+        store
+            .launch_outcome(&profile.launch_request_id.0)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        store
+            .successor_intent(&profile.address)
+            .unwrap()
+            .map(|intent| intent.launch_request_id),
+        Some(profile.launch_request_id)
+    );
+}
+
+#[test]
+fn an_exact_live_ordered_admission_blocks_generic_retirement() {
+    use crate::generated::memory::{OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256};
+    use crate::generated::operation::{Operation, Outcome};
+    use crate::performing::Performs;
+    use crate::store::ReservesLaunchAttempt;
+    use crate::store::launch_reservation_owner::TracksLaunchClaims;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+
+    let fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let mut profile = ended_claude(&fixture).profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("live-ordered-admission".into());
+    profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+    let origin = signal_flow::Origin::Unbound;
+    let Outcome::Composed(composed) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("the ordered launch must compose");
+    };
+    let order = OrderedReplacement {
+        address: profile.address.clone(),
+        predecessor: Predecessor(CLAUDE_SEAT.into()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile.clone(),
+            origin: origin.clone(),
+            prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+        })),
+    };
+    let store = &fixture.nexus.store;
+    store.order_replacement(order.clone()).unwrap();
+    assert!(matches!(
+        store.reserve_launch_attempt(&composed, origin).unwrap(),
+        signal_flow::LaunchAttemptReservation::Reserved(_)
+    ));
+    store.forget_ordered_replacement(&order).unwrap();
+    assert_eq!(
+        store.ordered_replacement(&profile.address).unwrap(),
+        Some(order.clone())
+    );
+    assert!(
+        store
+            .unbegun_launch(&profile.launch_request_id)
+            .unwrap()
+            .is_some()
+    );
+    assert!(store.start_permitted(&profile.launch_request_id).unwrap());
+
+    store
+        .begin_launch_claim(
+            &profile.launch_request_id,
+            &signal_flow::NativeSessionId("live-ordered-session".into()),
+            "/tmp/live-ordered-root",
+        )
+        .unwrap();
+    store.forget_ordered_replacement(&order).unwrap();
+    assert_eq!(
+        store.ordered_replacement(&profile.address).unwrap(),
+        Some(order)
+    );
+    assert!(
+        store
+            .launch_claim(&profile.launch_request_id)
+            .unwrap()
+            .is_some()
+    );
+    assert!(store.start_permitted(&profile.launch_request_id).unwrap());
+}
+
+#[test]
+fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
+    use crate::generated::memory::{
+        OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256, SuccessionCause,
+        SuccessorIntent,
+    };
+    use crate::generated::operation::{LaunchReservation, Operation, Outcome};
+    use crate::performing::{Performs, PerformsInParts};
+    use crate::store::launch_reservation_owner::TracksLaunchClaims;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::successor::OwesSuccessors;
+    use crate::store::{ReadsLaunchAttempt, RecordsNativeLaunchIntent};
+    use crate::waking::WaitsForRestToReplace;
+
+    let mut fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let world = fixture.fresh_claude_world();
+    let mut profile = ended_claude(&fixture).profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("retired-ordered-authority".into());
+    profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+    let origin = signal_flow::Origin::Unbound;
+    let Outcome::Composed(composed) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("the ordered launch must compose");
+    };
+    let order = OrderedReplacement {
+        address: profile.address.clone(),
+        predecessor: Predecessor(CLAUDE_SEAT.into()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile.clone(),
+            origin: origin.clone(),
+            prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+        })),
+    };
+    let store = &fixture.nexus.store;
+    store.order_replacement(order.clone()).unwrap();
+    store.forget_ordered_replacement(&order).unwrap();
+    assert_eq!(store.ordered_replacement(&profile.address).unwrap(), None);
+    let other_request = signal_flow::LaunchRequestId("stale-order-other-successor".into());
+    store
+        .owe_successor(SuccessorIntent {
+            address: profile.address.clone(),
+            predecessor: Predecessor("other-predecessor".into()),
+            succession_cause: SuccessionCause::Replace,
+            launch_request_id: other_request.clone(),
+        })
+        .unwrap();
+    assert_eq!(
+        fixture
+            .nexus
+            .replace_owed_with_order(profile.clone(), origin.clone(), Some(&order)),
+        signal_flow::Output::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
+            signal_flow::StartRejection::LaunchRequestConflict
+        ))
+    );
+    assert_eq!(
+        store
+            .successor_intent(&profile.address)
+            .unwrap()
+            .map(|intent| intent.launch_request_id),
+        Some(other_request)
+    );
+
+    let Outcome::Reserved(reserved) = PerformsInParts::reserve(
+        &fixture.nexus,
+        LaunchReservation {
+            composed_launch: composed.clone(),
+            origin,
+        },
+        Some(&order),
+    ) else {
+        panic!("the stale ordered Reserve must return its typed conflict");
+    };
+    assert_eq!(
+        reserved.launch_attempt_reservation,
+        signal_flow::LaunchAttemptReservation::Conflict
+    );
+    assert!(
+        store
+            .begin_launch_claim(
+                &profile.launch_request_id,
+                &signal_flow::NativeSessionId("stale-ordered-session".into()),
+                "/tmp/stale-ordered-root",
+            )
+            .is_err()
+    );
+    assert!(
+        !store
+            .record_native_launch_intent(signal_flow::NativeLaunchIntent {
+                launch_request_id: profile.launch_request_id.clone(),
+                prompt_sha256: composed.first_prompt_payload.prompt_sha256.clone(),
+                harness_kind: signal_flow::HarnessKind::Claude,
+                model_name: profile.model_name.clone(),
+                effort: profile.effort.clone(),
+                system_prompt_sha256: composed.system_prompt.system_prompt_sha256.clone(),
+                prompt_sha256_vector: composed
+                    .first_prompt_payload
+                    .prompt_part_vector
+                    .iter()
+                    .map(|part| part.prompt_sha256.clone())
+                    .collect(),
+            })
+            .unwrap()
+    );
+    assert!(
+        store
+            .launch_attempt(&profile.launch_request_id.0)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(world.claude_starts(), 0, "{}", world.calls());
+}
+
+#[test]
 fn held_refresh_records_the_order_without_replacing_the_resting_flow() {
     use crate::generated::memory::RefreshCaller;
     use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};

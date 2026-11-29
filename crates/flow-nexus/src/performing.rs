@@ -395,18 +395,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                     }
                 }
             }
-            Operation::Reserve(reserve) => self.reserve(reserve),
-            Operation::ParkLaunch(reserve) => {
-                use crate::generated::overriding::ParksHeldLaunches;
-                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                match self.store.park_held_launch(reserve) {
-                    Ok(launch_attempt_reservation) => Outcome::Reserved(Reserved_Data {
-                        launch_attempt_reservation,
-                        flow_id_option: None,
-                    }),
-                    Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
-                }
-            }
+            Operation::Reserve(reserve) => self.reserve(reserve, None),
+            Operation::ParkLaunch(reserve) => self.park_with_order(reserve, None),
             Operation::Record(record) => self.record(record),
             Operation::Register(Register_Data {
                 flow_node,
@@ -734,12 +724,21 @@ impl ReportsSpawnEvidence for RunningNexus {
 }
 
 /// The arms of `perform` that are longer than one adapter call.
-trait PerformsInParts {
+pub(crate) trait PerformsInParts {
     /// Opens the launch attempt; a new Claude attempt also claims its
     /// FlowId for the session Flow chose and holds the flow in Memory, so
     /// the id exists before any harness runs. An attempt that already
     /// existed reserves nothing again: it is not spawned again.
-    fn reserve(&self, reserve: LaunchReservation) -> Outcome;
+    fn reserve(
+        &self,
+        reserve: LaunchReservation,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Outcome;
+    fn park_with_order(
+        &self,
+        reserve: LaunchReservation,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Outcome;
     fn record(&self, record: Record_Data) -> Outcome;
     /// Gives back what Reserve took for a launch that was then refused: the
     /// flow held in Memory, then the FlowId claim. Both are needed for
@@ -748,7 +747,11 @@ trait PerformsInParts {
 }
 
 impl PerformsInParts for RunningNexus {
-    fn reserve(&self, reserve: LaunchReservation) -> Outcome {
+    fn reserve(
+        &self,
+        reserve: LaunchReservation,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Outcome {
         use crate::herdr::launch::FlowIdentityClaimFailure;
         use crate::herdr::reservation::CapturesFlowIdentity;
         use crate::store::launch_reservation_owner::{
@@ -762,6 +765,11 @@ impl PerformsInParts for RunningNexus {
             // Creating a live Reserved row must see the same parked/order
             // disposition as its provenance gate.
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(refused) =
+                self.ordered_reservation_refusal(order, &composed_launch.launch_profile, &origin)
+            {
+                return refused;
+            }
             match self.store.reserve_launch_attempt(&composed_launch, origin) {
                 Ok(reservation) => reservation,
                 Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
@@ -859,6 +867,29 @@ impl PerformsInParts for RunningNexus {
             launch_attempt_reservation: reservation,
             flow_id_option,
         })
+    }
+
+    fn park_with_order(
+        &self,
+        reserve: LaunchReservation,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+    ) -> Outcome {
+        use crate::generated::overriding::ParksHeldLaunches;
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(refused) = self.ordered_reservation_refusal(
+            order,
+            &reserve.composed_launch.launch_profile,
+            &reserve.origin,
+        ) {
+            return refused;
+        }
+        match self.store.park_held_launch(reserve) {
+            Ok(launch_attempt_reservation) => Outcome::Reserved(Reserved_Data {
+                launch_attempt_reservation,
+                flow_id_option: None,
+            }),
+            Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
+        }
     }
 
     fn release(&self, flow_id: &str) -> Outcome {
@@ -1166,6 +1197,39 @@ impl PerformsInParts for RunningNexus {
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
                 }
             }
+        }
+    }
+}
+
+trait ChecksOrderedReservation {
+    /// None is an ordinary launch or positively authorized ordered one;
+    /// a missing order is not permission to fall back to ordinary Reserve.
+    fn ordered_reservation_refusal(
+        &self,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+        profile: &signal_flow::LaunchProfile,
+        origin: &signal_flow::Origin,
+    ) -> Option<Outcome>;
+}
+
+impl ChecksOrderedReservation for RunningNexus {
+    fn ordered_reservation_refusal(
+        &self,
+        order: Option<&crate::store::ordered_replacement::OrderedReplacement>,
+        profile: &signal_flow::LaunchProfile,
+        origin: &signal_flow::Origin,
+    ) -> Option<Outcome> {
+        use crate::store::ordered_replacement::OrdersReplacements;
+        match self
+            .store
+            .ordered_reserve_authorized(order?, profile, origin)
+        {
+            Ok(true) => None,
+            Ok(false) => Some(Outcome::Reserved(Reserved_Data {
+                launch_attempt_reservation: LaunchAttemptReservation::Conflict,
+                flow_id_option: None,
+            })),
+            Err(_) => Some(Outcome::Failed(Failed_Data::StoreRefused)),
         }
     }
 }

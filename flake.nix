@@ -271,6 +271,9 @@
           # One ignored test of the flow-nexus test build, run exactly once
           # with the given environment from a copy of the source.
           processCheck =
+            processCheckWith (testName: findTest "binary" testBuilds.flow-nexus testName);
+          processCheckWith =
+            selectTest:
             name: testName: environment:
             pkgs.runCommand "flow-${name}"
               {
@@ -284,7 +287,7 @@
                 cp -r ${testBuilds.flow-nexus.src} "$NIX_BUILD_TOP/source"
                 chmod -R u+w "$NIX_BUILD_TOP/source"
                 cd "$NIX_BUILD_TOP/source"
-                ${findTest "binary" testBuilds.flow-nexus testName}
+                ${selectTest testName}
                 ${environment}
                 "$binary" --exact ${testName} --ignored --nocapture 2>&1 | tee "$NIX_BUILD_TOP/${name}.log"
                 ran=$(grep -cF "test ${testName} ... ok" "$NIX_BUILD_TOP/${name}.log" || true)
@@ -473,7 +476,12 @@
             # The accepted 0.53.2's real Memory, evolved and served by this
             # Flow Nexus, which refuses a malformed policy without writing.
             request-id-migration-process =
-              processCheck "request-id-migration-process"
+              processCheckWith
+                (testName: ''
+                  binary=$(${pkgs.runtimeShell} ${./checks/select-migration-test.sh} \
+                    ${lib.escapeShellArg testName} ${testBuilds.flow-nexus}/tests/*) || exit 1
+                '')
+                "request-id-migration-process"
                 "store::request_id_migration_process::actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without_writing"
                 ''
                   export FLOW_MIGRATION_PREDECESSOR_BIN="${migrationPredecessorPackage}/bin/flow-nexus"
@@ -484,6 +492,10 @@
                   export FLOW_MIGRATION_SOURCE_REV="${sourceRevision}"
                   sha256sum "$FLOW_MIGRATION_PREDECESSOR_BIN" "$FLOW_MIGRATION_CURRENT_BIN"
                 '';
+            request-id-migration-selector = pkgs.runCommand "flow-request-id-migration-selector" { } ''
+              ${pkgs.runtimeShell} ${./checks/select-migration-test-contract.sh} \
+                ${./checks/select-migration-test.sh} > "$out"
+            '';
             # The translator Flow's flake builds nexus-configure from is the
             # one Cargo.lock locks for the Nexus.
             translator-pin = pkgs.runCommand "flow-translator-pin" { nativeBuildInputs = [ pkgs.gnugrep ]; } ''

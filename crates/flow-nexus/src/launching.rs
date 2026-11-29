@@ -10,8 +10,8 @@ use crate::generated::operation::{
 };
 use crate::generated::starter::CarriesFlowId;
 use crate::harness_command::ParsesHarnessFlags;
-use crate::herdr::ReadsHerdrPanes;
 use crate::herdr::launch::{ChecksComposedLaunch, ObservesNativeLaunchBinding};
+use crate::herdr::{ReadsHerdrPanes, ReadsRecordedLaunchPane};
 use crate::live::HoldsLiveValue;
 use crate::observation_lifetime::{CancelsObservation, ObservationCancellation};
 use crate::performing::ClassifiesNativeLaunchFailure;
@@ -47,6 +47,7 @@ use crate::store::{
 };
 use crate::store::{AnswersLaunchOutcome, LaunchedRecord};
 use crate::store::{ConfiguresFlowStore, NamesConfiguredModel};
+use crate::taking_down::ControlsDownAddresses;
 use crate::tool_catalog::AuthorizesToolCatalog;
 use crate::waking::{RestsEndedAwake, SettlesStopsAtConfirmation};
 use crate::{
@@ -1312,15 +1313,24 @@ impl LaunchesFlows for RunningNexus {
     }
 }
 
-impl RunningNexus {
-    pub(crate) fn start_fresh_implicit(&self, profile: LaunchProfile, origin: Origin) -> Output {
-        self.start_with_authority(profile, origin, None, true)
-    }
-
+pub(crate) trait LaunchesImplicitDownStarts {
+    fn start_fresh_implicit(&self, profile: LaunchProfile, origin: Origin) -> Output;
     /// Resume only the exact implicit Start. The caller has address
     /// admission, but not dispatch; the effect lease covers evidence and
     /// the native action it authorizes.
-    pub(crate) fn recover_implicit_down_start(
+    fn recover_implicit_down_start(
+        &self,
+        address: &Address,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Output;
+}
+
+impl LaunchesImplicitDownStarts for RunningNexus {
+    fn start_fresh_implicit(&self, profile: LaunchProfile, origin: Origin) -> Output {
+        self.start_with_authority(profile, origin, None, true)
+    }
+
+    fn recover_implicit_down_start(
         &self,
         address: &Address,
         request: &signal_flow::LaunchRequestId,
@@ -1359,7 +1369,13 @@ impl RunningNexus {
         self.close_launch_responder(&request.0);
         response
     }
+}
 
+trait RecoversImplicitLaunchAttempt {
+    fn recover_implicit_attempt(&self, attempt: &LaunchAttempt) -> Output;
+}
+
+impl RecoversImplicitLaunchAttempt for RunningNexus {
     fn recover_implicit_attempt(&self, attempt: &LaunchAttempt) -> Output {
         use crate::herdr::RecordedLaunchPanePresence;
         use crate::store::fresh_launch::TracksFreshLaunches;

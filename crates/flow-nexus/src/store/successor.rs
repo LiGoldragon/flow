@@ -4,6 +4,7 @@
 //! decodable but grant no Start authority.
 
 use super::current_seat::{RecordsCurrentSeats, SeatDecision};
+use super::down::ChecksDownCustody;
 use super::fresh_launch::TracksFreshLaunches;
 use super::logical_delivery::StagesDownQueue;
 use super::metaflow::SleepsMetaflows;
@@ -112,7 +113,26 @@ enum SuccessorQueue {
     Unproven,
 }
 
-impl FlowStore {
+trait StagesSuccessorQueue {
+    fn unsettled_successor_deliveries(&self, address: &Address) -> Result<bool, StoreError>;
+    fn successor_queue_work(
+        &self,
+        address: &Address,
+        metaflow: Option<&Metaflow>,
+    ) -> Result<bool, StoreError>;
+    fn classify_successor_queue(
+        &self,
+        intent: &SuccessorIntent,
+        metaflow: Option<&Metaflow>,
+    ) -> Result<SuccessorQueue, StoreError>;
+    fn stage_forget_exact_successor(
+        &self,
+        intent: &SuccessorIntent,
+        commit: AtomicCommit,
+    ) -> AtomicCommit;
+}
+
+impl StagesSuccessorQueue for FlowStore {
     fn unsettled_successor_deliveries(&self, address: &Address) -> Result<bool, StoreError> {
         Ok(self.unsettled_deliveries(address)?.iter().any(|attempt| {
             matches!(

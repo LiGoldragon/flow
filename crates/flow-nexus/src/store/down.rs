@@ -79,8 +79,12 @@ impl MemoryDefinition for ImplicitDownStart {
     }
 }
 
-impl ImplicitDownStart {
-    pub(super) fn descriptor() -> TableDescriptor<Self> {
+pub(super) trait DescribesImplicitDownStartTable {
+    fn descriptor() -> TableDescriptor<ImplicitDownStart>;
+}
+
+impl DescribesImplicitDownStartTable for ImplicitDownStart {
+    fn descriptor() -> TableDescriptor<Self> {
         TableDescriptor::new(
             TableName::new(IMPLICIT_START_TABLE),
             FamilyName::new(IMPLICIT_START_FAMILY),
@@ -204,6 +208,8 @@ pub(super) trait ConfirmsDownStart {
 }
 
 pub(super) trait ChecksDownCustody {
+    fn implicit_start_at(&self, address: &Address)
+    -> Result<Option<ImplicitDownStart>, StoreError>;
     fn take_down_matches(
         &self,
         address: &Address,
@@ -219,6 +225,21 @@ pub(super) trait ChecksDownCustody {
 }
 
 impl ChecksDownCustody for FlowStore {
+    fn implicit_start_at(
+        &self,
+        address: &Address,
+    ) -> Result<Option<ImplicitDownStart>, StoreError> {
+        let found = self.engine.match_records(QueryPlan::key(
+            self.implicit_down_starts,
+            RecordKey::new(Self::address_record_key(address)),
+        ))?;
+        match found.records() {
+            [] => Ok(None),
+            [marker] => Ok(Some(marker.clone())),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+
     fn take_down_matches(
         &self,
         address: &Address,
@@ -694,22 +715,16 @@ impl RecordsDown for FlowStore {
     }
 }
 
-impl FlowStore {
-    pub(super) fn implicit_start_at(
+trait ReleasesImplicitDownStart {
+    fn release_implicit_down_start(
         &self,
         address: &Address,
-    ) -> Result<Option<ImplicitDownStart>, StoreError> {
-        let found = self.engine.match_records(QueryPlan::key(
-            self.implicit_down_starts,
-            RecordKey::new(Self::address_record_key(address)),
-        ))?;
-        match found.records() {
-            [] => Ok(None),
-            [marker] => Ok(Some(marker.clone())),
-            _ => Err(StoreError::StateInvariant),
-        }
-    }
+        request: &LaunchRequestId,
+        unreserved: Option<StartRejection>,
+    ) -> Result<bool, StoreError>;
+}
 
+impl ReleasesImplicitDownStart for FlowStore {
     fn release_implicit_down_start(
         &self,
         address: &Address,

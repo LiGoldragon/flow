@@ -18,6 +18,7 @@ use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::store::{
     ManagesMetaflowState, ReadsFlowMemory, ReadsFlowRows, ReadsLaunchAttempt, RegistersFlowIdentity,
 };
+use crate::taking_down::ControlsDownAddresses;
 use crate::test_faults::{InjectsCrashes, RefusedWrite};
 use crate::waking::SleepsAndWakesSeats;
 use flow_ethos::Delivery;

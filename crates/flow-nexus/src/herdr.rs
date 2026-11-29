@@ -68,8 +68,16 @@ pub(crate) enum RecordedLaunchPanePresence {
     Unknown,
 }
 
-impl HerdrCli {
-    pub(crate) fn recorded_launch_pane_presence(
+pub(crate) trait ReadsRecordedLaunchPane {
+    fn recorded_launch_pane_presence(
+        &self,
+        binding: &HerdrPaneBinding,
+        harness: &HarnessKind,
+    ) -> RecordedLaunchPanePresence;
+}
+
+impl ReadsRecordedLaunchPane for HerdrCli {
+    fn recorded_launch_pane_presence(
         &self,
         binding: &HerdrPaneBinding,
         harness: &HarnessKind,

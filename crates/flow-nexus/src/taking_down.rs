@@ -6,7 +6,9 @@ use crate::generated::memory::SeatBirth;
 use crate::generated::operation::{Operation, Outcome};
 use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
 use crate::herdr::{PanePresence, ReadsHerdrPanes};
-use crate::launching::{KnowsRunningPredecessors, LaunchesFlows, NamesLaunchSession};
+use crate::launching::{
+    KnowsRunningPredecessors, LaunchesFlows, LaunchesImplicitDownStarts, NamesLaunchSession,
+};
 use crate::performing::Performs;
 use crate::restarting::{ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ReadsRestartCustody};
 use crate::sending::LaunchesDeclared;
@@ -26,6 +28,7 @@ use signal_flow::{
 pub(crate) trait ControlsDownAddresses {
     fn take_down_address(&self, address: &Address) -> Output;
     fn start_address(&self, address: &Address, origin: Origin) -> Output;
+    fn recover_implicit_down_starts(&self);
 }
 
 /// A short dispatch read of the lineage and birth used by the native proof.
@@ -654,44 +657,8 @@ impl ControlsDownAddresses for RunningNexus {
             answer => answer,
         }
     }
-}
 
-impl RunningNexus {
-    fn finish_implicit_start(
-        &self,
-        address: &Address,
-        request: &LaunchRequestId,
-        answer: Output,
-        dried: bool,
-        fresh: bool,
-    ) -> Output {
-        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-        // A recovery observation is not a launch refusal. Do not synthesize
-        // an outcome or return the queue on the strength of Unknown.
-        let answer = if fresh || matches!(answer, Output::Started(_)) {
-            self.settle_guarded(&request.0, answer, &turn)
-        } else {
-            answer
-        };
-        match answer {
-            Output::Started(launched) if dried => Output::StartedDry(launched),
-            Output::StartRejected(refusal) => {
-                if fresh {
-                    let _ = self.store.fail_unreserved_implicit_down_start(
-                        address,
-                        request,
-                        refusal.clone(),
-                    );
-                } else {
-                    let _ = self.store.release_down_start(address, request);
-                }
-                Output::StartRejected(refusal)
-            }
-            answer => answer,
-        }
-    }
-
-    pub(crate) fn recover_implicit_down_starts(&self) {
+    fn recover_implicit_down_starts(&self) {
         let markers = match self.store.implicit_down_starts() {
             Ok(markers) => markers,
             Err(error) => {
@@ -723,6 +690,53 @@ impl RunningNexus {
             if matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
                 self.wake_due(address);
             }
+        }
+    }
+}
+
+trait FinishesImplicitStart {
+    fn finish_implicit_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        answer: Output,
+        dried: bool,
+        fresh: bool,
+    ) -> Output;
+}
+
+impl FinishesImplicitStart for RunningNexus {
+    fn finish_implicit_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+        answer: Output,
+        dried: bool,
+        fresh: bool,
+    ) -> Output {
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        // A recovery observation is not a launch refusal. Do not synthesize
+        // an outcome or return the queue on the strength of Unknown.
+        let answer = if fresh || matches!(answer, Output::Started(_)) {
+            self.settle_guarded(&request.0, answer, &turn)
+        } else {
+            answer
+        };
+        match answer {
+            Output::Started(launched) if dried => Output::StartedDry(launched),
+            Output::StartRejected(refusal) => {
+                if fresh {
+                    let _ = self.store.fail_unreserved_implicit_down_start(
+                        address,
+                        request,
+                        refusal.clone(),
+                    );
+                } else {
+                    let _ = self.store.release_down_start(address, request);
+                }
+                Output::StartRejected(refusal)
+            }
+            answer => answer,
         }
     }
 }

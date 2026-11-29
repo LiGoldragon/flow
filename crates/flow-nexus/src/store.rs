@@ -2971,7 +2971,9 @@ impl OpensFlowStore for FlowStore {
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
-        let implicit_down_starts = engine.register_table(down::ImplicitDownStart::descriptor())?;
+        let implicit_down_starts = engine.register_table(
+            <down::ImplicitDownStart as down::DescribesImplicitDownStartTable>::descriptor(),
+        )?;
         let flow_transitions = engine.register_table(
             <crate::generated::memory::Flow as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;
@@ -3251,7 +3253,9 @@ impl OpensFlowStore for FlowStore {
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
-        let implicit_down_starts = engine.register_table(down::ImplicitDownStart::descriptor())?;
+        let implicit_down_starts = engine.register_table(
+            <down::ImplicitDownStart as down::DescribesImplicitDownStartTable>::descriptor(),
+        )?;
         let flow_transitions = engine.register_table(
             <crate::generated::memory::Flow as crate::generated::overriding::DescribesOverrideTable>::descriptor(),
         )?;

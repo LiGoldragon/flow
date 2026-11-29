@@ -479,7 +479,13 @@ struct SnapshotInventory<'a> {
     agents: HashMap<&'a str, &'a Value>,
 }
 
-impl<'a> SnapshotInventory<'a> {
+trait ReadsSnapshotInventory<'a>: Sized {
+    fn read(snapshot: &'a Value) -> Option<Self>;
+
+    fn exact_bare(&self, row: &RosterIdentity<'_>) -> bool;
+}
+
+impl<'a> ReadsSnapshotInventory<'a> for SnapshotInventory<'a> {
     fn read(snapshot: &'a Value) -> Option<Self> {
         let mut panes = HashMap::new();
         let mut terminals = HashSet::new();

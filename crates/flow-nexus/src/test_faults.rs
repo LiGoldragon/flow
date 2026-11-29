@@ -11,7 +11,7 @@
 //! commit that did not land is a write refused whole.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, mpsc};
 
 /// The points after a successor's confirmation a crash is injected at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -46,6 +46,8 @@ pub(crate) enum CrashPoint {
 /// The writes a refusal switch fails once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RefusedWrite {
+    /// Record the exact binding after the native harness has attached.
+    NativeLaunchBinding,
     /// A native hook and its current state, at their shared commit boundary.
     SeatReport,
     /// A seat's override transition, before the commit.
@@ -88,6 +90,16 @@ pub(crate) enum RefusedWrite {
     SupersedingRead,
 }
 
+type HeldAckSnapshot = (mpsc::Sender<()>, mpsc::Receiver<()>);
+
+/// One-shot synchronization for the actual registration-acknowledgement
+/// store transaction, after it has staged the queue and before it commits.
+pub(crate) trait PausesAckCommit {
+    /// Arm the pause, returning the reached notification and release signal.
+    fn hold_ack_commit(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
+    fn await_ack_commit(&self);
+}
+
 /// The armed switches of one store, each fired once.
 #[derive(Debug, Default)]
 pub(crate) struct StoreFaults {
@@ -98,6 +110,28 @@ pub(crate) struct StoreFaults {
     attempts: Mutex<Vec<String>>,
     /// Announced each time an armed crash fires.
     fired: Condvar,
+    ack_snapshot: Mutex<Option<HeldAckSnapshot>>,
+}
+
+impl PausesAckCommit for StoreFaults {
+    fn hold_ack_commit(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (staged, reached) = mpsc::channel();
+        let (release, resumed) = mpsc::channel();
+        let mut snapshot = self.ack_snapshot.lock().unwrap();
+        assert!(snapshot.is_none(), "Ack pause already armed");
+        *snapshot = Some((staged, resumed));
+        (reached, release)
+    }
+
+    fn await_ack_commit(&self) {
+        let paused = self.ack_snapshot.lock().unwrap().take();
+        if let Some((staged, release)) = paused {
+            staged.send(()).unwrap();
+            release
+                .recv_timeout(std::time::Duration::from_secs(12))
+                .unwrap();
+        }
+    }
 }
 
 /// The message a crash unwinds with, so a test tells it from a failure.

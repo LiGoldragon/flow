@@ -5,9 +5,7 @@
 //! paths decide what to do next; this is the only place they act.
 
 use crate::RunningNexus;
-use crate::codex::{
-    AccountsOpenedThread, OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart,
-};
+use crate::codex::{OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart};
 use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::generated::operation::{
     Failed_Data, LaunchReservation, Open_Data, Operation, Outcome, PaneLaunch, Record_Data,
@@ -485,19 +483,12 @@ impl Performs for RunningNexus {
                             }
                             .log_line()
                         );
-                        let opened_thread_option = opened.map(|thread| {
-                            match self
-                                .codex_endpoints
-                                .current()
-                                .adapter_for(&composed_launch.launch_profile.model_name.0)
-                            {
-                                Ok(adapter) => adapter.account_opened_thread(&thread),
-                                Err(_) => signal_flow::OpenedThread {
-                                    native_session_id: signal_flow::NativeSessionId(thread),
-                                    first_turn: signal_flow::FirstTurn::Unread,
-                                    thread_archive: signal_flow::ThreadArchive::ArchiveRefused,
-                                },
-                            }
+                        // The attempt's owner accounts for exactly this
+                        // thread after its cleanup row is durable.
+                        let opened_thread_option = opened.map(|thread| signal_flow::OpenedThread {
+                            native_session_id: signal_flow::NativeSessionId(thread),
+                            first_turn: signal_flow::FirstTurn::Unread,
+                            thread_archive: signal_flow::ThreadArchive::ArchiveRefused,
                         });
                         Outcome::Failed(Failed_Data::SpawnRefused(
                             signal_flow::HarnessSpawnRefusal {
@@ -763,10 +754,15 @@ impl PerformsInParts for RunningNexus {
             Record_Data::Binding(binding) => {
                 self.store.record_native_launch_binding(binding).recorded()
             }
-            Record_Data::Acknowledgement(acknowledgement) => self
-                .store
-                .record_registration_acknowledgement(acknowledgement)
-                .recorded(),
+            Record_Data::Acknowledgement(acknowledgement) => {
+                // Taking the Address reworks its durable queue. Admissions
+                // must not commit between the snapshot and the Ack commit.
+                // This turn ends before Title or Submit touches the harness.
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+                self.store
+                    .record_registration_acknowledgement(acknowledgement)
+                    .recorded()
+            }
             Record_Data::Delivery(intent) => {
                 self.store.record_prompt_delivery_intent(intent).recorded()
             }

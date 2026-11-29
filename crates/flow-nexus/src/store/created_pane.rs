@@ -27,6 +27,12 @@ pub trait ReadsCreatedLaunchPane {
         &self,
         launch_request_id: &str,
     ) -> Result<Option<HerdrPaneBinding>, StoreError>;
+    /// The exact pane recorded for this request, including evidence that
+    /// was marked not to be used for binding recovery. Not authority to close.
+    fn recorded_launch_pane(
+        &self,
+        launch_request_id: &str,
+    ) -> Result<Option<HerdrPaneBinding>, StoreError>;
 }
 
 impl RecordsCreatedLaunchPane for FlowStore {
@@ -91,6 +97,14 @@ impl ReadsCreatedLaunchPane for FlowStore {
             .stored_launch_pane(launch_request_id)?
             .filter(|stored| stored.harness_start_requested.0 && !stored.orphaned.0)
             .map(|stored| stored.herdr_pane_binding))
+    }
+    fn recorded_launch_pane(
+        &self,
+        launch_request_id: &str,
+    ) -> Result<Option<HerdrPaneBinding>, StoreError> {
+        Ok(self
+            .stored_launch_pane(launch_request_id)?
+            .map(|row| row.herdr_pane_binding))
     }
 }
 

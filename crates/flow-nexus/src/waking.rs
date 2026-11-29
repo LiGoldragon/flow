@@ -1021,26 +1021,24 @@ impl ReadsSuccessorCustody for RunningNexus {
         &self,
         request: &signal_flow::LaunchRequestId,
     ) -> Result<bool, crate::store::StoreError> {
-        use crate::store::launch_cleanup::{CompletesCleanup, KeepsLaunchCleanups};
+        use crate::store::launch_cleanup::KeepsLaunchCleanups;
         use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
-        // A confirmed launch already settled the successor, even if an old
-        // intent remains. A refusal alone does not prove its effects gone.
-        if matches!(
-            self.store.launch_outcome(&request.0)?,
+        // The refusal belongs to the launch request, not its native
+        // resources; a terminal result without exact teardown is not Down.
+        match self.store.launch_outcome(&request.0)? {
             Some(
                 LaunchOutcome::Started(_)
-                    | LaunchOutcome::Replaced(_)
-                    | LaunchOutcome::ReapPending(_)
-                    | LaunchOutcome::HandoverPending(_)
-                    | LaunchOutcome::HandoverSuperseded(_)
-            )
-        ) {
-            return Ok(true);
+                | LaunchOutcome::Replaced(_)
+                | LaunchOutcome::ReapPending(_)
+                | LaunchOutcome::HandoverPending(_)
+                | LaunchOutcome::HandoverSuperseded(_),
+            ) => Ok(true),
+            Some(
+                LaunchOutcome::StartRejected(_)
+                | LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(_)),
+            ) => self.store.completed_opened_cleanup(&request.0),
+            _ => Ok(false),
         }
-        Ok(self
-            .store
-            .launch_cleanup(&request.0)?
-            .is_some_and(|cleanup| cleanup.is_complete()))
     }
 
     fn reconcile_historical_wake(
@@ -2867,26 +2865,42 @@ impl WakesInParts for RunningNexus {
 
     fn take_up_owed(&self, intent: SuccessorIntent) -> AtStop {
         let address = intent.address.clone();
-        use crate::store::down::RecordsDown;
-        if !matches!(self.store.down(&address), Ok(None)) {
-            return AtStop::Idle;
-        }
         use crate::generated::overriding::SerializesPermaflowEffects;
+        use crate::store::down::RecordsDown;
         let _effect = self.waking.effect(address.clone());
-        if self.held() || self.permaflow_held(address.clone()) {
-            return AtStop::Idle;
-        }
-        {
+        let (lock, metaflow) = {
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if !matches!(self.store.down(&address), Ok(None))
+                || self.held()
+                || self.permaflow_held(address.clone())
+            {
+                return AtStop::Idle;
+            }
+            // A live successor owns this intent even before it reserves a
+            // native launch. Do not decide that its queue can be rejected
+            // or its intent forgotten until admission excludes that owner.
+            if self.refreshing.is_waking(&address) {
+                return AtStop::Kept(KeptAtStop::Waking);
+            }
+            let Some(lock) = self.waking.hold(&address) else {
+                return AtStop::Kept(KeptAtStop::Waking);
+            };
+            let Some(_launch_effect) = self.launch_calls.try_effect(&intent.launch_request_id.0)
+            else {
+                return AtStop::Kept(KeptAtStop::Waking);
+            };
             match self.store.successor_intent(&address) {
                 Ok(current) if current.as_ref() == Some(&intent) => {}
                 Ok(_) => return AtStop::Idle,
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
-            match self.store.metaflow(&address) {
+            let metaflow = match self.store.metaflow(&address) {
                 Ok(Some(metaflow))
                     if matches!(&metaflow.state, flow_ethos::State::Awake(id)
-                        if id.0 == intent.predecessor.0) => {}
+                        if id.0 == intent.predecessor.0) =>
+                {
+                    metaflow
+                }
                 Ok(_) => {
                     return match self.forget_pre_native_successor(&intent) {
                         Ok(()) => AtStop::Idle,
@@ -2894,7 +2908,7 @@ impl WakesInParts for RunningNexus {
                     };
                 }
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
-            }
+            };
             let allowed = if intent.succession_cause == SuccessionCause::Exit {
                 Ok(false)
             } else if intent.succession_cause.is_automatic_refresh() {
@@ -2903,7 +2917,9 @@ impl WakesInParts for RunningNexus {
                 Ok(true)
             };
             match allowed {
-                Ok(true) => {}
+                // Give back the exact probe before the launch takes its
+                // own effect lease; retain the address lease throughout.
+                Ok(true) => (lock, metaflow),
                 Ok(false) => {
                     return match self.forget_pre_native_successor(&intent) {
                         Ok(()) => AtStop::Idle,
@@ -2912,23 +2928,6 @@ impl WakesInParts for RunningNexus {
                 }
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
-        }
-        let Some(lock) = self.waking.hold(&address) else {
-            return AtStop::Kept(KeptAtStop::Waking);
-        };
-        // The owed flow is still current: the intent was read under the
-        // gate, and the lock keeps every wake and refresh out since.
-        let metaflow = match self.store.metaflow(&address) {
-            Ok(Some(metaflow))
-                if metaflow.state
-                    == flow_ethos::State::Awake(flow_ethos::FlowId(
-                        intent.predecessor.clone().0,
-                    )) =>
-            {
-                metaflow
-            }
-            Ok(_) => return AtStop::Kept(KeptAtStop::NotAwake),
-            Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
         };
         let taken = match intent.succession_cause {
             SuccessionCause::Replace => {

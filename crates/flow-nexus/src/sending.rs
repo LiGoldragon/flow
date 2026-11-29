@@ -385,22 +385,89 @@ impl FindsSendRecipient for RunningNexus {
         let Some(intent) = self.store.successor_intent(address)? else {
             return Ok(None);
         };
-        // An explicit replacement currently owns this address. If its
-        // predecessor ended during the native gap, continue holding
-        // admission for the replacement, not for a future fresh Start.
-        Ok(self
-            .store
-            .metaflow(address)?
-            .and_then(|metaflow| match metaflow.state {
-                flow_ethos::State::Awake(id) if intent.predecessor.0 == id.0 => Some(id),
-                flow_ethos::State::Asleep => metaflow
-                    .past
-                    .0
-                    .last()
-                    .filter(|id| intent.predecessor.0 == id.0)
-                    .cloned(),
-                _ => None,
-            }))
+        let Some(metaflow) = self.store.metaflow(address)? else {
+            return Ok(None);
+        };
+        let is_predecessor = |id: &flow_ethos::FlowId| id.0 == intent.predecessor.0;
+        match metaflow.state {
+            flow_ethos::State::Asleep => Ok(metaflow
+                .past
+                .0
+                .last()
+                .filter(|id| is_predecessor(id))
+                .cloned()),
+            flow_ethos::State::Awake(id) if is_predecessor(&id) => Ok(Some(id)),
+            flow_ethos::State::Awake(id) => {
+                use crate::store::{ReadsFlowRows, ReadsLaunchAttempt, RecordsLaunchOutcome};
+                // Ack may already have taken the Address for the Pending
+                // successor while native submission/receipt is still in
+                // flight. Only this refresh's exact binding and hold
+                // continue to authorize admission across that boundary.
+                let request = &intent.launch_request_id;
+                let Some(attempt) = self.store.launch_attempt(&request.0)? else {
+                    return Ok(None);
+                };
+                if attempt.launch_request_id != *request
+                    || attempt.launch_profile.address != *address
+                    || !attempt
+                        .launch_profile
+                        .flow_id_option
+                        .as_ref()
+                        .is_some_and(is_predecessor)
+                    || self.store.launch_outcome(&request.0)?.is_some()
+                {
+                    return Ok(None);
+                }
+                let (Some(binding), Some(ack)) = (
+                    attempt.native_launch_binding_option,
+                    attempt.registration_acknowledgement_option,
+                ) else {
+                    return Ok(None);
+                };
+                if binding.launch_request_id != *request
+                    || binding.flow_id != id
+                    || ack.launch_request_id != *request
+                    || ack.flow_id != id
+                    || ack.native_session_id != binding.native_session_id
+                    || ack.herdr_pane_binding != binding.herdr_pane_binding
+                {
+                    return Ok(None);
+                }
+                let Some(successor) = self.store.flow_node(&id.0)? else {
+                    return Ok(None);
+                };
+                let pane = &binding.herdr_pane_binding;
+                if successor.flow_lifecycle != signal_flow::FlowLifecycle::Pending
+                    || successor.session_id.0 != binding.native_session_id.0
+                    || successor.harness_kind != binding.harness_kind
+                    || !matches!(&successor.herdr_route_selection, signal_flow::HerdrRouteSelection::Available(route)
+                        if route.herdr_session_name == pane.herdr_session_name
+                            && route.herdr_agent_name == pane.herdr_agent_name
+                            && route.herdr_pane_id == pane.herdr_pane_id
+                            && route.herdr_terminal_id == pane.herdr_terminal_id)
+                {
+                    return Ok(None);
+                }
+                let Some(hold) = self.store.address_hold(&id.0)? else {
+                    return Ok(None);
+                };
+                if hold.flow_id != id || hold.address != *address {
+                    return Ok(None);
+                }
+                Ok(hold
+                    .metaflow_option
+                    .filter(|prior| {
+                        prior.address == *address
+                            && match &prior.state {
+                                flow_ethos::State::Awake(previous) => is_predecessor(previous),
+                                flow_ethos::State::Asleep => {
+                                    prior.past.0.last().is_some_and(is_predecessor)
+                                }
+                            }
+                    })
+                    .map(|_| id))
+            }
+        }
     }
 }
 

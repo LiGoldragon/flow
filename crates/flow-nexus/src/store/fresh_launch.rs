@@ -1,7 +1,7 @@
 //! A historical automatic wake has one durable launch identity and an
 //! exact queue prefix. Reconcile recorded effects; never authorize another
 //! launch from that prefix.
-use super::launch_cleanup::{CompletesCleanup, KeepsLaunchCleanups};
+use super::launch_cleanup::KeepsLaunchCleanups;
 #[cfg(test)]
 use super::logical_delivery::RecordsQueueWrites;
 use super::logical_delivery::StagesQueueStates;
@@ -218,10 +218,7 @@ impl TracksFreshLaunches for FlowStore {
             // native seat may still exist even if launch was refused;
             // release its identity only on pre-native or cleanup proof.
             if let Some(attempt) = &attempt
-                && !(attempt.proves_pre_native()
-                    || self
-                        .launch_cleanup(id)?
-                        .is_some_and(|cleanup| cleanup.is_complete()))
+                && !(attempt.proves_pre_native() || self.completed_opened_cleanup(id)?)
             {
                 return Ok(());
             }

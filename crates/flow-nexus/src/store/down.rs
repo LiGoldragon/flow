@@ -5,7 +5,7 @@
 use super::address_hold::HoldsLaunchAddress;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
-use super::launch_cleanup::{CompletesCleanup, KeepsLaunchCleanups};
+use super::launch_cleanup::KeepsLaunchCleanups;
 use super::logical_delivery::StagesDownQueue;
 use super::pending_reap::ReassignsPendingReaps;
 use super::{
@@ -164,15 +164,25 @@ impl ChecksDownCustody for FlowStore {
     }
 
     fn released_start_custody(&self, request: &LaunchRequestId) -> Result<bool, StoreError> {
+        use super::opened_thread::RecordsOpenedThreads;
+        let opened = self.opened_thread(&request.0)?;
         let Some(attempt) = self.launch_attempt(&request.0)? else {
-            return Ok(true);
+            return Ok(opened.is_none());
         };
-        let terminal = self.launch_outcome(&request.0)?.is_some();
+        let terminal = matches!(
+            self.launch_outcome(&request.0)?,
+            Some(
+                LaunchOutcome::StartRejected(_)
+                    | LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
+                        _
+                    ))
+            )
+        );
         Ok(terminal
-            && (attempt.proves_pre_native()
-                || self
-                    .launch_cleanup(&request.0)?
-                    .is_some_and(|cleanup| cleanup.is_complete())))
+            && match opened {
+                Some(_) => self.completed_opened_cleanup(&request.0)?,
+                None => attempt.proves_pre_native(),
+            })
     }
 
     fn stage_take_down_transition(

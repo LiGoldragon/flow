@@ -233,6 +233,189 @@ pub(super) fn owe_staged_successor(fixture: &NexusFixture) {
         .expect("successor owed");
 }
 
+/// A real Refresh races both admission paths while Ack holds a staged
+/// queue snapshot. Before the first native submission receipts, the
+/// Pending successor owns the exact address hold and both original
+/// acceptance IDs must be present in that successor's durable queue.
+#[test]
+fn refresh_ack_serializes_both_admissions_and_pending_successor_keeps_exact_ids() {
+    use crate::DispatchesSerially;
+    use crate::event_wait::AwaitsDirectory;
+    use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome};
+    use crate::sending::SendsRequests;
+    use crate::store::ReadsLaunchAttempt;
+    use crate::store::address_hold::HoldsLaunchAddress;
+    use crate::store::logical_delivery::RecordsLogicalDeliveries;
+    use crate::test_faults::PausesAckCommit;
+    use signal_flow::{
+        DeliveryState, Input, Origin, Output, PrivateSendResponse, SendRequest, SendableMessage,
+        SendableRequest,
+    };
+    use std::sync::{TryLockError, mpsc};
+    use std::time::{Duration, Instant};
+
+    let (fixture, world) = super::open_requests::resting_seat();
+    let target = seat_address();
+    let nexus = &fixture.nexus;
+    let store = &nexus.store;
+    let (ack_staged, commit_ack) = store.faults.hold_ack_commit();
+
+    // Stop the actual startup socket's first submission before it
+    // writes the transcript receipt or replies.
+    fs::write(world.state.join("hold-startup-prompt"), "").unwrap();
+    let before_receipt = world.state.join("startup-prompt-held");
+
+    std::thread::scope(|scope| {
+        let refresh = scope
+            .spawn(|| nexus.dispatch_serially(Input::Refresh(target.clone()), Origin::Unbound));
+        ack_staged
+            .recv_timeout(Duration::from_secs(8))
+            .expect("actual successor reached Ack with its queue snapshot staged");
+        assert!(matches!(
+            nexus.dispatch_gate.try_lock(),
+            Err(TryLockError::WouldBlock)
+        ));
+        let old = store.metaflow(&target).unwrap().unwrap();
+        assert_eq!(
+            old.state,
+            State::Awake(flow_ethos::FlowId(
+                super::open_requests::RESTING_SEAT.into()
+            ))
+        );
+        assert!(old.queue.0.is_empty());
+
+        let (ordinary_reply, ordinary_answer) = mpsc::channel();
+        let (tool_reply, tool_answer) = mpsc::channel();
+        let ordinary_target = target.clone();
+        scope.spawn(move || {
+            let answer = nexus.admit_ordinary_send(
+                SendRequest {
+                    address: ordinary_target,
+                    sendable_message: SendableMessage::Soft(SendableRequest::Question(
+                        "ordinary across staged Ack".into(),
+                    )),
+                },
+                None,
+            );
+            ordinary_reply.send(answer.private_response).unwrap();
+        });
+        let mut tool = super::send_tool::tool_call(
+            "ack-race-thread",
+            "ack-race-call",
+            "tool across staged Ack",
+        );
+        tool.arguments = Arguments(
+            serde_json::json!({
+                "target": {"aspect":"Mind", "topic":"flow", "model":"Sol"},
+                "priority":"Soft", "kind":"Question", "body":"tool across staged Ack",
+            })
+            .to_string(),
+        );
+        scope.spawn(move || tool_reply.send(nexus.handle_send_call(tool)).unwrap());
+        assert_eq!(
+            ordinary_answer.recv_timeout(Duration::from_millis(100)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        assert_eq!(
+            tool_answer.recv_timeout(Duration::from_millis(100)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        commit_ack.send(()).unwrap();
+
+        assert!(
+            world
+                .state
+                .until_holds(Instant::now() + Duration::from_secs(8), &mut || {
+                    before_receipt.exists()
+                })
+        );
+        let pending = store.metaflow(&target).unwrap().unwrap();
+        let State::Awake(successor) = &pending.state else {
+            panic!("{pending:?}")
+        };
+        assert_ne!(successor.0, super::open_requests::RESTING_SEAT);
+        let node = store.flow_node(&successor.0).unwrap().unwrap();
+        assert_eq!(node.flow_lifecycle, FlowLifecycle::Pending);
+        let hold = store.address_hold(&successor.0).unwrap().unwrap();
+        assert_eq!(hold.address, target);
+        let intent = store.successor_intent(&target).unwrap().unwrap();
+        let attempt = store
+            .launch_attempt(&intent.launch_request_id.0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            attempt.registration_acknowledgement_option.unwrap().flow_id,
+            *successor
+        );
+        assert!(
+            attempt.prompt_delivery_result_option.is_none(),
+            "startup still has no receipt"
+        );
+
+        let PrivateSendResponse::SendAccepted(ordinary) = ordinary_answer
+            .recv_timeout(Duration::from_secs(5))
+            .expect("ordinary admission completes while native submission waits")
+        else {
+            panic!("ordinary admission did not accept the exact Pending successor");
+        };
+        let SendOutcome::Accepted(tool) = tool_answer
+            .recv_timeout(Duration::from_secs(5))
+            .expect("tool admission completes while native submission waits")
+        else {
+            panic!("tool did not accept the exact Pending successor");
+        };
+        let tool = tool.send_acceptance;
+        let queue = store.metaflow(&target).unwrap().unwrap().queue;
+        assert_eq!(queue.0.len(), 2);
+        for accepted in [&ordinary, &tool] {
+            assert!(
+                queue.0.iter().any(|entry| {
+                    entry.request_id == accepted.request_id
+                        && entry.logical_delivery_id == accepted.logical_delivery_id
+                }),
+                "accepted ID missing from durable queue: {accepted:?}"
+            );
+            let logical = store
+                .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(logical.request_id, accepted.request_id);
+            assert_eq!(logical.delivery_state, DeliveryState::Queued);
+        }
+
+        fs::write(world.state.join("release-startup-prompt"), "").unwrap();
+        let response = refresh.join().unwrap();
+        assert!(
+            matches!(response, Output::Refreshed(_) | Output::ReapPending(_)),
+            "{response:?}"
+        );
+        for accepted in [&ordinary, &tool] {
+            let logical = store
+                .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(logical.request_id, accepted.request_id);
+            if logical.delivery_state == DeliveryState::Queued {
+                let final_queue = store.metaflow(&target).unwrap().unwrap().queue;
+                assert!(
+                    final_queue
+                        .0
+                        .iter()
+                        .any(|entry| entry.logical_delivery_id == accepted.logical_delivery_id)
+                );
+            } else {
+                assert!(
+                    matches!(
+                        logical.delivery_state,
+                        DeliveryState::Delivered(_) | DeliveryState::Read
+                    ),
+                    "{logical:?}"
+                );
+            }
+        }
+    });
+}
+
 fn lifecycle(fixture: &NexusFixture, flow_id: &str) -> FlowLifecycle {
     fixture
         .nexus

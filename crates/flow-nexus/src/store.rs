@@ -4484,6 +4484,13 @@ impl RecordsNativeLaunchBinding for FlowStore {
         {
             return Ok(false);
         }
+        #[cfg(test)]
+        {
+            use test_faults::{InjectsCrashes, RefusedWrite};
+            if self.faults.refused_now(RefusedWrite::NativeLaunchBinding) {
+                return Ok(false);
+            }
+        }
         stored.launch_attempt.launch_attempt_phase = LaunchAttemptPhase::NativeBound;
         stored.launch_attempt.native_launch_binding_option = Some(binding);
         self.mutate_launch_attempt(stored)?;
@@ -4528,6 +4535,8 @@ impl RecordsRegistrationAcknowledgement for FlowStore {
             Ok(commit) => commit,
             Err(_) => return Ok(false),
         };
+        #[cfg(test)]
+        test_faults::PausesAckCommit::await_ack_commit(&self.faults);
         stored.launch_attempt.launch_attempt_phase = LaunchAttemptPhase::RegistrationAcknowledged;
         stored.launch_attempt.registration_acknowledgement_option = Some(acknowledgement);
         self.engine
@@ -4802,12 +4811,33 @@ impl RecordsLaunchOutcome for FlowStore {
             LaunchOutcome::StartRejected(_)
                 | LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(_))
         );
+        use self::launch_cleanup::KeepsLaunchCleanups;
+        use self::opened_thread::RecordsOpenedThreads;
+        // Never settle a known opened thread as refused without leaving its
+        // exact, independent pane and thread custody for another Nexus.
+        let existing = self.launch_outcome(launch_request_id)?;
+        if let Some(thread) = self.opened_thread(launch_request_id)? {
+            if refused {
+                self.begin_launch_cleanup(launch_request_id, &thread)?;
+            }
+            if let Some(
+                previous @ (LaunchOutcome::StartRejected(_)
+                | LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(_))),
+            ) = &existing
+            {
+                return if previous == &outcome {
+                    Ok(())
+                } else {
+                    Err(StoreError::StateInvariant)
+                };
+            }
+        }
         let stored = StoredLaunchOutcome {
             launch_request_id: signal_flow::LaunchRequestId(launch_request_id.to_owned()),
             launch_outcome: outcome,
         };
         let commit = self.engine.begin_atomic_commit();
-        let mut commit = if self.launch_outcome(launch_request_id)?.is_some() {
+        let mut commit = if existing.is_some() {
             commit.mutate(self.launch_outcomes, stored)
         } else {
             commit.assert(self.launch_outcomes, stored)

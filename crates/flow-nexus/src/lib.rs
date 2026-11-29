@@ -545,16 +545,30 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        let settled = nexus.settled(launch_profile);
         match nexus.store.down(&launch_profile.address) {
             Ok(None) => {}
-            Ok(Some(_)) => return Err(Output::StartRejected(StartRejection::StartRequired)),
+            Ok(Some(_)) => {
+                // Exact replay observes a prior refusal but cannot lift
+                // Down or resume an issued launch at this Address.
+                use crate::store::ReadsLaunchAttempt;
+                if let Some(answer @ Output::StartRejected(_)) = settled
+                    && matches!(
+                        nexus.store.launch_attempt(&launch_profile.launch_request_id.0),
+                        Ok(Some(attempt)) if attempt.launch_profile == *launch_profile
+                    )
+                {
+                    return Err(answer);
+                }
+                return Err(Output::StartRejected(StartRejection::StartRequired));
+            }
             Err(_) => {
                 return Err(Output::StartRejected(
                     StartRejection::LaunchPersistenceRefused,
                 ));
             }
         }
-        let answered = match nexus.settled(launch_profile) {
+        let answered = match settled {
             Some(settled) => settled,
             None => {
                 // A caller's new launch is admitted before anything of it

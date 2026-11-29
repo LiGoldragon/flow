@@ -21,8 +21,12 @@ use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
 use crate::store::ReadsLaunchInspectionRecords;
 use crate::store::address_hold::HoldsLaunchAddress;
+use crate::store::down::RecordsDown;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
+use crate::store::launch_cleanup::{
+    CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups, LaunchCleanup,
+};
 use crate::store::metaflow::TakesLaunchAddress;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::opened_thread::RecordsOpenedThreads;
@@ -558,15 +562,16 @@ impl LaunchesFlows for RunningNexus {
                 let binding = match observed {
                     Ok(binding) => binding,
                     Err(error) => {
-                        let _ = self.store.orphan_launch_pane(&launch_request_id.0);
-                        return Output::StartRejected(StartRejection::NativeLaunchRefused(
-                            NativeLaunchRefusal {
+                        return self.refuse_codex_launch(
+                            &launch_request_id.0,
+                            &profile.model_name.0,
+                            StartRejection::NativeLaunchRefused(NativeLaunchRefusal {
                                 native_launch_stage: NativeLaunchStage::Bind,
                                 native_launch_failure: NativeLaunchFailure::from_adapter_error(
                                     &error,
                                 ),
-                            },
-                        ));
+                            }),
+                        );
                     }
                 };
                 if !self
@@ -574,7 +579,11 @@ impl LaunchesFlows for RunningNexus {
                     .record_native_launch_binding(binding)
                     .unwrap_or(false)
                 {
-                    return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+                    return self.refuse_codex_launch(
+                        &launch_request_id.0,
+                        &profile.model_name.0,
+                        StartRejection::LaunchPersistenceRefused,
+                    );
                 }
                 return self
                     .store
@@ -719,6 +728,7 @@ impl LaunchesFlows for RunningNexus {
             None => launch,
         };
         let harness_kind = launch.harness_kind.clone();
+        let model = launch.launch_profile.model_name.0.clone();
         #[cfg(test)]
         crate::test_faults::InjectsCrashes::crash_if_armed(
             &self.store.faults,
@@ -731,13 +741,11 @@ impl LaunchesFlows for RunningNexus {
             root,
             harness_arguments,
         );
-        // The launch's own responder ends with it, whatever it came to.
-        self.close_launch_responder(&launch_request_id.0);
-        // A launch refused after its pane exists leaves nothing running: its
-        // pane is closed and the flow it registered recorded Stopped. Then
-        // it gives back the flow it held and the FlowId it claimed; the
-        // refusal stands whatever either does.
-        if let Output::StartRejected(_) = &response {
+        if let Output::StartRejected(rejection) = response {
+            if harness_kind == HarnessKind::Codex {
+                return self.refuse_codex_launch(&launch_request_id.0, &model, rejection);
+            }
+            self.close_launch_responder(&launch_request_id.0);
             self.abandon_refused_launch(
                 &launch_request_id.0,
                 &harness_kind,
@@ -746,7 +754,9 @@ impl LaunchesFlows for RunningNexus {
             if let Some(flow_id) = reserved {
                 let _ = self.perform(Operation::Release(flow_id));
             }
+            return Output::StartRejected(rejection);
         }
+        self.close_launch_responder(&launch_request_id.0);
         response
     }
 
@@ -1003,6 +1013,9 @@ impl LaunchesFlows for RunningNexus {
     fn settle(&self, launch_request_id: &str, response: Output) -> Output {
         let replacement = match self.store.replacement(launch_request_id) {
             Ok(replacement) => replacement,
+            Err(_) if matches!(response, Output::StartRejected(_)) => {
+                return self.unsettled_launch_refusal(launch_request_id);
+            }
             Err(_) => return response,
         };
         match response {
@@ -1033,7 +1046,15 @@ impl LaunchesFlows for RunningNexus {
             Output::StartRejected(rejection)
                 if rejection != StartRejection::LaunchRequestConflict =>
             {
-                let reserved = matches!(self.store.launch_attempt(launch_request_id), Ok(Some(_)));
+                match self.store.launch_outcome(launch_request_id) {
+                    Ok(Some(existing)) => return existing.response(&self.store),
+                    Ok(None) => {}
+                    Err(_) => return self.unsettled_launch_refusal(launch_request_id),
+                }
+                let reserved = match self.store.launch_attempt(launch_request_id) {
+                    Ok(attempt) => attempt.is_some(),
+                    Err(_) => return self.unsettled_launch_refusal(launch_request_id),
+                };
                 let outcome = match replacement {
                     Some(_) => {
                         LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(rejection))
@@ -1041,7 +1062,11 @@ impl LaunchesFlows for RunningNexus {
                     None => LaunchOutcome::StartRejected(rejection),
                 };
                 if reserved {
-                    let _ = self.perform(Self::settled_as(launch_request_id, outcome.clone()));
+                    if self.perform(Self::settled_as(launch_request_id, outcome.clone()))
+                        != Outcome::Recorded
+                    {
+                        return self.unsettled_launch_refusal(launch_request_id);
+                    }
                 } else {
                     // Nothing was reserved: the request never became a
                     // launch, and it may be sent again.
@@ -1409,6 +1434,235 @@ impl AbandonsRefusedLaunch for RunningNexus {
     }
 }
 
+trait CleansOpenedCodexLaunches {
+    fn unsettled_launch_refusal(&self, request: &str) -> Output;
+    fn refuse_codex_launch(&self, request: &str, model: &str, rejection: StartRejection) -> Output;
+    fn clean_opened_codex_launch(
+        &self,
+        cleanup: &LaunchCleanup,
+        model: &str,
+        replay: bool,
+    ) -> Option<signal_flow::OpenedThread>;
+    fn clean_opened_codex_pane(&self, request: &str, thread: &str) -> LaunchTeardown;
+}
+
+trait AccountsForLaunchRefusal {
+    /// A structured Spawn refusal from an earlier Nexus may already contain
+    /// the exact archive acknowledgement, even if no cleanup row was left.
+    fn archived_thread(&self, thread: &str) -> bool;
+}
+
+impl AccountsForLaunchRefusal for StartRejection {
+    fn archived_thread(&self, thread: &str) -> bool {
+        matches!(self, StartRejection::HarnessSpawnRefused(refusal)
+            if refusal.opened_thread_option.as_ref().is_some_and(|opened|
+                opened.native_session_id.0 == thread
+                    && opened.thread_archive == signal_flow::ThreadArchive::Archived))
+    }
+}
+
+impl CleansOpenedCodexLaunches for RunningNexus {
+    fn unsettled_launch_refusal(&self, request: &str) -> Output {
+        match self.store.launch_attempt(request) {
+            Ok(Some(attempt)) => Output::LaunchPending(attempt),
+            _ => Output::Refused(signal_flow::Refusal::Store(
+                "launch refusal custody not recorded".into(),
+            )),
+        }
+    }
+
+    fn refuse_codex_launch(
+        &self,
+        request: &str,
+        model: &str,
+        mut rejection: StartRejection,
+    ) -> Output {
+        // Do not admit new calls out of a refused launch. If a prompt could
+        // have been sent, the cleanup answers old invocations from durable
+        // records (and refuses unknown ones) before archiving.
+        drop(self.launch_calls.take_responder(request));
+        let thread = match self.store.opened_thread(request) {
+            Ok(Some(thread)) => thread,
+            Ok(None) => {
+                self.abandon_refused_launch(request, &HarnessKind::Codex, None);
+                return Output::StartRejected(rejection);
+            }
+            Err(_) => return self.unsettled_launch_refusal(request),
+        };
+        let cleanup = match self.store.begin_launch_cleanup(request, &thread) {
+            Ok(cleanup) => cleanup,
+            Err(_) => return self.unsettled_launch_refusal(request),
+        };
+        let replay = match self.store.launch_attempt(request) {
+            Ok(Some(attempt)) => attempt.prompt_delivery_intent_option.is_some(),
+            _ => return self.unsettled_launch_refusal(request),
+        };
+        if let Some(account) = self.clean_opened_codex_launch(&cleanup, model, replay)
+            && let StartRejection::HarnessSpawnRefused(ref mut refusal) = rejection
+        {
+            refusal.opened_thread_option = Some(account);
+        }
+        // Finish the refusal while still owning the exact launch. Resume
+        // must not replace this refusal with a historical one in the gap
+        // between returning from start and the caller's settlement.
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        self.settle(request, Output::StartRejected(rejection))
+    }
+
+    fn clean_opened_codex_launch(
+        &self,
+        cleanup: &LaunchCleanup,
+        model: &str,
+        replay: bool,
+    ) -> Option<signal_flow::OpenedThread> {
+        use crate::codex::{AccountsOpenedThread, SelectsCodexEndpoint};
+        use crate::send_tool::RefusesInterruptedCalls;
+        let request = &cleanup.launch_request_id.0;
+        let thread = &cleanup.native_session_id.0;
+        if !matches!(self.store.opened_thread(request), Ok(Some(id)) if id == *thread)
+            || !matches!(self.store.thread_launch(thread), Ok(Some(id)) if id == *request)
+        {
+            return None;
+        }
+        let mut account = None;
+        if cleanup.step(CleanupPart::Thread) == CleanupStep::Pending
+            && let Ok(adapter) = self.codex_endpoints.current().adapter_for(model)
+        {
+            if replay {
+                let answered = self.refuse_interrupted_calls(thread, &adapter);
+                eprintln!("flow-nexus: launch {request} replayed {thread}: {answered:?}");
+            }
+            let read = adapter.account_opened_thread(thread);
+            if read.native_session_id.0 == *thread
+                && read.thread_archive == signal_flow::ThreadArchive::Archived
+            {
+                let _ = self.store.finish_cleanup_step(request, CleanupPart::Thread);
+            }
+            account = Some(read);
+        }
+        if cleanup.step(CleanupPart::Pane) == CleanupStep::Pending {
+            match self.clean_opened_codex_pane(request, thread) {
+                LaunchTeardown::TakenDown => {
+                    let _ = self.store.finish_cleanup_step(request, CleanupPart::Pane);
+                }
+                kept => eprintln!("flow-nexus: launch {request} pane cleanup not proven: {kept:?}"),
+            }
+        }
+        account
+    }
+
+    fn clean_opened_codex_pane(&self, request: &str, thread: &str) -> LaunchTeardown {
+        let unproven = LaunchTeardown::Kept(PaneOwnership::Unknown);
+        let Ok(Some(attempt)) = self.store.launch_attempt(request) else {
+            return unproven;
+        };
+        if !matches!(&attempt.native_launch_intent_option, Some(intent)
+            if intent.launch_request_id.0 == request && intent.harness_kind == HarnessKind::Codex)
+        {
+            return unproven;
+        }
+        let bound = attempt.native_launch_binding_option;
+        let (pane, recorded) = match self.store.recorded_launch_pane(request) {
+            Ok(Some(pane)) => (pane, true),
+            Ok(None) => match &bound {
+                Some(binding) => (binding.herdr_pane_binding.clone(), false),
+                None => return unproven,
+            },
+            Err(_) => return unproven,
+        };
+        if pane.launch_request_id.0 != request
+            || bound.as_ref().is_some_and(|binding| {
+                binding.native_session_id.0 != thread
+                    || binding.harness_kind != HarnessKind::Codex
+                    || binding.herdr_pane_binding != pane
+            })
+        {
+            return unproven;
+        }
+        let route = HerdrRoute {
+            herdr_session_name: pane.herdr_session_name,
+            herdr_agent_name: pane.herdr_agent_name,
+            herdr_pane_id: pane.herdr_pane_id,
+            herdr_terminal_id: pane.herdr_terminal_id,
+        };
+        let Some(_lease) = self.pane_leases.try_hold(&route) else {
+            return unproven;
+        };
+        let (flow_id, registered) = if let Some(binding) = bound {
+            match self.store.flow_node(&binding.flow_id.0) {
+                Ok(node) => (binding.flow_id, node),
+                Err(_) => return unproven,
+            }
+        } else {
+            (signal_flow::FlowId(String::new()), None)
+        };
+        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+        use crate::store::restart::RecordsRestarts;
+        let birth = if flow_id.0.is_empty() {
+            None
+        } else {
+            match self.store.seat_birth(&flow_id.0) {
+                Ok(Some(birth)) if birth.herdr_route != route => return unproven,
+                Ok(birth) => birth,
+                Err(_) => return unproven,
+            }
+        };
+        let route_selection = HerdrRouteSelection::Available(route);
+        if registered.as_ref().is_some_and(|node| {
+            node.session_id.0 != thread
+                || node.harness_kind != HarnessKind::Codex
+                || node.herdr_route_selection != route_selection
+        }) {
+            return LaunchTeardown::Kept(PaneOwnership::Foreign);
+        }
+        let node = FlowNode {
+            flow_id,
+            session_id: signal_flow::SessionId(thread.into()),
+            harness_kind: HarnessKind::Codex,
+            endpoint_selection: EndpointSelection::Unavailable,
+            herdr_route_selection: route_selection,
+            origin: Origin::Unbound,
+            flow_lifecycle: FlowLifecycle::Pending,
+        };
+        match self.herdr.pane_ownership(&node) {
+            PaneOwnership::Absent => {}
+            PaneOwnership::Owned | PaneOwnership::Bare => {
+                if self.perform(Operation::Close(node.clone())) != Outcome::Closed {
+                    return LaunchTeardown::CloseFailed;
+                }
+                let after = self.herdr.pane_ownership(&node);
+                if after != PaneOwnership::Absent {
+                    return LaunchTeardown::Kept(after);
+                }
+            }
+            kept => return LaunchTeardown::Kept(kept),
+        }
+        if birth
+            .is_some_and(|birth| !matches!(birth.process.exit_proof(&ProcFs), ExitProof::Exited(_)))
+        {
+            return unproven;
+        }
+        if let Some(registered) = registered.filter(|node| node.flow_lifecycle.is_live()) {
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if !matches!(self.store.flow_node(&registered.flow_id.0), Ok(Some(current)) if current == registered)
+            {
+                return unproven;
+            }
+            if self.perform(Operation::Record(Record_Data::Stopped(registered.flow_id)))
+                != Outcome::Recorded
+            {
+                return LaunchTeardown::StopUnrecorded;
+            }
+        }
+        // Keep the original binding as teardown evidence, but never
+        // present a proved closed pane as eligible to bind a launch.
+        if recorded && !matches!(self.store.orphan_launch_pane(request), Ok(true)) {
+            return unproven;
+        }
+        LaunchTeardown::TakenDown
+    }
+}
+
 trait DescribesLaunchInspection {
     fn launch_inspection(self, store: &crate::store::FlowStore) -> LaunchInspection;
 }
@@ -1602,11 +1856,6 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
     ) -> bool {
         use crate::generated::overriding::{HeedsOverrides, RecognizesInterruptedLaunches};
         let address = input.address();
-        use crate::codex::{AccountsOpenedThread, SelectsCodexEndpoint};
-        use crate::send_tool::RefusesInterruptedCalls;
-        use crate::store::launch_cleanup::{
-            CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups,
-        };
         if self.held() || self.permaflow_held(address.clone()) {
             return false;
         }
@@ -1640,38 +1889,53 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
             if self.permaflow_held(attempt.launch_profile.address.clone()) {
                 continue;
             }
-            let unsettled = self
-                .store
-                .launch_attempt_unsettled(&attempt)
-                .unwrap_or(false);
-            let interrupted = match self.store.launch_is_interrupted(attempt.clone()) {
-                Ok(interrupted) => interrupted,
+            let outcome = match self.store.launch_outcome(&launch_request_id) {
+                Ok(outcome) => outcome,
+                Err(_) => continue,
+            };
+            let refusal = match &outcome {
+                Some(
+                    LaunchOutcome::StartRejected(refusal)
+                    | LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(refusal)),
+                ) => Some(refusal),
+                Some(_) => continue, // A different terminal result is not ours to undo.
+                None => None,
+            };
+            let held = match self.store.launch_cleanup(&launch_request_id) {
+                Ok(held) => held,
+                Err(_) => continue,
+            };
+            let interrupted = if outcome.is_none() && held.is_none() {
+                match self.store.launch_is_interrupted(attempt.clone()) {
+                    Ok(interrupted) => interrupted,
+                    Err(_) => continue,
+                }
+            } else {
+                false
+            };
+            if refusal.is_none() && held.is_none() && !interrupted {
+                continue;
+            }
+            let mut cleanup = match self.store.begin_launch_cleanup(&launch_request_id, &thread) {
+                Ok(cleanup) => cleanup,
                 Err(error) => {
                     eprintln!(
-                        "flow-nexus: launch {launch_request_id} interruption unreadable: {error}"
+                        "flow-nexus: launch {launch_request_id} cleanup not recorded: {error}"
                     );
                     continue;
                 }
             };
-            let cleanup = if interrupted {
-                // The cleanup is durable before the launch is settled, so a
-                // settled launch never loses what is left to clean.
-                match self.store.begin_launch_cleanup(&launch_request_id, &thread) {
-                    Ok(cleanup) => cleanup,
-                    Err(error) => {
-                        eprintln!(
-                            "flow-nexus: launch {launch_request_id} interrupted after opening thread {thread} left as it is: its cleanup is not recorded: {error}"
-                        );
-                        continue;
-                    }
-                }
-            } else {
-                match self.store.launch_cleanup(&launch_request_id) {
-                    Ok(Some(cleanup)) if !cleanup.is_complete() => cleanup,
-                    _ => continue,
-                }
-            };
-            if unsettled {
+            if cleanup.step(CleanupPart::Thread) == CleanupStep::Pending
+                && refusal.is_some_and(|refusal| refusal.archived_thread(&thread))
+                && let Ok(Some(recorded)) = self
+                    .store
+                    .finish_cleanup_step(&launch_request_id, CleanupPart::Thread)
+            {
+                cleanup = recorded;
+            }
+            if outcome.is_none() {
+                // This is historical, not a live in-progress launch. The
+                // durable row precedes any newly settled terminal refusal.
                 self.settle(
                     &launch_request_id,
                     Output::StartRejected(StartRejection::NativeLaunchRefused(
@@ -1682,52 +1946,27 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
                     )),
                 );
             }
-            // The exact launch lease, not the dispatch turn, protects
-            // native cleanup. Other launches can answer their callbacks.
+            // Never hold dispatch over external archive/close. The exact
+            // launch lease still excludes another owner of these effects.
             drop(turn);
-            if cleanup.step(CleanupPart::Thread) == CleanupStep::Pending {
-                match self
-                    .codex_endpoints
-                    .current()
-                    .adapter_for(&attempt.launch_profile.model_name.0)
-                {
-                    Ok(adapter) => {
-                        let answered = self.refuse_interrupted_calls(&thread, &adapter);
-                        let account = adapter.account_opened_thread(&thread);
-                        eprintln!(
-                            "flow-nexus: launch {launch_request_id} interrupted after opening thread {thread}: {answered:?}, {account:?}"
-                        );
-                        if matches!(account.thread_archive, signal_flow::ThreadArchive::Archived)
-                            && let Err(error) = self
-                                .store
-                                .finish_cleanup_step(&launch_request_id, CleanupPart::Thread)
-                        {
-                            eprintln!(
-                                "flow-nexus: launch {launch_request_id}: archived thread {thread} not recorded: {error}"
-                            );
-                        }
-                    }
-                    Err(error) => eprintln!(
-                        "flow-nexus: launch {launch_request_id} thread {thread} left for the next start: no Codex endpoint: {error}"
-                    ),
-                }
+            if !cleanup.is_complete() {
+                self.clean_opened_codex_launch(
+                    &cleanup,
+                    &attempt.launch_profile.model_name.0,
+                    true,
+                );
             }
-            if cleanup.step(CleanupPart::Pane) == CleanupStep::Pending {
-                match self.abandon_refused_launch(&launch_request_id, &HarnessKind::Codex, None) {
-                    LaunchTeardown::TakenDown => {
-                        if let Err(error) = self
-                            .store
-                            .finish_cleanup_step(&launch_request_id, CleanupPart::Pane)
-                        {
-                            eprintln!(
-                                "flow-nexus: launch {launch_request_id}: teardown not recorded: {error}"
-                            );
-                        }
-                    }
-                    kept => eprintln!(
-                        "flow-nexus: launch {launch_request_id} pane left for the next start: {kept:?}"
-                    ),
-                }
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if self
+                .store
+                .launch_cleanup(&launch_request_id)
+                .ok()
+                .flatten()
+                .is_some_and(|cleanup| cleanup.is_complete())
+            {
+                let _ = self
+                    .store
+                    .release_down_start(&address, &attempt.launch_request_id);
             }
         }
         true

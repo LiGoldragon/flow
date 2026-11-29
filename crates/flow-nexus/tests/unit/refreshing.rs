@@ -92,6 +92,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     use crate::generated::send_tool::{HandlesSendCall, SendOutcome, Target};
     use crate::live::{HoldsLiveValue, Live};
     use crate::store::current_seat::RecordsCurrentSeats;
+    use crate::store::{ReadsLaunchAttempt, RecordsFlowLifecycle};
     use signal_flow::{DeliveryState, PrivateSendResponse, SendableMessage, SendableRequest};
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
@@ -151,17 +152,60 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
         scope.spawn(move || {
             let _ = reply.send(nexus.admit_ordinary_send(req, None).private_response);
         });
-        let admitted = received.recv_timeout(Duration::from_secs(5));
+        let PrivateSendResponse::SendAccepted(accepted) = received
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Send finished before Refresh resumed")
+        else {
+            panic!("ordinary Send was not admitted during live Refresh");
+        };
+        let tool_accepted = tool_acceptance.send_acceptance;
+        let delivery = |id| {
+            nexus
+                .store
+                .logical_delivery_snapshot(id)
+                .unwrap()
+                .expect("delivery remains addressable by its original ID")
+        };
+        {
+            // A reported End alone left the predecessor Awake. Record its
+            // exact Exit to put the address Asleep while composition waits.
+            let _turn = nexus.dispatch_gate.lock().unwrap();
+            assert!(
+                nexus
+                    .store
+                    .record_exited(super::open_requests::RESTING_SEAT)
+                    .unwrap()
+            );
+        }
+        assert_eq!(stored(&fixture).state, State::Asleep);
+        assert_eq!(
+            nexus
+                .store
+                .launch_attempt(&intent.launch_request_id.0)
+                .unwrap(),
+            None
+        );
+        let ordinary_before = delivery(&accepted.logical_delivery_id);
+        let tool_before = delivery(&tool_accepted.logical_delivery_id);
+        assert_eq!(ordinary_before.delivery_state, DeliveryState::Queued);
+        assert_eq!(tool_before.delivery_state, DeliveryState::Queued);
+
+        // Dispatch the real per-address Release while the Refresh still
+        // owns this exact intent but has not reserved a launch. It must
+        // not confuse that phase with an abandoned historical intent.
+        use meta_signal_flow::{Input::ReleasePermaflow, Output::PermaflowReleased};
+        assert_eq!(
+            nexus.dispatch_meta_serially(ReleasePermaflow(target.clone()), None),
+            PermaflowReleased(target.clone())
+        );
+        assert_eq!(nexus.store.successor_intent(&target).unwrap(), Some(intent));
+        assert_eq!(delivery(&accepted.logical_delivery_id), ordinary_before);
+        assert_eq!(delivery(&tool_accepted.logical_delivery_id), tool_before);
+        assert_eq!(stored(&fixture).queue.0.len(), 2);
+
         finish.send(()).unwrap();
-        (
-            admitted.expect("Send finished before Refresh resumed"),
-            refresh.join().unwrap(),
-            tool_acceptance.send_acceptance,
-        )
+        (accepted, refresh.join().unwrap(), tool_accepted)
     });
-    let PrivateSendResponse::SendAccepted(accepted) = accepted else {
-        panic!("gap did not admit the Send: {accepted:?}");
-    };
     assert!(matches!(result, Output::RefreshRejected(_)), "{result:?}");
     let delivery = fixture
         .nexus
@@ -211,6 +255,227 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
         PrivateSendResponse::Down(target)
     );
     assert!(world.user_turns(&fixture).is_empty());
+}
+
+/// A reopened Nexus can settle the exact queued Sends of a historical
+/// failed Refresh only when both independent teardown proofs are durable.
+#[test]
+fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
+    use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
+    use crate::store::RecordsCreatedLaunchPane;
+    use crate::store::launch_cleanup::{
+        CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups,
+    };
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::store::{
+        LaunchOutcome, ReadsLaunchAttempt, RecordsFlowLifecycle, RecordsLaunchOutcome,
+    };
+    use meta_signal_flow::{Input::ReleasePermaflow, Output::PermaflowReleased};
+    use signal_flow::{DeliveryState, PrivateSendResponse, SendableMessage, SendableRequest};
+
+    for first in [CleanupPart::Pane, CleanupPart::Thread] {
+        let (mut fixture, _) = super::open_requests::resting_seat();
+        let target = seat_address();
+        let predecessor = super::open_requests::RESTING_SEAT;
+        let request = "refused-refresh-without-proof";
+        let intent = SuccessorIntent {
+            address: target.clone(),
+            predecessor: crate::generated::memory::Predecessor(predecessor.into()),
+            succession_cause: SuccessionCause::Refresh,
+            launch_request_id: signal_flow::LaunchRequestId(request.into()),
+        };
+        let live = {
+            let _turn = fixture.nexus.dispatch_gate.lock().unwrap();
+            let live = fixture.nexus.refreshing.hold(&target).unwrap();
+            fixture.nexus.store.owe_successor(intent.clone()).unwrap();
+            assert!(fixture.nexus.store.record_exited(predecessor).unwrap());
+            live
+        };
+        assert_eq!(stored(&fixture).state, State::Asleep);
+        let ordinary = fixture.nexus.admit_ordinary_send(
+            SendRequest {
+                address: target.clone(),
+                sendable_message: SendableMessage::Soft(SendableRequest::Question(
+                    "ordinary Send during historical gap".into(),
+                )),
+            },
+            None,
+        );
+        let PrivateSendResponse::SendAccepted(ordinary) = ordinary.private_response else {
+            panic!("ordinary Send must be admitted to the exact live Refresh gap");
+        };
+        let tool = fixture.nexus.handle_send_call(gap_tool_call(
+            &target,
+            "historical-gap-tool",
+            "tool Send during historical gap",
+        ));
+        let SendOutcome::Accepted(tool) = tool else {
+            panic!("tool Send must be admitted to the exact live Refresh gap");
+        };
+        let tool = tool.send_acceptance;
+
+        // Stage the same durable facts that a native Bind refusal leaves:
+        // a reserved Codex intent, requested pane, exact opened thread, and
+        // terminal result. Neither native proof is obtainable in this fixture.
+        let refusal = LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(
+            signal_flow::StartRejection::NativeLaunchRefused(signal_flow::NativeLaunchRefusal {
+                native_launch_stage: signal_flow::NativeLaunchStage::Bind,
+                native_launch_failure: signal_flow::NativeLaunchFailure::HerdrUnreadable,
+            }),
+        ));
+        let stage_refusal = |intent: &SuccessorIntent, thread: &str| {
+            let id = &intent.launch_request_id.0;
+            let mut staged = fixture.staged_launch(id, Some(&intent.predecessor.0));
+            staged.profile.address = intent.address.clone();
+            staged.profile.model_name.0 = "no-configured-codex-adapter".into();
+            staged.composed.launch_profile = staged.profile.clone();
+            staged.reserve(&fixture.nexus);
+            staged.record_native_intent(&fixture.nexus);
+            let store = &fixture.nexus.store;
+            assert!(
+                store
+                    .record_created_launch_pane(staged.pane.clone())
+                    .unwrap()
+            );
+            assert_eq!(store.request_harness_start(id).unwrap(), Some(staged.pane));
+            assert!(store.record_opened_thread(id, thread).unwrap());
+            let cleanup = store.begin_launch_cleanup(id, thread).unwrap();
+            assert_eq!(cleanup.step(CleanupPart::Pane), CleanupStep::Pending);
+            assert_eq!(cleanup.step(CleanupPart::Thread), CleanupStep::Pending);
+            store.record_launch_outcome(id, refusal.clone()).unwrap();
+            cleanup
+        };
+        stage_refusal(&intent, "01a0b22c-f00d-7000-8000-00000000f7e5");
+
+        let unrelated = SuccessorIntent {
+            address: Address {
+                topic: flow_ethos::Topic("unrelatedCleanup".into()),
+                ..target.clone()
+            },
+            predecessor: crate::generated::memory::Predecessor("other-ended".into()),
+            succession_cause: SuccessionCause::Refresh,
+            launch_request_id: signal_flow::LaunchRequestId("unrelated-durable-cleanup".into()),
+        };
+        fixture.nexus.store.seed_metaflow(Metaflow {
+            address: unrelated.address.clone(),
+            state: State::Asleep,
+            past: flow_ethos::Past(vec![flow_ethos::FlowId(unrelated.predecessor.0.clone())]),
+            queue: flow_ethos::Queue(vec![]),
+        });
+        fixture
+            .nexus
+            .store
+            .owe_successor(unrelated.clone())
+            .unwrap();
+        let other_cleanup = stage_refusal(&unrelated, "01a0b22c-f00d-7000-8000-00000000f7e6");
+        drop(live);
+
+        // Pane information is unobservable; log every requested operation
+        // so a recovery retry would be detectable even though it cannot run.
+        let calls = fixture.directory.path().join("refresh-cleanup-herdr.log");
+        FixtureExecutable {
+            path: fixture.snapshot_program.clone(),
+        }
+        .install(&format!(
+            "#!/bin/sh\nprintf '%s\n' \"$*\" >> '{}'\nexit 1\n",
+            calls.display(),
+        ));
+        fixture.restarted();
+        let store = &fixture.nexus.store;
+        let release = || {
+            assert_eq!(
+                fixture
+                    .nexus
+                    .dispatch_meta_serially(ReleasePermaflow(target.clone()), None),
+                PermaflowReleased(target.clone()),
+            )
+        };
+        let deliveries = [&ordinary, &tool];
+        let read = |acceptance: &signal_flow::SendAcceptance| {
+            store
+                .logical_delivery_snapshot(&acceptance.logical_delivery_id)
+                .unwrap()
+                .unwrap()
+        };
+        let before = deliveries.map(read);
+        assert!(
+            before
+                .iter()
+                .all(|row| row.delivery_state == DeliveryState::Queued)
+        );
+        let attempt = store.launch_attempt(request).unwrap().unwrap();
+        assert!(attempt.native_launch_binding_option.is_none());
+        assert_eq!(
+            attempt.launch_attempt_phase,
+            signal_flow::LaunchAttemptPhase::NativeLaunchIntentRecorded
+        );
+        let pending = store.launch_cleanup(request).unwrap().unwrap();
+
+        release();
+        fixture.nexus.recover_wakes();
+        assert_eq!(store.launch_cleanup(request).unwrap(), Some(pending));
+        assert_eq!(
+            store.successor_intent(&target).unwrap(),
+            Some(intent.clone())
+        );
+        assert_eq!(deliveries.map(read), before);
+        assert_eq!(stored(&fixture).queue.0.len(), 2);
+
+        let second = match first {
+            CleanupPart::Pane => CleanupPart::Thread,
+            CleanupPart::Thread => CleanupPart::Pane,
+        };
+        let half = store.finish_cleanup_step(request, first).unwrap().unwrap();
+        assert_eq!(half.step(first), CleanupStep::Done);
+        assert_eq!(half.step(second), CleanupStep::Pending);
+        release();
+        fixture.nexus.recover_wakes();
+        assert_eq!(store.launch_cleanup(request).unwrap(), Some(half));
+        assert_eq!(store.successor_intent(&target).unwrap(), Some(intent));
+        assert_eq!(deliveries.map(read), before);
+        assert_eq!(stored(&fixture).queue.0.len(), 2);
+
+        assert!(
+            store
+                .finish_cleanup_step(request, second)
+                .unwrap()
+                .unwrap()
+                .is_complete()
+        );
+        fixture.nexus.recover_wakes();
+        assert_eq!(store.successor_intent(&target).unwrap(), None);
+        assert!(stored(&fixture).queue.0.is_empty());
+        for acceptance in deliveries {
+            let row = read(acceptance);
+            assert_eq!(row.request_id, acceptance.request_id);
+            assert_eq!(row.delivery_state, DeliveryState::Failed(Refusal::Asleep));
+        }
+        assert_eq!(store.launch_attempt(request).unwrap(), Some(attempt));
+        assert_eq!(store.launch_outcome(request).unwrap(), Some(refusal));
+        assert_eq!(
+            store.successor_intent(&unrelated.address).unwrap(),
+            Some(unrelated.clone())
+        );
+        assert_eq!(
+            store
+                .launch_cleanup(&unrelated.launch_request_id.0)
+                .unwrap(),
+            Some(other_cleanup)
+        );
+        assert!(
+            fs::read_to_string(&calls)
+                .unwrap_or_default()
+                .lines()
+                .all(|line| ![
+                    "workspace create",
+                    "agent start",
+                    "agent prompt",
+                    "pane close"
+                ]
+                .iter()
+                .any(|effect| line.contains(effect)))
+        );
+    }
 }
 
 /// A Send admitted while Refresh is in its native successor-start gap is

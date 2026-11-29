@@ -3906,6 +3906,23 @@ esac
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or_default();
                 let session = fs::read_to_string(served_state.join("session")).unwrap_or_default();
+                // One opt-in pause at the actual startup socket before it
+                // writes transcript evidence or replies, not at the later
+                // CLI queue-delivery path.
+                if served_state.join("hold-startup-prompt").exists()
+                    && !served_state.join("startup-prompt-held").exists()
+                {
+                    use crate::event_wait::AwaitsDirectory;
+                    use std::time::{Duration, Instant};
+                    fs::write(served_state.join("startup-prompt-held"), "").unwrap();
+                    if !served_state
+                        .until_holds(Instant::now() + Duration::from_secs(20), &mut || {
+                            served_state.join("release-startup-prompt").exists()
+                        })
+                    {
+                        continue;
+                    }
+                }
                 // Each first-prompt part the pane took, one line each.
                 let _ = fs::OpenOptions::new()
                     .append(true)
@@ -4504,8 +4521,9 @@ fn resume_leaves_a_live_codex_launch_between_open_and_bind() {
 #[test]
 fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
     use super::send_tool::ReadsClientFrames;
-    use crate::Dispatches;
+    use crate::store::launch_cleanup::{CompletesCleanup, KeepsLaunchCleanups};
     use crate::store::send_call::KeepsSendCalls;
+    use crate::{Dispatches, DispatchesSerially};
     let mut fixture = NexusFixture::new();
     let recipient = address(Model::Astra);
     fixture
@@ -4514,6 +4532,7 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
         .seed_metaflow(metaflow(Model::Astra, State::Asleep, vec![], vec![]));
     let setup = fixture.first_turn_send(recipient.clone());
     fs::write(setup.world.state.join("start-refused"), "").unwrap();
+    fs::write(setup.world.state.join("restart-world"), "").unwrap();
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
 
     // This native-abort witness uses the cfg(test) direct fixture path;
@@ -4537,6 +4556,14 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
             thread_archive: signal_flow::ThreadArchive::Archived,
         })
     );
+    let cleanup = fixture
+        .nexus
+        .store
+        .launch_cleanup(&setup.sender.launch_request_id.0)
+        .unwrap()
+        .expect("the exact native archive is durable, not just in the refusal");
+    assert_eq!(cleanup.native_session_id.0, FRESH_THREAD);
+    assert!(cleanup.is_complete());
     let account = setup.world.state.join("record-3").client_messages();
     assert!(
         account.iter().any(|message| {
@@ -4568,6 +4595,492 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
         fixture.nexus.store.thread_sender(FRESH_THREAD).unwrap(),
         signal_flow::SentBy::Unbound
     );
+
+    // Incumbent Spawn refusals recorded the exact archive in the terminal
+    // answer but had no cleanup row. Reopening this shape must take that
+    // proof and observe the old pane absent, not issue either effect again.
+    let request = &setup.sender.launch_request_id.0;
+    let connections = next_refusal_connection(&setup.world.state);
+    let close_count = || {
+        setup
+            .world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("pane close"))
+            .count()
+    };
+    let closed = close_count();
+    assert_eq!(closed, 1);
+    fixture
+        .nexus
+        .store
+        .forget_launch_cleanup_for_fixture(request)
+        .unwrap();
+    fixture.restarted();
+    assert_eq!(fixture.nexus.store.launch_cleanup(request).unwrap(), None);
+    assert_eq!(
+        fixture.nexus.dispatch_meta(meta_signal_flow::Input::Resume),
+        meta_signal_flow::Output::Resumed,
+    );
+    assert_eq!(
+        fixture.nexus.store.launch_cleanup(request).unwrap(),
+        Some(cleanup)
+    );
+    assert_eq!(
+        fixture.nexus.dispatch_serially(
+            signal_flow::Input::StartProfile(setup.sender.clone()),
+            Origin::Unbound
+        ),
+        response,
+    );
+    assert_eq!(next_refusal_connection(&setup.world.state), connections);
+    assert_eq!(close_count(), closed);
+}
+
+/// The same native runner as `first_turn_send`, but with selectable proof
+/// failures after the thread has opened and the TUI has attached.
+fn install_codex_refusal_proof_controls(fixture: &NexusFixture) {
+    let app_server = fixture.directory.path().join("fresh-codex");
+    let source = fs::read_to_string(&app_server).unwrap();
+    let fallback = r#"case "$n" in"#;
+    assert!(source.contains(fallback));
+    let overrides = r#"
+if [ -f "$S/refusal-frames-$n" ]; then
+    if [ "$n" = 3 ] && [ -p "$S/allow-first-archive" ]; then
+        : > "$S/first-archive-entered"
+        timeout 10 sh -c ': < "$0"' "$S/allow-first-archive" || exit 1
+    fi
+    printf '%b' "$(cat "$S/refusal-frames-$n")"
+    wait
+    exit
+fi
+"#;
+    FixtureExecutable { path: app_server }.install(&source.replacen(
+        fallback,
+        &format!("{overrides}{fallback}"),
+        1,
+    ));
+
+    let source = fs::read_to_string(&fixture.snapshot_program).unwrap();
+    let ordinary_agent_get = r#"  *"agent get"*)"#;
+    assert!(source.contains(ordinary_agent_get));
+    let override_agent_get = r#"  *"agent get"*)
+    if [ -f "$S/bind-refused" ]; then
+        printf '%s\n' '{"result":{}}'
+        exit 0
+    fi
+"#;
+    FixtureExecutable {
+        path: fixture.snapshot_program.clone(),
+    }
+    .install(&source.replacen(ordinary_agent_get, override_agent_get, 1));
+}
+
+fn write_codex_refusal_frames(state: &std::path::Path, connection: u64, replies: &[&str]) {
+    let frames = std::iter::once(r#"{"id":1,"result":{}}"#)
+        .chain(replies.iter().copied())
+        .map(websocket_frame)
+        .collect::<String>();
+    fs::write(state.join(format!("refusal-frames-{connection}")), frames).unwrap();
+}
+
+fn write_archive_answer(state: &std::path::Path, connection: u64, archived: bool) {
+    let result = if archived {
+        r#"{"id":3,"result":{}}"#
+    } else {
+        r#"{"id":3,"error":{"code":-32603,"message":"archive refused"}}"#
+    };
+    write_codex_refusal_frames(
+        state,
+        connection,
+        &[r#"{"id":2,"result":{"data":[]}}"#, result],
+    );
+}
+
+fn write_recovery_attempt(state: &std::path::Path, first_connection: u64, archived: bool) {
+    // The interrupted-thread subscriber probes, then resumes the exact
+    // thread and crosses its reply/readback barrier before archive.
+    write_codex_refusal_frames(
+        state,
+        first_connection,
+        &[
+            r#"{"id":2,"error":{"code":-32600,"message":"thread/start.dynamicTools requires experimentalApi capability"}}"#,
+        ],
+    );
+    write_codex_refusal_frames(
+        state,
+        first_connection + 1,
+        &[
+            r#"{"id":2,"result":{"thread":{}}}"#,
+            r#"{"id":3,"result":{"thread":{}}}"#,
+            r#"{"id":4,"result":{"thread":{}}}"#,
+        ],
+    );
+    write_archive_answer(state, first_connection + 2, archived);
+}
+
+fn recorded_codex_method(state: &std::path::Path, method: &str, thread: &str) -> usize {
+    use super::send_tool::ReadsClientFrames;
+    fs::read_dir(state)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("record-"))
+        .flat_map(|entry| entry.path().client_messages())
+        .filter(|frame| frame["method"] == method && frame["params"]["threadId"] == thread)
+        .count()
+}
+
+fn next_refusal_connection(state: &std::path::Path) -> u64 {
+    fs::read_to_string(state.join("codex-invocations"))
+        .unwrap()
+        .parse::<u64>()
+        .unwrap()
+        + 1
+}
+
+const NEXT_REFUSAL_THREAD: &str = "01a0b22c-f00d-7000-8000-00000000f7e6";
+const NEXT_REFUSAL_FLOW: &str = "f7e6a1";
+
+fn script_another_codex_thread(fixture: &NexusFixture, setup: &FirstTurnSend) {
+    use crate::title::{ShowsNativeTitle, TitlesFlow};
+    let state = &setup.world.state;
+    let next = next_refusal_connection(state);
+    let title = setup.sender.native_title(NEXT_REFUSAL_FLOW).unwrap();
+    let opened = serde_json::json!({"id":2,"result":{
+        "thread":{"id":NEXT_REFUSAL_THREAD}, "model":"fixture-model",
+        "reasoningEffort":"medium", "instructionSources":[]
+    }})
+    .to_string();
+    let named = |id| {
+        serde_json::json!({"id":id,"result":{
+            "thread":{"id":NEXT_REFUSAL_THREAD,"name":title.as_str()}
+        }})
+        .to_string()
+    };
+    write_codex_refusal_frames(
+        state,
+        next,
+        &[
+            r#"{"id":2,"error":{"code":-32600,"message":"thread/start.dynamicTools requires experimentalApi capability"}}"#,
+        ],
+    );
+    write_codex_refusal_frames(
+        state,
+        next + 1,
+        &[
+            &opened,
+            r#"{"id":3,"result":{}}"#,
+            &named(4),
+            r#"{"id":5,"result":{}}"#,
+        ],
+    );
+    write_codex_refusal_frames(state, next + 2, &[r#"{"id":2,"result":{}}"#, &named(3)]);
+    let claim = fixture.directory.path().join("native-transcripts/flow-id");
+    let source = fs::read_to_string(&claim)
+        .unwrap()
+        .replace(FRESH_THREAD, NEXT_REFUSAL_THREAD)
+        .replace(
+            &FRESH_THREAD.replace('-', ""),
+            &NEXT_REFUSAL_THREAD.replace('-', ""),
+        )
+        .replace(FRESH_CODEX_FLOW, NEXT_REFUSAL_FLOW);
+    FixtureExecutable { path: claim }.install(&source);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CodexRefusalFixture {
+    NativeBind,
+    BindingCommit,
+    LegacyTerminalWithoutCleanup,
+}
+
+/// Spawn and native Bind actually run against the offline app-server and
+/// Herdr fixtures. Both a refused Bind and a refused binding write must
+/// publish exact cleanup custody before returning a terminal result.
+fn exact_codex_refusal_cleanup(refusal: CodexRefusalFixture) {
+    use crate::event_wait::AwaitsDirectory;
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::store::down::{DownPhase, RecordsDown};
+    use crate::store::launch_cleanup::{
+        CleanupPart, CleanupStep, CompletesCleanup, KeepsLaunchCleanups,
+    };
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
+    use crate::test_faults::{InjectsCrashes, RefusedWrite};
+    use crate::{Dispatches, DispatchesSerially};
+    use signal_flow::{Input, Output, StartRejection};
+    use std::time::{Duration, Instant};
+
+    let mut fixture = NexusFixture::new();
+    let setup = fixture.first_turn_send(address(Model::Sol));
+    let at = setup.sender.address.clone();
+    maintain(&fixture, at.clone());
+    let state = &setup.world.state;
+    fs::remove_file(state.join("first-call")).unwrap();
+    // Let Herdr enumerate the exact old pane even without an agent, and
+    // make its eventual successful close observable as a gone pane.
+    for marker in ["restart-world", "close-refused"] {
+        fs::write(state.join(marker), "").unwrap();
+    }
+    install_codex_refusal_proof_controls(&fixture);
+    fixture.nexus.codex_endpoints.edit().timeout = Duration::from_secs(5);
+    if refusal == CodexRefusalFixture::BindingCommit {
+        fixture
+            .nexus
+            .store
+            .faults
+            .refuse_next(RefusedWrite::NativeLaunchBinding);
+    } else {
+        fs::write(state.join("bind-refused"), "").unwrap();
+    }
+    write_archive_answer(state, 3, false);
+    let latch = Latch::closed(state.join("allow-first-archive"));
+    let (first, request) = std::thread::scope(|scope| {
+        let launched = scope.spawn(|| fixture.nexus.dispatch(Input::Start(at.clone())));
+        let seen = state.until_holds(Instant::now() + Duration::from_secs(5), &mut || {
+            state.join("first-archive-entered").exists()
+        });
+        let down = fixture.nexus.store.down(&at).unwrap();
+        let DownPhase::Starting(request) = down.expect("Start fenced the address").phase else {
+            panic!("Start owns the exact in-flight request")
+        };
+        let opened = fixture.nexus.store.opened_thread(&request.0).unwrap();
+        let cleanup = fixture.nexus.store.launch_cleanup(&request.0).unwrap();
+        let settled = fixture.nexus.store.launch_outcome(&request.0).unwrap();
+        latch.release();
+        let first = launched.join().unwrap();
+        assert!(seen, "the real native refusal reached archive: {first:?}");
+        assert_eq!(opened.as_deref(), Some(FRESH_THREAD));
+        let cleanup = cleanup.expect("archive cannot precede durable cleanup custody");
+        assert_eq!(cleanup.launch_request_id, request);
+        assert_eq!(cleanup.native_session_id.0, FRESH_THREAD);
+        assert_eq!(cleanup.step(CleanupPart::Thread), CleanupStep::Pending);
+        assert!(
+            settled.is_none(),
+            "terminal result comes after custody is durable"
+        );
+        (first, request)
+    });
+    if refusal == CodexRefusalFixture::BindingCommit {
+        assert_eq!(
+            first,
+            Output::StartRejected(StartRejection::LaunchPersistenceRefused)
+        );
+    } else {
+        let Output::StartRejected(StartRejection::NativeLaunchRefused(refusal)) = &first else {
+            panic!("expected native Bind refusal: {first:?}")
+        };
+        assert_eq!(
+            refusal.native_launch_stage,
+            signal_flow::NativeLaunchStage::Bind
+        );
+    }
+    let cleanup = fixture
+        .nexus
+        .store
+        .launch_cleanup(&request.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cleanup.step(CleanupPart::Thread), CleanupStep::Pending);
+    assert_eq!(cleanup.step(CleanupPart::Pane), CleanupStep::Pending);
+    assert!(
+        fixture
+            .nexus
+            .store
+            .launch_outcome(&request.0)
+            .unwrap()
+            .is_some()
+    );
+    let attempt = fixture
+        .nexus
+        .store
+        .launch_attempt(&request.0)
+        .unwrap()
+        .unwrap();
+    assert!(attempt.native_launch_binding_option.is_none());
+    let replay = || Input::StartProfile(attempt.launch_profile.clone());
+    let count = next_refusal_connection(state);
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        first,
+    );
+    assert_eq!(fixture.nexus.dispatch(Input::Start(at.clone())), first);
+    assert_eq!(
+        next_refusal_connection(state),
+        count,
+        "terminal replay cannot reopen or retry"
+    );
+
+    if refusal == CodexRefusalFixture::LegacyTerminalWithoutCleanup {
+        // Recreate the exact shape the old Nexus left: a terminal opened
+        // launch, an owned Down.Starting, but no durable cleanup row.
+        fixture
+            .nexus
+            .store
+            .forget_launch_cleanup_for_fixture(&request.0)
+            .unwrap();
+        fixture.restarted();
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_cleanup(&request.0)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+            DownPhase::Starting(request.clone())
+        );
+        assert_eq!(
+            fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+            first
+        );
+        assert_eq!(fixture.nexus.dispatch(Input::Start(at.clone())), first);
+        assert_eq!(next_refusal_connection(state), count);
+    }
+
+    // Resume can now prove only the old pane. The archive remains refused
+    // and so the old request still fences new native work.
+    fs::remove_file(state.join("close-refused")).unwrap();
+    write_recovery_attempt(state, count, false);
+    assert_eq!(
+        fixture.nexus.dispatch_meta(meta_signal_flow::Input::Resume),
+        meta_signal_flow::Output::Resumed,
+    );
+    let cleanup = fixture
+        .nexus
+        .store
+        .launch_cleanup(&request.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cleanup.step(CleanupPart::Thread), CleanupStep::Pending);
+    assert_eq!(cleanup.step(CleanupPart::Pane), CleanupStep::Done);
+    let pane_closes = setup
+        .world
+        .calls()
+        .lines()
+        .filter(|line| line.contains("pane close w7:p1"))
+        .count();
+    assert_eq!(pane_closes, 2, "refused close and one proved retry");
+    fixture.restarted();
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Starting(request.clone()),
+    );
+    assert_eq!(fixture.nexus.dispatch(Input::Start(at.clone())), first);
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::HoldPermaflow(at.clone())),
+        meta_signal_flow::Output::PermaflowHeld(at.clone()),
+    );
+
+    // A per-address Release after reopening resumes just the incomplete
+    // thread step. It never repeats the proved pane close or starts a seat.
+    let count = next_refusal_connection(state);
+    write_recovery_attempt(state, count, true);
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::ReleasePermaflow(at.clone())),
+        meta_signal_flow::Output::PermaflowReleased(at.clone()),
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .launch_cleanup(&request.0)
+            .unwrap()
+            .unwrap()
+            .is_complete()
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Down
+    );
+    assert_eq!(
+        recorded_codex_method(state, "thread/archive", FRESH_THREAD),
+        3
+    );
+    assert_eq!(
+        setup
+            .world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("pane close w7:p1"))
+            .count(),
+        pane_closes,
+    );
+    let starts = |calls: &str| {
+        calls
+            .lines()
+            .filter(|line| line.contains("agent start"))
+            .count()
+    };
+    assert_eq!(starts(&setup.world.calls()), 1);
+    let before = next_refusal_connection(state);
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        first
+    );
+    assert_eq!(next_refusal_connection(state), before);
+
+    fs::remove_file(state.join("bind-refused")).ok();
+    script_another_codex_thread(&fixture, &setup);
+    let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::StartedDry(started) = answer else {
+        panic!("fresh explicit Start: {answer:?}")
+    };
+    assert_eq!(started.flow_id.0, NEXT_REFUSAL_FLOW);
+    let new_request = fixture
+        .nexus
+        .store
+        .thread_launch(NEXT_REFUSAL_THREAD)
+        .unwrap()
+        .expect("the fresh Start durably owns its distinct opened thread");
+    assert_ne!(new_request, request.0);
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .opened_thread(&new_request)
+            .unwrap()
+            .as_deref(),
+        Some(NEXT_REFUSAL_THREAD)
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .opened_thread(&request.0)
+            .unwrap()
+            .as_deref(),
+        Some(FRESH_THREAD)
+    );
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+    assert_eq!(starts(&setup.world.calls()), 2);
+    let before = next_refusal_connection(state);
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        first
+    );
+    assert_eq!(next_refusal_connection(state), before);
+}
+
+#[test]
+fn native_codex_bind_refusal_keeps_exact_cleanup_across_reopen_and_release() {
+    exact_codex_refusal_cleanup(CodexRefusalFixture::NativeBind);
+}
+
+#[test]
+fn codex_binding_commit_refusal_keeps_exact_cleanup_across_reopen_and_release() {
+    exact_codex_refusal_cleanup(CodexRefusalFixture::BindingCommit);
+}
+
+#[test]
+fn legacy_terminal_codex_bind_refusal_backfills_exact_cleanup_after_reopen() {
+    exact_codex_refusal_cleanup(CodexRefusalFixture::LegacyTerminalWithoutCleanup);
 }
 
 /// A Codex launch as a Nexus that exited mid-way left it: reserved, its
@@ -4583,6 +5096,9 @@ fn interrupted_launch(fixture: &mut NexusFixture) -> FirstTurnSend {
         .store
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
     let setup = fixture.first_turn_send(recipient);
+    // The startup snapshot includes the pane inventory. No pane appears
+    // until a test explicitly supplies one; a missing inventory is unknown.
+    fs::write(setup.world.state.join("restart-world"), "").unwrap();
     let composed = fixture
         .nexus
         .composer
@@ -5100,9 +5616,13 @@ LISTING
 D='DIRECTORY'
 printf '%s\n' "$*" >> "$D/calls"
 case "$3 $4" in
-  "api snapshot") printf '{"id":"cli:api:snapshot","result":{"snapshot":{"agents":%s,"panes":[{"pane_id":"w7:p1","terminal_id":"term-fresh"}],"protocol":20,"version":"0.8.2"},"type":"session_snapshot"}}\n' "$(cat "$D/agents")" ;;
+  "api snapshot")
+    agents=$(cat "$D/agents")
+    panes='[{"pane_id":"w7:p1","terminal_id":"term-fresh"}]'
+    if [ -f "$D/pane-closed" ]; then agents='[]'; panes='[]'; fi
+    printf '{"id":"cli:api:snapshot","result":{"snapshot":{"agents":%s,"panes":%s,"protocol":20,"version":"0.8.2"},"type":"session_snapshot"}}\n' "$agents" "$panes" ;;
   "pane process-info") printf '{"result":{"process_info":{"pane_id":"%s","foreground_processes":[{"pid":%s}]}}}\n' "$6" "$(cat "$D/pid")" ;;
-  "pane close") printf '%s\n' '{"result":{}}' ;;
+  "pane close") : > "$D/pane-closed"; printf '%s\n' '{"result":{}}' ;;
   *) exit 64 ;;
 esac
 "#

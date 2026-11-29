@@ -2201,6 +2201,7 @@ impl WaitsForRestToReplace for RunningNexus {
         let ordered_request = order
             .ordered_launch()
             .map(|launch| launch.launch_profile.launch_request_id.clone());
+        let processed_order = order.clone();
         eprintln!(
             "flow-nexus: flow {} rests; processing its ordered replacement",
             order.predecessor.0
@@ -2209,9 +2210,9 @@ impl WaitsForRestToReplace for RunningNexus {
             // A restart takes the gate for its own steps and holds the
             // Address by its record: the waking lease is given back first.
             ReplacementOrder::Restart => {
+                let _ = self.store.forget_ordered_replacement(&processed_order);
                 drop(turn);
                 drop(lock);
-                let _ = self.store.forget_ordered_replacement(&address);
                 let response = crate::restarting::RestartsFlows::restart_at_idle_event(
                     self,
                     &order.predecessor.0,
@@ -2247,7 +2248,7 @@ impl WaitsForRestToReplace for RunningNexus {
             .as_ref()
             .is_none_or(|request| matches!(self.store.pre_intent_claim_pending(request), Ok(false)))
         {
-            let _ = self.store.forget_ordered_replacement(&address);
+            let _ = self.store.forget_ordered_replacement(&processed_order);
         }
         match response {
             Output::Refreshed(_) | Output::Replaced(_) => AtStop::Refreshed(address),
@@ -2286,11 +2287,11 @@ impl WaitsForRestToReplace for RunningNexus {
                             resting.push(current);
                         }
                         flow_ethos::State::Asleep | flow_ethos::State::Awake(_) => {
-                            let _ = self.store.forget_ordered_replacement(&order.address);
+                            let _ = self.store.forget_ordered_replacement(&order);
                         }
                     },
                     Ok(None) => {
-                        let _ = self.store.forget_ordered_replacement(&order.address);
+                        let _ = self.store.forget_ordered_replacement(&order);
                     }
                     Err(_) => {}
                 }

@@ -84,6 +84,11 @@ pub(crate) trait TracksUnbegunLaunches {
         &self,
         request: &signal_flow::LaunchRequestId,
     ) -> Result<(), StoreError>;
+    #[cfg(test)]
+    fn restore_ordered_unbegun_for_fixture(
+        &self,
+        order: &super::ordered_replacement::OrderedReplacement,
+    ) -> Result<(), StoreError>;
 }
 
 impl TracksUnbegunLaunches for FlowStore {
@@ -232,6 +237,33 @@ impl TracksUnbegunLaunches for FlowStore {
     ) -> Result<(), StoreError> {
         let commit =
             self.stage_forget_unbegun_launch(self.engine.begin_atomic_commit(), request)?;
+        self.engine.commit_atomic(commit)?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn restore_ordered_unbegun_for_fixture(
+        &self,
+        order: &super::ordered_replacement::OrderedReplacement,
+    ) -> Result<(), StoreError> {
+        use super::overriding::DecidesParkedLaunches;
+        let launch = order.ordered_launch().ok_or(StoreError::StateInvariant)?;
+        let proof = UnbegunLaunch {
+            profile: launch.launch_profile.clone(),
+            origin: launch.origin.clone(),
+            source: UnbegunOrigin::Ordered,
+        };
+        if self
+            .unbegun_launch(&proof.profile.launch_request_id)?
+            .is_some()
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        let commit = self
+            .engine
+            .begin_atomic_commit()
+            .assert(self.unbegun_launches, proof);
+        let commit = self.permit_start(commit, &launch.launch_profile.launch_request_id)?;
         self.engine.commit_atomic(commit)?;
         Ok(())
     }

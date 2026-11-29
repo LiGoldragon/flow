@@ -3,8 +3,8 @@
 The launch request, its durable native intent, and its recorded pane identity
 are separate from the native seat. After durable native intent, a terminal
 refusal does not by itself release `Down.Starting` or let a failed
-replacement's original queue settle. Recovery distinguishes three kinds
-of affirmative proof:
+replacement's original queue settle. Recovery requires affirmative proof
+before handing back custody:
 
 - `LaunchNoPaneRecord` proves Open never issued workspace creation. It names
   the exact request, native intent, and expected Start or Replace refusal.
@@ -13,10 +13,19 @@ of affirmative proof:
 - `NativeAbsence` proves no Claude Agent.Start or no Codex thread creation
   where a pane was already recorded. Its separate pane step requires the
   exact Bare pane to be closed and read back gone, or positive absence in
-  a complete Herdr inventory. Both reads reject duplicate raw JSON keys,
-  contradictory envelopes, incomplete PaneInfo/AgentInfo identities, and
-  disagreeing pane, terminal, or native evidence. An agent or native
-  session on the target pane defeats Bare even if the agent list omits it.
+  a complete Herdr v0.8.2 inventory (protocol 20). Both reads require all
+  five inventory arrays. The workspace, tab, pane and layout rows must
+  agree on membership and counts, and global focus must agree with the
+  active workspace, tab and its local focus. Layout focus is local even
+  when Herdr has no globally focused workspace. A target found in focus
+  or a layout cannot be absent, and a present Bare pane needs a matching
+  layout leaf. Both reads also reject contradictory envelopes, incomplete
+  PaneInfo/AgentInfo identities, and disagreeing terminal or native
+  evidence. An agent or native session on the target pane defeats Bare
+  even if the agent list omits it.
+  Duplicate JSON member detection applies to Herdr CLI stdout. The pinned
+  CLI decodes and reserializes replies from the typed producer before Flow
+  reads them; this is not a check of the original server wire.
   Only certified pane absence can settle the original refusal. Missing
   Binding or opened-thread rows do not prove native absence.
 - Before invoking Claude's claim helper, Reserve records the exact request,
@@ -37,6 +46,10 @@ of affirmative proof:
   row without that provenance does not prove the helper never ran: it is
   fenced, even when no claim or owner row survived. Recovery does not
   re-claim or replay Open.
+- Superseding or forgetting a positively untouched current order retires
+  its exact launch proof, permit and matching owed successor together.
+  Neither a legacy unknown nor a begun launch can be retired as untouched,
+  and no other request's successor is retracted.
 
 | Boundary and source | Result | Evidence and custody |
 | --- | --- | --- |

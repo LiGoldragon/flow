@@ -3745,6 +3745,32 @@ agents() {{
 panes() {{
   [ -f "$S/restart-world" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ] && printf '{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"w%s:t1","focused":false,"agent_status":"unknown","revision":1}}' "$pane" "$term" "$ws" "$ws"
 }}
+# The Bare proof uses the complete pinned SessionSnapshot. Only tests
+# exercising that proof request it; other fake snapshot replies stay as-is.
+bare_snapshot() {{
+  focus=; workspaces=; tabs=; panes=; layouts=
+  if [ -f "$S/bare-inventory-multitab" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ]; then
+    rect='{{"x":0,"y":0,"width":80,"height":24}}'
+    left='{{"x":0,"y":0,"width":40,"height":24}}'
+    right='{{"x":40,"y":0,"width":40,"height":24}}'
+    tab="w$ws:t1"; tab2="w$ws:t2"; p2="w$ws:p2"; p3="w$ws:p3"
+    workspaces=$(printf '{{"workspace_id":"w%s","number":1,"label":"fixture","focused":false,"pane_count":3,"tab_count":2,"active_tab_id":"%s","agent_status":"unknown"}}' "$ws" "$tab")
+    tabs=$(printf '{{"tab_id":"%s","workspace_id":"w%s","number":1,"label":"one","focused":false,"pane_count":2,"agent_status":"unknown"}},{{"tab_id":"%s","workspace_id":"w%s","number":2,"label":"two","focused":false,"pane_count":1,"agent_status":"unknown"}}' "$tab" "$ws" "$tab2" "$ws")
+    pane_row='{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"%s","focused":false,"agent_status":"unknown","revision":1}}'
+    panes=$(printf "$pane_row,$pane_row,$pane_row" "$pane" "$term" "$ws" "$tab" "$p2" "$term-2" "$ws" "$tab" "$p3" "$term-3" "$ws" "$tab2")
+    layouts=$(printf '{{"workspace_id":"w%s","tab_id":"%s","zoomed":false,"area":%s,"focused_pane_id":"%s","panes":[{{"pane_id":"%s","focused":true,"rect":%s}},{{"pane_id":"%s","focused":false,"rect":%s}}],"splits":[{{"id":"split_0_root","direction":"right","ratio":0.5,"rect":%s}}]}},' "$ws" "$tab" "$rect" "$pane" "$pane" "$left" "$p2" "$right" "$rect")
+    layouts="$layouts$(printf '{{"workspace_id":"w%s","tab_id":"%s","zoomed":true,"area":%s,"focused_pane_id":"%s","panes":[{{"pane_id":"%s","focused":true,"rect":%s}}],"splits":[]}}' "$ws" "$tab2" "$rect" "$p3" "$p3" "$rect")"
+  elif [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ]; then
+    tab="w$ws:t1"
+    rect='{{"x":0,"y":0,"width":80,"height":24}}'
+    focus=$(printf '"focused_workspace_id":"w%s","focused_tab_id":"%s","focused_pane_id":"%s",' "$ws" "$tab" "$pane")
+    workspaces=$(printf '{{"workspace_id":"w%s","number":1,"label":"fixture","focused":true,"pane_count":1,"tab_count":1,"active_tab_id":"%s","agent_status":"unknown"}}' "$ws" "$tab")
+    tabs=$(printf '{{"tab_id":"%s","workspace_id":"w%s","number":1,"label":"fixture","focused":true,"pane_count":1,"agent_status":"unknown"}}' "$tab" "$ws")
+    panes=$(printf '{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"%s","focused":true,"agent_status":"unknown","revision":1}}' "$pane" "$term" "$ws" "$tab")
+    layouts=$(printf '{{"workspace_id":"w%s","tab_id":"%s","zoomed":false,"area":%s,"focused_pane_id":"%s","panes":[{{"pane_id":"%s","focused":true,"rect":%s}}],"splits":[]}}' "$ws" "$tab" "$rect" "$pane" "$pane" "$rect")
+  fi
+  printf '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{%s"version":"0.8.2","protocol":20,"workspaces":[%s],"tabs":[%s],"panes":[%s],"layouts":[%s],"agents":[]}}}}}}\n' "$focus" "$workspaces" "$tabs" "$panes" "$layouts"
+}}
 # A process's end, awaited on its pidfd (util-linux waitpid): one already
 # ended, a zombie included, is not waited for.
 gone() {{
@@ -3853,6 +3879,7 @@ case "$*" in
         : > "$S/bare-inventory-replied"; cat "$S/bare-inventory"; exit 0
       fi
     fi
+    if [ -f "$S/bare-inventory-full" ]; then bare_snapshot; exit 0; fi
     if [ -f "$S/restart-world" ]; then printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"panes":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$(agents)" "$(panes)"; else a=; [ -f "$S/harness" ] && a=$(agent); printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$a"; fi ;;
   *"pane rename "*) printf '%s' "$6" > "$S/label"; printf '%s\n' '{{"result":{{}}}}' ;;
   *"pane report-metadata "*) printf '%s' "$9" > "$S/display-agent"; printf '%s\n' '{{"result":{{}}}}' ;;
@@ -5172,6 +5199,18 @@ enum BareInventoryField {
 enum BareInventoryShape {
     PaneField(&'static str, BareInventoryField),
     AgentField(&'static str, BareInventoryField),
+    SnapshotField(&'static str, BareInventoryField),
+    UnsupportedProtocol,
+    TargetFocusContradiction,
+    TargetLayoutContradiction,
+    WrongActiveTab,
+    WrongTabWorkspace,
+    WrongWorkspaceCount,
+    WrongTabStatus,
+    MissingLayout,
+    WrongLayoutFocus,
+    MalformedLayoutRect,
+    MalformedLayoutSplit,
     ContradictoryPane,
     DuplicatePane,
     DuplicateTerminal,
@@ -5200,11 +5239,11 @@ fn bare_inventory_wire(
     use serde_json::{Value, json};
     let target = json!({
         "pane_id":"w7:p1", "terminal_id":"term-fresh", "workspace_id":"w7",
-        "tab_id":"w7:t1", "focused":false, "agent_status":"unknown", "revision":1
+        "tab_id":"w7:t1", "focused":true, "agent_status":"unknown", "revision":1
     });
     let other_pane = json!({
         "pane_id":"w5:p2", "terminal_id":"term-other", "workspace_id":"w5",
-        "tab_id":"w5:t1", "focused":false, "agent_status":"idle", "revision":1,
+        "tab_id":"w5:t1", "focused":!target_present, "agent_status":"idle", "revision":1,
         "agent":"claude",
         "agent_session":{"source":"herdr:claude","agent":"claude","kind":"id","value":"unrelated-session"}
     });
@@ -5215,13 +5254,49 @@ fn bare_inventory_wire(
     if target_present {
         panes.push(target.clone());
     }
+
     let break_field = |row: &mut Value, field: &str, malformed| match malformed {
         Missing => {
             row.as_object_mut().unwrap().remove(field);
         }
+        WrongType if row[field].is_array() => row[field] = json!({}),
         WrongType => row[field] = json!([]),
         Empty => row[field] = json!(""),
     };
+
+    let rect = json!({"x":0,"y":0,"width":80,"height":24});
+    let mut workspaces = Vec::new();
+    let mut tabs = Vec::new();
+    let mut layouts = Vec::new();
+    for (index, pane) in panes.iter().enumerate() {
+        let workspace = &pane["workspace_id"];
+        let tab = &pane["tab_id"];
+        let focused = &pane["focused"];
+        let status = &pane["agent_status"];
+        let id = &pane["pane_id"];
+        workspaces.push(json!({
+            "workspace_id":workspace, "number":index+1, "label":"fixture",
+            "focused":focused, "pane_count":1, "tab_count":1,
+            "active_tab_id":tab, "agent_status":status
+        }));
+        tabs.push(json!({
+            "tab_id":tab, "workspace_id":workspace, "number":1, "label":"fixture",
+            "focused":focused, "pane_count":1, "agent_status":status
+        }));
+        layouts.push(json!({
+            "workspace_id":workspace, "tab_id":tab, "zoomed":false,
+            "area":rect, "focused_pane_id":id,
+            "panes":[{"pane_id":id,"focused":true,"rect":rect}], "splits":[]
+        }));
+    }
+    let focus = panes.last().unwrap();
+    let mut snapshot = json!({
+        "focused_workspace_id":focus["workspace_id"],
+        "focused_tab_id":focus["tab_id"],
+        "focused_pane_id":focus["pane_id"],
+        "workspaces":workspaces, "tabs":tabs, "layouts":layouts,
+        "protocol":20, "version":"0.8.2"
+    });
     match shape {
         Some(PaneField(field, malformed)) => break_field(&mut panes[0], field, malformed),
         Some(AgentField(field, malformed)) => break_field(&mut agents[0], field, malformed),
@@ -5257,11 +5332,42 @@ fn bare_inventory_wire(
                 panes.push(occupied);
             }
         }
-        Some(ResultAndError | ErrorOnly) | None => {}
+        _ => {}
     }
-    let snapshot = json!({
-        "agents":agents, "panes":panes, "protocol":20, "version":"0.8.2"
-    });
+    snapshot["panes"] = json!(panes);
+    snapshot["agents"] = json!(agents);
+    match shape {
+        Some(SnapshotField(field, malformed)) => break_field(&mut snapshot, field, malformed),
+        Some(UnsupportedProtocol) => snapshot["protocol"] = json!(19),
+        Some(TargetFocusContradiction) => {
+            snapshot["focused_pane_id"] = json!("w7:p1");
+            snapshot["focused_tab_id"] = json!("w5:t1");
+        }
+        Some(TargetLayoutContradiction) => {
+            snapshot["layouts"][0]["panes"][0]["pane_id"] = json!("w7:p1");
+            snapshot["layouts"][0]["focused_pane_id"] = json!("w7:p1");
+        }
+        Some(WrongActiveTab) => snapshot["workspaces"][0]["active_tab_id"] = json!("w5:t3"),
+        Some(WrongTabWorkspace) => snapshot["tabs"][0]["workspace_id"] = json!("w6"),
+        Some(WrongWorkspaceCount) => snapshot["workspaces"][0]["pane_count"] = json!(2),
+        Some(WrongTabStatus) => {
+            snapshot["tabs"][0]["agent_status"] = json!("working");
+            snapshot["workspaces"][0]["agent_status"] = json!("working");
+        }
+        Some(MissingLayout) => {
+            snapshot["layouts"].as_array_mut().unwrap().pop();
+        }
+        Some(WrongLayoutFocus) => snapshot["layouts"][0]["panes"][0]["focused"] = json!(false),
+        Some(MalformedLayoutRect) => {
+            snapshot["layouts"][0]["panes"][0]["rect"]["width"] = json!(65536);
+        }
+        Some(MalformedLayoutSplit) => {
+            snapshot["layouts"][0]["splits"] = json!([{
+                "id":"split_0_root","direction":"right","ratio":0.5,"rect":rect
+            }]);
+        }
+        _ => {}
+    }
     match shape {
         Some(ResultAndError) => json!({
             "id":"cli:api:snapshot",
@@ -5294,6 +5400,8 @@ fn bare_pane_boot_recovers_the_exact_reserved_claude_flow_after_crash() {
     let at = address(Model::Sol);
     maintain(&fixture, at.clone());
     fs::write(world.state.join("restart-world"), "").unwrap();
+    fs::write(world.state.join("bare-inventory-full"), "").unwrap();
+    fs::write(world.state.join("bare-inventory-multitab"), "").unwrap();
     fs::write(world.state.join("wrong-claude-readiness"), "").unwrap();
     fixture
         .nexus
@@ -5571,6 +5679,9 @@ fi
         || unreadable
         || matches!(kind, NoNativeFixture::CodexThreadStartReply { reply, .. }
             if !matches!(reply, CodexThreadStartReply::ExperimentalGate));
+    if !ambiguous {
+        fs::write(state.join("bare-inventory-full"), "").unwrap();
+    }
     let native_starts = usize::from(unreadable);
     let start = || fixture.nexus.dispatch(Input::Start(at.clone()));
     let response = if let NoNativeFixture::CodexThreadStartReply { ephemeral, .. } = kind {
@@ -5960,6 +6071,7 @@ fi
             _ => unreachable!("only affirmative Claude cases can release custody"),
         }
     }
+    fs::remove_file(state.join("bare-inventory-full")).unwrap();
     let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
     assert!(
         matches!(answer, Output::StartedDry(_)),
@@ -6045,6 +6157,60 @@ fn malformed_pre_close_herdr_inventory_cannot_authorize_bare_pane_close() {
 #[test]
 fn malformed_post_close_herdr_inventory_cannot_release_down_start() {
     for &shape in UNCERTIFIED_BARE_ROSTERS {
+        refusal_before_native_launch_with_inventory(
+            NoNativeFixture::ClaudeCommandTooLong,
+            Some(BareInventoryFault::AfterClose(shape)),
+        );
+    }
+}
+
+const INCOMPLETE_BARE_SESSIONS: &[BareInventoryShape] = {
+    use BareInventoryField::{Empty, Missing, WrongType};
+    use BareInventoryShape::*;
+    &[
+        SnapshotField("version", Missing),
+        SnapshotField("version", WrongType),
+        SnapshotField("version", Empty),
+        SnapshotField("protocol", Missing),
+        SnapshotField("protocol", WrongType),
+        UnsupportedProtocol,
+        SnapshotField("workspaces", Missing),
+        SnapshotField("workspaces", WrongType),
+        SnapshotField("tabs", Missing),
+        SnapshotField("tabs", WrongType),
+        SnapshotField("layouts", Missing),
+        SnapshotField("layouts", WrongType),
+        SnapshotField("panes", Missing),
+        SnapshotField("panes", WrongType),
+        SnapshotField("agents", Missing),
+        SnapshotField("agents", WrongType),
+        SnapshotField("focused_pane_id", WrongType),
+        TargetFocusContradiction,
+        TargetLayoutContradiction,
+        WrongActiveTab,
+        WrongTabWorkspace,
+        WrongWorkspaceCount,
+        WrongTabStatus,
+        MissingLayout,
+        WrongLayoutFocus,
+        MalformedLayoutRect,
+        MalformedLayoutSplit,
+    ]
+};
+
+#[test]
+fn incomplete_session_snapshot_cannot_authorize_bare_pane_close() {
+    for &shape in INCOMPLETE_BARE_SESSIONS {
+        refusal_before_native_launch_with_inventory(
+            NoNativeFixture::ClaudeCommandTooLong,
+            Some(BareInventoryFault::BeforeClose(shape)),
+        );
+    }
+}
+
+#[test]
+fn incomplete_session_snapshot_cannot_complete_bare_pane_close() {
+    for &shape in INCOMPLETE_BARE_SESSIONS {
         refusal_before_native_launch_with_inventory(
             NoNativeFixture::ClaudeCommandTooLong,
             Some(BareInventoryFault::AfterClose(shape)),

@@ -339,8 +339,8 @@ impl ClosesBareLaunchPane for HerdrCli {
         }
         fn bare_inventory(herdr: &HerdrCli, route: &HerdrRoute) -> Option<bool> {
             use bare_inventory::{ParsesBareSnapshot, QualifiesBareSnapshot};
-            // Qualify the raw inventory before and after Close, not an
-            // ordinary view that collapsed duplicate JSON member names.
+            // Qualify CLI stdout before and after Close, not an ordinary
+            // view that collapsed duplicate JSON member names.
             let reply =
                 HerdrCommand::in_session(&route.herdr_session_name, HerdrSessionCommand::Snapshot)
                     .emit(herdr);

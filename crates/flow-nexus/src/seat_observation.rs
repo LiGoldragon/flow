@@ -79,7 +79,7 @@ impl ObservesCurrentSeats for RunningNexus {
                 continue;
             }
             if self.store.metaflow_declaration(&order.address)?.is_none() {
-                self.store.forget_ordered_replacement(&order.address)?;
+                self.store.forget_ordered_replacement(&order)?;
             }
         }
         for seat in self.store.list_metaflows()? {

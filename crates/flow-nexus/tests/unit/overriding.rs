@@ -1256,7 +1256,262 @@ fn legacy_permitted_ordered_claude_reservation_stays_fenced() {
             .store
             .ordered_replacement(&profile.address)
             .unwrap(),
+        Some(order.clone())
+    );
+    // Neither a generic cleanup nor an overwrite may reinterpret this
+    // proof-less Reserved row as a current untouched order.
+    fixture
+        .nexus
+        .store
+        .forget_ordered_replacement(&order)
+        .unwrap();
+    let mut replacement_profile = profile.clone();
+    replacement_profile.launch_request_id =
+        signal_flow::LaunchRequestId("replacement-of-legacy-order".into());
+    assert!(
+        fixture
+            .nexus
+            .store
+            .order_replacement(OrderedReplacement {
+                address: replacement_profile.address.clone(),
+                predecessor: Predecessor(CLAUDE_SEAT.into()),
+                replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+                    launch_profile: replacement_profile,
+                    origin: signal_flow::Origin::Unbound,
+                    prompt_sha256: PromptSha256(String::new()),
+                })),
+            })
+            .is_err()
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .ordered_replacement(&profile.address)
+            .unwrap(),
         Some(order)
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .start_permitted(&profile.launch_request_id)
+            .unwrap()
+    );
+}
+
+#[test]
+fn current_untouched_order_retirement_is_exact_and_atomic() {
+    use crate::generated::memory::{
+        OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256, SuccessionCause,
+        SuccessorIntent,
+    };
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::successor::OwesSuccessors;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+
+    let fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let mut first_profile = ended_claude(&fixture).profile;
+    first_profile.launch_request_id = signal_flow::LaunchRequestId("ordered-retired-a".into());
+    first_profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+    let ordered = |profile: signal_flow::LaunchProfile| OrderedReplacement {
+        address: profile.address.clone(),
+        predecessor: Predecessor(CLAUDE_SEAT.into()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile,
+            origin: signal_flow::Origin::Unbound,
+            prompt_sha256: PromptSha256(String::new()),
+        })),
+    };
+    let first = ordered(first_profile.clone());
+    let store = &fixture.nexus.store;
+    store.order_replacement(first.clone()).unwrap();
+    assert!(
+        store
+            .start_origin_proven(&first_profile.launch_request_id)
+            .unwrap()
+    );
+    assert!(
+        store
+            .start_permitted(&first_profile.launch_request_id)
+            .unwrap()
+    );
+    store
+        .owe_successor(SuccessorIntent {
+            address: first_profile.address.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            succession_cause: SuccessionCause::Replace,
+            launch_request_id: first_profile.launch_request_id.clone(),
+        })
+        .unwrap();
+
+    let mut second_profile = first_profile.clone();
+    second_profile.launch_request_id = signal_flow::LaunchRequestId("ordered-retired-b".into());
+    let second = ordered(second_profile.clone());
+    store.order_replacement(second.clone()).unwrap();
+    store.forget_ordered_replacement(&first).unwrap();
+    assert!(
+        store
+            .unbegun_launch(&first_profile.launch_request_id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !store
+            .start_permitted(&first_profile.launch_request_id)
+            .unwrap()
+    );
+    assert!(
+        store
+            .successor_intent(&first_profile.address)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        store.ordered_replacement(&second_profile.address).unwrap(),
+        Some(second.clone())
+    );
+    assert!(
+        store
+            .start_origin_proven(&second_profile.launch_request_id)
+            .unwrap()
+    );
+    assert!(
+        store
+            .start_permitted(&second_profile.launch_request_id)
+            .unwrap()
+    );
+
+    let other_request = signal_flow::LaunchRequestId("other-successor-custody".into());
+    store
+        .owe_successor(SuccessorIntent {
+            address: second_profile.address.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            succession_cause: SuccessionCause::Replace,
+            launch_request_id: other_request.clone(),
+        })
+        .unwrap();
+    store.forget_ordered_replacement(&second).unwrap();
+    assert!(
+        store
+            .ordered_replacement(&second_profile.address)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        store
+            .unbegun_launch(&second_profile.launch_request_id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !store
+            .start_permitted(&second_profile.launch_request_id)
+            .unwrap()
+    );
+    assert_eq!(
+        store
+            .successor_intent(&second_profile.address)
+            .unwrap()
+            .map(|intent| intent.launch_request_id),
+        Some(other_request)
+    );
+}
+
+#[test]
+fn begun_order_retires_without_retiring_launch_custody() {
+    use crate::generated::memory::{
+        OrderedLaunch, OrderedReplacement, Predecessor, PromptSha256, SuccessionCause,
+        SuccessorIntent,
+    };
+    use crate::generated::operation::{Operation, Outcome};
+    use crate::performing::Performs;
+    use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::successor::OwesSuccessors;
+    use crate::store::unbegun_launch::TracksUnbegunLaunches;
+    use crate::store::{RecordsNativeLaunchIntent, ReservesLaunchAttempt};
+
+    let fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let mut profile = ended_claude(&fixture).profile;
+    profile.launch_request_id = signal_flow::LaunchRequestId("begun-ordered-launch".into());
+    profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
+    let origin = signal_flow::Origin::Unbound;
+    let Outcome::Composed(composed) = fixture.nexus.perform(Operation::Compose(profile.clone()))
+    else {
+        panic!("the ordered launch must compose");
+    };
+    let order = OrderedReplacement {
+        address: profile.address.clone(),
+        predecessor: Predecessor(CLAUDE_SEAT.into()),
+        replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
+            launch_profile: profile.clone(),
+            origin: origin.clone(),
+            prompt_sha256: PromptSha256(composed.first_prompt_payload.prompt_sha256.0.clone()),
+        })),
+    };
+    let store = &fixture.nexus.store;
+    store.order_replacement(order.clone()).unwrap();
+    store.reserve_launch_attempt(&composed, origin).unwrap();
+    assert!(
+        store
+            .record_native_launch_intent(signal_flow::NativeLaunchIntent {
+                launch_request_id: profile.launch_request_id.clone(),
+                prompt_sha256: composed.first_prompt_payload.prompt_sha256.clone(),
+                harness_kind: signal_flow::HarnessKind::Claude,
+                model_name: profile.model_name.clone(),
+                effort: profile.effort.clone(),
+                system_prompt_sha256: composed.system_prompt.system_prompt_sha256.clone(),
+                prompt_sha256_vector: composed
+                    .first_prompt_payload
+                    .prompt_part_vector
+                    .iter()
+                    .map(|part| part.prompt_sha256.clone())
+                    .collect(),
+            })
+            .unwrap()
+    );
+    store.restore_ordered_unbegun_for_fixture(&order).unwrap();
+    assert!(
+        store
+            .unbegun_launch(&profile.launch_request_id)
+            .unwrap()
+            .is_some(),
+        "the historical Codex cut retains its exact Ordered proof"
+    );
+    store
+        .owe_successor(SuccessorIntent {
+            address: profile.address.clone(),
+            predecessor: Predecessor(CLAUDE_SEAT.into()),
+            succession_cause: SuccessionCause::Replace,
+            launch_request_id: profile.launch_request_id.clone(),
+        })
+        .unwrap();
+
+    store.forget_ordered_replacement(&order).unwrap();
+    assert!(
+        store
+            .ordered_replacement(&profile.address)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        store
+            .unbegun_launch(&profile.launch_request_id)
+            .unwrap()
+            .is_some(),
+        "begun launch custody is preserved"
+    );
+    assert!(store.start_permitted(&profile.launch_request_id).unwrap());
+    assert_eq!(
+        store
+            .successor_intent(&profile.address)
+            .unwrap()
+            .map(|intent| intent.launch_request_id),
+        Some(profile.launch_request_id)
     );
 }
 

@@ -1373,6 +1373,20 @@ impl LaunchesImplicitDownStarts for RunningNexus {
 
 trait RecoversImplicitLaunchAttempt {
     fn recover_implicit_attempt(&self, attempt: &LaunchAttempt) -> Output;
+    fn spawn_in_recorded_pane(
+        &self,
+        launch: ComposedLaunch,
+        origin: Origin,
+        reserved: Option<String>,
+        root: meta_signal_flow::Root,
+        harness_arguments: Vec<String>,
+    ) -> Output;
+    fn finish_bound_launch(
+        &self,
+        launch: ComposedLaunch,
+        origin: Origin,
+        binding: signal_flow::NativeLaunchBinding,
+    ) -> Output;
 }
 
 impl RecoversImplicitLaunchAttempt for RunningNexus {

@@ -2443,6 +2443,8 @@ impl RecordsLogicalDeliveries for FlowStore {
         } else {
             commit
         };
+        #[cfg(test)]
+        crate::test_faults::PausesToolAdmission::await_tool_admission(&self.faults);
         self.engine.commit_atomic(
             commit
                 .mutate(self.metaflows, stored)

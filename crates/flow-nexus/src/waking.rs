@@ -1022,6 +1022,7 @@ impl ReadsSuccessorCustody for RunningNexus {
         request: &signal_flow::LaunchRequestId,
     ) -> Result<bool, crate::store::StoreError> {
         use crate::store::launch_cleanup::KeepsLaunchCleanups;
+        use crate::store::native_absence::KeepsNativeAbsence;
         use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
         // The refusal belongs to the launch request, not its native
         // resources; a terminal result without exact teardown is not Down.
@@ -1036,7 +1037,8 @@ impl ReadsSuccessorCustody for RunningNexus {
             Some(
                 LaunchOutcome::StartRejected(_)
                 | LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(_)),
-            ) => self.store.completed_opened_cleanup(&request.0),
+            ) => Ok(self.store.completed_opened_cleanup(&request.0)?
+                || self.store.completed_native_absence(request)?),
             _ => Ok(false),
         }
     }

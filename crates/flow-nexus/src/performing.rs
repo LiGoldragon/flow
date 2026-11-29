@@ -5,7 +5,9 @@
 //! paths decide what to do next; this is the only place they act.
 
 use crate::RunningNexus;
-use crate::codex::{OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart};
+use crate::codex::{
+    OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart, ThreadOpenProgress,
+};
 use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::generated::operation::{
     Failed_Data, LaunchReservation, Open_Data, Operation, Outcome, PaneLaunch, Record_Data,
@@ -22,6 +24,7 @@ use crate::herdr::{OperatesHerdrPane, ReadsHerdrPanes};
 use crate::launching::ResolvesLaunchRoot;
 use crate::live::HoldsLiveValue;
 use crate::send_tool::ServesLaunchCalls;
+use crate::store::native_absence::NativeAbsence;
 use crate::store::{
     ConfirmsStartedFlow, FlowRegistration, RecordsFlowLifecycle, RecordsLaunchOutcome,
     RecordsNativeLaunchBinding, RecordsNativeLaunchIntent, RecordsPromptDeliveryIntent,
@@ -35,6 +38,19 @@ use signal_flow::{
     HarnessKind, LaunchAttemptReservation, NativeLaunchFailure, NativeLaunchRefusal,
     NativeLaunchStage, Output, StartRejection,
 };
+
+/// Perform Spawn without erasing the decision made at the native boundary.
+pub(crate) trait PerformsSpawnWithEvidence {
+    fn spawn_with_evidence(&self, launch: PaneLaunch) -> (Outcome, Option<NativeAbsence>);
+}
+
+impl PerformsSpawnWithEvidence for RunningNexus {
+    fn spawn_with_evidence(&self, launch: PaneLaunch) -> (Outcome, Option<NativeAbsence>) {
+        let mut evidence = None;
+        let outcome = self.perform_reporting_spawn(Operation::Spawn(launch), &mut evidence);
+        (outcome, evidence)
+    }
+}
 
 trait LabelsNativeLaunchStage {
     fn label(&self) -> &'static str;
@@ -216,6 +232,16 @@ impl<E> AnswersRecord for Result<(), E> {
 }
 impl Performs for RunningNexus {
     fn perform(&self, operation: Operation) -> Outcome {
+        self.perform_reporting_spawn(operation, &mut None)
+    }
+}
+
+impl RunningNexus {
+    fn perform_reporting_spawn(
+        &self,
+        operation: Operation,
+        spawn_absence: &mut Option<NativeAbsence>,
+    ) -> Outcome {
         match operation {
             // A model that is not exact on its harness is never launched: its
             // receipt could not match the model the transcript records.
@@ -382,13 +408,14 @@ impl Performs for RunningNexus {
                 // and named with its title, then the TUI attaches to it while
                 // it is idle; its first turn is started at Submit, once the
                 // pane is bound.
+                let mut progress = ThreadOpenProgress::NotSent;
                 let opened = match composed_launch.harness_kind {
                     HarnessKind::Codex => match self
                         .codex_endpoints
                         .current()
                         .adapter_for(&composed_launch.launch_profile.model_name.0)
                         .and_then(|adapter| {
-                            adapter.open_thread_in(
+                            adapter.open_thread_with_progress(
                                 &composed_launch,
                                 std::path::Path::new(&root.0),
                                 &mut |thread| {
@@ -424,6 +451,7 @@ impl Performs for RunningNexus {
                                         .map(|title| title.as_str().to_owned())
                                         .map_err(|refusal| refused(refusal.to_string()))
                                 },
+                                &mut progress,
                             )
                         }) {
                         // Only this launch can borrow or close the
@@ -437,9 +465,11 @@ impl Performs for RunningNexus {
                         }
                         Err(error) => {
                             eprintln!(
-                                "flow-nexus: launch {} Codex thread not opened: {error}",
+                                "flow-nexus: launch {} Codex thread startup refused: {error}",
                                 composed_launch.launch_profile.launch_request_id.0
                             );
+                            *spawn_absence = (progress == ThreadOpenProgress::NotSent)
+                                .then_some(NativeAbsence::CodexThreadNotOpened);
                             return NativeLaunchRefusal {
                                 native_launch_stage: NativeLaunchStage::CodexThread,
                                 native_launch_failure: match error {
@@ -470,11 +500,20 @@ impl Performs for RunningNexus {
                         &harness_arguments.0,
                     ),
                 };
+                *spawn_absence = (composed_launch.harness_kind == HarnessKind::Claude
+                    && matches!(
+                        &started,
+                        Err(SpawnFailure::RefusedBeforeSubmit(_) | SpawnFailure::NotSubmitted(_))
+                    ))
+                .then_some(NativeAbsence::ClaudeShellNotSubmitted);
                 match started {
                     Ok(()) => Outcome::Spawned(opened.map(signal_flow::NativeSessionId)),
                     // A refused start keeps its cause, and the thread a
                     // Codex start opened is accounted for and archived.
-                    Err(SpawnFailure::Refused(spawn_refusal_cause)) => {
+                    Err(
+                        SpawnFailure::Refused(spawn_refusal_cause)
+                        | SpawnFailure::RefusedBeforeSubmit(spawn_refusal_cause),
+                    ) => {
                         eprintln!(
                             "{}",
                             NativeLaunchRefusal {
@@ -497,7 +536,7 @@ impl Performs for RunningNexus {
                             },
                         ))
                     }
-                    Err(SpawnFailure::Unattempted(error)) => {
+                    Err(SpawnFailure::Unattempted(error) | SpawnFailure::NotSubmitted(error)) => {
                         NativeLaunchRefusal::refused(NativeLaunchStage::Spawn, error)
                     }
                 }
@@ -618,13 +657,16 @@ impl Performs for RunningNexus {
                     &harness_arguments.0,
                 ) {
                     Ok(()) => Outcome::Spawned(None),
-                    Err(SpawnFailure::Refused(spawn_refusal_cause)) => Outcome::Failed(
-                        Failed_Data::SpawnRefused(signal_flow::HarnessSpawnRefusal {
+                    Err(
+                        SpawnFailure::Refused(spawn_refusal_cause)
+                        | SpawnFailure::RefusedBeforeSubmit(spawn_refusal_cause),
+                    ) => Outcome::Failed(Failed_Data::SpawnRefused(
+                        signal_flow::HarnessSpawnRefusal {
                             spawn_refusal_cause,
                             opened_thread_option: None,
-                        }),
-                    ),
-                    Err(SpawnFailure::Unattempted(error)) => {
+                        },
+                    )),
+                    Err(SpawnFailure::Unattempted(error) | SpawnFailure::NotSubmitted(error)) => {
                         NativeLaunchRefusal::refused(NativeLaunchStage::Spawn, error)
                     }
                 }

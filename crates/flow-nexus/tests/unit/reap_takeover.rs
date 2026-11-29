@@ -145,7 +145,9 @@ impl TakesReapsOver for ReapWorld {
     fn settled(&self, id: &str, launched: signal_flow::Launched) -> Output {
         use crate::launching::LaunchesFlows;
         let _turn = self.fixture.nexus.dispatch_gate.lock().unwrap();
-        self.fixture.nexus.settle(id, Output::Started(launched))
+        self.fixture
+            .nexus
+            .settle_guarded(id, Output::Started(launched), &_turn)
     }
 
     fn rest(&self, flow: &str) {

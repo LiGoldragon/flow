@@ -370,51 +370,80 @@ impl FindsSendRecipient for RunningNexus {
         &self,
         address: &Address,
     ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError> {
+        use crate::send_tool::KeepsLaunchEffects;
+        use crate::store::RecordsLaunchOutcome;
         use crate::store::down::RecordsDown;
+        use crate::store::successor::SuccessionCause;
         use crate::waking::HoldsWakingMetaflows;
         if self.store.down(address)?.is_some() {
             return Ok(None);
         }
         let running = self.confirmed_running_recipient(address)?;
-        if running.is_some() || !self.refreshing.is_waking(address) {
+        if running.is_some() {
             return Ok(running);
         }
-        // A refresh's native gap is admitted only after its exact successor
-        // intent is durable.  Never fall back to a stale Awake/past flow when
-        // the refresh has not yet recorded (or no longer owns) that ID.
+        // Never infer an in-flight replacement from a durable intent alone:
+        // an old attempt can still own these rows after its invoker is gone.
         let Some(intent) = self.store.successor_intent(address)? else {
             return Ok(None);
         };
+        if intent.address != *address
+            || intent.launch_request_id.0.is_empty()
+            || intent.succession_cause == SuccessionCause::Exit
+            || self
+                .store
+                .launch_outcome(&intent.launch_request_id.0)?
+                .is_some()
+        {
+            return Ok(None);
+        }
         let Some(metaflow) = self.store.metaflow(address)? else {
             return Ok(None);
         };
         let is_predecessor = |id: &flow_ethos::FlowId| id.0 == intent.predecessor.0;
         match metaflow.state {
-            flow_ethos::State::Asleep => Ok(metaflow
+            // A Refresh can have a native gap before the successor
+            // reserves or acknowledges: only its live address owner
+            // may borrow the exact predecessor as admission recipient.
+            flow_ethos::State::Asleep if self.refreshing.is_waking(address) => Ok(metaflow
                 .past
                 .0
                 .last()
                 .filter(|id| is_predecessor(id))
                 .cloned()),
-            flow_ethos::State::Awake(id) if is_predecessor(&id) => Ok(Some(id)),
+            flow_ethos::State::Asleep => Ok(None),
+            flow_ethos::State::Awake(id) if is_predecessor(&id) => {
+                Ok(self.refreshing.is_waking(address).then_some(id))
+            }
             flow_ethos::State::Awake(id) => {
-                use crate::store::{ReadsFlowRows, ReadsLaunchAttempt, RecordsLaunchOutcome};
+                use crate::store::{ReadsFlowRows, ReadsLaunchAttempt, RecordsReplacement};
                 // Ack may already have taken the Address for the Pending
                 // successor while native submission/receipt is still in
-                // flight. Only this refresh's exact binding and hold
-                // continue to authorize admission across that boundary.
+                // flight: Refresh, Replace and Launch-as-Replace all use
+                // the same live request lease and exact binding and hold.
                 let request = &intent.launch_request_id;
+                if !self.launch_calls.replacement_is_active(&request.0)
+                    || !self
+                        .store
+                        .replacement(&request.0)?
+                        .is_some_and(|replacement| {
+                            replacement.launch_request_id == *request
+                                && replacement.predecessor == intent.predecessor
+                        })
+                {
+                    return Ok(None);
+                }
                 let Some(attempt) = self.store.launch_attempt(&request.0)? else {
                     return Ok(None);
                 };
                 if attempt.launch_request_id != *request
+                    || attempt.launch_profile.launch_request_id != *request
                     || attempt.launch_profile.address != *address
                     || !attempt
                         .launch_profile
                         .flow_id_option
                         .as_ref()
                         .is_some_and(is_predecessor)
-                    || self.store.launch_outcome(&request.0)?.is_some()
                 {
                     return Ok(None);
                 }
@@ -426,6 +455,11 @@ impl FindsSendRecipient for RunningNexus {
                 };
                 if binding.launch_request_id != *request
                     || binding.flow_id != id
+                    || binding.herdr_pane_binding.launch_request_id != *request
+                    || !attempt.native_launch_intent_option.is_some_and(|native| {
+                        native.launch_request_id == *request
+                            && native.harness_kind == binding.harness_kind
+                    })
                     || ack.launch_request_id != *request
                     || ack.flow_id != id
                     || ack.native_session_id != binding.native_session_id
@@ -900,8 +934,10 @@ impl RehearsesDeclared for RunningNexus {
             }
             Err(failure) => {
                 let cause = match failure {
-                    crate::herdr::launch::SpawnFailure::Refused(cause) => cause,
-                    crate::herdr::launch::SpawnFailure::Unattempted(_) => {
+                    crate::herdr::launch::SpawnFailure::Refused(cause)
+                    | crate::herdr::launch::SpawnFailure::RefusedBeforeSubmit(cause) => cause,
+                    crate::herdr::launch::SpawnFailure::Unattempted(_)
+                    | crate::herdr::launch::SpawnFailure::NotSubmitted(_) => {
                         signal_flow::SpawnRefusalCause::CommandTooLong
                     }
                 };

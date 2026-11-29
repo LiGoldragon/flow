@@ -1298,8 +1298,12 @@ impl RestartsInSteps for RunningNexus {
             .harness_command(launch, resources, harness_arguments)
             .map(|_| ())
             .map_err(|failure| match failure {
-                SpawnFailure::Refused(cause) => refused(format!("{cause:?}")),
-                SpawnFailure::Unattempted(_) => refused("CommandUnformed".into()),
+                SpawnFailure::Refused(cause) | SpawnFailure::RefusedBeforeSubmit(cause) => {
+                    refused(format!("{cause:?}"))
+                }
+                SpawnFailure::Unattempted(_) | SpawnFailure::NotSubmitted(_) => {
+                    refused("CommandUnformed".into())
+                }
             })
     }
 

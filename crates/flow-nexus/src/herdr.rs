@@ -321,6 +321,55 @@ impl OperatesHerdrPane for HerdrCli {
     }
 }
 
+/// Takes down an exact pre-native launch pane without assuming that a
+/// missing launch/session mapping makes the pane ours. Require Herdr's
+/// complete inventory, the exact terminal, and no agent on the pane.
+pub(crate) trait ClosesBareLaunchPane {
+    fn close_bare_launch_pane(&self, route: &HerdrRoute) -> bool;
+}
+
+impl ClosesBareLaunchPane for HerdrCli {
+    fn close_bare_launch_pane(&self, route: &HerdrRoute) -> bool {
+        fn bare_inventory(herdr: &HerdrCli, route: &HerdrRoute) -> Option<bool> {
+            let snapshot = herdr.snapshot(route)?;
+            let agents = snapshot.pointer("/result/snapshot/agents")?.as_array()?;
+            let panes = snapshot.pointer("/result/snapshot/panes")?.as_array()?;
+            let on_pane = |entry: &serde_json::Value| {
+                entry.get("pane_id").and_then(serde_json::Value::as_str)
+                    == Some(route.herdr_pane_id.0.as_str())
+            };
+            if agents.iter().any(on_pane) {
+                return None;
+            }
+            let mut same_id = panes.iter().filter(|entry| on_pane(entry));
+            match same_id.next() {
+                None => Some(false),
+                Some(pane)
+                    if same_id.next().is_none()
+                        && pane.get("terminal_id").and_then(serde_json::Value::as_str)
+                            == Some(route.herdr_terminal_id.0.as_str()) =>
+                {
+                    Some(true)
+                }
+                Some(_) => None, // Foreign, duplicated, or unidentifiable.
+            }
+        }
+        match bare_inventory(self, route) {
+            Some(false) => true,
+            Some(true) => {
+                HerdrCommand::in_session(
+                    &route.herdr_session_name,
+                    HerdrSessionCommand::ClosePane(route.herdr_pane_id.clone()),
+                )
+                .emit(self)
+                .succeeded()
+                    && bare_inventory(self, route) == Some(false)
+            }
+            None => false,
+        }
+    }
+}
+
 /// Herdr's answer to one `agent prompt`, read for what it proves about the
 /// bound pane. Herdr prints a success reply on stdout and an error reply on
 /// stderr, each one JSON object.

@@ -470,3 +470,178 @@ fn start_address_from_no_crystals_confirms_without_native_prompt() {
             .unwrap()
     );
 }
+
+#[test]
+fn take_down_fences_only_its_address_while_native_close_is_held() {
+    use super::send_tool::tool_call;
+    use crate::event_wait::AwaitsDirectory;
+    use crate::fixture_executable::{FixtureExecutable, InstallsScript};
+    use crate::generated::memory::{SeatActivity, SeatStanding};
+    use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome, Target};
+    use crate::sending::SendsRequests;
+    use crate::store::current_seat::RecordsCurrentSeats;
+    use crate::store::send_call::KeepsSendCalls;
+    use signal_flow::{PrivateSendResponse, SendRequest, SendableMessage, SendableRequest};
+    use std::fs;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let a = address(Model::Sol);
+    maintain(&fixture, a.clone());
+    let Current_Data::Awake(old) = current(&fixture, &a) else {
+        panic!("original seat active")
+    };
+    let mut b = address(Model::Sol);
+    b.topic = flow_ethos::Topic("otherTakeDownTarget".into());
+    let nexus = &fixture.nexus;
+    let store = &nexus.store;
+    let mut other = fixture.node();
+    other.flow_id = flow_ethos::FlowId("b0b111".into());
+    other.session_id = signal_flow::SessionId("fixture-unrelated-session".into());
+    store.register_flow(other.clone()).unwrap();
+    store
+        .record_observation(
+            &other.flow_id.0,
+            Some(SeatStanding::Alive(SeatActivity::Working)),
+        )
+        .unwrap();
+    store.seed_metaflow(flow_ethos::Metaflow {
+        address: b.clone(),
+        state: flow_ethos::State::Awake(other.flow_id),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+
+    let script = fs::read_to_string(&fixture.snapshot_program).unwrap();
+    let close_arm = r#"  *"pane close"*)"#;
+    assert_eq!(script.matches(close_arm).count(), 1);
+    let latched = script.replacen(
+        close_arm,
+        r#"  *"pane close"*)
+    if [ "$5" = "w1:p3" ]; then
+      : > "$S/take-down-close-entered"
+      n=0
+      while [ ! -f "$S/take-down-close-released" ]; do
+        n=$((n+1)); [ "$n" -lt 300 ] || exit 75; sleep 0.02
+      done
+    fi"#,
+        1,
+    );
+    FixtureExecutable {
+        path: fixture.snapshot_program.clone(),
+    }
+    .install(&latched);
+    let before_a = store.metaflow(&a).unwrap();
+    let a_deliveries = || {
+        store
+            .read_every_delivery_snapshot(None)
+            .unwrap()
+            .delivery_snapshot_vector
+            .into_iter()
+            .filter(|delivery| delivery.address == a)
+            .collect::<Vec<_>>()
+    };
+    let before_a_deliveries = a_deliveries();
+    let native_before = native_effects(&world.fresh);
+    let request = |at: &Address, text: &str| SendRequest {
+        address: at.clone(),
+        sendable_message: SendableMessage::Soft(SendableRequest::Question(text.into())),
+    };
+    let call = |at: &Address, key: &str| {
+        let mut call = tool_call("take-down-fixture-tool-thread", key, "tool question");
+        call.arguments = Arguments(
+            serde_json::json!({
+                "target": {"aspect":"Mind", "topic":at.topic.0, "model":"Sol"},
+                "priority":"Soft", "kind":"Question", "body":"while A is closing",
+            })
+            .to_string(),
+        );
+        call
+    };
+    let a_tool = call(&a, "take-down-to-a");
+    let a_tool_key = a_tool.tool_call_key.clone();
+    let b_tool = call(&b, "take-down-to-b");
+
+    let (a_ordinary, a_tool, b_ordinary, b_tool, taken) = std::thread::scope(|scope| {
+        let take_down = scope.spawn(|| nexus.dispatch(Input::TakeDown(a.clone())));
+        assert!(
+            world
+                .fresh
+                .state
+                .until_holds(Instant::now() + Duration::from_secs(5), &mut || {
+                    world.fresh.state.join("take-down-close-entered").exists()
+                }),
+            "{}",
+            world.fresh.calls()
+        );
+        let fenced = store.down(&a).unwrap().unwrap();
+        assert_eq!(fenced.phase, DownPhase::TakingDown);
+        assert_eq!(fenced.flow_id.as_ref(), Some(&old));
+
+        let (a_sender, a_reader) = mpsc::channel();
+        let (b_sender, b_reader) = mpsc::channel();
+        let ordinary_a = request(&a, "do not keep A");
+        let ordinary_b = request(&b, "keep B without waiting for A");
+        scope.spawn(move || {
+            let ordinary = nexus.admit_ordinary_send(ordinary_a, None).private_response;
+            let tool = nexus.handle_send_call(a_tool);
+            let _ = a_sender.send((ordinary, tool));
+        });
+        scope.spawn(move || {
+            let ordinary = nexus.admit_ordinary_send(ordinary_b, None).private_response;
+            let tool = nexus.handle_send_call(b_tool);
+            let _ = b_sender.send((ordinary, tool));
+        });
+        let while_closed_a = a_reader.recv_timeout(Duration::from_secs(2));
+        let while_closed_b = b_reader.recv_timeout(Duration::from_secs(2));
+        let a_unchanged =
+            store.metaflow(&a).unwrap() == before_a && a_deliveries() == before_a_deliveries;
+        let tool_a_not_kept = store.send_call(&a_tool_key).unwrap().is_none();
+        let still_fenced = store.down(&a).unwrap().as_ref() == Some(&fenced);
+        // Always unblock the fake before a failed timing assertion unwinds.
+        fs::write(world.fresh.state.join("take-down-close-released"), "").unwrap();
+        let taken = take_down.join().unwrap();
+        let (a_ordinary, a_tool) = while_closed_a.expect("A rejected before Close returned");
+        let (b_ordinary, b_tool) = while_closed_b.expect("B admitted before A's Close returned");
+        assert!(a_unchanged && tool_a_not_kept && still_fenced);
+        (a_ordinary, a_tool, b_ordinary, b_tool, taken)
+    });
+    assert_eq!(a_ordinary, PrivateSendResponse::Down(a.clone()));
+    assert_eq!(a_tool, SendOutcome::Down(Target(a.clone())));
+    let PrivateSendResponse::SendAccepted(ordinary) = b_ordinary else {
+        panic!("unrelated ordinary Send: {b_ordinary:?}");
+    };
+    let SendOutcome::Accepted(tool) = b_tool else {
+        panic!("unrelated tool Send: {b_tool:?}");
+    };
+    assert_ne!(
+        ordinary.logical_delivery_id,
+        tool.send_acceptance.logical_delivery_id
+    );
+    for id in [
+        ordinary.logical_delivery_id,
+        tool.send_acceptance.logical_delivery_id,
+    ] {
+        let delivery = store
+            .logical_delivery_snapshot(&id)
+            .unwrap()
+            .expect("exact B ID kept");
+        assert_eq!(delivery.delivery_state, signal_flow::DeliveryState::Queued);
+    }
+    assert_eq!(
+        taken,
+        Output::TakenDown(a.clone()),
+        "{}",
+        world.fresh.calls()
+    );
+    let down = store.down(&a).unwrap().unwrap();
+    assert_eq!(down.phase, DownPhase::Down);
+    assert_eq!(down.flow_id, Some(old));
+    let after = native_effects(&world.fresh);
+    assert_eq!(&after[..native_before.len()], &native_before);
+    assert_eq!(after.len(), native_before.len() + 1);
+    assert!(after.last().unwrap().contains("pane close w1:p3"));
+}

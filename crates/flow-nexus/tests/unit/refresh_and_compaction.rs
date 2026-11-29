@@ -239,16 +239,46 @@ pub(super) fn owe_staged_successor(fixture: &NexusFixture) {
 /// acceptance IDs must be present in that successor's durable queue.
 #[test]
 fn refresh_ack_serializes_both_admissions_and_pending_successor_keeps_exact_ids() {
+    successor_ack_serializes_both_admissions(ReplacementEntry::Refresh);
+}
+
+#[test]
+fn immediate_replace_post_ack_admits_both_sends_to_the_exact_pending_successor() {
+    successor_ack_serializes_both_admissions(ReplacementEntry::Replace);
+}
+
+#[test]
+fn launch_as_replace_post_ack_admits_both_sends_to_the_exact_pending_successor() {
+    successor_ack_serializes_both_admissions(ReplacementEntry::Launch);
+}
+
+#[test]
+fn ordered_launch_post_ack_admits_both_sends_to_the_exact_pending_successor() {
+    successor_ack_serializes_both_admissions(ReplacementEntry::OrderedLaunch);
+}
+
+enum ReplacementEntry {
+    Refresh,
+    Replace,
+    Launch,
+    OrderedLaunch,
+}
+
+fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
     use crate::DispatchesSerially;
     use crate::event_wait::AwaitsDirectory;
+    use crate::generated::memory::{SeatActivity, SeatStanding};
     use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome};
-    use crate::sending::SendsRequests;
+    use crate::sending::{LaunchesDeclared, SendsRequests};
     use crate::store::ReadsLaunchAttempt;
     use crate::store::address_hold::HoldsLaunchAddress;
+    use crate::store::current_seat::RecordsCurrentSeats;
     use crate::store::logical_delivery::RecordsLogicalDeliveries;
+    use crate::store::ordered_replacement::OrdersReplacements;
     use crate::test_faults::PausesAckCommit;
     use signal_flow::{
-        DeliveryState, Input, Origin, Output, PrivateSendResponse, SendRequest, SendableMessage,
+        DeliveryState, Input, InstructionPrompt, LaunchRequest, Origin, Output,
+        PrivateSendResponse, Remembering, RememberingDepth, SendRequest, SendableMessage,
         SendableRequest,
     };
     use std::sync::{TryLockError, mpsc};
@@ -264,10 +294,43 @@ fn refresh_ack_serializes_both_admissions_and_pending_successor_keeps_exact_ids(
     // writes the transcript receipt or replies.
     fs::write(world.state.join("hold-startup-prompt"), "").unwrap();
     let before_receipt = world.state.join("startup-prompt-held");
+    let declared = || LaunchRequest {
+        address: target.clone(),
+        remembering: Remembering::Predecessors(RememberingDepth(1)),
+        instruction_prompt: InstructionPrompt("Take over at the address.".into()),
+    };
+    let predecessor = super::open_requests::RESTING_SEAT;
+    let (input, ordered_request) = match entry {
+        ReplacementEntry::Refresh => (Some(Input::Refresh(target.clone())), None),
+        ReplacementEntry::Replace => (Some(nexus.declared_launch(declared()).unwrap()), None),
+        ReplacementEntry::Launch => (Some(Input::Launch(declared())), None),
+        ReplacementEntry::OrderedLaunch => {
+            store
+                .record_observation(
+                    predecessor,
+                    Some(SeatStanding::Alive(SeatActivity::Working)),
+                )
+                .unwrap();
+            let ordered = nexus.dispatch_serially(Input::Launch(declared()), Origin::Unbound);
+            let Output::LaunchPending(attempt) = ordered else {
+                panic!("the Launch must wait for the predecessor's rest: {ordered:?}");
+            };
+            assert!(
+                store
+                    .ordered_launch_request(&attempt.launch_request_id.0)
+                    .unwrap()
+                    .is_some()
+            );
+            super::waking::rested_at_stop(&fixture, predecessor);
+            (None, Some(attempt.launch_request_id))
+        }
+    };
 
     std::thread::scope(|scope| {
-        let refresh = scope
-            .spawn(|| nexus.dispatch_serially(Input::Refresh(target.clone()), Origin::Unbound));
+        let replacement = scope.spawn(|| match input {
+            Some(input) => Ok(nexus.dispatch_serially(input, Origin::Unbound)),
+            None => Err(nexus.settle_stopped(predecessor)),
+        });
         ack_staged
             .recv_timeout(Duration::from_secs(8))
             .expect("actual successor reached Ack with its queue snapshot staged");
@@ -339,6 +402,9 @@ fn refresh_ack_serializes_both_admissions_and_pending_successor_keeps_exact_ids(
         let hold = store.address_hold(&successor.0).unwrap().unwrap();
         assert_eq!(hold.address, target);
         let intent = store.successor_intent(&target).unwrap().unwrap();
+        if let Some(expected) = ordered_request {
+            assert_eq!(intent.launch_request_id, expected);
+        }
         let attempt = store
             .launch_attempt(&intent.launch_request_id.0)
             .unwrap()
@@ -384,9 +450,13 @@ fn refresh_ack_serializes_both_admissions_and_pending_successor_keeps_exact_ids(
         }
 
         fs::write(world.state.join("release-startup-prompt"), "").unwrap();
-        let response = refresh.join().unwrap();
+        let response = replacement.join().unwrap();
         assert!(
-            matches!(response, Output::Refreshed(_) | Output::ReapPending(_)),
+            matches!(
+                response,
+                Ok(Output::Refreshed(_) | Output::Replaced(_) | Output::ReapPending(_))
+                    | Err(AtStop::Refreshed(_) | AtStop::ReapPending(_))
+            ),
             "{response:?}"
         );
         for accepted in [&ordinary, &tool] {

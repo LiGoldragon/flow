@@ -168,6 +168,8 @@ impl HoldsLaunchAddress for FlowStore {
         if current.metaflow.state != MetaflowState::Awake(flow_ethos::FlowId(flow_id.to_owned())) {
             return Ok(commit);
         }
+        #[cfg(test)]
+        crate::test_faults::PausesRefusalHandback::await_refusal_handback(&self.faults);
         let queue = current.metaflow.queue;
         Ok(match hold.metaflow_option {
             Some(found) => commit.mutate(

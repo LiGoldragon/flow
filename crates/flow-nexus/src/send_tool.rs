@@ -1078,9 +1078,15 @@ pub(crate) type LaunchResponder = ThreadConnection;
 /// while acquiring the dispatch turn.
 #[derive(Default)]
 pub struct LaunchCalls {
-    effects: std::sync::Mutex<std::collections::HashSet<String>>,
+    effects: std::sync::Mutex<std::collections::HashMap<String, LaunchEffectScope>>,
     responders: std::sync::Mutex<std::collections::HashMap<String, LaunchResponder>>,
     deferred_wakes: std::sync::Mutex<Vec<Address>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LaunchEffectScope {
+    ExactEffect,
+    LiveReplacement,
 }
 
 pub(crate) struct LaunchEffect<'a> {
@@ -1090,6 +1096,7 @@ pub(crate) struct LaunchEffect<'a> {
 
 pub(crate) trait KeepsLaunchEffects {
     fn try_effect<'a>(&'a self, request: &'a str) -> Option<LaunchEffect<'a>>;
+    fn replacement_is_active(&self, request: &str) -> bool;
     fn take_responder(&self, request: &str) -> Option<LaunchResponder>;
     fn put_responder(&self, request: &str, responder: LaunchResponder);
 }
@@ -1098,18 +1105,27 @@ impl KeepsLaunchEffects for LaunchCalls {
     /// Historical recovery must try, not wait: a live owner can need the
     /// dispatch turn to answer its first turn while recovery holds it.
     fn try_effect<'a>(&'a self, request: &'a str) -> Option<LaunchEffect<'a>> {
-        let claimed = self
+        let mut effects = self
             .effects
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(request.to_owned());
-        if !claimed {
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let std::collections::hash_map::Entry::Vacant(entry) = effects.entry(request.to_owned())
+        else {
             return None;
-        }
+        };
+        entry.insert(LaunchEffectScope::ExactEffect);
         Some(LaunchEffect {
             calls: self,
             request,
         })
+    }
+
+    fn replacement_is_active(&self, request: &str) -> bool {
+        self.effects
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(request)
+            .is_some_and(|scope| *scope == LaunchEffectScope::LiveReplacement)
     }
 
     fn take_responder(&self, request: &str) -> Option<LaunchResponder> {
@@ -1128,6 +1144,22 @@ impl KeepsLaunchEffects for LaunchCalls {
         } else {
             drop(responders);
             drop(responder);
+        }
+    }
+}
+
+impl LaunchEffect<'_> {
+    /// Granted only by the invocation entering the native launch, never
+    /// by historical observation or cleanup of an already-issued attempt.
+    pub(crate) fn admit_replacement(&self) {
+        if let Some(scope) = self
+            .calls
+            .effects
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get_mut(self.request)
+        {
+            *scope = LaunchEffectScope::LiveReplacement;
         }
     }
 }

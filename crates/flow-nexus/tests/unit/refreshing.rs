@@ -478,6 +478,388 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
     }
 }
 
+/// A terminal failed Refresh with no mapped thread still owns its gap
+/// until it has affirmative native absence and exact pane absence. The
+/// queue stores both Send channels' original IDs across reopen and Release.
+#[test]
+fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
+    use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
+    use crate::store::RecordsCreatedLaunchPane;
+    use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence};
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::store::{LaunchOutcome, RecordsFlowLifecycle, RecordsLaunchOutcome};
+    use meta_signal_flow::{Input::ReleasePermaflow, Output::PermaflowReleased};
+    use signal_flow::{
+        DeliveryState, NativeLaunchFailure, NativeLaunchRefusal, NativeLaunchStage,
+        PrivateSendResponse, SendableMessage, SendableRequest, StartRejection,
+    };
+
+    for affirmative in [false, true] {
+        let (mut fixture, _) = super::open_requests::resting_seat();
+        let target = seat_address();
+        let predecessor = super::open_requests::RESTING_SEAT;
+        let intent = SuccessorIntent {
+            address: target.clone(),
+            predecessor: crate::generated::memory::Predecessor(predecessor.into()),
+            succession_cause: SuccessionCause::Refresh,
+            launch_request_id: signal_flow::LaunchRequestId("no-native-refresh".into()),
+        };
+        let active = {
+            let _turn = fixture.nexus.dispatch_gate.lock().unwrap();
+            let active = fixture.nexus.refreshing.hold(&target).unwrap();
+            fixture.nexus.store.owe_successor(intent.clone()).unwrap();
+            assert!(fixture.nexus.store.record_exited(predecessor).unwrap());
+            active
+        };
+        let ordinary = fixture.nexus.admit_ordinary_send(
+            SendRequest {
+                address: target.clone(),
+                sendable_message: SendableMessage::Soft(SendableRequest::Question(
+                    "ordinary Send during no-native Refresh gap".into(),
+                )),
+            },
+            None,
+        );
+        let PrivateSendResponse::SendAccepted(ordinary) = ordinary.private_response else {
+            panic!("ordinary Send is accepted into the exact live Refresh gap");
+        };
+        let SendOutcome::Accepted(tool) = fixture.nexus.handle_send_call(gap_tool_call(
+            &target,
+            "no-native-refresh-tool",
+            "tool Send during no-native Refresh gap",
+        )) else {
+            panic!("tool Send is accepted into the exact live Refresh gap");
+        };
+        let deliveries = [&ordinary, &tool.send_acceptance];
+
+        let request = &intent.launch_request_id;
+        let mut staged = fixture.staged_launch(&request.0, Some(predecessor));
+        staged.profile.address = target.clone();
+        staged.composed.launch_profile = staged.profile.clone();
+        staged.reserve(&fixture.nexus);
+        staged.record_native_intent(&fixture.nexus);
+        assert!(
+            fixture
+                .nexus
+                .store
+                .record_created_launch_pane(staged.pane.clone())
+                .unwrap()
+        );
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .request_harness_start(&request.0)
+                .unwrap(),
+            Some(staged.pane)
+        );
+        assert_eq!(fixture.nexus.store.opened_thread(&request.0).unwrap(), None);
+        let refusal = StartRejection::NativeLaunchRefused(NativeLaunchRefusal {
+            native_launch_stage: NativeLaunchStage::CodexThread,
+            native_launch_failure: NativeLaunchFailure::AdapterRefused,
+        });
+        if affirmative {
+            fixture
+                .nexus
+                .store
+                .begin_native_absence(
+                    request,
+                    NativeAbsence::CodexThreadNotOpened,
+                    refusal.clone(),
+                )
+                .unwrap();
+        }
+        let refusal = LaunchOutcome::ReplaceRejected(ReplaceRejection::LaunchRefused(refusal));
+        fixture
+            .nexus
+            .store
+            .record_launch_outcome(&request.0, refusal.clone())
+            .unwrap();
+        drop(active);
+
+        // First the recorded pane cannot be observed at all, then Herdr
+        // can positively enumerate a snapshot with no remaining pane.
+        let calls = fixture.directory.path().join("no-native-refresh-herdr.log");
+        let gone = fixture.directory.path().join("exact-pane-gone");
+        FixtureExecutable {
+            path: fixture.snapshot_program.clone(),
+        }
+        .install(&format!(
+            r#"#!/bin/sh
+printf '%s
+' "$*" >> '{}'
+case "$*" in
+  *"api snapshot"*) if [ -f '{}' ]; then
+    printf '%s
+' '{{"result":{{"snapshot":{{"agents":[],"panes":[],"protocol":20,"version":"0.8.2"}}}}}}'
+    exit 0
+  fi ;;
+esac
+exit 1
+"#,
+            calls.display(),
+            gone.display(),
+        ));
+        fixture.restarted();
+        let store = &fixture.nexus.store;
+        let release = || {
+            assert_eq!(
+                fixture
+                    .nexus
+                    .dispatch_meta_serially(ReleasePermaflow(target.clone()), None),
+                PermaflowReleased(target.clone()),
+            );
+            fixture.nexus.recover_wakes();
+        };
+        let read = |acceptance: &signal_flow::SendAcceptance| {
+            store
+                .logical_delivery_snapshot(&acceptance.logical_delivery_id)
+                .unwrap()
+                .unwrap()
+        };
+        let before = deliveries.map(read);
+        assert!(
+            before
+                .iter()
+                .all(|row| row.delivery_state == DeliveryState::Queued)
+        );
+        release();
+        assert_eq!(
+            store.successor_intent(&target).unwrap(),
+            Some(intent.clone())
+        );
+        assert_eq!(deliveries.map(read), before);
+        assert_eq!(stored(&fixture).queue.0.len(), 2);
+        assert!(!store.completed_native_absence(request).unwrap());
+
+        fs::write(&gone, "").unwrap();
+        release();
+        if affirmative {
+            assert!(store.completed_native_absence(request).unwrap());
+            assert_eq!(store.successor_intent(&target).unwrap(), None);
+            assert!(stored(&fixture).queue.0.is_empty());
+            for acceptance in deliveries {
+                let row = read(acceptance);
+                assert_eq!(row.request_id, acceptance.request_id);
+                assert_eq!(row.delivery_state, DeliveryState::Failed(Refusal::Asleep));
+            }
+        } else {
+            assert!(store.native_absence(request).unwrap().is_none());
+            assert_eq!(
+                store.successor_intent(&target).unwrap(),
+                Some(intent.clone())
+            );
+            assert_eq!(deliveries.map(read), before);
+            assert_eq!(stored(&fixture).queue.0.len(), 2);
+        }
+        let accounted = deliveries.map(read);
+        release();
+        assert_eq!(deliveries.map(read), accounted, "recovery is idempotent");
+        assert_eq!(store.launch_outcome(&request.0).unwrap(), Some(refusal));
+        assert!(
+            fs::read_to_string(&calls)
+                .unwrap_or_default()
+                .lines()
+                .all(|line| ![
+                    "workspace create",
+                    "agent start",
+                    "agent prompt",
+                    "pane close"
+                ]
+                .iter()
+                .any(|effect| line.contains(effect))),
+            "historical absence never issues a new native effect"
+        );
+    }
+}
+
+/// A Claude replacement can refuse after Ack has taken the Address.
+/// There is an RMW both when Close succeeded (Record.Stopped) and when
+/// Close failed (settlement returns the still-held Address). In either
+/// case a competing tool admission holding dispatch must finish first.
+#[test]
+fn claude_post_ack_refusal_handback_serializes_competing_admission() {
+    use crate::event_wait::AwaitsDirectory;
+    use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
+    use crate::sending::LaunchesDeclared;
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::address_hold::HoldsLaunchAddress;
+    use crate::test_faults::{PausesRefusalHandback, PausesToolAdmission};
+    use signal_flow::{
+        DeliveryState, InstructionPrompt, LaunchRequest, PrivateSendResponse, Remembering,
+        RememberingDepth, SendableMessage, SendableRequest, StartRejection,
+    };
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    for close_refused in [false, true] {
+        let (fixture, world) = super::open_requests::resting_seat();
+        let nexus = &fixture.nexus;
+        let store = &nexus.store;
+        let target = seat_address();
+        let state = &world.state;
+        let input = nexus
+            .declared_launch(LaunchRequest {
+                address: target.clone(),
+                remembering: Remembering::Predecessors(RememberingDepth(1)),
+                instruction_prompt: InstructionPrompt("Take over at the address.".into()),
+            })
+            .unwrap();
+        let Input::Replace(profile) = &input else {
+            panic!("fixture has an exact predecessor");
+        };
+        let request = profile.launch_request_id.clone();
+        for marker in [
+            "hold-startup-prompt",
+            "refuse-startup-prompt",
+            "watch-close",
+        ] {
+            fs::write(state.join(marker), "").unwrap();
+        }
+        if close_refused {
+            fs::write(state.join("close-refused"), "").unwrap();
+        }
+        let (handback_staged, commit_handback) = store.faults.hold_refusal_handback();
+        let (tool_staged, commit_tool) = store.faults.hold_tool_admission();
+
+        std::thread::scope(|scope| {
+            let replacement = scope.spawn(|| nexus.dispatch_serially(input, Origin::Unbound));
+            assert!(
+                state.until_holds(Instant::now() + Duration::from_secs(8), &mut || {
+                    state.join("startup-prompt-held").exists()
+                })
+            );
+            let State::Awake(successor) = stored(&fixture).state else {
+                panic!("Ack already took the Address");
+            };
+            let predecessor = super::open_requests::RESTING_SEAT;
+            assert_ne!(successor.0, predecessor);
+            assert_eq!(
+                store
+                    .flow_node(&successor.0)
+                    .unwrap()
+                    .unwrap()
+                    .flow_lifecycle,
+                FlowLifecycle::Pending
+            );
+            assert_eq!(
+                store.address_hold(&successor.0).unwrap().unwrap().address,
+                target
+            );
+
+            let ordinary = nexus.admit_ordinary_send(
+                SendRequest {
+                    address: target.clone(),
+                    sendable_message: SendableMessage::Soft(SendableRequest::Question(
+                        "ordinary before refused handback".into(),
+                    )),
+                },
+                None,
+            );
+            let PrivateSendResponse::SendAccepted(ordinary) = ordinary.private_response else {
+                panic!("ordinary admission must target the live Pending successor");
+            };
+            let call = gap_tool_call(
+                &target,
+                "handback-racing-tool",
+                "tool races refused handback",
+            );
+            let tool = scope.spawn(move || {
+                let _turn = nexus.dispatch_gate.lock().unwrap();
+                nexus.handle_held_send_call(call)
+            });
+            tool_staged
+                .recv_timeout(Duration::from_secs(6))
+                .expect("competing tool has staged its write while holding dispatch");
+
+            // Native Close must not wait for the blocked admission. But
+            // neither Record.Stopped nor refusal settlement may read the
+            // queue while that admission still has the live dispatch turn.
+            fs::write(state.join("release-startup-prompt"), "").unwrap();
+            let closed_outside_dispatch =
+                state.until_holds(Instant::now() + Duration::from_secs(6), &mut || {
+                    fs::read_to_string(state.join("close-entered"))
+                        .ok()
+                        .as_deref()
+                        == Some("w7:p1")
+                });
+            let raced = handback_staged.recv_timeout(Duration::from_millis(300));
+            commit_tool.send(()).unwrap();
+            let SendOutcome::Accepted(tool) = tool.join().unwrap() else {
+                panic!("tool admission must commit its exact ID");
+            };
+            match raced {
+                Ok(()) => {} // Allow even a stale handback to finish before asserting.
+                Err(mpsc::RecvTimeoutError::Timeout) => handback_staged
+                    .recv_timeout(Duration::from_secs(6))
+                    .expect("handback stages after actual tool admission commits"),
+                Err(other) => panic!("handback witness failed: {other:?}"),
+            }
+            commit_handback.send(()).unwrap();
+            let response = replacement.join().unwrap();
+            assert!(closed_outside_dispatch, "native Close held dispatch");
+            let Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                StartRejection::NativeLaunchRefused(refusal),
+            )) = response
+            else {
+                panic!("actual Claude startup refused: {response:?}");
+            };
+            assert_eq!(
+                refusal.native_launch_stage,
+                signal_flow::NativeLaunchStage::Confirm
+            );
+            assert_eq!(
+                store
+                    .flow_node(&successor.0)
+                    .unwrap()
+                    .unwrap()
+                    .flow_lifecycle,
+                if close_refused {
+                    FlowLifecycle::Pending
+                } else {
+                    FlowLifecycle::Stopped
+                },
+            );
+            assert!(store.address_hold(&successor.0).unwrap().is_none());
+            assert!(store.launch_outcome(&request.0).unwrap().is_some());
+            let now = stored(&fixture);
+            assert_eq!(
+                now.state,
+                State::Awake(flow_ethos::FlowId(predecessor.into()))
+            );
+            assert_eq!(
+                now.queue.0.len(),
+                2,
+                "handback must not overwrite the admission"
+            );
+            for accepted in [ordinary, tool.send_acceptance] {
+                assert_eq!(
+                    now.queue
+                        .0
+                        .iter()
+                        .filter(|entry| {
+                            entry.request_id == accepted.request_id
+                                && entry.logical_delivery_id.0 == accepted.logical_delivery_id.0
+                        })
+                        .count(),
+                    1,
+                );
+                let durable = store
+                    .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(durable.request_id, accepted.request_id);
+                assert_eq!(durable.delivery_state, DeliveryState::Queued);
+            }
+            assert_eq!(
+                raced,
+                Err(mpsc::RecvTimeoutError::Timeout),
+                "stale handback staged while another thread held dispatch"
+            );
+        });
+    }
+}
+
 /// A Send admitted while Refresh is in its native successor-start gap is
 /// retained on the exact predecessor address and does not wait on the global
 /// dispatch turn.  The fake Claude helper's start latch gives this a bounded,

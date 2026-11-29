@@ -7,6 +7,7 @@ use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
 use super::logical_delivery::StagesDownQueue;
+use super::native_absence::KeepsNativeAbsence;
 use super::pending_reap::ReassignsPendingReaps;
 use super::{
     AnnouncesLaunchChanges, FlowStore, LaunchOutcome, ManagesMetaflowState, NamesLiveFlow,
@@ -126,7 +127,7 @@ pub(super) trait ConfirmsDownStart {
     ) -> Result<AtomicCommit, StoreError>;
 }
 
-trait ChecksDownCustody {
+pub(super) trait ChecksDownCustody {
     fn take_down_matches(
         &self,
         address: &Address,
@@ -181,7 +182,7 @@ impl ChecksDownCustody for FlowStore {
         Ok(terminal
             && match opened {
                 Some(_) => self.completed_opened_cleanup(&request.0)?,
-                None => attempt.proves_pre_native(),
+                None => attempt.proves_pre_native() || self.completed_native_absence(request)?,
             })
     }
 

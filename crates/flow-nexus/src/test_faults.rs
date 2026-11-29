@@ -90,7 +90,7 @@ pub(crate) enum RefusedWrite {
     SupersedingRead,
 }
 
-type HeldAckSnapshot = (mpsc::Sender<()>, mpsc::Receiver<()>);
+type HeldSnapshot = (mpsc::Sender<()>, mpsc::Receiver<()>);
 
 /// One-shot synchronization for the actual registration-acknowledgement
 /// store transaction, after it has staged the queue and before it commits.
@@ -98,6 +98,37 @@ pub(crate) trait PausesAckCommit {
     /// Arm the pause, returning the reached notification and release signal.
     fn hold_ack_commit(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
     fn await_ack_commit(&self);
+}
+
+/// Pause just after a refused launch has read the queue it will hand back.
+pub(crate) trait PausesRefusalHandback {
+    fn hold_refusal_handback(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
+    fn await_refusal_handback(&self);
+}
+
+/// Pause just after a tool Send has staged its queue write.
+pub(crate) trait PausesToolAdmission {
+    fn hold_tool_admission(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
+    fn await_tool_admission(&self);
+}
+
+fn hold_snapshot(slot: &Mutex<Option<HeldSnapshot>>) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (staged, reached) = mpsc::channel();
+    let (release, resumed) = mpsc::channel();
+    let mut snapshot = slot.lock().unwrap();
+    assert!(snapshot.is_none(), "snapshot pause already armed");
+    *snapshot = Some((staged, resumed));
+    (reached, release)
+}
+
+fn await_snapshot(slot: &Mutex<Option<HeldSnapshot>>) {
+    let paused = slot.lock().unwrap().take();
+    if let Some((staged, release)) = paused {
+        staged.send(()).unwrap();
+        release
+            .recv_timeout(std::time::Duration::from_secs(15))
+            .unwrap();
+    }
 }
 
 /// The armed switches of one store, each fired once.
@@ -110,27 +141,38 @@ pub(crate) struct StoreFaults {
     attempts: Mutex<Vec<String>>,
     /// Announced each time an armed crash fires.
     fired: Condvar,
-    ack_snapshot: Mutex<Option<HeldAckSnapshot>>,
+    ack_snapshot: Mutex<Option<HeldSnapshot>>,
+    handback_snapshot: Mutex<Option<HeldSnapshot>>,
+    tool_snapshot: Mutex<Option<HeldSnapshot>>,
 }
 
 impl PausesAckCommit for StoreFaults {
     fn hold_ack_commit(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
-        let (staged, reached) = mpsc::channel();
-        let (release, resumed) = mpsc::channel();
-        let mut snapshot = self.ack_snapshot.lock().unwrap();
-        assert!(snapshot.is_none(), "Ack pause already armed");
-        *snapshot = Some((staged, resumed));
-        (reached, release)
+        hold_snapshot(&self.ack_snapshot)
     }
 
     fn await_ack_commit(&self) {
-        let paused = self.ack_snapshot.lock().unwrap().take();
-        if let Some((staged, release)) = paused {
-            staged.send(()).unwrap();
-            release
-                .recv_timeout(std::time::Duration::from_secs(12))
-                .unwrap();
-        }
+        await_snapshot(&self.ack_snapshot);
+    }
+}
+
+impl PausesRefusalHandback for StoreFaults {
+    fn hold_refusal_handback(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        hold_snapshot(&self.handback_snapshot)
+    }
+
+    fn await_refusal_handback(&self) {
+        await_snapshot(&self.handback_snapshot);
+    }
+}
+
+impl PausesToolAdmission for StoreFaults {
+    fn hold_tool_admission(&self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        hold_snapshot(&self.tool_snapshot)
+    }
+
+    fn await_tool_admission(&self) {
+        await_snapshot(&self.tool_snapshot);
     }
 }
 

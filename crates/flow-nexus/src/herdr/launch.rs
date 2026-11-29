@@ -1947,7 +1947,7 @@ impl ConstructsHarnessCommand for HerdrCli {
             .chain(command_line.harness_words())
             .collect::<Vec<_>>();
         if let Some(cause) = typed.typed_command_refusal() {
-            return Err(SpawnFailure::Refused(cause));
+            return Err(SpawnFailure::RefusedBeforeSubmit(cause));
         }
         Ok(HerdrCommand::in_session(
             &signal_flow::HerdrSessionName(resources.herdr_session),
@@ -2079,6 +2079,10 @@ impl SpawnsNativeHarness for HerdrCli {
 pub enum SpawnFailure {
     #[error("the harness start was refused")]
     Refused(signal_flow::SpawnRefusalCause),
+    #[error("the native command was refused before submission")]
+    RefusedBeforeSubmit(signal_flow::SpawnRefusalCause),
+    #[error("{0}")]
+    NotSubmitted(String),
     #[error("{0}")]
     Unattempted(String),
 }
@@ -2098,8 +2102,10 @@ impl From<&str> for SpawnFailure {
 impl From<SpawnFailure> for String {
     fn from(failure: SpawnFailure) -> Self {
         match failure {
-            SpawnFailure::Refused(cause) => format!("the harness start was refused: {cause:?}"),
-            SpawnFailure::Unattempted(error) => error,
+            SpawnFailure::Refused(cause) | SpawnFailure::RefusedBeforeSubmit(cause) => {
+                format!("the harness start was refused: {cause:?}")
+            }
+            SpawnFailure::Unattempted(error) | SpawnFailure::NotSubmitted(error) => error,
         }
     }
 }
@@ -2214,9 +2220,9 @@ pub(crate) trait StartsHerdrAgent {
 impl StartsHerdrAgent for HerdrCli {
     fn run_agent_start(&self, command: &HerdrCommand) -> Result<(), SpawnFailure> {
         match command.emit(self) {
-            ProcessReply::Unstarted(error) => {
-                Err(format!("Herdr command could not start: {error}").into())
-            }
+            ProcessReply::Unstarted(error) => Err(SpawnFailure::NotSubmitted(format!(
+                "Herdr command could not start: {error}"
+            ))),
             ProcessReply::Failed(printout) => Err(SpawnFailure::Refused(
                 signal_flow::SpawnRefusalCause::Herdr(signal_flow::HerdrRefusal::from_printed(
                     printout.stderr.0.as_bytes(),
@@ -3381,7 +3387,7 @@ printf '%s\n' "$alias"
         let pane = adapter.create_launch_pane(&launch).expect("created pane");
         assert_eq!(
             adapter.start_native_harness(&launch, &pane, Some("123456")),
-            Err(SpawnFailure::Refused(
+            Err(SpawnFailure::RefusedBeforeSubmit(
                 signal_flow::SpawnRefusalCause::ControlCharacter
             ))
         );
@@ -3409,7 +3415,7 @@ printf '%s\n' "$alias"
         let pane = adapter.create_launch_pane(&launch).expect("created pane");
         assert_eq!(
             adapter.start_native_harness(&launch, &pane, Some("123456")),
-            Err(SpawnFailure::Refused(
+            Err(SpawnFailure::RefusedBeforeSubmit(
                 signal_flow::SpawnRefusalCause::CommandTooLong
             ))
         );

@@ -3833,6 +3833,7 @@ case "$*" in
       printf '{{"result":{{"process_info":{{"pane_id":"%s","foreground_processes":[{{"pid":%s}}]}}}}}}\n' "$pane" "$(cat "$S/pid" 2>/dev/null || printf 1)"
     fi ;;
   *"pane close"*)
+    [ -f "$S/watch-close" ] && printf '%s' "$5" > "$S/close-entered";
     # CLOSE_REFUSED refuses every close. A restart world's close takes the
     # pane and its harness down; with ORPHAN_ON_CLOSE the pane goes and the
     # harness of a restart's pane outlives it.
@@ -3922,6 +3923,12 @@ esac
                     {
                         continue;
                     }
+                }
+                if served_state.join("refuse-startup-prompt").exists() {
+                    let _ = stream.write_all(
+                        b"{\"id\":\"flow:prompt\",\"error\":{\"code\":\"agent_blocked\",\"message\":\"fixture refuses after Ack\"}}\n",
+                    );
+                    continue;
                 }
                 // Each first-prompt part the pane took, one line each.
                 let _ = fs::OpenOptions::new()
@@ -5081,6 +5088,338 @@ fn codex_binding_commit_refusal_keeps_exact_cleanup_across_reopen_and_release() 
 #[test]
 fn legacy_terminal_codex_bind_refusal_backfills_exact_cleanup_after_reopen() {
     exact_codex_refusal_cleanup(CodexRefusalFixture::LegacyTerminalWithoutCleanup);
+}
+
+/// A native refusal is not an absent launch effect unless the adapter
+/// positively observed the boundary before native submission. Exercise the
+/// actual Herdr and Codex fixture adapters, not a synthesized refusal row.
+#[derive(Clone, Copy)]
+enum NoNativeFixture {
+    ClaudeCommandTooLong,
+    CodexInitializationRefused,
+    CodexThreadStartDisconnected,
+}
+
+fn refusal_before_native_launch(kind: NoNativeFixture) {
+    use super::send_tool::ReadsClientFrames;
+    use crate::event_wait::AwaitsDirectory;
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::store::ReadsLaunchAttempt;
+    use crate::store::down::{DownPhase, RecordsDown};
+    use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence};
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::{Dispatches, DispatchesSerially};
+    use signal_flow::{Input, Output, StartRejection};
+    use std::time::{Duration, Instant};
+
+    let mut fixture = NexusFixture::new();
+    let codex = (!matches!(kind, NoNativeFixture::ClaudeCommandTooLong))
+        .then(|| fixture.first_turn_send(address(Model::Sol)));
+    let claude = codex.is_none().then(|| fixture.fresh_claude_world());
+    let at = codex
+        .as_ref()
+        .map(|setup| setup.sender.address.clone())
+        .unwrap_or_else(|| address(Model::Sol));
+    maintain(&fixture, at.clone());
+    let world = codex
+        .as_ref()
+        .map(|setup| &setup.world)
+        .or(claude.as_ref())
+        .unwrap();
+    let state = &world.state;
+    for marker in ["restart-world", "close-refused"] {
+        fs::write(state.join(marker), "").unwrap();
+    }
+    let harness_flags = |fixture: &NexusFixture, flags: &str| {
+        fixture
+            .nexus
+            .store
+            .configure_change(meta_signal_flow::ConfigurationChange::HarnessFlags(vec![
+                meta_signal_flow::ConfigureHarnessFlags {
+                    address: at.clone(),
+                    harness_flag_text: meta_signal_flow::HarnessFlagText(flags.into()),
+                },
+            ]))
+            .unwrap();
+    };
+    match kind {
+        NoNativeFixture::ClaudeCommandTooLong => harness_flags(&fixture, &"x".repeat(4600)),
+        NoNativeFixture::CodexInitializationRefused => {
+            install_codex_refusal_proof_controls(&fixture);
+            fs::remove_file(state.join("first-call")).unwrap();
+            fs::write(
+                state.join("refusal-frames-1"),
+                websocket_frame(r#"{"id":1,"error":{"code":-32603,"message":"fixture initialization refused"}}"#),
+            )
+            .unwrap();
+        }
+        NoNativeFixture::CodexThreadStartDisconnected => {
+            let app_server = fixture.directory.path().join("fresh-codex");
+            let source = fs::read_to_string(&app_server).unwrap();
+            let fallback = r#"case "$n" in"#;
+            assert!(source.contains(fallback));
+            let disconnect = format!(
+                r#"
+if [ "$n" = 2 ]; then
+    recording=$!
+    printf '%b' '{initialized}'
+    timeout 12 sh -c ': < "$0"' "$S/disconnect-after-start"
+    kill "$recording" 2>/dev/null || :
+    wait "$recording" 2>/dev/null || :
+    exit
+fi
+"#,
+                initialized = websocket_frame(r#"{"id":1,"result":{}}"#),
+            );
+            FixtureExecutable { path: app_server }.install(&source.replacen(
+                fallback,
+                &format!("{disconnect}{fallback}"),
+                1,
+            ));
+            fixture.nexus.codex_endpoints.edit().timeout = Duration::from_secs(10);
+            fs::remove_file(state.join("first-call")).unwrap();
+        }
+    }
+    let ambiguous = matches!(kind, NoNativeFixture::CodexThreadStartDisconnected);
+    let start = || fixture.nexus.dispatch(Input::Start(at.clone()));
+    let response = if ambiguous {
+        let disconnect = Latch::closed(state.join("disconnect-after-start"));
+        std::thread::scope(|scope| {
+            let pending = scope.spawn(start);
+            let observed = state.until_holds(Instant::now() + Duration::from_secs(5), &mut || {
+                state
+                    .join("record-2")
+                    .client_messages()
+                    .iter()
+                    .any(|message| {
+                        message["method"] == "thread/start"
+                            && message["params"]["ephemeral"] == false
+                    })
+            });
+            disconnect.release();
+            let response = pending.join().unwrap();
+            assert!(
+                observed,
+                "the actual native start was requested: {response:?}"
+            );
+            response
+        })
+    } else {
+        start()
+    };
+    let Output::StartRejected(refusal) = &response else {
+        panic!(
+            "expected a terminal refusal: {response:?}; {}",
+            world.calls()
+        );
+    };
+    match kind {
+        NoNativeFixture::ClaudeCommandTooLong => assert!(
+            matches!(refusal, StartRejection::HarnessSpawnRefused(refusal)
+                if refusal.spawn_refusal_cause == signal_flow::SpawnRefusalCause::CommandTooLong
+                    && refusal.opened_thread_option.is_none()),
+            "{refusal:?}"
+        ),
+        _ => assert!(
+            matches!(refusal, StartRejection::NativeLaunchRefused(refusal)
+                if refusal.native_launch_stage == signal_flow::NativeLaunchStage::CodexThread),
+            "{refusal:?}"
+        ),
+    }
+    if matches!(kind, NoNativeFixture::CodexInitializationRefused) {
+        assert_eq!(next_refusal_connection(state), 2);
+        assert!(
+            state
+                .join("record-1")
+                .client_messages()
+                .iter()
+                .all(|message| message["method"] != "thread/start")
+        );
+    }
+    let DownPhase::Starting(request) = fixture.nexus.store.down(&at).unwrap().unwrap().phase else {
+        panic!("the exact attempt still owns Down.Starting")
+    };
+    let attempt = fixture
+        .nexus
+        .store
+        .launch_attempt(&request.0)
+        .unwrap()
+        .unwrap();
+    assert!(attempt.native_launch_binding_option.is_none());
+    assert_eq!(fixture.nexus.store.opened_thread(&request.0).unwrap(), None);
+    let replay = || Input::StartProfile(attempt.launch_profile.clone());
+    let pane_closes = || {
+        world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("pane close w7:p1"))
+            .count()
+    };
+    let starts = || {
+        world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("agent start"))
+            .count()
+    };
+    let workspaces = || {
+        world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("workspace create"))
+            .count()
+    };
+    let proof = fixture.nexus.store.native_absence(&request).unwrap();
+    if ambiguous {
+        assert!(
+            proof.is_none(),
+            "transport loss cannot mint no-effect proof"
+        );
+    } else {
+        let proof = proof.unwrap();
+        assert_eq!(proof.request, request);
+        assert_eq!(proof.pane.launch_request_id, request);
+        assert_eq!(proof.pane.herdr_pane_id.0, "w7:p1");
+        assert_eq!(proof.pane.herdr_terminal_id.0, "term-fresh");
+        assert_eq!(
+            proof.proof,
+            if codex.is_some() {
+                NativeAbsence::CodexThreadNotOpened
+            } else {
+                NativeAbsence::ClaudeShellNotSubmitted
+            }
+        );
+        assert_eq!(&proof.rejection, refusal);
+        assert!(!proof.pane_done);
+        assert_eq!(pane_closes(), 1, "first close was refused");
+    }
+    assert_eq!(workspaces(), 1);
+    assert_eq!(starts(), 0);
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        response
+    );
+    assert_eq!(fixture.nexus.dispatch(Input::Start(at.clone())), response);
+
+    fixture.restarted();
+    let stable = fixture.nexus.store.native_absence(&request).unwrap();
+    assert_eq!(
+        fixture.nexus.dispatch_meta(meta_signal_flow::Input::Resume),
+        meta_signal_flow::Output::Resumed
+    );
+    assert_eq!(
+        fixture.nexus.store.native_absence(&request).unwrap(),
+        stable
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Starting(request.clone())
+    );
+    assert_eq!(workspaces(), 1, "Resume never starts a second launch");
+    assert_eq!(starts(), 0);
+
+    fs::remove_file(state.join("close-refused")).unwrap();
+    if ambiguous {
+        // Even positive pane absence alone cannot absolve unknown effects.
+        fs::write(state.join("closed-7"), "").unwrap();
+    }
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::HoldPermaflow(at.clone())),
+        meta_signal_flow::Output::PermaflowHeld(at.clone())
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::ReleasePermaflow(at.clone())),
+        meta_signal_flow::Output::PermaflowReleased(at.clone())
+    );
+    assert_eq!(workspaces(), 1, "Release never starts a second launch");
+    assert_eq!(starts(), 0);
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        response
+    );
+    if ambiguous {
+        assert!(
+            fixture
+                .nexus
+                .store
+                .native_absence(&request)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+            DownPhase::Starting(request)
+        );
+        assert_eq!(fixture.nexus.dispatch(Input::Start(at)), response);
+        assert_eq!(
+            next_refusal_connection(state),
+            3,
+            "no retry after ambiguity"
+        );
+        return;
+    }
+
+    assert!(
+        fixture
+            .nexus
+            .store
+            .completed_native_absence(&request)
+            .unwrap()
+    );
+    assert_eq!(
+        fixture.nexus.store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Down
+    );
+    let closes = pane_closes();
+    assert_eq!(closes, 3, "two refused closes and one exact close");
+    fixture.restarted();
+    assert_eq!(
+        fixture.nexus.dispatch_meta(meta_signal_flow::Input::Resume),
+        meta_signal_flow::Output::Resumed
+    );
+    assert_eq!(pane_closes(), closes, "proved teardown is not repeated");
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        response
+    );
+    if let Some(setup) = &codex {
+        script_another_codex_thread(&fixture, setup);
+    } else {
+        harness_flags(&fixture, "");
+    }
+    let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
+    assert!(
+        matches!(answer, Output::StartedDry(_)),
+        "explicit fresh Start: {answer:?}; {}",
+        world.calls()
+    );
+    assert_eq!(workspaces(), 2);
+    assert_eq!(starts(), 1);
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+    assert_eq!(
+        fixture.nexus.dispatch_serially(replay(), Origin::Unbound),
+        response
+    );
+    assert_eq!(starts(), 1, "old request replay remains a refusal");
+}
+
+#[test]
+fn claude_bare_pane_pre_submit_refusal_replays_until_release_proves_close() {
+    refusal_before_native_launch(NoNativeFixture::ClaudeCommandTooLong);
+}
+
+#[test]
+fn codex_pre_thread_init_refusal_replays_until_release_proves_close() {
+    refusal_before_native_launch(NoNativeFixture::CodexInitializationRefused);
+}
+
+#[test]
+fn codex_disconnect_after_thread_start_remains_fenced_even_if_pane_is_gone() {
+    refusal_before_native_launch(NoNativeFixture::CodexThreadStartDisconnected);
 }
 
 /// A Codex launch as a Nexus that exited mid-way left it: reserved, its

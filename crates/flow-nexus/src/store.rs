@@ -42,6 +42,7 @@ mod memory_digest;
 pub(crate) mod metaflow;
 pub(crate) mod metaflow_declaration;
 pub mod metaflow_watch;
+pub(crate) mod native_absence;
 pub(crate) mod nexus_configuration;
 pub(crate) mod opened_thread;
 pub(crate) mod ordered_replacement;
@@ -353,6 +354,7 @@ const RUNNING_TABLES: &[&str] = &[
     current_seat::TABLE,
     fresh_launch::TABLE,
     down::TABLE,
+    native_absence::TABLE,
     OPTIONAL_FLOW_TRANSITIONS_TABLE,
     OPTIONAL_HOLD_TABLE,
     OPTIONAL_PERMAFLOW_HOLD_TABLE,
@@ -1807,6 +1809,7 @@ pub struct FlowStore {
     opened_threads: TableReference<opened_thread::OpenedLaunchThread>,
     send_calls: TableReference<crate::generated::send_tool::SendCall>,
     launch_cleanups: TableReference<launch_cleanup::LaunchCleanup>,
+    native_absences: TableReference<native_absence::NativeAbsenceRecord>,
     compactions: TableReference<compaction::Compaction>,
     reminders: TableReference<reminder::Reminder>,
     successor_intents: TableReference<successor::SuccessorIntent>,
@@ -2902,6 +2905,8 @@ impl OpensFlowStore for FlowStore {
         let opened_threads = engine.register_table(opened_threads_descriptor)?;
         let send_calls = engine.register_table(send_calls_descriptor)?;
         let launch_cleanups = engine.register_table(launch_cleanups_descriptor)?;
+        let native_absences =
+            engine.register_table(native_absence::NativeAbsenceRecord::descriptor())?;
         let compactions = engine.register_table(compactions_descriptor)?;
         let reminders = engine.register_table(reminders_descriptor)?;
         let successor_intents = engine.register_table(successor_intents_descriptor)?;
@@ -2987,6 +2992,7 @@ impl OpensFlowStore for FlowStore {
             opened_threads,
             send_calls,
             launch_cleanups,
+            native_absences,
             compactions,
             reminders,
             successor_intents,
@@ -3153,6 +3159,8 @@ impl OpensFlowStore for FlowStore {
         let launch_cleanups = engine.register_table(
             <launch_cleanup::LaunchCleanup as launch_cleanup::DescribesLaunchCleanupTable>::descriptor(),
         )?;
+        let native_absences =
+            engine.register_table(native_absence::NativeAbsenceRecord::descriptor())?;
         let compactions = engine.register_table(
             <compaction::Compaction as compaction::DescribesCompactionTable>::descriptor(),
         )?;
@@ -3251,6 +3259,7 @@ impl OpensFlowStore for FlowStore {
             opened_threads,
             send_calls,
             launch_cleanups,
+            native_absences,
             compactions,
             reminders,
             successor_intents,
@@ -4816,6 +4825,21 @@ impl RecordsLaunchOutcome for FlowStore {
         // Never settle a known opened thread as refused without leaving its
         // exact, independent pane and thread custody for another Nexus.
         let existing = self.launch_outcome(launch_request_id)?;
+        use self::native_absence::KeepsNativeAbsence;
+        if let Some(no_native) =
+            self.native_absence(&signal_flow::LaunchRequestId(launch_request_id.to_owned()))?
+        {
+            if !no_native.matches_outcome(&outcome) {
+                return Err(StoreError::StateInvariant);
+            }
+            if let Some(previous) = &existing {
+                return if previous == &outcome {
+                    Ok(())
+                } else {
+                    Err(StoreError::StateInvariant)
+                };
+            }
+        }
         if let Some(thread) = self.opened_thread(launch_request_id)? {
             if refused {
                 self.begin_launch_cleanup(launch_request_id, &thread)?;
@@ -5980,6 +6004,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             down::TABLE => (down::FAMILY, down::SCHEMA),
+            native_absence::TABLE => (native_absence::FAMILY, native_absence::SCHEMA),
             current_seat::TABLE => (current_seat::FAMILY, current_seat::SCHEMA),
             "flow_nexus_flow_transitions" => (
                 overriding::TRANSITIONS_FAMILY,
@@ -6385,6 +6410,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == down::TABLE
+                    || *name == native_absence::TABLE
                     || *name == current_seat::TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE
                     || *name == OPTIONAL_HOLD_TABLE
@@ -8900,6 +8926,105 @@ mod tests {
             "the core Secondary is sent no publication notice"
         );
     }
+    #[test]
+    fn native_absence_releases_only_the_exact_refusal_with_both_proofs() {
+        use super::down::ChecksDownCustody;
+        use super::native_absence::{KeepsNativeAbsence, NativeAbsence};
+        use super::opened_thread::RecordsOpenedThreads;
+        use super::{LaunchOutcome, RecordsLaunchOutcome};
+        use signal_flow::{
+            NativeLaunchFailure, NativeLaunchRefusal, NativeLaunchStage, StartRejection,
+        };
+
+        for known in [true, false] {
+            let fixture = StoreFixture::new();
+            let launch = fixture.composed_launch("definite-native-absence", &"1".repeat(64));
+            let store = fixture.store();
+            let request = launch.launch_profile.launch_request_id.clone();
+            let pane = fixture.pane(&request.0);
+            let refusal = StartRejection::NativeLaunchRefused(NativeLaunchRefusal {
+                native_launch_stage: NativeLaunchStage::CodexThread,
+                native_launch_failure: NativeLaunchFailure::AdapterRefused,
+            });
+            assert!(matches!(
+                store
+                    .reserve_launch_attempt(&launch, fixture.origin())
+                    .unwrap(),
+                LaunchAttemptReservation::Reserved(_)
+            ));
+            assert!(
+                store
+                    .record_native_launch_intent(NativeLaunchIntent {
+                        launch_request_id: request.clone(),
+                        prompt_sha256: launch.first_prompt_payload.prompt_sha256.clone(),
+                        harness_kind: HarnessKind::Codex,
+                        model_name: launch.launch_profile.model_name.clone(),
+                        effort: launch.launch_profile.effort.clone(),
+                        system_prompt_sha256: launch.system_prompt.system_prompt_sha256.clone(),
+                        prompt_sha256_vector: vec![
+                            launch.first_prompt_payload.prompt_sha256.clone()
+                        ],
+                    })
+                    .unwrap()
+            );
+            assert!(store.record_created_launch_pane(pane.clone()).unwrap());
+            assert_eq!(
+                store.request_harness_start(&request.0).unwrap(),
+                Some(pane.clone())
+            );
+            assert!(!store.released_start_custody(&request).unwrap());
+            if known {
+                let proof = store
+                    .begin_native_absence(
+                        &request,
+                        NativeAbsence::CodexThreadNotOpened,
+                        refusal.clone(),
+                    )
+                    .unwrap();
+                assert_eq!(proof.pane, pane);
+                assert!(!proof.pane_done);
+                assert!(
+                    store.finish_native_absence_pane(&request).is_err(),
+                    "recording native absence cannot prove pane teardown"
+                );
+                assert!(
+                    store
+                        .record_launch_outcome(
+                            &request.0,
+                            LaunchOutcome::StartRejected(StartRejection::StartRequired),
+                        )
+                        .is_err(),
+                    "a competing refusal must not overwrite the exact result"
+                );
+            }
+            store
+                .record_launch_outcome(&request.0, LaunchOutcome::StartRejected(refusal.clone()))
+                .unwrap();
+            assert!(!store.released_start_custody(&request).unwrap());
+            assert!(store.orphan_launch_pane(&request.0).unwrap());
+            drop(store);
+
+            let store = fixture.store();
+            assert_eq!(store.opened_thread(&request.0).unwrap(), None);
+            assert!(!store.released_start_custody(&request).unwrap());
+            let completed = store.finish_native_absence_pane(&request).unwrap();
+            if known {
+                let completed = completed.expect("record survived reopen");
+                assert_eq!(completed.pane, pane);
+                assert_eq!(completed.rejection, refusal);
+                assert!(completed.pane_done);
+                assert_eq!(
+                    store.finish_native_absence_pane(&request).unwrap(),
+                    Some(completed),
+                );
+                assert!(store.released_start_custody(&request).unwrap());
+            } else {
+                assert_eq!(completed, None);
+                assert!(!store.released_start_custody(&request).unwrap());
+            }
+        }
+    }
+
     #[test]
     fn created_pane_survives_reopen_and_a_second_failed_binding_is_orphaned() {
         let fixture = StoreFixture::new();

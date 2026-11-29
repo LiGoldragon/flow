@@ -630,7 +630,7 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
                     .dispatch_gate
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                nexus.settle(&launch_profile.launch_request_id.0, response)
+                nexus.settle_guarded(&launch_profile.launch_request_id.0, response, &_turn)
             }
         };
         match answered {

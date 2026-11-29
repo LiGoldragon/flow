@@ -388,12 +388,30 @@ pub(crate) trait OpensCodexThread {
         launch: &ComposedLaunch,
         title_for: &mut dyn FnMut(&str) -> Result<String, CodexAdapterUnavailable>,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable>;
+    #[cfg(test)]
     fn open_thread_in(
         &self,
         launch: &ComposedLaunch,
         root: &Path,
         title_for: &mut dyn FnMut(&str) -> Result<String, CodexAdapterUnavailable>,
+    ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable> {
+        self.open_thread_with_progress(launch, root, title_for, &mut ThreadOpenProgress::NotSent)
+    }
+
+    fn open_thread_with_progress(
+        &self,
+        launch: &ComposedLaunch,
+        root: &Path,
+        title_for: &mut dyn FnMut(&str) -> Result<String, CodexAdapterUnavailable>,
+        progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable>;
+}
+
+/// The native-effect boundary, independent of the adapter error's wording.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ThreadOpenProgress {
+    NotSent,
+    MayHaveOpened,
 }
 
 /// A connection subscribed to one thread's server requests, with the
@@ -1107,11 +1125,12 @@ impl OpensCodexThread for CodexAdapter {
         self.open_thread_in(launch, &root, title_for)
     }
 
-    fn open_thread_in(
+    fn open_thread_with_progress(
         &self,
         launch: &ComposedLaunch,
         root: &Path,
         title_for: &mut dyn FnMut(&str) -> Result<String, CodexAdapterUnavailable>,
+        progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable> {
         if launch.harness_kind != HarnessKind::Codex {
             return Err(CodexAdapterUnavailable::Protocol(
@@ -1125,7 +1144,7 @@ impl OpensCodexThread for CodexAdapter {
         }
         // The send tool is declared behind the experimental API, which is
         // opened only once the app-server is shown to gate the tool on it.
-        self.probe_send_tool()?;
+        self.probe_send_tool_with_progress(progress)?;
         let (signals, inbox) = mpsc::channel();
         // The launch submits its first turn itself: no writer waits on this
         // connection for a submission.
@@ -1148,6 +1167,9 @@ impl OpensCodexThread for CodexAdapter {
                 .exchange(inbox, id, method, params)
                 .map_err(<CodexAdapterUnavailable as EndsSubscription>::ended)
         };
+        // Even a transport failure or malformed reply from here can
+        // conceal a real thread. Do not derive absence from its error.
+        *progress = ThreadOpenProgress::MayHaveOpened;
         let started = ask(
             2,
             "thread/start",
@@ -1686,7 +1708,19 @@ impl SendToolRefusal for CodexAdapterUnavailable {
 
 impl ProbesSendTool for CodexAdapter {
     fn probe_send_tool(&self) -> Result<(), CodexAdapterUnavailable> {
+        self.probe_send_tool_with_progress(&mut ThreadOpenProgress::NotSent)
+    }
+}
+
+impl CodexAdapter {
+    fn probe_send_tool_with_progress(
+        &self,
+        progress: &mut ThreadOpenProgress,
+    ) -> Result<(), CodexAdapterUnavailable> {
         let mut session = self.initialize_bound_session()?;
+        // Even the probe uses thread/start. A lost probe reply cannot
+        // attest that it made no native thread.
+        *progress = ThreadOpenProgress::MayHaveOpened;
         let probed = session.request(
             2,
             "thread/start",
@@ -1720,11 +1754,19 @@ impl ProbesSendTool for CodexAdapter {
             Err(CodexAdapterUnavailable::Refused { detail, .. })
                 if <CodexAdapterUnavailable as SendToolRefusal>::is_tool_gate(&detail) =>
             {
+                *progress = ThreadOpenProgress::NotSent;
                 Ok(())
             }
-            Err(CodexAdapterUnavailable::Refused { method, detail }) => Err(
-                CodexAdapterUnavailable::SendToolUnsupported(format!("{method}: {detail}")),
-            ),
+            Err(CodexAdapterUnavailable::Refused { method, detail }) => {
+                if serde_json::from_str::<serde_json::Value>(&detail).is_ok_and(|error| {
+                    error.get("code").and_then(serde_json::Value::as_i64) == Some(-32601)
+                }) {
+                    *progress = ThreadOpenProgress::NotSent;
+                }
+                Err(CodexAdapterUnavailable::SendToolUnsupported(format!(
+                    "{method}: {detail}"
+                )))
+            }
             Ok(_) => Err(CodexAdapterUnavailable::SendToolUnsupported(format!(
                 "thread/start accepted dynamic tools without the experimental API; its thread {}",
                 match archived {

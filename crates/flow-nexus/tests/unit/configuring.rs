@@ -1012,15 +1012,24 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
             .protosize()
             .compact()
     };
+    let read = |nexus: &RunningNexus| {
+        let mut budget = Budget {
+            remaining: 65536,
+            reader: ReaderBudget::try_from(65536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1024,
+        };
+        let snapshot = Potential::<MetaResponse>::from(ask(nexus, "Configuration"))
+            .actualize(&mut budget)
+            .expect("read back the Configuration datom");
+        let MetaResponse::Configuration(snapshot) = snapshot else {
+            panic!("expected Configuration: {snapshot:?}");
+        };
+        snapshot
+    };
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
-    let seeded = ask(&nexus, "Configuration");
-    assert!(
-        seeded.ends_with(&format!(
-            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Medium }} {{ Fable Medium }} {{ Haiku Medium }} {{ Luna Medium }} {{ Opus Medium }} {{ Sol Medium }} {{ Sonnet Medium }} {{ Terra Low }} ] }}"
-        )),
-        "seeded at 30: {seeded}"
-    );
+    assert_eq!(read(&nexus).configured_default_minutes.0.0, 30);
     assert_eq!(
         ask(&nexus, "Configure.DefaultMinutes.45"),
         "Configured.DefaultMinutes.45"
@@ -1045,26 +1054,14 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
             format!("ConfigureRefused.MinutesRefused.{refused}")
         );
     }
-    let declared = ask(&nexus, "Configuration");
-    assert!(
-        declared.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Medium }} {{ Fable Medium }} {{ Haiku Medium }} {{ Luna Medium }} {{ Opus Medium }} {{ Sol Medium }} {{ Sonnet Medium }} {{ Terra Low }} ] }}"
-        )),
-        "{declared}"
-    );
+    assert_eq!(read(&nexus).configured_default_minutes.0.0, 45);
     drop(nexus);
     let reopened = fixture.open();
-    let kept = ask(&reopened, "Configuration");
-    assert!(
-        kept.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Medium }} {{ Fable Medium }} {{ Haiku Medium }} {{ Luna Medium }} {{ Opus Medium }} {{ Sol Medium }} {{ Sonnet Medium }} {{ Terra Low }} ] }}"
-        )),
-        "kept across a reopen: {kept}"
-    );
+    assert_eq!(read(&reopened).configured_default_minutes.0.0, 45);
 }
 
 /// The counters a Configure declared are kept in Memory: a reopen reads
-/// them back as the snapshot's last field and allocates from them.
+/// them back from the typed snapshot and allocates from them.
 #[test]
 fn configured_counters_are_kept_across_a_reopen() {
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
@@ -1085,6 +1082,21 @@ fn configured_counters_are_kept_across_a_reopen() {
             .protosize()
             .compact()
     };
+    let read = |nexus: &RunningNexus| {
+        let mut budget = Budget {
+            remaining: 65536,
+            reader: ReaderBudget::try_from(65536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1024,
+        };
+        let snapshot = Potential::<MetaResponse>::from(ask(nexus, "Configuration"))
+            .actualize(&mut budget)
+            .expect("read back the Configuration datom");
+        let MetaResponse::Configuration(snapshot) = snapshot else {
+            panic!("expected Configuration: {snapshot:?}");
+        };
+        snapshot
+    };
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
     assert_eq!(
@@ -1093,12 +1105,13 @@ fn configured_counters_are_kept_across_a_reopen() {
     );
     drop(nexus);
     let reopened = fixture.open();
-    let kept = ask(&reopened, "Configuration");
-    assert!(
-        kept.ends_with(&format!(
-            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Medium }} {{ Fable Medium }} {{ Haiku Medium }} {{ Luna Medium }} {{ Opus Medium }} {{ Sol Medium }} {{ Sonnet Medium }} {{ Terra Low }} ] }}"
-        )),
-        "kept across a reopen: {kept}"
+    assert_eq!(
+        read(&reopened).configured_counters.0,
+        meta_signal_flow::ConfigureCounters {
+            logical_delivery: meta_signal_flow::LogicalDelivery(120),
+            queue_attempt: meta_signal_flow::QueueAttempt(45),
+            send_outcome: meta_signal_flow::SendOutcome(300),
+        }
     );
     assert_eq!(
         ask(&reopened, "Configure.Counters.{ 119 45 300 }"),

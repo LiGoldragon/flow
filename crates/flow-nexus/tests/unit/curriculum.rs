@@ -388,7 +388,7 @@ fn the_paired_curriculum_serves_state_on_demand_outside_every_startup() {
     };
     let state_source = resolve(state.clone());
     assert_eq!(state_source.module_identity, state);
-    assert_eq!(state_source.repository_name.0, "field-belief");
+    assert_eq!(state_source.repository_name.0, "field-pattern");
     assert_eq!(state_source.source_revision.0, field_revision);
     assert_eq!(state_source.source_relative_path.0, "state/hosts/0.md");
     let raw = fs::read(field_source.join("state/hosts/0.md")).unwrap();

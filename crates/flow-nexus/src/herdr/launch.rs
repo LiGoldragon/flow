@@ -3311,6 +3311,15 @@ printf '%s\n' "$alias"
         assert!(start.contains("--executable /fixture/codex"));
         assert!(start.contains("-- --remote unix:///tmp/stable-codex.sock --model model-current"));
         assert!(start.contains("-c model_reasoning_effort=high"));
+        for key in [
+            "features.apps",
+            "features.plugins",
+            "features.image_generation",
+        ] {
+            assert!(start.contains(&format!("-c {key}=false")));
+        }
+        assert!(!start.contains("web_search="));
+        assert!(!start.contains("features.goals="));
         // The thread holds the system prompt as its base instructions; the
         // TUI is not given it in any form.
         assert!(!start.contains("instructions="));
@@ -3322,11 +3331,7 @@ printf '%s\n' "$alias"
         assert!(!start.contains("--dangerously-skip-permissions"));
         // The harness starts with no positional prompt; the one first prompt
         // travels later in a single app-server turn/start.
-        assert!(
-            start.ends_with(
-                "-c model_reasoning_effort=high -c tui.terminal_title=[\"thread-title\"]"
-            )
-        );
+        assert!(start.contains("-c tui.terminal_title=[\"thread-title\"]"));
         assert!(!start.contains('$'));
         assert!(!calls.contains("agent prompt"));
     }

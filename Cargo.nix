@@ -1902,8 +1902,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-flow";
-          rev = "b3794761f8b3f95867fd6db67452580f50d89974";
-          sha256 = "1h2faksm9c0la2b5gn2jnpcbq6sjwmv4w0k9fd20w9gdanw1rz8y";
+          rev = "8aafdd57e45b4f4a4feb83f06ff91f34d1288d98";
+          sha256 = "0f46hq7xaxnzbfpmrf67yr5f4y3cybnvkziw39v2ix15zjbby8vw";
         };
         libName = "meta_signal_flow";
         dependencies = [
@@ -3336,8 +3336,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-flow";
-          rev = "5c858a180213eaed1df9bc47132e3a40ebcbf814";
-          sha256 = "0zy53dr158k6l0xkmnzi0gg23axmhpkpqbi95zx3mg4lhbvjdqw0";
+          rev = "64deeb0179b4ee8014e41f86fb73ecea0e349d9c";
+          sha256 = "03bvr2v0h0i9sqcvz5b9z91xf4gnkr1wyrnypbgr0xbrxaws6q5h";
         };
         libName = "signal_flow";
         dependencies = [

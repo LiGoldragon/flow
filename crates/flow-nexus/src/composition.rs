@@ -683,11 +683,14 @@ impl ResolvesLeaveOuts for HarnessedProfile {
         &self,
         input: N,
     ) -> std::result::Result<signal_flow::LeaveOuts, CompositionError> {
-        let leave_outs = self
+        let mut leave_outs = self
             .launch_profile
             .leave_outs_option
             .clone()
             .unwrap_or_else(|| input.leave_outs());
+        if self.harness_kind == HarnessKind::Codex {
+            crate::lean::include_codex_defaults(&mut leave_outs);
+        }
         let lean = LeanStart {
             harness_kind: self.harness_kind.clone(),
             leave_outs: leave_outs.clone(),
@@ -2144,6 +2147,38 @@ pub(crate) mod tests {
                 )
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn codex_defaults_are_added_after_selecting_the_declared_vector() {
+        use crate::generated::starter::ResolvesLeaveOuts;
+        let mut profile = fixture_profile();
+        for (declared, retained) in [
+            (None, vec![LeaveOut::CodexWebSearch]),
+            (Some(vec![]), Vec::new()),
+            (Some(vec![LeaveOut::CodexGoals]), vec![LeaveOut::CodexGoals]),
+        ] {
+            profile.leave_outs_option = declared.map(signal_flow::LeaveOuts);
+            let harnessed = crate::composition::HarnessedProfile {
+                remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
+                harness_kind: HarnessKind::Codex,
+                launch_profile: profile.clone(),
+            };
+            let effective = harnessed
+                .effective_leave_outs(vec![LeaveOut::CodexWebSearch])
+                .unwrap();
+            assert_eq!(
+                effective.0,
+                retained
+                    .into_iter()
+                    .chain([
+                        LeaveOut::CodexApps,
+                        LeaveOut::CodexPlugins,
+                        LeaveOut::CodexImageGeneration,
+                    ])
+                    .collect::<Vec<_>>(),
+            );
+        }
     }
 
     #[test]

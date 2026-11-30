@@ -48,10 +48,44 @@ impl BelongsToHarness for LeaveOut {
             | LeaveOut::CodexCollaborationMode
             | LeaveOut::CodexEnvironmentContext
             | LeaveOut::CodexPermissions
-            | LeaveOut::CodexDeveloperInstructions => HarnessKind::Codex,
+            | LeaveOut::CodexDeveloperInstructions
+            | LeaveOut::CodexApps
+            | LeaveOut::CodexPlugins
+            | LeaveOut::CodexImageGeneration
+            | LeaveOut::CodexWebSearch
+            | LeaveOut::CodexGoals => HarnessKind::Codex,
             _ => HarnessKind::Claude,
         }
     }
+}
+
+/// This policy is additive to the caller's explicit vector or the
+/// metaflow's declared vector. Neither is rewritten or used to change the
+/// multi-agent settings. Web search and goals are never added here.
+pub(crate) fn include_codex_defaults(leave_outs: &mut signal_flow::LeaveOuts) {
+    for leave_out in [
+        LeaveOut::CodexApps,
+        LeaveOut::CodexPlugins,
+        LeaveOut::CodexImageGeneration,
+    ] {
+        if !leave_outs.0.contains(&leave_out) {
+            leave_outs.0.push(leave_out);
+        }
+    }
+}
+
+/// Shared between the native CLI and the app-server's per-thread config.
+pub(crate) fn codex_feature_override(
+    leave_out: &LeaveOut,
+) -> Option<(&'static str, serde_json::Value)> {
+    Some(match leave_out {
+        LeaveOut::CodexApps => ("features.apps", serde_json::json!(false)),
+        LeaveOut::CodexPlugins => ("features.plugins", serde_json::json!(false)),
+        LeaveOut::CodexImageGeneration => ("features.image_generation", serde_json::json!(false)),
+        LeaveOut::CodexWebSearch => ("web_search", serde_json::json!("disabled")),
+        LeaveOut::CodexGoals => ("features.goals", serde_json::json!(false)),
+        _ => return None,
+    })
 }
 
 impl RendersLeanStart for LeanStart {
@@ -74,7 +108,15 @@ impl RendersLeanStart for LeanStart {
 
     fn arguments(&self) -> Vec<String> {
         let mut arguments = Vec::new();
-        for leave_out in &self.leave_outs.0 {
+        let mut leave_outs = self.leave_outs.clone();
+        if self.harness_kind == HarnessKind::Codex {
+            include_codex_defaults(&mut leave_outs);
+        }
+        for leave_out in &leave_outs.0 {
+            if let Some((key, value)) = codex_feature_override(leave_out) {
+                arguments.extend(["-c".into(), format!("{key}={value}")]);
+                continue;
+            }
             let switches: &[&str] = match leave_out {
                 LeaveOut::ConfiguredMcpServers => &["--strict-mcp-config"],
                 LeaveOut::SkillTool => &["--disable-slash-commands"],
@@ -366,9 +408,34 @@ mod tests {
                 "-c",
                 "skills.include_instructions=false",
                 "-c",
-                "project_doc_max_bytes=0"
+                "project_doc_max_bytes=0",
+                "-c",
+                "features.apps=false",
+                "-c",
+                "features.plugins=false",
+                "-c",
+                "features.image_generation=false",
             ]
         );
         assert!(start.environment().is_empty());
+    }
+    #[test]
+    fn codex_web_and_goals_are_opt_in_and_do_not_change_multi_agent_settings() {
+        let requested = [
+            LeaveOut::CodexWebSearch,
+            LeaveOut::CodexGoals,
+            LeaveOut::CodexApps,
+        ];
+        let defaults = lean(HarnessKind::Codex, &[]).arguments();
+        let configured = lean(HarnessKind::Codex, &requested).arguments();
+        assert_eq!(defaults.len(), 6);
+        assert_eq!(configured.len(), 10);
+        assert!(configured.contains(&"web_search=\"disabled\"".into()));
+        assert!(configured.contains(&"features.goals=false".into()));
+        assert!(!configured.iter().any(|arg| arg.contains("multi_agent")));
+        assert_eq!(
+            lean(HarnessKind::Claude, &requested).refusal(),
+            Some(LeaveOutRefusal::NotForHarness(LeaveOut::CodexWebSearch)),
+        );
     }
 }

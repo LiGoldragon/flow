@@ -951,7 +951,13 @@ impl OpensBoundCodexSession for CodexAdapter {
 
     fn exclusion_config(launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value> {
         let mut config = serde_json::Map::new();
-        for leave_out in &launch.leave_outs.0 {
+        let mut leave_outs = launch.leave_outs.clone();
+        crate::lean::include_codex_defaults(&mut leave_outs);
+        for leave_out in &leave_outs.0 {
+            if let Some((key, value)) = crate::lean::codex_feature_override(leave_out) {
+                config.insert(key.into(), value);
+                continue;
+            }
             let (key, value) = match leave_out {
                 signal_flow::LeaveOut::CodexAgentsMd => {
                     ("project_doc_max_bytes", serde_json::json!(0))
@@ -2799,6 +2805,34 @@ mod tests {
     }
 
     #[test]
+    fn native_thread_config_applies_defaults_without_touching_opt_ins_or_multi_agent() {
+        use signal_flow::LeaveOut;
+        let mut launch = lean_codex_launch();
+        // An older durable launch may not record the additive defaults.
+        launch.leave_outs.0.clear();
+        let config = CodexAdapter::exclusion_config(&launch);
+        for key in [
+            "features.apps",
+            "features.plugins",
+            "features.image_generation",
+        ] {
+            assert_eq!(config[key], false);
+        }
+        for key in ["web_search", "features.goals"] {
+            assert!(!config.contains_key(key));
+        }
+        assert!(!config.keys().any(|key| key.contains("multi_agent")));
+
+        launch.leave_outs.0 = vec![LeaveOut::CodexWebSearch, LeaveOut::CodexGoals];
+        let configured = CodexAdapter::exclusion_config(&launch);
+        assert_eq!(configured["web_search"], "disabled");
+        assert_eq!(configured["features.goals"], false);
+        for (key, value) in config {
+            assert_eq!(configured[&key], value);
+        }
+    }
+
+    #[test]
     fn configured_effort_controls_thread_and_turn_settings() {
         for effort in ["", "high", "medium", "low"] {
             let mut launch = lean_codex_launch();
@@ -2900,6 +2934,11 @@ mod tests {
             "Metaflow: { Field flow Sol }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
         ));
         assert_eq!(start["config"]["project_doc_max_bytes"], 0);
+        assert_eq!(start["config"]["features.apps"], false);
+        assert_eq!(start["config"]["features.plugins"], false);
+        assert_eq!(start["config"]["features.image_generation"], false);
+        assert!(start["config"].get("web_search").is_none());
+        assert!(start["config"].get("features.goals").is_none());
         assert_eq!(start["config"]["skills.include_instructions"], false);
         // The developer-instructions leave-out empties the developer
         // instructions and both multi-agent hints.
@@ -3272,6 +3311,9 @@ mod tests {
             launch.system_prompt.system_prompt_text.0
         );
         assert_eq!(resume["config"]["project_doc_max_bytes"], 0);
+        assert_eq!(resume["config"]["features.apps"], false);
+        assert_eq!(resume["config"]["features.plugins"], false);
+        assert_eq!(resume["config"]["features.image_generation"], false);
         assert_eq!(resume["config"]["skills.include_instructions"], false);
         assert_eq!(
             resume["config"]["shell_environment_policy"]["set"]["FLOW_ID"],

@@ -923,7 +923,15 @@ fn a_start_takes_its_permaflow_s_leave_outs_and_another_harness_refuses_them() {
     match nexus.perform(Operation::Compose(own)) {
         Outcome::Composed(launch) => {
             assert_eq!(launch.harness_kind, HarnessKind::Codex);
-            assert_eq!(launch.leave_outs.0, [signal_flow::LeaveOut::CodexAgentsMd]);
+            assert_eq!(
+                launch.leave_outs.0,
+                [
+                    signal_flow::LeaveOut::CodexAgentsMd,
+                    signal_flow::LeaveOut::CodexApps,
+                    signal_flow::LeaveOut::CodexPlugins,
+                    signal_flow::LeaveOut::CodexImageGeneration,
+                ]
+            );
         }
         outcome => panic!("Codex launch not composed: {outcome:?}"),
     }

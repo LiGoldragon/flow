@@ -113,13 +113,18 @@ impl Unsent for Vec<Request> {
 /// Declares the metaflow at `address` Maintained: it always has a flow, and
 /// an idle seat keeps its harness.
 pub(super) fn maintain(fixture: &NexusFixture, address: Address) {
-    maintain_at_root(fixture, address, None);
+    maintain_at_root(fixture, address, None, true);
+}
+
+pub(super) fn maintain_without_prompt(fixture: &NexusFixture, address: Address) {
+    maintain_at_root(fixture, address, None, false);
 }
 
 fn maintain_at_root(
     fixture: &NexusFixture,
     address: Address,
     root_option: Option<meta_signal_flow::Root>,
+    with_prompt: bool,
 ) {
     fixture
         .nexus
@@ -134,9 +139,12 @@ fn maintain_at_root(
                     signal_flow::ModuleIdentity("spirit:core:0".into()),
                     signal_flow::ModuleIdentity("intent:flow:0".into()),
                 ]),
-                prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                    "knowledge:main-flow:0".into(),
-                )]),
+                prompt_modules: signal_flow::PromptModules(
+                    with_prompt
+                        .then(|| signal_flow::ModuleIdentity("knowledge:main-flow:0".into()))
+                        .into_iter()
+                        .collect(),
+                ),
                 flow_kind: signal_flow::FlowKind::Regular,
                 tool_set: signal_flow::ToolSet::Default,
                 continuity: meta_signal_flow::Continuity::Maintained,
@@ -4885,7 +4893,7 @@ fn exact_codex_refusal_cleanup(refusal: CodexRefusalFixture) {
     let mut fixture = NexusFixture::new();
     let setup = fixture.first_turn_send(address(Model::Sol));
     let at = setup.sender.address.clone();
-    maintain(&fixture, at.clone());
+    maintain_without_prompt(&fixture, at.clone());
     let state = &setup.world.state;
     fs::remove_file(state.join("first-call")).unwrap();
     // Let Herdr enumerate the exact old pane even without an agent, and
@@ -5512,7 +5520,7 @@ fn refusal_before_native_launch_with_inventory(
         .as_ref()
         .map(|setup| setup.sender.address.clone())
         .unwrap_or_else(|| address(Model::Sol));
-    maintain(&fixture, at.clone());
+    maintain_without_prompt(&fixture, at.clone());
     let world = codex
         .as_ref()
         .map(|setup| &setup.world)
@@ -6320,6 +6328,7 @@ fn refused_workspace_create(kind: WorkspaceCreateFixture) {
         &fixture,
         at.clone(),
         Some(meta_signal_flow::Root(root.to_string_lossy().into_owned())),
+        false,
     );
     fs::write(state.join("restart-world"), "").unwrap();
     let proved_no_workspace = matches!(

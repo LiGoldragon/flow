@@ -4392,6 +4392,20 @@ impl ReservesLaunchAttempt for FlowStore {
         }
         let launch_request_id = launch.launch_profile.launch_request_id.clone();
         let prompt_sha256 = launch.first_prompt_payload.prompt_sha256.clone();
+        // The reservation still holds the whole USER body. Check the frozen
+        // suffix here, then bind the native intent to the reserved body hash.
+        use down::RecordsDown;
+        if let Some(crystals) =
+            self.down_start_crystals(&launch.launch_profile.address, &launch_request_id)?
+        {
+            use sha2::{Digest, Sha256};
+            let body = &launch.first_prompt_payload.first_prompt_body.0;
+            if !body.ends_with(&crystals)
+                || prompt_sha256.0 != format!("{:x}", Sha256::digest(body.as_bytes()))
+            {
+                return Ok(LaunchAttemptReservation::Conflict);
+            }
+        }
         if let Some(existing) = self.stored_launch_attempt(&launch_request_id.0)? {
             return Ok(
                 if existing.launch_attempt.prompt_sha256 == prompt_sha256
@@ -4465,27 +4479,17 @@ impl RecordsNativeLaunchIntent for FlowStore {
         if frozen.is_none() && self.down(&profile.address)?.is_some() {
             return Ok(false);
         }
-        if let Some(crystals) = &frozen {
-            let digest =
-                signal_flow::PromptSha256(format!("{:x}", Sha256::digest(crystals.as_bytes())));
-            let expected_parts = if crystals.is_empty() {
-                &[][..]
-            } else {
-                std::slice::from_ref(&digest)
-            };
-            if profile.flow_id_option.is_some()
+        if frozen.is_some()
+            && (profile.flow_id_option.is_some()
                 || profile.remembering
-                    != signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0))
-                || !profile.instruction_prompt.0.is_empty()
-                || intent.prompt_sha256 != digest
-                || intent.prompt_sha256_vector != expected_parts
-            {
-                return Ok(false);
-            }
+                    != signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)))
+        {
+            return Ok(false);
         }
         let empty_start = intent.prompt_sha256_vector.is_empty()
             && (profile.allows_empty_composition()
-                || frozen.as_ref().is_some_and(String::is_empty))
+                || (profile.instruction_prompt.0.is_empty()
+                    && frozen.as_ref().is_some_and(String::is_empty)))
             && intent.prompt_sha256.0 == format!("{:x}", Sha256::digest([]));
         if stored.launch_attempt.launch_attempt_phase != LaunchAttemptPhase::Reserved
             || stored.launch_attempt.prompt_sha256 != intent.prompt_sha256
@@ -4674,7 +4678,8 @@ impl RecordsPromptDeliveryIntent for FlowStore {
             && native_intent.prompt_sha256.0 == format!("{:x}", Sha256::digest([]))
             && intent.prompt_sha256 == native_intent.prompt_sha256
             && (profile.allows_empty_composition()
-                || frozen.as_ref().is_some_and(String::is_empty));
+                || (profile.instruction_prompt.0.is_empty()
+                    && frozen.as_ref().is_some_and(String::is_empty)));
         let valid_parts = intent.prompt_sha256_vector == native_intent.prompt_sha256_vector
             && if native_intent.prompt_sha256_vector.is_empty() {
                 empty_start && intent.parts_submitted == signal_flow::PartsSubmitted(0)
@@ -5740,7 +5745,7 @@ impl WritesFlowStore for FlowStore {
         {
             let profile = &attempt.launch_profile;
             if self.down(&profile.address)?.is_some() {
-                let Some(crystals) =
+                let Some(_) =
                     self.down_start_crystals(&profile.address, &attempt.launch_request_id)?
                 else {
                     return Ok(Output::StartRejected(StartRejection::StartRequired));
@@ -5748,7 +5753,10 @@ impl WritesFlowStore for FlowStore {
                 // A nonempty first prompt needs its exact receipt. For a dry
                 // start the exact zero-part boundary is itself the proof:
                 // registration completed and no prompt was authorized.
-                down_dry = crystals.is_empty();
+                down_dry = attempt
+                    .native_launch_intent_option
+                    .as_ref()
+                    .is_some_and(|intent| intent.prompt_sha256_vector.is_empty());
                 let confirmed_boundary = if down_dry {
                     attempt.launch_attempt_phase == LaunchAttemptPhase::PromptIntentRecorded
                         && attempt.prompt_delivery_result_option.is_none()

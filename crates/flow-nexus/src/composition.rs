@@ -314,6 +314,8 @@ pub enum HandoverRoot<'a> {
     /// The launch's root could not be resolved: a launch given a handover
     /// is refused `RootUnresolved`.
     Unresolved,
+    /// Frozen crystals of an authorized Start; never a predecessor read.
+    Frozen(&'a str),
 }
 
 trait ReadsEmergencyPredecessor {
@@ -390,6 +392,12 @@ impl ReadsHandover for LaunchComposer {
         launch_root: HandoverRoot<'_>,
         recovery: Option<&crate::generated::memory::EmergencyRefreshWithoutHandover_Data>,
     ) -> Result<Option<String>, CompositionError> {
+        if let HandoverRoot::Frozen(crystals) = launch_root {
+            if profile.flow_id_option.is_some() {
+                return Err(ContextRefusal::PayloadMismatch.into());
+            }
+            return Ok((!crystals.is_empty()).then(|| crystals.to_owned()));
+        }
         let Some(predecessor) = profile
             .flow_id_option
             .as_ref()
@@ -402,7 +410,7 @@ impl ReadsHandover for LaunchComposer {
             fault,
         };
         let launch_root = match launch_root {
-            HandoverRoot::Unread => return Ok(None),
+            HandoverRoot::Unread | HandoverRoot::Frozen(_) => return Ok(None),
             HandoverRoot::At(root) => root,
             HandoverRoot::Unresolved if self.handover.requires_launch_root() => {
                 return Err(refused(HandoverFault::RootUnresolved));
@@ -839,8 +847,8 @@ impl ComposesLaunch for LaunchComposer {
     }
 }
 
-/// A Start explicitly authorized by a Down record has no predecessor or
-/// remembered work in its prompt. Only its frozen crystals can be USER input.
+/// Start has no predecessor or remembered work. It composes the declared
+/// context and brief normally, with the frozen crystals as its handover.
 pub(crate) trait ComposesCrystals {
     fn compose_crystals(
         &self,
@@ -859,58 +867,22 @@ impl ComposesCrystals for LaunchComposer {
         defaults: Vec<LeaveOut>,
         crystals: &str,
     ) -> Result<ComposedLaunch, CompositionError> {
-        profile.validate()?;
         if profile.flow_id_option.is_some()
             || profile.remembering
                 != signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0))
-            || !profile.instruction_prompt.0.is_empty()
         {
             return Err(ContextRefusal::PayloadMismatch.into());
         }
-        // Never split or truncate the crystal snapshot. Refuse before any
-        // launch can be reserved if it does not fit one USER message.
-        let parts = if crystals.is_empty() {
-            Vec::new()
-        } else if harness_kind.fits_one_message(crystals) {
-            vec![crystals.to_owned()]
-        } else {
-            return Err(ContextRefusal::ModuleTooLarge.into());
-        };
-        let request = ContextRequest {
-            address: profile.address.clone(),
-            harness_kind: harness_kind.clone(),
-            system_modules: signal_flow::SystemModules(
-                profile
-                    .system_modules
-                    .0
-                    .iter()
-                    .filter(|identity| identity.0.as_str().placed_in_system_prompt())
-                    .cloned()
-                    .collect(),
-            ),
-            prompt_modules: signal_flow::PromptModules(Vec::new()),
-            remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
-        };
-        let composition = self.context.compose_flow_context(&request)?;
-        let context = VerifiedContext::verified(&request, composition)?;
-        if context.address() != profile.address {
-            return Err(ContextRefusal::MetaflowMismatch.into());
-        }
-        let harnessed = HarnessedProfile {
-            remembered_flows: request.remembered_flows,
-            launch_profile: profile,
-            harness_kind,
-        };
-        let leave_outs = harnessed.effective_leave_outs(defaults)?;
-        let system_prompt =
-            self.launch_system_prompt(&harnessed, &context, Vec::<String>::new())?;
-        Ok(Self::assembled(
-            &harnessed,
-            &system_prompt,
-            crystals,
-            &parts,
-            &leave_outs,
-        ))
+        self.compose_in_root(
+            HarnessedProfile {
+                remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
+                launch_profile: profile,
+                harness_kind,
+            },
+            defaults,
+            HandoverRoot::Frozen(crystals),
+            &[],
+        )
     }
 }
 
@@ -977,6 +949,7 @@ impl ComposesInRoot for LaunchComposer {
         };
         let leave_outs = harnessed.effective_leave_outs(input_1)?;
         let verified = self.verified_context(&harnessed)?;
+        let frozen_start = matches!(launch_root, HandoverRoot::Frozen(_));
         let brief = if harnessed.launch_profile.flow_kind == signal_flow::FlowKind::Simplified {
             harnessed.launch_profile.instruction_prompt.0.clone()
         } else {
@@ -998,7 +971,7 @@ impl ComposesInRoot for LaunchComposer {
             // instruction remains the first user message; an empty one does
             // not create a context-only startup turn.
             let system_prompt = self.launch_system_prompt(&harnessed, &verified, &segments)?;
-            let handover = if brief.is_empty() && recovery.is_none() {
+            let handover = if brief.is_empty() && recovery.is_none() && !frozen_start {
                 None
             } else {
                 self.handover_text(&harnessed.launch_profile, launch_root, recovery.as_ref())?
@@ -1036,7 +1009,17 @@ impl ComposesInRoot for LaunchComposer {
             self.launch_system_prompt(&harnessed, &verified, Vec::<String>::new())?;
         // The handover follows the brief, and the open requests follow the
         // handover, the last piece of the message.
-        let mut pieces = segments.joined_with(&brief);
+        // A Codex launch heading is not by itself a reason to open a turn.
+        // Frozen crystals still reach an otherwise context-free Start whole.
+        let mut pieces = if frozen_start
+            && (brief.is_empty()
+                || (segments.is_empty()
+                    && harnessed.launch_profile.instruction_prompt.0.is_empty()))
+        {
+            segments
+        } else {
+            segments.joined_with(&brief)
+        };
         if let Some(handover) =
             &self.handover_text(&harnessed.launch_profile, launch_root, recovery.as_ref())?
         {
@@ -1046,7 +1029,11 @@ impl ComposesInRoot for LaunchComposer {
             pieces = pieces.placed_last(&open);
         }
         let body = pieces.concat();
-        let parts = harnessed.harness_kind.parts_of(pieces)?;
+        let parts = if frozen_start && body.is_empty() {
+            Vec::new()
+        } else {
+            harnessed.harness_kind.parts_of(pieces)?
+        };
         Ok(Self::assembled(
             &harnessed,
             &system_prompt,
@@ -1271,17 +1258,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_down_start_uses_only_whole_kept_crystals_in_one_user_message() {
+    fn down_start_uses_declared_context_then_brief_then_whole_frozen_crystals() {
         use crate::handover::RendersCrystals;
         let mut profile = fixture_profile().down_start_profile();
-        profile
-            .prompt_modules
-            .0
-            .push(signal_flow::ModuleIdentity("knowledge:unread:0".into()));
-        // The ignored module is valid syntax but absent from Curriculum.
-        profile.system_modules.0.push(signal_flow::ModuleIdentity(
-            "knowledge:also-unread:0".into(),
-        ));
+        profile.instruction_prompt.0 = "Optional caller brief.".into();
         let crystals = [
             signal_flow::Section {
                 title: signal_flow::Title("First".into()),
@@ -1302,11 +1282,18 @@ pub(crate) mod tests {
         let launch = fixture_composer()
             .compose_crystals(profile, HarnessKind::Codex, Vec::new(), &crystals)
             .unwrap();
-        assert_eq!(launch.first_prompt_payload.first_prompt_body.0, crystals);
+        let body = &launch.first_prompt_payload.first_prompt_body.0;
+        let main = body.find("Main flow body.").unwrap();
+        let knowledge = body.find("Knowledge body.").unwrap();
+        let brief = body.find("Optional caller brief.").unwrap();
+        assert!(main < knowledge && knowledge < brief);
+        assert!(body.ends_with(&crystals));
+        assert_eq!(body.matches(&crystals).count(), 1);
+        assert!(!body.contains("Predecessor:"));
         let [part] = launch.first_prompt_payload.prompt_part_vector.as_slice() else {
             panic!("expected one complete first USER prompt");
         };
-        assert_eq!(part.prompt_part_text.0, crystals);
+        assert_eq!(&part.prompt_part_text.0, body);
         assert_eq!(
             part.prompt_sha256,
             launch.first_prompt_payload.prompt_sha256
@@ -1328,7 +1315,8 @@ pub(crate) mod tests {
     #[test]
     fn down_start_with_no_crystals_is_dry_and_oversized_crystals_are_refused() {
         use crate::store::ChecksEmptyPromptShape;
-        let profile = fixture_profile().down_start_profile();
+        let mut profile = fixture_profile().down_start_profile();
+        profile.prompt_modules.0.clear();
         let compositor = fixture_composer();
         let defaults = Vec::new();
         let dry = compositor

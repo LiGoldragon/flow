@@ -4,7 +4,10 @@
 use super::NexusFixture;
 use super::model::seat;
 use super::restarting::{SeatsRestartWorld, settle_original_launch};
-use super::waking::{FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, metaflow};
+use super::waking::{
+    FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, maintain_without_prompt,
+    metaflow,
+};
 use crate::Dispatches;
 use crate::generated::overriding::RemembersOverrides;
 use crate::generated::transitions::{AskedFlow, RecordsTransitions};
@@ -326,7 +329,7 @@ fn implicit_start_success_delivers_the_original_admitted_queue() {
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain_without_prompt(&fixture, at.clone());
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
         flow_ethos::State::Asleep,
@@ -648,7 +651,13 @@ fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crysta
         Current_Data::Awake(launched.flow_id)
     );
     assert_eq!(world.fresh.claude_starts(), 1);
-    assert_eq!(world.fresh.user_turns(&fixture), vec![record.crystals]);
+    let turns = world.fresh.user_turns(&fixture);
+    let [first] = turns.as_slice() else {
+        panic!("expected a single native startup turn: {turns:?}");
+    };
+    assert!(first.contains("Main flow body."));
+    assert!(first.ends_with(&record.crystals));
+    assert_eq!(first.matches(&record.crystals).count(), 1);
     assert!(fixture.nexus.store.down(&at).unwrap().is_none());
 }
 
@@ -711,11 +720,54 @@ fn refused_flow_ended_after_close_retries_without_a_second_native_close() {
 }
 
 #[test]
+fn start_with_prompt_modules_and_no_brief_submits_one_native_user_turn() {
+    for explicitly_down in [false, true] {
+        let mut fixture = NexusFixture::new();
+        let world = fixture.fresh_claude_world();
+        let at = address(Model::Sol);
+        maintain(&fixture, at.clone());
+        if explicitly_down {
+            assert_eq!(
+                fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+                Output::TakenDown(at.clone())
+            );
+        }
+        let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
+        let Output::Started(started) = answer else {
+            panic!("{answer:?}\n{}", world.calls());
+        };
+        assert_eq!(
+            current(&fixture, &at),
+            Current_Data::Awake(started.flow_id.clone())
+        );
+        assert!(
+            !fixture
+                .nexus
+                .store
+                .dry_available(&started.flow_id.0)
+                .unwrap()
+        );
+        assert_eq!(
+            fixture.nexus.dispatch(Input::Start(at.clone())),
+            Output::StartRejected(StartRejection::AddressAwake)
+        );
+        assert_eq!(world.claude_starts(), 1);
+        let turns = world.user_turns(&fixture);
+        let [first] = turns.as_slice() else {
+            panic!("expected a single native startup turn: {turns:?}");
+        };
+        assert_eq!(first.matches("Main flow body.").count(), 1);
+        assert!(!first.contains("Spirit body."));
+        assert!(!first.contains("Predecessor:"));
+    }
+}
+
+#[test]
 fn start_address_from_no_crystals_confirms_without_native_prompt() {
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone()); // A Regular declaration, not a Simplified launch.
+    maintain_without_prompt(&fixture, at.clone());
     assert_eq!(
         fixture.nexus.dispatch(Input::TakeDown(at.clone())),
         Output::TakenDown(at.clone())

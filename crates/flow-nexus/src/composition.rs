@@ -23,6 +23,7 @@ pub use crate::generated::starter::{
     SystemPrompted, Textual,
 };
 use crate::handover::{Handover, HandoverFile, YieldsHandover};
+use crate::lean::IncludesCodexDefaults;
 use datom_codec::Datomizable;
 use protos::{Compactable, Protosizable};
 use sha2::{Digest, Sha256};
@@ -689,7 +690,7 @@ impl ResolvesLeaveOuts for HarnessedProfile {
             .clone()
             .unwrap_or_else(|| input.leave_outs());
         if self.harness_kind == HarnessKind::Codex {
-            crate::lean::include_codex_defaults(&mut leave_outs);
+            leave_outs.include_codex_defaults();
         }
         let lean = LeanStart {
             harness_kind: self.harness_kind.clone(),

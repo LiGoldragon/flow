@@ -3,6 +3,7 @@
 //! JSON-RPC conversation; it never falls back to a direct Unix-socket client.
 
 use crate::generated::send_tool::DeclaresSendTool;
+use crate::lean::{IncludesCodexDefaults, OverridesCodexFeature};
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
 use crate::submission::{NotesAppServerMessage, NothingNoted};
@@ -952,9 +953,9 @@ impl OpensBoundCodexSession for CodexAdapter {
     fn exclusion_config(launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value> {
         let mut config = serde_json::Map::new();
         let mut leave_outs = launch.leave_outs.clone();
-        crate::lean::include_codex_defaults(&mut leave_outs);
+        leave_outs.include_codex_defaults();
         for leave_out in &leave_outs.0 {
-            if let Some((key, value)) = crate::lean::codex_feature_override(leave_out) {
+            if let Some((key, value)) = leave_out.codex_feature_override() {
                 config.insert(key.into(), value);
                 continue;
             }

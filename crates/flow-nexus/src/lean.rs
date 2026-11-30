@@ -62,30 +62,42 @@ impl BelongsToHarness for LeaveOut {
 /// This policy is additive to the caller's explicit vector or the
 /// metaflow's declared vector. Neither is rewritten or used to change the
 /// multi-agent settings. Web search and goals are never added here.
-pub(crate) fn include_codex_defaults(leave_outs: &mut signal_flow::LeaveOuts) {
-    for leave_out in [
-        LeaveOut::CodexApps,
-        LeaveOut::CodexPlugins,
-        LeaveOut::CodexImageGeneration,
-    ] {
-        if !leave_outs.0.contains(&leave_out) {
-            leave_outs.0.push(leave_out);
+pub(crate) trait IncludesCodexDefaults {
+    fn include_codex_defaults(&mut self);
+}
+
+impl IncludesCodexDefaults for signal_flow::LeaveOuts {
+    fn include_codex_defaults(&mut self) {
+        for leave_out in [
+            LeaveOut::CodexApps,
+            LeaveOut::CodexPlugins,
+            LeaveOut::CodexImageGeneration,
+        ] {
+            if !self.0.contains(&leave_out) {
+                self.0.push(leave_out);
+            }
         }
     }
 }
 
 /// Shared between the native CLI and the app-server's per-thread config.
-pub(crate) fn codex_feature_override(
-    leave_out: &LeaveOut,
-) -> Option<(&'static str, serde_json::Value)> {
-    Some(match leave_out {
-        LeaveOut::CodexApps => ("features.apps", serde_json::json!(false)),
-        LeaveOut::CodexPlugins => ("features.plugins", serde_json::json!(false)),
-        LeaveOut::CodexImageGeneration => ("features.image_generation", serde_json::json!(false)),
-        LeaveOut::CodexWebSearch => ("web_search", serde_json::json!("disabled")),
-        LeaveOut::CodexGoals => ("features.goals", serde_json::json!(false)),
-        _ => return None,
-    })
+pub(crate) trait OverridesCodexFeature {
+    fn codex_feature_override(&self) -> Option<(&'static str, serde_json::Value)>;
+}
+
+impl OverridesCodexFeature for LeaveOut {
+    fn codex_feature_override(&self) -> Option<(&'static str, serde_json::Value)> {
+        Some(match self {
+            LeaveOut::CodexApps => ("features.apps", serde_json::json!(false)),
+            LeaveOut::CodexPlugins => ("features.plugins", serde_json::json!(false)),
+            LeaveOut::CodexImageGeneration => {
+                ("features.image_generation", serde_json::json!(false))
+            }
+            LeaveOut::CodexWebSearch => ("web_search", serde_json::json!("disabled")),
+            LeaveOut::CodexGoals => ("features.goals", serde_json::json!(false)),
+            _ => return None,
+        })
+    }
 }
 
 impl RendersLeanStart for LeanStart {
@@ -110,10 +122,10 @@ impl RendersLeanStart for LeanStart {
         let mut arguments = Vec::new();
         let mut leave_outs = self.leave_outs.clone();
         if self.harness_kind == HarnessKind::Codex {
-            include_codex_defaults(&mut leave_outs);
+            leave_outs.include_codex_defaults();
         }
         for leave_out in &leave_outs.0 {
-            if let Some((key, value)) = codex_feature_override(leave_out) {
+            if let Some((key, value)) = leave_out.codex_feature_override() {
                 arguments.extend(["-c".into(), format!("{key}={value}")]);
                 continue;
             }

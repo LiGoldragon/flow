@@ -286,6 +286,44 @@ fn production_rehearse_success_and_refusal_create_nothing() {
     assert!(command.0.contains("'<pane>'"));
     assert!(command.0.contains("'<thread>'"));
     assert!(command.0.ends_with("'resume' '<thread>'"));
+    assert!(command.0.contains("'--literal' 'Artifact*'"));
+    assert_eq!(
+        command.0.matches("model_reasoning_effort=medium").count(),
+        1
+    );
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
+            meta_signal_flow::ModelEffort {
+                model: Model::Sol,
+                effort: meta_signal_flow::Effort::ExtraHigh,
+            },
+        ))
+        .unwrap();
+    let signal_flow::Output::Rehearsed(extra_high) = fixture
+        .nexus
+        .dispatch(signal_flow::Input::Rehearse(request.clone()))
+    else {
+        panic!("ExtraHigh rehearsal answers its command")
+    };
+    assert_eq!(
+        extra_high.0,
+        command.0.replace(
+            "model_reasoning_effort=medium",
+            "model_reasoning_effort=xhigh"
+        )
+    );
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
+            meta_signal_flow::ModelEffort {
+                model: Model::Sol,
+                effort: meta_signal_flow::Effort::Medium,
+            },
+        ))
+        .unwrap();
     assert_eq!(
         fixture.nexus.store.configuration_snapshot().unwrap(),
         before_configuration
@@ -343,7 +381,13 @@ fn all_efforts_are_rendered_once_and_harness_default_is_omitted() {
     use meta_signal_flow::Effort;
     let herdr = HerdrCli::default();
     for harness in [HarnessKind::Claude, HarnessKind::Codex] {
-        for effort in [Effort::Default, Effort::High, Effort::Medium, Effort::Low] {
+        for (effort, expected) in [
+            (Effort::Default, ""),
+            (Effort::High, "high"),
+            (Effort::Medium, "medium"),
+            (Effort::Low, "low"),
+            (Effort::ExtraHigh, "xhigh"),
+        ] {
             let mut launch = Fixture::launch(harness.clone());
             launch.launch_profile.effort = signal_flow::Effort(effort.native_effort().into());
             let command = herdr
@@ -365,12 +409,11 @@ fn all_efforts_are_rendered_once_and_harness_default_is_omitted() {
                     }
                 })
                 .collect();
-            let expected: Vec<_> = if effort == Effort::Default {
-                vec![]
+            if expected.is_empty() {
+                assert!(settings.is_empty());
             } else {
-                vec![effort.native_effort()]
-            };
-            assert_eq!(settings, expected);
+                assert_eq!(settings, [expected]);
+            }
         }
     }
 }

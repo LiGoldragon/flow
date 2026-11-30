@@ -2608,6 +2608,7 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
         (Effort::High, "high"),
         (Effort::Medium, "medium"),
         (Effort::Low, "low"),
+        (Effort::ExtraHigh, "xhigh"),
     ] {
         let mut expected = snapshot(&nexus);
         expected
@@ -2630,6 +2631,7 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
             (Effort::High, "high"),
             (Effort::Medium, "medium"),
             (Effort::Low, "low"),
+            (Effort::ExtraHigh, "xhigh"),
         ] {
             let mut changed = alpha.clone();
             changed.effort = effort.clone();
@@ -2649,6 +2651,6 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
     assert_eq!(snapshot(&reopened), expected);
     assert_eq!(
         reopened.store.configured_effort(&alpha.address).unwrap(),
-        "low"
+        "xhigh"
     );
 }

@@ -89,6 +89,7 @@ impl NativeEffort for Effort {
             Self::High => "high",
             Self::Medium => "medium",
             Self::Low => "low",
+            Self::ExtraHigh => "xhigh",
         }
     }
 }

@@ -2946,7 +2946,7 @@ mod tests {
 
     #[test]
     fn configured_effort_controls_thread_and_turn_settings() {
-        for effort in ["", "high", "medium", "low"] {
+        for effort in ["", "high", "medium", "low", "xhigh"] {
             let mut launch = lean_codex_launch();
             launch.launch_profile.effort = signal_flow::Effort(effort.into());
             let config = CodexAdapter::exclusion_config(&launch);

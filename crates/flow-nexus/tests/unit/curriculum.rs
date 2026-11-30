@@ -443,3 +443,111 @@ fn the_paired_curriculum_serves_state_on_demand_outside_every_startup() {
         );
     }
 }
+
+/// The sealed visibility cohort is served by the pinned Curriculum binary,
+/// and Flow's production consumer verifies the actual response on the socket.
+#[test]
+#[ignore = "requires the immutable Curriculum binary and content from the flake check"]
+fn the_paired_curriculum_composes_the_pinned_visibility_cohort() {
+    use crate::event_wait::AwaitsDirectory;
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    struct RunningCurriculum(Child);
+    impl Drop for RunningCurriculum {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let scratch = tempfile::tempdir().unwrap();
+    let runtime = scratch.path().join("runtime");
+    let socket_directory = runtime.join("curriculum");
+    let socket = socket_directory.join("curriculum.sock");
+    let records = scratch.path().join("records");
+    fs::create_dir_all(&socket_directory).unwrap();
+    fs::create_dir(&records).unwrap();
+    let roots = PathBuf::from(std::env::var_os("FLOW_PINNED_CURRICULUM_CONTENT").unwrap());
+
+    let _child = RunningCurriculum(
+        Command::new(std::env::var_os("FLOW_PINNED_CURRICULUM_BIN").unwrap())
+            .env_clear()
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("CURRICULUM_CONTEXT_LAYOUT", "2")
+            .env(
+                "CURRICULUM_CONTEXT_REFRESH_PROGRAM",
+                std::env::var_os("FLOW_PINNED_CURRICULUM_REFRESH_PROGRAM").unwrap(),
+            )
+            .env("CURRICULUM_ROLES_FILE", roots.join("roles.datom"))
+            .env("CURRICULUM_PSYCHES_REPOSITORY_DIR", roots.join("psyche"))
+            .env("CURRICULUM_MIND_CONTEXT_DIR", roots.join("mind"))
+            .env("CURRICULUM_FIELD_CONTEXT_DIR", roots.join("field"))
+            .env("CURRICULUM_RECORDS_DIR", records)
+            .stdin(Stdio::null())
+            .spawn()
+            .expect("start the sealed Curriculum producer"),
+    );
+    assert!(
+        socket_directory.until_holds(Instant::now() + Duration::from_secs(10), &mut || {
+            socket.exists()
+        })
+    );
+    let composer = CurriculumComposer::at(socket.to_str().unwrap());
+    let system = ["spirit:knowing:0", "intent:coding-fibers:0"];
+    let prompt = ["knowledge:flow-messaging:0", "knowledge:offload:0"];
+    let request = request(
+        Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("visibilityCheck".into()),
+            model: Model::Sol,
+        },
+        &system,
+        &prompt,
+    );
+    let composition = composer
+        .compose_flow_context(&request)
+        .expect("compose the selected startup over the paired wire contract");
+    VerifiedContext::verified(&request, &composition)
+        .expect("verify placement, selected modules, rendered text and provenance");
+    for (text, ids) in [
+        (&composition.system_text.0, system),
+        (&composition.user_text.0, prompt),
+    ] {
+        for id in ids {
+            assert_eq!(text.matches(&format!("<!-- module: {id} -->")).count(), 1);
+        }
+    }
+    let rows: Vec<_> = composition
+        .context_provenance_vector
+        .iter()
+        .map(|row| {
+            (
+                row.module_identity.identity_text(),
+                row.source_revision.0.as_str(),
+            )
+        })
+        .collect();
+    let psyche = "a45fa51b92ed7b386b6f22e27e91971c0b8ac0b7";
+    let mind = "239a69f4ab27afc44d8ba4a72d2bf205ea7aa17e";
+    assert_eq!(
+        rows.iter()
+            .map(|(id, revision)| (id.as_str(), *revision))
+            .collect::<Vec<_>>(),
+        [
+            (system[0], psyche),
+            (system[1], psyche),
+            (prompt[0], psyche),
+            (prompt[1], mind)
+        ]
+    );
+    assert!(
+        composition
+            .user_text
+            .0
+            .contains("{ Psyche direction Opus }")
+    );
+    println!("Exact paired startup module provenance: {rows:?}");
+}

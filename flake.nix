@@ -10,11 +10,19 @@
     # speaks to it through signal-curriculum-nexus, the wire contract both
     # compile.
     curriculum = {
-      url = "github:LiGoldragon/Curriculum";
+      url = "github:LiGoldragon/Curriculum/bca2fe9d98d7412e6316d2c40057f9d517a290df";
+      flake = false;
+    };
+    curriculum-psyche = {
+      url = "github:LiGoldragon/psyche-pattern/a45fa51b92ed7b386b6f22e27e91971c0b8ac0b7";
+      flake = false;
+    };
+    curriculum-mind = {
+      url = "github:LiGoldragon/mind-belief/239a69f4ab27afc44d8ba4a72d2bf205ea7aa17e";
       flake = false;
     };
     curriculum-state-field = {
-      url = "github:LiGoldragon/field-belief";
+      url = "github:LiGoldragon/field-belief/dd9bf2dfee7dd0bdcf14fd14d529e952b76a7ec3";
       flake = false;
     };
     # The shared Place every Nexus starts in and nexus-configure, the tool
@@ -42,6 +50,8 @@
       self,
       base,
       curriculum,
+      curriculum-psyche,
+      curriculum-mind,
       curriculum-state-field,
       translator,
       migration-predecessor,
@@ -438,6 +448,14 @@
                   export FLOW_STATE_FIELD_REVISION="${curriculum-state-field.rev}"
                   export FLOW_STATE_REFRESH_PROGRAM="${pkgs.coreutils}/bin/true"
                 '';
+            curriculum-skills-startup-process =
+              processCheck "curriculum-skills-startup-process"
+                "tests::curriculum::the_paired_curriculum_composes_the_pinned_visibility_cohort"
+                ''
+                  export FLOW_PINNED_CURRICULUM_BIN="${curriculumCrates.rootCrate.build}/bin/curriculum-nexus"
+                  export FLOW_PINNED_CURRICULUM_CONTENT="${curriculumContent}"
+                  export FLOW_PINNED_CURRICULUM_REFRESH_PROGRAM="${pkgs.coreutils}/bin/true"
+                '';
             fmt = pkgs.runCommand "flow-fmt" { nativeBuildInputs = [ toolchain ]; } ''
               cp -r ${rustSource} source
               chmod -R u+w source
@@ -513,6 +531,27 @@
                 '';
 
           };
+          # Immutable, detached context roots and the same producer's role
+          # configuration. No deployed source watcher is consulted.
+          curriculumSources = {
+            psyche = curriculum-psyche;
+            mind = curriculum-mind;
+            field = curriculum-state-field;
+          };
+          curriculumContent = pkgs.runCommand "flow-curriculum-content" { } (
+            ''
+              mkdir -p "$out"
+              cp "${curriculum}/roles.datom" "$out/roles.datom"
+            ''
+            + lib.concatStrings (
+              lib.mapAttrsToList (name: source: ''
+                mkdir -p "$out/${name}"
+                cp -R "${source}/." "$out/${name}/"
+                mkdir "$out/${name}/.git"
+                printf '%s\n' "${source.rev}" > "$out/${name}/.git/HEAD"
+              '') curriculumSources
+            )
+          );
           # The pinned Curriculum, built per crate on the same base.
           curriculumCrates = import ./nix/curriculum/Cargo.nix {
             inherit pkgs;
@@ -550,6 +589,7 @@
             ;
           crate2nix = context.crate2nix;
           curriculum = curriculumCrates.rootCrate.build;
+          inherit curriculumContent;
         };
     in
     {
@@ -585,6 +625,7 @@
           # The Curriculum Nexus and CLI of the Curriculum revision Flow
           # pins, as the capsule runs them.
           curriculum = context.curriculum;
+          curriculum-content = context.curriculumContent;
           # The capsule test: a Babashka script and the Configure datoms it
           # applies, kept side by side, with the Curriculum it runs. It is
           # given the flow package to run. Its waits answer events through

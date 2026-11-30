@@ -17,8 +17,8 @@ flow-ethos = { path = "crates/flow-ethos", default-features = false, features = 
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 serde_json = "1"
 thiserror = "2"
-signal-flow = { git = "https://github.com/LiGoldragon/signal-flow", rev = "64deeb0179b4ee8014e41f86fb73ecea0e349d9c" }
-meta-signal-flow = { git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "8aafdd57e45b4f4a4feb83f06ff91f34d1288d98" }
+signal-flow = { git = "https://github.com/LiGoldragon/signal-flow", rev = "8b925ab32c48f243a02e1854c369b242111aad89" }
+meta-signal-flow = { git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "bf709329791c2760851bea73a9bc2307287a674e" }
 
 # Signal and Meta-Signal also depend on flow-ethos by this Git source. Resolve
 # those workspace edges to this exact leaf package so every shared nominal

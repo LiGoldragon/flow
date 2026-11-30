@@ -5,7 +5,7 @@
     # The build base: nixpkgs, the Rust toolchain and the per-crate
     # machinery, shared with every repository on it, so a crate at one
     # version and feature set has one store path across them.
-    base.url = "github:LiGoldragon/build-base";
+    base.url = "github:LiGoldragon/build-base/b9a47ea2a83bb0f0f00d24366b2b28731139bebe";
     # The Curriculum the capsule runs its own Curriculum Nexus from. Flow
     # speaks to it through signal-curriculum-nexus, the wire contract both
     # compile.
@@ -493,10 +493,10 @@
             flow-request-id-immutable-contract-pins =
               pkgs.runCommand "flow-request-id-immutable-contract-pins" { nativeBuildInputs = [ pkgs.gnugrep ]; }
                 ''
-                  grep -F 'rev = "64deeb0179b4ee8014e41f86fb73ecea0e349d9c"' ${./Cargo.toml}
-                  grep -F 'rev = "8aafdd57e45b4f4a4feb83f06ff91f34d1288d98"' ${./Cargo.toml}
-                  grep -F 'signal-flow?rev=64deeb0179b4ee8014e41f86fb73ecea0e349d9c#64deeb0179b4ee8014e41f86fb73ecea0e349d9c' ${./Cargo.lock}
-                  grep -F 'meta-signal-flow?rev=8aafdd57e45b4f4a4feb83f06ff91f34d1288d98#8aafdd57e45b4f4a4feb83f06ff91f34d1288d98' ${./Cargo.lock}
+                  grep -F 'rev = "8b925ab32c48f243a02e1854c369b242111aad89"' ${./Cargo.toml}
+                  grep -F 'rev = "bf709329791c2760851bea73a9bc2307287a674e"' ${./Cargo.toml}
+                  grep -F 'signal-flow?rev=8b925ab32c48f243a02e1854c369b242111aad89#8b925ab32c48f243a02e1854c369b242111aad89' ${./Cargo.lock}
+                  grep -F 'meta-signal-flow?rev=bf709329791c2760851bea73a9bc2307287a674e#bf709329791c2760851bea73a9bc2307287a674e' ${./Cargo.lock}
                   touch "$out"
                 '';
 

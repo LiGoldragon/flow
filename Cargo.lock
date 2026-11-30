@@ -271,7 +271,7 @@ dependencies = [
  "protos",
  "rkyv",
  "serde_json",
- "signal-flow 0.70.0",
+ "signal-flow 0.77.0",
  "tempfile",
  "translator",
 ]
@@ -306,11 +306,11 @@ dependencies = [
  "ethos-zero 29.0.0",
  "flow-ethos",
  "flow-place",
- "meta-signal-flow 0.93.0",
+ "meta-signal-flow 0.106.0",
  "protos",
  "rkyv",
  "signal",
- "signal-flow 0.70.0",
+ "signal-flow 0.77.0",
  "tempfile",
  "translator",
 ]
@@ -337,7 +337,7 @@ dependencies = [
  "flow-place",
  "getrandom",
  "libc",
- "meta-signal-flow 0.93.0",
+ "meta-signal-flow 0.106.0",
  "meta-signal-flow 77.0.0",
  "meta-signal-flow-before-request-ids",
  "notify",
@@ -352,7 +352,7 @@ dependencies = [
  "sha2",
  "signal",
  "signal-curriculum-nexus",
- "signal-flow 0.70.0",
+ "signal-flow 0.77.0",
  "signal-flow 60.0.0",
  "signal-flow-before-request-ids",
  "tempfile",
@@ -551,8 +551,8 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "0.93.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-flow?rev=8aafdd57e45b4f4a4feb83f06ff91f34d1288d98#8aafdd57e45b4f4a4feb83f06ff91f34d1288d98"
+version = "0.106.0"
+source = "git+https://github.com/LiGoldragon/meta-signal-flow?rev=bf709329791c2760851bea73a9bc2307287a674e#bf709329791c2760851bea73a9bc2307287a674e"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",
@@ -560,7 +560,7 @@ dependencies = [
  "protos",
  "rkyv",
  "signal",
- "signal-flow 0.70.0",
+ "signal-flow 0.77.0",
 ]
 
 [[package]]
@@ -974,8 +974,8 @@ dependencies = [
 
 [[package]]
 name = "signal-flow"
-version = "0.70.0"
-source = "git+https://github.com/LiGoldragon/signal-flow?rev=64deeb0179b4ee8014e41f86fb73ecea0e349d9c#64deeb0179b4ee8014e41f86fb73ecea0e349d9c"
+version = "0.77.0"
+source = "git+https://github.com/LiGoldragon/signal-flow?rev=8b925ab32c48f243a02e1854c369b242111aad89#8b925ab32c48f243a02e1854c369b242111aad89"
 dependencies = [
  "datom-codec",
  "ethos-zero 27.0.0",

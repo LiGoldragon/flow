@@ -578,7 +578,7 @@ fn recovers_pre_intent_claude_reservation(interruption: PreIntentClaudeInterrupt
 
     let fresh = fixture.nexus.dispatch(Input::Start(at));
     assert!(
-        matches!(fresh, Output::StartedDry(_)),
+        matches!(fresh, Output::Started(_)),
         "only a separately explicit Start may run: {fresh:?}; {}",
         world.calls()
     );

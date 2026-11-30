@@ -168,7 +168,7 @@ trait ResolvesDownControl {
 
 impl ResolvesDownControl for RunningNexus {
     fn down_profile(&self, address: &Address) -> Result<LaunchProfile, Output> {
-        let (mut profile, predecessor) = self
+        let (profile, predecessor) = self
             .declared_profile(
                 LaunchRequest {
                     address: address.clone(),
@@ -183,8 +183,6 @@ impl ResolvesDownControl for RunningNexus {
         if predecessor.is_some() {
             return Err(Output::StartRejected(StartRejection::AddressAwake));
         }
-        profile.prompt_modules.0.clear();
-        profile.instruction_prompt.0.clear();
         Ok(profile)
     }
 
@@ -547,49 +545,46 @@ impl ControlsDownAddresses for RunningNexus {
         let mut origin = origin;
         let mut fresh_implicit = false;
         let mut replay_implicit = false;
-        let dried = match self.store.down(address) {
-            Ok(Some(record)) => {
-                match record.phase {
-                    DownPhase::TakingDown => return rejected(StartRejection::AddressAwake),
-                    DownPhase::Down => {
-                        if let Err(reason) = self.check_fresh_start(&profile) {
-                            return rejected(reason);
+        match self.store.down(address) {
+            Ok(Some(record)) => match record.phase {
+                DownPhase::TakingDown => return rejected(StartRejection::AddressAwake),
+                DownPhase::Down => {
+                    if let Err(reason) = self.check_fresh_start(&profile) {
+                        return rejected(reason);
+                    }
+                    if let Err(reason) =
+                        self.ended_address_process(address, record.process.as_ref())
+                    {
+                        return custody_refusal(reason);
+                    }
+                    if !self.no_competing_down_effect(address)
+                        || !matches!(
+                            self.store
+                                .authorize_down_start(address, &profile.launch_request_id),
+                            Ok(true)
+                        )
+                    {
+                        return rejected(StartRejection::LaunchPersistenceRefused);
+                    }
+                }
+                DownPhase::Starting(id) => match self.store.implicit_down_start(address, &id) {
+                    Ok(true) => {
+                        replay_implicit = true;
+                        profile.launch_request_id = id;
+                    }
+                    Ok(false) => match self.store.launch_attempt(&id.0) {
+                        Ok(Some(attempt)) => {
+                            profile = attempt.launch_profile;
+                            origin = attempt.origin;
                         }
-                        if let Err(reason) =
-                            self.ended_address_process(address, record.process.as_ref())
-                        {
-                            return custody_refusal(reason);
-                        }
-                        if !self.no_competing_down_effect(address)
-                            || !matches!(
-                                self.store
-                                    .authorize_down_start(address, &profile.launch_request_id),
-                                Ok(true)
-                            )
-                        {
+                        Ok(None) => profile.launch_request_id = id,
+                        Err(_) => {
                             return rejected(StartRejection::LaunchPersistenceRefused);
                         }
-                    }
-                    DownPhase::Starting(id) => match self.store.implicit_down_start(address, &id) {
-                        Ok(true) => {
-                            replay_implicit = true;
-                            profile.launch_request_id = id;
-                        }
-                        Ok(false) => match self.store.launch_attempt(&id.0) {
-                            Ok(Some(attempt)) => {
-                                profile = attempt.launch_profile;
-                                origin = attempt.origin;
-                            }
-                            Ok(None) => profile.launch_request_id = id,
-                            Err(_) => {
-                                return rejected(StartRejection::LaunchPersistenceRefused);
-                            }
-                        },
-                        Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
                     },
-                }
-                record.crystals.is_empty()
-            }
+                    Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
+                },
+            },
             Ok(None) => {
                 if let Err(reason) = self.check_fresh_start(&profile) {
                     return rejected(reason);
@@ -606,7 +601,6 @@ impl ControlsDownAddresses for RunningNexus {
                     return rejected(StartRejection::LaunchPersistenceRefused);
                 };
                 let crystals = sections.rendered_crystals();
-                let dried = crystals.is_empty();
                 match self.store.begin_implicit_down_start(
                     address,
                     &profile.launch_request_id,
@@ -621,7 +615,6 @@ impl ControlsDownAddresses for RunningNexus {
                         return rejected(StartRejection::LaunchPersistenceRefused);
                     }
                 }
-                dried
             }
             Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
         };
@@ -633,8 +626,7 @@ impl ControlsDownAddresses for RunningNexus {
             } else {
                 self.recover_implicit_down_start(address, &request)
             };
-            let answer =
-                self.finish_implicit_start(address, &request, answer, dried, fresh_implicit);
+            let answer = self.finish_implicit_start(address, &request, answer, fresh_implicit);
             drop(_address);
             if matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
                 self.wake_due(address.clone());
@@ -647,7 +639,9 @@ impl ControlsDownAddresses for RunningNexus {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         match self.settle_guarded(&request.0, answer, &_turn) {
-            Output::Started(launched) if dried => Output::StartedDry(launched),
+            Output::Started(launched) if self.start_had_no_prompt(&request) => {
+                Output::StartedDry(launched)
+            }
             answer @ Output::StartRejected(_) => {
                 // A recorded native effect stays owned until there is exact
                 // cleanup proof; a new request cannot race the old launch.
@@ -679,18 +673,30 @@ impl ControlsDownAddresses for RunningNexus {
             if !matches!(self.store.implicit_down_start(&address, &request), Ok(true)) {
                 continue;
             }
-            let Ok(Some(crystals)) = self.store.down_start_crystals(&address, &request) else {
+            let Ok(Some(_)) = self.store.down_start_crystals(&address, &request) else {
                 continue;
             };
             drop(turn);
             let answer = self.recover_implicit_down_start(&address, &request);
-            let answer =
-                self.finish_implicit_start(&address, &request, answer, crystals.is_empty(), false);
+            let answer = self.finish_implicit_start(&address, &request, answer, false);
             drop(admission);
             if matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
                 self.wake_due(address);
             }
         }
+    }
+}
+
+trait ReadsStartPromptShape {
+    fn start_had_no_prompt(&self, request: &LaunchRequestId) -> bool;
+}
+
+impl ReadsStartPromptShape for RunningNexus {
+    fn start_had_no_prompt(&self, request: &LaunchRequestId) -> bool {
+        matches!(self.store.launch_attempt(&request.0), Ok(Some(attempt))
+            if attempt.prompt_delivery_intent_option.as_ref().is_some_and(|intent|
+                intent.prompt_sha256_vector.is_empty()
+                    && intent.parts_submitted == signal_flow::PartsSubmitted(0)))
     }
 }
 
@@ -700,7 +706,6 @@ trait FinishesImplicitStart {
         address: &Address,
         request: &LaunchRequestId,
         answer: Output,
-        dried: bool,
         fresh: bool,
     ) -> Output;
 }
@@ -711,7 +716,6 @@ impl FinishesImplicitStart for RunningNexus {
         address: &Address,
         request: &LaunchRequestId,
         answer: Output,
-        dried: bool,
         fresh: bool,
     ) -> Output {
         let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
@@ -723,7 +727,9 @@ impl FinishesImplicitStart for RunningNexus {
             answer
         };
         match answer {
-            Output::Started(launched) if dried => Output::StartedDry(launched),
+            Output::Started(launched) if self.start_had_no_prompt(request) => {
+                Output::StartedDry(launched)
+            }
             Output::StartRejected(refusal) => {
                 if fresh {
                     let _ = self.store.fail_unreserved_implicit_down_start(

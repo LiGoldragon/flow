@@ -54,7 +54,7 @@ fn public_start_profile_does_not_start_an_initial_or_ordinary_asleep_address() {
         let answer = fixture
             .nexus
             .dispatch_serially(Input::Start(at.clone()), Origin::Unbound);
-        let Output::StartedDry(started) = answer else {
+        let Output::Started(started) = answer else {
             panic!("address Start must succeed: {answer:?}\n{}", world.calls());
         };
         assert_eq!(
@@ -62,7 +62,7 @@ fn public_start_profile_does_not_start_an_initial_or_ordinary_asleep_address() {
             flow_ethos::State::Awake(started.flow_id.clone())
         );
         assert_eq!(world.claude_starts(), 1);
-        assert!(world.user_turns(&fixture).is_empty());
+        assert_eq!(world.user_turns(&fixture).len(), 1);
 
         // The archived request still reads its exact settled profile, but is
         // neither fresh authority nor a way to change that profile.

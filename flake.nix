@@ -21,8 +21,14 @@
       url = "github:LiGoldragon/mind-belief/239a69f4ab27afc44d8ba4a72d2bf205ea7aa17e";
       flake = false;
     };
-    curriculum-state-field = {
+    curriculum-field = {
       url = "github:LiGoldragon/field-belief/dd9bf2dfee7dd0bdcf14fd14d529e952b76a7ec3";
+      flake = false;
+    };
+    # The State fixture pairs this earlier Field snapshot with miniature,
+    # synthetic Psyche/Mind trees. The actual cohort has its own process check.
+    curriculum-state-field = {
+      url = "github:LiGoldragon/field-belief/5284ac0313cebb16faf9d5390f0c67a71c10fc2d";
       flake = false;
     };
     # The shared Place every Nexus starts in and nexus-configure, the tool
@@ -52,6 +58,7 @@
       curriculum,
       curriculum-psyche,
       curriculum-mind,
+      curriculum-field,
       curriculum-state-field,
       translator,
       migration-predecessor,
@@ -536,7 +543,7 @@
           curriculumSources = {
             psyche = curriculum-psyche;
             mind = curriculum-mind;
-            field = curriculum-state-field;
+            field = curriculum-field;
           };
           curriculumContent = pkgs.runCommand "flow-curriculum-content" { } (
             ''

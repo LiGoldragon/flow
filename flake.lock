@@ -66,6 +66,23 @@
         "type": "github"
       }
     },
+    "curriculum-field": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796025326,
+        "narHash": "sha256-/ummFoM4Id2+JnZZkT4biOqa02fnX3Ey/6vjoczXdx0=",
+        "owner": "LiGoldragon",
+        "repo": "field-belief",
+        "rev": "dd9bf2dfee7dd0bdcf14fd14d529e952b76a7ec3",
+        "type": "github"
+      },
+      "original": {
+        "owner": "LiGoldragon",
+        "repo": "field-belief",
+        "rev": "dd9bf2dfee7dd0bdcf14fd14d529e952b76a7ec3",
+        "type": "github"
+      }
+    },
     "curriculum-mind": {
       "flake": false,
       "locked": {
@@ -103,17 +120,17 @@
     "curriculum-state-field": {
       "flake": false,
       "locked": {
-        "lastModified": 1796025326,
-        "narHash": "sha256-/ummFoM4Id2+JnZZkT4biOqa02fnX3Ey/6vjoczXdx0=",
+        "lastModified": 1795284175,
+        "narHash": "sha256-gZGBZ0ZPCBxzssY+GG9HYzep+orNWP+VaHunhnGyLu4=",
         "owner": "LiGoldragon",
         "repo": "field-belief",
-        "rev": "dd9bf2dfee7dd0bdcf14fd14d529e952b76a7ec3",
+        "rev": "5284ac0313cebb16faf9d5390f0c67a71c10fc2d",
         "type": "github"
       },
       "original": {
         "owner": "LiGoldragon",
         "repo": "field-belief",
-        "rev": "dd9bf2dfee7dd0bdcf14fd14d529e952b76a7ec3",
+        "rev": "5284ac0313cebb16faf9d5390f0c67a71c10fc2d",
         "type": "github"
       }
     },
@@ -346,6 +363,7 @@
       "inputs": {
         "base": "base",
         "curriculum": "curriculum",
+        "curriculum-field": "curriculum-field",
         "curriculum-mind": "curriculum-mind",
         "curriculum-psyche": "curriculum-psyche",
         "curriculum-state-field": "curriculum-state-field",

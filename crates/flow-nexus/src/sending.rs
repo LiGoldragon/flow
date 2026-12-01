@@ -1348,11 +1348,18 @@ impl AdoptsSeat for RunningNexus {
             herdr_session_name: pane.herdr_session_name.0.clone(),
             herdr_pane_id: pane.herdr_pane_id.0.clone(),
         };
+        use crate::generated::memory::SeatStanding;
+        use crate::store::ReadsFlowRows;
+        use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
         // The flow the Address is Awake as, still shown in this pane, binds
-        // idempotently.
+        // idempotently. At takeover an ended Claude seat can still have an
+        // Active historical row and an unnormalized Awake address.
         if expected_session.is_none()
             && let Some(flow_id) = self.live_awake_flow(&address)
-            && let Ok(Some(node)) = crate::store::ReadsFlowRows::flow_node(&*self.store, &flow_id)
+            && let Ok(Some(node)) = self.store.flow_node(&flow_id)
+            && (node.harness_kind != HarnessKind::Claude
+                || matches!(self.store.seat_decision(&flow_id), Ok(decision)
+                    if !matches!(decision, SeatDecision::Observed(SeatStanding::Ended))))
             && let signal_flow::HerdrRouteSelection::Available(route) = &node.herdr_route_selection
             && route.herdr_session_name.0 == pane.herdr_session_name
             && route.herdr_pane_id.0 == pane.herdr_pane_id
@@ -1461,8 +1468,30 @@ impl AdoptsSeat for RunningNexus {
         else {
             return unidentified();
         };
-        // A seat the Address is Awake as already binds idempotently.
-        if self.live_awake_flow(&address).as_deref() == Some(flow_id.as_str()) {
+        // The historical launch row is not the seat's current standing.
+        // For Claude, a committed Ended must enter witnessed recovery, even
+        // when the Address still says Awake and the historical row is Active.
+        let ended_claude = if harness_kind == HarnessKind::Claude {
+            match self.store.seat_decision(&flow_id) {
+                Ok(decision) => matches!(decision, SeatDecision::Observed(SeatStanding::Ended)),
+                Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+            }
+        } else {
+            false
+        };
+        if !ended_claude && self.live_awake_flow(&address).as_deref() == Some(flow_id.as_str()) {
+            if harness_kind == HarnessKind::Claude {
+                match self.store.flow_node(&flow_id) {
+                    Ok(Some(old))
+                        if matches!(&old.herdr_route_selection,
+                            signal_flow::HerdrRouteSelection::Available(old_route)
+                            if old_route.herdr_session_name == route.herdr_session_name
+                                && old_route.herdr_pane_id == route.herdr_pane_id
+                                && old_route.herdr_terminal_id == route.herdr_terminal_id) => {}
+                    Ok(_) => return Output::Refused(Refusal::Taken(address)),
+                    Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+                }
+            }
             return Output::Bound(signal_flow::FlowId(flow_id));
         }
         let binding = meta_signal_flow::FlowBinding {
@@ -1494,29 +1523,18 @@ impl AdoptsSeat for RunningNexus {
                 unidentified()
             }
             Ok(node) => {
-                use crate::store::ReadsFlowRows;
                 let mut recovery_admission = None;
-                let resumed = if expected_session.is_some()
-                    && node.harness_kind == HarnessKind::Claude
-                {
-                    match self.store.flow_node(&flow_id) {
-                        Ok(Some(old))
-                            if old.flow_lifecycle == signal_flow::FlowLifecycle::Exited =>
-                        {
-                            if self.refreshing.is_waking(&address) {
-                                return Output::Refused(Refusal::Locked);
-                            }
-                            recovery_admission = self.waking.hold(&address);
-                            if recovery_admission.is_none() {
-                                return Output::Refused(Refusal::Locked);
-                            }
-                            match self.witnessed_claude_resume(&node, &binding) {
-                                Some(evidence) => Some(evidence),
-                                None => return unidentified(),
-                            }
-                        }
-                        Ok(_) => None,
-                        Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+                let resumed = if expected_session.is_some() && ended_claude {
+                    if self.refreshing.is_waking(&address) {
+                        return Output::Refused(Refusal::Locked);
+                    }
+                    recovery_admission = self.waking.hold(&address);
+                    if recovery_admission.is_none() {
+                        return Output::Refused(Refusal::Locked);
+                    }
+                    match self.witnessed_claude_resume(&node, &binding) {
+                        Some(evidence) => Some(evidence),
+                        None => return unidentified(),
                     }
                 } else {
                     None

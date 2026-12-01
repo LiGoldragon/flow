@@ -809,16 +809,44 @@ fn restart_arrival_queued_delivered_once() {
 /// label, or a delayed report of the dead process.
 #[test]
 fn adopts_exited_claude_same_uuid_and_fences_the_old_exit() {
+    adopts_ended_claude(ClaudeCut::ExitRecorded);
+}
+
+#[test]
+fn adopts_claude_takeover_end_without_normalizing_the_awake_address_first() {
+    adopts_ended_claude(ClaudeCut::Takeover { normalize: false });
+}
+
+#[test]
+fn adopts_claude_takeover_end_at_normalized_asleep_address() {
+    adopts_ended_claude(ClaudeCut::Takeover { normalize: true });
+}
+
+/// A running Nexus records the live-watch exit; a takeover observes Ended
+/// but leaves its raw historical row Active. Current may or may not have
+/// moved the same address to Asleep before the explicit Adopt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClaudeCut {
+    ExitRecorded,
+    Takeover { normalize: bool },
+}
+
+fn adopts_ended_claude(cut: ClaudeCut) {
     use crate::generated::memory::{SeatActivity, SeatStanding};
     use crate::herdr::OperatesHerdrPane;
     use crate::observe_agent::RecordsWitnessedExit;
     use crate::reporting::ReportAttribution;
+    use crate::seat_observation::ObservesCurrentSeats;
+    use crate::store::AltersFlowRowsForTests;
     use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
+    use crate::waking::RestsEndedAwake;
     use std::process::{Command, Stdio};
 
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
-    settle_original_launch(&fixture, &world);
+    if cut == ClaudeCut::ExitRecorded {
+        settle_original_launch(&fixture, &world);
+    }
     FixtureExecutable {
         path: fixture.directory.path().join("native-transcripts/flow-id"),
     }
@@ -833,18 +861,53 @@ fn adopts_exited_claude_same_uuid_and_fences_the_old_exit() {
         event: end.clone(),
         process_option: Some(process),
     };
-    // The old hook was attributed before its reply's continuation ran.
-    let (reply, attribution) = fixture.nexus.report_with_attribution(report(old.clone()));
-    assert_eq!(reply, Output::Reported);
-    let ReportAttribution::Attributed(Some(delayed)) = attribution else {
-        panic!("the old hook should initially be authorized");
+    let delayed = match cut {
+        ClaudeCut::ExitRecorded => {
+            // The old hook was attributed before its reply continuation ran.
+            let (reply, attribution) = fixture.nexus.report_with_attribution(report(old.clone()));
+            assert_eq!(reply, Output::Reported);
+            let ReportAttribution::Attributed(Some(delayed)) = attribution else {
+                panic!("the old hook should initially be authorized");
+            };
+            assert_eq!(delayed, witness);
+            assert!(fixture.nexus.herdr.close(&node(&fixture)));
+            assert!(ended(&old));
+            fixture.nexus.exited_as_witnessed_by(FLOW, Some(&witness));
+            witness.clone()
+        }
+        ClaudeCut::Takeover { normalize } => {
+            assert!(matches!(
+                fixture.nexus.store.seat_decision(FLOW).unwrap(),
+                SeatDecision::Observed(SeatStanding::Alive(_))
+            ));
+            // The old process went away without a Report or watch callback in
+            // Flow. Reopen the same store and let the startup path observe it.
+            assert!(fixture.nexus.herdr.close(&node(&fixture)));
+            assert!(ended(&old));
+            fixture.reopen_store();
+            fixture.nexus.observe_takeover().unwrap();
+            assert!(matches!(
+                fixture.nexus.store.seat_decision(FLOW).unwrap(),
+                SeatDecision::Observed(SeatStanding::Ended)
+            ));
+            if normalize {
+                assert!(fixture.nexus.rest_ended_awake(&address(Model::Sol)));
+            }
+            witness.clone()
+        }
     };
-    assert_eq!(delayed, witness);
-    assert!(fixture.nexus.herdr.close(&node(&fixture)));
-    assert!(ended(&old));
-    fixture.nexus.exited_as_witnessed_by(FLOW, Some(&witness));
-    assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Exited);
-    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    let prior_lifecycle = match cut {
+        ClaudeCut::ExitRecorded => FlowLifecycle::Exited,
+        ClaudeCut::Takeover { .. } => FlowLifecycle::Active,
+    };
+    assert_eq!(node(&fixture).flow_lifecycle, prior_lifecycle);
+    let original_address = stored(&fixture, Model::Sol);
+    if cut == (ClaudeCut::Takeover { normalize: false }) {
+        assert_eq!(original_address.state, State::Awake(id.clone()));
+    } else {
+        assert_eq!(original_address.state, State::Asleep);
+        assert_eq!(original_address.past.0.last(), Some(&id));
+    }
     let ended_seat = fixture.nexus.store.seat_record(FLOW).unwrap().unwrap();
 
     for (flag, should_adopt) in [("--session-id", false), ("--resume", true)] {
@@ -901,7 +964,56 @@ fn adopts_exited_claude_same_uuid_and_fences_the_old_exit() {
         ] {
             let rejected = adopt(address, uuid);
             assert!(matches!(rejected, Output::Refused(_)), "{rejected:?}");
-            assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Exited);
+            assert_eq!(node(&fixture).flow_lifecycle, prior_lifecycle);
+            assert_eq!(stored(&fixture, Model::Sol), original_address);
+            assert_eq!(
+                fixture.nexus.store.seat_record(FLOW).unwrap(),
+                Some(ended_seat.clone())
+            );
+            assert!(fixture.nexus.store.seat_birth(FLOW).unwrap().is_none());
+        }
+        if should_adopt && cut != ClaudeCut::ExitRecorded {
+            let taken = Output::Refused(signal_flow::Refusal::Taken(address.clone()));
+            // The fixture's launch reservation is still outstanding. A true
+            // native resume does not take its launch ownership away.
+            assert_eq!(adopt(address.clone(), session.clone()), taken);
+            assert_eq!(stored(&fixture, Model::Sol), original_address);
+            assert_eq!(
+                fixture.nexus.store.seat_record(FLOW).unwrap(),
+                Some(ended_seat.clone())
+            );
+            settle_original_launch(&fixture, &world);
+
+            let mut different_owner = original_address.clone();
+            different_owner.state = State::Awake(flow_ethos::FlowId("another-owner".into()));
+            fixture.nexus.store.seed_metaflow(different_owner.clone());
+            assert_eq!(adopt(address.clone(), session.clone()), taken);
+            assert_eq!(stored(&fixture, Model::Sol), different_owner);
+            fixture.nexus.store.seed_metaflow(original_address.clone());
+
+            if cut == (ClaudeCut::Takeover { normalize: true }) {
+                fixture.nexus.store.prove_owner_live(FLOW);
+                assert_eq!(adopt(address.clone(), session.clone()), taken);
+                fixture.nexus.store.prove_owner_dead(FLOW);
+            }
+
+            // Bare BindSeat is not a witnessed same-UUID Adopt.
+            assert_eq!(
+                fixture
+                    .nexus
+                    .dispatch(Input::BindSeat(signal_flow::BindSeat_Data {
+                        address: address.clone(),
+                        seat_pane: signal_flow::SeatPane {
+                            herdr_session_name: signal_flow::HerdrSessionName(
+                                "fixture-session".into()
+                            ),
+                            herdr_pane_id: signal_flow::HerdrPaneId(NEW_PANE.into()),
+                        },
+                    })),
+                taken
+            );
+            assert_eq!(node(&fixture).flow_lifecycle, prior_lifecycle);
+            assert_eq!(stored(&fixture, Model::Sol), original_address);
             assert_eq!(
                 fixture.nexus.store.seat_record(FLOW).unwrap(),
                 Some(ended_seat.clone())

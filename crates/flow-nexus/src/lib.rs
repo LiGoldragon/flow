@@ -8056,12 +8056,7 @@ mod tests {
                         })).unwrap();
                     });
                 }
-                let result = nexus.finish_bound_launch(launch, origin, binding.clone());
-                eprintln!(
-                    "fixture launch: {result:?}; calls: {:?}",
-                    fs::read_to_string(&calls)
-                );
-                result
+                nexus.finish_bound_launch(launch, origin, binding.clone())
             });
             if receipt_arrives {
                 assert!(
@@ -8074,7 +8069,10 @@ mod tests {
                     )
                 ));
             } else {
-                assert!(start.elapsed() >= Duration::from_millis(120));
+                let ack_available = fs::metadata(&prompts).unwrap().modified().unwrap();
+                let elapsed = ack_available.elapsed().unwrap();
+                assert!(elapsed >= Duration::from_millis(120));
+                assert!(elapsed < Duration::from_secs(3));
                 assert!(matches!(result, Output::LaunchPending(ref attempt)
                     if attempt.launch_request_id == request
                         && attempt.launch_attempt_phase == LaunchAttemptPhase::PromptAmbiguous));

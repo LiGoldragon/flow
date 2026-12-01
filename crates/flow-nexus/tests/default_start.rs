@@ -111,9 +111,14 @@ fn place_file(home: &Path, place_name: &str) -> PlaceFile {
 /// empty environment and the notify socket systemd would give it: its place
 /// is written to its place file, and it is started with its place's name.
 fn start(home: &Path, place: &Place, environment: &[(&str, &str)]) -> (StartedNexus, UnixDatagram) {
-    place_file(home, &place.place_name.0)
-        .write_place(place)
-        .expect("the place file is written");
+    let file = place_file(home, &place.place_name.0);
+    file.write_place(place).expect("the place file is written");
+    std::fs::write(
+        file.path
+            .with_file_name(flow_nexus::place::NATIVE_PROMPT_RECEIPT_WAIT_FILE),
+        "1000",
+    )
+    .expect("the typed launch wait is written");
     start_named(home, &place.place_name.0, environment)
 }
 
@@ -950,6 +955,34 @@ fn a_place_without_a_place_file_is_refused_naming_the_file_and_nothing_is_made()
             .is_none(),
         "nothing is bound"
     );
+}
+
+#[test]
+fn the_daemon_requires_a_positive_place_prompt_receipt_wait_before_opening() {
+    let home = tempfile::tempdir().expect("temporary home");
+    let runtime = tempfile::tempdir().expect("temporary runtime");
+    let state = tempfile::tempdir().expect("temporary state");
+    let place = declared(runtime.path(), state.path());
+    let file = place_file(home.path(), &place.place_name.0);
+    file.write_place(&place).unwrap();
+    let wait = file
+        .path
+        .with_file_name(flow_nexus::place::NATIVE_PROMPT_RECEIPT_WAIT_FILE);
+    for text in [None, Some("0"), Some("-1"), Some("wrong"), Some("120 1500")] {
+        if let Some(text) = text {
+            std::fs::write(&wait, text).unwrap();
+        }
+        let (status, stderr) = refusal(start_named(home.path(), &place.place_name.0, &[]).0);
+        assert!(!status.success());
+        assert!(stderr.contains(&*wait.to_string_lossy()), "{stderr}");
+        assert!(!place.store().exists());
+        assert!(
+            std::fs::read_dir(place.runtime_directory())
+                .unwrap()
+                .next()
+                .is_none()
+        );
+    }
 }
 
 /// A place file that is not one framed Place of this place's, or holds a

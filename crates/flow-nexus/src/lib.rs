@@ -165,6 +165,7 @@ pub struct RunningNexus {
     /// replaces them at once ([`AppliesConfiguration`]).
     pub codex_endpoints: Live<CodexEndpoints>,
     pub herdr: herdr::HerdrCli,
+    pub(crate) native_prompt_receipt_wait: std::time::Duration,
     /// Composes through the Curriculum socket and presentation prompt the
     /// configuration names; a Configure replaces it at once.
     pub composer: Live<LaunchComposer>,
@@ -2448,13 +2449,27 @@ pub trait OpensRunningNexus {
     /// the Nexus starts unconfigured: the executable holds no configuration,
     /// and the configuration reaches it over the meta socket, a release
     /// replaying it there, and is applied as it commits.
+    #[cfg(test)]
     fn open(place: &place::Place) -> Result<Self, store::StoreError>
+    where
+        Self: Sized,
+    {
+        Self::open_with_receipt_wait(place, std::time::Duration::ZERO)
+    }
+
+    fn open_with_receipt_wait(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+    ) -> Result<Self, store::StoreError>
     where
         Self: Sized;
 }
 
 impl OpensRunningNexus for RunningNexus {
-    fn open(place: &place::Place) -> Result<Self, store::StoreError> {
+    fn open_with_receipt_wait(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+    ) -> Result<Self, store::StoreError> {
         use herdr::PlacesHerdr;
         use place::LaysOutPlace;
         let store_path = place.store();
@@ -2492,6 +2507,7 @@ impl OpensRunningNexus for RunningNexus {
             store: store.clone(),
             codex_endpoints: Live::holding(configured.codex_endpoints.clone()),
             herdr,
+            native_prompt_receipt_wait,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
             composer: Live::holding(configured.composer(store.clone())),
@@ -4685,6 +4701,7 @@ mod tests {
             });
             let store = Arc::new(store);
             let nexus = RunningNexus {
+                native_prompt_receipt_wait: std::time::Duration::ZERO,
                 store: store.clone(),
                 codex_endpoints: Live::holding(codex_endpoints.clone()),
                 herdr: HerdrCli::at(snapshot_program.clone(), flows_root)
@@ -7939,6 +7956,157 @@ mod tests {
             before,
             "the refused Start touches no pane"
         );
+    }
+
+    #[test]
+    fn pending_native_prompt_receipt_does_not_close_or_resend_after_herdr_ack() {
+        use crate::event_wait::AwaitsPath;
+        use crate::herdr::launch::{ObservesNativeLaunchBinding, StartsNativeHerdrHarness};
+        use crate::launching::{LaunchesImplicitDownStarts, RecoversImplicitLaunchAttempt};
+        use crate::store::FixtureRecordsCreatedLaunchPane as _;
+        use crate::store::down::{ImplicitStartAdmission, RecordsDown};
+        use crate::store::{
+            ReadsLaunchAttempt, RecordsLaunchOutcome, RecordsNativeLaunchIntent,
+            ReservesLaunchAttempt,
+        };
+        use std::io::Write as _;
+
+        for receipt_arrives in [true, false] {
+            let mut fixture = NexusFixture::new();
+            fixture.nexus.native_prompt_receipt_wait =
+                Duration::from_millis(if receipt_arrives { 1500 } else { 120 });
+            let launch = crate::herdr::launch::tests::launch(HarnessKind::Claude);
+            let (herdr, adapter, session, pane) =
+                crate::herdr::launch::tests::reserved_claude(&launch);
+            fs::write(
+                herdr.path().join("launch-route-snapshot"),
+                serde_json::json!({"result":{"snapshot":{"agents":[{
+                    "agent":"claude", "name":pane.herdr_agent_name.0,
+                    "workspace_id":pane.herdr_workspace_id.0,
+                    "pane_id":pane.herdr_pane_id.0,
+                    "terminal_id":pane.herdr_terminal_id.0,
+                    "agent_session":{"source":"herdr:claude","agent":"claude","kind":"id","value":session},
+                }]}}}).to_string(),
+            ).unwrap();
+            fixture.nexus.herdr = adapter;
+            let nexus = &fixture.nexus;
+            let request = launch.launch_profile.launch_request_id.clone();
+            let address = launch.launch_profile.address.clone();
+            let origin = Origin::Unbound;
+            assert!(matches!(
+                nexus
+                    .store
+                    .begin_implicit_down_start(&address, &request, None, String::new())
+                    .unwrap(),
+                ImplicitStartAdmission::Started,
+            ));
+            assert!(matches!(
+                nexus
+                    .store
+                    .reserve_launch_attempt(&launch, origin.clone())
+                    .unwrap(),
+                signal_flow::LaunchAttemptReservation::Reserved(_),
+            ));
+            assert!(
+                nexus
+                    .store
+                    .record_native_launch_intent(NativeLaunchIntent {
+                        launch_request_id: request.clone(),
+                        prompt_sha256: launch.first_prompt_payload.prompt_sha256.clone(),
+                        harness_kind: HarnessKind::Claude,
+                        model_name: launch.launch_profile.model_name.clone(),
+                        effort: launch.launch_profile.effort.clone(),
+                        system_prompt_sha256: launch.system_prompt.system_prompt_sha256.clone(),
+                        prompt_sha256_vector: vec![
+                            launch.first_prompt_payload.prompt_sha256.clone()
+                        ],
+                    })
+                    .unwrap()
+            );
+            assert!(
+                nexus
+                    .store
+                    .record_created_launch_pane(pane.clone())
+                    .unwrap()
+            );
+            assert_eq!(
+                nexus.store.request_harness_start(&request.0).unwrap(),
+                Some(pane.clone())
+            );
+            nexus
+                .herdr
+                .start_native_harness(&launch, &pane, Some("123456"))
+                .unwrap();
+            let binding = nexus
+                .herdr
+                .observe_native_binding(&launch, &pane, Some("123456"))
+                .unwrap();
+            let prompts = herdr.path().join("socket-prompts");
+            let calls = herdr.path().join("calls");
+            let transcript = herdr
+                .path()
+                .join("native-transcripts/claude")
+                .join(format!("{session}.jsonl"));
+            let first = launch.first_prompt_payload.first_prompt_body.0.clone();
+            let start = std::time::Instant::now();
+            let result = std::thread::scope(|scope| {
+                if receipt_arrives {
+                    let prompts = &prompts;
+                    let session = &session;
+                    let transcript = &transcript;
+                    scope.spawn(move || {
+                        assert!(prompts.appeared_by(start + Duration::from_secs(3)));
+                        // Herdr 0.8.2 answers its API and schedules Enter
+                        // 300ms later. Before giving Flow any native proof,
+                        // require it to have durably recorded the ACK alone.
+                        std::thread::sleep(Duration::from_millis(300));
+                        assert!(nexus.store.launch_attempt("launch-42").unwrap().is_some_and(
+                            |attempt| attempt.launch_attempt_phase == LaunchAttemptPhase::PromptAmbiguous
+                        ));
+                        let mut file = fs::OpenOptions::new().append(true).open(transcript).unwrap();
+                        writeln!(file, "{}", serde_json::json!({
+                            "type":"user", "sessionId":session, "message":{"role":"user","content":first}
+                        })).unwrap();
+                        writeln!(file, "{}", serde_json::json!({
+                            "type":"assistant", "sessionId":session, "session_id":session,
+                            "uuid":"after-delayed-enter", "effort":"high", "perTurnEffort":"high",
+                            "message":{"model":"model-current","content":[{"type":"text","text":"Ready."}]}
+                        })).unwrap();
+                    });
+                }
+                nexus.finish_bound_launch(launch, origin, binding.clone())
+            });
+            if receipt_arrives {
+                assert!(
+                    matches!(result, Output::Started(ref started) if started.flow_id == binding.flow_id)
+                );
+                assert!(nexus.store.launch_attempt(&request.0).unwrap().is_some_and(
+                    |attempt| matches!(
+                        attempt.prompt_delivery_result_option,
+                        Some(PromptDeliveryResult::Observed(_))
+                    )
+                ));
+            } else {
+                let ack_available = fs::metadata(&prompts).unwrap().modified().unwrap();
+                let elapsed = ack_available.elapsed().unwrap();
+                assert!(elapsed >= Duration::from_millis(120));
+                assert!(elapsed < Duration::from_secs(3));
+                assert!(matches!(result, Output::LaunchPending(ref attempt)
+                    if attempt.launch_request_id == request
+                        && attempt.launch_attempt_phase == LaunchAttemptPhase::PromptAmbiguous));
+                assert_eq!(nexus.store.launch_outcome(&request.0).unwrap(), None);
+                assert!(matches!(
+                    nexus.recover_implicit_down_start(&address, &request),
+                    Output::LaunchPending(ref attempt) if attempt.launch_request_id == request,
+                ));
+            }
+            assert_eq!(fs::read_to_string(&prompts).unwrap().lines().count(), 1);
+            let calls = fs::read_to_string(&calls).unwrap();
+            assert!(
+                !calls.contains("pane close") && !calls.contains("workspace close"),
+                "{calls}"
+            );
+        }
     }
 
     /// A launch names the Address of its seat: the write acknowledging the

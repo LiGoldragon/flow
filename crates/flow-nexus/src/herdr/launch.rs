@@ -3244,6 +3244,7 @@ pub(crate) mod tests {
             r##"#!/bin/sh
 printf '%s\n' "$*" >> '{calls}'
 case "$*" in
+  *"api snapshot"*) cat '{route_snapshot}' ;;
   *"workspace create"*) printf '%s\n' '{{"result":{{"workspace":{{"workspace_id":"w7"}},"root_pane":{{"pane_id":"w7:p1","terminal_id":"term-native"}}}}}}' ;;
   *"pane run"*) sh -c "$6" > '{marker_output}'; width=$(cat '{pane_width}' 2>/dev/null || printf 120); fold -w "$width" '{marker_output}' > '{visible_output}' ;;
   *"pane wait-output"*) case "$*" in *"--source recent-unwrapped"*) ;; *) exit 9 ;; esac; marker=$(printf '%s\n' "$*" | sed 's/.*--match \([^ ]*\).*/\1/'); line=$(grep -Fx "$marker" '{marker_output}') || exit 10; printf '{{"result":{{"pane_id":"w7:p1","matched_line":"%s"}}}}\n' "$line" ;;
@@ -3261,6 +3262,7 @@ case "$*" in
 esac
 "##,
             calls = calls.display(),
+            route_snapshot = root.path().join("launch-route-snapshot").display(),
             start_refused = root.path().join("agent-start-refused").display(),
             system_read = root.path().join("system-prompt-read").display(),
             reported_harness = reported_harness.display(),
@@ -5529,7 +5531,7 @@ esac
 
     /// A Claude launch reserved its FlowId as Flow does: its session is the
     /// one Flow chose, claimed as 123456 before the harness starts.
-    fn reserved_claude(
+    pub(crate) fn reserved_claude(
         launch: &ComposedLaunch,
     ) -> (tempfile::TempDir, HerdrCli, String, HerdrPaneBinding) {
         use crate::herdr::reservation::{ChoosesNativeSession, ReservesFlowIdentity};

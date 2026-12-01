@@ -16,6 +16,8 @@ pub mod context;
 pub(crate) mod context_warnings;
 pub(crate) mod counters;
 mod created_pane;
+#[cfg(test)]
+pub(crate) use created_pane::RecordsCreatedLaunchPane as FixtureRecordsCreatedLaunchPane;
 pub mod delivery;
 pub(crate) mod down;
 pub(crate) mod effort_configuration;

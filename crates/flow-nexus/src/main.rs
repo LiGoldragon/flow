@@ -1,5 +1,7 @@
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
-use flow_nexus::place::{FindsFlowPlace, LaysOutPlace, PlaceName, ReportsPlaceRefusal};
+use flow_nexus::place::{
+    FindsFlowPlace, LaysOutPlace, PlaceName, ReadsNativePromptReceiptWait, ReportsPlaceRefusal,
+};
 use flow_nexus::placed_socket::{PlacedSocket, PlacesSocket};
 use flow_nexus::store::recipient_retries::RetriesRecipients;
 use flow_nexus::{
@@ -107,7 +109,14 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    let nexus = match RunningNexus::open(&place) {
+    let receipt_wait = match place_name.native_prompt_receipt_wait() {
+        Ok(receipt_wait) => receipt_wait,
+        Err(error) => {
+            eprintln!("flow-nexus: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let nexus = match RunningNexus::open_with_receipt_wait(&place, receipt_wait) {
         Ok(nexus) => nexus,
         Err(StoreError::UnrecognizedMemory { path, reason }) => {
             StartupRefusal::report_unrecognized_store(&path, &reason);

@@ -1438,7 +1438,8 @@
   (-> line (str/replace "@SOURCE_ROOT@" source-root) (str/replace "@CAPSULE_RUNTIME@" capsule-runtime)
       (str/replace "@CURRICULUM_SOCKET@" curriculum-socket) (str/replace "@CODEX_CLIENT@" codex-client)
       (str/replace "@CODEX_HOME@" codex-home) (str/replace "@CODEX_SOCKET@" codex-socket)
-      (str/replace "@CODEX_MODEL@" codex-model) (str/replace "@HERDR_SESSION@" session)))
+      (str/replace "@CODEX_MODEL@" codex-model) (str/replace "@HERDR_SESSION@" session)
+      (str/replace "@HERDR_CONFIG_ROOT@" config-home)))
 
 (def codex-server (atom nil))
 
@@ -2029,8 +2030,9 @@
   seat it keeps Awake is Maintained, a Codex Sol on the Codex
   Haiku's model, leaving out what the Codex Terra does, and a OneShot
   Fable that stays down are added. :old omits DefaultMinutes, which the
-  old Nexus does not know, and gives it the leave-outs as a LeaveOuts
-  family of their own; :replay is every line, in the file's order."
+  old Nexus does not know, omits HerdrConfigRoot from its Nexus declaration,
+  and gives it the leave-outs as a LeaveOuts family of their own; :replay
+  is every line, in the file's order."
   [lines]
   (let [codex-model (some #(second (re-find #"\{ Terra (\S+) \}" %)) lines)
         terra-leave-outs (or (some #(second (re-find #"\{ \{ Mind test Terra \} None (\[[^\]]*\])" %)) lines)
@@ -2059,7 +2061,8 @@
                                  (str/replace (str "Some." capsule-runtime "/message.sock")
                                               (str capsule-runtime "/message.sock"))
                                  (str/replace (str "Some." capsule-runtime "/no-message-nexus")
-                                              (str capsule-runtime "/no-message-nexus")))
+                                              (str capsule-runtime "/no-message-nexus"))
+                                 (str/replace (str " «" config-home "» }") " }"))
                              %)]))
                vec)
      :replay replay}))

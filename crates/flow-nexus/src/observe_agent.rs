@@ -145,10 +145,22 @@ pub trait LocatesHerdrSession {
 
 impl LocatesHerdrSession for HerdrCli {
     fn session_socket(&self, session_name: &str) -> Option<PathBuf> {
-        use crate::caller::KnowsHerdrServers;
-        self.herdr_sessions()?
-            .into_iter()
-            .find(|session| session.name == session_name)
-            .map(|session| session.socket)
+        use crate::herdr::PlacesHerdr;
+        #[cfg(test)]
+        {
+            use crate::caller::KnowsHerdrServers;
+            use crate::live::HoldsLiveValue;
+            if matches!(
+                self.target.current().as_ref(),
+                crate::herdr::HerdrTarget::Fixture
+            ) {
+                return self
+                    .herdr_sessions()?
+                    .into_iter()
+                    .find(|session| session.name == session_name)
+                    .map(|session| session.socket);
+            }
+        }
+        self.configured_socket(session_name)
     }
 }

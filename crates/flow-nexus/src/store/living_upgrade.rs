@@ -484,6 +484,9 @@ impl UpgradeFrom<StoredNexusBeforeSession>
                 herdr_session_name: signal_flow::HerdrSessionName(
                     UPGRADED_HERDR_SESSION.to_owned(),
                 ),
+                // History carries no declared placement; its Herdr routing stays unconfigured
+                // until the owner supplies a real named placement, never an ambient root.
+                herdr_config_root: meta_signal_flow::HerdrConfigRoot(String::new()),
             },
         })
     }

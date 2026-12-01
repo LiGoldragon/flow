@@ -128,7 +128,7 @@
 ;; Nexus is not given DefaultMinutes, which it does not know, and takes the
 ;; permaflows' leave-outs as a LeaveOuts family; the replay to the new Nexus
 ;; is the same declarations with DefaultMinutes and the leave-outs in place.
-(let [lines ["Configure.Nexus.{ /src 60 }"
+(let [lines [(flow-capsule/fill "Configure.Nexus.{ /src 60 @HERDR_SESSION@ «@HERDR_CONFIG_ROOT@» }")
              "Configure.Models.[ { Opus haiku } { Terra luna } ]"
              "Configure.DefaultMinutes.30"
              (str "Configure.Metaflows.[ { { Psyche test Opus } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"
@@ -142,6 +142,9 @@
   (check "the replay carries every old declaration and DefaultMinutes, in the file's order"
          (= (map #(subs % 0 14) replay)
             ["Configure.Nexu" "Configure.Mode" "Configure.Defa" "Configure.Meta"]))
+  (check "only the matched new Nexus receives the capsule Herdr root"
+         (and (= (first replay) (first lines))
+              (= (first old) "Configure.Nexus.{ /src 60 flow-testing }")))
   (check "the old Nexus takes the leave-outs as a family, before the metaflows"
          (= (map #(subs % 0 14) old)
             ["Configure.Nexu" "Configure.Mode" "Configure.Leav" "Configure.Meta"]))
@@ -424,11 +427,11 @@
   (check-try "no delivery read before the stop is no witness, so it fails"
              #(not (flow-capsule/deliveries-preserved? {} {"a" "Queued"}))))
 
-;; The capsule's Nexus opens every launch in the capsule's own Herdr
-;; session, which fill writes where configure.datom names @HERDR_SESSION@.
-(check "fill names the capsule's own Herdr session"
-       (= "Configure.Nexus.{ 60 None flow-testing }"
-          (flow-capsule/fill "Configure.Nexus.{ 60 None @HERDR_SESSION@ }")))
+;; The capsule's Nexus opens every launch under the capsule's own Herdr
+;; configuration root, in its explicitly named session.
+(check "fill names the capsule's own Herdr session and configuration root"
+       (= (str "Configure.Nexus.{ 60 None flow-testing «" flow-capsule/config-home "» }")
+          (flow-capsule/fill "Configure.Nexus.{ 60 None @HERDR_SESSION@ «@HERDR_CONFIG_ROOT@» }")))
 
 ;; Scenario 20 starts a Regular OneShot explicitly, after refusing Sends.
 (let [metaflows (str "Configure.Metaflows.[ { { Psyche test Sonnet } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"

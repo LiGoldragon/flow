@@ -51,7 +51,10 @@ fn nexus_configuration(root: &Path) -> ConfigureNexus {
         ),
         lease: flow_ethos::Lease(60),
         presentation_prompt_option: None,
-        herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+        herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
+        herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+            root.join("herdr-config").to_string_lossy().into_owned(),
+        ),
     }
 }
 

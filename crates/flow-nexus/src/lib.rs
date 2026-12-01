@@ -2447,6 +2447,7 @@ pub trait OpensRunningNexus {
 
 impl OpensRunningNexus for RunningNexus {
     fn open(place: &place::Place) -> Result<Self, store::StoreError> {
+        use herdr::PlacesHerdr;
         use place::LaysOutPlace;
         let store_path = place.store();
         let store_path = store_path.as_path();
@@ -2472,15 +2473,17 @@ impl OpensRunningNexus for RunningNexus {
         });
         // The socket this Nexus serves is its place's, never the store's.
         let ordinary_socket = place.ordinary_socket();
+        let herdr = herdr::HerdrCli::default()
+            .with_source_root(&configured.source_root)
+            .with_codex_endpoints(configured.codex_endpoints.clone())
+            .with_harness_hook(&harness_hook)
+            .with_harness_hook_events(harness_hook_events)
+            .with_ordinary_socket(&ordinary_socket);
+        herdr.place_herdr(configured.herdr_target.clone());
         Ok(Self {
             store: store.clone(),
             codex_endpoints: Live::holding(configured.codex_endpoints.clone()),
-            herdr: herdr::HerdrCli::default()
-                .with_source_root(&configured.source_root)
-                .with_codex_endpoints(configured.codex_endpoints.clone())
-                .with_harness_hook(&harness_hook)
-                .with_harness_hook_events(harness_hook_events)
-                .with_ordinary_socket(&ordinary_socket),
+            herdr,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
             composer: Live::holding(configured.composer(store.clone())),
@@ -2514,11 +2517,13 @@ struct ConfiguredRunner {
     codex_endpoints: CodexEndpoints,
     source_root: PathBuf,
     curriculum_nexus_path: String,
+    herdr_target: herdr::HerdrTarget,
     presentation_prompt_option: Option<String>,
 }
 
 impl From<&meta_signal_flow::ConfigurationSnapshot> for ConfiguredRunner {
     fn from(snapshot: &meta_signal_flow::ConfigurationSnapshot) -> Self {
+        use herdr::DeclaresHerdr;
         let runtime = store::RuntimeConfiguration::from(&snapshot.configured_nexus.0);
         let codex_endpoints = CodexEndpoints::from(&runtime);
         let overlap = codex_endpoints.overlapping_models();
@@ -2531,6 +2536,8 @@ impl From<&meta_signal_flow::ConfigurationSnapshot> for ConfiguredRunner {
             codex_endpoints,
             source_root: PathBuf::from(&runtime.source_root.0),
             curriculum_nexus_path: snapshot.configured_nexus.0.curriculum_nexus_path.clone().0,
+            herdr_target: herdr::NamedHerdr::from_nexus(&snapshot.configured_nexus.0)
+                .map_or(herdr::HerdrTarget::Unconfigured, herdr::HerdrTarget::Named),
             presentation_prompt_option: snapshot
                 .configured_nexus
                 .0
@@ -2565,6 +2572,7 @@ impl StartsUnconfigured for ConfiguredRunner {
             codex_endpoints: CodexEndpoints::from(&runtime),
             source_root: PathBuf::new(),
             curriculum_nexus_path: String::new(),
+            herdr_target: herdr::HerdrTarget::Unconfigured,
             presentation_prompt_option: None,
         }
     }
@@ -2639,6 +2647,14 @@ impl AppliesConfiguration for RunningNexus {
         }) {
             self.herdr
                 .configure_harness_hook_events(&now.configured_harness_hook_events.0);
+        }
+        if before.is_none_or(|before| {
+            before.configured_nexus.0.herdr_config_root != now.configured_nexus.0.herdr_config_root
+                || before.configured_nexus.0.herdr_session_name
+                    != now.configured_nexus.0.herdr_session_name
+        }) {
+            use herdr::PlacesHerdr;
+            self.herdr.place_herdr(configured.herdr_target.clone());
         }
         if composing_changed {
             self.composer
@@ -4826,6 +4842,13 @@ mod tests {
                         lease: flow_ethos::Lease(60),
                         presentation_prompt_option: None,
                         herdr_session_name,
+                        herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                            self.directory
+                                .path()
+                                .join("herdr-config")
+                                .display()
+                                .to_string(),
+                        ),
                     }
                 }
             };

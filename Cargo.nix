@@ -1107,7 +1107,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.107.0";
+            packageId = "meta-signal-flow 0.108.0";
             features = [ "datom" ];
           }
           {
@@ -1168,7 +1168,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.60.8";
+        version = "0.60.9";
         edition = "2024";
         crateBin = [
           {
@@ -1235,7 +1235,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.107.0";
+            packageId = "meta-signal-flow 0.108.0";
             features = [ "datom" ];
           }
           {
@@ -1900,15 +1900,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
-      "meta-signal-flow 0.107.0" = rec {
+      "meta-signal-flow 0.108.0" = rec {
         crateName = "meta-signal-flow";
-        version = "0.107.0";
+        version = "0.108.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/meta-signal-flow";
-          rev = "9777513b6fc5a6bf72ee8bde772209fb9879b6cd";
-          sha256 = "15gbycaxgsz4gjijf2rvz3ax7invag9p42lm1030mjjgbjdivr0v";
+          url = "file:///nix/store/bby56y5n724wc6hahzar8kqvgn7fyj09-meta-signal-flow-0108.git";
+          rev = "8769a7f5c3fd1503eda360920fe50a42847454d9";
+          sha256 = "0va8jxjzidcilqd8sw84n54ibij44xblpsxsy06xxl417vkrjp92";
         };
         libName = "meta_signal_flow";
         dependencies = [

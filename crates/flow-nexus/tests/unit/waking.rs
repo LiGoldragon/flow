@@ -2737,6 +2737,14 @@ pub(super) fn message_peer(fixture: &NexusFixture) -> (super::MarkedProcess, sig
                 lease: flow_ethos::Lease(30),
                 presentation_prompt_option: None,
                 herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+                herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                    fixture
+                        .directory
+                        .path()
+                        .join("herdr-config")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
             },
         ))
         .expect("Nexus configured");
@@ -4144,6 +4152,14 @@ fn configure_secondary_model(fixture: &NexusFixture, native: &str) {
                 lease: flow_ethos::Lease(30),
                 presentation_prompt_option: None,
                 herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
+                herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                    fixture
+                        .directory
+                        .path()
+                        .join("herdr-config")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
             },
         ))
         .expect("Nexus configured");
@@ -4245,6 +4261,13 @@ impl SetsUpFirstTurnSend for NexusFixture {
                     lease: flow_ethos::Lease(30),
                     presentation_prompt_option: None,
                     herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
+                    herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                        self.directory
+                            .path()
+                            .join("herdr-config")
+                            .to_string_lossy()
+                            .into_owned(),
+                    ),
                 },
             ))
             .expect("Nexus configured");
@@ -7526,6 +7549,14 @@ fn sender_holding_a_lock(fixture: &NexusFixture) -> Address {
                 lease: flow_ethos::Lease(30),
                 presentation_prompt_option: None,
                 herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+                herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                    fixture
+                        .directory
+                        .path()
+                        .join("herdr-config")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
             },
         ))
         .expect("Nexus configured");

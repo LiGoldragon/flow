@@ -928,9 +928,12 @@ impl RehearsesDeclared for RunningNexus {
         {
             Ok(command) => {
                 use crate::emission::WritesHerdrCommandLine;
-                Output::Rehearsed(signal_flow::Command(
-                    self.herdr.command_line(&command).shell_command(),
-                ))
+                match self.herdr.command_line(&command) {
+                    Ok(words) => Output::Rehearsed(signal_flow::Command(words.shell_command())),
+                    Err(_) => Output::RehearseRejected(StartRejection::CompositionRefused(
+                        signal_flow::CompositionRefusal::InvalidHerdrSessionName,
+                    )),
+                }
             }
             Err(failure) => {
                 let cause = match failure {

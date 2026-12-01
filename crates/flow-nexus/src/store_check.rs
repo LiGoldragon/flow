@@ -117,6 +117,10 @@ mod tests {
         config
             .configure_change(meta_signal_flow::ConfigurationChange::Nexus(
                 meta_signal_flow::ConfigureNexus {
+                    herdr_config_root: meta_signal_flow::HerdrConfigRoot(format!(
+                        "{}/herdr-test-config",
+                        settings.source_root
+                    )),
                     source_root: flow_ethos::SourceRoot(settings.source_root),
                     first_codex_endpoint: settings.stable_codex,
                     second_codex_endpoint: settings.next_codex,
@@ -134,7 +138,7 @@ mod tests {
                     ),
                     lease: flow_ethos::Lease(60),
                     presentation_prompt_option: None,
-                    herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+                    herdr_session_name: signal_flow::HerdrSessionName("fixture-herdr".into()),
                 },
             ))
             .unwrap();

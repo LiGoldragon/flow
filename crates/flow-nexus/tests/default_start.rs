@@ -214,7 +214,10 @@ fn configuration(home: &Path) -> meta_signal_flow::ConfigureNexus {
         ),
         lease: flow_ethos::Lease(60),
         presentation_prompt_option: None,
-        herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+        herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
+        herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+            home.join("herdr-config").to_string_lossy().into_owned(),
+        ),
     }
 }
 
@@ -790,6 +793,22 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
         meta_call(&place, &meta_signal_flow::Input::Configuration),
         meta_signal_flow::Output::Unconfigured
     );
+    let mut relative = configuration(home.path());
+    relative.herdr_config_root = meta_signal_flow::HerdrConfigRoot("relative/herdr-root".into());
+    assert!(matches!(
+        meta_call(
+            &place,
+            &meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Nexus(
+                relative
+            )),
+        ),
+        meta_signal_flow::Output::ConfigureRefused(_),
+    ));
+    assert_eq!(
+        meta_call(&place, &meta_signal_flow::Input::Configuration),
+        meta_signal_flow::Output::Unconfigured,
+        "a relative Herdr root cannot become the initial configuration",
+    );
     assert_eq!(
         meta_call(
             &place,
@@ -801,6 +820,18 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
             configuration(home.path())
         ))
     );
+    let mut relative = configuration(home.path());
+    relative.herdr_config_root = meta_signal_flow::HerdrConfigRoot("relative/replacement".into());
+    assert!(matches!(
+        meta_call(
+            &place,
+            &meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Nexus(
+                relative
+            )),
+        ),
+        meta_signal_flow::Output::ConfigureRefused(_),
+        "an invalid replacement may not disturb the configured root",
+    ));
     let meta_signal_flow::Output::Configuration(now) =
         meta_call(&place, &meta_signal_flow::Input::Configuration)
     else {

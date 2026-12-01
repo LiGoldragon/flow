@@ -3109,6 +3109,9 @@ impl OpensSecondNexus for NexusFixture {
                     lease: flow_ethos::Lease(30),
                     presentation_prompt_option: None,
                     herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
+                    herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                        root.join("herdr-config").to_string_lossy().into_owned(),
+                    ),
                 },
             ))
             .expect("Nexus configured");

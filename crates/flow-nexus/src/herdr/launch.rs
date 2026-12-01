@@ -451,14 +451,10 @@ const CODEX_LEFT_OUT_OPENINGS: &[(signal_flow::LeaveOut, &str)] = &[
 
 impl PromptsThroughHerdrSocket for HerdrCli {
     fn herdr_session_socket<N: Textual>(&self, input: N) -> Result<String, String> {
-        use crate::caller::KnowsHerdrServers;
-        let herdr_session_name = input.text();
-        self.herdr_sessions()
-            .ok_or_else(|| "Herdr sessions could not be listed".to_owned())?
-            .into_iter()
-            .find(|session| session.name == herdr_session_name)
-            .map(|session| session.socket.display().to_string())
-            .ok_or_else(|| "Herdr lists no socket for the pane's session".to_owned())
+        use crate::observe_agent::LocatesHerdrSession;
+        self.session_socket(&input.text())
+            .map(|socket| socket.display().to_string())
+            .ok_or_else(|| "No configured socket for the pane's Herdr session".to_owned())
     }
 }
 

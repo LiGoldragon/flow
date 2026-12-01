@@ -151,16 +151,20 @@ fn one_constructor_gives_actual_and_rehearsal_the_same_argv_shape() {
         .unwrap();
     for harness in [HarnessKind::Claude, HarnessKind::Codex] {
         let launch = Fixture::launch(harness.clone());
-        let actual = herdr.command_line(
-            &herdr
-                .harness_command(&launch, Fixture::actual_resources(&harness), &tail)
-                .unwrap(),
-        );
-        let rehearsed = herdr.command_line(
-            &herdr
-                .harness_command(&launch, HarnessCommandResources::rehearsal(&harness), &tail)
-                .unwrap(),
-        );
+        let actual = herdr
+            .command_line(
+                &herdr
+                    .harness_command(&launch, Fixture::actual_resources(&harness), &tail)
+                    .unwrap(),
+            )
+            .expect("fixture Herdr command");
+        let rehearsed = herdr
+            .command_line(
+                &herdr
+                    .harness_command(&launch, HarnessCommandResources::rehearsal(&harness), &tail)
+                    .unwrap(),
+            )
+            .expect("fixture Herdr command");
         assert_eq!(Fixture::substitute(rehearsed, &harness), actual);
         let tail_at = actual
             .windows(tail.len())
@@ -397,7 +401,7 @@ fn all_efforts_are_rendered_once_and_harness_default_is_omitted() {
                     &Vec::new(),
                 )
                 .unwrap();
-            let words = herdr.command_line(&command);
+            let words = herdr.command_line(&command).expect("fixture Herdr command");
             let settings: Vec<_> = words
                 .iter()
                 .enumerate()

@@ -250,7 +250,14 @@ impl ConfiguredStore {
             ),
             lease: flow_ethos::Lease(lease),
             presentation_prompt_option: None,
-            herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+            herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+            herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                defaults
+                    .home
+                    .join("herdr-config")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
         }
     }
 

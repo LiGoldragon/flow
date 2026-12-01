@@ -170,10 +170,80 @@ impl LocatesNativeTranscripts for HerdrCli {
     }
 }
 
+/// The named Herdr server this Nexus is configured to use.
+#[derive(Clone, Debug)]
+pub(crate) struct NamedHerdr {
+    pub(crate) session: String,
+    pub(crate) root: PathBuf,
+    pub(crate) socket: PathBuf,
+}
+
+pub(crate) trait DeclaresHerdr: Sized {
+    fn from_nexus(nexus: &meta_signal_flow::ConfigureNexus) -> Option<Self>;
+}
+
+impl DeclaresHerdr for NamedHerdr {
+    fn from_nexus(nexus: &meta_signal_flow::ConfigureNexus) -> Option<Self> {
+        let session = &nexus.herdr_session_name.0;
+        let root = PathBuf::from(&nexus.herdr_config_root.0);
+        if !root.is_absolute()
+            || root
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir))
+            || nexus.herdr_config_root.0.contains('\0')
+            || session.is_empty()
+            || session.len() > 64
+            || matches!(session.as_str(), "." | ".." | "default")
+            || !session
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        {
+            return None;
+        }
+        let socket = root
+            .join("herdr")
+            .join("sessions")
+            .join(session)
+            .join("herdr.sock");
+        Some(Self {
+            root,
+            session: session.clone(),
+            socket,
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum HerdrTarget {
+    Unconfigured,
+    Named(NamedHerdr),
+    #[cfg(test)]
+    Fixture,
+}
+
+pub(crate) trait PlacesHerdr {
+    fn configured_socket(&self, session: &str) -> Option<PathBuf>;
+    fn place_herdr(&self, target: HerdrTarget);
+}
+
+impl PlacesHerdr for HerdrCli {
+    fn configured_socket(&self, session: &str) -> Option<PathBuf> {
+        match self.target.current().as_ref() {
+            HerdrTarget::Named(route) if route.session == session => Some(route.socket.clone()),
+            _ => None,
+        }
+    }
+
+    fn place_herdr(&self, target: HerdrTarget) {
+        self.target.replace(target);
+    }
+}
+
 /// The production Herdr roster reader.
 pub struct HerdrCli {
     pub(crate) session_streams: session_stream::SessionStreams,
     pub(crate) executable: PathBuf,
+    pub(crate) target: Live<HerdrTarget>,
     pub(crate) flow_id_executable: PathBuf,
     /// The flows directory under the configured source root.
     pub(crate) flows_root: crate::live::Live<PathBuf>,
@@ -225,6 +295,10 @@ impl Default for HerdrCli {
         Self {
             session_streams: Default::default(),
             executable: PathBuf::from("herdr"),
+            #[cfg(not(test))]
+            target: Live::holding(HerdrTarget::Unconfigured),
+            #[cfg(test)]
+            target: Live::holding(HerdrTarget::Fixture),
             flow_id_executable: PathBuf::from("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
             codex_endpoints: Live::holding(CodexEndpoints {
@@ -565,6 +639,7 @@ impl ConfiguresHerdrCli for HerdrCli {
         Self {
             session_streams: Default::default(),
             executable,
+            target: Live::holding(HerdrTarget::Fixture),
             flow_id_executable: fixture_root.join("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
             codex_endpoints: Live::holding(CodexEndpoints {
@@ -896,18 +971,18 @@ impl ReadsHerdrPanes for HerdrCli {
 impl crate::caller::KnowsHerdrServers for HerdrCli {
     /// `herdr session list --json` names each session with its socket.
     fn herdr_sessions(&self) -> Option<Vec<crate::caller::HerdrSession>> {
+        let target = self.target.current();
         let listing = HerdrCommand::ListSessions.emit(self).json().ok()?;
-        listing
-            .get("sessions")?
-            .as_array()?
-            .iter()
-            .map(|session| {
-                Some(crate::caller::HerdrSession {
-                    name: session.get("name")?.as_str()?.to_owned(),
-                    socket: PathBuf::from(session.get("socket_path")?.as_str()?),
-                })
-            })
-            .collect()
+        let mut sessions = listing.sessions_in_listing()?;
+        match target.as_ref() {
+            HerdrTarget::Named(route) => {
+                sessions.retain(|item| item.name == route.session && item.socket == route.socket);
+                (sessions.len() == 1).then_some(sessions)
+            }
+            HerdrTarget::Unconfigured => None,
+            #[cfg(test)]
+            HerdrTarget::Fixture => Some(sessions),
+        }
     }
 }
 
@@ -1550,6 +1625,37 @@ pub(crate) trait ReadsHerdrUntilCancelled {
     ) -> Result<PaneClose, crate::observation_lifetime::ObservationCancellationCause>;
 }
 
+#[cfg(test)]
+trait ReadsFixtureSessionUntil {
+    fn fixture_session_socket_until(
+        &self,
+        session: &str,
+        cancellation: &crate::observation_lifetime::ObservationCancellation,
+    ) -> Result<Option<PathBuf>, crate::observation_lifetime::ObservationCancellationCause>;
+}
+
+#[cfg(test)]
+impl ReadsFixtureSessionUntil for HerdrCli {
+    fn fixture_session_socket_until(
+        &self,
+        session: &str,
+        cancellation: &crate::observation_lifetime::ObservationCancellation,
+    ) -> Result<Option<PathBuf>, crate::observation_lifetime::ObservationCancellationCause> {
+        let Some(output) = self.output_until(&HerdrCommand::ListSessions, cancellation)? else {
+            return Ok(None);
+        };
+        Ok(serde_json::from_slice::<serde_json::Value>(&output)
+            .ok()
+            .and_then(|listing| listing.sessions_in_listing())
+            .and_then(|sessions| {
+                sessions
+                    .into_iter()
+                    .find(|listed| listed.name == session)
+                    .map(|listed| listed.socket)
+            }))
+    }
+}
+
 impl ReadsHerdrUntilCancelled for HerdrCli {
     fn output_until(
         &self,
@@ -1570,18 +1676,15 @@ impl ReadsHerdrUntilCancelled for HerdrCli {
         session: &str,
         cancellation: &crate::observation_lifetime::ObservationCancellation,
     ) -> Result<Option<PathBuf>, crate::observation_lifetime::ObservationCancellationCause> {
-        let Some(output) = self.output_until(&HerdrCommand::ListSessions, cancellation)? else {
-            return Ok(None);
-        };
-        Ok(serde_json::from_slice::<serde_json::Value>(&output)
-            .ok()
-            .and_then(|listing| listing.sessions_in_listing())
-            .and_then(|sessions| {
-                sessions
-                    .into_iter()
-                    .find(|listed| listed.name == session)
-                    .map(|listed| listed.socket)
-            }))
+        use crate::observation_lifetime::CancelsObservation;
+        if let Some(cause) = cancellation.cause() {
+            return Err(cause);
+        }
+        #[cfg(test)]
+        if matches!(self.target.current().as_ref(), HerdrTarget::Fixture) {
+            return self.fixture_session_socket_until(session, cancellation);
+        }
+        Ok(self.configured_socket(session))
     }
 
     fn pane_ownership_until(

@@ -7464,6 +7464,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 )
             }
             ConfigurationChange::Nexus(nexus) => {
+                use crate::herdr::DeclaresHerdr;
+                if crate::herdr::NamedHerdr::from_nexus(&nexus).is_none() {
+                    return Err(StoreError::StateInvariant);
+                }
                 if nexus
                     .first_codex_endpoint
                     .model_name_vector
@@ -9679,6 +9683,10 @@ mod tests {
             config
                 .configure_change(meta_signal_flow::ConfigurationChange::Nexus(
                     meta_signal_flow::ConfigureNexus {
+                        herdr_config_root: meta_signal_flow::HerdrConfigRoot(format!(
+                            "{}/herdr-test-config",
+                            settings.source_root
+                        )),
                         source_root: flow_ethos::SourceRoot(settings.source_root),
                         first_codex_endpoint: settings.stable_codex,
                         second_codex_endpoint: settings.next_codex,
@@ -9698,7 +9706,7 @@ mod tests {
                         ),
                         lease: flow_ethos::Lease(60),
                         presentation_prompt_option: None,
-                        herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+                        herdr_session_name: signal_flow::HerdrSessionName("fixture-herdr".into()),
                     },
                 ))
                 .expect("configuration commits");
@@ -10893,6 +10901,10 @@ mod tests {
         configuration
             .configure_change(meta_signal_flow::ConfigurationChange::Nexus(
                 meta_signal_flow::ConfigureNexus {
+                    herdr_config_root: meta_signal_flow::HerdrConfigRoot(format!(
+                        "{}/herdr-test-config",
+                        settings.source_root
+                    )),
                     source_root: flow_ethos::SourceRoot(settings.source_root),
                     first_codex_endpoint: settings.stable_codex,
                     second_codex_endpoint: settings.next_codex,
@@ -10909,7 +10921,7 @@ mod tests {
                     ),
                     lease: flow_ethos::Lease(60),
                     presentation_prompt_option: None,
-                    herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+                    herdr_session_name: signal_flow::HerdrSessionName("fixture-herdr".into()),
                 },
             ))
             .expect("nexus configuration commits");
@@ -11054,6 +11066,10 @@ mod tests {
         config
             .configure_change(meta_signal_flow::ConfigurationChange::Nexus(
                 meta_signal_flow::ConfigureNexus {
+                    herdr_config_root: meta_signal_flow::HerdrConfigRoot(format!(
+                        "{}/herdr-test-config",
+                        settings.source_root
+                    )),
                     source_root: flow_ethos::SourceRoot(settings.source_root),
                     first_codex_endpoint: settings.stable_codex,
                     second_codex_endpoint: settings.next_codex,
@@ -11071,7 +11087,7 @@ mod tests {
                     ),
                     lease: flow_ethos::Lease(60),
                     presentation_prompt_option: None,
-                    herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+                    herdr_session_name: signal_flow::HerdrSessionName("fixture-herdr".into()),
                 },
             ))
             .expect("configuration commits");

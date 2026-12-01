@@ -133,7 +133,15 @@ fn inspect_answers_the_metaflow_whole() {
                 ),
                 lease: flow_ethos::Lease(60),
                 presentation_prompt_option: None,
-                herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+                herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+                herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                    fixture
+                        .directory
+                        .path()
+                        .join("herdr-config")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
             },
         ))
         .expect("Nexus configured");

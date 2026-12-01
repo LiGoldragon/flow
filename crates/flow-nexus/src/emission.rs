@@ -341,17 +341,101 @@ impl SpeaksHarness for ClaudeSessionStart {
     }
 }
 
-/// The whole command line a Herdr command runs as: the executable, then its
-/// words. A rehearsal shows it; an emission runs it.
+/// One prepared Herdr child, shared by both execution paths and rehearsal.
+struct PreparedHerdrCommand {
+    words: Vec<String>,
+    root: Option<std::path::PathBuf>,
+}
+
+impl PreparedHerdrCommand {
+    const OVERRIDES: [&'static str; 3] = [
+        "HERDR_SESSION",
+        "HERDR_SOCKET_PATH",
+        "HERDR_CLIENT_SOCKET_PATH",
+    ];
+}
+
+trait PreparesHerdrCommand {
+    fn prepare_herdr(&self, command: &HerdrCommand) -> Result<PreparedHerdrCommand, String>;
+}
+
+impl PreparesHerdrCommand for HerdrCli {
+    fn prepare_herdr(&self, command: &HerdrCommand) -> Result<PreparedHerdrCommand, String> {
+        use crate::herdr::HerdrTarget;
+        use crate::live::HoldsLiveValue;
+        let arguments = command.herdr_words();
+        let root = match self.target.current().as_ref() {
+            HerdrTarget::Unconfigured => return Err("Herdr placement is unconfigured".into()),
+            HerdrTarget::Named(route) => {
+                if let HerdrCommand::InSession(addressed) = command {
+                    if addressed.herdr_session_name.0 != route.session {
+                        return Err("Herdr command names another session".into());
+                    }
+                    if arguments
+                        .iter()
+                        .skip(2)
+                        .take_while(|word| *word != "--")
+                        .any(|word| {
+                            matches!(word.as_str(), "--session" | "--remote")
+                                || word.starts_with("--session=")
+                                || word.starts_with("--remote=")
+                        })
+                    {
+                        return Err("Herdr command carries a second route selector".into());
+                    }
+                }
+                Some(route.root.clone())
+            }
+            #[cfg(test)]
+            HerdrTarget::Fixture => None,
+        };
+        let words = std::iter::once(self.executable.to_string_lossy().into_owned())
+            .chain(arguments)
+            .collect();
+        Ok(PreparedHerdrCommand { words, root })
+    }
+}
+
+trait BuildsHerdrChild {
+    fn child(&self) -> Command;
+    fn rendered_words(self) -> Vec<String>;
+}
+
+impl BuildsHerdrChild for PreparedHerdrCommand {
+    fn child(&self) -> Command {
+        let mut child = Command::new(&self.words[0]);
+        child.args(&self.words[1..]);
+        if let Some(root) = &self.root {
+            child.env("XDG_CONFIG_HOME", root);
+            for key in Self::OVERRIDES {
+                child.env_remove(key);
+            }
+        }
+        child
+    }
+
+    fn rendered_words(self) -> Vec<String> {
+        let Some(root) = self.root else {
+            return self.words;
+        };
+        let mut prefix = vec!["env".into()];
+        for key in Self::OVERRIDES {
+            prefix.extend(["-u".into(), key.into()]);
+        }
+        prefix.push(format!("XDG_CONFIG_HOME={}", root.display()));
+        prefix.extend(self.words);
+        prefix
+    }
+}
+
 pub(crate) trait WritesHerdrCommandLine {
-    fn command_line(&self, command: &HerdrCommand) -> Vec<String>;
+    fn command_line(&self, command: &HerdrCommand) -> Result<Vec<String>, String>;
 }
 
 impl WritesHerdrCommandLine for HerdrCli {
-    fn command_line(&self, command: &HerdrCommand) -> Vec<String> {
-        std::iter::once(self.executable.to_string_lossy().into_owned())
-            .chain(command.herdr_words())
-            .collect()
+    fn command_line(&self, command: &HerdrCommand) -> Result<Vec<String>, String> {
+        self.prepare_herdr(command)
+            .map(|prepared| prepared.rendered_words())
     }
 }
 
@@ -400,8 +484,12 @@ impl ReadsPrintedText for std::process::ExitStatus {
 /// One `herdr` process: its words, its status and what it printed.
 impl Emittable<HerdrCli> for HerdrCommand {
     fn emit(&self, herdr: &HerdrCli) -> ProcessReply {
-        let child = match Command::new(&herdr.executable)
-            .args(self.herdr_words())
+        let prepared = match herdr.prepare_herdr(self) {
+            Ok(prepared) => prepared,
+            Err(error) => return ProcessReply::Unstarted(error),
+        };
+        let child = match prepared
+            .child()
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -437,8 +525,12 @@ impl Emittable<CancellableHerdr<'_>> for HerdrCommand {
         if cancellation.cause().is_some() {
             return ProcessReply::Cancelled;
         }
-        let mut child = match Command::new(&translator.herdr.executable)
-            .args(self.herdr_words())
+        let prepared = match translator.herdr.prepare_herdr(self) {
+            Ok(prepared) => prepared,
+            Err(error) => return ProcessReply::Unstarted(error),
+        };
+        let mut child = match prepared
+            .child()
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -817,5 +909,88 @@ impl SpeaksHerdrSocket for PromptAgentByName {
                 "text": self.prompt_text.0,
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod named_herdr_tests {
+    use super::*;
+    use crate::herdr::ReadsHerdrUntilCancelled;
+    use crate::herdr::{ConfiguresHerdrCli, HerdrTarget, NamedHerdr, PlacesHerdr};
+    use crate::observation_lifetime::CancelsObservation;
+    use crate::observe_agent::LocatesHerdrSession;
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    #[test]
+    fn configured_herdr_pins_commands_and_observation_to_one_root() {
+        let fixture = tempfile::tempdir().unwrap();
+        let client = HerdrCli::at("/fixture/bin/herdr".into(), fixture.path().join("flows"));
+        let root = fixture.path().join("dedicated");
+        let socket = root.join("herdr/sessions/new-seat/herdr.sock");
+        client.place_herdr(HerdrTarget::Named(NamedHerdr {
+            root: root.clone(),
+            session: "new-seat".into(),
+            socket: socket.clone(),
+        }));
+        let session = signal_flow::HerdrSessionName("new-seat".into());
+        let snapshot = HerdrCommand::in_session(&session, HerdrSessionCommand::Snapshot);
+        for command in [&snapshot, &HerdrCommand::ListSessions] {
+            let child = client.prepare_herdr(command).unwrap().child();
+            let mut env = child
+                .get_envs()
+                .collect::<std::collections::BTreeMap<_, _>>();
+            assert_eq!(
+                env.remove(OsStr::new("XDG_CONFIG_HOME")),
+                Some(Some(root.as_os_str()))
+            );
+            for name in PreparedHerdrCommand::OVERRIDES {
+                assert_eq!(env.remove(OsStr::new(name)), Some(None));
+            }
+            assert!(
+                env.is_empty(),
+                "unrelated child environment is not rewritten"
+            );
+        }
+        let command = client.command_line(&snapshot).unwrap();
+        assert_eq!(
+            &command[command.len() - 5..],
+            [
+                "/fixture/bin/herdr",
+                "--session",
+                "new-seat",
+                "api",
+                "snapshot"
+            ]
+        );
+        assert_eq!(client.session_socket("new-seat"), Some(socket.clone()));
+        assert_eq!(client.session_socket("old-seat"), None);
+        let stop =
+            crate::observation_lifetime::ObservationCancellation::open(Default::default()).unwrap();
+        assert_eq!(
+            client.session_socket_until("new-seat", &stop).unwrap(),
+            Some(socket)
+        );
+        assert_eq!(
+            client.session_socket_until("old-seat", &stop).unwrap(),
+            None
+        );
+
+        let old = signal_flow::HerdrSessionName("old-seat".into());
+        let snapshot_old = HerdrCommand::in_session(&old, HerdrSessionCommand::Snapshot);
+        assert!(matches!(
+            snapshot_old.emit(&client),
+            ProcessReply::Unstarted(_)
+        ));
+        let rename = HerdrSessionCommand::RenamePane(crate::generated::emission::RenamePane_Data {
+            herdr_pane_id: signal_flow::HerdrPaneId("pane".into()),
+            label: crate::generated::emission::Label("--session=old-seat".into()),
+        });
+        assert!(
+            client
+                .prepare_herdr(&HerdrCommand::in_session(&session, rename))
+                .is_err()
+        );
+        assert_eq!(client.executable, Path::new("/fixture/bin/herdr"));
     }
 }

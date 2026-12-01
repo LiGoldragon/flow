@@ -10850,6 +10850,53 @@ mod tests {
     }
 
     #[test]
+    fn serving_flat_effort_memory_is_refused_without_writing() {
+        use super::effort_configuration::{FAMILY, TABLE};
+        use super::metaflow_declaration::{
+            META_METAFLOW_CONFIGURATION_FAMILY, META_METAFLOW_CONFIGURATION_TABLE_NAME,
+        };
+        use sema_engine::{FamilyIdentity, FamilyName, SchemaHash, TableName, TableRegistration};
+
+        for (name, family, previous) in [
+            (TableName::new(TABLE), FAMILY, "flow-nexus-model-effort-v1"),
+            (
+                META_METAFLOW_CONFIGURATION_TABLE_NAME,
+                META_METAFLOW_CONFIGURATION_FAMILY,
+                "flow-nexus-meta-metaflow-configuration-v9",
+            ),
+        ] {
+            let fixture = StoreFixture::new();
+            fixture.configured();
+            let prior = TableRegistration::new(FamilyIdentity::new(
+                FamilyName::new(family),
+                SchemaHash::for_label(previous),
+                name,
+            ));
+            let encoded = rkyv::to_bytes::<rkyv::rancor::Error>(&prior).unwrap();
+            {
+                let database = redb::Database::open(fixture.path()).unwrap();
+                let write = database.begin_write().unwrap();
+                {
+                    let mut catalog = write.open_table(super::SEMA_CATALOG_TABLE).unwrap();
+                    catalog.insert(name.as_str(), encoded.as_slice()).unwrap();
+                }
+                write.commit().unwrap();
+            }
+            let before = std::fs::read(fixture.path()).unwrap();
+            assert!(
+                ConfigurationOnlyStore::open(&fixture.path()).is_err(),
+                "{previous}"
+            );
+            assert_eq!(std::fs::read(fixture.path()).unwrap(), before);
+            assert!(
+                FlowStore::open_configured(&fixture.path()).is_err(),
+                "{previous}"
+            );
+            assert_eq!(std::fs::read(fixture.path()).unwrap(), before);
+        }
+    }
+
+    #[test]
     fn refresh_mode_upgrade_admits_exact_v8_with_automatic_and_preserves_effort() {
         use super::effort_upgrade::{
             ConfigureMetaflowV8, LegacyEffortV8, StoredMetaMetaflowConfigurationV8,

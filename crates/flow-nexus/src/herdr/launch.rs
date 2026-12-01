@@ -3512,10 +3512,7 @@ printf '%s\n' "$alias"
                         vec!["-c".into(), format!("model_reasoning_effort={effort}")]
                     }
                 };
-                assert_eq!(
-                    words.windows(2).filter(|pair| *pair == expected).count(),
-                    1
-                );
+                assert_eq!(words.windows(2).filter(|pair| *pair == expected).count(), 1);
             }
         }
     }

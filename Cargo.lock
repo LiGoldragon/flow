@@ -306,7 +306,7 @@ dependencies = [
  "ethos-zero 29.0.0",
  "flow-ethos",
  "flow-place",
- "meta-signal-flow 0.108.0",
+ "meta-signal-flow 0.109.0",
  "protos",
  "rkyv",
  "signal",
@@ -337,7 +337,7 @@ dependencies = [
  "flow-place",
  "getrandom",
  "libc",
- "meta-signal-flow 0.108.0",
+ "meta-signal-flow 0.109.0",
  "meta-signal-flow 77.0.0",
  "meta-signal-flow-before-request-ids",
  "notify",
@@ -552,8 +552,8 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "0.108.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-flow?rev=8769a7f5c3fd1503eda360920fe50a42847454d9#8769a7f5c3fd1503eda360920fe50a42847454d9"
+version = "0.109.0"
+source = "git+file:///nix/store/fbqmapiiyciaghaj0rfm8g74n703cqc7-do15-meta.git?rev=e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83#e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",

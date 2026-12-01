@@ -36,7 +36,9 @@ use launch_reservation_owner::{
 };
 use unbegun_launch::{DescribesUnbegunLaunchTable, TracksUnbegunLaunches};
 pub(crate) mod leave_out_upgrade;
-use effort_configuration::{DeclaresEffortRange, NativeEffort, RegistersModelEfforts, StoredModelEffort};
+use effort_configuration::{
+    DeclaresEffortRange, NativeEffort, RegistersModelEfforts, StoredModelEffort,
+};
 pub(crate) mod current_seat;
 mod delivery_attempt_upgrade;
 pub mod delivery_retirement;
@@ -10828,20 +10830,13 @@ mod tests {
         assert_eq!(row.leave_outs, previous.configure_metaflow.leave_outs);
         assert_eq!(snapshot.model_efforts.len(), 8);
         for entry in snapshot.model_efforts {
-            assert_eq!(
-                entry.effort,
-                if entry.model == signal_flow::Model::Terra {
-                    meta_signal_flow::Effort::Low
-                } else {
-                    meta_signal_flow::Effort::Medium
-                }
-            );
+            assert_eq!(entry.effort, entry.model.seed_effort());
         }
         upgraded
             .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
                 meta_signal_flow::ModelEffort {
                     model: signal_flow::Model::Fable,
-                    effort: meta_signal_flow::Effort::High,
+                    effort: meta_signal_flow::Effort::Fable(meta_signal_flow::FableEffort::High),
                 },
             ))
             .unwrap();
@@ -10855,7 +10850,9 @@ mod tests {
 
     #[test]
     fn refresh_mode_upgrade_admits_exact_v8_with_automatic_and_preserves_effort() {
-        use super::effort_upgrade::{ConfigureMetaflowV8, StoredMetaMetaflowConfigurationV8};
+        use super::effort_upgrade::{
+            ConfigureMetaflowV8, LegacyEffortV8, StoredMetaMetaflowConfigurationV8,
+        };
         use super::metaflow_declaration::{
             META_METAFLOW_CONFIGURATION_FAMILY, META_METAFLOW_CONFIGURATION_TABLE_NAME,
         };
@@ -10879,7 +10876,7 @@ mod tests {
                 continuity: meta_signal_flow::Continuity::Maintained,
                 purpose: meta_signal_flow::Purpose("kept purpose".into()),
                 records: meta_signal_flow::Records(vec![]),
-                effort: meta_signal_flow::Effort::High,
+                effort: LegacyEffortV8::High,
             },
         };
         let table_name = META_METAFLOW_CONFIGURATION_TABLE_NAME.as_str();
@@ -10912,7 +10909,10 @@ mod tests {
             .iter()
             .find(|row| row.address == address)
             .unwrap();
-        assert_eq!(row.effort, meta_signal_flow::Effort::High);
+        assert_eq!(
+            row.effort,
+            meta_signal_flow::Effort::Fable(meta_signal_flow::FableEffort::High)
+        );
         assert_eq!(row.refresh_mode, meta_signal_flow::RefreshMode::Automatic);
         assert_eq!(row.purpose, previous.configure_metaflow.purpose);
         assert_eq!(row.root_option, previous.configure_metaflow.root_option);

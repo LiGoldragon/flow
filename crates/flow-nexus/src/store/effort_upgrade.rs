@@ -48,6 +48,38 @@ impl MemoryDefinition for StoredMetaMetaflowConfigurationV7 {
 }
 /// The pre-RefreshMode declaration archives exactly as meta 0.91 wrote it.
 pub(crate) const SCHEMA_V8: &str = "flow-nexus-meta-metaflow-configuration-v8";
+/// The pre-RefreshMode flat archive, separate from the current model type.
+#[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LegacyEffortV8 {
+    Default,
+    High,
+    Medium,
+    Low,
+}
+
+trait RestoresEffort {
+    fn for_model(&self, model: &signal_flow::Model) -> Effort;
+}
+
+impl RestoresEffort for LegacyEffortV8 {
+    fn for_model(&self, model: &signal_flow::Model) -> Effort {
+        use super::effort_configuration::{DeclaresEffortRange, NativeEffort};
+
+        let native = match self {
+            Self::Default => return Effort::Default,
+            Self::High => "high",
+            Self::Medium => "medium",
+            Self::Low => "low",
+        };
+        model
+            .declared_effort_range()
+            .effort_vector
+            .into_iter()
+            .find(|choice| choice.native_effort() == native)
+            .expect("the declared model has every v8 explicit effort")
+    }
+}
+
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ConfigureMetaflowV8 {
     pub address: Address,
@@ -60,7 +92,7 @@ pub(crate) struct ConfigureMetaflowV8 {
     pub continuity: Continuity,
     pub purpose: Purpose,
     pub records: Records,
-    pub effort: Effort,
+    pub effort: LegacyEffortV8,
 }
 #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoredMetaMetaflowConfigurationV8 {
@@ -85,6 +117,7 @@ impl UpgradeFrom<StoredMetaMetaflowConfigurationV8> for StoredMetaMetaflowConfig
     type Refusal = std::convert::Infallible;
     fn upgrade_from(before: StoredMetaMetaflowConfigurationV8) -> Decision<Self, Self::Refusal> {
         let before = before.configure_metaflow;
+        let effort = before.effort.for_model(&before.address.model);
         Decision::Ready(Self {
             configure_metaflow: ConfigureMetaflow {
                 address: before.address,
@@ -98,7 +131,7 @@ impl UpgradeFrom<StoredMetaMetaflowConfigurationV8> for StoredMetaMetaflowConfig
                 refresh_mode: RefreshMode::Automatic,
                 purpose: before.purpose,
                 records: before.records,
-                effort: before.effort,
+                effort,
             },
         })
     }

@@ -3,7 +3,10 @@
 use super::metaflow_declaration::ReadsMetaflowDeclarations;
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::StoredModelEffort;
-use meta_signal_flow::{Effort, ModelEffort};
+use meta_signal_flow::{
+    AstraEffort, Effort, FableEffort, HaikuEffort, LunaEffort, ModelEffort, ModelEffortRange,
+    Native, OpusEffort, SolEffort, SonnetEffort, TerraEffort,
+};
 use sema_engine::{
     Assertion, Engine, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan,
     RecordKey, SchemaHash, TableDescriptor, TableName, TableReference,
@@ -12,7 +15,7 @@ use signal_flow::{Address, Model};
 
 pub(crate) const TABLE: &str = "flow_nexus_model_effort";
 pub(crate) const FAMILY: &str = "flow-nexus-model-effort";
-pub(crate) const SCHEMA: &str = "flow-nexus-model-effort-v1";
+pub(crate) const SCHEMA: &str = "flow-nexus-model-effort-v2";
 
 impl EngineRecord for StoredModelEffort {
     fn record_key(&self) -> RecordKey {
@@ -21,7 +24,7 @@ impl EngineRecord for StoredModelEffort {
 }
 impl MemoryDefinition for StoredModelEffort {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(SCHEMA)
@@ -55,16 +58,7 @@ impl RegistersModelEfforts for StoredModelEffort {
                 .records()
                 .is_empty()
             {
-                let effort = match model {
-                    Model::Terra => Effort::Low,
-                    Model::Fable
-                    | Model::Opus
-                    | Model::Sonnet
-                    | Model::Haiku
-                    | Model::Astra
-                    | Model::Sol
-                    | Model::Luna => Effort::Medium,
-                };
+                let effort = model.seed_effort();
                 engine.assert(Assertion::new(
                     table,
                     Self {
@@ -77,22 +71,90 @@ impl RegistersModelEfforts for StoredModelEffort {
     }
 }
 
-/// The existing launch wire carries native effort text; empty text means
-/// the harness chooses its own default and its setting is omitted.
+/// A model owns its qualified native name, concrete choices, and initial default.
+pub(crate) trait DeclaresEffortRange {
+    fn declared_effort_range(&self) -> ModelEffortRange;
+    fn seed_effort(&self) -> Effort;
+}
+
+/// The native launch wire carries text; only Default omits the setting.
 pub(crate) trait NativeEffort {
     fn native_effort(&self) -> &'static str;
+    fn check_model(&self, expected: &Model) -> Result<(), StoreError>;
 }
-impl NativeEffort for Effort {
-    fn native_effort(&self) -> &'static str {
-        match self {
-            Self::Default => "",
-            Self::High => "high",
-            Self::Medium => "medium",
-            Self::Low => "low",
-            Self::ExtraHigh => "xhigh",
+
+macro_rules! declares_model_efforts {
+    ($($model:ident $effort:ident $native:literal $seed:ident {
+        $($choice:ident => $spelling:literal),+ $(,)?
+    })+) => {
+        impl DeclaresEffortRange for Model {
+            fn declared_effort_range(&self) -> ModelEffortRange {
+                match self {
+                    $(Self::$model => ModelEffortRange {
+                        model: self.clone(),
+                        native: Native($native.into()),
+                        effort_vector: vec![$(Effort::$model($effort::$choice)),+],
+                    }),+
+                }
+            }
+
+            fn seed_effort(&self) -> Effort {
+                match self {
+                    $(Self::$model => Effort::$model($effort::$seed)),+
+                }
+            }
         }
+
+        impl NativeEffort for Effort {
+            fn native_effort(&self) -> &'static str {
+                match self {
+                    Self::Default => "",
+                    $($(Self::$model($effort::$choice) => $spelling,)+)+
+                }
+            }
+
+            fn check_model(&self, expected: &Model) -> Result<(), StoreError> {
+                if matches!((self, expected),
+                    (Self::Default, _) $(| (Self::$model(_), Model::$model))+
+                ) {
+                    Ok(())
+                } else {
+                    Err(StoreError::EffortModelMismatch(expected.clone()))
+                }
+            }
+        }
+    };
+}
+
+// Exact IDs, not family aliases. Claude Code's model table and the pinned
+// Codex 0.171.0 catalog declare these levels; they are not turn receipts.
+declares_model_efforts! {
+    Fable FableEffort "claude-fable-5-2" Medium {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max"
+    }
+    Opus OpusEffort "claude-opus-5-5" Medium {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max"
+    }
+    Sonnet SonnetEffort "claude-sonnet-5-5" Medium {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max"
+    }
+    Haiku HaikuEffort "claude-haiku-5-5" Medium {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max"
+    }
+    Astra AstraEffort "gpt-6.2-astra" Medium {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max", Ultra => "ultra"
+    }
+    Sol SolEffort "gpt-6.2-sol" Medium {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max", Ultra => "ultra"
+    }
+    Luna LunaEffort "gpt-6-luna" Medium {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max"
+    }
+    Terra TerraEffort "gpt-6.1-terra" Low {
+        Low => "low", Medium => "medium", High => "high", ExtraHigh => "xhigh", Max => "max", Ultra => "ultra"
     }
 }
+
 pub(crate) trait ReadsEffort {
     fn configured_effort(&self, address: &Address) -> Result<String, StoreError>;
 }
@@ -115,6 +177,7 @@ impl ReadsEffort for FlowStore {
             }
             effort => effort,
         };
+        effort.check_model(&address.model)?;
         Ok(effort.native_effort().to_owned())
     }
 }

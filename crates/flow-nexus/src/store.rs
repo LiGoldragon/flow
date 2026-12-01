@@ -18,7 +18,7 @@ pub(crate) mod counters;
 mod created_pane;
 pub mod delivery;
 pub(crate) mod down;
-pub(crate) mod effort_configuration;
+pub(crate) pub(crate) mod effort_configuration;
 pub(crate) mod effort_upgrade;
 mod event_upgrade;
 pub mod events;
@@ -36,7 +36,7 @@ use launch_reservation_owner::{
 };
 use unbegun_launch::{DescribesUnbegunLaunchTable, TracksUnbegunLaunches};
 pub(crate) mod leave_out_upgrade;
-use effort_configuration::{RegistersModelEfforts, StoredModelEffort};
+use effort_configuration::{DeclaresEffortRange, NativeEffort, RegistersModelEfforts, StoredModelEffort};
 pub(crate) mod current_seat;
 mod delivery_attempt_upgrade;
 pub mod delivery_retirement;
@@ -1664,6 +1664,10 @@ pub enum StoreError {
     ConfigurationReadViewChanged,
     #[error("a configuration declaration names one key twice")]
     DuplicateConfigurationEntry,
+    #[error("effort is not of model {0:?}")]
+    EffortModelMismatch(Model),
+    #[error("native model has no declared effort range: {0:?}")]
+    UndeclaredModelRange(ConfigureModel),
     #[error("handover configuration refused: {0:?}")]
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
     #[error("handover configuration upgrade failed: {0}")]
@@ -3567,6 +3571,20 @@ impl ManagesMetaflowState for FlowStore {
         &self,
         change: ConfigurationChange,
     ) -> Result<ConfigurationCommit, StoreError> {
+        if let ConfigurationChange::Models(models) = change {
+            // Fixtures can model transport/routing with synthetic native names.
+            // The actual meta dispatch never enters this fixture-only method.
+            return FlowStore::replace_configuration_family(
+                &self.engine,
+                self.meta_configuration_tables.models,
+                models
+                    .into_iter()
+                    .map(|model| StoredMetaModelConfiguration {
+                        configure_model: model,
+                    })
+                    .collect(),
+            );
+        }
         self.edit_configuration(
             ConfigurationEdit::Declare(Box::new(change)),
             &crate::context::NoContextComposer,
@@ -7245,7 +7263,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             Change::Kind(flow_kind) => metaflow.flow_kind = flow_kind,
             Change::Continuity(continuity) => metaflow.continuity = continuity,
             Change::RefreshMode(refresh_mode) => metaflow.refresh_mode = refresh_mode,
-            Change::Effort(effort) => metaflow.effort = effort,
+            Change::Effort(effort) => {
+                effort.check_model(&address.model)?;
+                metaflow.effort = effort;
+            }
             Change::Add(Element::SystemModule(identity)) => {
                 if !metaflow.system_modules.0.contains(&identity) {
                     resolved(&identity)?;
@@ -7492,22 +7513,35 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 )
             }
             ConfigurationChange::ModelEffort(model_effort) => {
+                model_effort.effort.check_model(&model_effort.model)?;
                 FlowStore::declare_configuration_entry(
                     engine,
                     tables.model_efforts,
                     StoredModelEffort { model_effort },
                 )
             }
-            ConfigurationChange::Models(models) => FlowStore::replace_configuration_family(
-                engine,
-                tables.models,
-                models
-                    .into_iter()
-                    .map(|model| StoredMetaModelConfiguration {
-                        configure_model: model,
-                    })
-                    .collect(),
-            ),
+            ConfigurationChange::Models(models) => {
+                if models.iter().enumerate().any(|(index, model)| {
+                    models[..index].iter().any(|seen| seen.model == model.model)
+                }) {
+                    return Err(StoreError::DuplicateConfigurationEntry);
+                }
+                for model in &models {
+                    if model.native != model.model.declared_effort_range().native {
+                        return Err(StoreError::UndeclaredModelRange(model.clone()));
+                    }
+                }
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.models,
+                    models
+                        .into_iter()
+                        .map(|model| StoredMetaModelConfiguration {
+                            configure_model: model,
+                        })
+                        .collect(),
+                )
+            }
             ConfigurationChange::Thresholds(thresholds) => FlowStore::replace_configuration_family(
                 engine,
                 tables.thresholds,
@@ -7519,6 +7553,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     .collect(),
             ),
             ConfigurationChange::Permaflow(metaflow) => {
+                metaflow.effort.check_model(&metaflow.address.model)?;
                 FlowStore::check_leave_outs(
                     engine,
                     tables,
@@ -7556,6 +7591,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             }
             ConfigurationChange::Metaflows(metaflows) => {
                 for metaflow in &metaflows {
+                    metaflow.effort.check_model(&metaflow.address.model)?;
                     FlowStore::check_leave_outs(
                         engine,
                         tables,

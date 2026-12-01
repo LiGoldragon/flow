@@ -1361,6 +1361,14 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         }
     }
 
+    fn inspect_model_effort(
+        &self,
+        model: &flow_ethos::Model,
+    ) -> Result<meta_signal_flow::ModelEffortRange, meta_signal_flow::Output> {
+        use store::effort_configuration::DeclaresEffortRange;
+        Ok(model.declared_effort_range())
+    }
+
     // A declared family replaces the committed family whole, and this Nexus
     // takes the changed configuration at once.
     fn configure(
@@ -3034,6 +3042,16 @@ impl ConfiguresFromMeta for RunningNexus {
             Err(store::StoreError::DuplicateConfigurationEntry) => {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::DuplicateEntry,
+                )
+            }
+            Err(store::StoreError::EffortModelMismatch(model)) => {
+                meta_signal_flow::Output::ConfigureRefused(
+                    meta_signal_flow::ConfigureRefusal::EffortModelMismatch(model),
+                )
+            }
+            Err(store::StoreError::UndeclaredModelRange(model)) => {
+                meta_signal_flow::Output::ConfigureRefused(
+                    meta_signal_flow::ConfigureRefusal::UndeclaredModelRange(model),
                 )
             }
             Err(store::StoreError::CodexModelsOverlap) => {

@@ -6,7 +6,6 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "__final": true,
         "lastModified": 1796098325,
         "narHash": "sha256-jCp7HVGSleU8uDRKeBmWYe9yk0hJrvgHAjdvP4eRC6M=",
         "ref": "refs/heads/registry-0108-private",

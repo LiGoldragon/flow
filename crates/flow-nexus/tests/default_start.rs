@@ -822,16 +822,18 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
     );
     let mut relative = configuration(home.path());
     relative.herdr_config_root = meta_signal_flow::HerdrConfigRoot("relative/replacement".into());
-    assert!(matches!(
-        meta_call(
-            &place,
-            &meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Nexus(
-                relative
-            )),
+    assert!(
+        matches!(
+            meta_call(
+                &place,
+                &meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Nexus(
+                    relative
+                )),
+            ),
+            meta_signal_flow::Output::ConfigureRefused(_)
         ),
-        meta_signal_flow::Output::ConfigureRefused(_),
-        "an invalid replacement may not disturb the configured root",
-    ));
+        "an invalid replacement may not disturb the configured root"
+    );
     let meta_signal_flow::Output::Configuration(now) =
         meta_call(&place, &meta_signal_flow::Input::Configuration)
     else {

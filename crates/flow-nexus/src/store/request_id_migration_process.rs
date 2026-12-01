@@ -996,6 +996,12 @@ fn actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without
         .expect("configuration reads for Message peer negative")
         .expect("configuration remains complete")
         .configured_nexus;
+    // The predecessor had no named Herdr root. This fresh test declaration
+    // supplies an explicit fixture placement, never a host fallback.
+    nexus_configuration.0.herdr_session_name =
+        signal_flow::HerdrSessionName("migration-fixture".into());
+    nexus_configuration.0.herdr_config_root =
+        meta_signal_flow::HerdrConfigRoot(home.path().join("herdr-config").display().to_string());
     nexus_configuration.0.message_nexus_binary_option = Some(flow_ethos::MessageNexusBinary(
         std::fs::canonicalize(std::env::current_exe().expect("test executable resolves"))
             .expect("test executable canonicalizes")

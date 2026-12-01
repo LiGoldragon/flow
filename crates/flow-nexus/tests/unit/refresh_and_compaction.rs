@@ -197,9 +197,8 @@ pub(super) fn staged_refresh_successor(fixture: &NexusFixture) -> StagedLaunch {
     let mut successor = fixture.staged_launch(SUCCESSOR_REQUEST, Some(CLAUDE_SEAT));
     successor.profile.address = seat_address();
     successor.profile.model_name = flow_ethos::ModelName("fixture-model".into());
-    // The refresh's successor opens in the session the Nexus declares.
-    fixture.declare_launch_session("default");
-    successor.profile.herdr_session_name = signal_flow::HerdrSessionName("default".into());
+    // staged_launch already declares fixture-session and binds this launch
+    // to that named test route; do not substitute Herdr's unnamed profile.
     successor.profile.remembering =
         signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1));
     successor.profile.instruction_prompt.0.clear();

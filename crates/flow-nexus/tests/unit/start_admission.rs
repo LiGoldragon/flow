@@ -121,8 +121,10 @@ fn a_start_waits_for_no_other_models_seat() {
     let fixture = NexusFixture::new();
     fixture.claims_flow_ids();
     let _ = fs::remove_file(&fixture.snapshot_program);
-    configure(&fixture, &[(Model::Astra, "gpt-6-astra")]);
-    let mut astra = seat(Aspect::Mind, Model::Astra, "gpt-6-astra", "astra-request");
+    // This independent-address fixture routes Astra through the known
+    // Codex test endpoint; production meta Configure enforces Astra's exact id.
+    configure(&fixture, &[(Model::Astra, "gpt-6-sol")]);
+    let mut astra = seat(Aspect::Mind, Model::Astra, "gpt-6-sol", "astra-request");
     astra.address.topic = flow_ethos::Topic("topics".into());
     assert_eq!(
         fixture.nexus.dispatch(Input::StartProfile(astra.clone())),

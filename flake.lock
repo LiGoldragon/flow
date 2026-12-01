@@ -8,11 +8,11 @@
       "locked": {
         "lastModified": 1796108142,
         "narHash": "sha256-gt65VRQH+ARcoQM4hxg3JHSSafa1s1uD9WdTJv4SLgU=",
-        "ref": "private/do15-model-effort-0c31a7",
+        "ref": "refs/heads/candidate/wako-prompt-effort-registry-0109-9fccfb",
         "rev": "ff9fddbc70cdad09bfa50aa4be73640378a240e5",
         "revCount": 138,
         "type": "git",
-        "url": "file:///nix/store/3wybamfj2bnj9fmab6n660rwqr2nrzzp-do15-build-base.git"
+        "url": "https://github.com/LiGoldragon/build-base.git"
       },
       "original": {
         "owner": "LiGoldragon",

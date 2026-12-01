@@ -18,7 +18,7 @@ pub(crate) mod counters;
 mod created_pane;
 pub mod delivery;
 pub(crate) mod down;
-pub(crate) pub(crate) mod effort_configuration;
+pub(crate) mod effort_configuration;
 pub(crate) mod effort_upgrade;
 mod event_upgrade;
 pub mod events;

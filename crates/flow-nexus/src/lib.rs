@@ -165,6 +165,7 @@ pub struct RunningNexus {
     /// replaces them at once ([`AppliesConfiguration`]).
     pub codex_endpoints: Live<CodexEndpoints>,
     pub herdr: herdr::HerdrCli,
+    pub(crate) native_prompt_receipt_wait: std::time::Duration,
     /// Composes through the Curriculum socket and presentation prompt the
     /// configuration names; a Configure replaces it at once.
     pub composer: Live<LaunchComposer>,
@@ -2440,13 +2441,27 @@ pub trait OpensRunningNexus {
     /// the Nexus starts unconfigured: the executable holds no configuration,
     /// and the configuration reaches it over the meta socket, a release
     /// replaying it there, and is applied as it commits.
+    #[cfg(test)]
     fn open(place: &place::Place) -> Result<Self, store::StoreError>
+    where
+        Self: Sized,
+    {
+        Self::open_with_receipt_wait(place, std::time::Duration::ZERO)
+    }
+
+    fn open_with_receipt_wait(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+    ) -> Result<Self, store::StoreError>
     where
         Self: Sized;
 }
 
 impl OpensRunningNexus for RunningNexus {
-    fn open(place: &place::Place) -> Result<Self, store::StoreError> {
+    fn open_with_receipt_wait(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+    ) -> Result<Self, store::StoreError> {
         use herdr::PlacesHerdr;
         use place::LaysOutPlace;
         let store_path = place.store();
@@ -2484,6 +2499,7 @@ impl OpensRunningNexus for RunningNexus {
             store: store.clone(),
             codex_endpoints: Live::holding(configured.codex_endpoints.clone()),
             herdr,
+            native_prompt_receipt_wait,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
             composer: Live::holding(configured.composer(store.clone())),
@@ -4667,6 +4683,7 @@ mod tests {
             });
             let store = Arc::new(store);
             let nexus = RunningNexus {
+                native_prompt_receipt_wait: std::time::Duration::ZERO,
                 store: store.clone(),
                 codex_endpoints: Live::holding(codex_endpoints.clone()),
                 herdr: HerdrCli::at(snapshot_program.clone(), flows_root)

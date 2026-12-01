@@ -507,12 +507,17 @@ fn place_argument(home: &Path, runtime: &Path, store: &Path) -> String {
                 .into_owned(),
         ),
     };
-    ConfigurationHome::under(None, Some(home.as_os_str()))
+    let file = ConfigurationHome::under(None, Some(home.as_os_str()))
         .expect("the configuration home")
         .place_file(&PlaceName::nexus_name(), &place.place_name)
-        .expect("the place file")
-        .write_place(&place)
-        .expect("the place file is written");
+        .expect("the place file");
+    file.write_place(&place).expect("the place file is written");
+    std::fs::write(
+        file.path
+            .with_file_name(crate::place::NATIVE_PROMPT_RECEIPT_WAIT_FILE),
+        "1000",
+    )
+    .expect("the typed launch wait is written");
     place.place_name.0
 }
 

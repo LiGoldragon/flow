@@ -10,6 +10,50 @@ pub use flow_place::{FindsFlowPlace, ReportsPlaceRefusal};
 use std::path::{Path, PathBuf};
 pub use translator::placement::{NexusName, Place, PlaceFileRefusal, PlaceName, Runtime, State};
 
+/// Flow-specific launch policy beside the shared placement datom. Clients
+/// and other Nexuses still read exactly the same placement contract.
+pub const NATIVE_PROMPT_RECEIPT_WAIT_FILE: &str = "flow-nexus-native-prompt-receipt-wait-ms.datom";
+
+pub trait ReadsNativePromptReceiptWait {
+    fn native_prompt_receipt_wait(&self) -> Result<std::time::Duration, String>;
+}
+
+impl ReadsNativePromptReceiptWait for PlaceName {
+    fn native_prompt_receipt_wait(&self) -> Result<std::time::Duration, String> {
+        use crate::generated::emission::Milliseconds;
+        use datom_codec::{Actualizing, Budget, Potential};
+        use protos::ReaderBudget;
+        use translator::place_file::{
+            ConfigurationHome, LocatesConfigurationHome, LocatesPlaceFile,
+        };
+
+        let home = ConfigurationHome::of_process().map_err(|refusal| refusal.report())?;
+        let path = home
+            .place_file(&Self::nexus_name(), self)
+            .map_err(|refusal| refusal.report())?
+            .path
+            .with_file_name(NATIVE_PROMPT_RECEIPT_WAIT_FILE);
+        let source = std::fs::read_to_string(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let mut budget = Budget {
+            remaining: 65_536,
+            reader: ReaderBudget::try_from(65_536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1_024,
+        };
+        let Milliseconds(milliseconds) = Potential::<Milliseconds>::from(source)
+            .actualize(&mut budget)
+            .map_err(|error| format!("{}: invalid Milliseconds: {error:?}", path.display()))?;
+        let duration = u64::try_from(milliseconds)
+            .ok()
+            .filter(|value| *value > 0)
+            .map(std::time::Duration::from_millis)
+            .filter(|duration| std::time::Instant::now().checked_add(*duration).is_some())
+            .ok_or_else(|| format!("{}: expected a positive representable wait", path.display()))?;
+        Ok(duration)
+    }
+}
+
 /// What a place lays out on disk.
 pub trait LaysOutPlace {
     /// The memory's file name in State.

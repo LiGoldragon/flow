@@ -1755,30 +1755,84 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
                     &self.store.faults,
                     crate::test_faults::CrashPoint::AfterFreshSubmission,
                 );
-                // A transport acceptance alone never names a native turn.
-                // Preserve it as ambiguous unless the harness positively
-                // receipts this exact launch and all submitted prompt parts.
-                use crate::herdr::launch::ObservesNativeTargetReceipt;
-                let result = match result {
-                    signal_flow::PromptDeliveryResult::Ambiguous(intent) => {
-                        match self.herdr.observe_native_target_receipt(&intent) {
-                            Ok(crate::generated::starter::StartupProgress::Received(receipt)) => {
-                                signal_flow::PromptDeliveryResult::Observed(receipt)
-                            }
-                            _ => signal_flow::PromptDeliveryResult::Ambiguous(intent),
-                        }
-                    }
-                    receipt => receipt,
-                };
-                if self.perform(Operation::Record(Record_Data::Delivered(result)))
+                // Commit the transport observation before waiting on any
+                // native evidence. An ACK can precede even the native Enter.
+                if self.perform(Operation::Record(Record_Data::Delivered(result.clone())))
                     != Outcome::Recorded
                 {
-                    return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
+                    return match result {
+                        signal_flow::PromptDeliveryResult::Ambiguous(_) => {
+                            self.unsettled_launch_refusal(&binding.launch_request_id.0)
+                        }
+                        _ => Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+                    };
                 }
-                self.confirmed(&binding.flow_id.0)
+                match result {
+                    signal_flow::PromptDeliveryResult::Observed(_) => {
+                        self.confirmed(&binding.flow_id.0)
+                    }
+                    signal_flow::PromptDeliveryResult::Ambiguous(intent) => {
+                        self.await_native_prompt_receipt(intent)
+                    }
+                }
             }
             outcome => Self::native_refused(NativeLaunchStage::Confirm, outcome),
         }
+    }
+}
+
+/// After an acknowledged transport, observe only. The pending launch keeps
+/// its address and pane if the place's wait ends without a native receipt.
+trait AwaitsNativePromptReceipt {
+    fn await_native_prompt_receipt(&self, intent: signal_flow::PromptDeliveryIntent) -> Output;
+}
+
+impl AwaitsNativePromptReceipt for RunningNexus {
+    fn await_native_prompt_receipt(&self, mut intent: signal_flow::PromptDeliveryIntent) -> Output {
+        use crate::HoldsStopRequest;
+        use crate::event_wait::AwaitsDescriptors;
+        use crate::generated::starter::StartupProgress;
+        use crate::herdr::launch::ObservesNativeTargetReceipt;
+        use std::time::{Duration, Instant};
+
+        let deadline = Instant::now() + self.native_prompt_receipt_wait;
+        let request = intent.launch_request_id.clone();
+        while !self.stopping.requested() {
+            match self.herdr.observe_native_target_receipt(&intent) {
+                Ok(StartupProgress::Received(receipt)) => {
+                    if self.perform(Operation::Record(Record_Data::Delivered(
+                        signal_flow::PromptDeliveryResult::Observed(receipt),
+                    ))) == Outcome::Recorded
+                    {
+                        return self.confirmed(&intent.flow_id.0);
+                    }
+                    break;
+                }
+                Ok(StartupProgress::Waiting(next)) if next != intent => {
+                    // When a transcript first appears, keep the exact
+                    // adopted cursor; this never issues another prompt.
+                    if self.perform(Operation::Record(Record_Data::Delivered(
+                        signal_flow::PromptDeliveryResult::Ambiguous(next.clone()),
+                    ))) != Outcome::Recorded
+                    {
+                        break;
+                    }
+                    intent = next;
+                }
+                _ => {}
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            // This is only the read cadence, not the give-up time. A stop
+            // request interrupts the observation without a native effect.
+            let next = deadline.min(now + Duration::from_millis(50));
+            if !matches!([self.stopping.descriptor()].ready(Some(next)), Ok(ready) if !ready[0]) {
+                break;
+            }
+        }
+        self.unsettled_launch_refusal(&request.0)
     }
 }
 

@@ -111,9 +111,14 @@ fn place_file(home: &Path, place_name: &str) -> PlaceFile {
 /// empty environment and the notify socket systemd would give it: its place
 /// is written to its place file, and it is started with its place's name.
 fn start(home: &Path, place: &Place, environment: &[(&str, &str)]) -> (StartedNexus, UnixDatagram) {
-    place_file(home, &place.place_name.0)
-        .write_place(place)
-        .expect("the place file is written");
+    let file = place_file(home, &place.place_name.0);
+    file.write_place(place).expect("the place file is written");
+    std::fs::write(
+        file.path
+            .with_file_name(flow_nexus::place::NATIVE_PROMPT_RECEIPT_WAIT_FILE),
+        "1000",
+    )
+    .expect("the typed launch wait is written");
     start_named(home, &place.place_name.0, environment)
 }
 

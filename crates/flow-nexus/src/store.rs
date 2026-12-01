@@ -102,6 +102,8 @@ pub(crate) use crate::generated::memory::{
     StoredMetaflowLock, StoredRole,
 };
 use address_hold::HoldsLaunchAddress;
+use codex_tool_policy::DescribesCodexToolPolicy;
+use crate::generated::memory::StoredCodexToolPolicy;
 use context_warnings::{
     ConfiguresContextWarnings, ContextWarningConfigurationTables, DescribesWarningRecord,
     HookConfigurationOrigin, ProjectsWarningPolicy, RegistersContextWarningConfiguration,
@@ -392,11 +394,21 @@ const RUNNING_TABLES: &[&str] = &[
 pub(crate) const FLOW_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FlowMemoryEra {
-    Current,
-    RequestIdPredecessor,
+pub(crate) struct FlowMemoryEra {
+    codex_policy: CodexCatalogEra,
+    request_id_predecessor: bool,
 }
-const FLOW_MEMORY_SCHEMA_VERSION: u64 = 2;
+
+/// These are two authored catalogs, not a family that may be missing at
+/// will. The State identity and the policy family change together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CodexCatalogEra {
+    BeforePolicy,
+    WithPolicy,
+}
+const FLOW_STATE_FAMILY: &str = "flow-nexus-state";
+const FLOW_STATE_SCHEMA_BEFORE_POLICY: &str = "flow-nexus-state-v2";
+const FLOW_STATE_SCHEMA_WITH_POLICY: &str = "flow-nexus-state-v3";
 const STATE_KEY: &str = "identity";
 const CONFIGURATION_KEY: &str = "configured";
 const RUNTIME_CONFIGURATION_KEY: &str = "runtime";
@@ -1197,17 +1209,102 @@ impl EngineRecord for FlowHerdrRouteRecord {
 
 impl MemoryDefinition for FlowStoreState {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(FLOW_MEMORY_SCHEMA_VERSION)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-state-v2")
+        SchemaHash::for_label(FLOW_STATE_SCHEMA_WITH_POLICY)
     }
 }
 
 impl EngineRecord for FlowStoreState {
     fn record_key(&self) -> RecordKey {
         RecordKey::new(STATE_KEY)
+    }
+}
+
+#[derive(Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+struct FlowStoreStateBeforePolicy {
+    next_flow_number: NextFlowNumber,
+}
+
+impl MemoryDefinition for FlowStoreStateBeforePolicy {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(2)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(FLOW_STATE_SCHEMA_BEFORE_POLICY)
+    }
+}
+
+trait EvolvesCodexPolicyCatalog: Sized {
+    fn of_state_registration(registration: &TableRegistration) -> Option<Self>;
+    fn state_descriptor(self) -> TableDescriptor<FlowStoreState>;
+    fn declare_policy(self, open: EngineOpen) -> EngineOpen;
+    fn evolve_policy(self, engine: &mut Engine) -> Result<(), StoreError>;
+}
+
+impl EvolvesCodexPolicyCatalog for CodexCatalogEra {
+    fn of_state_registration(registration: &TableRegistration) -> Option<Self> {
+        let identity = registration.identity();
+        if identity.table_name() != FLOW_STATE_TABLE_NAME.as_str()
+            || identity.family().as_str() != FLOW_STATE_FAMILY
+        {
+            return None;
+        }
+        let hash = identity.schema_hash();
+        if hash == FlowStoreStateBeforePolicy::schema_hash() {
+            Some(Self::BeforePolicy)
+        } else if hash == FlowStoreState::schema_hash() {
+            Some(Self::WithPolicy)
+        } else {
+            None
+        }
+    }
+
+    fn state_descriptor(self) -> TableDescriptor<FlowStoreState> {
+        let schema_hash = match self {
+            Self::BeforePolicy => FlowStoreStateBeforePolicy::schema_hash(),
+            Self::WithPolicy => FlowStoreState::schema_hash(),
+        };
+        let descriptor = TableDescriptor::new(
+            FLOW_STATE_TABLE_NAME,
+            FamilyName::new(FLOW_STATE_FAMILY),
+            schema_hash,
+        );
+        match self {
+            Self::BeforePolicy => descriptor,
+            Self::WithPolicy => descriptor.with_predecessor::<FlowStoreStateBeforePolicy>(),
+        }
+    }
+
+    fn declare_policy(self, open: EngineOpen) -> EngineOpen {
+        match self {
+            Self::BeforePolicy => open,
+            Self::WithPolicy => open.with_family(&StoredCodexToolPolicy::descriptor()),
+        }
+    }
+
+    fn evolve_policy(self, engine: &mut Engine) -> Result<(), StoreError> {
+        if self == Self::WithPolicy {
+            return Ok(());
+        }
+        let state = Self::WithPolicy.state_descriptor();
+        let inventory = engine.inspect_predecessor::<FlowStoreStateBeforePolicy, _>(&state)?;
+        let [(key, row)] = inventory.rows() else {
+            return Err(StoreError::StateInvariant);
+        };
+        if *key != RecordKey::new(STATE_KEY) || row.next_flow_number.0 <= 0 {
+            return Err(StoreError::StateInvariant);
+        }
+        let next = FlowStoreState { next_flow_number: row.next_flow_number.clone() };
+        let evolution = engine
+            .begin_atomic_evolution()
+            .evolve(inventory, state, vec![next])
+            .register(StoredCodexToolPolicy::descriptor(), Vec::new());
+        engine.commit_atomic_evolution(evolution)?;
+        Ok(())
     }
 }
 
@@ -1777,7 +1874,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             nexus,
             models: engine.register_table(StoredMetaModelConfiguration::descriptor())?,
             model_efforts: StoredModelEffort::register(engine)?,
-            codex_tools: codex_tool_policy::register(engine)?,
+            codex_tools: StoredCodexToolPolicy::register(engine)?,
             thresholds: engine.register_table(StoredMetaThresholdConfiguration::descriptor())?,
             send_servers: engine.register_table(
                 <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor(),
@@ -2139,12 +2236,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
     }
 
     fn open_in_place(path: &Path) -> Result<Self, StoreError> {
-        let recognized = FlowStore::recognize_flow_memory(path)?;
-        let state_descriptor = TableDescriptor::<FlowStoreState>::new(
-            FLOW_STATE_TABLE_NAME,
-            FamilyName::new("flow-nexus-state"),
-            SchemaHash::for_label("flow-nexus-state-v2"),
-        );
+        let existing = FlowStore::recognize_flow_memory_era(path)?;
+        let codex_era = existing.map_or(CodexCatalogEra::WithPolicy, |era| era.codex_policy);
+        let state_descriptor = codex_era.state_descriptor();
         let configuration_descriptor = TableDescriptor::new(
             FLOW_CONFIGURATION_TABLE_NAME,
             FamilyName::new("flow-nexus-configuration"),
@@ -2178,8 +2272,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         // Family identities are part of the open request, so Engine validates
         // them before its first durable write. Existing paths have already
         // passed the read-only Memory identity check above.
-        let mut engine = Engine::open(
-            EngineOpen::new(path, SchemaVersion::new(FLOW_SCHEMA_VERSION))
+        let engine_open = EngineOpen::new(path, SchemaVersion::new(FLOW_SCHEMA_VERSION))
                 .with_family(&state_descriptor)
                 .with_family(&configuration_descriptor)
                 .with_family(&runtime_configuration_descriptor)
@@ -2197,8 +2290,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_harness_hook_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_metaflows_descriptor)
-                .with_family(&meta_handover_descriptor),
-        )?;
+                .with_family(&meta_handover_descriptor);
+        let mut engine = Engine::open(codex_era.declare_policy(engine_open))?;
         // The Nexus 0.54.2 declared is upgraded before anything is
         // registered; the families a running store adds are upgraded when
         // the running Nexus opens it.
@@ -2215,19 +2308,20 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             .announce();
         }
         <FlowStore as effort_upgrade::UpgradesEffort>::upgrade_effort(&mut engine)?;
-        let state = engine.register_table(state_descriptor)?;
+        codex_era.evolve_policy(&mut engine)?;
+        let state = engine.register_table(CodexCatalogEra::WithPolicy.state_descriptor())?;
         let configuration = engine.register_table(configuration_descriptor)?;
         let runtime_configuration = engine.register_table(runtime_configuration_descriptor)?;
         let delivery_configuration = engine.register_table(delivery_configuration_descriptor)?;
         let nexus = engine.register_table(meta_nexus_descriptor)?;
         let meta_configuration_tables = MetaConfigurationTables {
-            context_warnings: ContextWarningConfigurationTables::register(&mut engine, if recognized { HookConfigurationOrigin::ExistingStore } else { HookConfigurationOrigin::NewStore })?,
+            context_warnings: ContextWarningConfigurationTables::register(&mut engine, if existing.is_some() { HookConfigurationOrigin::ExistingStore } else { HookConfigurationOrigin::NewStore })?,
             handover: <handover_configuration::StoredHandoverConfiguration as handover_configuration::UpgradesHandoverConfiguration>::upgrade_or_register(&mut engine)
                 .map_err(StoreError::HandoverConfigurationUpgrade)?,
             nexus,
             models: engine.register_table(meta_models_descriptor)?,
             model_efforts: StoredModelEffort::register(&mut engine)?,
-            codex_tools: codex_tool_policy::register(&mut engine)?,
+            codex_tools: StoredCodexToolPolicy::register(&mut engine)?,
             thresholds: engine.register_table(meta_thresholds_descriptor)?,
             send_servers: engine.register_table(meta_send_servers_descriptor)?,
             investigation: engine.register_table(meta_investigation_descriptor)?,
@@ -2240,7 +2334,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
-        if !recognized {
+        if existing.is_none() {
             engine.assert(Assertion::new(
                 state,
                 FlowStoreState {
@@ -2655,11 +2749,7 @@ impl OpensFlowStore for FlowStore {
             FlowRecord::schema_hash(),
         );
         let native_owner_proofs_descriptor = NativeOwnerProofRecord::descriptor();
-        let state_descriptor = TableDescriptor::<FlowStoreState>::new(
-            FLOW_STATE_TABLE_NAME,
-            FamilyName::new("flow-nexus-state"),
-            SchemaHash::for_label("flow-nexus-state-v2"),
-        );
+        let state_descriptor = era.codex_policy.state_descriptor();
         let metaflows_descriptor = <FlowStore as DescribesMetaflowTable>::metaflow_descriptor();
         let metaflow_processes_descriptor = TableDescriptor::<StoredMetaflowProcess>::new(
             METAFLOW_PROCESS_TABLE_NAME,
@@ -2816,7 +2906,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&restart_descriptor)
                 .with_family(&seat_birth_descriptor)
                 .with_family(&<handover::HandoverMemory as handover::DescribesHandoverTable>::descriptor());
-        if era == FlowMemoryEra::Current {
+        if !era.request_id_predecessor {
             engine_open = engine_open
                 .with_family(&logical_delivery_descriptors.request_ids)
                 .with_family(&logical_delivery_descriptors.deliver_calls)
@@ -2826,8 +2916,8 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&request_id_upgrade_descriptors.upgrade_assignments)
                 .with_family(&request_policy_descriptor);
         }
-        let mut engine = Engine::open(engine_open)?;
-        if era == FlowMemoryEra::RequestIdPredecessor {
+        let mut engine = Engine::open(era.codex_policy.declare_policy(engine_open))?;
+        if era.request_id_predecessor {
             let reminders = engine.register_table(reminders_descriptor.clone())?;
             let simplified_replies =
                 engine.register_table(logical_delivery_descriptors.simplified_replies.clone())?;
@@ -2914,9 +3004,10 @@ impl OpensFlowStore for FlowStore {
             &mut engine,
         )?;
 
+        era.codex_policy.evolve_policy(&mut engine)?;
         let flows = engine.register_table(flows_descriptor)?;
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
-        let state = engine.register_table(state_descriptor)?;
+        let state = engine.register_table(CodexCatalogEra::WithPolicy.state_descriptor())?;
         let metaflows = engine.register_table(metaflows_descriptor)?;
         let metaflow_processes = engine.register_table(metaflow_processes_descriptor)?;
         let metaflow_locks = engine.register_table(metaflow_locks_descriptor)?;
@@ -6065,7 +6156,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 context_warnings::PROGRESS_SCHEMA,
             ),
             "flow_nexus_flows" => return Some(("flow-nexus-flow", FlowRecord::schema_hash())),
-            "flow_nexus_state" => ("flow-nexus-state", "flow-nexus-state-v2"),
+            "flow_nexus_state" => (FLOW_STATE_FAMILY, FLOW_STATE_SCHEMA_WITH_POLICY),
+            codex_tool_policy::TABLE => (codex_tool_policy::FAMILY, codex_tool_policy::SCHEMA),
             "flow_nexus_configuration" => {
                 ("flow-nexus-configuration", "flow-nexus-configuration-v1")
             }
@@ -6533,10 +6625,17 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// The catalog of a configuration-only store or of a running store,
     /// whole: every table of the one and none other, or, as 0.53.0 wrote
     /// it, every table but the ones 0.53.1 added.
-    fn has_expected_flow_catalog(actual: &std::collections::BTreeSet<String>) -> bool {
+    fn has_expected_flow_catalog(
+        actual: &std::collections::BTreeSet<String>,
+        codex_era: CodexCatalogEra,
+    ) -> bool {
+        if actual.contains(codex_tool_policy::TABLE) != (codex_era == CodexCatalogEra::WithPolicy) {
+            return false;
+        }
         let is = |tables: &[&str]| {
             actual.iter().all(|name| {
                 name == effort_configuration::TABLE
+                    || (codex_era == CodexCatalogEra::WithPolicy && name == codex_tool_policy::TABLE)
                     || tables.contains(&name.as_str())
                     || name == context_warnings::POLICY_TABLE
                     || name == context_warnings::HOOK_TABLE
@@ -6693,7 +6792,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         reject: &dyn Fn(String) -> StoreError,
         earlier: &dyn Fn(u64) -> StoreError,
     ) -> Result<FlowMemoryEra, StoreError> {
-        use redb::{ReadableDatabase as _, ReadableTable as _};
+        use redb::{ReadableDatabase as _, ReadableTable as _, ReadableTableMetadata as _};
         let read = database
             .begin_read()
             .map_err(|error| reject(error.to_string()))?;
@@ -6744,6 +6843,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let mut registered_tables = std::collections::BTreeSet::new();
             let mut all_current = true;
             let mut all_request_id_predecessor = true;
+            let mut codex_era = None;
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
                 let (table_key, bytes) = entry.map_err(|error| reject(error.to_string()))?;
                 let table_key = table_key.value();
@@ -6754,9 +6854,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                                 "Flow family registration {table_key:?} cannot be read: {error}"
                             ))
                         })?;
-                all_current &= FlowStore::is_current_flow_registration(table_key, &registration);
-                all_request_id_predecessor &=
-                    FlowStore::is_request_id_predecessor_registration(table_key, &registration);
+                if table_key == FLOW_STATE_TABLE_NAME.as_str() {
+                    codex_era = CodexCatalogEra::of_state_registration(&registration);
+                    if codex_era.is_none() {
+                        return Err(reject("Flow State family registration is unauthored".into()));
+                    }
+                } else {
+                    all_current &= FlowStore::is_current_flow_registration(table_key, &registration);
+                    // The policy family belongs to the State era. It does not
+                    // determine whether the distinct request-ID family group
+                    // still needs its existing running-only evolution.
+                    if table_key != codex_tool_policy::TABLE {
+                        all_request_id_predecessor &=
+                            FlowStore::is_request_id_predecessor_registration(table_key, &registration);
+                    } else if !FlowStore::is_current_flow_registration(table_key, &registration) {
+                        return Err(reject(format!("unauthored family registration {table_key:?}")));
+                    }
+                }
                 if !all_current && !all_request_id_predecessor {
                     return Err(reject(format!(
                         "family registration {table_key:?} makes a mixed or unauthored Flow Memory v3 identity"
@@ -6764,15 +6878,24 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 }
                 registered_tables.insert(table_key.to_owned());
             }
-            if !FlowStore::has_expected_flow_catalog(&registered_tables) {
+            let codex_era = codex_era.ok_or_else(|| reject("Flow State family is absent".into()))?;
+            if !FlowStore::has_expected_flow_catalog(&registered_tables, codex_era) {
                 return Err(reject(
                     "family catalog is not a complete authored Flow Memory v3 configuration-only or running schema".into(),
                 ));
             }
-            match (all_current, all_request_id_predecessor) {
-                (true, false) | (true, true) => FlowMemoryEra::Current,
-                (false, true) => FlowMemoryEra::RequestIdPredecessor,
-                (false, false) => unreachable!("rejected during catalog walk"),
+            let policy_table = redb::TableDefinition::<String, &[u8]>::new(codex_tool_policy::TABLE);
+            // Sema materializes a family table lazily at the first row.
+            // A physical policy table without an authored catalog is never
+            // adopted by the predecessor evolution.
+            match (codex_era, read.open_table(policy_table)) {
+                (CodexCatalogEra::WithPolicy, Ok(_))
+                | (_, Err(redb::TableError::TableDoesNotExist(_))) => {}
+                _ => return Err(reject("Codex tool policy table does not match its catalog".into())),
+            }
+            FlowMemoryEra {
+                codex_policy: codex_era,
+                request_id_predecessor: !all_current && all_request_id_predecessor,
             }
         };
 
@@ -6780,6 +6903,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let table = read
                 .open_table(FLOW_STATE_RAW_TABLE)
                 .map_err(|error| reject(error.to_string()))?;
+            if table.len().map_err(|error| reject(error.to_string()))? != 1 {
+                return Err(reject("Flow State identity row is not singular".into()));
+            }
             let bytes = table
                 .get(STATE_KEY.to_owned())
                 .map_err(|error| reject(error.to_string()))?
@@ -7822,7 +7948,7 @@ impl ReadsFlowMemory for FlowStore {}
 #[cfg(test)]
 mod tests {
     use super::current_seat::RecordsCurrentSeats;
-    use super::{ReadsCreatedLaunchPane, RecordsCreatedLaunchPane};
+    use super::{EvolvesCodexPolicyCatalog, ReadsCreatedLaunchPane, RecordsCreatedLaunchPane};
     use crate::store::logical_delivery::{RecordsLogicalDeliveries, SimplifiedReplyBinding};
     use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 
@@ -11822,6 +11948,7 @@ mod tests {
                 .chain(
                     [
                         super::effort_configuration::TABLE,
+                        super::codex_tool_policy::TABLE,
                         super::context_warnings::POLICY_TABLE,
                         super::context_warnings::HOOK_TABLE,
                         super::context_warnings::PROGRESS_TABLE,
@@ -11838,6 +11965,131 @@ mod tests {
                 .map(|table| (*table).to_owned())
                 .collect::<std::collections::BTreeSet<_>>()
         );
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum PolicyCatalogEdit {
+        ServingPredecessor,
+        OlderStateWithPolicy,
+        NewStateWithoutPolicy,
+        UndeclaredPolicyIdentity,
+        OrphanPhysicalPolicyTable,
+    }
+
+    impl PolicyCatalogEdit {
+        fn apply(self, path: &std::path::Path) {
+            let database = redb::Database::open(path).unwrap();
+            let write = database.begin_write().unwrap();
+            {
+                let mut catalog = write.open_table(super::SEMA_CATALOG_TABLE).unwrap();
+                if matches!(self, Self::ServingPredecessor | Self::OlderStateWithPolicy | Self::OrphanPhysicalPolicyTable) {
+                    let identity = sema_engine::TableRegistration::new(
+                        super::CodexCatalogEra::BeforePolicy.state_descriptor().family_identity(),
+                    );
+                    let encoded = rkyv::to_bytes::<rkyv::rancor::Error>(&identity).unwrap();
+                    catalog
+                        .insert(super::FLOW_STATE_TABLE_NAME.as_str(), encoded.as_slice())
+                        .unwrap();
+                }
+                if matches!(self, Self::ServingPredecessor | Self::NewStateWithoutPolicy | Self::OrphanPhysicalPolicyTable) {
+                    assert!(catalog.remove(super::codex_tool_policy::TABLE).unwrap().is_some());
+                }
+                if matches!(self, Self::UndeclaredPolicyIdentity) {
+                    let identity = sema_engine::TableRegistration::new(sema_engine::FamilyIdentity::new(
+                        FamilyName::new(super::codex_tool_policy::FAMILY),
+                        SchemaHash::for_label("unwritten-codex-policy-schema"),
+                        TableName::new(super::codex_tool_policy::TABLE),
+                    ));
+                    let encoded = rkyv::to_bytes::<rkyv::rancor::Error>(&identity).unwrap();
+                    catalog.insert(super::codex_tool_policy::TABLE, encoded.as_slice()).unwrap();
+                }
+            }
+            if matches!(self, Self::OrphanPhysicalPolicyTable) {
+                drop(write.open_table(redb::TableDefinition::<String, &[u8]>::new(
+                    super::codex_tool_policy::TABLE,
+                )).unwrap());
+            }
+            write.commit().unwrap();
+        }
+    }
+
+    #[test]
+    fn codex_policy_catalog_boots_and_reopens_from_configuration_and_running_openers() {
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        let path = fixture.path();
+        for running in [false, true] {
+            if running {
+                drop(fixture.configured_store());
+            }
+            drop(ConfigurationOnlyStore::open(&path).unwrap());
+            let era = FlowStore::recognize_flow_memory_era(&path).unwrap().unwrap();
+            assert_eq!(era.codex_policy, super::CodexCatalogEra::WithPolicy);
+            assert!(!era.request_id_predecessor);
+        }
+    }
+
+    #[test]
+    fn codex_policy_catalog_upgrades_serving_predecessor_and_keeps_rows_on_reopen() {
+        use super::codex_tool_policy::HoldsCodexToolPolicy as _;
+        use super::memory_digest::DigestsMemory as _;
+        use super::WritesFlowStore as _;
+        let address = Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("policyUpgrade".into()),
+            model: Model::Sol,
+        };
+        for through_configuration in [true, false] {
+            let fixture = StoreFixture::new();
+            fixture.configured();
+            let store = fixture.configured_store();
+            let pending = store.reserve_start("prior history".into(), Origin::Unbound).unwrap();
+            let before = store.memory_digest().unwrap();
+            assert!(before.iter().any(|line| line.starts_with("flows ") && line.contains(&pending.flow_id)));
+            let config = store.configuration_snapshot().unwrap();
+            drop(store);
+
+            let path = fixture.path();
+            PolicyCatalogEdit::ServingPredecessor.apply(&path);
+            let era = FlowStore::recognize_flow_memory_era(&path).unwrap().unwrap();
+            assert_eq!(era.codex_policy, super::CodexCatalogEra::BeforePolicy);
+            if through_configuration {
+                drop(ConfigurationOnlyStore::open(&path).unwrap());
+            }
+            for _ in 0..2 {
+                let store = fixture.configured_store();
+                assert_eq!(store.memory_digest().unwrap(), before);
+                assert_eq!(store.configuration_snapshot().unwrap(), config);
+                assert_eq!(store.codex_tool_policy(&address).unwrap(), meta_signal_flow::CodexToolPolicy::NoGrant);
+            }
+            let era = FlowStore::recognize_flow_memory_era(&path).unwrap().unwrap();
+            assert_eq!(era.codex_policy, super::CodexCatalogEra::WithPolicy);
+        }
+    }
+
+    #[test]
+    fn codex_policy_catalog_refuses_mixed_partial_and_unauthored_pairs_byte_identically() {
+        for edit in [
+            PolicyCatalogEdit::OlderStateWithPolicy,
+            PolicyCatalogEdit::NewStateWithoutPolicy,
+            PolicyCatalogEdit::UndeclaredPolicyIdentity,
+            PolicyCatalogEdit::OrphanPhysicalPolicyTable,
+        ] {
+            let fixture = StoreFixture::new();
+            fixture.configured();
+            let path = fixture.path();
+            edit.apply(&path);
+            let bytes = fs::read(&path).unwrap();
+            for running in [false, true] {
+                let refused = if running {
+                    FlowStore::open_configured(&path).err()
+                } else {
+                    ConfigurationOnlyStore::open(&path).err()
+                };
+                assert!(matches!(refused, Some(super::StoreError::UnrecognizedMemory { .. })), "{edit:?}: {refused:?}");
+                assert_eq!(fs::read(&path).unwrap(), bytes, "{edit:?} was written");
+            }
+        }
     }
 
     #[test]
@@ -11993,13 +12245,13 @@ mod tests {
             })
             .map(|table| (*table).to_owned())
             .collect::<std::collections::BTreeSet<_>>();
-        assert!(super::FlowStore::has_expected_flow_catalog(&old_running));
+        assert!(super::FlowStore::has_expected_flow_catalog(&old_running, super::CodexCatalogEra::BeforePolicy));
         let mut missing_old = old_running.clone();
         assert!(missing_old.remove("flow_nexus_meta_heartbeat_configuration"));
-        assert!(!super::FlowStore::has_expected_flow_catalog(&missing_old));
+        assert!(!super::FlowStore::has_expected_flow_catalog(&missing_old, super::CodexCatalogEra::BeforePolicy));
         let mut foreign = old_running;
         assert!(foreign.insert("foreign_runtime_family".into()));
-        assert!(!super::FlowStore::has_expected_flow_catalog(&foreign));
+        assert!(!super::FlowStore::has_expected_flow_catalog(&foreign, super::CodexCatalogEra::BeforePolicy));
 
         drop(
             super::ConfigurationOnlyStore::open(&fixture.path())

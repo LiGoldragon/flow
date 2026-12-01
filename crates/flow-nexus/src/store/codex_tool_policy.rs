@@ -13,9 +13,13 @@ use sema_engine::{
 };
 use signal_flow::{Address, HarnessKind};
 
+pub(super) const TABLE: &str = "flow_nexus_codex_tool_policy";
+pub(super) const FAMILY: &str = "flow-nexus-codex-tool-policy";
+pub(super) const SCHEMA: &str = "flow-nexus-codex-tool-policy-v1";
+
 impl EngineRecord for StoredCodexToolPolicy {
     fn record_key(&self) -> RecordKey {
-        key(&self.codex_tool_policy_setting.address)
+        Self::key(&self.codex_tool_policy_setting.address)
     }
 }
 
@@ -25,22 +29,28 @@ impl MemoryDefinition for StoredCodexToolPolicy {
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-codex-tool-policy-v1")
+        SchemaHash::for_label(SCHEMA)
     }
 }
 
-pub(super) fn register(
-    engine: &mut Engine,
-) -> Result<TableReference<StoredCodexToolPolicy>, StoreError> {
-    Ok(engine.register_table(TableDescriptor::new(
-        TableName::new("flow_nexus_codex_tool_policy"),
-        FamilyName::new("flow-nexus-codex-tool-policy"),
-        StoredCodexToolPolicy::schema_hash(),
-    ))?)
+pub(super) trait DescribesCodexToolPolicy {
+    fn descriptor() -> TableDescriptor<StoredCodexToolPolicy>;
+    fn register(engine: &mut Engine) -> Result<TableReference<StoredCodexToolPolicy>, StoreError>;
+    fn key(address: &Address) -> RecordKey;
 }
 
-fn key(address: &Address) -> RecordKey {
-    RecordKey::new(FlowStore::address_record_key(address))
+impl DescribesCodexToolPolicy for StoredCodexToolPolicy {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(TableName::new(TABLE), FamilyName::new(FAMILY), Self::schema_hash())
+    }
+
+    fn register(engine: &mut Engine) -> Result<TableReference<Self>, StoreError> {
+        Ok(engine.register_table(Self::descriptor())?)
+    }
+
+    fn key(address: &Address) -> RecordKey {
+        RecordKey::new(FlowStore::address_record_key(address))
+    }
 }
 
 fn refused(reason: CodexToolPolicyRefusal) -> StoreError {
@@ -53,7 +63,7 @@ pub(super) fn require_no_grant(
     address: &Address,
 ) -> Result<(), StoreError> {
     if engine
-        .match_records(QueryPlan::key(tables.codex_tools, key(address)))?
+        .match_records(QueryPlan::key(tables.codex_tools, StoredCodexToolPolicy::key(address)))?
         .records()
         .is_empty()
     {
@@ -77,7 +87,7 @@ impl HoldsCodexToolPolicy for FlowStore {
     fn codex_tool_policy(&self, address: &Address) -> Result<CodexToolPolicy, StoreError> {
         let rows = self.engine.match_records(QueryPlan::key(
             self.meta_configuration_tables.codex_tools,
-            key(address),
+            StoredCodexToolPolicy::key(address),
         ))?;
         match rows.records() {
             [] => Ok(CodexToolPolicy::NoGrant),
@@ -127,7 +137,7 @@ impl HoldsCodexToolPolicy for FlowStore {
         }
         let table = self.meta_configuration_tables.codex_tools;
         if removing {
-            Self::remove_configuration_entry(&self.engine, table, key(address))
+            Self::remove_configuration_entry(&self.engine, table, StoredCodexToolPolicy::key(address))
         } else {
             Self::declare_configuration_entry(
                 &self.engine,

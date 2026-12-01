@@ -1,3 +1,19 @@
+# Codex tool policy preparation (not deployed)
+
+Sema schema v3 and Engine layout 7 remain unchanged. Flow recognizes two
+exact catalog shapes: State family `flow-nexus-state-v2` without the tool
+policy family, and State family `flow-nexus-state-v3` with the exact policy
+family. Opening a recognized predecessor takes one Sema atomic evolution:
+it preserves the State row and counter, and registers the empty policy
+family. No permaflow, queue, history, or other configuration row changes in
+that evolution. Either half of the successor by itself is refused before
+any write. An empty Sema family need not have a physical redb row table.
+
+The prior daemon cannot reopen the successor catalog. Rollback requires
+an authorized pre-upgrade backup and recovery procedure; downgrading the
+binary alone does not work. The paired Meta contract changes; ordinary
+Signal does not.
+
 # Flow 0.60.6: permaflow refresh mode
 
 Take a store copy before activation. Permaflow declaration Memory v9 adds

@@ -97,6 +97,7 @@ impl DigestsMemory for FlowStore {
         self.digest_table("replacements", self.replacements, lines_ref)?;
         self.digest_table("roles", self.roles, lines_ref)?;
         let meta = &self.meta_configuration_tables;
+        self.digest_table("meta.codex_tools", meta.codex_tools, lines_ref)?;
         self.digest_table("meta.handover", meta.handover, lines_ref)?;
         self.digest_table("meta.nexus", meta.nexus, lines_ref)?;
         self.digest_table("meta.models", meta.models, lines_ref)?;

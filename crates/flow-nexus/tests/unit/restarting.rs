@@ -818,6 +818,7 @@ fn adopts_exited_claude_same_uuid_and_fences_the_old_exit() {
 
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
     FixtureExecutable {
         path: fixture.directory.path().join("native-transcripts/flow-id"),
     }

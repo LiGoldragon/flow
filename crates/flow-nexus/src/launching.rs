@@ -1371,7 +1371,7 @@ impl LaunchesImplicitDownStarts for RunningNexus {
     }
 }
 
-trait RecoversImplicitLaunchAttempt {
+pub(crate) trait RecoversImplicitLaunchAttempt {
     fn recover_implicit_attempt(&self, attempt: &LaunchAttempt) -> Output;
     fn spawn_in_recorded_pane(
         &self,

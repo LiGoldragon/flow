@@ -3147,6 +3147,7 @@ impl OpensSecondNexus for NexusFixture {
             ]))
             .expect("metaflow declared");
         crate::RunningNexus {
+            native_prompt_receipt_wait: std::time::Duration::ZERO,
             store: opened.into(),
             codex_endpoints: crate::live::Live::holding(
                 (*self.nexus.codex_endpoints.current()).clone(),

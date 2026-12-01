@@ -104,6 +104,15 @@ echo '{ main /run/user/1001/nexus/main /home/li/.local/state/nexus/main }' > pla
 nexus-configure 'Compile.{ place.datom ~/.config/nexus/main/flow-nexus.signal }'
 ```
 
+Beside `flow-nexus.signal`, the daemon requires
+`flow-nexus-native-prompt-receipt-wait-ms.datom`: one positive integer Datom,
+in milliseconds. For example `60000` declares a 60-second observation wait
+for either harness. The shared Place and CLI selectors are unchanged.
+An accepted prompt transport can precede native input; this wait expires
+as `LaunchPending` for the same launch, not as permission to resend or close
+its pane.
+
+
 The executable holds no configuration. A new memory is made empty and the
 Nexus starts unconfigured: it binds, announces readiness and answers
 `Unconfigured`, and a release replays the configuration through

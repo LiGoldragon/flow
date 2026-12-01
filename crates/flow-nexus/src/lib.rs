@@ -8008,13 +8008,11 @@ mod tests {
             let rect = serde_json::json!({"x":0,"y":0,"width":80,"height":24});
             let pane_row = serde_json::json!({
                 "pane_id":pane_id,"terminal_id":terminal,"workspace_id":workspace,
-                "tab_id":tab,"focused":true,"agent_status":"idle","revision":1,"agent":"claude"
+                "tab_id":tab,"focused":true,"agent_status":"idle","revision":1,"agent":"claude",
+                "agent_session":{"source":"herdr:claude","agent":"claude","kind":"id","value":session}
             });
             let mut agent = pane_row.clone();
             agent["name"] = serde_json::json!(pane.herdr_agent_name.0);
-            agent["agent_session"] = serde_json::json!({
-                "source":"herdr:claude","agent":"claude","kind":"id","value":session
-            });
             let snapshot = serde_json::json!({
                 "version":"0.8.2","protocol":20,"focused_workspace_id":workspace,
                 "focused_tab_id":tab,"focused_pane_id":pane_id,

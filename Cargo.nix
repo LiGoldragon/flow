@@ -1168,7 +1168,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.60.7";
+        version = "0.60.8";
         edition = "2024";
         crateBin = [
           {

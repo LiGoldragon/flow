@@ -143,6 +143,21 @@ pub(crate) trait PausesOwedReconciliation {
     fn await_owed_reconciliation(&self);
 }
 
+/// One-shot pauses around admission to the synchronous receipt read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ReceiptObservationPoint {
+    BeforePoll,
+    DuringRead,
+}
+
+pub(crate) trait PausesReceiptObservation {
+    fn hold_receipt_observation(
+        &self,
+        point: ReceiptObservationPoint,
+    ) -> (mpsc::Receiver<()>, mpsc::Sender<()>);
+    fn await_receipt_observation(&self, point: ReceiptObservationPoint);
+}
+
 fn hold_snapshot(slot: &Mutex<Option<HeldSnapshot>>) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (staged, reached) = mpsc::channel();
     let (release, resumed) = mpsc::channel();
@@ -178,6 +193,30 @@ pub(crate) struct StoreFaults {
     tool_snapshot: Mutex<Option<HeldSnapshot>>,
     release_normalization_snapshot: Mutex<Option<HeldSnapshot>>,
     owed_reconciliation_snapshot: Mutex<Option<HeldSnapshot>>,
+    receipt_before_poll: Mutex<Option<HeldSnapshot>>,
+    receipt_during_read: Mutex<Option<HeldSnapshot>>,
+}
+
+impl StoreFaults {
+    fn receipt_pause(&self, point: ReceiptObservationPoint) -> &Mutex<Option<HeldSnapshot>> {
+        match point {
+            ReceiptObservationPoint::BeforePoll => &self.receipt_before_poll,
+            ReceiptObservationPoint::DuringRead => &self.receipt_during_read,
+        }
+    }
+}
+
+impl PausesReceiptObservation for StoreFaults {
+    fn hold_receipt_observation(
+        &self,
+        point: ReceiptObservationPoint,
+    ) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        hold_snapshot(self.receipt_pause(point))
+    }
+
+    fn await_receipt_observation(&self, point: ReceiptObservationPoint) {
+        await_snapshot(self.receipt_pause(point));
+    }
 }
 
 impl PausesAckCommit for StoreFaults {

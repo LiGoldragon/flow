@@ -7960,36 +7960,86 @@ mod tests {
 
     #[test]
     fn pending_native_prompt_receipt_does_not_close_or_resend_after_herdr_ack() {
-        use crate::event_wait::AwaitsPath;
         use crate::herdr::launch::{ObservesNativeLaunchBinding, StartsNativeHerdrHarness};
-        use crate::launching::{LaunchesImplicitDownStarts, RecoversImplicitLaunchAttempt};
+        use crate::herdr::{ReadsRecordedLaunchPane, RecordedLaunchPanePresence};
+        use crate::launching::{
+            LaunchesFlows, LaunchesImplicitDownStarts, RecoversImplicitLaunchAttempt,
+        };
         use crate::store::FixtureRecordsCreatedLaunchPane as _;
         use crate::store::down::{ImplicitStartAdmission, RecordsDown};
         use crate::store::{
             ReadsLaunchAttempt, RecordsLaunchOutcome, RecordsNativeLaunchIntent,
             ReservesLaunchAttempt,
         };
+        use crate::test_faults::{PausesReceiptObservation, ReceiptObservationPoint};
         use std::io::Write as _;
 
-        for receipt_arrives in [true, false] {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        enum Receipt {
+            BeforeCutoff,
+            Absent,
+            AfterCutoff,
+            ReadCrossesCutoff,
+            StoppedDuringRead,
+        }
+
+        for scenario in [
+            Receipt::BeforeCutoff,
+            Receipt::Absent,
+            Receipt::AfterCutoff,
+            Receipt::ReadCrossesCutoff,
+            Receipt::StoppedDuringRead,
+        ] {
             let mut fixture = NexusFixture::new();
-            fixture.nexus.native_prompt_receipt_wait =
-                Duration::from_millis(if receipt_arrives { 1500 } else { 120 });
+            let wait = Duration::from_millis(if scenario == Receipt::Absent {
+                120
+            } else {
+                1500
+            });
+            fixture.nexus.native_prompt_receipt_wait = wait;
             let launch = crate::herdr::launch::tests::launch(HarnessKind::Claude);
             let (herdr, adapter, session, pane) =
                 crate::herdr::launch::tests::reserved_claude(&launch);
+            let workspace = &pane.herdr_workspace_id.0;
+            let pane_id = &pane.herdr_pane_id.0;
+            let terminal = &pane.herdr_terminal_id.0;
+            let tab = format!("{workspace}:t1");
+            let rect = serde_json::json!({"x":0,"y":0,"width":80,"height":24});
+            let pane_row = serde_json::json!({
+                "pane_id":pane_id,"terminal_id":terminal,"workspace_id":workspace,
+                "tab_id":tab,"focused":true,"agent_status":"idle","revision":1,"agent":"claude"
+            });
+            let mut agent = pane_row.clone();
+            agent["name"] = serde_json::json!(pane.herdr_agent_name.0);
+            agent["agent_session"] = serde_json::json!({
+                "source":"herdr:claude","agent":"claude","kind":"id","value":session
+            });
+            let snapshot = serde_json::json!({
+                "version":"0.8.2","protocol":20,"focused_workspace_id":workspace,
+                "focused_tab_id":tab,"focused_pane_id":pane_id,
+                "workspaces":[{"workspace_id":workspace,"number":1,"label":"fixture",
+                    "focused":true,"pane_count":1,"tab_count":1,"active_tab_id":tab,"agent_status":"idle"}],
+                "tabs":[{"tab_id":tab,"workspace_id":workspace,"number":1,"label":"fixture",
+                    "focused":true,"pane_count":1,"agent_status":"idle"}],
+                "layouts":[{"workspace_id":workspace,"tab_id":tab,"zoomed":false,"area":rect,
+                    "focused_pane_id":pane_id,"panes":[{"pane_id":pane_id,"focused":true,"rect":rect}],
+                    "splits":[]}],
+                "panes":[pane_row],"agents":[agent]
+            });
             fs::write(
                 herdr.path().join("launch-route-snapshot"),
-                serde_json::json!({"result":{"snapshot":{"agents":[{
-                    "agent":"claude", "name":pane.herdr_agent_name.0,
-                    "workspace_id":pane.herdr_workspace_id.0,
-                    "pane_id":pane.herdr_pane_id.0,
-                    "terminal_id":pane.herdr_terminal_id.0,
-                    "agent_session":{"source":"herdr:claude","agent":"claude","kind":"id","value":session},
-                }]}}}).to_string(),
-            ).unwrap();
+                serde_json::json!({"result":{"snapshot":snapshot}}).to_string(),
+            )
+            .unwrap();
             fixture.nexus.herdr = adapter;
             let nexus = &fixture.nexus;
+            assert_eq!(
+                nexus
+                    .herdr
+                    .recorded_launch_pane_presence(&pane, &HarnessKind::Claude),
+                RecordedLaunchPanePresence::Present,
+                "the fixture must actually enter observation-only recovery"
+            );
             let request = launch.launch_profile.launch_request_id.clone();
             let address = launch.launch_profile.address.clone();
             let origin = Origin::Unbound;
@@ -8048,21 +8098,35 @@ mod tests {
                 .join("native-transcripts/claude")
                 .join(format!("{session}.jsonl"));
             let first = launch.first_prompt_payload.first_prompt_body.0.clone();
-            let start = std::time::Instant::now();
+            let checkpoint = match scenario {
+                Receipt::BeforeCutoff | Receipt::AfterCutoff => {
+                    Some(ReceiptObservationPoint::BeforePoll)
+                }
+                Receipt::ReadCrossesCutoff | Receipt::StoppedDuringRead => {
+                    Some(ReceiptObservationPoint::DuringRead)
+                }
+                Receipt::Absent => None,
+            };
+            let gate = checkpoint.map(|point| nexus.store.faults.hold_receipt_observation(point));
             let result = std::thread::scope(|scope| {
-                if receipt_arrives {
-                    let prompts = &prompts;
-                    let session = &session;
-                    let transcript = &transcript;
+                if let Some((reached, release)) = gate {
+                    let request = &request;
                     scope.spawn(move || {
-                        assert!(prompts.appeared_by(start + Duration::from_secs(3)));
-                        // Herdr 0.8.2 answers its API and schedules Enter
-                        // 300ms later. Before giving Flow any native proof,
-                        // require it to have durably recorded the ACK alone.
-                        std::thread::sleep(Duration::from_millis(300));
-                        assert!(nexus.store.launch_attempt("launch-42").unwrap().is_some_and(
-                            |attempt| attempt.launch_attempt_phase == LaunchAttemptPhase::PromptAmbiguous
-                        ));
+                        reached.recv_timeout(Duration::from_secs(10)).unwrap();
+                        // The deadline was set before either checkpoint, and
+                        // DuringRead is past the first deadline check. Waiting
+                        // a whole bound here forces the new receipt to be late.
+                        match scenario {
+                            Receipt::BeforeCutoff => std::thread::sleep(Duration::from_millis(300)),
+                            Receipt::AfterCutoff | Receipt::ReadCrossesCutoff => {
+                                std::thread::sleep(wait)
+                            }
+                            Receipt::StoppedDuringRead => nexus.stop(&[]),
+                            Receipt::Absent => unreachable!(),
+                        }
+                        let attempt = nexus.store.launch_attempt(&request.0).unwrap().unwrap();
+                        assert_eq!(attempt.launch_attempt_phase, LaunchAttemptPhase::PromptAmbiguous);
+                        assert_eq!(nexus.store.launch_outcome(&request.0).unwrap(), None);
                         let mut file = fs::OpenOptions::new().append(true).open(transcript).unwrap();
                         writeln!(file, "{}", serde_json::json!({
                             "type":"user", "sessionId":session, "message":{"role":"user","content":first}
@@ -8072,13 +8136,18 @@ mod tests {
                             "uuid":"after-delayed-enter", "effort":"high", "perTurnEffort":"high",
                             "message":{"model":"model-current","content":[{"type":"text","text":"Ready."}]}
                         })).unwrap();
+                        release.send(()).unwrap();
                     });
                 }
-                nexus.finish_bound_launch(launch, origin, binding.clone())
+                nexus.settle(
+                    &request.0,
+                    nexus.finish_bound_launch(launch, origin, binding.clone()),
+                )
             });
-            if receipt_arrives {
+            if scenario == Receipt::BeforeCutoff {
                 assert!(
-                    matches!(result, Output::Started(ref started) if started.flow_id == binding.flow_id)
+                    matches!(result, Output::Started(ref started) if started.flow_id == binding.flow_id),
+                    "{scenario:?}: {result:?}"
                 );
                 assert!(nexus.store.launch_attempt(&request.0).unwrap().is_some_and(
                     |attempt| matches!(
@@ -8086,19 +8155,44 @@ mod tests {
                         Some(PromptDeliveryResult::Observed(_))
                     )
                 ));
-            } else {
-                let ack_available = fs::metadata(&prompts).unwrap().modified().unwrap();
-                let elapsed = ack_available.elapsed().unwrap();
-                assert!(elapsed >= Duration::from_millis(120));
-                assert!(elapsed < Duration::from_secs(3));
-                assert!(matches!(result, Output::LaunchPending(ref attempt)
-                    if attempt.launch_request_id == request
-                        && attempt.launch_attempt_phase == LaunchAttemptPhase::PromptAmbiguous));
-                assert_eq!(nexus.store.launch_outcome(&request.0).unwrap(), None);
                 assert!(matches!(
-                    nexus.recover_implicit_down_start(&address, &request),
-                    Output::LaunchPending(ref attempt) if attempt.launch_request_id == request,
+                    nexus.store.launch_outcome(&request.0).unwrap(),
+                    Some(LaunchOutcome::Started(_))
                 ));
+            } else {
+                if scenario == Receipt::Absent {
+                    let ack_available = fs::metadata(&prompts).unwrap().modified().unwrap();
+                    assert!(ack_available.elapsed().unwrap() >= wait);
+                }
+                assert!(
+                    matches!(result, Output::LaunchPending(ref attempt)
+                    if attempt.launch_request_id == request
+                        && attempt.native_launch_binding_option.as_ref() == Some(&binding)
+                        && attempt.launch_attempt_phase == LaunchAttemptPhase::PromptAmbiguous
+                        && matches!(attempt.prompt_delivery_result_option, Some(PromptDeliveryResult::Ambiguous(_)))),
+                    "{scenario:?}: {result:?}"
+                );
+                assert_eq!(nexus.store.launch_outcome(&request.0).unwrap(), None);
+                let durable = nexus.store.launch_attempt(&request.0).unwrap().unwrap();
+                assert_eq!(result, Output::LaunchPending(durable));
+                match scenario {
+                    Receipt::Absent => assert_eq!(
+                        nexus.recover_implicit_down_start(&address, &request),
+                        result
+                    ),
+                    Receipt::AfterCutoff | Receipt::ReadCrossesCutoff => {
+                        let recovered = nexus.settle(
+                            &request.0,
+                            nexus.recover_implicit_down_start(&address, &request),
+                        );
+                        assert!(
+                            matches!(recovered, Output::Started(started) if started.flow_id == binding.flow_id),
+                            "{scenario:?}: explicit recovery must observe the original receipt"
+                        );
+                    }
+                    Receipt::StoppedDuringRead => {}
+                    Receipt::BeforeCutoff => unreachable!(),
+                }
             }
             assert_eq!(fs::read_to_string(&prompts).unwrap().lines().count(), 1);
             let calls = fs::read_to_string(&calls).unwrap();

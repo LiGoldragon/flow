@@ -1795,10 +1795,32 @@ impl AwaitsNativePromptReceipt for RunningNexus {
         use crate::herdr::launch::ObservesNativeTargetReceipt;
         use std::time::{Duration, Instant};
 
+        #[cfg(test)]
+        use crate::test_faults::{PausesReceiptObservation, ReceiptObservationPoint};
+
         let deadline = Instant::now() + self.native_prompt_receipt_wait;
+        let admissible = || !self.stopping.requested() && Instant::now() < deadline;
         let request = intent.launch_request_id.clone();
-        while !self.stopping.requested() {
-            match self.herdr.observe_native_target_receipt(&intent) {
+        loop {
+            #[cfg(test)]
+            self.store
+                .faults
+                .await_receipt_observation(ReceiptObservationPoint::BeforePoll);
+            if !admissible() {
+                break;
+            }
+            #[cfg(test)]
+            self.store
+                .faults
+                .await_receipt_observation(ReceiptObservationPoint::DuringRead);
+            let observation = self.herdr.observe_native_target_receipt(&intent);
+            // A synchronous read can straddle the cutoff, or complete after
+            // shutdown was requested. Neither observation admits a write.
+            // A later recovery can still observe this same durable attempt.
+            if !admissible() {
+                break;
+            }
+            match observation {
                 Ok(StartupProgress::Received(receipt)) => {
                     if self.perform(Operation::Record(Record_Data::Delivered(
                         signal_flow::PromptDeliveryResult::Observed(receipt),

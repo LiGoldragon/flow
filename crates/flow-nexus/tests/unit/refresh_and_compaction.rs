@@ -547,7 +547,7 @@ fn a_flow_s_context_is_judged_against_its_model_s_threshold() {
         .nexus
         .store
         .configure_change(ConfigurationChange::Thresholds(vec![ConfigureThreshold {
-            model_name: flow_ethos::ModelName("gpt-6.1-sol".into()),
+            model_name: flow_ethos::ModelName("gpt-6.2-sol".into()),
             refresh_threshold: meta_signal_flow::RefreshThreshold(150_000),
         }]))
         .unwrap();
@@ -1610,7 +1610,7 @@ fn unconfirmed_successor_keeps_predecessor_unreaped() {
     );
 }
 
-const FABLE_MODEL: &str = "claude-fable-5";
+const FABLE_MODEL: &str = "claude-fable-5-2";
 
 fn fable_address(topic: &str) -> Address {
     Address {

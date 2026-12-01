@@ -216,7 +216,7 @@ fn direct_send_lease_never_materializes_a_down_address() {
         .configure_change(meta_signal_flow::ConfigurationChange::Models(vec![
             meta_signal_flow::ConfigureModel {
                 model: Model::Sol,
-                native: meta_signal_flow::Native("gpt-6-sol".into()),
+                native: meta_signal_flow::Native("gpt-6.2-sol".into()),
             },
         ]))
         .unwrap();

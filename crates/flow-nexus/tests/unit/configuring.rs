@@ -135,9 +135,9 @@ fn heartbeat_configuration_requires_a_positive_period_and_unique_recipients() {
     );
 }
 
-const TERRA: &str = "gpt-5.6-terra";
-const SOL: &str = "gpt-5.6-sol";
-const LUNA: &str = "gpt-5.6-luna";
+const TERRA: &str = "gpt-6.1-terra";
+const SOL: &str = "gpt-6.2-sol";
+const LUNA: &str = "gpt-6-luna";
 
 pub(crate) struct ConfiguredStore {
     _directory: tempfile::TempDir,
@@ -172,10 +172,10 @@ impl ConfiguredStore {
             ConfigurationChange::Nexus(Self::nexus(&defaults, &[TERRA, SOL, LUNA], 30)),
             ConfigurationChange::Models(vec![ConfigureModel {
                 model: Model::Astra,
-                native: meta_signal_flow::Native("gpt-6-astra".into()),
+                native: meta_signal_flow::Native("gpt-6.2-astra".into()),
             }]),
             ConfigurationChange::Thresholds(vec![ConfigureThreshold {
-                model_name: flow_ethos::ModelName("claude-fable-5-1".into()),
+                model_name: flow_ethos::ModelName("claude-fable-5-2".into()),
                 refresh_threshold: meta_signal_flow::RefreshThreshold(200_000),
             }]),
         ] {
@@ -519,7 +519,7 @@ fn a_refused_declaration_changes_nothing() {
     assert_eq!(
         configure(
             &nexus,
-            ConfigurationChange::Models(vec![model("claude-opus-5-5"), model("claude-sonnet-5-5")])
+            ConfigurationChange::Models(vec![model("gpt-6.2-sol"), model("gpt-6.2-sol")])
         ),
         MetaResponse::ConfigureRefused(ConfigureRefusal::DuplicateEntry)
     );
@@ -567,7 +567,7 @@ fn each_family_is_its_last_declaration() {
             refresh_threshold: meta_signal_flow::RefreshThreshold(200_000),
         },
         ConfigureThreshold {
-            model_name: flow_ethos::ModelName("gpt-6.1-sol".into()),
+            model_name: flow_ethos::ModelName("gpt-6.2-sol".into()),
             refresh_threshold: meta_signal_flow::RefreshThreshold(150_000),
         },
     ];
@@ -805,7 +805,7 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
         ConfigurationChange::Models(vec![
             ConfigureModel {
                 model: Model::Astra,
-                native: meta_signal_flow::Native("gpt-6-astra".into()),
+                native: meta_signal_flow::Native("gpt-6.2-astra".into()),
             },
             ConfigureModel {
                 model: Model::Sol,
@@ -1274,7 +1274,7 @@ fn amend_world() -> (
         ConfigurationChange::Models(vec![
             ConfigureModel {
                 model: Model::Astra,
-                native: meta_signal_flow::Native("gpt-6-astra".into()),
+                native: meta_signal_flow::Native("gpt-6.2-astra".into()),
             },
             ConfigureModel {
                 model: Model::Opus,
@@ -2594,29 +2594,216 @@ fn one_live_store_value_reaches_both_composers_without_reconstructing_the_source
 }
 
 #[test]
+fn inspect_model_effort_declares_each_model_native_and_independent_range() {
+    use meta_signal_flow::{
+        AstraEffort, Effort, FableEffort, HaikuEffort, LunaEffort, ModelEffortRange, Native,
+        OpusEffort, SolEffort, SonnetEffort, TerraEffort,
+    };
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+
+    let ranges = [
+        (
+            Model::Fable,
+            "claude-fable-5-2",
+            vec![
+                Effort::Fable(FableEffort::Low),
+                Effort::Fable(FableEffort::Medium),
+                Effort::Fable(FableEffort::High),
+                Effort::Fable(FableEffort::ExtraHigh),
+                Effort::Fable(FableEffort::Max),
+            ],
+        ),
+        (
+            Model::Opus,
+            "claude-opus-5-5",
+            vec![
+                Effort::Opus(OpusEffort::Low),
+                Effort::Opus(OpusEffort::Medium),
+                Effort::Opus(OpusEffort::High),
+                Effort::Opus(OpusEffort::ExtraHigh),
+                Effort::Opus(OpusEffort::Max),
+            ],
+        ),
+        (
+            Model::Sonnet,
+            "claude-sonnet-5-5",
+            vec![
+                Effort::Sonnet(SonnetEffort::Low),
+                Effort::Sonnet(SonnetEffort::Medium),
+                Effort::Sonnet(SonnetEffort::High),
+                Effort::Sonnet(SonnetEffort::ExtraHigh),
+                Effort::Sonnet(SonnetEffort::Max),
+            ],
+        ),
+        (
+            Model::Haiku,
+            "claude-haiku-5-5",
+            vec![
+                Effort::Haiku(HaikuEffort::Low),
+                Effort::Haiku(HaikuEffort::Medium),
+                Effort::Haiku(HaikuEffort::High),
+                Effort::Haiku(HaikuEffort::ExtraHigh),
+                Effort::Haiku(HaikuEffort::Max),
+            ],
+        ),
+        (
+            Model::Astra,
+            "gpt-6.2-astra",
+            vec![
+                Effort::Astra(AstraEffort::Low),
+                Effort::Astra(AstraEffort::Medium),
+                Effort::Astra(AstraEffort::High),
+                Effort::Astra(AstraEffort::ExtraHigh),
+                Effort::Astra(AstraEffort::Max),
+                Effort::Astra(AstraEffort::Ultra),
+            ],
+        ),
+        (
+            Model::Sol,
+            "gpt-6.2-sol",
+            vec![
+                Effort::Sol(SolEffort::Low),
+                Effort::Sol(SolEffort::Medium),
+                Effort::Sol(SolEffort::High),
+                Effort::Sol(SolEffort::ExtraHigh),
+                Effort::Sol(SolEffort::Max),
+                Effort::Sol(SolEffort::Ultra),
+            ],
+        ),
+        (
+            Model::Luna,
+            "gpt-6-luna",
+            vec![
+                Effort::Luna(LunaEffort::Low),
+                Effort::Luna(LunaEffort::Medium),
+                Effort::Luna(LunaEffort::High),
+                Effort::Luna(LunaEffort::ExtraHigh),
+                Effort::Luna(LunaEffort::Max),
+            ],
+        ),
+        (
+            Model::Terra,
+            "gpt-6.1-terra",
+            vec![
+                Effort::Terra(TerraEffort::Low),
+                Effort::Terra(TerraEffort::Medium),
+                Effort::Terra(TerraEffort::High),
+                Effort::Terra(TerraEffort::ExtraHigh),
+                Effort::Terra(TerraEffort::Max),
+                Effort::Terra(TerraEffort::Ultra),
+            ],
+        ),
+    ];
+
+    for (model, native, effort_vector) in ranges {
+        assert_eq!(
+            nexus.dispatch_meta(meta_signal_flow::Input::InspectModelEffort(model.clone())),
+            MetaResponse::ModelEffortInspected(ModelEffortRange {
+                model,
+                native: Native(native.into()),
+                effort_vector,
+            })
+        );
+    }
+}
+
+#[test]
+fn a_wrong_native_model_rebind_is_refused_without_mutation() {
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let before = snapshot(&nexus);
+    let rows = other_rows(&nexus);
+    let wrong = ConfigureModel {
+        model: Model::Sol,
+        native: meta_signal_flow::Native("gpt-6.2-astra".into()),
+    };
+
+    assert_eq!(
+        configure(&nexus, ConfigurationChange::Models(vec![wrong.clone()])),
+        MetaResponse::ConfigureRefused(ConfigureRefusal::UndeclaredModelRange(wrong))
+    );
+    assert_eq!(snapshot(&nexus), before);
+    assert_eq!(other_rows(&nexus), rows);
+    drop(nexus);
+
+    let reopened = fixture.open();
+    assert_eq!(snapshot(&reopened), before);
+    assert_eq!(other_rows(&reopened), rows);
+}
+
+#[test]
+fn another_models_effort_is_refused_for_model_defaults_and_permaflow_overrides() {
+    use meta_signal_flow::{Change, Effort, ModelEffort, OpusEffort};
+
+    let (_fixture, nexus, alpha, _) = amend_world();
+    let before = snapshot(&nexus);
+    let rows = other_rows(&nexus);
+    let wrong_default = Effort::Opus(OpusEffort::High);
+
+    let error = nexus
+        .store
+        .configure_change(ConfigurationChange::ModelEffort(ModelEffort {
+            model: Model::Sol,
+            effort: wrong_default.clone(),
+        }))
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        crate::store::StoreError::EffortModelMismatch(Model::Sol)
+    ));
+    assert_eq!(snapshot(&nexus), before);
+
+    let mut wrong_metaflow = alpha.clone();
+    wrong_metaflow.effort = wrong_default.clone();
+    for change in [
+        ConfigurationChange::Metaflows(vec![wrong_metaflow]),
+        amend(&alpha.address, Change::Effort(wrong_default)),
+    ] {
+        assert_eq!(
+            configure(&nexus, change),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::EffortModelMismatch(Model::Sol))
+        );
+        assert_eq!(snapshot(&nexus), before);
+        assert_eq!(other_rows(&nexus), rows);
+    }
+}
+
+#[test]
 fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
     use crate::store::effort_configuration::ReadsEffort;
-    use meta_signal_flow::{Change, Effort, ModelEffort};
+    use meta_signal_flow::{Change, Effort, ModelEffort, SolEffort};
+
     let (fixture, nexus, alpha, beta) = amend_world();
     let before = snapshot(&nexus);
     assert_eq!(before.configured_model_efforts.0.len(), 8);
     for entry in &before.configured_model_efforts.0 {
-        assert_eq!(
-            entry.effort,
-            if entry.model == Model::Terra {
-                Effort::Low
-            } else {
-                Effort::Medium
-            }
-        );
+        let expected = match &entry.model {
+            Model::Fable => Effort::Fable(meta_signal_flow::FableEffort::Medium),
+            Model::Opus => Effort::Opus(meta_signal_flow::OpusEffort::Medium),
+            Model::Sonnet => Effort::Sonnet(meta_signal_flow::SonnetEffort::Medium),
+            Model::Haiku => Effort::Haiku(meta_signal_flow::HaikuEffort::Medium),
+            Model::Astra => Effort::Astra(meta_signal_flow::AstraEffort::Medium),
+            Model::Sol => Effort::Sol(SolEffort::Medium),
+            Model::Luna => Effort::Luna(meta_signal_flow::LunaEffort::Medium),
+            Model::Terra => Effort::Terra(meta_signal_flow::TerraEffort::Low),
+        };
+        assert_eq!(entry.effort, expected);
     }
-    for (model_effort, model_text) in [
-        (Effort::Default, ""),
-        (Effort::High, "high"),
-        (Effort::Medium, "medium"),
-        (Effort::Low, "low"),
-        (Effort::ExtraHigh, "xhigh"),
-    ] {
+
+    let choices = |default_text: &'static str| {
+        vec![
+            (Effort::Default, default_text),
+            (Effort::Sol(SolEffort::High), "high"),
+            (Effort::Sol(SolEffort::Medium), "medium"),
+            (Effort::Sol(SolEffort::Low), "low"),
+            (Effort::Sol(SolEffort::ExtraHigh), "xhigh"),
+            (Effort::Sol(SolEffort::Max), "max"),
+            (Effort::Sol(SolEffort::Ultra), "ultra"),
+        ]
+    };
+
+    for (model_effort, model_text) in choices("") {
         let mut expected = snapshot(&nexus);
         expected
             .configured_model_efforts
@@ -2633,13 +2820,7 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
             }),
         );
         assert_eq!(snapshot(&nexus), expected);
-        for (effort, text) in [
-            (Effort::Default, model_text),
-            (Effort::High, "high"),
-            (Effort::Medium, "medium"),
-            (Effort::Low, "low"),
-            (Effort::ExtraHigh, "xhigh"),
-        ] {
+        for (effort, text) in choices(model_text) {
             let mut changed = alpha.clone();
             changed.effort = effort.clone();
             let expected = with_permaflow(&snapshot(&nexus), &changed);
@@ -2658,6 +2839,6 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
     assert_eq!(snapshot(&reopened), expected);
     assert_eq!(
         reopened.store.configured_effort(&alpha.address).unwrap(),
-        "xhigh"
+        "ultra"
     );
 }

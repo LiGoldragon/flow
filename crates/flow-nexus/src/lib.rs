@@ -3092,11 +3092,12 @@ impl ConfiguresFromMeta for RunningNexus {
                 )
             }
             Err(store::StoreError::NexusUnconfigured) => meta_signal_flow::Output::Unconfigured,
-            Err(store::StoreError::InvalidHeartbeatPeriod) => {
-                meta_signal_flow::Output::ConfigureRefused(
-                    meta_signal_flow::ConfigureRefusal::StoreRefused,
-                )
-            }
+            Err(
+                store::StoreError::InvalidHeartbeatPeriod
+                | store::StoreError::HerdrPlacementRefused,
+            ) => meta_signal_flow::Output::ConfigureRefused(
+                meta_signal_flow::ConfigureRefusal::StoreRefused,
+            ),
             Err(error) => {
                 meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
                     meta_signal_flow::StoreFailure(error.to_string()),

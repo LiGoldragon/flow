@@ -1652,6 +1652,8 @@ pub enum StoreError {
     DeliveryAttemptUpgrade(String),
     #[error("flow nexus state record is absent or duplicated")]
     StateInvariant,
+    #[error("Herdr placement must name an absolute configuration root and a named session")]
+    HerdrPlacementRefused,
     #[error("launch inspection rows changed while being read")]
     LaunchStatusReadViewChanged,
     #[error("launch inspection rows are inconsistent")]
@@ -7466,7 +7468,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ConfigurationChange::Nexus(nexus) => {
                 use crate::herdr::DeclaresHerdr;
                 if crate::herdr::NamedHerdr::from_nexus(&nexus).is_none() {
-                    return Err(StoreError::StateInvariant);
+                    return Err(StoreError::HerdrPlacementRefused);
                 }
                 if nexus
                     .first_codex_endpoint

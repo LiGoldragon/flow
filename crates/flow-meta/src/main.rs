@@ -240,7 +240,8 @@ mod tests {
             ),
             lease: flow_ethos::Lease(60),
             presentation_prompt_option: None,
-            herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+            herdr_session_name: signal_flow::HerdrSessionName("new-seat".into()),
+            herdr_config_root: meta_signal_flow::HerdrConfigRoot("/fixture/herdr-root".into()),
         };
         let query = Input::Configure(ConfigurationChange::Nexus(nexus.clone()));
         let datom = query.datomize(vec![]).protosize().compact();
@@ -432,7 +433,8 @@ mod tests {
                 ),
                 lease: flow_ethos::Lease(60),
                 presentation_prompt_option: None,
-                herdr_session_name: signal_flow::HerdrSessionName("default".into()),
+                herdr_session_name: signal_flow::HerdrSessionName("new-seat".into()),
+                herdr_config_root: meta_signal_flow::HerdrConfigRoot("/fixture/herdr-root".into()),
             }),
             configured_models: meta_signal_flow::ConfiguredModels(vec![]),
             configured_thresholds: meta_signal_flow::ConfiguredThresholds(vec![]),

@@ -3476,6 +3476,50 @@ printf '%s\n' "$alias"
         assert!(!calls.contains("agent prompt"));
     }
 
+    /// The launch transport preserves the native effort already resolved
+    /// by its caller. Rendering is not a model capability check.
+    #[test]
+    fn native_start_words_keep_max_distinct_from_xhigh() {
+        use super::ConstructsHarnessCommand;
+        use crate::emission::SpeaksHerdr;
+        use crate::harness_command::HarnessCommandResources;
+
+        let adapter = HerdrCli::default();
+        let resources = HarnessCommandResources {
+            herdr_session: "fixture".into(),
+            agent: "effort-fixture".into(),
+            pane: "w7:p1".into(),
+            program: "/fixture/harness".into(),
+            codex_socket: Some("/fixture/codex.sock".into()),
+            claude_settings: Some("{}".into()),
+            claude_title: Some("fixture title".into()),
+            prompt_fd: Some("/proc/1/fd/3".into()),
+            claude_session: None,
+            claude_resume: None,
+            thread: None,
+        };
+        for harness in [HarnessKind::Claude, HarnessKind::Codex] {
+            let mut launch = launch(harness.clone());
+            for effort in ["xhigh", "max"] {
+                launch.launch_profile.effort = Effort(effort.into());
+                let words = adapter
+                    .harness_command(&launch, resources.clone(), &[])
+                    .expect("typed launch command")
+                    .herdr_words();
+                let expected = match harness {
+                    HarnessKind::Claude => vec!["--effort".into(), effort.to_owned()],
+                    HarnessKind::Codex => {
+                        vec!["-c".into(), format!("model_reasoning_effort={effort}")]
+                    }
+                };
+                assert_eq!(
+                    words.windows(2).filter(|pair| *pair == expected).count(),
+                    1
+                );
+            }
+        }
+    }
+
     /// A Claude system prompt of many lines, tabs and quotes is never typed:
     /// the start names the Nexus's in-memory file, the harness reads the
     /// text whole from it, and the typed command carries no control

@@ -103,8 +103,8 @@ fn a_sol_start_needs_no_other_seat() {
     let fixture = NexusFixture::new();
     fixture.claims_flow_ids();
     let _ = fs::remove_file(&fixture.snapshot_program);
-    configure(&fixture, &[(Model::Sol, "gpt-6.2-sol")]);
-    let secondary = seat(Aspect::Mind, Model::Sol, "gpt-6.2-sol", "secondary-request");
+    configure(&fixture, &[(Model::Sol, "gpt-6-sol")]);
+    let secondary = seat(Aspect::Mind, Model::Sol, "gpt-6-sol", "secondary-request");
     assert_eq!(
         fixture.nexus.dispatch(Input::StartProfile(secondary)),
         Output::StartRejected(pane_unopened())
@@ -121,8 +121,8 @@ fn a_start_waits_for_no_other_models_seat() {
     let fixture = NexusFixture::new();
     fixture.claims_flow_ids();
     let _ = fs::remove_file(&fixture.snapshot_program);
-    configure(&fixture, &[(Model::Astra, "gpt-6.2-astra")]);
-    let mut astra = seat(Aspect::Mind, Model::Astra, "gpt-6.2-astra", "astra-request");
+    configure(&fixture, &[(Model::Astra, "gpt-6-astra")]);
+    let mut astra = seat(Aspect::Mind, Model::Astra, "gpt-6-astra", "astra-request");
     astra.address.topic = flow_ethos::Topic("topics".into());
     assert_eq!(
         fixture.nexus.dispatch(Input::StartProfile(astra.clone())),
@@ -162,7 +162,7 @@ fn a_topic_that_is_not_camel_case_is_refused_at_start_and_configure() {
     let fixture = NexusFixture::new();
     fixture.claims_flow_ids();
     let _ = fs::remove_file(&fixture.snapshot_program);
-    configure(&fixture, &[(Model::Sol, "gpt-6.2-sol")]);
+    configure(&fixture, &[(Model::Sol, "gpt-6-sol")]);
     for topic in [
         "PrimaryCommitting",
         "primary-committing",
@@ -170,7 +170,7 @@ fn a_topic_that_is_not_camel_case_is_refused_at_start_and_configure() {
         "",
         "9lives",
     ] {
-        let mut start = seat(Aspect::Mind, Model::Sol, "gpt-6.2-sol", "topic-request");
+        let mut start = seat(Aspect::Mind, Model::Sol, "gpt-6-sol", "topic-request");
         start.address.topic = flow_ethos::Topic(topic.into());
         assert_eq!(
             fixture.nexus.dispatch(Input::StartProfile(start)),
@@ -215,7 +215,7 @@ fn a_topic_that_is_not_camel_case_is_refused_at_start_and_configure() {
             "{topic:?}"
         );
     }
-    let mut kept = seat(Aspect::Mind, Model::Sol, "gpt-6.2-sol", "kept-request");
+    let mut kept = seat(Aspect::Mind, Model::Sol, "gpt-6-sol", "kept-request");
     kept.address.topic = flow_ethos::Topic("primaryCommitting".into());
     assert_eq!(
         fixture.nexus.dispatch(Input::StartProfile(kept)),
@@ -296,7 +296,7 @@ fn launch_with_a_bad_topic_is_topic_refused() {
     let fixture = NexusFixture::new();
     fixture.claims_flow_ids();
     let _ = fs::remove_file(&fixture.snapshot_program);
-    configure(&fixture, &[(Model::Sol, "gpt-6.2-sol")]);
+    configure(&fixture, &[(Model::Sol, "gpt-6-sol")]);
     let response = fixture.nexus.dispatch(Input::Launch(LaunchRequest {
         address: Address {
             aspect: Aspect::Mind,

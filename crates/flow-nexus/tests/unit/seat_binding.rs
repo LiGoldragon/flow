@@ -139,13 +139,15 @@ impl CodexCliWorld {
         use crate::ServesOrdinary;
 
         let fixture: &'static NexusFixture = Box::leak(Box::new(NexusFixture::new()));
+        // These fixture-only aliases are existing Codex endpoint IDs; this
+        // store write isolates CLI seat binding from meta model validation.
         fixture
             .nexus
             .store
             .configure_change(meta_signal_flow::ConfigurationChange::Models(vec![
                 meta_signal_flow::ConfigureModel {
                     model: Model::Terra,
-                    native: meta_signal_flow::Native("gpt-6.1-terra".into()),
+                    native: meta_signal_flow::Native("gpt-6-sol".into()),
                 },
                 meta_signal_flow::ConfigureModel {
                     model: Model::Luna,
@@ -360,13 +362,14 @@ impl CodexCliWorld {
 #[test]
 fn a_codex_seat_herdr_reports_no_session_for_binds_from_its_named_pane() {
     let fixture = NexusFixture::new();
+    // Use the endpoint's fixture Codex ID through the store-only fixture path.
     fixture
         .nexus
         .store
         .configure_change(meta_signal_flow::ConfigurationChange::Models(vec![
             meta_signal_flow::ConfigureModel {
                 model: Model::Sol,
-                native: meta_signal_flow::Native("gpt-6.2-sol".into()),
+                native: meta_signal_flow::Native("gpt-6-sol".into()),
             },
         ]))
         .unwrap();

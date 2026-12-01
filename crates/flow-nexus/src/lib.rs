@@ -4701,7 +4701,7 @@ mod tests {
             });
             let store = Arc::new(store);
             let nexus = RunningNexus {
-                native_prompt_receipt_wait: std::time::Duration::ZERO,
+                native_prompt_receipt_wait: std::time::Duration::from_secs(1),
                 store: store.clone(),
                 codex_endpoints: Live::holding(codex_endpoints.clone()),
                 herdr: HerdrCli::at(snapshot_program.clone(), flows_root)

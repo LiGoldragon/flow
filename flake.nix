@@ -508,7 +508,7 @@
                   grep -F 'rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38"' ${./Cargo.toml}
                   grep -F 'rev = "e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83"' ${./Cargo.toml}
                   grep -F 'signal-flow?rev=b2adcb59f9f000b2cc5d5120a767fc8019d03c38#b2adcb59f9f000b2cc5d5120a767fc8019d03c38' ${./Cargo.lock}
-                  grep -F 'do15-meta.git?rev=e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83#e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83' ${./Cargo.lock}
+                  grep -F 'https://github.com/LiGoldragon/meta-signal-flow?rev=e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83#e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83' ${./Cargo.lock}
                   touch "$out"
                 '';
 

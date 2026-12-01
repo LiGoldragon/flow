@@ -7960,6 +7960,7 @@ mod tests {
 
     #[test]
     fn pending_native_prompt_receipt_does_not_close_or_resend_after_herdr_ack() {
+        use crate::StopsNexus as _;
         use crate::herdr::launch::{ObservesNativeLaunchBinding, StartsNativeHerdrHarness};
         use crate::herdr::{ReadsRecordedLaunchPane, RecordedLaunchPanePresence};
         use crate::launching::{

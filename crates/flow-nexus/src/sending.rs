@@ -1256,6 +1256,62 @@ impl NamesNoProcess for Process {
     }
 }
 
+/// Reads the native proof for a same-UUID Claude process already resumed by
+/// the caller. A Herdr session label alone, or a fresh `--session-id`, is not
+/// enough to reopen an ended Flow incarnation.
+trait WitnessesClaudeResume {
+    fn witnessed_claude_resume(
+        &self,
+        node: &signal_flow::FlowNode,
+        binding: &meta_signal_flow::FlowBinding,
+    ) -> Option<crate::store::ResumedClaudeSeat>;
+}
+impl WitnessesClaudeResume for RunningNexus {
+    fn witnessed_claude_resume(
+        &self,
+        node: &signal_flow::FlowNode,
+        binding: &meta_signal_flow::FlowBinding,
+    ) -> Option<crate::store::ResumedClaudeSeat> {
+        use crate::binding::ChecksProcessIdentity;
+        use crate::claude::ReadsClaudeSessions;
+        use crate::generated::memory::SeatStanding;
+        use crate::seat_observation::ReadsNativeStanding;
+        use crate::store::{FlowStore, ReadsFlowMemory};
+        let signal_flow::HerdrRouteSelection::Available(route) = &node.herdr_route_selection else {
+            return None;
+        };
+        let pid = u32::try_from(binding.process_identity.process_id.0).ok()?;
+        let session = node.session_id.0.as_str();
+        let foreground = self.herdr.foreground_processes(route)?;
+        let process = foreground
+            .iter()
+            .find(|process| process.process_id == pid)?;
+        let mut resumes = process
+            .arguments
+            .windows(2)
+            .filter(|pair| pair[0] == "--resume");
+        if resumes.next().map(|pair| pair[1].as_str()) != Some(session)
+            || resumes.next().is_some()
+            || process
+                .arguments
+                .iter()
+                .any(|arg| arg == "--fork-session" || arg == "--session-id")
+            || self.herdr.claude_sessions.session_of(pid).as_deref() != Some(session)
+            || self.herdr.claude_sessions.session_process(session) != Some(Some(pid))
+        {
+            return None;
+        }
+        let SeatStanding::Alive(activity) = self.read_native_standing(node)? else {
+            return None;
+        };
+        let process = FlowStore::process_identity_for_pid(pid)?;
+        binding
+            .process_identity
+            .is_live_process()
+            .then_some(crate::store::ResumedClaudeSeat { process, activity })
+    }
+}
+
 /// Binds the seat of a named pane to its Address, idempotently for a seat
 /// Flow already knows.
 trait AdoptsSeat {
@@ -1437,14 +1493,48 @@ impl AdoptsSeat for RunningNexus {
                 );
                 unidentified()
             }
-            Ok(node) => match self
-                .store
-                .adopt_existing_flow(node, role, address.clone(), &binding)
-            {
-                Ok(ExistingSeatAdoption::Bound(_)) => Output::Bound(signal_flow::FlowId(flow_id)),
-                Ok(ExistingSeatAdoption::Refused(_)) => Output::Refused(Refusal::Taken(address)),
-                Err(error) => Output::Refused(Refusal::Store(error.to_string())),
-            },
+            Ok(node) => {
+                use crate::store::ReadsFlowRows;
+                let mut recovery_admission = None;
+                let resumed = if expected_session.is_some()
+                    && node.harness_kind == HarnessKind::Claude
+                {
+                    match self.store.flow_node(&flow_id) {
+                        Ok(Some(old))
+                            if old.flow_lifecycle == signal_flow::FlowLifecycle::Exited =>
+                        {
+                            if self.refreshing.is_waking(&address) {
+                                return Output::Refused(Refusal::Locked);
+                            }
+                            recovery_admission = self.waking.hold(&address);
+                            if recovery_admission.is_none() {
+                                return Output::Refused(Refusal::Locked);
+                            }
+                            match self.witnessed_claude_resume(&node, &binding) {
+                                Some(evidence) => Some(evidence),
+                                None => return unidentified(),
+                            }
+                        }
+                        Ok(_) => None,
+                        Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+                    }
+                } else {
+                    None
+                };
+                let adopted =
+                    self.store
+                        .adopt_existing_flow(node, role, address.clone(), &binding, resumed);
+                drop(recovery_admission);
+                match adopted {
+                    Ok(ExistingSeatAdoption::Bound(_)) => {
+                        Output::Bound(signal_flow::FlowId(flow_id))
+                    }
+                    Ok(ExistingSeatAdoption::Refused(_)) => {
+                        Output::Refused(Refusal::Taken(address))
+                    }
+                    Err(error) => Output::Refused(Refusal::Store(error.to_string())),
+                }
+            }
         }
     }
 }

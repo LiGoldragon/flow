@@ -49,7 +49,7 @@ enum PostReplyOperation {
     AttributedReport {
         flow_id: signal_flow::FlowId,
         event: signal_flow::Event,
-        acts: bool,
+        attribution: crate::reporting::ReportAttribution,
     },
     SendAdmitted(
         crate::sending::PendingSend,
@@ -145,13 +145,14 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 });
             }
             Input::Report(report) => {
-                use crate::restarting::FencesSeatEvents;
+                let flow_id = report.flow_id.clone();
+                let event = report.event.clone();
+                let (response, attribution) = nexus.report_with_attribution(report);
                 let operation = PostReplyOperation::AttributedReport {
-                    flow_id: report.flow_id.clone(),
-                    event: report.event.clone(),
-                    acts: nexus.report_acts(&report.flow_id.0, report.process_option.as_ref()),
+                    flow_id,
+                    event,
+                    attribution,
                 };
-                let response = nexus.report(report);
                 let completion = if response == Output::Reported {
                     Completion::OnSuccessfulWrite(operation)
                 } else {
@@ -343,10 +344,10 @@ impl PerformsPostReply for PostReplyOperation {
             Self::AttributedReport {
                 flow_id,
                 event,
-                acts,
+                attribution,
             } => {
-                if acts {
-                    nexus.after_attributed_report(&flow_id, &event);
+                if let crate::reporting::ReportAttribution::Attributed(seat) = attribution {
+                    nexus.after_attributed_report(&flow_id, &event, seat.as_ref());
                 } else {
                     eprintln!(
                         "flow-nexus: a report for flow {flow_id} is not its bound seat's; it acts on nothing",

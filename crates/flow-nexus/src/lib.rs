@@ -1473,7 +1473,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 };
                 match nexus
                     .store
-                    .adopt_existing_flow(node, role, request.address, &binding)
+                    .adopt_existing_flow(node, role, request.address, &binding, None)
                 {
                     Ok(store::ExistingSeatAdoption::Bound(_)) => {
                         meta_signal_flow::FlowBindingResult::Bound(

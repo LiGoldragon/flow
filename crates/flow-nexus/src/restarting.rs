@@ -174,7 +174,8 @@ pub(crate) trait FencesSeatEvents {
     fn report_acts(&self, flow_id: &str, birth: Option<&Process>) -> bool;
     /// Whether an exit witnessed of `witness` may be recorded: never while a
     /// restart holds the flow, and only while the flow still runs where and
-    /// as the witness saw it. None witnesses the flow as it stands.
+    /// as the witness saw it. A missing witness can act only on a seat
+    /// that has never recorded an incarnation birth.
     fn witness_holds(&self, flow_id: &str, witness: Option<&SeatWitness>) -> bool;
 }
 
@@ -1674,7 +1675,10 @@ impl FencesSeatEvents for RunningNexus {
         if !matches!(self.store.restart_record(flow_id), Ok(None)) {
             return false;
         }
-        witness.is_none_or(|witness| self.seat_witness(flow_id).as_ref() == Some(witness))
+        match witness {
+            Some(witness) => self.seat_witness(flow_id).as_ref() == Some(witness),
+            None => matches!(self.store.seat_birth(flow_id), Ok(None)),
+        }
     }
 }
 

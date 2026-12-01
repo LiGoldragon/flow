@@ -2390,6 +2390,13 @@ pub(crate) enum ExistingSeatAdoption {
     Refused(meta_signal_flow::FlowBindingRefusalReason),
 }
 
+/// Evidence taken at the new native Claude process, not inferred from a
+/// terminal Flow row or from the caller's requested UUID alone.
+pub(crate) struct ResumedClaudeSeat {
+    pub(crate) process: Process,
+    pub(crate) activity: crate::generated::memory::SeatActivity,
+}
+
 /// The constructor is a trait operation so the Nexus's storage boundary is
 /// part of its ontology rather than an unclassified helper.
 pub trait OpensFlowStore {
@@ -2470,6 +2477,7 @@ pub(crate) trait RegistersExistingFlow {
         role: CallerIdentity,
         address: Address,
         binding: &meta_signal_flow::FlowBinding,
+        resumed_claude: Option<ResumedClaudeSeat>,
     ) -> Result<ExistingSeatAdoption, StoreError>;
 }
 
@@ -4148,9 +4156,19 @@ impl RegistersExistingFlow for FlowStore {
         role: CallerIdentity,
         address: Address,
         binding: &meta_signal_flow::FlowBinding,
+        resumed_claude: Option<ResumedClaudeSeat>,
     ) -> Result<ExistingSeatAdoption, StoreError> {
+        use crate::generated::memory::SeatStanding;
+        use current_seat::{SeatDecision, SeatEvent};
         use down::RecordsDown;
         use meta_signal_flow::FlowBindingRefusalReason as Refusal;
+        use restart::RecordsRestarts;
+        use successor::OwesSuccessors;
+        // A report's CurrentSeat and this adoption cannot interleave.
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if self.down(&address)?.is_some() {
             return Ok(ExistingSeatAdoption::Refused(Refusal::AddressOwnerUnknown));
         }
@@ -4164,6 +4182,72 @@ impl RegistersExistingFlow for FlowStore {
             return Ok(ExistingSeatAdoption::Refused(Refusal::AnatomyMismatch));
         };
         let existing_metaflow = self.stored_metaflow(&address)?;
+        let existing_flow = self.flow(&flow_node.flow_id.0)?;
+        let id = &flow_node.flow_id.0;
+        let existing_route = self.herdr_route(id)?;
+        let existing_birth = self.seat_birth(id)?;
+        let existing_owner_proof = self.native_owner_proof_record(id)?;
+        let recovering = if flow_node.harness_kind == HarnessKind::Claude
+            && existing_flow.is_some()
+            && (existing_flow
+                .as_ref()
+                .is_some_and(|flow| !flow.flow_lifecycle.is_live())
+                || matches!(
+                    self.seat_decision(id)?,
+                    SeatDecision::Observed(SeatStanding::Ended)
+                )) {
+            let Some(resumed) = resumed_claude else {
+                return Ok(ExistingSeatAdoption::Refused(Refusal::DeadProcess));
+            };
+            // Asleep after its observed exit and still the last owner; neither
+            // a cut, a retired flow, a competing Start, nor an older flow may
+            // turn up through adoption.
+            if !existing_flow
+                .as_ref()
+                .is_some_and(|flow| flow.flow_lifecycle == FlowLifecycle::Exited)
+                || !matches!(
+                    self.seat_decision(id)?,
+                    SeatDecision::Observed(SeatStanding::Ended)
+                )
+                || !existing_metaflow.as_ref().is_some_and(|old| {
+                    old.metaflow.state == MetaflowState::Asleep
+                        && old.metaflow.past.0.last() == Some(&flow_node.flow_id)
+                })
+                || !existing_route
+                    .as_ref()
+                    .is_some_and(|old| old.herdr_route.herdr_terminal_id != route.herdr_terminal_id)
+                || existing_birth
+                    .as_ref()
+                    .is_some_and(|old| old.process == resumed.process)
+                || self.address_hold(id)?.is_some()
+                || self.restart_record(id)?.is_some()
+                || self.successor_intent(&address)?.is_some()
+                || self.down_has_competing_launch(&address)?
+            {
+                return Ok(ExistingSeatAdoption::Refused(Refusal::AddressOwnerUnknown));
+            }
+            // If this seat came from Adopt, its last process must be dead,
+            // not merely displaced by another process naming the same UUID.
+            // Launched seats without an owner proof still require the
+            // committed Ended observation and the new native proof.
+            if let Some(old) = &existing_owner_proof
+                && old
+                    .native_owner_proof
+                    .current_process_state(self.native_owner_environment().as_ref())
+                    != NativeOwnerState::Dead
+            {
+                return Ok(ExistingSeatAdoption::Refused(Refusal::AddressOwnerUnknown));
+            }
+            if resumed.process.pid.0 != binding.process_identity.process_id.0
+                || resumed.process.started.0.to_string()
+                    != binding.process_identity.process_start_token.0
+            {
+                return Ok(ExistingSeatAdoption::Refused(Refusal::ProcessMismatch));
+            }
+            Some(resumed)
+        } else {
+            None
+        };
         let already_bound_elsewhere = self
             .engine
             .match_records(QueryPlan::all(self.metaflows))?
@@ -4227,7 +4311,6 @@ impl RegistersExistingFlow for FlowStore {
         metaflow.past.0.retain(|past| past != &flow_node.flow_id);
         metaflow.state = MetaflowState::Awake(flow_node.flow_id.clone());
 
-        let existing_flow = self.flow(&flow_node.flow_id.0)?;
         if let Some(existing) = &existing_flow {
             if existing.session_id_option.as_ref() != Some(&flow_node.session_id)
                 || existing.harness_kind != flow_node.harness_kind
@@ -4271,10 +4354,34 @@ impl RegistersExistingFlow for FlowStore {
             flow_id: flow_node.flow_id.clone(),
             native_owner_proof: owner_proof,
         };
-        let existing_owner_proof = self.native_owner_proof_record(&flow_node.flow_id.0)?;
-        let existing_route = self.herdr_route(&flow_node.flow_id.0)?;
-        let existing_role = self.role(&flow_node.flow_id.0)?;
+        let existing_role = self.role(id)?;
         let mut commit = self.engine.begin_atomic_commit();
+        if let Some(resumed) = recovering {
+            use crate::binding::ChecksProcessIdentity;
+            use transitions::StagesObservationAudit;
+            if !binding.process_identity.is_live_process() {
+                return Ok(ExistingSeatAdoption::Refused(Refusal::DeadProcess));
+            }
+            let standing = SeatStanding::Alive(resumed.activity);
+            let birth = crate::generated::memory::SeatBirth {
+                flow_id: flow_node.flow_id.clone(),
+                herdr_route: route.clone(),
+                process: resumed.process,
+            };
+            commit = match existing_birth {
+                Some(_) => commit.mutate(self.seat_births, birth),
+                None => commit.assert(self.seat_births, birth),
+            };
+            commit = self.stage_observation_audit(
+                commit,
+                crate::generated::overriding::Seat {
+                    flow_id: flow_node.flow_id.clone(),
+                    address: address.clone(),
+                },
+                &standing,
+            )?;
+            commit = self.stage_current_event(commit, id, SeatEvent::NewIncarnation(standing))?;
+        }
         commit = match existing_flow {
             Some(_) => commit.mutate(self.flows, flow_record),
             None => commit.assert(self.flows, flow_record),
@@ -9530,7 +9637,8 @@ mod tests {
                     route("incumbent"),
                     role("incumbent"),
                     address.clone(),
-                    &incumbent
+                    &incumbent,
+                    None,
                 )
                 .expect("initial live owner imports"),
             super::ExistingSeatAdoption::Bound(_)
@@ -9559,7 +9667,8 @@ mod tests {
                     route("challenger"),
                     role("challenger"),
                     address.clone(),
-                    &challenger
+                    &challenger,
+                    None,
                 )
                 .expect("exact dead process owner can be replaced"),
             super::ExistingSeatAdoption::Bound(_)

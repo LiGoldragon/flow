@@ -57,18 +57,32 @@ impl WatchesNativeProcess for RunningNexus {
         }
         let session = &node.session_id.0;
         let registry = &self.herdr.claude_sessions;
+        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+        use crate::store::{FlowStore, ReadsFlowMemory};
         let opened = registry.session_process(session)?;
         if let Some(pid) = opened {
-            if let Ok(fd) = pid.exit_descriptor() {
-                // Revalidate the birth after opening the descriptor. A
-                // recycled numeric PID is not a witness for the old seat.
-                if registry.session_of(pid).as_deref() == Some(session) {
-                    return Some(fd);
-                }
+            let exact = || {
+                registry.session_of(pid).as_deref() == Some(session)
+                    && seat.birth.as_ref().is_none_or(|birth| {
+                        FlowStore::process_identity_for_pid(pid).as_ref() == Some(birth)
+                    })
+            };
+            if exact()
+                && let Ok(fd) = pid.exit_descriptor()
+                && exact()
+            {
+                return Some(fd);
             }
             if registry.session_process(session) != Some(None) {
                 return None;
             }
+        }
+        if seat
+            .birth
+            .as_ref()
+            .is_some_and(|birth| !matches!(birth.exit_proof(&ProcFs), ExitProof::Exited(_)))
+        {
+            return None;
         }
         self.exited_as_witnessed_by(&node.flow_id.0, Some(seat));
         None

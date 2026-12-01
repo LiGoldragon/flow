@@ -25,6 +25,7 @@ use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::events::RecordsSeatReports;
 
 use crate::generated::transitions::{ClaudeReport, ReportedEvent, ReportsEvents};
+use crate::restarting::{FencesSeatEvents, SeatWitness};
 
 use crate::store::AnnouncesLaunchChanges;
 use crate::store::events::RecordsHarnessEvents;
@@ -42,8 +43,18 @@ use meta_signal_flow::{
 };
 use signal_flow::{Address, Event, FlowId, Output, Report_Data};
 
+pub enum ReportAttribution {
+    Unattributed,
+    Attributed(Option<SeatWitness>),
+}
+
 pub trait RecordsReports {
-    fn report(&self, report: Report_Data) -> Output;
+    fn report(&self, report: Report_Data) -> Output {
+        self.report_with_attribution(report).0
+    }
+    /// Captures the incarnation while the report is recorded, not after
+    /// the caller's response may have blocked.
+    fn report_with_attribution(&self, report: Report_Data) -> (Output, ReportAttribution);
     /// What a recorded report sets going once it is answered: a `Stopped`
     /// flow's context size is written, and its resting seat is handed its
     /// oldest queued request or sleeps when nothing waits for it (see
@@ -51,10 +62,16 @@ pub trait RecordsReports {
     /// hook has its answer, so the harness never waits on it. A report that
     /// names no harness acts only for a flow no restart bound or holds (see
     /// `restarting`).
+    #[cfg(test)]
     fn after_report(&self, flow_id: &FlowId, event: &Event);
     /// What a report sets going once its caller was attributed to the
     /// flow's bound seat.
-    fn after_attributed_report(&self, flow_id: &FlowId, event: &Event);
+    fn after_attributed_report(
+        &self,
+        flow_id: &FlowId,
+        event: &Event,
+        witness: Option<&SeatWitness>,
+    );
     fn read_events(&self, flow_id: FlowId) -> meta_signal_flow::Output;
     /// The owner's resolution of one Uncertain hand-over, recorded with the
     /// requesting peer, the reason and the time. Never run by Flow itself.
@@ -69,9 +86,8 @@ pub trait RecordsReports {
 }
 
 impl RecordsReports for RunningNexus {
-    fn report(&self, report: Report_Data) -> Output {
+    fn report_with_attribution(&self, report: Report_Data) -> (Output, ReportAttribution) {
         use crate::generated::memory::{Event as StateReport, SeatActivity};
-        use crate::restarting::FencesSeatEvents;
         use crate::store::current_seat::SeatEvent;
         use crate::store::events::EventRecording;
         let Report_Data {
@@ -79,51 +95,55 @@ impl RecordsReports for RunningNexus {
             event,
             process_option,
         } = report;
-        let typed = self
-            .report_acts(&flow_id.0, process_option.as_ref())
-            .then(|| {
-                self.claude_event(ClaudeReport {
-                    flow_id: flow_id.clone(),
-                    hook_event: event.clone(),
-                })
-            })
-            .flatten();
-        let state_event = match typed {
-            Some(StateReport::Working(_)) => Some(SeatEvent::Activity(SeatActivity::Working)),
-            Some(StateReport::Idle(_)) => Some(match &event {
-                Event::Stopped(stop) => SeatEvent::Stopped(stop.background_work.clone()),
-                _ => SeatEvent::Activity(SeatActivity::Resting),
-            }),
-            Some(StateReport::Ended) => Some(SeatEvent::Ended),
-            _ => None,
-        };
-        match self
-            .store
-            .record_seat_report(&flow_id.0, event, state_event)
-        {
-            Ok(EventRecording::Recorded) => Output::Reported,
-            Ok(EventRecording::UnknownFlow) => Output::Refused(signal_flow::Refusal::Unknown(
-                signal_flow::Unknown_Data::FlowId(flow_id),
-            )),
-            // signal-flow 9.0.0 names no persistence refusal for Report, so
-            // a store that fails is answered as a flow Flow cannot vouch
-            // for, and logged.
-            outcome => {
-                eprintln!(
-                    "flow-nexus: Report for {flow_id} not recorded: {outcome:?}",
-                    flow_id = flow_id.0
-                );
+        let result = self.store.record_seat_report(&flow_id.0, event, |event| {
+            if !self.report_acts(&flow_id.0, process_option.as_ref()) {
+                return (None, ReportAttribution::Unattributed);
+            }
+            let witness = self.seat_witness(&flow_id.0);
+            if !self.witness_holds(&flow_id.0, witness.as_ref()) {
+                return (None, ReportAttribution::Unattributed);
+            }
+            let typed = self.claude_event(ClaudeReport {
+                flow_id: flow_id.clone(),
+                hook_event: event.clone(),
+            });
+            let state_event = match typed {
+                Some(StateReport::Working(_)) => Some(SeatEvent::Activity(SeatActivity::Working)),
+                Some(StateReport::Idle(_)) => Some(match event {
+                    Event::Stopped(stop) => SeatEvent::Stopped(stop.background_work.clone()),
+                    _ => SeatEvent::Activity(SeatActivity::Resting),
+                }),
+                Some(StateReport::Ended) => Some(SeatEvent::Ended),
+                _ => None,
+            };
+            (state_event, ReportAttribution::Attributed(witness))
+        });
+        match result {
+            Ok((EventRecording::Recorded, Some(attribution))) => (Output::Reported, attribution),
+            Ok((EventRecording::UnknownFlow, _)) => (
                 Output::Refused(signal_flow::Refusal::Unknown(
                     signal_flow::Unknown_Data::FlowId(flow_id),
-                ))
+                )),
+                ReportAttribution::Unattributed,
+            ),
+            // signal-flow 9.0.0 names no persistence refusal for Report.
+            _ => {
+                eprintln!("flow-nexus: Report for {} was not recorded", flow_id.0);
+                (
+                    Output::Refused(signal_flow::Refusal::Unknown(
+                        signal_flow::Unknown_Data::FlowId(flow_id),
+                    )),
+                    ReportAttribution::Unattributed,
+                )
             }
         }
     }
 
+    #[cfg(test)]
     fn after_report(&self, flow_id: &FlowId, event: &Event) {
-        use crate::restarting::FencesSeatEvents;
+        let witness = self.seat_witness(&flow_id.0);
         if self.report_acts(&flow_id.0, None) {
-            self.after_attributed_report(flow_id, event);
+            self.after_attributed_report(flow_id, event, witness.as_ref());
         } else {
             eprintln!(
                 "flow-nexus: a report for flow {flow_id} names no harness of its bound seat; it acts on nothing",
@@ -132,7 +152,15 @@ impl RecordsReports for RunningNexus {
         }
     }
 
-    fn after_attributed_report(&self, flow_id: &FlowId, event: &Event) {
+    fn after_attributed_report(
+        &self,
+        flow_id: &FlowId,
+        event: &Event,
+        witness: Option<&SeatWitness>,
+    ) {
+        if !self.witness_holds(&flow_id.0, witness) {
+            return;
+        }
         // A foreign Stop remains raw audit. It is not a cue to reconcile,
         // submit, announce a turn end, or spend work owed by the bound seat.
         if let Event::Stopped(stop) = event
@@ -183,17 +211,19 @@ impl RecordsReports for RunningNexus {
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.claude_event(ClaudeReport {
-                flow_id: flow_id.clone(),
-                hook_event: event.clone(),
-            })
-            .is_some_and(|typed| {
-                let rests = matches!(typed, crate::generated::memory::Event::Idle(_));
-                self.report_event(ReportedEvent {
-                    flow_id: flow_id.clone(),
-                    event: typed,
-                }) && rests
-            })
+            self.witness_holds(&flow_id.0, witness)
+                && self
+                    .claude_event(ClaudeReport {
+                        flow_id: flow_id.clone(),
+                        hook_event: event.clone(),
+                    })
+                    .is_some_and(|typed| {
+                        let rests = matches!(typed, crate::generated::memory::Event::Idle(_));
+                        self.report_event(ReportedEvent {
+                            flow_id: flow_id.clone(),
+                            event: typed,
+                        }) && rests
+                    })
         };
         // A resume at rest needs no second Stop for its queued work.
         if committed_rest
@@ -223,8 +253,8 @@ impl RecordsReports for RunningNexus {
                                 == Some(node.session_id.0.as_str())
                     });
                 if own {
-                    crate::observe_agent::RecordsWitnessedExit::exited_as_witnessed(
-                        self, &flow_id.0,
+                    crate::observe_agent::RecordsWitnessedExit::exited_as_witnessed_by(
+                        self, &flow_id.0, witness,
                     );
                 } else {
                     eprintln!(

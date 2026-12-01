@@ -24,15 +24,8 @@ pub trait ObservesAgent {
 /// A live flow whose pane Herdr witnessed gone, or whose harness reported
 /// its own session ended, has exited.
 pub(crate) trait RecordsWitnessedExit {
-    /// Records the flow Exited, under the dispatch gate, when it is still
-    /// live; then wakes its metaflow when Flow's records show it due.
-    fn exited_as_witnessed(&self, flow_id: &str) {
-        self.exited_as_witnessed_by(flow_id, None);
-    }
-    /// As `exited_as_witnessed`, for an exit witnessed of `witness`: the
-    /// route and seat birth an Observe was opened on. It is recorded only
-    /// while the flow still runs there as that seat, and never while a
-    /// restart holds it.
+    /// Records Exited under dispatch only while the flow still runs as
+    /// the witnessed route and incarnation, and no restart holds it.
     fn exited_as_witnessed_by(
         &self,
         flow_id: &str,

@@ -366,9 +366,11 @@ fn report_from(fixture: &NexusFixture, event: Event, birth: Option<Process>) -> 
         Output::Reported
     );
     if acts {
-        fixture
-            .nexus
-            .after_attributed_report(&flow_ethos::FlowId(FLOW.to_owned().to_owned()), &event);
+        fixture.nexus.after_attributed_report(
+            &flow_ethos::FlowId(FLOW.into()),
+            &event,
+            fixture.nexus.seat_witness(FLOW).as_ref(),
+        );
     }
     acts
 }
@@ -800,6 +802,169 @@ fn restart_arrival_queued_delivered_once() {
     assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
     fixture.nexus.drain_awake(&address(Model::Sol));
     assert_eq!(received(&world, &fixture, "arrived during the restart"), 1);
+}
+
+/// Ordinary Adopt recovers the exact Claude incarnation after a witnessed
+/// exit, not a different UUID/address, a new conversation with the same
+/// label, or a delayed report of the dead process.
+#[test]
+fn adopts_exited_claude_same_uuid_and_fences_the_old_exit() {
+    use crate::generated::memory::{SeatActivity, SeatStanding};
+    use crate::herdr::OperatesHerdrPane;
+    use crate::observe_agent::RecordsWitnessedExit;
+    use crate::reporting::ReportAttribution;
+    use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
+    use std::process::{Command, Stdio};
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    FixtureExecutable {
+        path: fixture.directory.path().join("native-transcripts/flow-id"),
+    }
+    .install(IDEMPOTENT_FLOW_ID);
+    let old = world.old_harness();
+    let witness = fixture.nexus.seat_witness(FLOW).unwrap();
+    let session = signal_flow::NativeSessionId(world.seat.session.clone());
+    let id = flow_ethos::FlowId(FLOW.into());
+    let end = Event::Ended(Some(session.clone()));
+    let report = |process| Report_Data {
+        flow_id: id.clone(),
+        event: end.clone(),
+        process_option: Some(process),
+    };
+    // The old hook was attributed before its reply's continuation ran.
+    let (reply, attribution) = fixture.nexus.report_with_attribution(report(old.clone()));
+    assert_eq!(reply, Output::Reported);
+    let ReportAttribution::Attributed(Some(delayed)) = attribution else {
+        panic!("the old hook should initially be authorized");
+    };
+    assert_eq!(delayed, witness);
+    assert!(fixture.nexus.herdr.close(&node(&fixture)));
+    assert!(ended(&old));
+    fixture.nexus.exited_as_witnessed_by(FLOW, Some(&witness));
+    assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Exited);
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    let ended_seat = fixture.nexus.store.seat_record(FLOW).unwrap().unwrap();
+
+    for (flag, should_adopt) in [("--session-id", false), ("--resume", true)] {
+        // This real PID supplies kernel argv and birth. The fixture is only
+        // Herdr/Claude registry and transcript, not the acceptance harness.
+        let process = Command::new("sh")
+            .args(["-c", "IFS= read -r value; :", "claude", flag, &session.0])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = process.id();
+        let birth = FlowStore::process_identity_for_pid(pid).unwrap();
+        let _owned = LiveProcess(process, birth.clone());
+        let registry = &fixture.nexus.herdr.claude_sessions.directory;
+        let registration = registry.join(format!("{pid}.json"));
+        fs::write(
+            &registration,
+            serde_json::json!({"sessionId":session.0, "pid":pid, "procStart":birth.started.0})
+                .to_string(),
+        )
+        .unwrap();
+        for (field, value) in [
+            ("workspace", "7"),
+            ("harness", "claude"),
+            ("name", "externally-resumed"),
+            ("session", &session.0),
+            ("pid", &pid.to_string()),
+        ] {
+            fs::write(world.fresh.state.join(field), value).unwrap();
+        }
+        let address = address(Model::Sol);
+        let adopt = |address, native_session_id| {
+            fixture
+                .nexus
+                .dispatch(Input::Adopt(signal_flow::Adopt_Data {
+                    address,
+                    seat_pane: signal_flow::SeatPane {
+                        herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
+                        herdr_pane_id: signal_flow::HerdrPaneId(NEW_PANE.into()),
+                    },
+                    native_session_id,
+                }))
+        };
+        let mut wrong_address = address.clone();
+        wrong_address.topic.0.push_str("Other");
+        for (address, uuid) in [
+            (
+                address.clone(),
+                signal_flow::NativeSessionId("wrong-uuid".into()),
+            ),
+            (wrong_address, session.clone()),
+        ] {
+            let rejected = adopt(address, uuid);
+            assert!(matches!(rejected, Output::Refused(_)), "{rejected:?}");
+            assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Exited);
+            assert_eq!(
+                fixture.nexus.store.seat_record(FLOW).unwrap(),
+                Some(ended_seat.clone())
+            );
+            assert!(fixture.nexus.store.seat_birth(FLOW).unwrap().is_none());
+        }
+        let output = adopt(address, session.clone());
+        if !should_adopt {
+            assert!(matches!(output, Output::Refused(_)), "{output:?}");
+            assert_eq!(
+                fixture.nexus.store.seat_record(FLOW).unwrap(),
+                Some(ended_seat.clone())
+            );
+            fs::remove_file(registration).unwrap();
+            continue;
+        }
+        assert_eq!(output, Output::Adopted(id.clone()));
+        assert_eq!(node(&fixture).session_id.0, session.0);
+        assert_eq!(route_pane(&fixture), NEW_PANE);
+        assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Active);
+        assert_eq!(stored(&fixture, Model::Sol).state, State::Awake(id.clone()));
+        assert!(stored(&fixture, Model::Sol).past.0.is_empty());
+        let seat = fixture.nexus.store.seat_record(FLOW).unwrap().unwrap();
+        assert_ne!(seat.state_revision, ended_seat.state_revision);
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .seat_birth(FLOW)
+                .unwrap()
+                .unwrap()
+                .process,
+            birth
+        );
+        assert_eq!(
+            seat.seat_standing_option,
+            Some(SeatStanding::Alive(SeatActivity::Resting))
+        );
+
+        let (reply, late) = fixture.nexus.report_with_attribution(report(old.clone()));
+        assert_eq!(reply, Output::Reported, "a late hook remains audit");
+        assert!(matches!(late, ReportAttribution::Unattributed));
+        fixture
+            .nexus
+            .after_attributed_report(&id, &end, Some(&delayed));
+        fixture.nexus.exited_as_witnessed_by(FLOW, Some(&witness));
+        fixture.nexus.exited_as_witnessed_by(FLOW, None);
+        assert_eq!(fixture.nexus.store.seat_record(FLOW).unwrap(), Some(seat));
+        assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Active);
+
+        let (reply, attributed) = fixture.nexus.report_with_attribution(report(birth));
+        assert_eq!(reply, Output::Reported);
+        let ReportAttribution::Attributed(Some(current)) = attributed else {
+            panic!("the new hook owns this incarnation");
+        };
+        fixture
+            .nexus
+            .after_attributed_report(&id, &end, Some(&current));
+        assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Exited);
+        assert!(matches!(
+            fixture.nexus.store.seat_decision(FLOW).unwrap(),
+            SeatDecision::Observed(SeatStanding::Ended)
+        ));
+    }
 }
 
 /// After the bind, the old seat's late Stopped and SessionEnd, from its hook
@@ -3218,7 +3383,11 @@ fn reported_to(nexus: &crate::RunningNexus, event: Event, birth: Option<Process>
         Output::Reported
     );
     if acts {
-        nexus.after_attributed_report(&flow_ethos::FlowId(FLOW.to_owned().to_owned()), &event);
+        nexus.after_attributed_report(
+            &flow_ethos::FlowId(FLOW.into()),
+            &event,
+            nexus.seat_witness(FLOW).as_ref(),
+        );
     }
     acts
 }

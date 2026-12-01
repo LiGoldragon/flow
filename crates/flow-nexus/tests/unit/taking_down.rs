@@ -975,7 +975,11 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
                 event: event.clone(),
             });
             assert_eq!(reply, Output::Reported);
-            nexus.after_attributed_report(&hook_flow, &event);
+            nexus.after_attributed_report(
+                &hook_flow,
+                &event,
+                nexus.seat_witness(&hook_flow.0).as_ref(),
+            );
             let _ = observed.send(());
         });
         let ended_before_unlatch = observation.recv_timeout(Duration::from_secs(2));

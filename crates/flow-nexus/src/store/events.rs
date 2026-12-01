@@ -201,35 +201,39 @@ impl ReadsEventRow for FlowStore {
 }
 
 pub(crate) trait RecordsSeatReports {
-    fn record_seat_report(
+    fn record_seat_report<R>(
         &self,
         flow_id: &str,
         event: Event,
-        state_event: Option<super::current_seat::SeatEvent>,
-    ) -> Result<EventRecording, StoreError>;
+        attribute: impl FnOnce(&Event) -> (Option<super::current_seat::SeatEvent>, R),
+    ) -> Result<(EventRecording, Option<R>), StoreError>;
 }
 
 impl RecordsSeatReports for FlowStore {
-    fn record_seat_report(
+    fn record_seat_report<R>(
         &self,
         flow_id: &str,
         event: Event,
-        state_event: Option<super::current_seat::SeatEvent>,
-    ) -> Result<EventRecording, StoreError> {
+        attribute: impl FnOnce(&Event) -> (Option<super::current_seat::SeatEvent>, R),
+    ) -> Result<(EventRecording, Option<R>), StoreError> {
         let _append = self
             .event_tables
             .append_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let event = event.recorded();
         let row = self.event_row(flow_id)?;
         if row.is_none() && self.flow(flow_id)?.is_none() {
-            return Ok(EventRecording::UnknownFlow);
+            return Ok((EventRecording::UnknownFlow, None));
         }
         let _state = self
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        // Attribution and the seat event are one state-writer cut. The
+        // callback must read only; Adopt and Restart take this same gate
+        // when they commit a new incarnation.
+        let (state_event, attribution) = attribute(&event);
+        let event = event.recorded();
         let commit = self.engine.begin_atomic_commit();
         let commit = match row {
             Some(mut row) => {
@@ -256,13 +260,13 @@ impl RecordsSeatReports for FlowStore {
             }
         }
         self.engine.commit_atomic(commit)?;
-        Ok(EventRecording::Recorded)
+        Ok((EventRecording::Recorded, Some(attribution)))
     }
 }
 
 impl RecordsHarnessEvents for FlowStore {
     fn record_event(&self, flow_id: &str, event: Event) -> Result<EventRecording, StoreError> {
-        self.record_seat_report(flow_id, event, None)
+        Ok(self.record_seat_report(flow_id, event, |_| (None, ()))?.0)
     }
 
     fn events(&self, flow_id: &str) -> Result<Option<Vec<RecordedHarnessEvent>>, StoreError> {

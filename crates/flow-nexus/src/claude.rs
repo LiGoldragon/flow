@@ -144,6 +144,7 @@ impl ReadsClaudeSessions for ClaudeSessions {
     }
 
     fn session_process(&self, session_id: &str) -> Option<Option<u32>> {
+        let mut live = None;
         for entry in fs::read_dir(&self.directory).ok()? {
             let path = entry.ok()?.path();
             if path.extension() != Some(std::ffi::OsStr::new("json")) {
@@ -167,11 +168,14 @@ impl ReadsClaudeSessions for ClaudeSessions {
             let (_, fields) = stat.rsplit_once(") ")?;
             let mut fields = fields.split_whitespace();
             let state = fields.next()?;
-            if !matches!(state, "Z" | "X") && fields.nth(18)? == start {
-                return Some(Some(pid));
+            if !matches!(state, "Z" | "X")
+                && fields.nth(18)? == start
+                && live.replace(pid).is_some()
+            {
+                return None; // Multiple live owners do not identify one seat.
             }
         }
-        Some(None)
+        Some(live)
     }
 
     fn session_of(&self, process_id: u32) -> Option<String> {

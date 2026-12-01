@@ -10828,6 +10828,7 @@ mod tests {
         assert_eq!(row.purpose, previous.configure_metaflow.purpose);
         assert_eq!(row.root_option, previous.configure_metaflow.root_option);
         assert_eq!(row.leave_outs, previous.configure_metaflow.leave_outs);
+        use super::effort_configuration::DeclaresEffortRange as _;
         assert_eq!(snapshot.model_efforts.len(), 8);
         for entry in snapshot.model_efforts {
             assert_eq!(entry.effort, entry.model.seed_effort());

@@ -43,6 +43,7 @@ pub mod binding;
 pub mod caller;
 pub mod claude;
 pub mod codex;
+mod codex_tool_policy;
 pub mod codex_turns;
 pub mod compacting;
 pub mod composition;
@@ -1368,6 +1369,27 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     ) -> Result<meta_signal_flow::ModelEffortRange, meta_signal_flow::Output> {
         use store::effort_configuration::DeclaresEffortRange;
         Ok(model.declared_effort_range())
+    }
+
+    fn inspect_codex_tool_policy(
+        &self,
+        address: &signal_flow::Address,
+    ) -> Result<meta_signal_flow::CodexToolPolicySetting, meta_signal_flow::Output> {
+        use store::codex_tool_policy::HoldsCodexToolPolicy;
+        self.nexus
+            .store
+            .codex_tool_policy(address)
+            .map(
+                |codex_tool_policy| meta_signal_flow::CodexToolPolicySetting {
+                    address: address.clone(),
+                    codex_tool_policy,
+                },
+            )
+            .map_err(|_| {
+                meta_signal_flow::Output::ConfigureRefused(
+                    meta_signal_flow::ConfigureRefusal::StoreRefused,
+                )
+            })
     }
 
     // A declared family replaces the committed family whole, and this Nexus
@@ -3058,6 +3080,11 @@ impl ConfiguresFromMeta for RunningNexus {
             Err(store::StoreError::DuplicateConfigurationEntry) => {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::DuplicateEntry,
+                )
+            }
+            Err(store::StoreError::CodexToolPolicyRefused(reason)) => {
+                meta_signal_flow::Output::ConfigureRefused(
+                    meta_signal_flow::ConfigureRefusal::CodexToolPolicy(reason),
                 )
             }
             Err(store::StoreError::EffortModelMismatch(model)) => {

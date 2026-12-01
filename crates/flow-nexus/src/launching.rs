@@ -2627,6 +2627,7 @@ impl CleansOpenedCodexLaunches for RunningNexus {
         replay: bool,
     ) -> Option<signal_flow::OpenedThread> {
         use crate::codex::{AccountsOpenedThread, SelectsCodexEndpoint};
+        use crate::codex_tool_policy::CodexForAddress;
         use crate::send_tool::RefusesInterruptedCalls;
         let request = &cleanup.launch_request_id.0;
         let thread = &cleanup.native_session_id.0;
@@ -2639,8 +2640,11 @@ impl CleansOpenedCodexLaunches for RunningNexus {
         if cleanup.step(CleanupPart::Thread) == CleanupStep::Pending
             && let Ok(adapter) = self.codex_endpoints.current().adapter_for(model)
         {
-            if replay {
-                let answered = self.refuse_interrupted_calls(thread, &adapter);
+            if replay
+                && let Ok(Some(attempt)) = self.store.launch_attempt(request)
+                && let Ok(guarded) = self.codex_for(model, &attempt.launch_profile.address)
+            {
+                let answered = self.refuse_interrupted_calls(thread, &guarded);
                 eprintln!("flow-nexus: launch {request} replayed {thread}: {answered:?}");
             }
             let read = adapter.account_opened_thread(thread);

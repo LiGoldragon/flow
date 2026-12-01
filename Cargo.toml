@@ -18,7 +18,7 @@ rkyv = { version = "0.8", default-features = false, features = ["std", "bytechec
 serde_json = "1"
 thiserror = "2"
 signal-flow = { git = "https://github.com/LiGoldragon/signal-flow", rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38" }
-meta-signal-flow = { git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83" }
+meta-signal-flow = { git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "f44cb7f98396c50d24fc440b42a84ac37e5856f8" }
 
 # Signal and Meta-Signal also depend on flow-ethos by this Git source. Resolve
 # those workspace edges to this exact leaf package so every shared nominal

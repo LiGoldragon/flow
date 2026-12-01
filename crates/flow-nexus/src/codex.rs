@@ -2,6 +2,7 @@
 //! The proxy is a byte bridge, so this module owns its bounded WebSocket and
 //! JSON-RPC conversation; it never falls back to a direct Unix-socket client.
 
+use crate::codex_tool_policy::{NativeToolPolicy, PolicyFailure};
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
@@ -158,6 +159,8 @@ impl ProducesNonce for SampleNonce {
 
 #[derive(Clone)]
 pub struct CodexAdapter {
+    // A real thread effect receives an explicit policy, including default-off.
+    pub(crate) tool_policy: Option<NativeToolPolicy>,
     pub nonces: Arc<dyn ProducesNonce>,
     pub executable: PathBuf,
     pub socket: String,
@@ -217,6 +220,7 @@ impl SelectsCodexEndpoint for CodexEndpoints {
     fn adapter_for(&self, model: &str) -> Result<CodexAdapter, CodexAdapterUnavailable> {
         let endpoint = self.endpoint_for(model)?;
         Ok(CodexAdapter {
+            tool_policy: None,
             executable: endpoint.client_path.clone(),
             socket: endpoint.socket.clone(),
             model: model.to_owned(),
@@ -304,11 +308,52 @@ pub enum CodexAdapterUnavailable {
     Refused { method: String, detail: String },
     #[error("Codex app-server protocol error: {0}")]
     Protocol(String),
+    #[error(transparent)]
+    ToolPolicy(#[from] PolicyFailure),
     /// The deployed app-server was not shown to accept a thread's dynamic
     /// tools behind the experimental API, so no thread is opened without
     /// Flow's send tool.
     #[error("Codex app-server does not support the send tool: {0}")]
     SendToolUnsupported(String),
+}
+
+impl CodexAdapter {
+    pub(crate) fn resume_policy_params(&self, mut params: serde_json::Value) -> serde_json::Value {
+        if let Some(policy) = &self.tool_policy {
+            policy.resume_params(&mut params);
+        }
+        params
+    }
+
+    fn effective_policy_config(
+        &self,
+        launch: &ComposedLaunch,
+    ) -> serde_json::Map<String, serde_json::Value> {
+        let mut config = Self::exclusion_config(launch);
+        if let Some(policy) = &self.tool_policy {
+            policy.write_config(&mut config);
+        }
+        config
+    }
+
+    fn verify_policy(
+        &self,
+        thread: &str,
+        mut ask: impl FnMut(
+            u64,
+            &str,
+            serde_json::Value,
+        ) -> Result<serde_json::Value, CodexAdapterUnavailable>,
+    ) -> Result<(), CodexAdapterUnavailable> {
+        let Some(policy) = &self.tool_policy else {
+            return Ok(());
+        };
+        let mut request = 100;
+        policy.verify(thread, |method, params| {
+            request += 1;
+            ask(request, method, params)
+        })
+    }
 }
 
 pub trait ConsumesResetCredit {
@@ -1182,7 +1227,7 @@ impl OpensBoundCodexSession for CodexAdapter {
         launch: &ComposedLaunch,
         intent: &PromptDeliveryIntent,
     ) -> Result<(), CodexAdapterUnavailable> {
-        let mut config = Self::exclusion_config(launch);
+        let mut config = self.effective_policy_config(launch);
         config.insert(
             "shell_environment_policy".into(),
             serde_json::json!({ "inherit": "core", "set": {
@@ -1206,7 +1251,10 @@ impl OpensBoundCodexSession for CodexAdapter {
             &intent.native_session_id.0,
             "thread/resume",
             &response,
-        )
+        )?;
+        self.verify_policy(&intent.native_session_id.0, |id, method, params| {
+            session.request(id, method, params, self.timeout)
+        })
     }
 }
 
@@ -1276,7 +1324,7 @@ impl OpensCodexThread for CodexAdapter {
                 "sandbox": "danger-full-access",
                 "baseInstructions": launch.system_prompt.system_prompt_text.0,
                 "ephemeral": false,
-                "config": Self::exclusion_config(launch),
+                "config": self.effective_policy_config(launch),
                 "dynamicTools": [SendTool::tool_spec()]
             }),
         )
@@ -1307,6 +1355,7 @@ impl OpensCodexThread for CodexAdapter {
                 .map_err(<CodexAdapterUnavailable as EndsSubscription>::ended)
         };
         let named = title_for(&thread).and_then(|title| {
+            self.verify_policy(&thread, &mut ask)?;
             ask(
                 3,
                 "thread/name/set",
@@ -1442,7 +1491,7 @@ impl SubmitsQueuedCodexTurn for CodexAdapter {
             let resumed = session.request(
                 2,
                 "thread/resume",
-                serde_json::json!({ "threadId": thread_id }),
+                self.resume_policy_params(serde_json::json!({ "threadId": thread_id })),
                 self.timeout,
             )?;
             if resumed
@@ -1454,6 +1503,9 @@ impl SubmitsQueuedCodexTurn for CodexAdapter {
                     "thread/resume returned another thread".into(),
                 ));
             }
+            self.verify_policy(thread_id, |id, method, params| {
+                session.request(id, method, params, self.timeout)
+            })?;
             let accepted = session.request(
                 native_request_id,
                 "turn/start",
@@ -1739,10 +1791,10 @@ impl SubscribesCodexUserItems for CodexAdapter {
         let resumed = match session.request(
             2,
             "thread/resume",
-            serde_json::json!({
+            self.resume_policy_params(serde_json::json!({
                 "threadId": thread_id,
-                    "excludeTurns": true
-            }),
+                "excludeTurns": true
+            })),
             self.timeout,
         ) {
             Ok(resumed) => resumed,
@@ -1760,6 +1812,12 @@ impl SubscribesCodexUserItems for CodexAdapter {
             return Err(CodexAdapterUnavailable::Protocol(
                 "thread/resume returned another thread".into(),
             ));
+        }
+        if let Err(error) = self.verify_policy(thread_id, |id, method, params| {
+            session.request(id, method, params, self.timeout)
+        }) {
+            session.stop_proxy();
+            return Err(error);
         }
         Ok(CodexUserItemSubscription {
             session,
@@ -1844,6 +1902,10 @@ impl ProbesSendToolWithProgress for CodexAdapter {
             serde_json::json!({
                 "cwd": self.workspace_root,
                 "ephemeral": true,
+                "config": {
+                    "features.apps": false, "features.plugins": false,
+                    "features.remote_plugin": false, "features.tool_suggest": false
+                },
                 "dynamicTools": [SendTool::tool_spec()]
             }),
             self.timeout,
@@ -2170,13 +2232,32 @@ impl SubscribesThread for CodexAdapter {
             inbox,
             2,
             "thread/resume",
-            serde_json::json!({
+            self.resume_policy_params(serde_json::json!({
                 "threadId": thread,
                 "excludeTurns": true,
                 "initialTurnsPage": { "limit": 1, "sortDirection": "desc", "itemsView": "full" }
-            }),
+            })),
         ) {
             Ok(resumed) => {
+                if self.tool_policy.is_some()
+                    && resumed
+                        .pointer("/thread/id")
+                        .and_then(serde_json::Value::as_str)
+                        != Some(thread)
+                {
+                    subscription.close();
+                    return Err(SubscriptionEnd::Failed(CodexAdapterUnavailable::Protocol(
+                        "thread/resume returned another thread".into(),
+                    )));
+                }
+                if let Err(error) = self.verify_policy(thread, |id, method, params| {
+                    subscription
+                        .exchange(inbox, id, method, params)
+                        .map_err(<CodexAdapterUnavailable as EndsSubscription>::ended)
+                }) {
+                    subscription.close();
+                    return Err(SubscriptionEnd::Failed(error));
+                }
                 subscription.thread = Some(thread.to_owned());
                 subscription.resumed = Some(resumed);
                 Ok(subscription)
@@ -2465,6 +2546,7 @@ mod tests {
 
     fn adapter() -> CodexAdapter {
         CodexAdapter {
+            tool_policy: None,
             executable: PathBuf::from("/fixture/codex-wrapper"),
             socket: "/tmp/fake-codex.sock".into(),
             model: "gpt-5.6".into(),

@@ -5,9 +5,8 @@
 //! paths decide what to do next; this is the only place they act.
 
 use crate::RunningNexus;
-use crate::codex::{
-    OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart, ThreadOpenProgress,
-};
+use crate::codex::{OpensCodexThread, SubmitsBoundCodexPart, ThreadOpenProgress};
+use crate::codex_tool_policy::{CodexForAddress, PolicyFailure};
 use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::generated::operation::{
     Failed_Data, LaunchReservation, Open_Data, Operation, Outcome, PaneLaunch, Record_Data,
@@ -432,10 +431,14 @@ impl ReportsSpawnEvidence for RunningNexus {
                 let mut progress = ThreadOpenProgress::NoThread;
                 let opened = match composed_launch.harness_kind {
                     HarnessKind::Codex => match self
-                        .codex_endpoints
-                        .current()
-                        .adapter_for(&composed_launch.launch_profile.model_name.0)
+                        .codex_for(
+                            &composed_launch.launch_profile.model_name.0,
+                            &composed_launch.launch_profile.address,
+                        )
                         .and_then(|adapter| {
+                            if !harness_arguments.0.is_empty() {
+                                return Err(PolicyFailure::UncheckedHarnessFlags.into());
+                            }
                             adapter.open_thread_with_progress(
                                 &composed_launch,
                                 std::path::Path::new(&root.0),
@@ -607,18 +610,19 @@ impl ReportsSpawnEvidence for RunningNexus {
                         .serving_launch_calls(
                             &composed_launch.launch_profile.launch_request_id.0,
                             || {
-                                self.codex_endpoints
-                                    .current()
-                                    .adapter_for(&composed_launch.launch_profile.model_name.0)
-                                    .map_err(|_| Failed_Data::CodexRefused)
-                                    .and_then(|adapter| {
-                                        adapter
-                                            .submit_bound_codex_part(
-                                                &composed_launch,
-                                                &prompt_delivery_intent,
-                                            )
-                                            .map_err(|_| Failed_Data::CodexRefused)
-                                    })
+                                self.codex_for(
+                                    &composed_launch.launch_profile.model_name.0,
+                                    &composed_launch.launch_profile.address,
+                                )
+                                .map_err(|_| Failed_Data::CodexRefused)
+                                .and_then(|adapter| {
+                                    adapter
+                                        .submit_bound_codex_part(
+                                            &composed_launch,
+                                            &prompt_delivery_intent,
+                                        )
+                                        .map_err(|_| Failed_Data::CodexRefused)
+                                })
                             },
                         )
                         .map(|submitted| {
@@ -669,6 +673,34 @@ impl ReportsSpawnEvidence for RunningNexus {
                         NativeLaunchStage::Spawn,
                         "a resume needs its FlowId and native session".into(),
                     );
+                };
+                // A native resume can return success while keeping stale config.
+                // Carry an audited subscription across Herdr's native attach.
+                let _codex_policy_hold = if composed_launch.harness_kind == HarnessKind::Codex {
+                    use crate::codex::SubscribesCodexUserItems;
+                    if !harness_arguments.0.is_empty() {
+                        return NativeLaunchRefusal::refused(
+                            NativeLaunchStage::CodexThread,
+                            PolicyFailure::UncheckedHarnessFlags.to_string(),
+                        );
+                    }
+                    match self
+                        .codex_for(
+                            &composed_launch.launch_profile.model_name.0,
+                            &composed_launch.launch_profile.address,
+                        )
+                        .and_then(|adapter| adapter.subscribe_user_items(&session.0))
+                    {
+                        Ok(hold) => Some(hold),
+                        Err(error) => {
+                            return NativeLaunchRefusal::refused(
+                                NativeLaunchStage::CodexThread,
+                                error.to_string(),
+                            );
+                        }
+                    }
+                } else {
+                    None
                 };
                 match self.herdr.resume_configured_harness(
                     &composed_launch,

@@ -41,6 +41,7 @@ pub(crate) mod leave_out_upgrade;
 use effort_configuration::{
     DeclaresEffortRange, NativeEffort, RegistersModelEfforts, StoredModelEffort,
 };
+pub(crate) mod codex_tool_policy;
 pub(crate) mod current_seat;
 mod delivery_attempt_upgrade;
 pub mod delivery_retirement;
@@ -1670,6 +1671,8 @@ pub enum StoreError {
     DuplicateConfigurationEntry,
     #[error("effort is not of model {0:?}")]
     EffortModelMismatch(Model),
+    #[error("Codex tool policy refused: {0:?}")]
+    CodexToolPolicyRefused(meta_signal_flow::CodexToolPolicyRefusal),
     #[error("native model has no declared effort range: {0:?}")]
     UndeclaredModelRange(ConfigureModel),
     #[error("handover configuration refused: {0:?}")]
@@ -1747,6 +1750,7 @@ pub(crate) struct MetaConfigurationTables {
     nexus: TableReference<StoredMetaNexusConfiguration>,
     models: TableReference<StoredMetaModelConfiguration>,
     model_efforts: TableReference<StoredModelEffort>,
+    codex_tools: TableReference<crate::generated::memory::StoredCodexToolPolicy>,
     thresholds: TableReference<StoredMetaThresholdConfiguration>,
     pub(crate) send_servers: TableReference<send_server::StoredMetaSendServerConfiguration>,
     pub(crate) metaflows: TableReference<metaflow_declaration::StoredMetaMetaflowConfiguration>,
@@ -1773,6 +1777,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             nexus,
             models: engine.register_table(StoredMetaModelConfiguration::descriptor())?,
             model_efforts: StoredModelEffort::register(engine)?,
+            codex_tools: codex_tool_policy::register(engine)?,
             thresholds: engine.register_table(StoredMetaThresholdConfiguration::descriptor())?,
             send_servers: engine.register_table(
                 <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor(),
@@ -2222,6 +2227,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             nexus,
             models: engine.register_table(meta_models_descriptor)?,
             model_efforts: StoredModelEffort::register(&mut engine)?,
+            codex_tools: codex_tool_policy::register(&mut engine)?,
             thresholds: engine.register_table(meta_thresholds_descriptor)?,
             send_servers: engine.register_table(meta_send_servers_descriptor)?,
             investigation: engine.register_table(meta_investigation_descriptor)?,
@@ -3606,6 +3612,10 @@ impl ManagesMetaflowState for FlowStore {
         match edit {
             ConfigurationEdit::Declare(change) => match *change {
                 ConfigurationChange::Counters(declared) => self.configure_counters(declared),
+                ConfigurationChange::CodexToolPolicy(setting) => {
+                    use codex_tool_policy::HoldsCodexToolPolicy;
+                    self.set_codex_tool_policy(setting)
+                }
                 change => FlowStore::configure_meta_change(
                     &self.engine,
                     &self.meta_configuration_tables,
@@ -7143,11 +7153,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 tables.context_warnings.policies,
                 RecordKey::new(model.0),
             ),
-            meta_signal_flow::Removal::Permaflow(address) => FlowStore::remove_configuration_entry(
-                engine,
-                tables.metaflows,
-                RecordKey::new(FlowStore::address_record_key(&address)),
-            ),
+            meta_signal_flow::Removal::Permaflow(address) => {
+                codex_tool_policy::require_no_grant(engine, tables, &address)?;
+                FlowStore::remove_configuration_entry(
+                    engine,
+                    tables.metaflows,
+                    RecordKey::new(FlowStore::address_record_key(&address)),
+                )
+            }
             meta_signal_flow::Removal::Refresh(model_name) => {
                 FlowStore::remove_configuration_entry(
                     engine,
@@ -7593,7 +7606,21 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     }
                 })
             }
+            ConfigurationChange::CodexToolPolicy(_) => Err(StoreError::CodexToolPolicyRefused(
+                meta_signal_flow::CodexToolPolicyRefusal::RequiresRunningNexus,
+            )),
             ConfigurationChange::Metaflows(metaflows) => {
+                let existing = engine.match_records(QueryPlan::all(tables.codex_tools))?;
+                for row in existing.records() {
+                    let address = &row.codex_tool_policy_setting.address;
+                    if !metaflows.iter().any(|row| &row.address == address) {
+                        return Err(StoreError::CodexToolPolicyRefused(
+                            meta_signal_flow::CodexToolPolicyRefusal::GrantMustBeRevoked(
+                                address.clone(),
+                            ),
+                        ));
+                    }
+                }
                 for metaflow in &metaflows {
                     metaflow.effort.check_model(&metaflow.address.model)?;
                     FlowStore::check_leave_outs(

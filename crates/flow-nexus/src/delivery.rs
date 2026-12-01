@@ -28,14 +28,11 @@ pub mod body;
 pub mod lease;
 
 use crate::RunningNexus;
-use crate::codex::{
-    CodexUserItemSubscription, SelectsCodexEndpoint, SubscribesCodexUserItems,
-    WaitsForCodexUserItem,
-};
+use crate::codex::{CodexUserItemSubscription, SubscribesCodexUserItems, WaitsForCodexUserItem};
+use crate::codex_tool_policy::CodexForAddress;
 use crate::compacting::WatchesCompactions;
 use crate::generated::operation::{Operation, Record_Data};
 use crate::herdr::pane::{Interruption, NamesKeys, PaneAgent, Placement, Submission, WritesPane};
-use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::store::context::JudgesCompaction;
 use crate::store::delivery::{LeaseStep, PaneLease, RecordsDeliveries, SelectsHarnessProfile};
@@ -605,12 +602,7 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
             .ok()??
             .address;
         let model = self.nexus.store.configured_model(&address).ok()??;
-        let adapter = self
-            .nexus
-            .codex_endpoints
-            .current()
-            .adapter_for(&model)
-            .ok()?;
+        let adapter = self.nexus.codex_for(&model, &address).ok()?;
         adapter
             .subscribe_user_items(&self.target.node.session_id.0)
             .ok()

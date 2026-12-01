@@ -35,9 +35,10 @@
 
 use crate::caller::NamesRootThread;
 use crate::codex::{
-    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SelectsCodexEndpoint,
-    SubscribesThread, SubscriptionEnd, ThreadConnection, ThreadSubscription,
+    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread,
+    SubscriptionEnd, ThreadConnection, ThreadSubscription,
 };
+use crate::codex_tool_policy::CodexForAddress;
 use crate::codex_turns::{
     ReadsLedgerEvents, ReadsThreadCut, SettlesRestingCodexSeats, TracksCodexTurns,
 };
@@ -1479,7 +1480,9 @@ impl RefusesInterruptedCalls for RunningNexus {
             &inbox,
             Self::REPLAY_BARRIER,
             "thread/resume",
-            serde_json::json!({ "threadId": thread, "excludeTurns": true }),
+            adapter.resume_policy_params(
+                serde_json::json!({ "threadId": thread, "excludeTurns": true }),
+            ),
         );
         if let Err(SubscriptionEnd::Failed(error)) = &barrier {
             eprintln!(
@@ -1610,11 +1613,13 @@ impl KeepsSendToolResponders for SendToolResponders {
                 .ok()
                 .flatten()
                 .and_then(|role| {
-                    nexus
-                        .codex_endpoints
-                        .current()
-                        .adapter_for(&role.model_name.0)
-                        .ok()
+                    use crate::store::metaflow::SleepsMetaflows;
+                    let address = nexus
+                        .store
+                        .metaflow_awake_as(&node.flow_id.0)
+                        .ok()??
+                        .address;
+                    nexus.codex_for(&role.model_name.0, &address).ok()
                 });
             match adapter {
                 Some(adapter) => {

@@ -8,11 +8,11 @@
       "locked": {
         "lastModified": 1796098325,
         "narHash": "sha256-jCp7HVGSleU8uDRKeBmWYe9yk0hJrvgHAjdvP4eRC6M=",
-        "ref": "refs/heads/registry-0108-private",
+        "ref": "refs/heads/candidate/9lmo-herdr-root-registry-0108-06bb2e",
         "rev": "87d85dc1871a7807a0bd1097c6154fb71c220e3d",
         "revCount": 137,
         "type": "git",
-        "url": "file:///nix/store/qylq1lzrfw0y73x1z1d3bwgi1lvaf2rx-buildbase-0108.git"
+        "url": "https://github.com/LiGoldragon/build-base.git"
       },
       "original": {
         "owner": "LiGoldragon",

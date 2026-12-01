@@ -1906,7 +1906,7 @@ rec {
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "file:///nix/store/bby56y5n724wc6hahzar8kqvgn7fyj09-meta-signal-flow-0108.git";
+          url = "https://github.com/LiGoldragon/meta-signal-flow";
           rev = "8769a7f5c3fd1503eda360920fe50a42847454d9";
           sha256 = "0va8jxjzidcilqd8sw84n54ibij44xblpsxsy06xxl417vkrjp92";
         };

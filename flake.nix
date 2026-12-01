@@ -508,7 +508,7 @@
                   grep -F 'rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38"' ${./Cargo.toml}
                   grep -F 'rev = "8769a7f5c3fd1503eda360920fe50a42847454d9"' ${./Cargo.toml}
                   grep -F 'signal-flow?rev=b2adcb59f9f000b2cc5d5120a767fc8019d03c38#b2adcb59f9f000b2cc5d5120a767fc8019d03c38' ${./Cargo.lock}
-                  grep -F 'meta-signal-flow-0108.git?rev=8769a7f5c3fd1503eda360920fe50a42847454d9#8769a7f5c3fd1503eda360920fe50a42847454d9' ${./Cargo.lock}
+                  grep -F 'meta-signal-flow?rev=8769a7f5c3fd1503eda360920fe50a42847454d9#8769a7f5c3fd1503eda360920fe50a42847454d9' ${./Cargo.lock}
                   touch "$out"
                 '';
 

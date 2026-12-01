@@ -347,13 +347,11 @@ struct PreparedHerdrCommand {
     root: Option<std::path::PathBuf>,
 }
 
-impl PreparedHerdrCommand {
-    const OVERRIDES: [&'static str; 3] = [
-        "HERDR_SESSION",
-        "HERDR_SOCKET_PATH",
-        "HERDR_CLIENT_SOCKET_PATH",
-    ];
-}
+const HERDR_ROUTE_OVERRIDES: [&str; 3] = [
+    "HERDR_SESSION",
+    "HERDR_SOCKET_PATH",
+    "HERDR_CLIENT_SOCKET_PATH",
+];
 
 trait PreparesHerdrCommand {
     fn prepare_herdr(&self, command: &HerdrCommand) -> Result<PreparedHerdrCommand, String>;
@@ -407,7 +405,7 @@ impl BuildsHerdrChild for PreparedHerdrCommand {
         child.args(&self.words[1..]);
         if let Some(root) = &self.root {
             child.env("XDG_CONFIG_HOME", root);
-            for key in Self::OVERRIDES {
+            for key in HERDR_ROUTE_OVERRIDES {
                 child.env_remove(key);
             }
         }
@@ -419,7 +417,7 @@ impl BuildsHerdrChild for PreparedHerdrCommand {
             return self.words;
         };
         let mut prefix = vec!["env".into()];
-        for key in Self::OVERRIDES {
+        for key in HERDR_ROUTE_OVERRIDES {
             prefix.extend(["-u".into(), key.into()]);
         }
         prefix.push(format!("XDG_CONFIG_HOME={}", root.display()));
@@ -944,7 +942,7 @@ mod named_herdr_tests {
                 env.remove(OsStr::new("XDG_CONFIG_HOME")),
                 Some(Some(root.as_os_str()))
             );
-            for name in PreparedHerdrCommand::OVERRIDES {
+            for name in HERDR_ROUTE_OVERRIDES {
                 assert_eq!(env.remove(OsStr::new(name)), Some(None));
             }
             assert!(

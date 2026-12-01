@@ -226,14 +226,20 @@ impl ConfiguredStore {
     fn nexus(defaults: &DefaultConfiguration, stable: &[&str], lease: i64) -> ConfigureNexus {
         let settings = defaults.configuration();
         let mut stable_codex = settings.stable_codex;
-        stable_codex.model_name_vector = stable
+        let stable_names: Vec<String> = stable.iter().map(|model| (*model).to_owned()).collect();
+        let stable_name_set: BTreeSet<_> = stable_names.iter().cloned().collect();
+        stable_codex.model_name_vector = stable_names
             .iter()
-            .map(|model| flow_ethos::ModelName((*model).into()))
+            .map(|model| flow_ethos::ModelName(model.clone()))
             .collect();
+        let mut next_codex = settings.next_codex;
+        next_codex
+            .model_name_vector
+            .retain(|model| !stable_name_set.contains(&model.0));
         ConfigureNexus {
             source_root: flow_ethos::SourceRoot(settings.source_root),
             first_codex_endpoint: stable_codex,
-            second_codex_endpoint: settings.next_codex,
+            second_codex_endpoint: next_codex,
             harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
             meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
             message_nexus_path_option: Some(flow_ethos::MessageNexusPath(

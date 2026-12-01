@@ -8921,7 +8921,7 @@ mod tests {
                 .dispatch_meta(meta_signal_flow::Input::Configure(
                     ConfigurationChange::Models(vec![ConfigureModel {
                         model: Model::Terra,
-                        native: meta_signal_flow::Native("gpt-6-luna".into()),
+                        native: meta_signal_flow::Native("gpt-6.1-terra".into()),
                     }])
                 )),
             meta_signal_flow::Output::Configured(_)
@@ -8954,7 +8954,7 @@ mod tests {
         );
         assert_eq!(
             profile.model_name,
-            flow_ethos::ModelName("gpt-6-luna".into())
+            flow_ethos::ModelName("gpt-6.1-terra".into())
         );
         assert_eq!(profile.effort, signal_flow::Effort("low".into()));
         assert_eq!(profile.flow_id_option, None);

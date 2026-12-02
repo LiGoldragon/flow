@@ -83,15 +83,16 @@ impl CallsFlowNexus for FlowClient {
         let retirement_stream = matches!(query, Input::Observe(ObserveSelection::Retirement(_)));
         loop {
             let mut length = [0; 4];
-            match peer.read_exact(&mut length) {
+            // EOF is a clean stream boundary only before any byte of the
+            // next prefix. read_exact alone cannot distinguish a cut prefix.
+            let received = match peer.read(&mut length) {
+                Ok(0) if streams && !retirement_stream => return Ok(()),
+                Ok(received) => received,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            match peer.read_exact(&mut length[received..]) {
                 Ok(()) => {}
-                Err(error)
-                    if streams
-                        && !retirement_stream
-                        && error.kind() == std::io::ErrorKind::UnexpectedEof =>
-                {
-                    return Ok(());
-                }
                 Err(error)
                     if retirement_stream && error.kind() == std::io::ErrorKind::UnexpectedEof =>
                 {

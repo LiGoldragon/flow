@@ -131,13 +131,16 @@ impl CallsMetaNexus for FlowMetaClient {
         let streams = invocation.input == Input::ObserveConfiguration;
         loop {
             let mut length = [0; 4];
-            match peer.read_exact(&mut length) {
-                Ok(()) => {}
-                Err(error) if streams && error.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    return Ok(());
-                }
+            // A close between frames ends the observation; a close inside
+            // the next prefix is an incomplete reply.
+            let received = match peer.read(&mut length) {
+                Ok(0) if streams => return Ok(()),
+                Ok(received) => received,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error.to_string()),
-            }
+            };
+            peer.read_exact(&mut length[received..])
+                .map_err(|error| error.to_string())?;
             let length = u32::from_be_bytes(length) as usize;
             if length > 1024 * 1024 {
                 return Err("Signal frame exceeds 1 MiB".into());

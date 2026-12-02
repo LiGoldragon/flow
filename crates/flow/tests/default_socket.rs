@@ -70,6 +70,61 @@ fn answer_greeting(peer: &mut std::os::unix::net::UnixStream, greet: bool) -> bo
     greeting == signal_flow::Input::greeting()
 }
 
+fn observe_client_case(reply_bytes: Vec<u8>) -> Output {
+    let runtime = tempfile::tempdir().unwrap();
+    let configuration = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(configuration.path().join("nexus")).unwrap();
+    std::fs::write(
+        configuration.path().join("nexus/flow-nexus.datom"),
+        "{ main }\n",
+    )
+    .unwrap();
+    let place_runtime = runtime.path().join("place");
+    std::fs::create_dir_all(&place_runtime).unwrap();
+    write_place_file(configuration.path(), "main", &place_runtime);
+    let listener = UnixListener::bind(place_runtime.join("flow.sock")).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut peer, _) = listener.accept().unwrap();
+        assert!(answer_greeting(&mut peer, true));
+        let mut length = [0; 4];
+        peer.read_exact(&mut length).unwrap();
+        let mut query = vec![0; u32::from_be_bytes(length) as usize];
+        peer.read_exact(&mut query).unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<signal_flow::Input, rkyv::rancor::Error>(&query).unwrap(),
+            signal_flow::Input::Observe(signal_flow::ObserveSelection::Metaflows)
+        );
+        peer.write_all(&reply_bytes).unwrap();
+    });
+    let output = client(
+        runtime.path(),
+        configuration.path(),
+        &runtime.path().join("unused.sock"),
+        &["Observe.Metaflows"],
+    );
+    server.join().unwrap();
+    output
+}
+
+#[test]
+fn observe_requires_complete_frames_but_allows_clean_close() {
+    let snapshot =
+        rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Output::MetaflowsObserved(vec![]))
+            .unwrap();
+    let frame = [&(snapshot.len() as u32).to_be_bytes()[..], &snapshot[..]].concat();
+    for (opening, stdout) in [(&[][..], ""), (&frame[..], "MetaflowsObserved.[]\n")] {
+        for suffix in [&[][..], &[0], &[0, 0], &[0, 0, 0], &[0, 0, 0, 2, 0]] {
+            let result = observe_client_case([opening, suffix].concat());
+            assert_eq!(
+                result.status.success(),
+                suffix.is_empty(),
+                "{suffix:?}: {result:?}"
+            );
+            assert_eq!(result.stdout, stdout.as_bytes(), "{suffix:?}: {result:?}");
+        }
+    }
+}
+
 #[test]
 fn the_client_reaches_only_the_socket_of_the_place_its_configuration_names() {
     let runtime = tempfile::tempdir().expect("temporary runtime directory");

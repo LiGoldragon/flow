@@ -651,6 +651,7 @@ fn initial_snapshot_write_failure_detaches_the_ephemeral_subscription() {
     let mut connection = Connection {
         peer: server,
         process: None,
+        entrance: crate::SignalEntrance::Direct,
     };
     assert!(
         connection

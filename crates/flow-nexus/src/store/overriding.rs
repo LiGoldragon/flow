@@ -3,6 +3,7 @@
 //! new in 0.57.0: a store written before holds neither and is opened with
 //! each registered empty, its switch Acting and no flow's transition held.
 
+use super::codex_bindings::PublishesCodexBindings;
 use super::{FlowStore, ReadsFlowStore, StoreError};
 use crate::generated::memory::{Flow, StoredHold, StoredPermaflowHold};
 use crate::generated::overriding::{
@@ -328,7 +329,7 @@ impl RemembersOverrides for FlowStore {
                 },
             ),
         };
-        self.engine.commit_atomic(commit)?;
+        self.commit_flow_bindings(commit)?;
         self.launch_changes.announce();
         self.metaflow_changes.announce();
         Ok(true)

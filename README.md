@@ -650,3 +650,22 @@ receipt; the hook message is never their source. Existing v5 event rows and
 supported v4-era Memory upgrade before serving, preserving original row keys,
 metadata and order. This is logical removal from current rows, not physical
 erasure of historical database pages or external transcripts.
+
+## Tagged calls from harness MCPs
+
+The ordinary and meta sockets each support two exact greetings. The
+existing clients still greet and exchange their original Signal. The
+paired `flow-mcp-signal` contracts greet separately and carry
+`FromFlowId.{ FlowId Input }`; they answer `Answered.Output` or
+`UnknownFlow.FlowId`. A tagged call reads its caller from the one exact,
+uniquely addressed live Flow binding, never from the socket process or an ID
+prefix. Kernel process evidence, where the underlying operation records
+it separately, remains kernel evidence.
+
+The Codex MCP uses the place's private runtime file
+`flow-mcp-codex-bindings.json` as `FLOW_MCP_CODEX_BINDINGS`. It reads the
+file afresh and needs one exact match for the harness-stamped thread ID.
+The file is withdrawn before a binding write and republished from the
+committed Flow rows; an absent or unreadable file supplies no identity.
+Only the resulting FlowId is sent as the caller. A dedicated Claude MCP
+takes the exact `FLOW_ID` it inherits.

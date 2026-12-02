@@ -713,6 +713,17 @@ fn each_socket_appears_at_its_name_only_listening() {
         let event = events
             .recv_timeout(EVENT_WAIT)
             .expect("the Nexus places its sockets");
+        if event.name == "flow-mcp-codex-bindings.json" {
+            // The non-socket view has its own published name. Verify that
+            // it, too, arrives complete and private; don't treat it as a
+            // socket or exempt any otherwise unexpected Runtime name.
+            use std::os::unix::fs::PermissionsExt;
+            let path = place.runtime_directory().join(&event.name);
+            assert_eq!(event.mask & !libc::IN_ISDIR, libc::IN_MOVED_TO);
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::read_to_string(path).unwrap(), "[]");
+            continue;
+        }
         if !names.contains(&event.name.as_str()) {
             assert!(
                 event.name.starts_with('.')
@@ -759,6 +770,7 @@ fn each_socket_appears_at_its_name_only_listening() {
         [
             ".flow-meta.sock.1",
             ".flow.sock.1",
+            "flow-mcp-codex-bindings.json",
             "flow-meta.sock",
             "flow.sock"
         ],
@@ -766,6 +778,12 @@ fn each_socket_appears_at_its_name_only_listening() {
     );
     assert!(nexus.terminate().success());
     assert!(!place.ordinary_socket().exists() && !place.meta_socket().exists());
+    assert!(
+        !place
+            .runtime_directory()
+            .join("flow-mcp-codex-bindings.json")
+            .exists()
+    );
     assert!(leftovers.iter().all(|leftover| leftover.exists()));
 }
 

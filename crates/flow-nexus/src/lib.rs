@@ -102,6 +102,7 @@ pub mod sending;
 pub mod store;
 pub mod store_check;
 pub mod submission;
+mod tagged_entrance;
 mod taking_down;
 #[cfg(test)]
 mod test_faults;
@@ -156,6 +157,7 @@ use store::{
     AppliesFlowQuery, FlowStore, NamesLiveFlow, OpensFlowStore, ReadsFlowRows,
     RegistersExistingFlow, RegistersFlowIdentity,
 };
+use tagged_entrance::{CarriesEntranceReplies, ServesTaggedEntrance, SignalEntrance};
 use waking::SettlesStopsAtConfirmation;
 use waking::SleepsAndWakesSeats;
 
@@ -2463,12 +2465,50 @@ pub trait OpensRunningNexus {
     ) -> Result<Self, store::StoreError>
     where
         Self: Sized;
+
+    /// Opens a daemon in its placed Runtime, including the Codex MCP view.
+    fn open_serving(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+    ) -> Result<Self, store::StoreError>
+    where
+        Self: Sized;
 }
 
 impl OpensRunningNexus for RunningNexus {
     fn open_with_receipt_wait(
         place: &place::Place,
         native_prompt_receipt_wait: std::time::Duration,
+    ) -> Result<Self, store::StoreError> {
+        Self::open_placed(place, native_prompt_receipt_wait, None)
+    }
+
+    fn open_serving(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+    ) -> Result<Self, store::StoreError> {
+        use place::LaysOutPlace;
+        Self::open_placed(
+            place,
+            native_prompt_receipt_wait,
+            Some(place.runtime_directory()),
+        )
+    }
+}
+
+trait OpensPlacedNexus: Sized {
+    fn open_placed(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+        binding_view_runtime: Option<&Path>,
+    ) -> Result<Self, store::StoreError>;
+}
+
+impl OpensPlacedNexus for RunningNexus {
+    fn open_placed(
+        place: &place::Place,
+        native_prompt_receipt_wait: std::time::Duration,
+        binding_view_runtime: Option<&Path>,
     ) -> Result<Self, store::StoreError> {
         use herdr::PlacesHerdr;
         use place::LaysOutPlace;
@@ -2482,7 +2522,12 @@ impl OpensRunningNexus for RunningNexus {
         // reads the committed snapshot, and only then registers runtime tables.
         // It never seeds defaults or settles work, and refuses a store an
         // earlier Flow wrote.
-        let store = Arc::new(FlowStore::open_configured(store_path)?);
+        use crate::store::codex_bindings::PublishesCodexBindings;
+        let store = FlowStore::open_configured(store_path)?;
+        let store = Arc::new(match binding_view_runtime {
+            Some(runtime) => store.with_codex_binding_view(runtime)?,
+            None => store,
+        });
         let snapshot = store.configuration_snapshot()?;
         let configured = snapshot
             .as_ref()
@@ -2706,6 +2751,7 @@ pub struct Connection {
     /// PID and kernel start token captured when this socket was accepted.
     /// Privileged ordinary operations recheck both before using the peer.
     process: Option<Process>,
+    entrance: SignalEntrance,
 }
 
 pub trait ServesConnection: Sized {
@@ -2756,7 +2802,11 @@ impl ServesConnection for Connection {
         let process = peer
             .peer_process()
             .and_then(|peer| FlowStore::process_identity_for_pid(peer.process_id));
-        Ok(Self { peer, process })
+        Ok(Self {
+            peer,
+            process,
+            entrance: SignalEntrance::Direct,
+        })
     }
 
     fn serve_sends(
@@ -2789,7 +2839,7 @@ impl ServesConnection for Connection {
 
         let result =
             nexus.observe_delivery_changes(selection, cursor, &disconnected, &mut |response| {
-                self.peer.write_response(response)
+                self.entrance.ordinary_reply(&mut self.peer, response)
             });
         let _ = self.peer.shutdown(Shutdown::Both);
         let watcher_result = watcher
@@ -2822,7 +2872,7 @@ impl ServesConnection for Connection {
             })
             .map_err(|error| error.to_string())?;
         let result = nexus.observe_undecodable(&disconnected, &mut |response| {
-            self.peer.write_response(response)
+            self.entrance.ordinary_reply(&mut self.peer, response)
         });
         let _ = self.peer.shutdown(Shutdown::Both);
         let watcher_result = watcher
@@ -2855,7 +2905,7 @@ impl ServesConnection for Connection {
             })
             .map_err(|error| error.to_string())?;
         let result = nexus.observe_turn_ends(&disconnected, &mut |response| {
-            self.peer.write_response(response)
+            self.entrance.ordinary_reply(&mut self.peer, response)
         });
         let _ = self.peer.shutdown(Shutdown::Both);
         let watcher_result = watcher
@@ -2888,7 +2938,7 @@ impl ServesConnection for Connection {
             })
             .map_err(|error| error.to_string())?;
         let result = nexus.observe_metaflows(&disconnected, &mut |response| {
-            self.peer.write_response(response)
+            self.entrance.ordinary_reply(&mut self.peer, response)
         });
         let _ = self.peer.shutdown(Shutdown::Both);
         let watcher_result = watcher
@@ -2921,7 +2971,7 @@ impl ServesConnection for Connection {
             })
             .map_err(|error| error.to_string())?;
         let result = nexus.observe_configuration(&disconnected, &mut |response| {
-            self.peer.write_meta_response(response)
+            self.entrance.meta_reply(&mut self.peer, response)
         });
         let _ = self.peer.shutdown(Shutdown::Both);
         let watcher_result = watcher
@@ -2942,10 +2992,11 @@ impl ServesConnection for Connection {
 
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::undecodable::ReadsOrdinaryFrames;
-        // Every ordinary connection greets first: nothing is decoded as a
-        // Input before this contract is settled.
-        match self.greet::<signal_flow::Input>(nexus) {
-            Ok(()) => {}
+        // Select one exact contract before decoding the request. Legacy
+        // clients keep their original request and reply shapes.
+        match self.greet::<Input, flow_mcp_signal::ordinary::FromFlowId>(nexus) {
+            Ok(SignalEntrance::Direct) => {}
+            Ok(SignalEntrance::Tagged) => return self.serve_tagged_ordinary(nexus),
             Err(GreetingEnd::Refused) => return Err("ordinary greeting refused".into()),
             Err(GreetingEnd::Transport(error)) => return Err(error),
         }
@@ -2958,18 +3009,19 @@ impl ServesConnection for Connection {
                 Err(refused) => return self.peer.write_response(&refused),
             };
         use connection_adapter::AdaptsDecodedConnection;
-        self.serve_decoded_ordinary(nexus, query)
+        self.serve_decoded_ordinary(nexus, query, None)
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        match self.greet::<meta_signal_flow::Input>(nexus) {
-            Ok(()) => {}
+        match self.greet::<meta_signal_flow::Input, flow_mcp_signal::meta::FromFlowId>(nexus) {
+            Ok(SignalEntrance::Direct) => {}
+            Ok(SignalEntrance::Tagged) => return self.serve_tagged_meta(nexus),
             Err(GreetingEnd::Refused) => return Err("meta greeting refused".into()),
             Err(GreetingEnd::Transport(error)) => return Err(error),
         }
         let query = self.peer.read_meta_query()?;
         use connection_adapter::AdaptsDecodedConnection;
-        self.serve_decoded_meta(nexus, query)
+        self.serve_decoded_meta(nexus, query, None)
     }
 }
 
@@ -2978,8 +3030,10 @@ impl ServesAttachedRetirement for Connection {
         &mut self,
         subscription: &RetirementSubscription,
     ) -> Result<(), String> {
-        self.peer
-            .write_response(&Output::RetirementObserved(subscription.snapshot.clone()))?;
+        self.entrance.ordinary_reply(
+            &mut self.peer,
+            &Output::RetirementObserved(subscription.snapshot.clone()),
+        )?;
         let mut reader = self.peer.try_clone().map_err(|error| error.to_string())?;
         reader
             .set_read_timeout(None)
@@ -3001,10 +3055,10 @@ impl ServesAttachedRetirement for Connection {
         let result = loop {
             match subscription.next_response() {
                 Ok(response @ Output::RetirementObservationFailed(_)) => {
-                    break self.peer.write_response(&response);
+                    break self.entrance.ordinary_reply(&mut self.peer, &response);
                 }
                 Ok(response) => {
-                    if let Err(error) = self.peer.write_response(&response) {
+                    if let Err(error) = self.entrance.ordinary_reply(&mut self.peer, &response) {
                         break Err(error);
                     }
                 }
@@ -3696,32 +3750,45 @@ pub enum GreetingEnd {
     Transport(String),
 }
 
-/// One greeting serves both sockets: the peer's first frame is read as a
-/// Signal `Handshake` and answered `C`'s receipt, before any Input is
-/// decoded. A first frame that is no Handshake is answered the same typed
-/// refusal a mismatched digest is, `GreetingRefused(ContractMismatch(own))`.
-pub trait GreetsPeers {
-    /// Ok only once `Greeted` is written.
-    fn greet<C: signal::Contracted>(&mut self, nexus: &RunningNexus) -> Result<(), GreetingEnd>;
+/// A greeting selects one exact contract for this socket, before any
+/// request is decoded. An unrecognized digest is refused as before.
+pub(crate) trait GreetsPeers {
+    fn greet<C: signal::Contracted, T: signal::Contracted>(
+        &mut self,
+        nexus: &RunningNexus,
+    ) -> Result<SignalEntrance, GreetingEnd>;
 }
 
 impl GreetsPeers for Connection {
-    fn greet<C: signal::Contracted>(&mut self, nexus: &RunningNexus) -> Result<(), GreetingEnd> {
+    fn greet<C: signal::Contracted, T: signal::Contracted>(
+        &mut self,
+        nexus: &RunningNexus,
+    ) -> Result<SignalEntrance, GreetingEnd> {
         use crate::undecodable::ReadsOrdinaryFrames;
         let frame = self.peer.read_frame().map_err(GreetingEnd::Transport)?;
-        let receipt = match rkyv::from_bytes::<signal::Handshake, rkyv::rancor::Error>(&frame) {
-            Ok(greeting) => C::receipt(&greeting),
-            Err(_) => signal::HandshakeReceipt::GreetingRefused(
-                signal::HandshakeRejection::ContractMismatch(C::contract_digest()),
-            ),
-        };
+        let (receipt, entrance) =
+            match rkyv::from_bytes::<signal::Handshake, rkyv::rancor::Error>(&frame) {
+                Ok(greeting) if greeting.contract_digest == T::contract_digest() => {
+                    (T::receipt(&greeting), SignalEntrance::Tagged)
+                }
+                Ok(greeting) => (C::receipt(&greeting), SignalEntrance::Direct),
+                Err(_) => (
+                    signal::HandshakeReceipt::GreetingRefused(
+                        signal::HandshakeRejection::ContractMismatch(C::contract_digest()),
+                    ),
+                    SignalEntrance::Direct,
+                ),
+            };
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt)
             .map_err(|error| GreetingEnd::Transport(error.to_string()))?;
         self.peer
             .write_frame(&bytes)
             .map_err(GreetingEnd::Transport)?;
         match receipt {
-            signal::HandshakeReceipt::Greeted(_) => Ok(()),
+            signal::HandshakeReceipt::Greeted(_) => {
+                self.entrance = entrance;
+                Ok(entrance)
+            }
             signal::HandshakeReceipt::GreetingRefused(_) => {
                 nexus.refused_greeting(self.process.as_ref(), self.peer.peer_process());
                 let _ = self.peer.shutdown(Shutdown::Both);
@@ -3839,6 +3906,7 @@ mod tests {
     mod snapshot_sends;
     mod start_admission;
     mod submission;
+    mod tagged_entrances;
     mod taking_down;
     mod transitions;
     mod turn_ends;
@@ -6749,6 +6817,7 @@ mod tests {
         let connection = Connection {
             peer: server,
             process: None,
+            entrance: crate::SignalEntrance::Direct,
         };
         let thread_nexus = Arc::clone(&nexus);
         let thread_sender = sender.clone();
@@ -9488,6 +9557,7 @@ mod tests {
                     Connection {
                         peer,
                         process: None,
+                        entrance: crate::SignalEntrance::Direct,
                     }
                     .serve_meta(&fixture.nexus)
                     .unwrap();
@@ -9537,6 +9607,7 @@ mod tests {
                     Connection {
                         peer,
                         process: None,
+                        entrance: crate::SignalEntrance::Direct,
                     }
                     .serve_meta(&fixture.nexus)
                 });
@@ -9616,6 +9687,7 @@ mod tests {
         let result = Connection {
             peer,
             process: None,
+            entrance: crate::SignalEntrance::Direct,
         }
         .serve_meta(&fixture.nexus);
         assert!(result.unwrap_err().contains("meta greeting refused"));

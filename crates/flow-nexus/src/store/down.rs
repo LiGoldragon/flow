@@ -3,6 +3,7 @@
 //! lineage is asleep while this additional authority makes the address Down.
 
 use super::address_hold::HoldsLaunchAddress;
+use super::codex_bindings::PublishesCodexBindings;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
@@ -627,8 +628,7 @@ impl RecordsDown for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
         }
-        self.engine
-            .commit_atomic(commit.mutate(self.down_permaflows, row))?;
+        self.commit_flow_bindings(commit.mutate(self.down_permaflows, row))?;
         #[cfg(test)]
         crate::test_faults::InjectsCrashes::crash_if_armed(
             &self.faults,

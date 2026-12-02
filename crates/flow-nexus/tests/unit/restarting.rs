@@ -1904,6 +1904,7 @@ fn restart_failed_settles_send_admitted_in_native_gap() {
             crate::Connection {
                 peer,
                 process: None,
+                entrance: crate::SignalEntrance::Direct,
             }
             .serve_sends(
                 nexus,

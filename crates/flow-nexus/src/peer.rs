@@ -50,27 +50,34 @@ pub trait NamesMetaPeer {
 
 impl NamesMetaPeer for RunningNexus {
     fn meta_resolver(&self, peer: Option<CallerProcess>) -> ResolverIdentity {
-        let unread = ResolverIdentity {
-            process_identity: ProcessIdentity {
-                process_id: meta_signal_flow::ProcessId(0),
-                process_user_id: meta_signal_flow::ProcessUserId(0),
-                process_start_token: meta_signal_flow::ProcessStartToken(String::new()),
-            },
+        let mut resolver = ResolverIdentity::for_peer(peer);
+        if let Some(peer) = peer.filter(|_| resolver.process_identity.process_id.0 != 0) {
+            resolver.flow_id_option = match self.resolve_caller(peer.caller_pane(&self.herdr), None)
+            {
+                signal_flow::Output::CallerResolved(caller) => Some(caller.flow_id),
+                _ => None,
+            };
+        }
+        resolver
+    }
+}
+
+/// Kernel process evidence is independent of the selected Flow binding.
+pub(crate) trait NamesResolverProcess {
+    fn for_peer(peer: Option<CallerProcess>) -> Self;
+}
+
+impl NamesResolverProcess for ResolverIdentity {
+    fn for_peer(peer: Option<CallerProcess>) -> Self {
+        Self {
+            process_identity: peer
+                .and_then(|peer| ProcessIdentity::of(peer.process_id))
+                .unwrap_or_else(|| ProcessIdentity {
+                    process_id: meta_signal_flow::ProcessId(0),
+                    process_user_id: meta_signal_flow::ProcessUserId(0),
+                    process_start_token: meta_signal_flow::ProcessStartToken(String::new()),
+                }),
             flow_id_option: None,
-        };
-        let Some(peer) = peer else {
-            return unread;
-        };
-        let Some(process_identity) = ProcessIdentity::of(peer.process_id) else {
-            return unread;
-        };
-        let flow_id_option = match self.resolve_caller(peer.caller_pane(&self.herdr), None) {
-            signal_flow::Output::CallerResolved(caller) => Some(caller.flow_id),
-            _ => None,
-        };
-        ResolverIdentity {
-            process_identity,
-            flow_id_option,
         }
     }
 }

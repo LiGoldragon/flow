@@ -506,6 +506,55 @@ impl SleepsMetaflows for FlowStore {
     }
 }
 
+/// A caller selected by a tagged Signal, with no process-based fallback.
+pub(crate) struct BoundCaller {
+    pub(crate) origin: signal_flow::FlowOrigin,
+    pub(crate) address: Address,
+}
+
+pub(crate) trait ReadsCallerBinding {
+    /// One live native row and one Awake Address, in the same committed
+    /// view. Ordinary Bind can alias a FlowId at several addresses; none of
+    /// them may be guessed for a tagged call.
+    fn caller_binding(&self, id: &FlowId) -> Result<Option<BoundCaller>, StoreError>;
+}
+
+impl ReadsCallerBinding for FlowStore {
+    fn caller_binding(&self, id: &FlowId) -> Result<Option<BoundCaller>, StoreError> {
+        for _ in 0..3 {
+            let marker = self.engine.current_database_marker()?;
+            let binding = if let Some(flow) = self.flow(&id.0)?
+                && flow.flow_lifecycle.is_live()
+                && let Some(session_id) = flow.session_id_option
+                && !session_id.0.is_empty()
+            {
+                let awake = MetaflowState::Awake(id.clone());
+                let rows = self.engine.match_records(QueryPlan::all(self.metaflows))?;
+                let mut matches = rows
+                    .records()
+                    .iter()
+                    .filter(|row| row.metaflow.state == awake);
+                match (matches.next(), matches.next()) {
+                    (Some(row), None) => Some(BoundCaller {
+                        origin: signal_flow::FlowOrigin {
+                            flow_id: flow.flow_id,
+                            session_id,
+                        },
+                        address: row.metaflow.address.clone(),
+                    }),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if self.engine.current_database_marker()? == marker {
+                return Ok(binding);
+            }
+        }
+        Err(StoreError::MetaflowReadViewChanged)
+    }
+}
+
 /// What a launch may do to the metaflow of the Address it names.
 pub(crate) enum AddressTaking {
     Takes(TakenAddress),

@@ -3,11 +3,43 @@
 //! Each intercepted Input may move independently to a body-yielded answer.
 
 use super::*;
+use crate::peer::NamesResolverProcess;
+use crate::sending::{AdmitsOrdinarySend, AttributesMessages, MessageCaller};
+use crate::store::metaflow::BoundCaller;
 
-/// Kernel evidence carried beside a decoded Input, never supplied by it.
+/// Kernel process evidence stays kernel-owned. Only the tagged entrance
+/// supplies a pre-resolved Flow binding for caller attribution.
 struct ConnectionCaller {
     process: Option<Process>,
     peer: Option<CallerProcess>,
+    bound: Option<BoundCaller>,
+}
+
+impl ConnectionCaller {
+    fn message(&self) -> MessageCaller<'_> {
+        match self.bound.as_ref() {
+            Some(bound) => MessageCaller::Flow(&bound.address, self.process.as_ref()),
+            None => MessageCaller::Process(self.process.as_ref()),
+        }
+    }
+
+    fn origin(&self, nexus: &RunningNexus) -> Origin {
+        match self.bound.as_ref() {
+            Some(bound) => Origin::Flow(bound.origin.clone()),
+            None => nexus.origin_of_process(self.process.as_ref()),
+        }
+    }
+
+    fn resolver(&self, nexus: &RunningNexus) -> meta_signal_flow::ResolverIdentity {
+        match self.bound.as_ref() {
+            None => nexus.meta_resolver(self.peer),
+            Some(bound) => {
+                let mut resolver = meta_signal_flow::ResolverIdentity::for_peer(self.peer);
+                resolver.flow_id_option = Some(bound.origin.flow_id.clone());
+                resolver
+            }
+        }
+    }
 }
 
 struct OrdinaryEnvelope {
@@ -129,7 +161,11 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 });
             }
             Input::ObserveSender(forwarded) => {
-                let sender = match nexus.observation_sender(&forwarded) {
+                let selected = match caller.bound.as_ref() {
+                    Some(_) => nexus.message_sender(caller.message()),
+                    None => nexus.observation_sender(&forwarded),
+                };
+                let sender = match selected {
                     Ok(sender) => sender,
                     Err(refusal) => return refusal.reply(Completion::NoPostReplyWork),
                 };
@@ -160,12 +196,29 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 };
                 return response.reply(completion);
             }
-            Input::ResolveCaller(claim) => nexus.resolve_caller(
-                caller
-                    .peer
-                    .and_then(|process| process.caller_pane(&nexus.herdr)),
-                claim,
-            ),
+            Input::ResolveCaller(claim) => match caller.bound.as_ref() {
+                Some(bound) => {
+                    use crate::store::ReadsFlowRoles;
+                    use signal_flow::CallerResolutionRejection;
+                    match nexus.store.role(&bound.origin.flow_id.0) {
+                        Ok(Some(identity)) if claim.is_some_and(|id| id != identity.flow_id) => {
+                            Output::CallerResolutionRejected(
+                                CallerResolutionRejection::CallerMismatch(identity),
+                            )
+                        }
+                        Ok(Some(identity)) => Output::CallerResolved(identity),
+                        _ => Output::CallerResolutionRejected(
+                            CallerResolutionRejection::CallerUnknown,
+                        ),
+                    }
+                }
+                None => nexus.resolve_caller(
+                    caller
+                        .peer
+                        .and_then(|process| process.caller_pane(&nexus.herdr)),
+                    claim,
+                ),
+            },
             query @ (Input::Bind(_)
             | Input::Identify(_)
             | Input::IdentifyThread(_)
@@ -190,7 +243,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 return answer.response.reply(completion);
             }
             Input::Send(send) => {
-                let answer = nexus.admit_ordinary_send(send, caller.process.as_ref());
+                let answer = nexus.admit_send_from(send, caller.message());
                 let completion = match answer.pending {
                     Some(pending) => Completion::AfterAnyWrite(PostReplyOperation::SendAdmitted(
                         pending,
@@ -206,11 +259,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                     .reply(Completion::NoPostReplyWork);
             }
             Input::Remind(remind) => {
-                use crate::sending::IdentifiesSender;
-                let sent_by = match caller.process.as_ref() {
-                    Some(process) => nexus.sender_of(process),
-                    None => Ok(signal_flow::SentBy::Unbound),
-                };
+                let sent_by = nexus.message_sender(caller.message());
                 let response = match sent_by {
                     Ok(sent_by) => nexus.remind(remind, sent_by),
                     Err(refusal) => *refusal,
@@ -246,7 +295,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 return response.reply(completion);
             }
             Input::Launch(launch) => {
-                let origin = nexus.origin_of_process(caller.process.as_ref());
+                let origin = caller.origin(nexus);
                 let declared = {
                     let _turn = nexus
                         .dispatch_gate
@@ -260,18 +309,23 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 }
             }
             query @ (Input::Start(_) | Input::StartProfile(_) | Input::Replace(_)) => {
-                let origin = nexus.origin_of_process(caller.process.as_ref());
+                let origin = caller.origin(nexus);
                 nexus.dispatch_serially(query, origin)
             }
             query @ Input::Cancel(_) => {
-                let origin = nexus.origin_of_process(caller.process.as_ref());
+                let origin = caller.origin(nexus);
                 nexus.dispatch_serially(query, origin)
             }
             // A Refresh is bound to its caller: a flow of the Address,
             // still current or not, refreshes only itself.
             Input::Refresh(address) => {
                 use crate::caller::ReadsRefreshCaller;
-                let refresh_caller = nexus.refresh_caller(caller.process.as_ref(), &address);
+                let refresh_caller = match caller.bound.as_ref() {
+                    Some(bound) => {
+                        nexus.origin_refresh_caller(Origin::Flow(bound.origin.clone()), &address)
+                    }
+                    None => nexus.refresh_caller(caller.process.as_ref(), &address),
+                };
                 nexus.dispatch_refresh(address, refresh_caller)
             }
             query => nexus.dispatch_serially(query, Origin::Unbound),
@@ -285,7 +339,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
         if envelope.input == meta_signal_flow::Input::ObserveConfiguration {
             return Serving::Observation(Observation::Configuration);
         }
-        let resolver = self.nexus.meta_resolver(envelope.caller.peer);
+        let resolver = envelope.caller.resolver(self.nexus);
         let response = self
             .nexus
             .dispatch_meta_serially(envelope.input, Some(resolver));
@@ -393,17 +447,19 @@ impl ServesAdaptedConnection for Connection {
         match observation {
             Observation::Ordinary(ObserveSelection::Launch(id)) => {
                 use crate::observation_lifetime::ServesCancellableObservation;
+                let entrance = self.entrance;
                 self.serve_cancellable_observation(nexus, &mut |cancellation, peer| {
                     nexus.observe_launch(&id.0, cancellation, &mut |response| {
-                        peer.write_response(response)
+                        entrance.ordinary_reply(peer, response)
                     })
                 })
             }
             Observation::Ordinary(ObserveSelection::Agent(id)) => {
                 use crate::observation_lifetime::ServesCancellableObservation;
+                let entrance = self.entrance;
                 self.serve_cancellable_observation(nexus, &mut |cancellation, peer| {
                     nexus.observe_agent(&id.0, cancellation, &mut |response| {
-                        peer.write_response(response)
+                        entrance.ordinary_reply(peer, response)
                     })
                 })
             }
@@ -415,13 +471,14 @@ impl ServesAdaptedConnection for Connection {
                 let subscription = match nexus.store.observe_handover_retirement(&address) {
                     Ok(subscription) => subscription,
                     Err(error) => {
-                        return self
-                            .peer
-                            .write_response(&Output::RetirementObservationFailed(
+                        return self.entrance.ordinary_reply(
+                            &mut self.peer,
+                            &Output::RetirementObservationFailed(
                                 signal_flow::RetirementObservationFailure::MissingEvidence(
                                     error.to_string(),
                                 ),
-                            ));
+                            ),
+                        );
                     }
                 };
                 self.serve_retirement(nexus, subscription)
@@ -434,19 +491,31 @@ impl ServesAdaptedConnection for Connection {
 
 /// The serving entry point receives decoded values and owns all reply I/O.
 pub(super) trait AdaptsDecodedConnection {
-    fn serve_decoded_ordinary(self, nexus: &RunningNexus, input: Input) -> Result<(), String>;
+    fn serve_decoded_ordinary(
+        self,
+        nexus: &RunningNexus,
+        input: Input,
+        bound: Option<BoundCaller>,
+    ) -> Result<(), String>;
     fn serve_decoded_meta(
         self,
         nexus: &RunningNexus,
         input: meta_signal_flow::Input,
+        bound: Option<BoundCaller>,
     ) -> Result<(), String>;
 }
 
 impl AdaptsDecodedConnection for Connection {
-    fn serve_decoded_ordinary(self, nexus: &RunningNexus, input: Input) -> Result<(), String> {
+    fn serve_decoded_ordinary(
+        self,
+        nexus: &RunningNexus,
+        input: Input,
+        bound: Option<BoundCaller>,
+    ) -> Result<(), String> {
         let caller = ConnectionCaller {
             process: self.process.clone(),
             peer: self.peer.peer_process(),
+            bound,
         };
         let serving = FlowConnectionAdapter { nexus }.ordinary(OrdinaryEnvelope { input, caller });
         self.serve_adapted(nexus, serving)
@@ -456,10 +525,12 @@ impl AdaptsDecodedConnection for Connection {
         self,
         nexus: &RunningNexus,
         input: meta_signal_flow::Input,
+        bound: Option<BoundCaller>,
     ) -> Result<(), String> {
         let caller = ConnectionCaller {
             process: self.process.clone(),
             peer: self.peer.peer_process(),
+            bound,
         };
         let serving = FlowConnectionAdapter { nexus }.meta(MetaEnvelope { input, caller });
         self.serve_adapted(nexus, serving)
@@ -474,8 +545,12 @@ impl WritesAdaptedReply for Connection {
     ) -> Result<(), String> {
         let mut connection = self;
         let written = match reply.output {
-            ReplyOutput::Ordinary(output) => connection.peer.write_response(&output),
-            ReplyOutput::Meta(output) => connection.peer.write_meta_response(&output),
+            ReplyOutput::Ordinary(output) => connection
+                .entrance
+                .ordinary_reply(&mut connection.peer, &output),
+            ReplyOutput::Meta(output) => connection
+                .entrance
+                .meta_reply(&mut connection.peer, &output),
         };
         drop(connection);
         reply.completion.complete(written, perform)
@@ -542,6 +617,7 @@ mod tests {
         let connection = Connection {
             peer,
             process: None,
+            entrance: SignalEntrance::Direct,
         };
         let result = connection.write_reply(
             Reply {
@@ -566,6 +642,7 @@ mod tests {
         let connection = Connection {
             peer,
             process: None,
+            entrance: SignalEntrance::Direct,
         };
         let result = connection.write_reply(
             Reply {

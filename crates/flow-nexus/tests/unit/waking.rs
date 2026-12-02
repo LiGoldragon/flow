@@ -10508,6 +10508,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
             crate::Connection {
                 peer,
                 process: None,
+                entrance: crate::SignalEntrance::Direct,
             }
             .serve_sends(
                 nexus,

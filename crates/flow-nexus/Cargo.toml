@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.60.10"
+version = "0.61.0"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -15,6 +15,7 @@ flow-defaults = { path = "../flow-defaults" }
 flow-native = { path = "../flow-native" }
 flow-ethos.workspace = true
 flow-place = { path = "../flow-place" }
+flow-mcp-signal = { path = "../flow-mcp-signal" }
 flow-ethos-before-request-ids = { path = "../flow-ethos-before-request-ids", features = ["datom"] }
 signal-flow-before-request-ids = { path = "../signal-flow-before-request-ids", features = ["datom"] }
 meta-signal-flow-before-request-ids = { path = "../meta-signal-flow-before-request-ids", features = ["datom"] }

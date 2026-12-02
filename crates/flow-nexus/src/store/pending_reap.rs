@@ -34,6 +34,7 @@
 //! the successor's confirmation and W3, leaves.
 
 use super::address_hold::HoldsLaunchAddress;
+use super::codex_bindings::PublishesCodexBindings;
 use super::handover::{HandoverClosing, SupersedesObligations, WritesHandoverClosing};
 use super::{
     AnnouncesLaunchChanges, FlowLifecycle, FlowStore, LaunchOutcome, NamesLiveFlow, ReadsFlowStore,
@@ -371,7 +372,7 @@ impl RecordsPendingReaps for FlowStore {
         let address = pending.address.clone();
         commit = self.pending_reap_written(pending, commit)?;
         commit = self.superseding(&address, &replaced.launched_record.flow_id, commit, false)?;
-        self.engine.commit_atomic(commit)?;
+        self.commit_flow_bindings(commit)?;
         #[cfg(test)]
         crate::test_faults::InjectsCrashes::crash_if_armed(
             &self.faults,

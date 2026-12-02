@@ -9,6 +9,8 @@ use crate::store::delivery::RegistersDeliveryTables;
 #[cfg(test)]
 use crate::test_faults;
 pub(crate) mod address_hold;
+pub(crate) mod codex_bindings;
+use codex_bindings::PublishesCodexBindings;
 pub(crate) mod attempt_membership;
 pub(crate) mod closed_request;
 pub mod compaction;
@@ -1654,6 +1656,8 @@ pub enum StoreError {
     Engine(#[from] sema_engine::Error),
     #[error("queue-delivery attempt Memory upgrade failed: {0}")]
     DeliveryAttemptUpgrade(String),
+    #[error("Codex binding view: {0}")]
+    CodexBindingView(#[source] std::io::Error),
     #[error("flow nexus state record is absent or duplicated")]
     StateInvariant,
     #[error("Herdr placement must name an absolute configuration root and a named session")]
@@ -1804,6 +1808,8 @@ trait ReadsRequestPolicy {
 }
 
 pub struct FlowStore {
+    // The view is withdrawn on drop while the sole Memory writer is still held.
+    codex_bindings: Option<Mutex<codex_bindings::CodexBindingView>>,
     engine: Engine,
     native_owner_environment_reader: Arc<dyn ReadsNativeOwnerEnvironment>,
     request_id_drawer: Arc<dyn logical_delivery::DrawsRequestId>,
@@ -3012,6 +3018,7 @@ impl OpensFlowStore for FlowStore {
         )?;
         let attempt_memberships = <attempt_membership::AttemptMembershipTables as attempt_membership::DeclaresAttemptMembershipTables>::register(&mut engine)?;
         let store = Self {
+            codex_bindings: None,
             engine,
             native_owner_environment_reader: Arc::new(SystemNativeOwnerEnvironment),
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
@@ -3294,6 +3301,7 @@ impl OpensFlowStore for FlowStore {
         )?;
         let attempt_memberships = <attempt_membership::AttemptMembershipTables as attempt_membership::DeclaresAttemptMembershipTables>::register(&mut engine)?;
         let store = Self {
+            codex_bindings: None,
             engine,
             native_owner_environment_reader: Arc::new(SystemNativeOwnerEnvironment),
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
@@ -4122,7 +4130,7 @@ impl RegistersBindings for FlowStore {
             ),
             None => commit,
         };
-        self.engine.commit_atomic(commit)?;
+        self.commit_flow_bindings(commit)?;
         Ok(FlowRegistration::Registered(Box::new(flow_node)))
     }
 }
@@ -4454,7 +4462,7 @@ impl RegistersExistingFlow for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
         }
-        self.engine.commit_atomic(commit)?;
+        self.commit_flow_bindings(commit)?;
         // The Nexus's Codex responder set follows this signal. An adopted
         // seat was committed without announcing it, so no connection ever
         // subscribed to that thread until an unrelated store change. With
@@ -5202,8 +5210,7 @@ impl AltersFlowRowsForTests for FlowStore {
         let mut flow = self.flow(flow_id).expect("flow read").expect("flow row");
         flow.flow_lifecycle = FlowLifecycle::Exited;
         let commit = self.engine.begin_atomic_commit().mutate(self.flows, flow);
-        self.engine
-            .commit_atomic(commit)
+        self.commit_flow_bindings(commit)
             .expect("flow marked Exited");
         self.launch_changes.announce();
     }
@@ -5219,8 +5226,7 @@ impl AltersFlowRowsForTests for FlowStore {
         let mut flow = self.flow(flow_id).expect("flow read").expect("flow row");
         flow.session_id_option = None;
         let commit = self.engine.begin_atomic_commit().mutate(self.flows, flow);
-        self.engine
-            .commit_atomic(commit)
+        self.commit_flow_bindings(commit)
             .expect("flow's session forgotten");
     }
 
@@ -5660,11 +5666,13 @@ impl RecordsFlowLifecycle for FlowStore {
             return Ok(false);
         }
         flow.flow_lifecycle = FlowLifecycle::Active;
-        self.engine.mutate_keyed(KeyedMutation::new(
-            self.flows,
-            RecordKey::new(flow_id),
-            flow,
-        ))?;
+        self.with_flow_binding_write(|| {
+            self.engine.mutate_keyed(KeyedMutation::new(
+                self.flows,
+                RecordKey::new(flow_id),
+                flow,
+            ))
+        })?;
         Ok(true)
     }
 
@@ -5748,7 +5756,7 @@ impl CommitsFlowEnd for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
         }
-        self.engine.commit_atomic(commit)?;
+        self.commit_flow_bindings(commit)?;
         #[cfg(test)]
         crate::test_faults::InjectsCrashes::crash_if_armed(
             &self.faults,
@@ -5783,7 +5791,7 @@ impl RebindsNativeSession for FlowStore {
                 signal_flow::NativeSessionId(session.to_owned());
             commit = commit.mutate(self.native_owner_proofs, owner_proof);
         }
-        self.engine.commit_atomic(commit)?;
+        self.commit_flow_bindings(commit)?;
         Ok(true)
     }
 }
@@ -5858,11 +5866,13 @@ impl WritesFlowStore for FlowStore {
             return Ok(false);
         }
         flow.session_id_option = Some(signal_flow::SessionId(thread_id));
-        self.engine.mutate_keyed(KeyedMutation::new(
-            self.flows,
-            RecordKey::new(pending.flow_id.clone()),
-            flow,
-        ))?;
+        self.with_flow_binding_write(|| {
+            self.engine.mutate_keyed(KeyedMutation::new(
+                self.flows,
+                RecordKey::new(pending.flow_id.clone()),
+                flow,
+            ))
+        })?;
         Ok(true)
     }
 
@@ -6063,7 +6073,7 @@ impl WritesFlowStore for FlowStore {
                     commit,
                 )?;
             }
-            self.engine.commit_atomic(commit)?;
+            self.commit_flow_bindings(commit)?;
             #[cfg(test)]
             test_faults::InjectsCrashes::crash_if_armed(
                 &self.faults,

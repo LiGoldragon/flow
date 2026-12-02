@@ -122,19 +122,39 @@ impl AdmitsSendPayload for Message {
     }
 }
 
-/// The sender a calling process's message is filled in with: the metaflow
-/// it runs in, or Unbound for a caller in no flow. It refuses nobody; only
-/// a store that cannot be read answers a refusal.
+/// The evidence an entrance has for the sender: either the existing kernel
+/// peer or an exact Flow binding already read by the tagged entrance.
+#[derive(Clone, Copy)]
+pub(crate) enum MessageCaller<'a> {
+    Process(Option<&'a Process>),
+    Flow(&'a Address, Option<&'a Process>),
+}
+
 pub trait IdentifiesSender {
     fn sender_of(&self, peer: &Process) -> Result<SentBy, Box<Output>>;
 }
 
+pub(crate) trait AttributesMessages {
+    fn message_sender(&self, caller: MessageCaller<'_>) -> Result<SentBy, Box<Output>>;
+}
+
 impl IdentifiesSender for RunningNexus {
     fn sender_of(&self, peer: &Process) -> Result<SentBy, Box<Output>> {
+        self.message_sender(MessageCaller::Process(Some(peer)))
+    }
+}
+
+impl AttributesMessages for RunningNexus {
+    fn message_sender(&self, caller: MessageCaller<'_>) -> Result<SentBy, Box<Output>> {
         let refused = |error: crate::store::StoreError| {
             Box::new(Output::Refused(Refusal::Store(error.to_string())))
         };
-        Ok(match self.process_authority(peer).map_err(refused)? {
+        let authority = match caller {
+            MessageCaller::Process(Some(peer)) => self.process_authority(peer).map_err(refused)?,
+            MessageCaller::Process(None) => ProcessAuthority::Unbound,
+            MessageCaller::Flow(address, _) => ProcessAuthority::Sending(address.clone()),
+        };
+        Ok(match authority {
             ProcessAuthority::Bound(origin) => self
                 .store
                 .metaflow_awake_as(&origin.flow_id.0)
@@ -227,8 +247,7 @@ pub trait SendsRequests {
     /// In-process call that can observe delivery before returning.
     #[cfg(test)]
     fn send_request(&self, send: SendRequest, peer: Option<&Process>) -> SendAnswer;
-    /// Replies to the ordinary connection at durable admission. Its reply
-    /// completion owns notification of wake/drain, not the caller's wait.
+    /// Direct ordinary admission keeps the caller read from its connection.
     fn admit_ordinary_send(&self, send: SendRequest, peer: Option<&Process>) -> SendAnswer;
     /// Delivers every durable request currently queued at `address`,
     /// whoever asks.
@@ -252,11 +271,15 @@ pub trait SendsRequests {
 impl SendsRequests for RunningNexus {
     #[cfg(test)]
     fn send_request(&self, send: SendRequest, peer: Option<&Process>) -> SendAnswer {
-        self.answer_send(send, peer, SendResponseBoundary::NativeDelivery)
+        self.answer_send(
+            send,
+            MessageCaller::Process(peer),
+            SendResponseBoundary::NativeDelivery,
+        )
     }
 
     fn admit_ordinary_send(&self, send: SendRequest, peer: Option<&Process>) -> SendAnswer {
-        self.answer_send(send, peer, SendResponseBoundary::Admission)
+        self.admit_send_from(send, MessageCaller::Process(peer))
     }
 
     fn ordinary_send_recipient(
@@ -505,6 +528,18 @@ impl FindsSendRecipient for RunningNexus {
     }
 }
 
+/// Durable admission is shared by both ordinary entrances. The reply's
+/// completion owns wake/drain, not the caller's wait.
+pub(crate) trait AdmitsOrdinarySend {
+    fn admit_send_from(&self, send: SendRequest, caller: MessageCaller<'_>) -> SendAnswer;
+}
+
+impl AdmitsOrdinarySend for RunningNexus {
+    fn admit_send_from(&self, send: SendRequest, caller: MessageCaller<'_>) -> SendAnswer {
+        self.answer_send(send, caller, SendResponseBoundary::Admission)
+    }
+}
+
 enum SendResponseBoundary {
     Admission,
     #[cfg(test)]
@@ -515,7 +550,7 @@ trait AnswersSend {
     fn answer_send(
         &self,
         send: SendRequest,
-        peer: Option<&Process>,
+        caller: MessageCaller<'_>,
         boundary: SendResponseBoundary,
     ) -> SendAnswer;
 }
@@ -524,18 +559,14 @@ impl AnswersSend for RunningNexus {
     fn answer_send(
         &self,
         send: SendRequest,
-        peer: Option<&Process>,
+        caller: MessageCaller<'_>,
         boundary: SendResponseBoundary,
     ) -> SendAnswer {
         let abrupt = !matches!(&send.sendable_message, SendableMessage::Soft(_));
         // The sender is read when the Send arrives. A refresh may hold the
         // address until its successor is committed; that transition cannot
         // make the already-arrived caller cease to be this request's sender.
-        // A Send no process stands behind is Unbound, as a caller in no flow.
-        let observed_sender = match peer {
-            Some(peer) => self.sender_of(peer),
-            None => Ok(SentBy::Unbound),
-        };
+        let observed_sender = self.message_sender(caller);
         // The sender the outcome is recorded with: Unknown when it could
         // not be read.
         let recorded_sender = observed_sender.clone().unwrap_or(SentBy::Unknown);
@@ -762,6 +793,9 @@ impl AnswersSend for RunningNexus {
         use sha2::{Digest, Sha256};
         let digest_text = send.datomize(Vec::new()).protosize().compact();
         let request_digest = format!("{:x}", Sha256::digest(digest_text.as_bytes()));
+        let peer = match caller {
+            MessageCaller::Process(peer) | MessageCaller::Flow(_, peer) => peer,
+        };
         match self.store.record_send_outcome(
             peer.cloned(),
             recorded_sender,

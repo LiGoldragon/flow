@@ -116,7 +116,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let nexus = match RunningNexus::open_with_receipt_wait(&place, receipt_wait) {
+    let nexus = match RunningNexus::open_serving(&place, receipt_wait) {
         Ok(nexus) => nexus,
         Err(StoreError::UnrecognizedMemory { path, reason }) => {
             StartupRefusal::report_unrecognized_store(&path, &reason);

@@ -917,8 +917,12 @@ working seat (answered `RestartQueued.FlowId`, the order `Restart`), is
 carried out at the flow's next idle event whatever it rests, its
 background work ended with its harness, as a refresh past the threshold is:
 a flow holding a comment watch reports background work at every Stop and
-would otherwise never be refreshed. A Restart of the last flow of an Asleep
-metaflow answers `RestartRefused.Asleep` and does nothing. A Nexus that starts again carries out each
+would otherwise never be refreshed. An explicit Restart can recover the
+latest naturally ended flow of an Asleep metaflow when native evidence
+identifies its moved, resting Claude harness or shows there is no harness
+running the session. The resumed birth, not the request, makes the same
+FlowId Awake again. A stopped, retired, or superseded flow is not resumed.
+A Nexus that starts again carries out each
 recorded order whose flow rests, keeps the others for their idle event, and
 starts a Launch whose flow ended before it rested as the metaflow's next
 flow; a Refresh for an ended flow is spent. The decision is taken under the dispatch

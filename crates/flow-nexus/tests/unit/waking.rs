@@ -3759,7 +3759,9 @@ agents() {{
   printf '%s' "$list"
 }}
 panes() {{
-  [ -f "$S/restart-world" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ] && printf '{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"w%s:t1","focused":false,"agent_status":"unknown","revision":1}}' "$pane" "$term" "$ws" "$ws"
+  restored=; [ -f "$S/restored-bare-pane" ] && restored=$(cat "$S/restored-bare-pane")
+  printf '%s' "$restored"
+  [ -f "$S/restart-world" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ] && printf '%s{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"w%s:t1","focused":false,"agent_status":"unknown","revision":1}}' "${{restored:+,}}" "$pane" "$term" "$ws" "$ws"
 }}
 # The Bare proof uses the complete pinned SessionSnapshot. Only tests
 # exercising that proof request it; other fake snapshot replies stay as-is.
@@ -4118,7 +4120,7 @@ esac
     }
 }
 
-fn configure_secondary_model(fixture: &NexusFixture, native: &str) {
+pub(super) fn configure_secondary_model(fixture: &NexusFixture, native: &str) {
     use crate::store::SeedsConfiguration;
     // A wake reads its model's model from the committed configuration,
     // which exists once the Nexus family is declared.

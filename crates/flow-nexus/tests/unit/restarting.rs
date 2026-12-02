@@ -8,8 +8,9 @@
 
 use super::NexusFixture;
 use super::waking::{
-    FreshWorld, LaunchedClaude, ReadsFreshWorld, WakesFreshClaude, address,
-    launched_claude_ended_by, maintain, metaflow, stored,
+    FreshWorld, LaunchedClaude, ReadsFreshWorld, WORKING_CODEX_THREAD, WakesFreshClaude, address,
+    codex_seat_in_fresh_world, configure_secondary_model, launched_claude_ended_by, maintain,
+    metaflow, stored,
 };
 use crate::Dispatches;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
@@ -4799,5 +4800,444 @@ fn restart_exit_proof_proc_reads_the_kernel() {
         matches!(ended.exit_proof(&ProcFs), ExitProof::Exited(_)),
         "{:?}",
         ended.exit_proof(&ProcFs)
+    );
+}
+
+// 0.60.11: Herdr restarted under its panes relaunches each harness in a
+// pane of the same id on a new terminal, as plain `claude --resume`, with
+// none of Flow's launch: a restart finds the seat by its native session.
+
+/// The restored seat: the old harness, still running the session, shown
+/// by Herdr in the same pane on a terminal Flow never recorded.
+fn restored_on_new_terminal(world: &RestartWorld) {
+    let agent = world.fresh.state.join("old-agent");
+    let shown = fs::read_to_string(&agent).unwrap();
+    assert!(shown.contains("\"terminal_id\":\"term-old\""), "{shown}");
+    fs::write(
+        &agent,
+        shown.replace(
+            "\"terminal_id\":\"term-old\"",
+            "\"terminal_id\":\"term-restored\"",
+        ),
+    )
+    .unwrap();
+}
+
+/// The seat Herdr restored on a new terminal is the one closed: Restart
+/// closes that pane, its harness exits, and the same session is resumed in
+/// a new pane with Flow's own launch: hooks aimed at this Nexus, model and
+/// effort, and bound there.
+#[test]
+fn restart_closes_a_restored_seat_found_by_its_session_and_resumes_with_flow_launch() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let old = world.old_harness();
+    restored_on_new_terminal(&world);
+    {
+        use crate::herdr::{PanePresence, ReadsHerdrPanes};
+        assert_eq!(
+            fixture.nexus.herdr.pane_presence(&node(&fixture)),
+            PanePresence::Unknown,
+            "the recorded terminal is no longer shown"
+        );
+    }
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+
+    let resumes = world.resumes();
+    assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
+    let resume = &resumes[0];
+    assert!(resume.contains(&format!("--pane {NEW_PANE}")), "{resume}");
+    assert!(
+        resume.contains(&format!("--resume {}", world.seat.session)),
+        "{resume}"
+    );
+    assert!(resume.contains("--settings"), "{resume}");
+    assert!(
+        resume.contains("/fixture/run/flow-next/flow/flow.sock"),
+        "the hook reports to this Nexus: {resume}"
+    );
+    assert!(resume.contains("--model claude-fixture"), "{resume}");
+    assert!(resume.contains("--effort medium"), "{resume}");
+    assert!(world.calls_naming("agent prompt").is_empty());
+    assert_eq!(
+        world.calls_naming(&format!("pane close {OLD_PANE}")).len(),
+        1
+    );
+    assert!(ended(&old), "the restored harness exited");
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+    let HerdrRouteSelection::Available(route) = node(&fixture).herdr_route_selection else {
+        panic!("abc123 is routed")
+    };
+    assert_eq!(route.herdr_terminal_id.0, "term-fresh");
+    assert_eq!(node(&fixture).session_id.0, world.seat.session);
+    assert_eq!(record(&fixture), None);
+    assert_eq!(
+        stored(&fixture, Model::Sol).state,
+        State::Awake(flow_ethos::FlowId(FLOW.into()))
+    );
+}
+
+/// The restored harness is in a turn by its own transcript: it reports no
+/// idle event, so the restart is refused Busy, nothing written or closed,
+/// and asked again once it rests.
+#[test]
+fn restart_of_a_working_restored_seat_is_refused_busy_until_it_rests() {
+    use crate::waking::ReadsClaudeDelivery;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let old = world.old_harness();
+    restored_on_new_terminal(&world);
+    let transcript = fixture
+        .nexus
+        .claude_transcript(&node(&fixture))
+        .expect("the session's transcript");
+    let rested = fs::read_to_string(&transcript).unwrap();
+    fs::write(
+        &transcript,
+        format!(
+            "{rested}{}\n",
+            serde_json::json!({
+                "type": "user", "sessionId": world.seat.session,
+                "uuid": "restored-turn", "message": {"content": "work"}
+            })
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::RestartRefused(RestartRefusal::Busy(flow_ethos::FlowId(FLOW.into())))
+    );
+    assert_eq!(record(&fixture), None, "nothing written");
+    assert!(world.calls_naming("pane close").is_empty());
+    assert!(world.resumes().is_empty());
+    assert!(FlowStore::process_is_live(&old));
+    assert_eq!(route_pane(&fixture), OLD_PANE);
+
+    fs::write(&transcript, rested).unwrap();
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+}
+
+/// A restored pane reports the session, but Claude's registry does not
+/// name its harness: it is not proven the seat, and the restart is refused
+/// as before, nothing written or closed.
+#[test]
+fn restart_of_a_restored_seat_claude_does_not_register_is_refused() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    let old = world.old_harness();
+    restored_on_new_terminal(&world);
+    let registry = fixture.nexus.herdr.claude_sessions.directory.clone();
+    fs::remove_file(registry.join(format!("{}.json", old.pid.0))).unwrap();
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::RestartRefused(RestartRefusal::CloseRefused(flow_ethos::FlowId(
+            FLOW.into()
+        )))
+    );
+    assert_eq!(record(&fixture), None);
+    assert!(world.calls_naming("pane close").is_empty());
+    assert!(world.resumes().is_empty());
+    assert!(FlowStore::process_is_live(&old));
+}
+
+/// The recorded pane is gone, no pane reports the session and Claude's
+/// registry names no live process of it: nothing runs the session, so it
+/// is resumed with nothing to close, and bound in its new pane.
+#[test]
+fn restart_of_a_seat_no_harness_runs_resumes_with_nothing_to_close() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    settle_original_launch(&fixture, &world);
+    fs::create_dir_all(&fixture.nexus.herdr.claude_sessions.directory).unwrap();
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+    let resumes = world.resumes();
+    assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
+    assert!(
+        resumes[0].contains(&format!("--resume {}", world.seat.session)),
+        "{}",
+        resumes[0]
+    );
+    assert!(resumes[0].contains("--settings"), "{}", resumes[0]);
+    assert!(world.calls_naming("pane close").is_empty());
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+    assert_eq!(record(&fixture), None);
+}
+
+#[test]
+fn restart_of_the_latest_exited_claude_restores_the_same_flow_not_its_predecessor() {
+    use crate::store::RecordsFlowLifecycle;
+    use crate::store::ordered_replacement::{
+        OrderedReplacement, OrdersReplacements, ReplacementOrder,
+    };
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    settle_original_launch(&fixture, &world);
+    fs::create_dir_all(&fixture.nexus.herdr.claude_sessions.directory).unwrap();
+    let address = address(Model::Sol);
+    let history = flow_ethos::FlowId("aaaaaa".into());
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        State::Awake(flow_ethos::FlowId(FLOW.into())),
+        vec![history.0.as_str()],
+        vec![],
+    ));
+    assert!(fixture.nexus.store.record_exited(FLOW).unwrap());
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    fixture
+        .nexus
+        .store
+        .order_replacement(OrderedReplacement {
+            address: address.clone(),
+            predecessor: crate::generated::memory::Predecessor(FLOW.into()),
+            replacement_order: ReplacementOrder::Restart,
+        })
+        .unwrap();
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+    let resumed = node(&fixture);
+    assert_eq!(resumed.flow_lifecycle, FlowLifecycle::Active);
+    assert_eq!(resumed.session_id.0, world.seat.session);
+    let row = stored(&fixture, Model::Sol);
+    assert_eq!(row.state, State::Awake(flow_ethos::FlowId(FLOW.into())));
+    assert_eq!(row.past.0, vec![history]);
+    assert!(
+        fixture
+            .nexus
+            .store
+            .ordered_replacement(&address)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+    assert!(fixture.nexus.store.seat_birth(FLOW).unwrap().is_some());
+    assert!(world.calls_naming("pane close").is_empty());
+    assert_eq!(world.resumes().len(), 1);
+    assert_eq!(record(&fixture), None);
+}
+
+#[test]
+fn restart_does_not_reopen_a_deliberately_stopped_session() {
+    use crate::store::RecordsFlowLifecycle;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    fs::create_dir_all(&fixture.nexus.herdr.claude_sessions.directory).unwrap();
+    assert!(fixture.nexus.store.record_stopped(FLOW).unwrap());
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::RestartRefused(RestartRefusal::Asleep(flow_ethos::FlowId(FLOW.into())))
+    );
+    assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Stopped);
+    assert!(world.resumes().is_empty());
+    assert!(world.calls_naming("pane close").is_empty());
+    assert_eq!(record(&fixture), None);
+}
+
+/// Claude's registry names a live process of the session that no pane of
+/// the Herdr session shows: the session runs somewhere, and the restart is
+/// refused as before, nothing written, closed or started.
+#[test]
+fn restart_of_a_gone_seat_whose_session_runs_elsewhere_is_refused() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    let elsewhere = live_process();
+    let registry = fixture.nexus.herdr.claude_sessions.directory.clone();
+    fs::create_dir_all(&registry).unwrap();
+    fs::write(
+        registry.join(format!("{}.json", elsewhere.1.pid.0)),
+        serde_json::json!({
+            "sessionId": world.seat.session,
+            "pid": elsewhere.1.pid.0,
+            "procStart": elsewhere.1.started.0.to_string(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let before = node(&fixture);
+
+    assert_eq!(restarted(&fixture), resume_refused("ExitUnwitnessed"));
+    assert_eq!(record(&fixture), None);
+    assert_eq!(node(&fixture), before);
+    assert!(world.resumes().is_empty());
+    assert!(world.calls_naming("pane close").is_empty());
+    assert!(FlowStore::process_is_live(&elsewhere.1));
+}
+
+/// A birth a restart recorded for the seat, still running, keeps a gone
+/// seat from being resumed even when no pane or registry shows its
+/// session.
+#[test]
+fn restart_of_a_gone_seat_with_a_running_recorded_birth_is_refused() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    settle_original_launch(&fixture, &world);
+    fs::create_dir_all(&fixture.nexus.herdr.claude_sessions.directory).unwrap();
+    let running = live_process();
+    born_at_route(&fixture, running.1.clone());
+
+    assert_eq!(restarted(&fixture), resume_refused("ExitUnproven"));
+    assert_eq!(record(&fixture), None);
+    assert!(world.resumes().is_empty());
+    assert!(FlowStore::process_is_live(&running.1));
+}
+
+/// The process table names a session only as a whole argument, read from
+/// every process listed; a listing that cannot be read proves nothing.
+#[test]
+fn process_table_names_a_session_only_as_a_whole_argument() {
+    use crate::restarting::{NamesSessionProcesses, ProcessTable};
+    let root = tempfile::tempdir().unwrap();
+    let process = |pid: &str, arguments: &[&str]| {
+        let directory = root.path().join(pid);
+        fs::create_dir_all(&directory).unwrap();
+        let mut command_line = Vec::new();
+        for argument in arguments {
+            command_line.extend_from_slice(argument.as_bytes());
+            command_line.push(0);
+        }
+        fs::write(directory.join("cmdline"), command_line).unwrap();
+    };
+    let table = ProcessTable {
+        root: root.path().to_path_buf(),
+    };
+    process("1", &["init"]);
+    process("20", &["tail", "/transcripts/thread-a.jsonl"]);
+    fs::create_dir_all(root.path().join("self")).unwrap();
+    assert_eq!(table.names_session("thread-a"), Some(false));
+    process(
+        "30",
+        &["codex", "--remote", "unix:///s.sock", "resume", "thread-a"],
+    );
+    assert_eq!(table.names_session("thread-a"), Some(true));
+    assert_eq!(table.names_session("thread-b"), Some(false));
+    process("40", &["claude", "--resume=thread-b"]);
+    assert_eq!(table.names_session("thread-b"), Some(true));
+    assert_eq!(table.names_session(""), None);
+    let missing = ProcessTable {
+        root: root.path().join("absent"),
+    };
+    assert_eq!(missing.names_session("thread-a"), None);
+
+    // A vanished process proves nothing about other entries. A read
+    // error other than disappearance makes a negative answer unproven.
+    let missing_entry = root.path().join("50");
+    fs::create_dir(&missing_entry).unwrap();
+    assert_eq!(table.names_session("thread-c"), Some(false));
+    fs::create_dir(missing_entry.join("cmdline")).unwrap();
+    assert_eq!(table.names_session("thread-c"), None);
+}
+
+/// A Codex seat whose old pane was restored as a bare shell. Unlike Claude,
+/// Codex has no local native session registry. The fixture leaves its
+/// saved rollout and no local TUI for that exact thread.
+struct CodexRestartWorld {
+    fresh: FreshWorld,
+    thread: String,
+}
+
+fn codex_restart_world(fixture: &mut NexusFixture) -> CodexRestartWorld {
+    use crate::herdr::LocatesNativeTranscripts;
+    use crate::store::{RecordsFlowLifecycle, SeedsRole};
+    use signal_flow::HarnessKind;
+    let fresh = codex_seat_in_fresh_world(fixture);
+    // The shared fresh-world helper configures Claude for its ordinary wake
+    // tests; this seat's declared native is Codex's stable model instead.
+    let model = "gpt-sol";
+    configure_secondary_model(fixture, model);
+    fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
+        flow_id: flow_ethos::FlowId(FLOW.into()),
+        aspect: Aspect::Mind,
+        model_name: flow_ethos::ModelName(model.into()),
+    });
+    let state = &fresh.state;
+    // Herdr restored the old pane id, but with a different terminal and
+    // just a shell. The old Codex TUI is no longer in its agent inventory.
+    fs::remove_file(state.join("old-agent")).unwrap();
+    fs::write(
+        state.join("restored-bare-pane"),
+        r#"{"pane_id":"w1:p3","terminal_id":"restored-terminal","workspace_id":"w1","tab_id":"w1:t1","focused":false,"agent_status":"unknown","revision":1}"#,
+    )
+    .unwrap();
+    let rollouts = fixture
+        .nexus
+        .herdr
+        .native_transcript_root(&HarnessKind::Codex, model)
+        .expect("Codex fixture endpoint");
+    assert!(rollouts.starts_with(fixture.directory.path()));
+    fs::create_dir_all(&rollouts).unwrap();
+    fs::write(
+        rollouts.join(format!("rollout-{WORKING_CODEX_THREAD}.jsonl")),
+        format!(
+            "{}\n",
+            serde_json::json!({"type":"session_meta","payload":{"id":WORKING_CODEX_THREAD}})
+        ),
+    )
+    .unwrap();
+    assert!(fixture.nexus.store.record_exited(FLOW).unwrap());
+    assert_eq!(stored(fixture, Model::Sol).state, State::Asleep);
+    CodexRestartWorld {
+        fresh,
+        thread: WORKING_CODEX_THREAD.into(),
+    }
+}
+
+/// Restart resumes the exact Codex thread through the configured remote
+/// endpoint. It is a fresh verified birth, does not submit a prompt, and
+/// never closes the restored bare pane.
+#[test]
+fn restart_exited_codex_resumes_same_thread_with_remote_endpoint() {
+    let mut fixture = NexusFixture::new();
+    let world = codex_restart_world(&mut fixture);
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+    let calls = world.fresh.calls();
+    let start = calls
+        .lines()
+        .find(|line| line.contains("agent start"))
+        .expect("Codex start");
+    assert!(start.contains("--remote unix:///"), "{start}");
+    assert!(
+        start.contains(&format!("resume {}", world.thread)),
+        "{start}"
+    );
+    assert!(!calls.contains("agent prompt"), "{calls}");
+    assert_eq!(
+        calls
+            .lines()
+            .filter(|line| line.contains("pane close"))
+            .count(),
+        0,
+        "{calls}"
+    );
+    assert_eq!(node(&fixture).session_id.0, world.thread);
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+    assert_eq!(record(&fixture), None);
+    assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Active);
+    assert_eq!(
+        stored(&fixture, Model::Sol).state,
+        State::Awake(flow_ethos::FlowId(FLOW.into()))
     );
 }

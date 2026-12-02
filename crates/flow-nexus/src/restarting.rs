@@ -1,13 +1,13 @@
-//! Restart: a live flow's harness is closed and its own native session is
+//! Restart: a flow's harness is closed and its own native session is
 //! resumed in a new pane, the FlowId, session, Model and transcript kept,
 //! with its Address's current launch configuration, modules and hooks aimed
 //! at this Nexus, and no prompt typed, whoever asks. A Claude flow resting
 //! is restarted at once; a working one answers RestartQueued, the restart
 //! recorded as an ordered replacement of its Address and carried out at
 //! its next idle event, as an ordered refresh is, its background work
-//! ended (`restart_at_idle_event`); an Interrupt forces that event. The
-//! last flow of an Asleep metaflow has no harness to close: Restart answers
-//! Asleep and does nothing. A past flow is Unsupported.
+//! ended (`restart_at_idle_event`); an Interrupt forces that event. An
+//! explicit Restart may also resume the latest naturally ended seat of an
+//! Asleep metaflow. It never resumes a stopped, retired or superseded flow.
 //!
 //! The RestartRecord is the restart's lock on the flow's Address, durable
 //! in Memory and read by every admission: while it stands, a Send queues,
@@ -23,14 +23,26 @@
 //! or X. Anything else read, or not read, is unproven, and nothing proceeds
 //! on it. A first restart names its old harness before any write: the one
 //! the old pane shows, else the birth a restart recorded for that route.
-//! None is refused `ExitUnwitnessed`; with the old pane gone, a harness not
-//! proven exited is refused `ExitUnproven`. Each phase is
+//! Without independent evidence that the session has no harness, no birth
+//! is `ExitUnwitnessed`; an unproven exit is `ExitUnproven`. Each phase is
 //! written before the effect it names: Closing before the old pane is
-//! closed, Closed once the old pane is gone and its harness process proven
-//! exited, Opening before the new pane is created, Spawning with that pane
+//! closed, Closed once its harness is proven gone, Opening before the new
+//! pane is created, Spawning with that pane
 //! before the harness is resumed in it. The resumed seat is bound in one
 //! write that names its route and its SeatBirth and removes the record; its
 //! queue then goes through the ordinary delivery custody.
+//!
+//! A seat Herdr no longer shows at its recorded pane and terminal, as when
+//! Herdr is restarted under its panes and relaunches each harness in a
+//! pane of its own, is found by its native session (`MovedSeat`). One
+//! pane of its Herdr session reporting the Claude session, its harness
+//! shown running it and named in Claude's registry, resting by its own
+//! transcript, is the old seat: it is closed and the session resumed with
+//! Flow's own launch, a working one refused Busy since such a harness
+//! reports no idle event. With no harness running the session anywhere, by
+//! Claude's registry or by a Codex TUI's command line on this host, and
+//! no recorded birth unproven exited, the session is resumed with nothing
+//! to close.
 //!
 //! A running explicit Restart can reopen within that same operation after
 //! proving its failed pane and harness gone. A record left by a prior
@@ -373,32 +385,27 @@ impl FindsSeatProcesses for HerdrCli {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned)
         };
-        Some(
-            agents
-                .iter()
-                .filter(|agent| {
-                    agent
-                        .pointer("/agent_session/value")
-                        .and_then(serde_json::Value::as_str)
-                        == Some(session)
+        agents
+            .iter()
+            .filter(|agent| {
+                agent
+                    .pointer("/agent_session/value")
+                    .and_then(serde_json::Value::as_str)
+                    == Some(session)
+            })
+            .map(|agent| {
+                Some(HerdrRoute {
+                    herdr_session_name: signal_flow::HerdrSessionName(
+                        herdr_session_name.to_owned(),
+                    ),
+                    herdr_agent_name: signal_flow::HerdrAgentName(
+                        field(agent, "name").unwrap_or_default(),
+                    ),
+                    herdr_pane_id: signal_flow::HerdrPaneId(field(agent, "pane_id")?),
+                    herdr_terminal_id: signal_flow::HerdrTerminalId(field(agent, "terminal_id")?),
                 })
-                .filter_map(|agent| {
-                    Some(HerdrRoute {
-                        herdr_session_name: signal_flow::HerdrSessionName(
-                            herdr_session_name.to_owned(),
-                        ),
-                        herdr_agent_name: signal_flow::HerdrAgentName(
-                            field(agent, "name").unwrap_or_default(),
-                        ),
-                        herdr_pane_id: signal_flow::HerdrPaneId(field(agent, "pane_id")?),
-                        herdr_terminal_id: signal_flow::HerdrTerminalId(field(
-                            agent,
-                            "terminal_id",
-                        )?),
-                    })
-                })
-                .collect(),
-        )
+            })
+            .collect()
     }
 }
 
@@ -445,6 +452,133 @@ impl DiscardsCreatedPane for HerdrCli {
         .emit(self)
         .succeeded();
         closed && self.shows_created(pane) == Some(false)
+    }
+}
+
+/// A seat Herdr no longer shows at the pane and terminal Flow recorded for
+/// it, as when Herdr was restarted under its panes, found by its native
+/// session.
+pub(crate) enum MovedSeat {
+    /// One pane of the seat's Herdr session reports the Claude session, its
+    /// harness shown running it and named so in Claude's own registry: that
+    /// pane is the seat a restart closes.
+    Shown(OldSeat),
+    /// No harness runs the session: for Claude, no pane of the Herdr
+    /// session reports it and Claude's registry names no live process of
+    /// it; for Codex, no process of this host resumes the thread. There is
+    /// nothing to close.
+    Gone,
+}
+
+/// Finds a seat by its native session once Herdr no longer shows it where
+/// Flow recorded it.
+pub(crate) trait FindsMovedSeats {
+    /// What runs `node`'s native session now; None when Herdr or the
+    /// harness's records cannot show it, or more than one pane holds it.
+    fn moved_seat(&self, node: &FlowNode, route: &HerdrRoute) -> Option<MovedSeat>;
+    /// Whether the harness's own records show no process running `node`'s
+    /// session: Claude's registry, or a Codex TUI's command line.
+    fn native_session_unheld(&self, node: &FlowNode) -> bool;
+}
+
+impl FindsMovedSeats for RunningNexus {
+    fn moved_seat(&self, node: &FlowNode, route: &HerdrRoute) -> Option<MovedSeat> {
+        use crate::claude::ReadsClaudeSessions;
+        let session = node.session_id.0.as_str();
+        if session.is_empty() {
+            return None;
+        }
+        let holding = self
+            .herdr
+            .panes_holding(&route.herdr_session_name.0, session)?;
+        match node.harness_kind {
+            HarnessKind::Claude => match holding.as_slice() {
+                [] => self.native_session_unheld(node).then_some(MovedSeat::Gone),
+                [shown]
+                    if shown.herdr_pane_id != route.herdr_pane_id
+                        || shown.herdr_terminal_id != route.herdr_terminal_id =>
+                {
+                    let process = self.herdr.harness_process(shown, session)?;
+                    let registered = u32::try_from(process.pid.0).ok().is_some_and(|pid| {
+                        self.herdr.claude_sessions.session_process(session) == Some(Some(pid))
+                    });
+                    (registered && process.exit_proof(&ProcFs) == ExitProof::Running).then(|| {
+                        MovedSeat::Shown(OldSeat {
+                            herdr_route: shown.clone(),
+                            process_option: Some(process),
+                        })
+                    })
+                }
+                _ => None,
+            },
+            HarnessKind::Codex => {
+                (holding.is_empty() && self.native_session_unheld(node)).then_some(MovedSeat::Gone)
+            }
+        }
+    }
+
+    fn native_session_unheld(&self, node: &FlowNode) -> bool {
+        use crate::claude::ReadsClaudeSessions;
+        let session = node.session_id.0.as_str();
+        !session.is_empty()
+            && match node.harness_kind {
+                HarnessKind::Claude => {
+                    self.herdr.claude_sessions.session_process(session) == Some(None)
+                }
+                HarnessKind::Codex => {
+                    ProcessTable {
+                        root: "/proc".into(),
+                    }
+                    .names_session(session)
+                        == Some(false)
+                }
+            }
+    }
+}
+
+/// The command lines of every process the kernel lists under a `/proc`:
+/// the host's own, `/proc`, in production.
+pub(crate) struct ProcessTable {
+    pub(crate) root: std::path::PathBuf,
+}
+
+/// Whether any process names a native session as a whole argument, as a
+/// harness given `--resume <session>`, `resume <thread>` or
+/// `--resume=<session>` does.
+pub(crate) trait NamesSessionProcesses {
+    /// Some(false) only from a complete read of every process listed; a
+    /// process gone while it is read names nothing. None when the listing
+    /// or a command line cannot be read.
+    fn names_session(&self, session: &str) -> Option<bool>;
+}
+
+impl NamesSessionProcesses for ProcessTable {
+    fn names_session(&self, session: &str) -> Option<bool> {
+        if session.is_empty() {
+            return None;
+        }
+        let assigned = format!("={session}");
+        for entry in std::fs::read_dir(&self.root).ok()? {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            let Some(pid) = name
+                .to_str()
+                .filter(|name| !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_digit()))
+            else {
+                continue;
+            };
+            let command_line = match std::fs::read(self.root.join(pid).join("cmdline")) {
+                Ok(command_line) => command_line,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return None,
+            };
+            if command_line.split(|byte| *byte == 0).any(|argument| {
+                argument == session.as_bytes() || argument.ends_with(assigned.as_bytes())
+            }) {
+                return Some(true);
+            }
+        }
+        Some(false)
     }
 }
 
@@ -503,6 +637,29 @@ trait RestartsInSteps {
     /// otherwise, a working seat's restart is ordered for its next idle
     /// event and answered RestartQueued.
     fn begun(&self, flow_id: &str, at_idle_event: bool) -> Result<PreparedRestart, Box<Output>>;
+    /// The old seat of a flow Herdr no longer shows at its recorded
+    /// terminal, found by its native session: the pane now running it,
+    /// resting, or nothing to close when nothing runs it and no recorded
+    /// harness is unproven exited. Anything else is refused.
+    fn moved_old_seat(
+        &self,
+        flow_id: &str,
+        node: &FlowNode,
+        route: HerdrRoute,
+        moved: MovedSeat,
+    ) -> Result<OldSeat, Box<Output>>;
+    /// The old seat at the recorded route: the harness its pane shows, or
+    /// the birth a restart recorded there, proven running; a working seat's
+    /// restart is ordered for its next idle event.
+    fn shown_old_seat(
+        &self,
+        flow_id: &str,
+        node: &FlowNode,
+        route: HerdrRoute,
+        presence: PanePresence,
+        at_idle_event: bool,
+        address: &signal_flow::Address,
+    ) -> Result<OldSeat, Box<Output>>;
     /// A working seat's restart ordered for its next idle event, answered
     /// RestartQueued; Busy when another replacement is ordered for its
     /// Address.
@@ -686,7 +843,6 @@ impl RestartsInSteps for RunningNexus {
     fn begun(&self, flow_id: &str, at_idle_event: bool) -> Result<PreparedRestart, Box<Output>> {
         use crate::store::NamesConfiguredModel;
         use crate::store::address_hold::HoldsLaunchAddress;
-        use crate::store::metaflow::SleepsMetaflows;
         use crate::waking::{HoldsWakingMetaflows, ReadsClaudeDelivery};
         let refused = |refusal: fn(signal_flow::FlowId) -> RestartRefusal| {
             Err(Box::new(Output::RestartRefused(refusal(
@@ -711,21 +867,22 @@ impl RestartsInSteps for RunningNexus {
             }
             Err(error) => return Err(Box::new(error.refused())),
         }
-        // The last flow of an Asleep metaflow has no harness to close.
-        if !node.flow_lifecycle.is_live() {
-            use crate::store::ManagesMetaflowState;
-            let asleep = match self.store.list_metaflows() {
-                Ok(metaflows) => metaflows.iter().any(|metaflow| {
-                    metaflow.state == flow_ethos::State::Asleep
-                        && metaflow.past.0.last().is_some_and(|last| last.0 == flow_id)
-                }),
-                Err(error) => return Err(Box::new(error.refused())),
-            };
-            return if asleep {
-                refused(RestartRefusal::Asleep)
+        if node.flow_lifecycle.is_live() && node.session_id.0.is_empty() {
+            return refused(RestartRefusal::NoHeldSession);
+        }
+        let target = match self.store.restart_target(flow_id) {
+            Ok(Some(target)) => target,
+            Ok(None) => return refused(RestartRefusal::Unsupported),
+            Err(error) => return Err(Box::new(error.refused())),
+        };
+        let asleep = target.state == flow_ethos::State::Asleep;
+        let exited = node.flow_lifecycle == signal_flow::FlowLifecycle::Exited;
+        if (!node.flow_lifecycle.is_live() && !exited) || (at_idle_event && (asleep || exited)) {
+            return refused(if asleep {
+                RestartRefusal::Asleep
             } else {
-                refused(RestartRefusal::Unsupported)
-            };
+                RestartRefusal::Unsupported
+            });
         }
         if node.session_id.0.is_empty() {
             return refused(RestartRefusal::NoHeldSession);
@@ -733,11 +890,7 @@ impl RestartsInSteps for RunningNexus {
         let HerdrRouteSelection::Available(route) = node.herdr_route_selection.clone() else {
             return refused(RestartRefusal::Unsupported);
         };
-        let address = match self.store.metaflow_awake_as(flow_id) {
-            Ok(Some(metaflow)) => metaflow.address,
-            Ok(None) => return refused(RestartRefusal::Unsupported),
-            Err(error) => return Err(Box::new(error.refused())),
-        };
+        let address = target.address;
         use crate::store::down::RecordsDown;
         match self.store.down(&address) {
             Ok(None) => {}
@@ -768,26 +921,187 @@ impl RestartsInSteps for RunningNexus {
             }
         }
         use crate::store::current_seat::{CurrentSeatRead, RecordsCurrentSeats};
-        match self.store.current_seat(flow_id) {
-            Ok(CurrentSeatRead::Known(row)) => {
-                if row.seat_standing == crate::generated::memory::SeatStanding::Ended {
-                    return refused(RestartRefusal::Asleep);
-                }
-                if !row.background_work.0.is_empty() {
-                    return Err(Box::new(self.queue_restart(&address, flow_id)));
-                }
-            }
-            Ok(CurrentSeatRead::NoRecord) => {}
+        let (ended, background_work_open) = match self.store.current_seat(flow_id) {
+            Ok(CurrentSeatRead::Known(row)) => (
+                row.seat_standing == crate::generated::memory::SeatStanding::Ended,
+                !row.background_work.0.is_empty(),
+            ),
+            Ok(CurrentSeatRead::NoRecord) => (false, false),
             Err(error) => return Err(Box::new(error.refused())),
+        };
+        if asleep && !ended && !exited {
+            return refused(RestartRefusal::Asleep);
         }
         let presence = self.herdr.pane_presence(&node);
+        // A seat Herdr no longer shows at its recorded terminal is found by
+        // its native session (`MovedSeat`); the background work and
+        // activity recorded were its old harness's, so its own standing
+        // is read now.
+        let moved = (!at_idle_event && presence != PanePresence::Present)
+            .then(|| self.moved_seat(&node, &route))
+            .flatten();
+        let moved_seat = moved.is_some();
+        let old_seat = match moved {
+            Some(moved) => {
+                use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+                use crate::store::successor::OwesSuccessors;
+                let competing = (|| {
+                    Ok::<_, StoreError>(
+                        self.store.restart_at(&address)?.is_some()
+                            || self.store.successor_intent(&address)?.is_some()
+                            || self.store.down_has_competing_launch(&address)?
+                            || self
+                                .store
+                                .ordered_replacement(&address)?
+                                .is_some_and(|order| {
+                                    order.predecessor.0 != flow_id
+                                        || order.replacement_order != ReplacementOrder::Restart
+                                }),
+                    )
+                })()
+                .map_err(|error| Box::new(error.refused()))?;
+                if competing {
+                    return refused(RestartRefusal::Busy);
+                }
+                self.moved_old_seat(flow_id, &node, route, moved)?
+            }
+            None => {
+                if asleep || exited || ended {
+                    return refused(RestartRefusal::Asleep);
+                }
+                if background_work_open {
+                    return Err(Box::new(self.queue_restart(&address, flow_id)));
+                }
+                self.shown_old_seat(flow_id, &node, route, presence, at_idle_event, &address)?
+            }
+        };
+        let record = RestartRecord {
+            flow_id: signal_flow::FlowId(flow_id.to_owned()),
+            native_session_id: signal_flow::NativeSessionId(node.session_id.0.clone()),
+            address,
+            old_seat,
+            restart_phase: RestartPhase::Closing,
+            attempts: meta_signal_flow::Attempts(1),
+        };
+        // The destination may be another Herdr session. A restored harness
+        // there is not ours to close when it is not the verified old seat.
+        if moved_seat {
+            let destination = self.resume_session_name(&record);
+            if destination != record.old_seat.herdr_route.herdr_session_name.0
+                && self.herdr.holds_native_session(&destination, &node) != Some(false)
+            {
+                return refused(RestartRefusal::CloseRefused);
+            }
+        }
+        // Refused here, nothing is written and the old harness runs on.
+        let resume_launch = self
+            .resume_launch(&record)
+            .map_err(|failure| Box::new(failure.answer(flow_id)))?;
+        if !self.written(&record) {
+            return Err(Box::new(StoreError::StateInvariant.refused()));
+        }
+        Ok(PreparedRestart {
+            record,
+            resume_launch,
+        })
+    }
+
+    fn moved_old_seat(
+        &self,
+        flow_id: &str,
+        node: &FlowNode,
+        route: HerdrRoute,
+        moved: MovedSeat,
+    ) -> Result<OldSeat, Box<Output>> {
+        use crate::generated::memory::{SeatActivity, SeatStanding};
+        use crate::seat_observation::ReadsNativeStanding;
+        let refused = |refusal: fn(signal_flow::FlowId) -> RestartRefusal| {
+            Box::new(Output::RestartRefused(refusal(signal_flow::FlowId(
+                flow_id.to_owned(),
+            ))))
+        };
+        match moved {
+            // A harness Flow did not launch reports no idle event: a working
+            // one is refused Busy, never queued, and is asked again.
+            MovedSeat::Shown(old_seat) => match self.read_native_standing(node) {
+                Some(SeatStanding::Alive(SeatActivity::Resting)) => {
+                    if let Some(previous) = self
+                        .store
+                        .seat_birth(flow_id)
+                        .map_err(|error| Box::new(error.refused()))?
+                        && old_seat.process_option.as_ref() != Some(&previous.process)
+                        && !matches!(previous.process.exit_proof(&ProcFs), ExitProof::Exited(_))
+                    {
+                        return Err(refused(RestartRefusal::CloseRefused));
+                    }
+                    eprintln!(
+                        "flow-nexus: restart of flow {flow_id}: its seat moved from pane {} terminal {} to pane {} terminal {}",
+                        route.herdr_pane_id.0,
+                        route.herdr_terminal_id.0,
+                        old_seat.herdr_route.herdr_pane_id.0,
+                        old_seat.herdr_route.herdr_terminal_id.0
+                    );
+                    Ok(old_seat)
+                }
+                Some(SeatStanding::Alive(SeatActivity::Working)) => {
+                    Err(refused(RestartRefusal::Busy))
+                }
+                Some(SeatStanding::Ended) | None => Err(refused(RestartRefusal::CloseRefused)),
+            },
+            // A birth a restart recorded for the seat, not proven exited,
+            // may still run the session: nothing proceeds on it.
+            MovedSeat::Gone => {
+                let birth = match self.store.seat_birth(flow_id) {
+                    Ok(birth) => birth,
+                    Err(error) => return Err(Box::new(error.refused())),
+                };
+                if let Some(birth) = birth
+                    && !matches!(birth.process.exit_proof(&ProcFs), ExitProof::Exited(_))
+                {
+                    eprintln!(
+                        "flow-nexus: restart of flow {flow_id} refused: {:?}: its recorded harness pid {} started {} is not proven exited",
+                        MissingExit::ExitUnproven,
+                        birth.process.pid.0,
+                        birth.process.started.0
+                    );
+                    return Err(Box::new(
+                        RestartFailure::ResumeRefused(format!("{:?}", MissingExit::ExitUnproven))
+                            .answer(flow_id),
+                    ));
+                }
+                eprintln!(
+                    "flow-nexus: restart of flow {flow_id}: pane {} terminal {} is gone and no harness runs its session; it is resumed with nothing to close",
+                    route.herdr_pane_id.0, route.herdr_terminal_id.0
+                );
+                Ok(OldSeat {
+                    herdr_route: route,
+                    process_option: None,
+                })
+            }
+        }
+    }
+
+    fn shown_old_seat(
+        &self,
+        flow_id: &str,
+        node: &FlowNode,
+        route: HerdrRoute,
+        presence: PanePresence,
+        at_idle_event: bool,
+        address: &signal_flow::Address,
+    ) -> Result<OldSeat, Box<Output>> {
+        let refused = |refusal: fn(signal_flow::FlowId) -> RestartRefusal| {
+            Err(Box::new(Output::RestartRefused(refusal(
+                signal_flow::FlowId(flow_id.to_owned()),
+            ))))
+        };
         match presence {
             PanePresence::Unknown => return refused(RestartRefusal::CloseRefused),
             // A working seat is restarted at its next idle event: asked
             // now, the restart is ordered for it and answered RestartQueued.
             PanePresence::Present if !at_idle_event => {
                 use crate::generated::memory::{SeatActivity, SeatStanding};
-                use crate::store::current_seat::SeatDecision;
+                use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
                 let resting = match self.store.seat_decision(flow_id) {
                     Ok(SeatDecision::Observed(SeatStanding::Alive(activity))) => {
                         activity == SeatActivity::Resting
@@ -795,7 +1109,7 @@ impl RestartsInSteps for RunningNexus {
                     _ => return refused(RestartRefusal::Busy),
                 };
                 if !resting {
-                    return Err(Box::new(self.queue_restart(&address, flow_id)));
+                    return Err(Box::new(self.queue_restart(address, flow_id)));
                 }
             }
             PanePresence::Present => {}
@@ -851,28 +1165,9 @@ impl RestartsInSteps for RunningNexus {
                     .answer(flow_id),
             ));
         }
-        let process_option = Some(process);
-        let record = RestartRecord {
-            flow_id: signal_flow::FlowId(flow_id.to_owned()),
-            native_session_id: signal_flow::NativeSessionId(node.session_id.0.clone()),
-            address,
-            old_seat: OldSeat {
-                herdr_route: route,
-                process_option,
-            },
-            restart_phase: RestartPhase::Closing,
-            attempts: meta_signal_flow::Attempts(1),
-        };
-        // Refused here, nothing is written and the old harness runs on.
-        let resume_launch = self
-            .resume_launch(&record)
-            .map_err(|failure| Box::new(failure.answer(flow_id)))?;
-        if !self.written(&record) {
-            return Err(Box::new(StoreError::StateInvariant.refused()));
-        }
-        Ok(PreparedRestart {
-            record,
-            resume_launch,
+        Ok(OldSeat {
+            herdr_route: route,
+            process_option: Some(process),
         })
     }
 
@@ -885,39 +1180,45 @@ impl RestartsInSteps for RunningNexus {
         let Some(old) = self.seat_node(&record, record.old_seat.herdr_route.clone()) else {
             return Err(Box::new(self.failed(record, RestartFailure::CloseUnproven)));
         };
-        match self.herdr.pane_ownership(&old) {
-            PaneOwnership::Owned | PaneOwnership::Bare => {
-                let closed = {
-                    let _lease = self.pane_leases.hold(&record.old_seat.herdr_route);
-                    self.perform(Operation::Close(old.clone()))
-                };
-                if closed != Outcome::Closed {
-                    return Err(Box::new(self.failed(record, RestartFailure::CloseRefused)));
+        let exited = match record.old_seat.process_option.as_ref() {
+            Some(process) => {
+                match self.herdr.pane_ownership(&old) {
+                    PaneOwnership::Owned | PaneOwnership::Bare => {
+                        let closed = {
+                            let _lease = self.pane_leases.hold(&record.old_seat.herdr_route);
+                            self.perform(Operation::Close(old.clone()))
+                        };
+                        if closed != Outcome::Closed {
+                            return Err(Box::new(
+                                self.failed(record, RestartFailure::CloseRefused),
+                            ));
+                        }
+                    }
+                    PaneOwnership::Absent => {}
+                    PaneOwnership::Unknown => {
+                        return Err(Box::new(self.failed(record, RestartFailure::CloseRefused)));
+                    }
+                    PaneOwnership::Foreign
+                    | PaneOwnership::Unproven
+                    | PaneOwnership::Unidentified => {
+                        return Err(Box::new(self.failed(record, RestartFailure::CloseUnproven)));
+                    }
                 }
+                self.herdr.pane_presence(&old) == PanePresence::Absent
+                    && matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_))
             }
-            PaneOwnership::Absent => {}
-            PaneOwnership::Unknown => {
-                return Err(Box::new(self.failed(record, RestartFailure::CloseRefused)));
-            }
-            PaneOwnership::Foreign | PaneOwnership::Unproven | PaneOwnership::Unidentified => {
-                return Err(Box::new(self.failed(record, RestartFailure::CloseUnproven)));
-            }
-        }
-        // Closed only by positive identity: the pane gone, no pane holding
-        // the session, and the recorded harness proven exited by its birth;
-        // a seat with no harness recorded is never Closed.
-        let gone = self.herdr.pane_presence(&old) == PanePresence::Absent
+            // This record names no process we are allowed to close. The
+            // former pane id can denote a bare or foreign terminal now.
+            None => self.native_session_unheld(&old),
+        };
+        let gone = exited
             && self
                 .seat_sessions(&record)
-                .iter()
+                .into_iter()
+                .chain(std::iter::once(self.resume_session_name(&record)))
                 .all(|herdr_session_name| {
-                    self.herdr.holds_native_session(herdr_session_name, &old) == Some(false)
-                })
-            && record
-                .old_seat
-                .process_option
-                .as_ref()
-                .is_some_and(|process| matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_)));
+                    self.herdr.holds_native_session(&herdr_session_name, &old) == Some(false)
+                });
         if !gone {
             return Err(Box::new(self.failed(record, RestartFailure::CloseUnproven)));
         }
@@ -993,19 +1294,27 @@ impl RestartsInSteps for RunningNexus {
         };
         let model = launch.launch_profile.model_name.clone();
         let request = launch.launch_profile.launch_request_id.clone();
-        let verified = match self.perform(Operation::Resume(PaneLaunch {
-            composed_launch: launch,
-            root,
-            herdr_pane_binding: pane.clone(),
-            flow_id_option: Some(flow_id.clone()),
-            native_session_id_option: Some(spawning.native_session_id.clone()),
-            harness_arguments: crate::generated::operation::HarnessArguments(harness_arguments),
-        })) {
-            Outcome::Spawned(_) => self.verified_resume(&spawning, &pane, &model.0),
-            Outcome::Failed(Failed_Data::SpawnRefused(_)) => {
-                Err(RestartFailure::ResumeRefused("SpawnRefused".into()))
+        let old_harness_still_gone = spawning.old_seat.process_option.is_some()
+            || self
+                .seat_node(&spawning, spawning.old_seat.herdr_route.clone())
+                .is_some_and(|node| self.native_session_unheld(&node));
+        let verified = if !old_harness_still_gone {
+            Err(RestartFailure::CloseUnproven)
+        } else {
+            match self.perform(Operation::Resume(PaneLaunch {
+                composed_launch: launch,
+                root,
+                herdr_pane_binding: pane.clone(),
+                flow_id_option: Some(flow_id.clone()),
+                native_session_id_option: Some(spawning.native_session_id.clone()),
+                harness_arguments: crate::generated::operation::HarnessArguments(harness_arguments),
+            })) {
+                Outcome::Spawned(_) => self.verified_resume(&spawning, &pane, &model.0),
+                Outcome::Failed(Failed_Data::SpawnRefused(_)) => {
+                    Err(RestartFailure::ResumeRefused("SpawnRefused".into()))
+                }
+                _ => Err(RestartFailure::ResumeRefused("Spawn".into())),
             }
-            _ => Err(RestartFailure::ResumeRefused("Spawn".into())),
         };
         // The harness the pane shows running the session, seen before the
         // pane is discarded, so its exit is proven before any reopen.

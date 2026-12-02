@@ -13,9 +13,15 @@
 //! seat runs in and the birth of its harness process, by which a late event
 //! of the seat it replaced is told from the seat's own.
 
-use super::current_seat::{RecordsCurrentSeats, SeatEvent};
+use super::current_seat::{CurrentSeatRead, RecordsCurrentSeats, SeatEvent};
+use super::down::RecordsDown;
+use super::ordered_replacement::{OrdersReplacements, ReplacementOrder};
+use super::pending_reap::ReassignsPendingReaps;
 use super::transitions::StagesObservationAudit;
-use super::{AnnouncesLaunchChanges, FlowHerdrRouteRecord, FlowStore, ReadsFlowStore, StoreError};
+use super::{
+    AnnouncesLaunchChanges, FlowHerdrRouteRecord, FlowStore, ManagesMetaflowState, NamesLiveFlow,
+    ReadsFlowStore, StoreError,
+};
 pub(crate) use crate::generated::memory::StoredRestart;
 use crate::generated::memory::{SeatBirth, SeatStanding};
 use crate::restarting::RoutesCreatedPane;
@@ -24,7 +30,7 @@ use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::Address;
+use signal_flow::{Address, FlowLifecycle};
 
 pub(super) const RESTART_TABLE_NAME: TableName = TableName::new("flow_nexus_restarts");
 pub(super) const RESTART_FAMILY: &str = "flow-nexus-restart";
@@ -88,8 +94,30 @@ impl DescribesRestartTables for FlowStore {
     }
 }
 
+#[cfg(test)]
+pub(crate) trait SeedsReboundBirth {
+    /// Changes only a previously recorded birth, to model a competing
+    /// store writer after a native Close began.
+    fn seed_rebound_birth(&self, birth: SeatBirth) -> Result<(), StoreError>;
+}
+
+#[cfg(test)]
+impl SeedsReboundBirth for FlowStore {
+    fn seed_rebound_birth(&self, birth: SeatBirth) -> Result<(), StoreError> {
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .mutate(self.seat_births, birth),
+        )?;
+        Ok(())
+    }
+}
+
 /// The restart records and seat births Flow keeps.
 pub(crate) trait RecordsRestarts {
+    /// The unique current owner, or an Asleep address's latest flow, never
+    /// an older predecessor. An ambiguous binding is a store invariant.
+    fn restart_target(&self, flow_id: &str) -> Result<Option<flow_ethos::Metaflow>, StoreError>;
     /// The restart of `flow_id` under way, if any.
     fn restart_record(&self, flow_id: &str) -> Result<Option<RestartRecord>, StoreError>;
     /// The restart under way of a flow at `address`, if any.
@@ -120,6 +148,23 @@ pub(crate) trait RecordsRestarts {
 }
 
 impl RecordsRestarts for FlowStore {
+    fn restart_target(&self, flow_id: &str) -> Result<Option<flow_ethos::Metaflow>, StoreError> {
+        let mut targets =
+            self.list_metaflows()?
+                .into_iter()
+                .filter(|metaflow| match &metaflow.state {
+                    flow_ethos::State::Awake(current) => current.0 == flow_id,
+                    flow_ethos::State::Asleep => {
+                        metaflow.past.0.last().is_some_and(|last| last.0 == flow_id)
+                    }
+                });
+        let target = targets.next();
+        if targets.next().is_some() {
+            return Err(StoreError::StateInvariant);
+        }
+        Ok(target)
+    }
+
     fn restart_record(&self, flow_id: &str) -> Result<Option<RestartRecord>, StoreError> {
         let records = self
             .engine
@@ -203,17 +248,67 @@ impl RecordsRestarts for FlowStore {
         {
             return Ok(false);
         }
+        let id = &birth.flow_id.0;
+        let Some(mut owner) = self.stored_metaflow(&record.address)? else {
+            return Ok(false);
+        };
+        let Some(mut flow) = self.flow(id)? else {
+            return Ok(false);
+        };
+        if self.restart_target(id)?.as_ref() != Some(&owner.metaflow)
+            || self.down(&record.address)?.is_some()
+            || flow.session_id_option.as_ref().map(|session| &session.0)
+                != Some(&record.native_session_id.0)
+            || !(flow.flow_lifecycle.is_live() || flow.flow_lifecycle == FlowLifecycle::Exited)
+        {
+            return Ok(false);
+        }
+        let asleep = owner.metaflow.state == flow_ethos::State::Asleep;
+        if asleep
+            && (observed == Some(SeatStanding::Ended)
+                || (flow.flow_lifecycle != FlowLifecycle::Exited
+                    && !matches!(
+                        self.current_seat(id)?,
+                        CurrentSeatRead::Known(row) if row.seat_standing == SeatStanding::Ended
+                    )))
+        {
+            return Ok(false);
+        }
         let route = FlowHerdrRouteRecord {
             flow_id: birth.flow_id.clone(),
             herdr_route: birth.herdr_route.clone(),
         };
-        let commit = self
+        let mut commit = self
             .engine
             .begin_atomic_commit()
             .retract(self.restarts, RecordKey::new(birth.flow_id.clone().0));
+        if flow.flow_lifecycle == FlowLifecycle::Exited {
+            flow.flow_lifecycle = FlowLifecycle::Active;
+            commit = commit.mutate(self.flows, flow);
+        }
+        if asleep {
+            // Change who receives only with a verified new birth. Keep
+            // the queue and every other flow in Past.
+            owner.metaflow.past.0.retain(|past| past != &birth.flow_id);
+            owner.metaflow.state = flow_ethos::State::Awake(birth.flow_id.clone());
+            commit = self
+                .reaps_reassigned(
+                    &record.address,
+                    Some(&birth.flow_id),
+                    commit.mutate(self.metaflows, owner),
+                )?
+                .commit;
+        }
+        if let Some(order) = self.ordered_replacement(&record.address)?
+            && order.replacement_order == ReplacementOrder::Restart
+            && order.predecessor.0 == *id
+        {
+            // An older Restart queued against the vanished harness is now
+            // fulfilled; do not let its order close the new seat again.
+            commit = commit.retract(self.ordered_replacements, order.record_key());
+        }
         // This verified birth, not an ordinary report, can supersede the
         // predecessor's terminal state. No source answer clears stale state.
-        let id = &birth.flow_id.0;
         let commit = match observed {
             Some(standing) => {
                 let commit = self.stage_observation_audit(

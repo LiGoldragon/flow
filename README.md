@@ -313,8 +313,15 @@ work in its own pane; a OneShot flow closes after its work ends with none
 queued. Stop or a positively observed native exit leaves either kind down.
 Only `Start` starts from down: a new Send to a down address is not given an
 id or kept, and the declared `Launch` shorthand answers
-`StartRejected.StartRequired` when no live predecessor is running. A new
-`Restart` of an ended flow answers `RestartRefused.Asleep`. A Start
+`StartRejected.StartRequired` when no live predecessor is running. An
+explicit `Restart.FlowId` can resume the **same** native conversation of
+the last naturally exited flow when its recorded terminal is gone. It
+does not start a fresh conversation or reopen an explicitly stopped,
+taken-down, or superseded flow. If Herdr restored a Claude harness on
+another terminal, Restart closes it only after verifying the exact
+session and a resting turn, and then resumes it with Flow's own launch
+flags. With no running harness it resumes without closing the old pane.
+A Start
 whose Address a live seat or another unsettled launch holds answers
 `StartRejected.AddressAwake`. No model ranks above another: a Start is admitted by
 its own Address alone, waits for no other model's seat, and starts nothing

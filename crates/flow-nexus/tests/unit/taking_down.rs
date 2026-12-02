@@ -833,7 +833,7 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
     use crate::restarting::FencesSeatEvents;
     use crate::sending::SendsRequests;
     use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
-    use crate::store::restart::RecordsRestarts;
+    use crate::store::restart::{RecordsRestarts, SeedsReboundBirth};
     use crate::store::send_call::KeepsSendCalls;
     use signal_flow::{
         Event, FlowLifecycle, NativeSessionId, PrivateSendResponse, Report_Data, SendRequest,
@@ -1015,13 +1015,14 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
                         crate::store::FlowStore::process_identity_for_pid(std::process::id())
                             .unwrap();
                     assert_ne!(rebound, original_process);
-                    let birth = born_at_route(&fixture, rebound);
+                    let birth = crate::generated::memory::SeatBirth {
+                        process: rebound,
+                        ..original_birth.clone()
+                    };
+                    // This is synthetic state drift, not an admitted
+                    // Restart: a fenced address may not rebind.
+                    store.seed_rebound_birth(birth.clone()).unwrap();
                     assert_eq!(store.seat_birth(&old.0).unwrap(), Some(birth));
-                    // Keep the same durable Exited and terminal standing. A
-                    // different birth alone has to invalidate Close proof.
-                    store
-                        .record_observation(&old.0, Some(SeatStanding::Ended))
-                        .unwrap();
                 }
             }
         }

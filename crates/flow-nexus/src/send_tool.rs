@@ -33,6 +33,7 @@
 //! unless it rests already. A call to an address with no running flow
 //! answers Down without admitting or keeping the message.
 
+use crate::assignment_authority::StewardsAddressAuthority;
 use crate::caller::NamesRootThread;
 use crate::codex::{
     CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SelectsCodexEndpoint,
@@ -49,10 +50,12 @@ use crate::generated::send_tool::{
     SendRefusal, ToolCall, ToolCallCarrying, ToolCallKey, ToolName,
 };
 use crate::generated::turn_ledger::{LedgerEvent, ThreadStanding};
+use crate::launching::ChecksLaunchEffect;
 use crate::launching::NamesTopic;
 use crate::live::HoldsLiveValue;
 use crate::sending::{AdmitsSendPayload, MintsId, SendsRequests};
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::restart::RecordsRestarts;
 use crate::store::send_call::KeepsSendCalls;
@@ -1203,7 +1206,13 @@ pub(crate) trait ServesLaunchCalls {
 }
 
 impl ServesLaunchCalls for RunningNexus {
-    fn hold_launch_responder(&self, launch: &str, responder: LaunchResponder) {
+    fn hold_launch_responder(&self, launch: &str, mut responder: LaunchResponder) {
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.launch_effect_pending(launch) {
+            drop(turn);
+            responder.subscription.close();
+            return;
+        }
         self.launch_calls.put_responder(launch, responder);
     }
 
@@ -1216,8 +1225,10 @@ impl ServesLaunchCalls for RunningNexus {
         // The work's end reaches the connection's inbox as an event of its
         // own, so the launch waits on the connection and the work together.
         let ended = responder._signals.clone();
+        let authority = crate::assignment_authority::EffectAuthority::current();
         let outcome = std::thread::scope(|scope| {
             let running = scope.spawn(move || {
+                let _effect = authority.map(|authority| authority.enter());
                 let outcome = work();
                 let _ = ended.send(ResponderSignal::WorkEnded);
                 outcome
@@ -1254,7 +1265,7 @@ impl ServesLaunchCalls for RunningNexus {
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         });
         if open {
-            self.launch_calls.put_responder(launch, responder);
+            self.hold_launch_responder(launch, responder);
         } else {
             responder.subscription.close();
         }
@@ -1269,6 +1280,11 @@ impl ServesLaunchCalls for RunningNexus {
     ) -> Result<(), crate::codex::CodexAdapterUnavailable> {
         use crate::store::opened_thread::RecordsOpenedThreads;
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.launch_effect_pending(launch) {
+            return Err(crate::codex::CodexAdapterUnavailable::Protocol(
+                "launch authority superseded".into(),
+            ));
+        }
         let thread = responder.subscription.thread.as_deref();
         let opened = self
             .store
@@ -1588,6 +1604,11 @@ impl KeepsSendToolResponders for SendToolResponders {
                 let Some(request) = nexus.store.thread_launch(&node.session_id.0)? else {
                     return Ok(false);
                 };
+                // An assigned seat is independent of a revoked launch that
+                // once started this thread. That launch cannot keep its proxy.
+                if nexus.store.launch_revoked(&request)? {
+                    return Ok(false);
+                }
                 let Some(attempt) = nexus.store.launch_attempt(&request)? else {
                     return Ok(false);
                 };

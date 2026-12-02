@@ -2,6 +2,7 @@
 //! The proxy is a byte bridge, so this module owns its bounded WebSocket and
 //! JSON-RPC conversation; it never falls back to a direct Unix-socket client.
 
+use crate::assignment_authority::StewardsAddressAuthority;
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
@@ -638,12 +639,13 @@ impl SpawnsCodexProxy for CodexAdapter {
         &self,
         mut sink: impl FnMut(ProxyEvent) -> bool + Send + 'static,
     ) -> Result<ProxyChild, CodexAdapterUnavailable> {
-        let mut child = Command::new(&self.executable)
-            .args(["app-server", "proxy", "--sock", &self.socket])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|error| CodexAdapterUnavailable::Proxy(error.to_string()))?;
+        let mut child = crate::assignment_authority::EffectAuthority::spawn(
+            Command::new(&self.executable)
+                .args(["app-server", "proxy", "--sock", &self.socket])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped()),
+        )
+        .map_err(|error| CodexAdapterUnavailable::Proxy(error.to_string()))?;
         let input = Arc::new(Mutex::new(child.stdin.take().ok_or_else(|| {
             CodexAdapterUnavailable::Proxy("proxy stdin was unavailable".into())
         })?));
@@ -664,9 +666,10 @@ impl SpawnsCodexProxy for CodexAdapter {
             "GET / HTTP/1.1\r\nHost: flow-nexus\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
         );
         let upgrade_write = match input.lock() {
-            Ok(mut input) => input
+            Ok(mut input) if crate::assignment_authority::EffectAuthority::admit() => input
                 .write_all(upgrade.as_bytes())
                 .and_then(|_| input.flush()),
+            Ok(_) => Err(std::io::Error::other("address authority superseded")),
             Err(_) => {
                 return Err(CodexAdapterUnavailable::Proxy(
                     "Codex proxy input lock poisoned".into(),
@@ -925,6 +928,11 @@ impl WritesCodexProxy for ChildStdin {
                 .enumerate()
                 .map(|(index, byte)| byte ^ mask[index % mask.len()]),
         );
+        if !crate::assignment_authority::EffectAuthority::admit() {
+            return Err(CodexAdapterUnavailable::Proxy(
+                "address authority superseded".into(),
+            ));
+        }
         self.write_all(&frame)
             .and_then(|_| self.flush())
             .map_err(|error| CodexAdapterUnavailable::Proxy(error.to_string()))

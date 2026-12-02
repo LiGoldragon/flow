@@ -5,7 +5,7 @@
     # The build base: nixpkgs, the Rust toolchain and the per-crate
     # machinery, shared with every repository on it, so a crate at one
     # version and feature set has one store path across them.
-    base.url = "github:LiGoldragon/build-base";
+    base.url = "git+https://github.com/LiGoldragon/build-base.git?ref=refs/heads/candidate/build-base-flow-meta-0.110.0-50d4e65&rev=50d4e65a44c9de78325a00d5fd45b2639e14e7f9";
     # The Curriculum the capsule runs its own Curriculum Nexus from. Flow
     # speaks to it through signal-curriculum-nexus, the wire contract both
     # compile.
@@ -48,7 +48,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.61.0";
+      version = "0.62.1";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working
@@ -506,9 +506,9 @@
               pkgs.runCommand "flow-request-id-immutable-contract-pins" { nativeBuildInputs = [ pkgs.gnugrep ]; }
                 ''
                   grep -F 'rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38"' ${./Cargo.toml}
-                  grep -F 'rev = "e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83"' ${./Cargo.toml}
+                  grep -F 'rev = "d3f493542a017659f63ca6a8cd637ad5671c8e0b"' ${./Cargo.toml}
                   grep -F 'signal-flow?rev=b2adcb59f9f000b2cc5d5120a767fc8019d03c38#b2adcb59f9f000b2cc5d5120a767fc8019d03c38' ${./Cargo.lock}
-                  grep -F 'https://github.com/LiGoldragon/meta-signal-flow?rev=e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83#e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83' ${./Cargo.lock}
+                  grep -F 'https://github.com/LiGoldragon/meta-signal-flow?rev=d3f493542a017659f63ca6a8cd637ad5671c8e0b#d3f493542a017659f63ca6a8cd637ad5671c8e0b' ${./Cargo.lock}
                   touch "$out"
                 '';
 

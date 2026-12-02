@@ -1310,6 +1310,123 @@ fn a_send_is_admitted_during_refresh_native_successor_start() {
     });
 }
 
+#[test]
+fn force_assign_preempts_an_explicit_refresh_in_open() {
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::store::force_assign::PlacesForcedSeats;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let (mut fixture, world) = super::open_requests::resting_seat();
+    let target = seat_address();
+    let old = stored(&fixture).state;
+    let entered = world.state.join("refresh-open-held");
+    let release = Latch::closed(world.state.join("release-refresh-open"));
+    let script = fs::read_to_string(&fixture.snapshot_program).unwrap();
+    let pattern = r#"  *"workspace create"*)"#;
+    assert!(script.contains(pattern));
+    let snapshot = r#"  *"api snapshot"*)"#;
+    assert!(script.contains(snapshot));
+    FixtureExecutable { path: fixture.snapshot_program.clone() }.install(
+        &script.replacen(
+            pattern,
+            &format!(
+                "{pattern}
+    : > \"$S/refresh-open-held\"
+    timeout 20 sh -c ': < \"$0\"' \"$S/release-refresh-open\" || exit 1"
+            ),
+            1,
+        ).replacen(
+            snapshot,
+            &format!(
+                r#"{snapshot}
+    if [ -f "$S/refresh-open-held" ]; then
+      printf '%s\n' '{{"result":{{"snapshot":{{"panes":[{{"pane_id":"w7:p1","terminal_id":"term-fresh"}}],"agents":[]}}}}}}'
+      exit 0
+    fi"#
+            ),
+            1,
+        ),
+    );
+    let original = fixture.nexus.herdr.flow_id_executable.clone();
+    let identity = fixture.directory.path().join("force-claim");
+    FixtureExecutable { path: identity.clone() }.install(&format!(
+        "#!/bin/sh\nif [ \"$5\" = 'manual-refresh-seat' ]; then printf 'cccccc\\n'; else exec '{}' \"$@\"; fi\n",
+        original.display()
+    ));
+    fixture.nexus.herdr.flow_id_executable = identity;
+
+    std::thread::scope(|scope| {
+        let refresh = scope.spawn(|| {
+            fixture
+                .nexus
+                .dispatch_serially(Input::Refresh(target.clone()), Origin::Unbound)
+        });
+        let until = Instant::now() + Duration::from_secs(5);
+        while !entered.exists() && Instant::now() < until && !refresh.is_finished() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if !entered.exists() {
+            release.release();
+            panic!("Refresh never issued Open: {:?}", refresh.join().unwrap());
+        }
+        let intent = fixture
+            .nexus
+            .store
+            .successor_intent(&target)
+            .unwrap()
+            .unwrap();
+        let mut call = super::assignment_call(&target, "w7:p1", "manual-refresh-seat");
+        let meta_signal_flow::Input::ForceAssign(request) = &mut call else {
+            unreachable!()
+        };
+        request.seat_pane.herdr_session_name =
+            signal_flow::HerdrSessionName("fixture-session".into());
+        let (answer, receipt) = mpsc::channel();
+        let nexus = &fixture.nexus;
+        scope.spawn(move || {
+            answer
+                .send(nexus.dispatch_meta_serially(call, Some(super::adoption_resolver())))
+                .unwrap();
+        });
+        let before_open_finished = receipt.recv_timeout(Duration::from_secs(3));
+        release.release();
+        assert!(
+            matches!(
+                before_open_finished,
+                Ok(meta_signal_flow::Output::ForceAssigned(_))
+            ),
+            "{before_open_finished:?}"
+        );
+        let answer = refresh.join().unwrap();
+        assert!(matches!(answer, Output::RefreshRejected(_)), "{answer:?}");
+        assert!(
+            fixture
+                .nexus
+                .store
+                .successor_intent(&target)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .launch_revoked(&intent.launch_request_id.0)
+                .unwrap()
+        );
+    });
+    let after = stored(&fixture);
+    assert_ne!(after.state, old);
+    assert_eq!(
+        after.state,
+        State::Awake(flow_ethos::FlowId("cccccc".into()))
+    );
+    let log = world.calls();
+    assert!(!log.contains("agent start"), "{log}");
+    assert!(!log.contains("pane close"), "{log}");
+}
+
 /// The seat's metaflow is declared OneShot, with modules the fixture
 /// context verifies, so a wake can compose its successor.
 fn declare(fixture: &NexusFixture, at: Address) {

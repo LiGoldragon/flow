@@ -60,12 +60,13 @@ pub trait CreatesHerdrLaunchPane {
     ) -> Result<HerdrPaneBinding, String>;
 }
 
-/// Affirmative knowledge that Open issued no workspace-create operation.
+/// Affirmative knowledge that Open gave the attempt no pane custody.
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NoPaneEvidence {
     InvalidRoot,
     RootNotUtf8,
     WorkspaceProcessUnstarted,
+    AssignedElsewhere,
 }
 
 #[derive(Debug)]

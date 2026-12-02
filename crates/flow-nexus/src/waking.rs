@@ -13,6 +13,9 @@
 //! new seat from a queued request or an ended predecessor.
 
 use crate::RunningNexus;
+use crate::assignment_authority::{
+    EffectAuthority, OrdersAssignmentEffects, StewardsAddressAuthority,
+};
 use crate::claude::{LocatesClaudeTranscript, ReadsClaudeTurns};
 use crate::composition::{FreshSeat, JoinsPurpose};
 use crate::delivery::DeliversMessages;
@@ -38,6 +41,7 @@ use crate::store::effort_configuration::ReadsEffort;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
 use crate::store::events::{IdentifiesNativeStop, RecordedStop};
+use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use crate::store::handover::HoldsHandovers;
 use crate::store::launch_reservation_owner::TracksLaunchClaims;
@@ -161,16 +165,33 @@ impl HoldsSoftForIdle for RunningNexus {
 /// drain; released under the dispatch gate once the queue is seen empty.
 #[derive(Clone, Debug, Default)]
 pub struct WakingMetaflows {
-    waking: Arc<Mutex<HashSet<Address>>>,
+    waking: Arc<Mutex<HashMap<Address, Arc<WakeOwner>>>>,
     effects: Arc<Mutex<HashMap<Address, usize>>>,
     released: Arc<Condvar>,
     manual_control: Arc<Mutex<()>>,
 }
 
+#[derive(Debug)]
+struct WakeOwner {
+    authority: Option<EffectAuthority>,
+}
+
+trait ShowsWakeRevocation {
+    fn revoked(&self) -> bool;
+}
+
+impl ShowsWakeRevocation for WakeOwner {
+    fn revoked(&self) -> bool {
+        self.authority
+            .as_ref()
+            .is_some_and(EffectAuthority::is_revoked)
+    }
+}
+
 /// The exclusive hold of one running-seat effect.
 pub struct WakingLease {
     held: WakingMetaflows,
-    purpose: crate::generated::overriding::AddressLease,
+    wake_owner: Option<Arc<WakeOwner>>,
     address: Address,
     /// The priority a Push delivers the queue at, in place of the
     /// priority its own requests carry.
@@ -223,31 +244,42 @@ impl HoldsWakingMetaflows for WakingMetaflows {
             .waking
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        waking.insert(address.clone()).then(|| {
-            use crate::generated::overriding::{AddressLease, SerializesPermaflowEffects};
-            let mut lease = self.effect(address.clone());
-            lease.purpose = AddressLease::Wake;
-            lease
-        })
+        if waking.get(address).is_some_and(|owner| !owner.revoked()) {
+            return None;
+        }
+        use crate::generated::overriding::SerializesPermaflowEffects;
+        let owner = Arc::new(WakeOwner {
+            authority: EffectAuthority::current(),
+        });
+        waking.insert(address.clone(), Arc::clone(&owner));
+        let mut lease = self.effect(address.clone());
+        lease.wake_owner = Some(owner);
+        Some(lease)
     }
 
     fn is_waking(&self, address: &Address) -> bool {
         self.waking
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(address)
+            .get(address)
+            .is_some_and(|owner| !owner.revoked())
     }
 }
 
 impl Drop for WakingLease {
     fn drop(&mut self) {
-        use crate::generated::overriding::AddressLease;
-        if self.purpose == AddressLease::Wake {
-            self.held
+        if let Some(owner) = &self.wake_owner {
+            let mut waking = self
+                .held
                 .waking
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&self.address);
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if waking
+                .get(&self.address)
+                .is_some_and(|current| Arc::ptr_eq(current, owner))
+            {
+                waking.remove(&self.address);
+            }
         }
         let mut effects = self
             .held
@@ -275,7 +307,7 @@ impl crate::generated::overriding::SerializesPermaflowEffects for WakingMetaflow
         WakingLease {
             held: self.clone(),
             address,
-            purpose: crate::generated::overriding::AddressLease::Effect,
+            wake_owner: None,
             pushed: None,
         }
     }
@@ -1359,6 +1391,9 @@ impl SleepsAndWakesSeats for RunningNexus {
                     .dispatch_gate
                     .lock()
                     .unwrap_or_else(|error| error.into_inner());
+                if EffectAuthority::revoked() {
+                    return;
+                }
                 let Ok(Some(metaflow)) = self.store.metaflow(address) else {
                     return;
                 };
@@ -1398,6 +1433,9 @@ impl SleepsAndWakesSeats for RunningNexus {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             // What queued while the previous native operation ran waits
             // until it is due for this seat.
+            if EffectAuthority::revoked() {
+                return;
+            }
             let due = match self.store.metaflow(address) {
                 Ok(Some(Metaflow {
                     state: flow_ethos::State::Awake(flow_id),
@@ -1666,6 +1704,7 @@ impl RefreshesMetaflows for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _authority = self.store.effect_epochs.enter(address);
         match self.store.down(address) {
             Ok(None) => {}
             Ok(Some(_)) => return Output::RefreshRejected(RefreshRejection::NotAwake),
@@ -1773,11 +1812,20 @@ impl RefreshesMetaflows for RunningNexus {
         use crate::store::down::RecordsDown;
         use signal_flow::{ReplaceRejection, StartRejection};
         let address = profile.address.clone();
-        let response = {
+        let (response, _authority) = {
             let turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _authority = self.store.effect_epochs.enter(&address);
+            if !matches!(
+                self.store.launch_revoked(&profile.launch_request_id.0),
+                Ok(false)
+            ) {
+                return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                    StartRejection::StartRequired,
+                ));
+            }
             let refused = |why| Output::ReplaceRejected(ReplaceRejection::LaunchRefused(why));
             match self.store.down(&address) {
                 Ok(None) => {}
@@ -1820,8 +1868,11 @@ impl RefreshesMetaflows for RunningNexus {
             drop(turn);
             let response = self.replace_owed(profile, origin);
             drop(lock);
-            response
+            (response, _authority)
         };
+        if EffectAuthority::revoked() {
+            return response;
+        }
         self.wake_deferred();
         // What queued for the metaflow is handed to the flow it is Awake as
         // now, oldest first.
@@ -1980,6 +2031,9 @@ impl WaitsForRestToReplace for RunningNexus {
             SuccessionCause::Ordered(caller.clone()),
         );
         drop(lock);
+        if EffectAuthority::revoked() {
+            return Output::RefreshRejected(RefreshRejection::PersistenceRefused);
+        }
         self.wake_deferred();
         let outcome = match replaced {
             // The successor runs; its predecessor's reap is pending.
@@ -2155,6 +2209,17 @@ impl WaitsForRestToReplace for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _authority = self.store.effect_epochs.enter(&address);
+        if EffectAuthority::revoked()
+            || !matches!(
+                self.store.launch_revoked(&profile.launch_request_id.0),
+                Ok(false)
+            )
+        {
+            return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                StartRejection::StartRequired,
+            ));
+        }
         let conflict = || {
             Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
                 StartRejection::LaunchRequestConflict,
@@ -2320,6 +2385,7 @@ impl WaitsForRestToReplace for RunningNexus {
             return AtStop::Kept(KeptAtStop::AwaitingLaunchDisposition);
         }
         let address = metaflow.address.clone();
+        let _authority = self.store.effect_epochs.enter(&address);
         let Some(lock) = self.waking.hold(&address) else {
             return AtStop::Kept(KeptAtStop::Waking);
         };
@@ -2367,6 +2433,9 @@ impl WaitsForRestToReplace for RunningNexus {
             }
         };
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if EffectAuthority::revoked() {
+            return AtStop::Kept(KeptAtStop::Unconfirmed);
+        }
         if ordered_request
             .as_ref()
             .is_none_or(|request| matches!(self.store.pre_intent_claim_pending(request), Ok(false)))
@@ -2807,6 +2876,13 @@ impl WakesInParts for RunningNexus {
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _authority = self.store.effect_epochs.enter(&address);
+            if EffectAuthority::revoked()
+                || !matches!(self.store.metaflow(&address), Ok(Some(current))
+                    if current.state == flow_ethos::State::Awake(FlowId(flow_id.into())))
+            {
+                return AtStop::Kept(KeptAtStop::Unconfirmed);
+            }
             let Some(in_flight) = self.refreshing.hold(&address) else {
                 return AtStop::Kept(KeptAtStop::Waking);
             };
@@ -2935,10 +3011,16 @@ impl WakesInParts for RunningNexus {
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            self.settle_owed(&address, &response);
+            let revoked = EffectAuthority::revoked();
+            if !revoked {
+                self.settle_owed(&address, &response);
+            }
             // Drop admission authority before releasing this dispatch turn.
             drop(in_flight);
             drop(settle_turn);
+            if revoked {
+                return AtStop::Kept(KeptAtStop::Unconfirmed);
+            }
             response
         };
         match response {
@@ -3072,6 +3154,9 @@ impl WakesInParts for RunningNexus {
     }
 
     fn settle_owed(&self, address: &Address, response: &Output) {
+        if EffectAuthority::revoked() {
+            return;
+        }
         match response {
             Output::LaunchPending(_) | Output::StartAmbiguous(_) => {}
             _ => {
@@ -3087,6 +3172,7 @@ impl WakesInParts for RunningNexus {
         use crate::generated::overriding::SerializesPermaflowEffects;
         use crate::store::down::RecordsDown;
         use crate::store::ordered_replacement::OwedOrderedDecision;
+        let _authority = self.store.effect_epochs.enter(&address);
         let _effect = self.waking.effect(address.clone());
         let (lock, metaflow) = {
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
@@ -3221,6 +3307,9 @@ impl WakesInParts for RunningNexus {
             cause => self.refresh_successor_first(&intent.predecessor.0, &metaflow, cause),
         };
         drop(lock);
+        if EffectAuthority::revoked() {
+            return AtStop::Kept(KeptAtStop::Unconfirmed);
+        }
         self.wake_deferred();
         taken
     }
@@ -3327,6 +3416,7 @@ impl WakesInParts for RunningNexus {
                 if !closable {
                     return AtStop::Idle;
                 }
+                let _authority = self.store.effect_epochs.enter(&address);
                 let Some(refreshing) = self.waking.hold(&address) else {
                     return AtStop::Kept(KeptAtStop::Waking);
                 };
@@ -3334,6 +3424,9 @@ impl WakesInParts for RunningNexus {
                 let refreshed =
                     self.refresh_successor_first(flow_id, &metaflow, SuccessionCause::Refresh);
                 drop(refreshing);
+                if EffectAuthority::revoked() {
+                    return AtStop::Kept(KeptAtStop::Unconfirmed);
+                }
                 self.wake_deferred();
                 return refreshed;
             }

@@ -6,6 +6,7 @@
 
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::delivery::RegistersDeliveryTables;
+use crate::store::force_assign::{DescribesAssignmentTable, PlacesForcedSeats};
 #[cfg(test)]
 use crate::test_faults;
 pub(crate) mod address_hold;
@@ -58,6 +59,7 @@ pub(crate) mod metaflow_declaration;
 pub mod metaflow_watch;
 pub(crate) mod native_absence;
 use native_absence::{DescribesNativeAbsenceTable, MatchesNativeAbsenceOutcome};
+pub(crate) mod force_assign;
 pub(crate) mod nexus_configuration;
 pub(crate) mod opened_thread;
 pub(crate) mod ordered_replacement;
@@ -367,6 +369,8 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_PENDING_HANDOVER_TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
     current_seat::TABLE,
+    force_assign::TABLE,
+    force_assign::REVOKED_TABLE,
     fresh_launch::TABLE,
     down::TABLE,
     down::IMPLICIT_START_TABLE,
@@ -1855,6 +1859,9 @@ pub struct FlowStore {
     scheduled_reminders: TableReference<scheduled_reminder::ScheduledReminder>,
     fresh_launch_cohorts: TableReference<crate::generated::memory::FreshLaunchCohort>,
     current_seats: TableReference<crate::generated::memory::CurrentSeat>,
+    forced_seats: TableReference<force_assign::ForcedSeat>,
+    revoked_launches: TableReference<force_assign::RevokedLaunch>,
+    pub(crate) effect_epochs: crate::assignment_authority::EffectEpochs,
     flow_transitions: TableReference<crate::generated::memory::Flow>,
     /// Taken by every write of a flow's transitions (`transitions`).
     // Also held by ordered first-effect admission, after dispatch. Some
@@ -2993,6 +3000,8 @@ impl OpensFlowStore for FlowStore {
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
+        let forced_seats = engine.register_table(force_assign::ForcedSeat::descriptor())?;
+        let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
         let implicit_down_starts = engine.register_table(
@@ -3063,6 +3072,9 @@ impl OpensFlowStore for FlowStore {
             kept_answers,
             scheduled_reminders,
             current_seats,
+            forced_seats,
+            revoked_launches,
+            effect_epochs: Default::default(),
             fresh_launch_cohorts,
             flow_transitions,
             transitions_gate: Mutex::new(()),
@@ -3276,6 +3288,8 @@ impl OpensFlowStore for FlowStore {
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
+        let forced_seats = engine.register_table(force_assign::ForcedSeat::descriptor())?;
+        let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
         let implicit_down_starts = engine.register_table(
@@ -3346,6 +3360,9 @@ impl OpensFlowStore for FlowStore {
             kept_answers,
             scheduled_reminders,
             current_seats,
+            forced_seats,
+            revoked_launches,
+            effect_epochs: Default::default(),
             fresh_launch_cohorts,
             flow_transitions,
             transitions_gate: Mutex::new(()),
@@ -4542,6 +4559,9 @@ impl ReservesLaunchAttempt for FlowStore {
             return Ok(LaunchAttemptReservation::Conflict);
         }
         let launch_request_id = launch.launch_profile.launch_request_id.clone();
+        if self.launch_revoked(&launch_request_id.0)? {
+            return Ok(LaunchAttemptReservation::Conflict);
+        }
         let prompt_sha256 = launch.first_prompt_payload.prompt_sha256.clone();
         // The reservation still holds the whole USER body. Check the frozen
         // suffix here, then bind the native intent to the reserved body hash.
@@ -5323,6 +5343,9 @@ impl RecordsReplacement for FlowStore {
 
 impl ReadsLaunchAttempt for FlowStore {
     fn launch_attempt(&self, launch_request_id: &str) -> Result<Option<LaunchAttempt>, StoreError> {
+        if self.launch_revoked(launch_request_id)? {
+            return Ok(None);
+        }
         Ok(self
             .stored_launch_attempt(launch_request_id)?
             .map(|stored| stored.launch_attempt))
@@ -5338,20 +5361,22 @@ impl ReadsLaunchAttempt for FlowStore {
     }
 
     fn launch_requests_bound_to(&self, flow_id: &str) -> Result<Vec<String>, StoreError> {
-        Ok(self
+        let mut requests = Vec::new();
+        let rows = self
             .engine
-            .match_records(QueryPlan::all(self.launch_attempts))?
-            .records()
-            .iter()
-            .filter(|stored| {
-                stored
-                    .launch_attempt
-                    .native_launch_binding_option
-                    .as_ref()
-                    .is_some_and(|binding| binding.flow_id.0 == flow_id)
-            })
-            .map(|stored| stored.launch_attempt.launch_request_id.0.clone())
-            .collect())
+            .match_records(QueryPlan::all(self.launch_attempts))?;
+        for stored in rows.records() {
+            let attempt = &stored.launch_attempt;
+            if attempt
+                .native_launch_binding_option
+                .as_ref()
+                .is_some_and(|binding| binding.flow_id.0 == flow_id)
+                && !self.launch_revoked(&attempt.launch_request_id.0)?
+            {
+                requests.push(attempt.launch_request_id.0.clone());
+            }
+        }
+        Ok(requests)
     }
 
     fn ambiguous_launch_attempts(&self) -> Result<Vec<LaunchAttempt>, StoreError> {
@@ -5371,7 +5396,9 @@ impl ReadsLaunchAttempt for FlowStore {
     }
 
     fn launch_attempt_unsettled(&self, attempt: &LaunchAttempt) -> Result<bool, StoreError> {
-        if self.launch_outcome(&attempt.launch_request_id.0)?.is_some() {
+        if self.launch_revoked(&attempt.launch_request_id.0)?
+            || self.launch_outcome(&attempt.launch_request_id.0)?.is_some()
+        {
             return Ok(false);
         }
         let Some(binding) = attempt.native_launch_binding_option.as_ref() else {
@@ -6299,6 +6326,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ),
             unbegun_launch::TABLE => (unbegun_launch::FAMILY, unbegun_launch::SCHEMA),
             current_seat::TABLE => (current_seat::FAMILY, current_seat::SCHEMA),
+            force_assign::TABLE => (force_assign::FAMILY, force_assign::SCHEMA),
+            force_assign::REVOKED_TABLE => {
+                (force_assign::REVOKED_FAMILY, force_assign::REVOKED_SCHEMA)
+            }
             "flow_nexus_flow_transitions" => (
                 overriding::TRANSITIONS_FAMILY,
                 overriding::TRANSITIONS_SCHEMA,
@@ -6710,6 +6741,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == launch_reservation_owner::CLAIM_TABLE
                     || *name == unbegun_launch::TABLE
                     || *name == current_seat::TABLE
+                    || *name == force_assign::TABLE
+                    || *name == force_assign::REVOKED_TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE
                     || *name == OPTIONAL_HOLD_TABLE
                     || *name == OPTIONAL_PERMAFLOW_HOLD_TABLE

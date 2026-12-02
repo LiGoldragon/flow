@@ -16,7 +16,12 @@ const CODEX_BINDINGS_FILE: &str = "flow-mcp-codex-bindings.json";
 
 pub(super) struct CodexBindingView(PathBuf);
 
-impl CodexBindingView {
+trait MaintainsCodexBindingView {
+    fn withdraw(&self) -> io::Result<()>;
+    fn publish(&self, store: &FlowStore) -> Result<(), StoreError>;
+}
+
+impl MaintainsCodexBindingView for CodexBindingView {
     fn withdraw(&self) -> io::Result<()> {
         match fs::remove_file(&self.0) {
             Ok(()) => Ok(()),

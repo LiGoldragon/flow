@@ -12,6 +12,7 @@ use crate::generated::transitions::{
 use crate::reminding::CountsUnixSeconds;
 use crate::store::context::RecordsContextSize;
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::force_assign::PlacesForcedSeats;
 use meta_signal_flow::State;
 use sema_engine::{QueryPlan, RecordKey};
 use signal_flow::Tokens;
@@ -259,9 +260,11 @@ impl RecordsTransitions for FlowStore {
             self.flow_transitions,
             RecordKey::new(asked.0.0.clone()),
         ))?;
+        let since_assignment = self.last_assignment_transition(&asked.0)?;
         if rows.records().iter().any(|flow| {
             flow.transition_vector
                 .iter()
+                .skip(since_assignment)
                 .any(|entry| entry.state == State::Down)
         }) {
             return Ok(Some(State::Down));

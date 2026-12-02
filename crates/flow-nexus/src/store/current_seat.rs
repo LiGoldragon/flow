@@ -56,6 +56,7 @@ pub(crate) enum SeatEvent {
     NewIncarnation(SeatStanding),
     Started,
     Activity(SeatActivity),
+    ManualActivity(SeatActivity),
     Stopped(BackgroundWork),
     Ended,
 }
@@ -225,6 +226,7 @@ impl RecordsCurrentSeats for FlowStore {
         let invalidates_dry = matches!(
             &event,
             SeatEvent::Activity(_)
+                | SeatEvent::ManualActivity(_)
                 | SeatEvent::Stopped(_)
                 | SeatEvent::Ended
                 | SeatEvent::NewIncarnation(_)
@@ -239,6 +241,7 @@ impl RecordsCurrentSeats for FlowStore {
         }
         let (next, jobs) = match (standing, event) {
             (_, SeatEvent::NewIncarnation(next)) => (Some(next), BackgroundWork(vec![])),
+            (_, SeatEvent::ManualActivity(activity)) => (Some(Alive(activity)), jobs),
             (Some(Ended), _) => return Ok(commit),
             (_, SeatEvent::Ended | SeatEvent::Observed(Ended)) => {
                 (Some(Ended), BackgroundWork(vec![]))

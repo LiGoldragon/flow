@@ -15,7 +15,13 @@ struct ConnectionCaller {
     bound: Option<BoundCaller>,
 }
 
-impl ConnectionCaller {
+trait AttributesConnectionCaller {
+    fn message(&self) -> MessageCaller<'_>;
+    fn origin(&self, nexus: &RunningNexus) -> Origin;
+    fn resolver(&self, nexus: &RunningNexus) -> meta_signal_flow::ResolverIdentity;
+}
+
+impl AttributesConnectionCaller for ConnectionCaller {
     fn message(&self) -> MessageCaller<'_> {
         match self.bound.as_ref() {
             Some(bound) => MessageCaller::Flow(&bound.address, self.process.as_ref()),

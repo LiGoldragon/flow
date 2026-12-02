@@ -2,6 +2,7 @@
 //! that holds the words each emission is spoken in, and that makes each
 //! external call and observes its outcome.
 
+use crate::assignment_authority::StewardsAddressAuthority;
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeEnvironment, ClaudeSessionStart, CurriculumExchange,
     Emittable, FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
@@ -482,17 +483,35 @@ impl ReadsPrintedText for std::process::ExitStatus {
 /// One `herdr` process: its words, its status and what it printed.
 impl Emittable<HerdrCli> for HerdrCommand {
     fn emit(&self, herdr: &HerdrCli) -> ProcessReply {
+        self.emit_with_spawner(herdr, crate::assignment_authority::EffectAuthority::spawn)
+    }
+}
+
+pub(crate) trait EmitsHerdrCommand {
+    fn emit_with_spawner(
+        &self,
+        herdr: &HerdrCli,
+        spawn: impl FnOnce(&mut Command) -> std::io::Result<std::process::Child>,
+    ) -> ProcessReply;
+}
+
+impl EmitsHerdrCommand for HerdrCommand {
+    fn emit_with_spawner(
+        &self,
+        herdr: &HerdrCli,
+        spawn: impl FnOnce(&mut Command) -> std::io::Result<std::process::Child>,
+    ) -> ProcessReply {
         let prepared = match herdr.prepare_herdr(self) {
             Ok(prepared) => prepared,
             Err(error) => return ProcessReply::Unstarted(error),
         };
-        let child = match prepared
-            .child()
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-        {
+        let child = match spawn(
+            prepared
+                .child()
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped()),
+        ) {
             Ok(child) => child,
             Err(error) => return ProcessReply::Unstarted(error.to_string()),
         };
@@ -527,13 +546,13 @@ impl Emittable<CancellableHerdr<'_>> for HerdrCommand {
             Ok(prepared) => prepared,
             Err(error) => return ProcessReply::Unstarted(error),
         };
-        let mut child = match prepared
-            .child()
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
+        let mut child = match crate::assignment_authority::EffectAuthority::spawn(
+            prepared
+                .child()
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null()),
+        ) {
             Ok(child) => child,
             Err(error) => return ProcessReply::Unstarted(error.to_string()),
         };
@@ -750,12 +769,12 @@ impl Emittable<HerdrCli> for FlowIdentityClaim {
                     .arg(&self.native_session_id.0);
             }
         }
-        let child = match command
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-        {
+        let child = match crate::assignment_authority::EffectAuthority::spawn(
+            command
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped()),
+        ) {
             Ok(child) => child,
             Err(error) => return ProcessReply::Unstarted(error.to_string()),
         };
@@ -870,6 +889,11 @@ impl ExchangesHerdrSocketLine for HerdrSocketCall {
             .set_read_timeout(Some(HERDR_SOCKET_REPLY_TIMEOUT))
             .and_then(|_| stream.set_write_timeout(Some(HERDR_SOCKET_REPLY_TIMEOUT)))
             .map_err(|error| error.to_string())?;
+        // A later startup part cannot enter Herdr after ForceAssign.
+        // Like an app-server frame, an admitted exchange may finish.
+        if !crate::assignment_authority::EffectAuthority::admit() {
+            return Err("address authority superseded".into());
+        }
         stream
             .write_all(line.as_bytes())
             .and_then(|_| stream.flush())

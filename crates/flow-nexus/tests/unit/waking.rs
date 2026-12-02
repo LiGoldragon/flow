@@ -3759,7 +3759,12 @@ agents() {{
   printf '%s' "$list"
 }}
 panes() {{
-  [ -f "$S/restart-world" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ] && printf '{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"w%s:t1","focused":false,"agent_status":"unknown","revision":1}}' "$pane" "$term" "$ws" "$ws"
+  separator=
+  if [ -f "$S/force-include-old-pane" ] && [ -f "$S/old-agent" ]; then
+    printf '{{"pane_id":"%s","terminal_id":"term-old"}}' "$(cat "$S/old-pane")"
+    separator=,
+  fi
+  [ -f "$S/restart-world" ] && [ -f "$S/workspace" ] && [ ! -f "$S/closed-$ws" ] && printf '%s{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"w%s:t1","focused":false,"agent_status":"unknown","revision":1}}' "$separator" "$pane" "$term" "$ws" "$ws"
 }}
 # The Bare proof uses the complete pinned SessionSnapshot. Only tests
 # exercising that proof request it; other fake snapshot replies stay as-is.

@@ -527,6 +527,126 @@ fn left_by_dead_nexus(fixture: &NexusFixture, world: &RestartWorld, resumed: boo
     }
 }
 
+fn install_force_assign_identity(fixture: &mut NexusFixture) {
+    use crate::fixture_executable::{FixtureExecutable, InstallsScript};
+    let executable = fixture.directory.path().join("force-claim");
+    FixtureExecutable {
+        path: executable.clone(),
+    }
+    .install("#!/bin/sh\nprintf 'abc123\n'\n");
+    fixture.nexus.herdr.flow_id_executable = executable;
+}
+
+fn force_assign_restart_fixture(
+    fixture: &NexusFixture,
+    session: &str,
+    pane: &str,
+) -> meta_signal_flow::Output {
+    use crate::DispatchesSerially;
+    let mut input = super::assignment_call(&address(Model::Sol), pane, session);
+    let meta_signal_flow::Input::ForceAssign(request) = &mut input else {
+        unreachable!()
+    };
+    request.seat_pane.herdr_session_name = signal_flow::HerdrSessionName("fixture-session".into());
+    fixture
+        .nexus
+        .dispatch_meta_serially(input, Some(super::adoption_resolver()))
+}
+
+#[test]
+fn force_assign_set_resting_and_restart_use_the_named_claude_session() {
+    use crate::generated::transitions::{AskedFlow, RecordsTransitions};
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    install_force_assign_identity(&mut fixture);
+    fs::write(world.fresh.state.join("force-include-old-pane"), "").unwrap();
+    let old = world.old_harness();
+    let id = flow_ethos::FlowId(FLOW.into());
+    let answer = force_assign_restart_fixture(&fixture, &world.seat.session, OLD_PANE);
+    assert!(
+        matches!(answer, meta_signal_flow::Output::ForceAssigned(ref row)
+        if row.flow_id == id && row.displaced.0.is_none() && row.vacated.0.is_empty()),
+        "{answer:?}"
+    );
+    assert!(fixture.nexus.store.seat_birth(FLOW).unwrap().is_none());
+    assert_eq!(
+        fixture.nexus.store.state_of(AskedFlow(id.clone())).unwrap(),
+        Some(meta_signal_flow::State::Acting)
+    );
+    let set = fixture
+        .nexus
+        .dispatch_meta(meta_signal_flow::Input::SetState(
+            meta_signal_flow::SetState_Data {
+                flow_id: id.clone(),
+                state: meta_signal_flow::State::Resting,
+            },
+        ));
+    assert!(
+        matches!(set, meta_signal_flow::Output::StateSet(_)),
+        "{set:?}"
+    );
+    assert_eq!(restarted(&fixture), Output::Restarted(id));
+    let resumes = world.resumes();
+    assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
+    let resume = &resumes[0];
+    assert!(
+        resume.contains(&format!("--resume {}", world.seat.session)),
+        "{resume}"
+    );
+    assert!(resume.contains("--model claude-fixture"), "{resume}");
+    assert!(resume.contains("--effort medium"), "{resume}");
+    assert!(ended(&old));
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+    assert!(record(&fixture).is_none());
+}
+
+#[test]
+fn force_assign_answers_during_restart_resume_without_old_settlement() {
+    use crate::fixture_executable::{HoldsLatch, Latch};
+    use crate::restarting::RestartsFlows;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    install_force_assign_identity(&mut fixture);
+    let release = Latch::closed(world.fresh.state.join("release-start"));
+    fs::write(world.fresh.state.join("hold-start"), "").unwrap();
+    std::thread::scope(|scope| {
+        let old = scope.spawn(|| fixture.nexus.restart(FLOW));
+        await_path(&world.fresh.state.join("start-held"));
+        assert!(matches!(
+            record(&fixture).map(|r| r.restart_phase),
+            Some(RestartPhase::Spawning(_))
+        ));
+        // The exact same FlowId (not only a different one) revokes the
+        // resumed worker. The newly opened pane is now the assigned pane.
+        let (send, answer) = std::sync::mpsc::channel();
+        let fixture_ref = &fixture;
+        let session = &world.seat.session;
+        scope.spawn(move || {
+            send.send(force_assign_restart_fixture(fixture_ref, session, NEW_PANE))
+                .unwrap()
+        });
+        let before_release = answer.recv_timeout(Duration::from_secs(3));
+        release.release();
+        assert!(
+            matches!(
+                before_release,
+                Ok(meta_signal_flow::Output::ForceAssigned(_))
+            ),
+            "{before_release:?}"
+        );
+        assert!(!matches!(old.join().unwrap(), Output::Restarted(_)));
+    });
+    assert_eq!(route_pane(&fixture), NEW_PANE);
+    assert_eq!(world.resumes().len(), 1, "{}", world.fresh.calls());
+    assert!(
+        world
+            .calls_naming(&format!("pane close {NEW_PANE}"))
+            .is_empty()
+    );
+    assert!(record(&fixture).is_none());
+    assert!(fixture.nexus.store.seat_birth(FLOW).unwrap().is_none());
+}
+
 /// abc123 Awake and resting is restarted as its own session: Restarted, the
 /// same FlowId; `claude --resume <session>` in a new pane, with this
 /// Nexus's hook socket, the title, model and effort its Address configures;

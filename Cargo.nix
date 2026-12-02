@@ -944,7 +944,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.61.0";
+        version = "0.62.1";
         edition = "2024";
         crateBin = [
           {
@@ -1022,7 +1022,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.61.0";
+        version = "0.62.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1089,7 +1089,7 @@ rec {
       };
       "flow-mcp-signal" = rec {
         crateName = "flow-mcp-signal";
-        version = "0.1.0";
+        version = "0.2.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-mcp-signal; };
         libName = "flow_mcp_signal";
@@ -1107,7 +1107,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.109.0";
+            packageId = "meta-signal-flow 0.110.0";
           }
           {
             name = "protos";
@@ -1143,7 +1143,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.61.0";
+        version = "0.62.1";
         edition = "2024";
         crateBin = [
           {
@@ -1171,7 +1171,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.109.0";
+            packageId = "meta-signal-flow 0.110.0";
             features = [ "datom" ];
           }
           {
@@ -1218,7 +1218,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.61.0";
+        version = "0.62.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-native; };
         libName = "flow_native";
@@ -1232,7 +1232,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.61.0";
+        version = "0.62.1";
         edition = "2024";
         crateBin = [
           {
@@ -1303,7 +1303,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.109.0";
+            packageId = "meta-signal-flow 0.110.0";
             features = [ "datom" ];
           }
           {
@@ -1423,7 +1423,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.61.0";
+        version = "0.62.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-place; };
         libName = "flow_place";
@@ -1968,15 +1968,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
-      "meta-signal-flow 0.109.0" = rec {
+      "meta-signal-flow 0.110.0" = rec {
         crateName = "meta-signal-flow";
-        version = "0.109.0";
+        version = "0.110.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-flow";
-          rev = "e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83";
-          sha256 = "0378gfwr5c35xsymzdh4bwlys0j3wpb1saap1nsnnz67i5gs1nid";
+          rev = "d3f493542a017659f63ca6a8cd637ad5671c8e0b";
+          sha256 = "00n2x5dg9w2ysxv5akrh4bcl0cz3rvdyb0d5adh59kc8gkp2y6h8";
         };
         libName = "meta_signal_flow";
         dependencies = [

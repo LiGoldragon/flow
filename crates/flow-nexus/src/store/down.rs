@@ -21,6 +21,7 @@ use super::{
 };
 use crate::generated::memory::{Cause, Flow, Moment, StoredLaunchOutcome, Transition};
 use crate::reminding::CountsUnixSeconds;
+use crate::store::force_assign::PlacesForcedSeats;
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
@@ -397,7 +398,9 @@ impl RecordsDown for FlowStore {
             .match_records(QueryPlan::all(self.launch_attempts))?;
         for stored in attempts.records() {
             let attempt = &stored.launch_attempt;
-            if attempt.launch_profile.address != *address {
+            if attempt.launch_profile.address != *address
+                || self.launch_revoked(&attempt.launch_request_id.0)?
+            {
                 continue;
             }
             match self.launch_outcome(&attempt.launch_request_id.0)? {

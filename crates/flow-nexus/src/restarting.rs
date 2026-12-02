@@ -40,12 +40,16 @@
 //! issued. Fresh Start must not race unresolved native custody.
 
 use crate::RunningNexus;
+use crate::assignment_authority::{
+    ClosesRevokedSpare, EffectAuthority, OrdersAssignmentEffects, StewardsAddressAuthority,
+};
 use crate::generated::memory::SeatBirth;
 use crate::generated::operation::{Failed_Data, Open_Data, Operation, Outcome, PaneLaunch};
 use crate::herdr::launch::{HoldsSystemPrompt, WaitsForPaneRest};
 use crate::herdr::{HerdrCli, PaneOwnership, PanePresence, ReadsHerdrPanes};
 use crate::performing::Performs;
 use crate::store::effort_configuration::ReadsEffort;
+use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::restart::RecordsRestarts;
 use crate::store::{FlowStore, NamesLiveFlow, ReadsFlowMemory, ReadsFlowRows, StoreError};
 use crate::tool_catalog::AuthorizesToolCatalog;
@@ -139,6 +143,7 @@ pub struct SeatWitness {
     pub session: signal_flow::SessionId,
     pub route: HerdrRoute,
     pub birth: Option<Process>,
+    generation: crate::generated::memory::Generation,
 }
 
 /// Restart as the Nexus serves it.
@@ -638,9 +643,18 @@ impl RefusesStoreForRestart for StoreError {
 
 impl RestartsInSteps for RunningNexus {
     fn queue_restart(&self, address: &signal_flow::Address, flow_id: &str) -> Output {
+        use crate::store::metaflow::SleepsMetaflows;
         use crate::store::ordered_replacement::{
             OrderedReplacement, OrdersReplacements, ReplacementOrder,
         };
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if !EffectAuthority::owns(address)
+            || !matches!(self.store.metaflow_awake_as(flow_id), Ok(Some(row)) if row.address == *address)
+        {
+            return Output::RestartRefused(RestartRefusal::Busy(signal_flow::FlowId(
+                flow_id.into(),
+            )));
+        }
         let flow = signal_flow::FlowId(flow_id.to_owned());
         match self.store.ordered_replacement(address) {
             Ok(Some(order))
@@ -675,6 +689,7 @@ impl RestartsInSteps for RunningNexus {
         };
         // The queue that waited goes through the ordinary delivery custody.
         if let Output::Restarted(_) = &response
+            && !EffectAuthority::revoked()
             && let Ok(Some(metaflow)) =
                 crate::store::metaflow::SleepsMetaflows::metaflow_awake_as(&*self.store, flow_id)
         {
@@ -867,6 +882,17 @@ impl RestartsInSteps for RunningNexus {
         let resume_launch = self
             .resume_launch(&record)
             .map_err(|failure| Box::new(failure.answer(flow_id)))?;
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if !EffectAuthority::owns(&record.address)
+            || !matches!(self.store.flow_node(flow_id), Ok(Some(current)) if current == node)
+            || !matches!(self.store.metaflow_awake_as(flow_id), Ok(Some(current)) if current.address == record.address)
+            || !matches!(self.store.down(&record.address), Ok(None))
+            || !matches!(self.store.restart_record(flow_id), Ok(None))
+            || !matches!(self.store.address_hold(flow_id), Ok(None))
+            || self.waking.is_waking(&record.address)
+        {
+            return refused(RestartRefusal::Busy);
+        }
         if !self.written(&record) {
             return Err(Box::new(StoreError::StateInvariant.refused()));
         }
@@ -882,6 +908,9 @@ impl RestartsInSteps for RunningNexus {
             record,
             resume_launch,
         } = prepared;
+        if EffectAuthority::revoked() {
+            return Err(Box::new(StoreError::StateInvariant.refused()));
+        }
         let Some(old) = self.seat_node(&record, record.old_seat.herdr_route.clone()) else {
             return Err(Box::new(self.failed(record, RestartFailure::CloseUnproven)));
         };
@@ -960,37 +989,48 @@ impl RestartsInSteps for RunningNexus {
             harness_arguments,
         } = resume_launch.clone();
         let flow_id = record.flow_id.clone();
-        let pane: HerdrPaneBinding;
-        let spawning = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            // The spawn's intent is durable before any pane exists.
-            let opening = RestartRecord {
-                restart_phase: RestartPhase::Opening,
-                ..record
-            };
-            if !self.written(&opening) {
-                return Resumption::Answered(Box::new(StoreError::StateInvariant.refused()));
-            }
-            pane = match self.perform(Operation::Open(Open_Data {
-                composed_launch: launch.clone(),
-                root: root.clone(),
-            })) {
-                Outcome::Opened(pane) => pane,
-                // Herdr may have made the pane before it refused: unproven.
-                _ => return Resumption::Answered(Box::new(self.interrupted(opening, None))),
-            };
-            let spawning = RestartRecord {
-                restart_phase: RestartPhase::Spawning(pane.clone()),
-                ..opening
-            };
-            if !self.written(&spawning) {
-                return Resumption::Answered(Box::new(StoreError::StateInvariant.refused()));
-            }
-            spawning
+        let opening = RestartRecord {
+            restart_phase: RestartPhase::Opening,
+            ..record
         };
+        // Durable intent, then release control to the actual native step.
+        if !self.written(&opening) {
+            return Resumption::Answered(Box::new(StoreError::StateInvariant.refused()));
+        }
+        let pane = match self.perform(Operation::Open(Open_Data {
+            composed_launch: launch.clone(),
+            root: root.clone(),
+        })) {
+            Outcome::Opened(pane) => pane,
+            // Herdr may have made the pane before it refused: unproven.
+            _ => return Resumption::Answered(Box::new(self.interrupted(opening, None))),
+        };
+        let spawning = RestartRecord {
+            restart_phase: RestartPhase::Spawning(pane.clone()),
+            ..opening.clone()
+        };
+        let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if !EffectAuthority::revoked() {
+            match self
+                .store
+                .pane_assigned_elsewhere(&opening.address, &pane.route())
+            {
+                Ok(true) => {
+                    return Resumption::Answered(Box::new(self.failed(
+                        opening,
+                        RestartFailure::ResumeRefused("OpenPaneAssignedElsewhere".into()),
+                    )));
+                }
+                Ok(false) => {}
+                Err(error) => return Resumption::Answered(Box::new(error.refused())),
+            }
+        }
+        let written = self.written(&spawning);
+        drop(turn);
+        if !written {
+            self.close_revoked_spare(&pane);
+            return Resumption::Answered(Box::new(StoreError::StateInvariant.refused()));
+        }
         let model = launch.launch_profile.model_name.clone();
         let request = launch.launch_profile.launch_request_id.clone();
         let verified = match self.perform(Operation::Resume(PaneLaunch {
@@ -1001,7 +1041,9 @@ impl RestartsInSteps for RunningNexus {
             native_session_id_option: Some(spawning.native_session_id.clone()),
             harness_arguments: crate::generated::operation::HarnessArguments(harness_arguments),
         })) {
-            Outcome::Spawned(_) => self.verified_resume(&spawning, &pane, &model.0),
+            Outcome::Spawned(_) if !EffectAuthority::revoked() => {
+                self.verified_resume(&spawning, &pane, &model.0)
+            }
             Outcome::Failed(Failed_Data::SpawnRefused(_)) => {
                 Err(RestartFailure::ResumeRefused("SpawnRefused".into()))
             }
@@ -1010,26 +1052,26 @@ impl RestartsInSteps for RunningNexus {
         // The harness the pane shows running the session, seen before the
         // pane is discarded, so its exit is proven before any reopen.
         let spawned = match verified {
-            Ok(_) => None,
-            Err(_) => self
+            Err(_) if !EffectAuthority::revoked() => self
                 .herdr
                 .harness_process(&pane.route(), &spawning.native_session_id.0),
+            _ => None,
         };
         self.herdr.release_system_prompt(&request.0);
-        let _turn = self
-            .dispatch_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // No other step writes a phase while this one runs: Stop answers
-        // Restarting, and another Restart answers Busy.
-        if !matches!(self.store.restart_record(&flow_id.0), Ok(Some(current)) if current == spawning)
+        if EffectAuthority::revoked()
+            || !matches!(self.store.restart_record(&flow_id.0), Ok(Some(current)) if current == spawning)
         {
+            self.close_revoked_spare(&pane);
             return Resumption::Answered(Box::new(Output::RestartRefused(RestartRefusal::Busy(
                 flow_id,
             ))));
         }
         match verified {
-            Ok(birth) => Resumption::Answered(Box::new(self.bound(&spawning, birth))),
+            Ok(birth) => {
+                let response = self.bound(&spawning, birth);
+                self.close_revoked_spare(&pane);
+                Resumption::Answered(Box::new(response))
+            }
             Err(failure) => self.abandoned(spawning, pane, failure, resume_launch, spawned),
         }
     }
@@ -1068,15 +1110,6 @@ impl RestartsInSteps for RunningNexus {
             }
             return Reopening::Kept;
         }
-        let _turn = self
-            .dispatch_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // A Stop or a retry may have acted meanwhile.
-        if !matches!(self.store.restart_record(&flow_id.0), Ok(Some(current)) if current == failed)
-        {
-            return Reopening::Kept;
-        }
         let herdr_session_name = &resume_launch
             .composed_launch
             .launch_profile
@@ -1086,6 +1119,16 @@ impl RestartsInSteps for RunningNexus {
                 "flow-nexus: restart of flow {flow_id} stays Failed: its session is not proven held nowhere",
                 flow_id = flow_id.0
             );
+            return Reopening::Kept;
+        }
+        let _turn = self
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A Stop or a retry may have acted meanwhile.
+        if EffectAuthority::revoked()
+            || !matches!(self.store.restart_record(&flow_id.0), Ok(Some(current)) if current == failed)
+        {
             return Reopening::Kept;
         }
         let reopening = RestartRecord {
@@ -1446,6 +1489,7 @@ impl RestartsInSteps for RunningNexus {
             ..record
         };
         if self.perform(Operation::Discard(pane.clone())) != Outcome::Closed {
+            self.close_revoked_spare(&pane);
             return Resumption::Answered(Box::new(self.interrupted(record, Some(pane))));
         }
         let failed = RestartRecord {
@@ -1640,6 +1684,7 @@ impl RestartsFlows for RunningNexus {
 
 impl FencesSeatEvents for RunningNexus {
     fn seat_witness(&self, flow_id: &str) -> Option<SeatWitness> {
+        let generation = self.store.seat_generation(flow_id).ok()??;
         let node = self.store.flow_node(flow_id).ok()??;
         let HerdrRouteSelection::Available(route) = node.herdr_route_selection else {
             return None;
@@ -1649,6 +1694,7 @@ impl FencesSeatEvents for RunningNexus {
             session: node.session_id,
             route,
             birth: birth.map(|birth| birth.process),
+            generation,
         })
     }
 
@@ -1694,6 +1740,11 @@ impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
         input: N,
     ) -> bool {
         let record = input.record();
+        let _authority = self.store.effect_epochs.enter(&record.address);
+        if !matches!(self.store.restart_record(&record.flow_id.0), Ok(Some(current)) if current == record)
+        {
+            return false;
+        }
         use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
         let _effect = match self.ordinary_control(Subject::Named(record.flow_id.clone())) {
             Ok(effect) => effect,
@@ -1724,11 +1775,9 @@ impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
         else {
             return false;
         };
-        let _turn = self
-            .dispatch_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !matches!(self.store.restart_record(flow_id), Ok(Some(current)) if current == record) {
+        if EffectAuthority::revoked()
+            || !matches!(self.store.restart_record(flow_id), Ok(Some(current)) if current == record)
+        {
             return false;
         }
         matches!(self.bound(&record, birth), Output::Restarted(_))
@@ -1748,31 +1797,44 @@ impl RunsExplicitRestart for RunningNexus {
                 Ok(effect) => effect,
                 Err(answer) => return answer,
             };
-        let (closed, in_flight, address) = {
+        let (authority, in_flight, address) = {
+            use crate::store::metaflow::SleepsMetaflows;
             let _turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let prepared = match self.begun(flow_id, at_idle_event) {
-                Ok(prepared) => prepared,
-                Err(answer) => return *answer,
-            };
-            let address = prepared.record.address.clone();
-            let Some(in_flight) = self.restarting.hold(&address) else {
-                return StoreError::StateInvariant.refused();
-            };
-            (self.closed_old(prepared), in_flight, address)
+            match self.store.metaflow_awake_as(flow_id) {
+                Ok(Some(row)) => {
+                    let address = row.address;
+                    let authority = self.store.effect_epochs.enter(&address);
+                    let Some(in_flight) = self.restarting.hold(&address) else {
+                        return Output::RestartRefused(RestartRefusal::Busy(signal_flow::FlowId(
+                            flow_id.into(),
+                        )));
+                    };
+                    (Some(authority), Some(in_flight), Some(address))
+                }
+                Ok(None) => (None, None, None),
+                Err(error) => return error.refused(),
+            }
         };
+        let closed = self
+            .begun(flow_id, at_idle_event)
+            .and_then(|prepared| self.closed_old(prepared));
         let result = self.restarted_after(flow_id, closed);
         let _turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         drop(in_flight);
-        if !matches!(result, Output::Restarted(_)) {
+        if !EffectAuthority::revoked()
+            && !matches!(result, Output::Restarted(_))
+            && let Some(address) = address
+        {
             use crate::waking::RestsEndedAwake;
             self.rest_ended_awake(&address);
         }
+        drop(authority);
         result
     }
 }

@@ -5,10 +5,12 @@
 // Failed) is that wide, and is returned as it is.
 #![allow(clippy::result_large_err)]
 
+use crate::assignment_authority::OrdersAssignmentEffects;
 use crate::store::ManagesMetaflowState;
 use crate::store::ReadsFlowMemory;
 use crate::store::context::RecordsContextSize;
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::send_outcome::RecordsSendOutcomes;
 // The generated roots name this crate's types by its name: Operation names
@@ -39,6 +41,7 @@ pub use composition::CompositionError;
 pub use context::VerifiedContext;
 pub use store::StoreError;
 pub(crate) mod admission;
+mod assignment_authority;
 pub mod binding;
 pub mod caller;
 pub mod claude;
@@ -1767,6 +1770,88 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         }
     }
 
+    fn force_assign(
+        &self,
+        input: &meta_signal_flow::ForceAssign_Data,
+    ) -> Result<meta_signal_flow::ForceAssigned_Data, meta_signal_flow::Output> {
+        use crate::generated::starter::DerivesHarness;
+        use crate::herdr::ReadsNamedPane;
+        use crate::herdr::launch::ClaimsNativeIdentity;
+        use crate::store::NamesConfiguredModel;
+        use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+        use meta_signal_flow::{ForceAssignRejected_Data, Output, Refused_Data, StoreFailure};
+
+        let nexus = self.nexus;
+        let _configuration = nexus.store.effect_epochs.configuring();
+        let refusal =
+            |detail: String| Output::Refused(Refused_Data::StoreRefused(StoreFailure(detail)));
+        let refused = |error: crate::store::StoreError| refusal(error.to_string());
+        if nexus
+            .store
+            .metaflow_declaration(&input.address)
+            .map_err(refused)?
+            .is_none()
+        {
+            return Err(Output::ForceAssignRejected(
+                ForceAssignRejected_Data::UnknownAddress,
+            ));
+        }
+        let model_unconfigured =
+            || Output::ForceAssignRejected(ForceAssignRejected_Data::ModelUnconfigured);
+        let model = nexus
+            .store
+            .configured_model(&input.address)
+            .map_err(refused)?
+            .ok_or_else(model_unconfigured)?;
+        // Read the named pane only. In particular, neither a reported model
+        // nor a native-session witness can disprove the caller's placement.
+        let route = match nexus.herdr.named_pane_route(&input.seat_pane) {
+            herdr::PaneRoute::Shown(route) => route,
+            herdr::PaneRoute::NotShown => {
+                return Err(Output::ForceAssignRejected(
+                    ForceAssignRejected_Data::PaneAbsent,
+                ));
+            }
+            herdr::PaneRoute::Unreadable => {
+                return Err(Output::ForceAssignRejected(
+                    ForceAssignRejected_Data::HerdrUnavailable,
+                ));
+            }
+        };
+        let harness = nexus.codex_endpoints.current().harness_for(model.as_str());
+        let id = signal_flow::FlowId(
+            nexus
+                .herdr
+                .claim_flow_identity(&harness, &input.native_session_id.0)
+                .map_err(refusal)?,
+        );
+        let _turn = nexus
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        // Model and declaration edits on the meta service cannot cross
+        // the held configuration turn. The native read held no dispatch.
+        let caller = self
+            .resolver
+            .clone()
+            .unwrap_or_else(|| nexus.meta_resolver(None));
+        nexus
+            .store
+            .effect_epochs
+            .assign(&input.address, || {
+                nexus.store.force_assign(store::force_assign::Assignment {
+                    address: &input.address,
+                    flow_id: id,
+                    native_session: &input.native_session_id,
+                    route,
+                    model: signal_flow::ModelName(model),
+                    harness_kind: harness,
+                    caller,
+                })
+            })
+            .map_err(refused)
+    }
+
     // The override panel, at the root of the meta Signal: each override is
     // recorded as a transition of the flow it acts on, the cause Overridden
     // (`overriding`).
@@ -1793,10 +1878,20 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 )),
             ));
         }
-        nexus.record_override(Transitioned {
-            seat,
-            transition: set_state.state.overridden(),
-        })?;
+        let applied = nexus
+            .store
+            .set_forced_activity(&seat, &set_state.state)
+            .map_err(|error| {
+                meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                    meta_signal_flow::StoreFailure(error.to_string()),
+                ))
+            })?;
+        if !applied {
+            nexus.record_override(Transitioned {
+                seat,
+                transition: set_state.state.overridden(),
+            })?;
+        }
         Ok(meta_signal_flow::StateSet_Data {
             flow_id: set_state.flow_id.clone(),
             state: set_state.state.clone(),
@@ -3610,6 +3705,11 @@ impl DispatchesSerially for RunningNexus {
         query: meta_signal_flow::Input,
         resolver: Option<meta_signal_flow::ResolverIdentity>,
     ) -> meta_signal_flow::Output {
+        // ForceAssign answers its commit. It does not run deferred
+        // delivery or wait for any of the superseded owners.
+        if matches!(&query, meta_signal_flow::Input::ForceAssign(_)) {
+            return self.dispatch_meta_from(query, resolver);
+        }
         // A Restart and every override run off the gate, each taking it for
         // its own steps: a Renew, a Deliver and a Resume launch or deliver
         // as a wake does.
@@ -3641,6 +3741,11 @@ impl DispatchesSerially for RunningNexus {
             self.wake_deferred();
             return response;
         }
+        let configuration = matches!(
+            &query,
+            meta_signal_flow::Input::Configure(_) | meta_signal_flow::Input::Remove(_)
+        )
+        .then(|| self.store.effect_epochs.configuring());
         let withdrawing = match &query {
             meta_signal_flow::Input::Withdraw(withdraw) => Some(withdraw.address.clone()),
             _ => None,
@@ -3660,6 +3765,7 @@ impl DispatchesSerially for RunningNexus {
             }
             response
         };
+        drop(configuration);
         // A resolution that committed leaves the oldest request queued (Absent)
         // or the next one oldest (Delivered), and a withdrawal may leave
         // another oldest: a seat already resting gets no turn end, so it is
@@ -4013,6 +4119,639 @@ mod tests {
         /// `messaging-build`: the test process listens on it, standing as
         /// that server, and every marked fixture process descends from it.
         _herdr_server: UnixListener,
+    }
+
+    fn declared_assignment_fixture(fixture: &NexusFixture, addresses: &[signal_flow::Address]) {
+        use crate::store::ManagesMetaflowState;
+        configure_existing_binding_model(fixture);
+        let declarations = addresses
+            .iter()
+            .cloned()
+            .map(|address| meta_signal_flow::ConfigureMetaflow {
+                address,
+                root_option: None,
+                leave_outs: signal_flow::LeaveOuts(vec![]),
+                system_modules: signal_flow::SystemModules(vec![]),
+                prompt_modules: signal_flow::PromptModules(vec![]),
+                flow_kind: signal_flow::FlowKind::Regular,
+                tool_set: signal_flow::ToolSet::Default,
+                continuity: meta_signal_flow::Continuity::Maintained,
+                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+                purpose: meta_signal_flow::Purpose("Test hand placement".into()),
+                records: meta_signal_flow::Records(vec![]),
+                effort: meta_signal_flow::Effort::Default,
+            })
+            .collect();
+        fixture
+            .nexus
+            .store
+            .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(
+                declarations,
+            ))
+            .unwrap();
+    }
+
+    fn assignment_address(topic: &str) -> signal_flow::Address {
+        signal_flow::Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic(topic.into()),
+            model: Model::Sol,
+        }
+    }
+
+    fn assignment_call(
+        address: &signal_flow::Address,
+        pane: &str,
+        session: &str,
+    ) -> meta_signal_flow::Input {
+        meta_signal_flow::Input::ForceAssign(meta_signal_flow::ForceAssign_Data {
+            address: address.clone(),
+            seat_pane: signal_flow::SeatPane {
+                herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+                herdr_pane_id: signal_flow::HerdrPaneId(pane.into()),
+            },
+            native_session_id: signal_flow::NativeSessionId(session.into()),
+        })
+    }
+
+    #[test]
+    fn force_assign_moves_thread_and_pane_without_moving_other_addresses() {
+        use super::DispatchesSerially;
+        use crate::generated::overriding::RemembersOverrides;
+        use crate::generated::transitions::{AskedFlow, RecordsTransitions};
+        use crate::restarting::FencesSeatEvents;
+        use crate::store::down::RecordsDown;
+        use crate::store::metaflow::{MutatesMetaflows, SeedsMetaflow, SleepsMetaflows};
+        use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+        use crate::store::{ReadsFlowRoles, ReadsFlowRows};
+        use meta_signal_flow::{ForceAssignRejected_Data, Output, State};
+
+        let mut fixture = NexusFixture::new();
+        let target = assignment_address("assigned");
+        let thread_owner = assignment_address("oldThread");
+        let pane_owner = assignment_address("oldPane");
+        let unrelated = assignment_address("unrelated");
+        let unconfigured = signal_flow::Address {
+            model: Model::Terra,
+            ..assignment_address("unconfigured")
+        };
+        declared_assignment_fixture(
+            &fixture,
+            &[
+                target.clone(),
+                thread_owner.clone(),
+                pane_owner.clone(),
+                unrelated.clone(),
+                unconfigured.clone(),
+            ],
+        );
+        let assigned_addresses = [&target, &thread_owner, &pane_owner];
+        for address in assigned_addresses {
+            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+                address: address.clone(),
+                state: flow_ethos::State::Asleep,
+                past: flow_ethos::Past(vec![]),
+                queue: flow_ethos::Queue(vec![signal_flow::QueueEntry {
+                    logical_delivery_id: flow_ethos::LogicalDeliveryId(format!(
+                        "logical-{}",
+                        address.topic.0
+                    )),
+                    request_id: flow_ethos::RequestId("test".into()),
+                    sent_by: signal_flow::SentBy::Sender(unrelated.clone()),
+                    delivery: flow_ethos::Delivery::Queue,
+                    message: flow_ethos::Message::Soft(signal_flow::Request::Order(
+                        "leave queued".into(),
+                    )),
+                }]),
+            });
+        }
+        let capabilities = signal_flow::Lock_Data {
+            first_address: target.clone(),
+            second_address: pane_owner.clone(),
+        };
+        let signal_flow::Output::Locked(lock) = fixture
+            .nexus
+            .store
+            .lock_metaflow(capabilities.clone(), 100)
+            .unwrap()
+        else {
+            panic!("lock not taken");
+        };
+        let before = assigned_addresses.map(|address| {
+            (
+                fixture
+                    .nexus
+                    .store
+                    .metaflow(address)
+                    .unwrap()
+                    .unwrap()
+                    .queue,
+                fixture.nexus.store.metaflow_declaration(address).unwrap(),
+            )
+        });
+        let snapshot = serde_json::json!({"result":{"snapshot":{"panes":[
+            {"pane_id":"p1","terminal_id":"t1"},
+            {"pane_id":"p2","terminal_id":"t2"},
+            {"pane_id":"p3","terminal_id":"t3"},
+            {"pane_id":"p4","terminal_id":"t4"}
+        ],"agents":[]}}});
+        FixtureExecutable {
+            path: fixture.snapshot_program.clone(),
+        }
+        .install(&format!(
+            r#"#!/bin/sh
+{}
+case "$3 $4" in
+  'api snapshot') printf '%s\n' '{}' ;;
+  *) exit 64 ;;
+esac
+"#,
+            fixture.session_listing(),
+            snapshot
+        ));
+        let identity = fixture.directory.path().join("force-claim");
+        FixtureExecutable {
+            path: identity.clone(),
+        }
+        .install(
+            r#"#!/bin/sh
+printf '%s\n' "$CODEX_SESSION_ID"
+"#,
+        );
+        fixture.nexus.herdr.flow_id_executable = identity;
+        let assign = |address, pane, thread| {
+            fixture.nexus.dispatch_meta_serially(
+                assignment_call(address, pane, thread),
+                Some(adoption_resolver()),
+            )
+        };
+        let undeclared = assignment_address("undeclared");
+        assert_eq!(
+            assign(&undeclared, "p1", "aaaaaa"),
+            Output::ForceAssignRejected(ForceAssignRejected_Data::UnknownAddress)
+        );
+        assert_eq!(
+            assign(&unconfigured, "missing", "aaaaaa"),
+            Output::ForceAssignRejected(ForceAssignRejected_Data::ModelUnconfigured)
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .metaflow(&unconfigured)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            assign(&target, "missing", "aaaaaa"),
+            Output::ForceAssignRejected(ForceAssignRejected_Data::PaneAbsent)
+        );
+        assert!(matches!(
+            assign(&target, "p1", "aaaaaa"),
+            Output::ForceAssigned(_)
+        ));
+        assert!(matches!(
+            assign(&thread_owner, "p2", "bbbbbb"),
+            Output::ForceAssigned(_)
+        ));
+        assert!(matches!(
+            assign(&pane_owner, "p3", "cccccc"),
+            Output::ForceAssigned(_)
+        ));
+        assert!(matches!(
+            assign(&unrelated, "p4", "dddddd"),
+            Output::ForceAssigned(_)
+        ));
+        let incumbent = fixture.nexus.store.flow_node("aaaaaa").unwrap().unwrap();
+        let untouched = fixture.nexus.store.metaflow(&unrelated).unwrap().unwrap();
+        let old = fixture.nexus.seat_witness("bbbbbb").unwrap();
+        fixture
+            .nexus
+            .store
+            .hold_permaflow(pane_owner.clone())
+            .unwrap();
+        let Output::ForceAssigned(receipt) = assign(&target, "p3", "bbbbbb") else {
+            panic!("the claimed thread and named pane could not be assigned");
+        };
+        assert_eq!(receipt.flow_id.0, "bbbbbb");
+        assert_eq!(receipt.displaced.0.unwrap().0, "aaaaaa");
+        assert_eq!(receipt.vacated.0.len(), 2);
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .lock_metaflow(capabilities, 101)
+                .unwrap(),
+            signal_flow::Output::Refused(signal_flow::Refusal::Held(lock))
+        );
+        for (address, (queue, declaration)) in assigned_addresses.into_iter().zip(before) {
+            assert_eq!(
+                fixture
+                    .nexus
+                    .store
+                    .metaflow(address)
+                    .unwrap()
+                    .unwrap()
+                    .queue,
+                queue
+            );
+            assert_eq!(
+                fixture.nexus.store.metaflow_declaration(address).unwrap(),
+                declaration
+            );
+        }
+        assert!(receipt.vacated.0.contains(&thread_owner));
+        assert!(receipt.vacated.0.contains(&pane_owner));
+        assert_eq!(
+            fixture.nexus.store.metaflow(&unrelated).unwrap().unwrap(),
+            untouched
+        );
+        assert_eq!(
+            fixture.nexus.store.flow_node("aaaaaa").unwrap().unwrap(),
+            incumbent
+        );
+        for (address, id) in [(&thread_owner, "bbbbbb"), (&pane_owner, "cccccc")] {
+            let row = fixture.nexus.store.metaflow(address).unwrap().unwrap();
+            assert_eq!(row.state, flow_ethos::State::Asleep);
+            assert_eq!(row.past.0.last().unwrap().0, id);
+        }
+        assert!(
+            fixture
+                .nexus
+                .store
+                .permaflow_held(pane_owner.clone())
+                .unwrap()
+        );
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .flow_node("cccccc")
+                .unwrap()
+                .unwrap()
+                .herdr_route_selection,
+            HerdrRouteSelection::Unavailable
+        );
+        assert!(!fixture.nexus.witness_holds("bbbbbb", Some(&old)));
+        let assigned = fixture.nexus.store.flow_node("bbbbbb").unwrap().unwrap();
+        assert_eq!(assigned.session_id.0, "bbbbbb");
+        assert_eq!(
+            fixture
+                .nexus
+                .store
+                .role("bbbbbb")
+                .unwrap()
+                .unwrap()
+                .model_name
+                .0,
+            "gpt-sol"
+        );
+        let id = receipt.flow_id;
+        assert_eq!(
+            fixture.nexus.store.state_of(AskedFlow(id.clone())).unwrap(),
+            Some(State::Acting)
+        );
+        assert!(matches!(
+            fixture
+                .nexus
+                .dispatch_meta(meta_signal_flow::Input::SetState(
+                    meta_signal_flow::SetState_Data {
+                        flow_id: id.clone(),
+                        state: State::Resting
+                    }
+                )),
+            Output::StateSet(_)
+        ));
+        assert_eq!(
+            fixture.nexus.store.state_of(AskedFlow(id.clone())).unwrap(),
+            Some(State::Resting)
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .begin_take_down(&target, Some(&id.0), None, String::new())
+                .unwrap()
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .finish_take_down(&target, Some(&id.0))
+                .unwrap()
+        );
+        assert_eq!(
+            fixture.nexus.store.state_of(AskedFlow(id.clone())).unwrap(),
+            Some(State::Down)
+        );
+        assert!(matches!(
+            assign(&target, "p3", "bbbbbb"),
+            Output::ForceAssigned(_)
+        ));
+        assert_eq!(
+            fixture.nexus.store.state_of(AskedFlow(id.clone())).unwrap(),
+            Some(State::Acting)
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .transitions()
+                .unwrap()
+                .iter()
+                .any(|flow| flow.flow_id == id
+                    && flow
+                        .transition_vector
+                        .iter()
+                        .any(|transition| transition.state == State::Down))
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .begin_take_down(&target, Some(&id.0), None, String::new())
+                .unwrap()
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .finish_take_down(&target, Some(&id.0))
+                .unwrap()
+        );
+        assert_eq!(
+            fixture.nexus.store.state_of(AskedFlow(id.clone())).unwrap(),
+            Some(State::Down)
+        );
+        fixture.restarted();
+        assert_eq!(
+            fixture.nexus.store.state_of(AskedFlow(id)).unwrap(),
+            Some(State::Down)
+        );
+    }
+
+    #[test]
+    fn force_assign_answers_during_open_and_closes_only_the_unused_spare() {
+        use super::DispatchesSerially;
+        use crate::assignment_authority::OrdersAssignmentEffects;
+        use crate::launching::LaunchesFlows;
+        use crate::store::ReadsCreatedLaunchPane;
+        use crate::store::force_assign::PlacesForcedSeats;
+        use crate::store::metaflow::SleepsMetaflows;
+        use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
+        use crate::waking::HoldsWakingMetaflows;
+
+        for (assigned_pane, third_address) in
+            [("kept", false), ("old-open", false), ("old-open", true)]
+        {
+            let mut fixture = NexusFixture::new();
+            let launch = fixture.staged_launch("oldOpen", None);
+            let assign_at = if third_address {
+                assignment_address("otherAddress")
+            } else {
+                launch.profile.address.clone()
+            };
+            let mut declarations = vec![launch.profile.address.clone()];
+            if third_address {
+                declarations.push(assign_at.clone());
+            }
+            declared_assignment_fixture(&fixture, &declarations);
+            let third_before = fixture
+                .nexus
+                .store
+                .metaflow(&launch.profile.address)
+                .unwrap();
+            launch.reserve(&fixture.nexus);
+            let root = fixture.directory.path();
+            let log = root.join("effects.log");
+            let issued = root.join("open-issued");
+            let finish = root.join("finish-open");
+            let snapshot = serde_json::json!({"result":{"snapshot":{"panes":[
+                {"pane_id":"kept","terminal_id":"assigned-term"},
+                {"pane_id":"old-open","terminal_id":"old-term"}
+            ],"agents":[]}}});
+            let pane = serde_json::json!({"result":{
+                "workspace":{"workspace_id":"old-workspace"},
+                "root_pane":{"pane_id":"old-open","terminal_id":"old-term"}
+            }});
+            FixtureExecutable {
+                path: fixture.snapshot_program.clone(),
+            }
+            .install(&format!(
+                r#"#!/bin/sh
+printf '%s\n' "$*" >> '{log}'
+{listing}
+case "$*" in
+  *" workspace create "*) : > '{issued}'; while [ ! -e '{finish}' ]; do sleep .01; done
+    printf '%s\n' '{pane}' ;;
+  *" api snapshot") printf '%s\n' '{snapshot}' ;;
+  *" pane close old-open") printf '%s\n' '{{"result":{{}}}}' ;;
+  *) exit 64 ;;
+esac
+"#,
+                log = log.display(),
+                listing = fixture.session_listing(),
+                issued = issued.display(),
+                finish = finish.display(),
+            ));
+            let identity = root.join("force-claim");
+            FixtureExecutable {
+                path: identity.clone(),
+            }
+            .install(
+                "#!/bin/sh
+printf 'cccccc\n'
+",
+            );
+            fixture.nexus.herdr.flow_id_executable = identity;
+            let nexus = &fixture.nexus;
+            let address = &launch.profile.address;
+            let request = &launch.profile.launch_request_id;
+            std::thread::scope(|scope| {
+                let old = scope.spawn(|| {
+                    let _authority = nexus.store.effect_epochs.enter(address);
+                    let _old_lease = nexus.waking.hold(address).unwrap();
+                    nexus.launch_reserved(
+                        launch.composed.clone(),
+                        launch.origin.clone(),
+                        None,
+                        meta_signal_flow::Root(root.display().to_string()),
+                        vec![],
+                        None,
+                    )
+                });
+                let limit = std::time::Instant::now() + Duration::from_secs(4);
+                while !issued.exists() && std::time::Instant::now() < limit && !old.is_finished() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                if !issued.exists() {
+                    fs::write(&finish, "").unwrap();
+                    panic!("Open not issued: {:?}", old.join().unwrap());
+                }
+                let (tx, rx) = std::sync::mpsc::channel();
+                let mut call = assignment_call(&assign_at, assigned_pane, "caller-session");
+                let meta_signal_flow::Input::ForceAssign(input) = &mut call else {
+                    unreachable!()
+                };
+                input.seat_pane.herdr_session_name = launch.profile.herdr_session_name.clone();
+                scope.spawn(move || {
+                    tx.send(nexus.dispatch_meta_serially(call, Some(adoption_resolver())))
+                        .unwrap()
+                });
+                let answer = rx.recv_timeout(Duration::from_secs(3));
+                let new_lease = if !third_address
+                    && matches!(answer, Ok(meta_signal_flow::Output::ForceAssigned(_)))
+                {
+                    // Retiring the old lease must not take a new lease away.
+                    nexus.waking.hold(address)
+                } else {
+                    None
+                };
+                fs::write(&finish, "").unwrap();
+                let reply = old.join().unwrap();
+                assert!(
+                    matches!(&answer, Ok(meta_signal_flow::Output::ForceAssigned(assigned)) if assigned.vacated.0.is_empty()),
+                    "{answer:?}"
+                );
+                assert!(matches!(reply, Output::StartRejected(_)), "{reply:?}");
+                if third_address {
+                    assert!(new_lease.is_none());
+                } else {
+                    assert!(new_lease.is_some() && nexus.waking.is_waking(address));
+                }
+            });
+            let calls = fs::read_to_string(&log).unwrap();
+            assert!(!calls.contains("agent start"), "{calls}");
+            assert_eq!(
+                calls.contains("pane close old-open"),
+                assigned_pane == "kept",
+                "{calls}"
+            );
+            assert_eq!(
+                nexus.store.launch_revoked(&request.0).unwrap(),
+                !third_address
+            );
+            if third_address {
+                assert_eq!(nexus.store.metaflow(address).unwrap(), third_before);
+                assert!(matches!(nexus.store.launch_outcome(&request.0).unwrap(),
+                    Some(LaunchOutcome::StartRejected(StartRejection::NativeLaunchRefused(refused)))
+                    if refused.native_launch_stage == signal_flow::NativeLaunchStage::Open));
+            } else {
+                assert!(nexus.store.launch_attempt(&request.0).unwrap().is_none());
+            }
+            assert!(
+                nexus
+                    .store
+                    .recorded_launch_pane(&request.0)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                matches!(nexus.store.metaflow(&assign_at).unwrap().unwrap().state, flow_ethos::State::Awake(id) if id.0 == "cccccc")
+            );
+        }
+    }
+
+    #[test]
+    fn force_assign_and_configure_commit_in_order_without_model_conflict() {
+        use super::DispatchesSerially;
+        use crate::generated::starter::DerivesHarness;
+        use crate::herdr::launch::NamesHerdrHarness;
+        use crate::live::HoldsLiveValue;
+        use crate::store::ReadsFlowRoles;
+        use crate::store::effort_configuration::DeclaresEffortRange;
+        use meta_signal_flow::{ConfigurationChange, ConfigureModel, Input, Output};
+        use std::sync::mpsc;
+
+        let mut fixture = NexusFixture::new();
+        let address = assignment_address("configRace");
+        declared_assignment_fixture(&fixture, std::slice::from_ref(&address));
+        let root = fixture.directory.path();
+        let issued = root.join("claim-issued");
+        let finish = root.join("finish-claim");
+        let log = root.join("claim-harnesses");
+        let snapshot = serde_json::json!({"result":{"snapshot":{
+            "panes":[{"pane_id":"hand","terminal_id":"terminal"}],"agents":[]
+        }}});
+        FixtureExecutable {path: fixture.snapshot_program.clone()}.install(&format!(
+            "#!/bin/sh\n{}\ncase \"$*\" in *\" api snapshot\") printf '%s\\n' '{}' ;; *) exit 64 ;; esac\n",
+            fixture.session_listing(), snapshot
+        ));
+        let identity = root.join("force-claim");
+        FixtureExecutable {
+            path: identity.clone(),
+        }
+        .install(&format!(
+            r#"#!/bin/sh
+printf '%s\n' "$1" >> '{log}'
+: > '{issued}'
+while [ ! -e '{finish}' ]; do sleep .01; done
+printf 'cccccc\n'
+"#,
+            log = log.display(),
+            issued = issued.display(),
+            finish = finish.display()
+        ));
+        fixture.nexus.herdr.flow_id_executable = identity;
+        let nexus = &fixture.nexus;
+        let call = assignment_call(&address, "hand", "fixture-session");
+        let next_model = Model::Sol.declared_effort_range().native;
+        assert_ne!(next_model.0, "gpt-sol");
+        let edit = Input::Configure(ConfigurationChange::Models(vec![ConfigureModel {
+            model: Model::Sol,
+            native: next_model.clone(),
+        }]));
+        std::thread::scope(|scope| {
+            let first = scope
+                .spawn(|| nexus.dispatch_meta_serially(call.clone(), Some(adoption_resolver())));
+            let limit = std::time::Instant::now() + Duration::from_secs(4);
+            while !issued.exists() && std::time::Instant::now() < limit && !first.is_finished() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !issued.exists() {
+                fs::write(&finish, "").unwrap();
+                panic!("claim not issued: {:?}", first.join().unwrap());
+            }
+            let (entered, entry) = mpsc::channel();
+            let (answered, answer) = mpsc::channel();
+            scope.spawn(move || {
+                entered.send(()).unwrap();
+                answered
+                    .send(nexus.dispatch_meta_serially(edit, Some(adoption_resolver())))
+                    .unwrap();
+            });
+            let entered = entry.recv_timeout(Duration::from_secs(3));
+            let early = answer.recv_timeout(Duration::from_millis(120));
+            fs::write(&finish, "").unwrap();
+            assert!(entered.is_ok());
+            assert!(
+                matches!(early, Err(mpsc::RecvTimeoutError::Timeout)),
+                "{early:?}"
+            );
+            let first_answer = first.join().unwrap();
+            assert!(
+                matches!(first_answer, Output::ForceAssigned(_)),
+                "{first_answer:?}"
+            );
+            let edit_answer = answer.recv_timeout(Duration::from_secs(3)).unwrap();
+            assert!(
+                matches!(edit_answer, Output::Configured(_)),
+                "{edit_answer:?}"
+            );
+        });
+        let role = || nexus.store.role("cccccc").unwrap().unwrap().model_name.0;
+        assert_eq!(role(), "gpt-sol");
+        let second = nexus.dispatch_meta_serially(call, Some(adoption_resolver()));
+        assert!(matches!(second, Output::ForceAssigned(_)), "{second:?}");
+        assert_eq!(role(), next_model.0);
+        let next_harness = nexus
+            .codex_endpoints
+            .current()
+            .harness_for(next_model.0.as_str());
+        assert_eq!(
+            fs::read_to_string(log).unwrap(),
+            format!("codex\n{}\n", next_harness.expected_harness())
+        );
     }
 
     #[test]

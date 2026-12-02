@@ -15,6 +15,7 @@ use super::{
 };
 use crate::generated::memory::PendingHandover;
 use crate::generated::starter::LaunchedRecord;
+use crate::store::force_assign::PlacesForcedSeats;
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
@@ -299,6 +300,9 @@ impl DerivesOwedHandover for FlowStore {
         let Some(launch_request_id) = self.launch_requests_bound_to(&receiving.0)?.pop() else {
             return Ok(None);
         };
+        if self.launch_revoked(&launch_request_id)? {
+            return Ok(None);
+        }
         // A replacement's reap carries the handover until its step 3.
         if self.replacement(&launch_request_id)?.is_some()
             && !matches!(

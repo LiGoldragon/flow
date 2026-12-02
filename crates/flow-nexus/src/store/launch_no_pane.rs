@@ -1,4 +1,6 @@
-//! Affirmative proof that Open stopped before creating a workspace or pane.
+//! Affirmative proof that Open gave this attempt no pane custody. The
+//! operation either stopped before workspace creation or reported a pane
+//! already assigned to another address; neither permits native cleanup.
 //! An absent pane row alone may conceal a successful, unstored Open.
 
 use super::native_absence::KeepsNativeAbsence;

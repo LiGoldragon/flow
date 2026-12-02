@@ -42,6 +42,7 @@ use super::{
 };
 use crate::generated::memory::{PendingReap, ReapResponsibility, Replacement, Responsible};
 use crate::generated::starter::{LaunchedRecord, ReplacedRecord};
+use crate::store::force_assign::PlacesForcedSeats;
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
@@ -280,7 +281,9 @@ impl RecordsPendingReaps for FlowStore {
         let Some(replacement) = self.replacement(launch_request_id)? else {
             return Ok(None);
         };
-        if self.launch_outcome(launch_request_id)?.is_some() {
+        if self.launch_revoked(launch_request_id)?
+            || self.launch_outcome(launch_request_id)?.is_some()
+        {
             return Ok(None);
         }
         let Some(attempt) = self.launch_attempt(launch_request_id)? else {
@@ -329,6 +332,9 @@ impl RecordsPendingReaps for FlowStore {
     }
 
     fn reap_owed(&self, pending: PendingReap, replaced: ReplacedRecord) -> Result<(), StoreError> {
+        if self.launch_revoked(&pending.launch_request_id.0)? {
+            return Err(StoreError::StateInvariant);
+        }
         #[cfg(test)]
         {
             use crate::test_faults::{InjectsCrashes, RefusedWrite};

@@ -5,6 +5,7 @@
 //! paths decide what to do next; this is the only place they act.
 
 use crate::RunningNexus;
+use crate::assignment_authority::{EffectAuthority, StewardsAddressAuthority};
 use crate::codex::{
     OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart, ThreadOpenProgress,
 };
@@ -261,6 +262,16 @@ impl<E> AnswersRecord for Result<(), E> {
         }
     }
 }
+trait FencesOperationRecords {
+    fn fenced_record(&self, write: impl FnOnce() -> Outcome) -> Outcome;
+}
+
+impl FencesOperationRecords for RunningNexus {
+    fn fenced_record(&self, write: impl FnOnce() -> Outcome) -> Outcome {
+        EffectAuthority::while_current(write).unwrap_or(Outcome::Failed(Failed_Data::StoreRefused))
+    }
+}
+
 impl Performs for RunningNexus {
     fn perform(&self, operation: Operation) -> Outcome {
         self.perform_reporting_spawn(operation, &mut None)
@@ -401,21 +412,27 @@ impl ReportsSpawnEvidence for RunningNexus {
             Operation::Register(Register_Data {
                 flow_node,
                 caller_identity: caller,
-            }) => match self.store.register_flow_in_role(flow_node, caller) {
-                Ok(FlowRegistration::Registered(node)) => Outcome::Registered(*node),
-                Ok(FlowRegistration::ConflictingBinding) => {
-                    Outcome::Failed(Failed_Data::ConflictingBinding)
-                }
-                Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
-            },
-            Operation::Confirm(flow_id) => match self.store.confirm_started(&flow_id.0) {
-                Ok(Output::Started(started)) => Outcome::Started(started),
-                Ok(Output::StartRejected(StartRejection::AddressAwake)) => {
-                    Outcome::Failed(Failed_Data::AddressAwake)
-                }
-                Ok(_) => Outcome::Failed(Failed_Data::Unstarted),
-                Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
-            },
+            }) => {
+                self.fenced_record(
+                    || match self.store.register_flow_in_role(flow_node, caller) {
+                        Ok(FlowRegistration::Registered(node)) => Outcome::Registered(*node),
+                        Ok(FlowRegistration::ConflictingBinding) => {
+                            Outcome::Failed(Failed_Data::ConflictingBinding)
+                        }
+                        Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
+                    },
+                )
+            }
+            Operation::Confirm(flow_id) => {
+                self.fenced_record(|| match self.store.confirm_started(&flow_id.0) {
+                    Ok(Output::Started(started)) => Outcome::Started(started),
+                    Ok(Output::StartRejected(StartRejection::AddressAwake)) => {
+                        Outcome::Failed(Failed_Data::AddressAwake)
+                    }
+                    Ok(_) => Outcome::Failed(Failed_Data::Unstarted),
+                    Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
+                })
+            }
             Operation::Open(open) => self.open_with_evidence(open).0,
             Operation::Spawn(PaneLaunch {
                 composed_launch,
@@ -456,7 +473,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                                     let request = &composed_launch.launch_profile.launch_request_id.0;
                                     {
                                         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                                        if !self.store.record_opened_thread(request, thread).unwrap_or(false) {
+                                        if EffectAuthority::revoked()
+                                            || !self.store.record_opened_thread(request, thread).unwrap_or(false) {
                                             return Err(refused(format!(
                                                 "opened thread {thread} not recorded as the launch's"
                                             )));
@@ -630,10 +648,14 @@ impl ReportsSpawnEvidence for RunningNexus {
                                 use crate::codex_turns::TracksCodexTurns;
                                 let _turn =
                                     self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                                self.codex_turns.apply(
-                                    &prompt_delivery_intent.native_session_id.0,
-                                    crate::generated::turn_ledger::LedgerEvent::TurnOpened(turn),
-                                );
+                                if !EffectAuthority::revoked() {
+                                    self.codex_turns.apply(
+                                        &prompt_delivery_intent.native_session_id.0,
+                                        crate::generated::turn_ledger::LedgerEvent::TurnOpened(
+                                            turn,
+                                        ),
+                                    );
+                                }
                             }
                             submitted.prompt_delivery_result
                         }),
@@ -777,6 +799,9 @@ impl PerformsInParts for RunningNexus {
             // Creating a live Reserved row must see the same parked/order
             // disposition as its provenance gate.
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if EffectAuthority::revoked() {
+                return Outcome::Failed(Failed_Data::StoreRefused);
+            }
             let _seat = self
                 .store
                 .transitions_gate
@@ -842,7 +867,12 @@ impl PerformsInParts for RunningNexus {
                 Ok(claim) => claim,
                 Err(FlowIdentityClaimFailure::Unstarted(error)) => {
                     eprintln!("flow-nexus: claim {} not started: {error}", request.0);
-                    if self.store.mark_launch_claim_unstarted(request).is_err() {
+                    if !matches!(
+                        EffectAuthority::while_current(|| self
+                            .store
+                            .mark_launch_claim_unstarted(request)),
+                        Some(Ok(()))
+                    ) {
                         return Outcome::Failed(Failed_Data::StoreRefused);
                     }
                     return Outcome::Failed(Failed_Data::ClaimRefused);
@@ -857,12 +887,16 @@ impl PerformsInParts for RunningNexus {
                 &self.store.faults,
                 crate::test_faults::CrashPoint::AfterExternalClaimBeforeHold,
             );
-            if let Err(error) = self.store.hold_launch_reservation(
-                request,
-                &claim.flow_id,
-                &claim.native_session_id,
-                &claim.flows_root,
-            ) {
+            if let Err(error) = EffectAuthority::while_current(|| {
+                self.store.hold_launch_reservation(
+                    request,
+                    &claim.flow_id,
+                    &claim.native_session_id,
+                    &claim.flows_root,
+                )
+            })
+            .unwrap_or(Err(crate::store::StoreError::StateInvariant))
+            {
                 eprintln!(
                     "flow-nexus: reservation for {} not recorded: {error}",
                     claim.flow_id
@@ -888,6 +922,9 @@ impl PerformsInParts for RunningNexus {
     ) -> Outcome {
         use crate::generated::overriding::ParksHeldLaunches;
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if EffectAuthority::revoked() {
+            return Outcome::Failed(Failed_Data::StoreRefused);
+        }
         let _seat = self
             .store
             .transitions_gate
@@ -920,6 +957,9 @@ impl PerformsInParts for RunningNexus {
         use crate::store::StoreError;
         use crate::store::launch_reservation_owner::TracksLaunchClaims;
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if EffectAuthority::revoked() {
+            return Err(StoreError::StateInvariant);
+        }
         let _seat = self
             .store
             .transitions_gate
@@ -943,6 +983,9 @@ impl PerformsInParts for RunningNexus {
     ) -> Outcome {
         use crate::store::ReadsLaunchAttempt;
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if EffectAuthority::revoked() {
+            return Outcome::Failed(Failed_Data::StoreRefused);
+        }
         let _seat = self
             .store
             .transitions_gate
@@ -996,22 +1039,24 @@ impl PerformsInParts for RunningNexus {
         match record {
             Record_Data::Intent(intent) => self.record_intent_with_order(intent, None),
             Record_Data::Binding(binding) => {
-                self.store.record_native_launch_binding(binding).recorded()
+                self.fenced_record(|| self.store.record_native_launch_binding(binding).recorded())
             }
             Record_Data::Acknowledgement(acknowledgement) => {
                 // Taking the Address reworks its durable queue. Admissions
                 // must not commit between the snapshot and the Ack commit.
                 // This turn ends before Title or Submit touches the harness.
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                self.store
-                    .record_registration_acknowledgement(acknowledgement)
-                    .recorded()
+                self.fenced_record(|| {
+                    self.store
+                        .record_registration_acknowledgement(acknowledgement)
+                        .recorded()
+                })
             }
             Record_Data::Delivery(intent) => {
-                self.store.record_prompt_delivery_intent(intent).recorded()
+                self.fenced_record(|| self.store.record_prompt_delivery_intent(intent).recorded())
             }
             Record_Data::Delivered(result) => {
-                self.store.record_prompt_delivery_result(result).recorded()
+                self.fenced_record(|| self.store.record_prompt_delivery_result(result).recorded())
             }
             Record_Data::Active(flow_id) => self.store.record_active(&flow_id.0).recorded(),
             Record_Data::Stopped(flow_id) => self.store.record_stopped(&flow_id.0).recorded(),
@@ -1068,7 +1113,7 @@ impl PerformsInParts for RunningNexus {
                 recorded
             }
             Record_Data::Replacing(replacement) => {
-                self.store.record_replacement(replacement).recorded()
+                self.fenced_record(|| self.store.record_replacement(replacement).recorded())
             }
             Record_Data::Withdrawn(launch_request_id) => self
                 .store
@@ -1101,7 +1146,7 @@ impl PerformsInParts for RunningNexus {
             }
             Record_Data::Restart(record) => {
                 use crate::store::restart::RecordsRestarts;
-                self.store.record_restart(record).recorded()
+                self.fenced_record(|| self.store.record_restart(record).recorded())
             }
             Record_Data::Rebound(birth) => {
                 use crate::claude::ReadsClaudeSessions;
@@ -1132,9 +1177,11 @@ impl PerformsInParts for RunningNexus {
                     return Outcome::Failed(Failed_Data::StoreRefused);
                 }
                 let observed = observed.filter(|_| named());
-                self.store
-                    .rebind_restarted(&record, birth, observed)
-                    .recorded()
+                self.fenced_record(|| {
+                    self.store
+                        .rebind_restarted(&record, birth, observed)
+                        .recorded()
+                })
             }
             Record_Data::Context(Record_Data_Context_Data { flow_id, tokens }) => {
                 use crate::store::context::RecordsContextSize;

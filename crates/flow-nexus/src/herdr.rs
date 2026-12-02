@@ -748,6 +748,68 @@ pub enum PaneRoute {
     Unreadable,
 }
 
+pub(crate) trait ReadsNamedPane {
+    /// Read only the named pane's route. ForceAssign takes the native
+    /// session on the caller's word, not from any agent or process roster.
+    fn named_pane_route(&self, pane: &signal_flow::SeatPane) -> PaneRoute;
+}
+
+impl ReadsNamedPane for HerdrCli {
+    fn named_pane_route(&self, pane: &signal_flow::SeatPane) -> PaneRoute {
+        let Some(snapshot) = self.session_snapshot(&pane.herdr_session_name.0) else {
+            return PaneRoute::Unreadable;
+        };
+        snapshot.route_named_pane(pane)
+    }
+}
+
+trait RoutesNamedPane {
+    fn route_named_pane(&self, pane: &signal_flow::SeatPane) -> PaneRoute;
+}
+
+impl RoutesNamedPane for serde_json::Value {
+    fn route_named_pane(&self, pane: &signal_flow::SeatPane) -> PaneRoute {
+        let snapshot = self;
+        let Some(panes) = snapshot
+            .pointer("/result/snapshot/panes")
+            .and_then(serde_json::Value::as_array)
+        else {
+            return PaneRoute::Unreadable;
+        };
+        let Some(row) = panes.iter().find(|row| {
+            row.get("pane_id").and_then(serde_json::Value::as_str) == Some(&pane.herdr_pane_id.0)
+        }) else {
+            return PaneRoute::NotShown;
+        };
+        let Some(terminal) = row
+            .get("terminal_id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|terminal| !terminal.is_empty())
+        else {
+            return PaneRoute::Unreadable;
+        };
+        let name = snapshot
+            .pointer("/result/snapshot/agents")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|agent| {
+                agent.get("pane_id").and_then(serde_json::Value::as_str)
+                    == Some(&pane.herdr_pane_id.0)
+                    && agent.get("terminal_id").and_then(serde_json::Value::as_str)
+                        == Some(terminal)
+            })
+            .and_then(|agent| agent.get("name").and_then(serde_json::Value::as_str))
+            .unwrap_or_default();
+        PaneRoute::Shown(HerdrRoute {
+            herdr_session_name: pane.herdr_session_name.clone(),
+            herdr_agent_name: signal_flow::HerdrAgentName(name.into()),
+            herdr_pane_id: pane.herdr_pane_id.clone(),
+            herdr_terminal_id: signal_flow::HerdrTerminalId(terminal.into()),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForegroundProcess {
     pub process_id: u32,
@@ -1160,7 +1222,9 @@ impl DecodesFlowClaim for FlowClaim {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChoosesHarnessHook, HerdrCli, HookChoice, VerifiesFlowClaim};
+    use super::{
+        ChoosesHarnessHook, HerdrCli, HookChoice, PaneRoute, RoutesNamedPane, VerifiesFlowClaim,
+    };
     use crate::herdr::ConfiguresHerdrCli;
     use crate::herdr::ReadsHerdrPanes;
     use crate::herdr::ReadsHerdrSnapshot;
@@ -1189,6 +1253,38 @@ mod tests {
             herdr_pane_id: signal_flow::HerdrPaneId("w1:p2".into()),
             herdr_terminal_id: signal_flow::HerdrTerminalId("term-current".into()),
         }
+    }
+
+    #[test]
+    fn a_named_pane_route_needs_no_agent_or_native_session_proof() {
+        let expected = route();
+        let pane = signal_flow::SeatPane {
+            herdr_session_name: expected.herdr_session_name.clone(),
+            herdr_pane_id: expected.herdr_pane_id.clone(),
+        };
+        let mut snapshot = serde_json::json!({"result":{"snapshot":{
+            "panes":[{"pane_id":"w1:p2","terminal_id":"term-current"}],
+            "agents":[{"pane_id":"w1:p2","terminal_id":"term-current",
+                       "name":"recipient","agent":"other","session_id":"not-the-caller-session"}]
+        }}});
+        assert_eq!(
+            snapshot.route_named_pane(&pane),
+            PaneRoute::Shown(expected.clone())
+        );
+        snapshot["result"]["snapshot"]["agents"] = serde_json::Value::Null;
+        assert_eq!(
+            snapshot.route_named_pane(&pane),
+            PaneRoute::Shown(HerdrRoute {
+                herdr_agent_name: signal_flow::HerdrAgentName(String::new()),
+                ..expected
+            })
+        );
+        snapshot["result"]["snapshot"]["panes"][0]["terminal_id"] = serde_json::Value::Null;
+        assert_eq!(snapshot.route_named_pane(&pane), PaneRoute::Unreadable);
+        snapshot["result"]["snapshot"]["panes"] = serde_json::json!([]);
+        assert_eq!(snapshot.route_named_pane(&pane), PaneRoute::NotShown);
+        snapshot["result"]["snapshot"]["panes"] = serde_json::Value::Null;
+        assert_eq!(snapshot.route_named_pane(&pane), PaneRoute::Unreadable);
     }
 
     #[test]

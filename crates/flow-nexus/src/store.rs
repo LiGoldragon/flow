@@ -4187,38 +4187,48 @@ impl RegistersExistingFlow for FlowStore {
         let existing_route = self.herdr_route(id)?;
         let existing_birth = self.seat_birth(id)?;
         let existing_owner_proof = self.native_owner_proof_record(id)?;
+        let ended_claude = flow_node.harness_kind == HarnessKind::Claude
+            && matches!(
+                self.seat_decision(id)?,
+                SeatDecision::Observed(SeatStanding::Ended)
+            );
         let recovering = if flow_node.harness_kind == HarnessKind::Claude
-            && existing_flow.is_some()
-            && (existing_flow
-                .as_ref()
-                .is_some_and(|flow| !flow.flow_lifecycle.is_live())
-                || matches!(
-                    self.seat_decision(id)?,
-                    SeatDecision::Observed(SeatStanding::Ended)
-                )) {
+            && (ended_claude
+                || existing_flow
+                    .as_ref()
+                    .is_some_and(|old| !old.flow_lifecycle.is_live()))
+        {
             let Some(resumed) = resumed_claude else {
                 return Ok(ExistingSeatAdoption::Refused(Refusal::DeadProcess));
             };
-            // Asleep after its observed exit and still the last owner; neither
-            // a cut, a retired flow, a competing Start, nor an older flow may
-            // turn up through adoption.
-            if !existing_flow
-                .as_ref()
-                .is_some_and(|flow| flow.flow_lifecycle == FlowLifecycle::Exited)
-                || !matches!(
-                    self.seat_decision(id)?,
-                    SeatDecision::Observed(SeatStanding::Ended)
-                )
-                || !existing_metaflow.as_ref().is_some_and(|old| {
-                    old.metaflow.state == MetaflowState::Asleep
-                        && old.metaflow.past.0.last() == Some(&flow_node.flow_id)
+            // Takeover records CurrentSeat Ended independently of the old
+            // FlowRecord and the Address. Accept the same owner whether its
+            // Address has already been normalized to Asleep or not. Neither
+            // a stopped/retired seat, a pending launch, nor an older/different
+            // owner can become live here.
+            use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+            if !ended_claude
+                || !existing_flow.as_ref().is_some_and(|old| {
+                    matches!(
+                        old.flow_lifecycle,
+                        FlowLifecycle::Active | FlowLifecycle::Exited
+                    )
                 })
+                || !existing_metaflow
+                    .as_ref()
+                    .is_some_and(|old| match &old.metaflow.state {
+                        MetaflowState::Awake(current) => current == &flow_node.flow_id,
+                        MetaflowState::Asleep => {
+                            old.metaflow.past.0.last() == Some(&flow_node.flow_id)
+                        }
+                    })
                 || !existing_route
                     .as_ref()
                     .is_some_and(|old| old.herdr_route.herdr_terminal_id != route.herdr_terminal_id)
-                || existing_birth
-                    .as_ref()
-                    .is_some_and(|old| old.process == resumed.process)
+                || existing_birth.as_ref().is_some_and(|old| {
+                    old.process == resumed.process
+                        || !matches!(old.process.exit_proof(&ProcFs), ExitProof::Exited(_))
+                })
                 || self.address_hold(id)?.is_some()
                 || self.restart_record(id)?.is_some()
                 || self.successor_intent(&address)?.is_some()
@@ -4231,10 +4241,12 @@ impl RegistersExistingFlow for FlowStore {
             // Launched seats without an owner proof still require the
             // committed Ended observation and the new native proof.
             if let Some(old) = &existing_owner_proof
-                && old
-                    .native_owner_proof
-                    .current_process_state(self.native_owner_environment().as_ref())
-                    != NativeOwnerState::Dead
+                && (old.native_owner_proof.harness_kind != flow_node.harness_kind
+                    || old.native_owner_proof.native_session_id.0 != flow_node.session_id.0
+                    || old
+                        .native_owner_proof
+                        .current_process_state(self.native_owner_environment().as_ref())
+                        != NativeOwnerState::Dead)
             {
                 return Ok(ExistingSeatAdoption::Refused(Refusal::AddressOwnerUnknown));
             }
@@ -5166,7 +5178,14 @@ pub(crate) trait AltersFlowRowsForTests {
     /// The flow's harness process was adopted and has since died: a native
     /// owner proof of this host and boot whose process start no longer
     /// matches, for the flow's own harness and session.
-    fn prove_owner_dead(&self, flow_id: &str);
+    fn prove_owner_dead(&self, flow_id: &str) {
+        self.prove_owner_as_test_process(flow_id, false);
+    }
+    /// The recorded owner of this test seat is still running.
+    fn prove_owner_live(&self, flow_id: &str) {
+        self.prove_owner_as_test_process(flow_id, true);
+    }
+    fn prove_owner_as_test_process(&self, flow_id: &str, live: bool);
 }
 
 #[cfg(test)]
@@ -5205,11 +5224,21 @@ impl AltersFlowRowsForTests for FlowStore {
             .expect("flow's session forgotten");
     }
 
-    fn prove_owner_dead(&self, flow_id: &str) {
+    fn prove_owner_as_test_process(&self, flow_id: &str, live: bool) {
         let flow = self.flow(flow_id).expect("flow read").expect("flow row");
         let environment = self
             .native_owner_environment()
             .expect("the test host and boot");
+        let start = if live {
+            FlowStore::process_identity_for_pid(std::process::id())
+                .expect("the test process is alive")
+                .started
+                .0
+                .to_string()
+        } else {
+            // A start this process never had: the adopted harness ended.
+            "0".into()
+        };
         let record = NativeOwnerProofRecord {
             flow_id: flow_ethos::FlowId(flow_id.to_owned()),
             native_owner_proof: NativeOwnerProof {
@@ -5219,8 +5248,7 @@ impl AltersFlowRowsForTests for FlowStore {
                         .expect("own process")
                         .uid(),
                 )),
-                // A start this process never had: the adopted harness ended.
-                process_start_token: meta_signal_flow::ProcessStartToken("0".into()),
+                process_start_token: meta_signal_flow::ProcessStartToken(start),
                 host_id: crate::generated::memory::HostId(environment.host_id),
                 boot_id: crate::generated::memory::BootId(environment.boot_id),
                 harness_kind: flow.harness_kind.clone(),

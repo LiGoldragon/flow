@@ -258,6 +258,17 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
         let OrdinaryEnvelope { input, caller } = envelope;
         let response = match input {
             Input::LaunchStatus(id) => nexus.launch_status(&id.0),
+            query @ Input::Current(_) => {
+                // Current is a placement check for the shared client. It
+                // neither settles an old Stop nor wakes any deferred work.
+                let _turn = nexus
+                    .dispatch_gate
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                return nexus
+                    .dispatch_from(query, Origin::Unbound)
+                    .reply(Completion::NoPostReplyWork);
+            }
             Input::Observe(selection) => {
                 return Serving::Observation(Observation::Ordinary(selection));
             }

@@ -98,7 +98,7 @@ fn main() {
 mod tests {
     use super::{AnswersVersion, ParsesFlowCommand};
     use flow::Invocation;
-    use flow::client::{FlowClient, TextualizesFlowReply};
+    use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
 

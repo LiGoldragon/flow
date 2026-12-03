@@ -390,3 +390,146 @@ fn close_request_round_trips_through_the_cli() {
         "RequestClosed.k7ph"
     );
 }
+
+fn answer_current_fixture(
+    listener: UnixListener,
+    done: &std::sync::atomic::AtomicBool,
+    answer: Option<signal_flow::Output>,
+) -> Vec<signal_flow::Input> {
+    use std::{sync::atomic::Ordering, time::Duration};
+
+    listener.set_nonblocking(true).unwrap();
+    let mut calls = Vec::new();
+    loop {
+        let mut peer = match listener.accept() {
+            Ok((peer, _)) => peer,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if done.load(Ordering::Acquire) {
+                    return calls;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+                continue;
+            }
+            Err(error) => panic!("fixture accept: {error}"),
+        };
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        assert!(answer_greeting(&mut peer, true));
+        let mut size = [0; 4];
+        peer.read_exact(&mut size).unwrap();
+        let mut frame = vec![0; u32::from_be_bytes(size) as usize];
+        peer.read_exact(&mut frame).unwrap();
+        let request = rkyv::from_bytes::<signal_flow::Input, rkyv::rancor::Error>(&frame).unwrap();
+        let response = match &request {
+            // Model an old caller: the new peer does not identify this
+            // process. This also exposes an accidental caller-based route.
+            signal_flow::Input::Identify(process) => Some(signal_flow::Output::Refused(
+                signal_flow::Refusal::Unidentified(signal_flow::SeatEvidence {
+                    seat_pane_option: None,
+                    pane_label_option: None,
+                    native_session_id_option: None,
+                    observed_at: signal_flow::ObservedAt(0),
+                    process: process.clone(),
+                }),
+            )),
+            signal_flow::Input::Current(_) => answer.clone(),
+            other => panic!("unexpected non-read request: {other:?}"),
+        };
+        calls.push(request);
+        if let Some(response) = response {
+            let reply = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
+            peer.write_all(&(reply.len() as u32).to_be_bytes()).unwrap();
+            peer.write_all(&reply).unwrap();
+        }
+    }
+}
+
+#[test]
+fn current_uses_the_new_holder_or_one_incumbent_read_after_a_definite_non_holder() {
+    use signal_flow::{Current_Data as Current, FlowId, Input, Output};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let address = signal_flow::Address {
+        aspect: signal_flow::Aspect::Psyche,
+        topic: flow_ethos::Topic("assistance".into()),
+        model: signal_flow::Model::Opus,
+    };
+    let current = Input::Current(address);
+    // The before/after symptom, the reverse control, known-down authority,
+    // and a truncated new reply that must not select the incumbent.
+    for (local, incumbent, old_calls, expected) in [
+        (
+            Some(Output::Current(Current::Awake(FlowId("new123".into())))),
+            Current::Down,
+            0,
+            Some("Current.Awake.new123"),
+        ),
+        (
+            Some(Output::Current(Current::Unknown)),
+            Current::Awake(FlowId("old456".into())),
+            1,
+            Some("Current.Awake.old456"),
+        ),
+        (
+            Some(Output::Current(Current::Asleep)),
+            Current::Awake(FlowId("old456".into())),
+            1,
+            Some("Current.Awake.old456"),
+        ),
+        (
+            Some(Output::Current(Current::Down)),
+            Current::Awake(FlowId("old456".into())),
+            0,
+            Some("Current.Down"),
+        ),
+        (None, Current::Down, 0, None),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("config");
+        let new = root.path().join("v0670");
+        std::fs::create_dir_all(config.join("nexus")).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(config.join("nexus/flow-nexus.datom"), "{ v0670 }\n").unwrap();
+        write_place_file(&config, "v0670", &new);
+        let old_socket = root.path().join("old.sock");
+        std::fs::write(
+            new.join("flow-incumbent.datom"),
+            format!("{{ {} 1000 }}\n", old_socket.display()),
+        )
+        .unwrap();
+        let local_socket = UnixListener::bind(new.join("flow.sock")).unwrap();
+        let old_listener = UnixListener::bind(&old_socket).unwrap();
+        let done = AtomicBool::new(false);
+        let (observed, local_calls, incumbent_calls) = std::thread::scope(|scope| {
+            let done = &done;
+            let local = scope.spawn(move || answer_current_fixture(local_socket, done, local));
+            let old = scope.spawn(move || {
+                answer_current_fixture(old_listener, done, Some(Output::Current(incumbent)))
+            });
+            let observed = client(
+                root.path(),
+                &config,
+                &old_socket,
+                &["Current.{ Psyche assistance Opus }"],
+            );
+            done.store(true, Ordering::Release);
+            (observed, local.join().unwrap(), old.join().unwrap())
+        });
+        match expected {
+            Some(expected) => {
+                assert!(observed.status.success(), "{observed:?}");
+                assert_eq!(String::from_utf8_lossy(&observed.stdout).trim(), expected);
+            }
+            None => {
+                assert_eq!(observed.status.code(), Some(2), "{observed:?}");
+                assert!(observed.stdout.is_empty());
+                assert!(
+                    String::from_utf8_lossy(&observed.stderr)
+                        .contains("could not check Current at the new place")
+                );
+            }
+        }
+        assert_eq!(local_calls, std::slice::from_ref(&current));
+        assert_eq!(incumbent_calls.len(), old_calls);
+        assert!(incumbent_calls.iter().all(|call| call == &current));
+    }
+}

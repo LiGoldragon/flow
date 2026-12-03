@@ -4,7 +4,7 @@ use flow::{
     client::{CallsFlowNexus, CallsGreetedFlow, FlowClient},
 };
 use flow_place::incumbent::ReadsIncumbent;
-use signal_flow::{Input, Output};
+use signal_flow::{Current_Data, Input, Output};
 use std::path::Path;
 
 pub(crate) trait RoutesInvocation {
@@ -24,6 +24,30 @@ impl RoutesInvocation for FlowClient {
             return self.call(&invocation, each);
         };
         let probe = |query| self.query_bounded(local_socket, incumbent.handshake_timeout, &query);
+        // Current asks who holds the address, not who is calling. The
+        // matched new daemon answers it without settlement or a wake.
+        if matches!(&invocation.input, Input::Current(_)) {
+            let local = probe(invocation.input.clone())
+                .map_err(|error| format!("could not check Current at the new place: {error:?}"))?;
+            match local {
+                // An explicit Down is a decision of the holding place.
+                Output::Current(Current_Data::Awake(_) | Current_Data::Down) => each(local),
+                Output::Current(Current_Data::Unknown | Current_Data::Asleep) => {
+                    // Preserve the incumbent behavior only after a definite
+                    // non-holder answer. This is not a retry of a mutation.
+                    return self.call(
+                        &Invocation {
+                            ordinary_socket_path: flow_ethos::OrdinarySocketPath(incumbent.socket),
+                            input: invocation.input,
+                        },
+                        each,
+                    );
+                }
+                Output::Refused(_) => each(local),
+                other => return Err(format!("unexpected new-place Current reply: {other:?}")),
+            }
+            return Ok(());
+        }
         let held = match probe(Input::Identify(Self::own_process()?)) {
             Ok(Output::Identified(_)) => true,
             Ok(Output::Refused(signal_flow::Refusal::Unidentified(_))) => {

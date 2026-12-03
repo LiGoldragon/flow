@@ -1031,25 +1031,59 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     }
 
     fn current(&self, address: &signal_flow::Address) -> Result<signal_flow::Current_Data, Output> {
+        use crate::generated::memory::SeatStanding;
+        use crate::store::ChecksStartup;
+        use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
         use crate::store::down::RecordsDown;
-        use crate::waking::RestsEndedAwake;
+        use crate::store::metaflow::ReadsSuccession;
+        use crate::waking::HoldsWakingMetaflows;
+        use signal_flow::Current_Data;
+
         let nexus = self.nexus;
-        match nexus.store.down(address) {
-            Ok(Some(_)) => return Ok(signal_flow::Current_Data::Down),
-            Ok(None) => {}
-            Err(error) => {
-                return Err(Output::Refused(signal_flow::Refusal::Store(
-                    error.to_string(),
-                )));
-            }
+        let refused = |error: crate::store::StoreError| {
+            Output::Refused(signal_flow::Refusal::Store(error.to_string()))
+        };
+        let uncertain = || {
+            Output::Refused(signal_flow::Refusal::Store(
+                "Current owner at this place is unresolved".into(),
+            ))
+        };
+        if nexus
+            .store
+            .disputed_address(address)
+            .map_err(refused)?
+            .is_some()
+        {
+            return Err(uncertain());
         }
-        nexus.rest_ended_awake(address);
-        match nexus.store.current_metaflow(address) {
-            Ok(Output::Current(current)) => Ok(current),
-            Ok(other) => Err(other),
-            Err(error) => Err(Output::Refused(signal_flow::Refusal::Store(
-                error.to_string(),
-            ))),
+        if nexus.store.down(address).map_err(refused)?.is_some() {
+            return Ok(Current_Data::Down);
+        }
+        match nexus.store.current_metaflow(address).map_err(refused)? {
+            Output::Current(Current_Data::Awake(_)) => {
+                // The acknowledged successor does not own the Address until
+                // confirmation. A launch with no receiving predecessor is
+                // unresolved, not proof that the incumbent should answer.
+                let flow = nexus
+                    .store
+                    .receiving_flow(address)
+                    .map_err(refused)?
+                    .ok_or_else(uncertain)?;
+                if matches!(
+                    nexus.store.seat_decision(&flow.0).map_err(refused)?,
+                    SeatDecision::Observed(SeatStanding::Ended)
+                ) {
+                    // Project a known end; never normalize a row or spend
+                    // work as a side effect of reading Current.
+                    if nexus.restarting.is_waking(address) || nexus.refreshing.is_waking(address) {
+                        return Err(uncertain());
+                    }
+                    return Ok(Current_Data::Asleep);
+                }
+                Ok(Current_Data::Awake(flow))
+            }
+            Output::Current(current) => Ok(current),
+            other => Err(other),
         }
     }
 

@@ -478,8 +478,22 @@ fn current_uses_the_new_holder_or_one_incumbent_read_after_a_definite_non_holder
         (
             Some(Output::Current(Current::Down)),
             Current::Awake(FlowId("old456".into())),
-            0,
+            1,
+            Some("Current.Awake.old456"),
+        ),
+        (
+            Some(Output::Current(Current::Down)),
+            Current::Unknown,
+            1,
             Some("Current.Down"),
+        ),
+        (
+            Some(Output::Refused(signal_flow::Refusal::Store(
+                "Current owner at this place is unresolved".into(),
+            ))),
+            Current::Awake(FlowId("old456".into())),
+            0,
+            Some("Refused.Store.«Current owner at this place is unresolved»"),
         ),
         (None, Current::Down, 0, None),
     ] {

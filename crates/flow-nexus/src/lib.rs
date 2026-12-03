@@ -1034,7 +1034,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         use crate::generated::memory::SeatStanding;
         use crate::store::ChecksStartup;
         use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
-        use crate::store::down::RecordsDown;
+        use crate::store::down::{DownPhase, RecordsDown};
         use crate::store::metaflow::ReadsSuccession;
         use crate::waking::HoldsWakingMetaflows;
         use signal_flow::Current_Data;
@@ -1056,10 +1056,19 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         {
             return Err(uncertain());
         }
-        if nexus.store.down(address).map_err(refused)?.is_some() {
-            return Ok(Current_Data::Down);
+        let local = nexus.store.current_metaflow(address).map_err(refused)?;
+        if let Some(record) = nexus.store.down(address).map_err(refused)? {
+            // Only a completed fence with no local owner is a definite
+            // non-holder. Do not expose transitional custody as Down.
+            return match (&record.phase, &local) {
+                (
+                    DownPhase::Down,
+                    Output::Current(Current_Data::Unknown | Current_Data::Asleep),
+                ) => Ok(Current_Data::Down),
+                _ => Err(uncertain()),
+            };
         }
-        match nexus.store.current_metaflow(address).map_err(refused)? {
+        match local {
             Output::Current(Current_Data::Awake(_)) => {
                 // The acknowledged successor does not own the Address until
                 // confirmation. A launch with no receiving predecessor is

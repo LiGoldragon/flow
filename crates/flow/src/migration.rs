@@ -1,4 +1,4 @@
-//! An ordinary command routed to two places is written to exactly one of them.
+//! Route ordinary commands to one place; Current can first read new-place custody.
 use flow::{
     Invocation,
     client::{CallsFlowNexus, CallsGreetedFlow, FlowClient},
@@ -30,20 +30,33 @@ impl RoutesInvocation for FlowClient {
             let local = probe(invocation.input.clone())
                 .map_err(|error| format!("could not check Current at the new place: {error:?}"))?;
             match local {
-                // An explicit Down is a decision of the holding place.
-                Output::Current(Current_Data::Awake(_) | Current_Data::Down) => each(local),
-                Output::Current(Current_Data::Unknown | Current_Data::Asleep) => {
-                    // Preserve the incumbent behavior only after a definite
-                    // non-holder answer. This is not a retry of a mutation.
-                    return self.call(
-                        &Invocation {
-                            ordinary_socket_path: flow_ethos::OrdinarySocketPath(incumbent.socket),
-                            input: invocation.input,
-                        },
-                        each,
-                    );
+                Output::Current(Current_Data::Awake(_)) | Output::Refused(_) => each(local),
+                Output::Current(
+                    Current_Data::Down | Current_Data::Unknown | Current_Data::Asleep,
+                ) => {
+                    // Only a definite absence of a new owner authorizes the
+                    // incumbent's legacy Current. A completed local Down
+                    // fences local starts; it doesn't fence an old owner.
+                    let old = self
+                        .query_bounded(
+                            &incumbent.socket,
+                            incumbent.handshake_timeout,
+                            &invocation.input,
+                        )
+                        .map_err(|error| {
+                            format!("could not check Current at the incumbent place: {error:?}")
+                        })?;
+                    match old {
+                        Output::Current(Current_Data::Awake(_)) | Output::Refused(_) => each(old),
+                        Output::Current(_) if local == Output::Current(Current_Data::Down) => {
+                            each(local)
+                        }
+                        Output::Current(_) => each(old),
+                        other => {
+                            return Err(format!("unexpected incumbent Current reply: {other:?}"));
+                        }
+                    }
                 }
-                Output::Refused(_) => each(local),
                 other => return Err(format!("unexpected new-place Current reply: {other:?}")),
             }
             return Ok(());

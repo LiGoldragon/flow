@@ -715,6 +715,51 @@ fn a_hand_over_is_recorded_from_the_pane_writers_own_result() {
     assert_eq!(typed_count(&fixture, "second-request-body"), 1, "no replay");
 }
 
+#[test]
+fn waiting_prompt_shape_at_pane_submission() {
+    let first = TestRequest {
+        logical_delivery_id: "test-aa01".into(),
+        ..from_core("Keep {this} text.")
+    };
+    let second = TestRequest {
+        logical_delivery_id: "test-bb02".into(),
+        sent_by: SentBy::Sender(Address {
+            aspect: Aspect::Field,
+            topic: flow_ethos::Topic("other".into()),
+            model: Model::Luna,
+        }),
+        request: Request::Notice("still here".into()),
+        delivery: Delivery::Queue,
+    };
+    let a = "{ Sender.{ Psyche core Opus } Soft.Order.{ aa01 «Keep {this} text.» } }";
+    let b = "{ Sender.{ Field other Luna } Soft.Notice.{ bb02 «still here» } }";
+    let vector = format!("[ {a} {b} ]");
+    for (waiting, expected) in [
+        (vec![], None),
+        (vec![first.clone()], Some(a)),
+        (vec![first, second], Some(vector.as_str())),
+    ] {
+        let fixture = NexusFixture::new();
+        let operations = fixture.accept_pane_operations(
+            vec![working_claude_agent(&fixture)],
+            PromptFixture::Prompted("w1:p3"),
+        );
+        seat(&fixture, waiting);
+        append_main_rows(&fixture, &[end_turn("before")]);
+
+        report(&fixture, claude_stop(&fixture));
+
+        assert_eq!(fixture.typed().as_deref(), expected);
+        assert_eq!(
+            super::prompts(&operations).len(),
+            usize::from(expected.is_some())
+        );
+        assert!(queue(&fixture).is_empty());
+        let log = std::fs::read_to_string(&operations).unwrap_or_default();
+        assert!(!log.contains(" pane send-keys "), "{log}");
+    }
+}
+
 /// A Soft Notice does not start a turn: a resting seat holding only Soft
 /// Notices is handed nothing at its turn end, and the Notice rides with the
 /// next waking request, in one payload, oldest first.

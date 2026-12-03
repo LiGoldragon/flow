@@ -792,7 +792,7 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
         version(&predecessor, "flow-nexus 0.71.0");
         version(
             Path::new(env!("CARGO_BIN_EXE_flow-nexus-daemon")),
-            "flow-nexus 0.72.0",
+            "flow-nexus 0.72.6",
         );
 
         // The grant and queued item are authored by the retained predecessor,

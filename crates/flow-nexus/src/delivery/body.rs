@@ -3,10 +3,10 @@
 //!
 //! Three layers. Two make a harness command impossible by construction; the
 //! third reports intent.
-//! 1. A Waking is rendered as one vector of its visible input datoms, oldest
-//!    first: each carries its sender and request under its own priority. The
-//!    private delivery identity and the recipient already holding the prompt
-//!    are not repeated in that text.
+//! 1. A Waking renders its sole delivered Datom bare, or several as one
+//!    vector, oldest first. Each carries its sender and request under its
+//!    own priority. The private delivery identity and the recipient already
+//!    holding the prompt are not repeated in that text.
 //! 2. No keys in the text: no C0 control but LF and TAB, no DEL, no C1. That
 //!    excludes CR (a submit), ESC (an interrupt, or the `ESC[201~` that ends
 //!    a bracketed paste), Ctrl-C and Ctrl-D. Herdr 0.8.2 `agent prompt` was
@@ -159,11 +159,11 @@ impl RendersPaneText for Message {
     fn pane_text(&self) -> PaneText {
         PaneText {
             text: match &self.letter().content {
-                // A Waking is typed as itself alone: one vector of its
-                // inputs' datoms, each its logical delivery id, who sent it
-                // and its request under its own priority, as a queue's
-                // hand-over types it, so its receipt reads the same.
-                Content::Waking(inputs) => inputs.datomize(Vec::new()).protosize().compact(),
+                Content::Waking(inputs) => match inputs.as_slice() {
+                    [] => String::new(),
+                    [input] => input.datomize(Vec::new()).protosize().compact(),
+                    _ => inputs.datomize(Vec::new()).protosize().compact(),
+                },
                 _ => self.datomize(Vec::new()).protosize().compact(),
             },
         }
@@ -384,12 +384,10 @@ mod tests {
         }
     }
 
-    /// A delivered message is typed as its datom, and a cohort as one
-    /// vector of them: each reads back as the very NativeInput delivered,
-    /// its id, sender, priority and request with the body's quotes, braces
-    /// and line kept.
+    /// A waiting singleton is bare; the startup composer still renders a
+    /// vector. Both retain the visible sender, priority, request ID and text.
     #[test]
-    fn native_input_renders_as_its_datom_and_a_cohort_as_one_vector() {
+    fn waiting_singleton_is_bare_and_startup_cohort_stays_a_vector() {
         use datom_codec::{Actualizing, Potential};
         let text = "keep «quotes» and { braces }\nand preserve the second line";
         let input = signal_flow::NativeInput {
@@ -426,18 +424,14 @@ mod tests {
             ]),
         });
         let typed = message.pane_text();
-        assert!(
-            typed
-                .as_str()
-                .starts_with("[ { Sender.{ Psyche flow Opus } ")
-        );
+        assert!(typed.as_str().starts_with("{ Sender.{ Psyche flow Opus } "));
         assert_eq!(
-            Potential::<Vec<signal_flow::VisibleNativeInput>>::from(typed.as_str().to_owned())
+            Potential::<signal_flow::VisibleNativeInput>::from(typed.as_str().to_owned())
                 .actualize(&mut budget())
                 .unwrap(),
             match &message {
                 Message::HardAbrupt(letter) => match &letter.content {
-                    Content::Waking(inputs) => inputs.clone(),
+                    Content::Waking(inputs) => inputs[0].clone(),
                     _ => unreachable!(),
                 },
                 _ => unreachable!(),

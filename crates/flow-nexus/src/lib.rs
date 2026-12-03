@@ -6868,6 +6868,11 @@ printf 'cccccc\n'
 
         assert_eq!(new.nexus.store.record_and_retarget(&address, read(), &target).unwrap(), id);
         assert!(old.nexus.store.flow_node(&id.0).unwrap().is_some());
+        use crate::waking::{AtStop, KeptAtStop, SleepsAndWakesSeats};
+        assert_eq!(
+            old.nexus.settle_native_rest(&id.0, &node.session_id.0),
+            AtStop::Kept(KeptAtStop::NotAwake),
+        );
         assert!(old.nexus.observes_foreign_registration(&address).unwrap());
         assert!(old.nexus.store.flow_node(&id.0).unwrap().is_none());
         assert!(new.nexus.store.flow_node(&id.0).unwrap().is_some());

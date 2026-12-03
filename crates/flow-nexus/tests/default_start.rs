@@ -1056,3 +1056,6 @@ fn the_place_datom_round_trips_as_the_shell_writes_it() {
         "{ main /run/user/1001/nexus/main /home/li/.local/state/nexus/main }"
     );
 }
+
+#[path = "fixtures/register_process.rs"]
+mod register_process;

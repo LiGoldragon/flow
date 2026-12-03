@@ -1207,3 +1207,63 @@ fn a_codex_start_naming_a_claude_leave_out_is_refused_before_reserve_or_open() {
     assert!(fixture.flow_id_calls().is_empty());
     assert_eq!(fs::read_to_string(log).unwrap_or_default(), "");
 }
+
+#[test]
+fn foreign_registration_leaves_a_held_launch_unbegun() {
+    use super::waking::{ReadsFreshWorld, WakesFreshClaude, address, ended_claude, metaflow};
+    use crate::generated::overriding::{ParksHeldLaunches, ResumesHeldLaunches};
+    use crate::launching::LaunchesFlows;
+    use crate::socket_link::{LaunchSockets, LinksOrdinarySocket};
+    use crate::store::RecordsLaunchOutcome;
+    use crate::store::launch_reservation_owner::TracksLaunchClaims;
+    use crate::store::metaflow::SeedsMetaflow;
+    use crate::store::overriding::DecidesParkedLaunches;
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    use std::os::unix::net::UnixListener;
+
+    let mut fixture = NexusFixture::new();
+    let mut profile = ended_claude(&fixture).profile;
+    let at = address(signal_flow::Model::Sol);
+    let predecessor = "abc123";
+    fixture.nexus.store.seed_metaflow(metaflow(
+        signal_flow::Model::Sol,
+        flow_ethos::State::Asleep,
+        vec![predecessor],
+        vec![],
+    ));
+    let _world = fixture.fresh_claude_world();
+    profile.launch_request_id = signal_flow::LaunchRequestId("parked-before-register".into());
+    let request = profile.launch_request_id.clone();
+    let _ = fixture
+        .nexus
+        .dispatch_meta(MetaQuery::HoldPermaflow(at.clone()));
+    assert!(matches!(
+        fixture.nexus.start(profile, signal_flow::Origin::Unbound),
+        Output::LaunchPending(_)
+    ));
+    let store = &fixture.nexus.store;
+    assert_eq!(
+        store.decide_launch_release(&at, Some(&meta_signal_flow::ParkedLaunchRelease {
+            address: at.clone(),
+            parked_launch_disposition: meta_signal_flow::ParkedLaunchDisposition::Start,
+            launch_request_id_vector: vec![request.clone()],
+        })).unwrap(),
+        Ok(())
+    );
+
+    let links = tempfile::tempdir().unwrap();
+    let other = links.path().join("other.sock");
+    let _other = UnixListener::bind(&other).unwrap();
+    store.configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+        meta_signal_flow::SocketLinkDirectory(links.path().to_string_lossy().into_owned()),
+    ))).unwrap();
+    let sockets = LaunchSockets { directory: Some(links.path().to_owned()), mcp: None };
+    sockets.publish_link(&signal_flow::FlowId(predecessor.into()), &other).unwrap();
+
+    assert!(!fixture.nexus.resume_held_launches(at));
+    assert!(store.start_permitted(&request).unwrap());
+    assert!(store.marked_held_launch(request.clone()).unwrap());
+    assert!(store.launch_claim(&request).unwrap().is_none());
+    assert!(store.launch_outcome(&request.0).unwrap().is_none());
+    assert!(fixture.flow_id_calls().is_empty());
+}

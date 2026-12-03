@@ -3059,6 +3059,7 @@ impl ObservesLaunch for RunningNexus {
 impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
     fn resume_held_launches<N: crate::generated::overriding::Addressed>(&self, input: N) -> bool {
         use crate::generated::overriding::{HeedsOverrides, ParksHeldLaunches};
+        use crate::registering::ObservesForeignRegistration;
         let address = input.address();
         let mut turn = self
             .dispatch_gate
@@ -3122,6 +3123,11 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
                 // Held still owns the attempt; it is not authority to
                 // start a replacement without its predecessor.
                 continue;
+            }
+            // Settled outcomes above remain readable; do not begin
+            // unstarted native work once this address is held elsewhere.
+            if !matches!(self.observes_foreign_registration(&address), Ok(false)) {
+                return false;
             }
             drop(turn);
             let response =

@@ -1302,9 +1302,17 @@ impl SleepsAndWakesSeats for RunningNexus {
 
     fn settle_rest(&self, flow_id: &str, session: &str, live_idle_edge: bool) -> AtStop {
         use crate::generated::overriding::SerializesPermaflowEffects;
+        use crate::registering::ObservesForeignRegistration;
         let _effect = match self.store.metaflow_awake_as(flow_id) {
             Ok(Some(metaflow)) => {
                 use crate::store::down::RecordsDown;
+                // The native rest was observed; any refresh, restart, or
+                // OneShot close it could cause is a new effect here.
+                match self.observes_foreign_flow(&metaflow.address, &flow_ethos::FlowId(flow_id.into())) {
+                    Ok(false) => {}
+                    Ok(true) => return AtStop::Kept(KeptAtStop::NotAwake),
+                    Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+                }
                 let effect = self.waking.effect(metaflow.address.clone());
                 if !matches!(self.store.down(&metaflow.address), Ok(None))
                     || self.permaflow_held(metaflow.address)
@@ -3180,6 +3188,7 @@ impl WakesInParts for RunningNexus {
     fn take_up_owed(&self, intent: SuccessorIntent) -> AtStop {
         let address = intent.address.clone();
         use crate::generated::overriding::SerializesPermaflowEffects;
+        use crate::registering::ObservesForeignRegistration;
         use crate::store::down::RecordsDown;
         use crate::store::ordered_replacement::OwedOrderedDecision;
         let _authority = self.store.effect_epochs.enter(&address);
@@ -3208,6 +3217,11 @@ impl WakesInParts for RunningNexus {
             match self.store.successor_intent(&address) {
                 Ok(current) if current.as_ref() == Some(&intent) => {}
                 Ok(_) => return AtStop::Idle,
+                Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+            }
+            match self.observes_foreign_registration(&address) {
+                Ok(false) => {}
+                Ok(true) => return AtStop::Kept(KeptAtStop::NotAwake),
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
             #[cfg(test)]

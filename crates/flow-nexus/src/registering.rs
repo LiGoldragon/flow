@@ -9,7 +9,7 @@ use crate::{
     herdr::{FindsExistingClaim, ReadsHerdrPanes},
     live::HoldsLiveValue,
     sending::{ReadsClaudeSeat, RoutesAgent},
-    socket_link::{ExistingSocketLink, ObservesSocketLinks},
+    socket_link::{ExistingSocketLink, ObservesSocketLinks, RetargetsExistingLink},
     store::{NamesConfiguredModel, socket_links::ConfiguresSocketLinks},
     title::{ShowsNativeTitle, TitlesFlow},
 };
@@ -257,6 +257,13 @@ pub(crate) trait ObservesForeignRegistration {
         &self,
         address: &Address,
     ) -> Result<bool, crate::store::StoreError>;
+    /// A native effect naming a specific historical flow (a reap) needs
+    /// that flow's link, not the current recipient's link.
+    fn observes_foreign_flow(
+        &self,
+        address: &Address,
+        flow_id: &signal_flow::FlowId,
+    ) -> Result<bool, crate::store::StoreError>;
 }
 
 impl ObservesForeignRegistration for RunningNexus {
@@ -264,7 +271,6 @@ impl ObservesForeignRegistration for RunningNexus {
         &self,
         address: &Address,
     ) -> Result<bool, crate::store::StoreError> {
-        use crate::socket_link::RetargetsExistingLink;
         use crate::store::registration::WithdrawsLocalRegistration;
         let sockets = self.store.launch_sockets()?;
         if sockets.directory.is_none() {
@@ -275,5 +281,23 @@ impl ObservesForeignRegistration for RunningNexus {
                 .existing_link(flow_id)
                 .is_ok_and(|link| link.target() != self.herdr.ordinary_socket)
         })
+    }
+
+    fn observes_foreign_flow(
+        &self,
+        address: &Address,
+        flow_id: &signal_flow::FlowId,
+    ) -> Result<bool, crate::store::StoreError> {
+        use crate::store::registration::WithdrawsLocalRegistration;
+        let sockets = self.store.launch_sockets()?;
+        let foreign = sockets
+            .existing_link(flow_id)
+            .is_ok_and(|link| link.target() != self.herdr.ordinary_socket);
+        if foreign {
+            // Withdraw the receiving record only if it is this exact flow.
+            // A historical reap never displaces its unrelated successor.
+            self.store.withdraw_if_foreign(address, |id| id == flow_id)?;
+        }
+        Ok(foreign)
     }
 }

@@ -861,6 +861,8 @@ pub(crate) enum PaneWatchEnd {
 pub(crate) enum PaneWatchLapse {
     SessionUnknown,
     PermaflowHeld,
+    /// The exact predecessor's link now names another Nexus.
+    ForeignRegistration,
     SubscriptionRefused(String),
     StreamClosedPanePresent,
     /// The worker acted and its row still stands: its write was refused.
@@ -1394,8 +1396,14 @@ impl WatchesReapedPane for RunningNexus {
                     Err(_) => return PaneWatchEnd::Lapsed(PaneWatchLapse::StoreUnreadable),
                 };
                 let _effect = self.waking.effect(row.address.clone());
-                if self.permaflow_held(row.address) {
+                if self.permaflow_held(row.address.clone()) {
                     return PaneWatchEnd::Lapsed(PaneWatchLapse::PermaflowHeld);
+                }
+                use crate::registering::ObservesForeignRegistration;
+                match self.observes_foreign_flow(&row.address, &node.flow_id) {
+                    Ok(false) => {}
+                    Ok(true) => return PaneWatchEnd::Lapsed(PaneWatchLapse::ForeignRegistration),
+                    Err(_) => return PaneWatchEnd::Lapsed(PaneWatchLapse::StoreUnreadable),
                 }
                 match self.herdr.close_pane_until(&route, cancellation) {
                     Err(cause) => return PaneWatchEnd::Cancelled(cause),

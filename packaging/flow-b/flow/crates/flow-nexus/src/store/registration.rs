@@ -1,0 +1,237 @@
+//! Register records the proof already read from the running harness. A
+//! receiving Memory does not displace a different local seat or announce a
+//! launch. It is written before the stable path can reach it.
+
+use super::*;
+use crate::{
+    binding::ChecksProcessIdentity,
+    registering::ObservedRegistration,
+    socket_link::RetargetsExistingLink,
+    store::{down::RecordsDown, metaflow::SleepsMetaflows},
+};
+
+pub(crate) trait RecordsRegistration {
+    fn record_and_retarget(
+        &self,
+        address: &Address,
+        observed: ObservedRegistration,
+        target: &Path,
+    ) -> Result<signal_flow::FlowId, String>;
+}
+
+impl RecordsRegistration for FlowStore {
+    fn record_and_retarget(
+        &self,
+        address: &Address,
+        observed: ObservedRegistration,
+        target: &Path,
+    ) -> Result<signal_flow::FlowId, String> {
+        let state_error = |error: StoreError| error.to_string();
+        let _gate = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let ObservedRegistration {
+            binding,
+            node,
+            link,
+        } = observed;
+        let id = node.flow_id.clone();
+        if !binding.process_identity.is_live_process()
+            || !binding
+                .process_identity
+                .works_in(&binding.working_directory.0)
+        {
+            return Err("the observed pane process changed".into());
+        }
+        if self
+            .configured_model(address)
+            .map_err(state_error)?
+            .as_deref()
+            != Some(binding.model_name.0.as_str())
+            || self.down(address).map_err(state_error)?.is_some()
+        {
+            return Err("the receiving address no longer admits the observed seat".into());
+        }
+
+        let role = CallerIdentity {
+            flow_id: id.clone(),
+            aspect: binding.aspect.clone(),
+            model_name: binding.model_name.clone(),
+        };
+        let prior = self.stored_metaflow(address).map_err(state_error)?;
+        let previous = self.flow_node(&id.0).map_err(state_error)?;
+        let prior_role = self.role(&id.0).map_err(state_error)?;
+        if link.target() == target {
+            // The already-completed operation is idempotent; a link alone is
+            // not proof that the receiving Memory knows the right seat.
+            let exact = previous.as_ref().is_some_and(|previous| {
+                previous.session_id == node.session_id
+                    && previous.harness_kind == node.harness_kind
+                    && previous.herdr_route_selection == node.herdr_route_selection
+                    && previous.flow_lifecycle == FlowLifecycle::Active
+            }) && prior_role.as_ref() == Some(&role)
+                && prior
+                    .as_ref()
+                    .is_some_and(|prior| prior.metaflow.state == MetaflowState::Awake(id.clone()));
+            return if exact {
+                link.retarget(target).map_err(|error| error.to_string())?;
+                Ok(id)
+            } else {
+                Err("the link already names this Nexus without the exact existing binding".into())
+            };
+        }
+        if previous.is_some()
+            || prior_role.is_some()
+            || self
+                .metaflow_awake_as(&id.0)
+                .map_err(state_error)?
+                .is_some()
+            || prior
+                .as_ref()
+                .is_some_and(|prior| prior.metaflow.state != MetaflowState::Asleep)
+            || self
+                .down_has_competing_launch(address)
+                .map_err(state_error)?
+        {
+            return Err("the receiving Memory already has a competing flow".into());
+        }
+
+        let signal_flow::HerdrRouteSelection::Available(route) = node.herdr_route_selection else {
+            return Err("the registered seat does not have an exact Herdr route".into());
+        };
+        let environment = self
+            .native_owner_environment()
+            .ok_or("native process provenance is unreadable")?;
+        let owner = NativeOwnerProof::from_binding(&binding, &environment)
+            .ok_or("the pane has no exact process provenance")?;
+        let record = FlowRecord {
+            flow_id: id.clone(),
+            flow_type: signal_flow::FlowType(format!("{:?}:{}", role.aspect, role.model_name.0)),
+            origin: node.origin,
+            session_id_option: Some(node.session_id),
+            harness_kind: node.harness_kind,
+            endpoint_selection: node.endpoint_selection,
+            flow_lifecycle: FlowLifecycle::Active,
+            generation: Generation(1),
+        };
+        let mut metaflow = prior
+            .as_ref()
+            .map(|prior| prior.metaflow.clone())
+            .unwrap_or_else(|| Metaflow {
+                address: address.clone(),
+                state: MetaflowState::Asleep,
+                past: flow_ethos::Past(vec![]),
+                queue: flow_ethos::Queue(vec![]),
+            });
+        metaflow.state = MetaflowState::Awake(id.clone());
+        metaflow.past.0.retain(|old| old != &id);
+        let commit = self
+            .engine
+            .begin_atomic_commit()
+            .assert(self.flows, record)
+            .assert(
+                self.herdr_routes,
+                FlowHerdrRouteRecord {
+                    flow_id: id.clone(),
+                    herdr_route: route,
+                },
+            )
+            .assert(
+                self.roles,
+                StoredRole {
+                    caller_identity: role,
+                },
+            )
+            .assert(
+                self.native_owner_proofs,
+                NativeOwnerProofRecord {
+                    flow_id: id.clone(),
+                    native_owner_proof: owner,
+                },
+            );
+        let commit = if prior.is_some() {
+            commit.mutate(self.metaflows, StoredMetaflow { metaflow })
+        } else {
+            commit.assert(self.metaflows, StoredMetaflow { metaflow })
+        };
+        self.commit_flow_bindings(commit).map_err(state_error)?;
+        if let Err(error) = link.retarget(target) {
+            // Restore this exact draft, never a foreign or previous seat.
+            let key = RecordKey::new(id.0.clone());
+            let undo = self
+                .engine
+                .begin_atomic_commit()
+                .retract(self.flows, key.clone())
+                .retract(self.herdr_routes, key.clone())
+                .retract(self.roles, key.clone())
+                .retract(self.native_owner_proofs, key);
+            let undo = if let Some(prior) = prior {
+                undo.mutate(self.metaflows, prior)
+            } else {
+                undo.retract(
+                    self.metaflows,
+                    RecordKey::new(FlowStore::address_record_key(address)),
+                )
+            };
+            self.commit_flow_bindings(undo).map_err(|undo| format!("socket link refused ({error}); receiving Memory could not restore its exact prior rows: {undo}"))?;
+            return Err(format!("socket link refused: {error}"));
+        }
+        Ok(id)
+    }
+}
+
+pub(crate) trait WithdrawsLocalRegistration {
+    fn withdraw_if_foreign(
+        &self,
+        address: &Address,
+        is_foreign: impl Fn(&signal_flow::FlowId) -> bool,
+    ) -> Result<bool, StoreError>;
+}
+
+impl WithdrawsLocalRegistration for FlowStore {
+    fn withdraw_if_foreign(
+        &self,
+        address: &Address,
+        is_foreign: impl Fn(&signal_flow::FlowId) -> bool,
+    ) -> Result<bool, StoreError> {
+        let _gate = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(mut row) = self.stored_metaflow(address)? else {
+            return Ok(false);
+        };
+        let id = match &row.metaflow.state {
+            MetaflowState::Awake(id) if is_foreign(id) => id.clone(),
+            MetaflowState::Asleep => {
+                // Keep historical queues from waking an address the old
+                // Nexus has withdrawn, without another ownership marker.
+                return Ok(row.metaflow.past.0.last().is_some_and(is_foreign));
+            }
+            _ => return Ok(false),
+        };
+        let key = RecordKey::new(id.0.clone());
+        let mut update = self.engine.begin_atomic_commit();
+        if self.flow(&id.0)?.is_some() {
+            update = update.retract(self.flows, key.clone());
+        }
+        if self.herdr_route(&id.0)?.is_some() {
+            update = update.retract(self.herdr_routes, key.clone());
+        }
+        if self.role(&id.0)?.is_some() {
+            update = update.retract(self.roles, key.clone());
+        }
+        if self.native_owner_proof_record(&id.0)?.is_some() {
+            update = update.retract(self.native_owner_proofs, key);
+        }
+        use super::responder_authority::StagesResponderAuthority;
+        let update = self.stage_authority_revocation(update, &id.0)?;
+        row.metaflow.state = MetaflowState::Asleep;
+        row.metaflow.past.0.retain(|old| old != &id);
+        row.metaflow.past.0.push(id);
+        self.commit_flow_bindings(update.mutate(self.metaflows, row))?;
+        self.metaflow_changes.announce();
+        Ok(true)
+    }
+}

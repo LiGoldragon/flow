@@ -1,0 +1,27 @@
+{
+  "flow": {
+    "commit": "c91bd8fa1a5b6f4e72864ac2e4a31748685d3788",
+    "repository": "flow",
+    "tree": "0075c8e90d7f3c2a3ec1cceb8b702596e1bb2b32"
+  },
+  "flow-mcp": {
+    "commit": "41ec58691ac2c0fded6ea1e50045ed7845a62d76",
+    "repository": "flow-mcp",
+    "tree": "3ae4d70202098220bcb786aa576187994b1d7eaa"
+  },
+  "ordinary-076": {
+    "commit": "b2adcb59f9f000b2cc5d5120a767fc8019d03c38",
+    "repository": "signal-flow",
+    "tree": "f0d63bbb6a5978f0dec64cae49378636d35996f3"
+  },
+  "register-meta": {
+    "commit": "84486f831a89aae9a2edcc5197418377dab8a110",
+    "repository": "meta-signal-flow",
+    "tree": "0a2b5cf02c57436afbfec23347a944ff71016529"
+  },
+  "signal-flow": {
+    "commit": "5bb4953c0806bb6fc696ab84d9ceb83747a19e2c",
+    "repository": "signal-flow",
+    "tree": "a35740adcbb6b36deab0344c7b844fabd62332ed"
+  }
+}

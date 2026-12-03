@@ -360,6 +360,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
             &envelope.input,
             meta_signal_flow::Input::ConfigureSocketLink(_)
                 | meta_signal_flow::Input::SocketLinkConfiguration
+                | meta_signal_flow::Input::Register(_)
         ) {
             return self.nexus.dispatch_meta_serially(envelope.input, None)
                 .reply(Completion::NoPostReplyWork);

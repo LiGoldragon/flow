@@ -1163,6 +1163,62 @@ impl VerifiesFlowClaim for HerdrCli {
     }
 }
 
+/// Look up an already claimed alias from the full native session. Unlike
+/// launch and Adopt, this does not run the claim helper or allocate an id.
+pub(crate) trait FindsExistingClaim {
+    fn existing_claim(
+        &self,
+        native_session: &str,
+    ) -> std::io::Result<Option<(signal_flow::FlowId, HarnessKind)>>;
+}
+
+impl FindsExistingClaim for HerdrCli {
+    fn existing_claim(
+        &self,
+        native_session: &str,
+    ) -> std::io::Result<Option<(signal_flow::FlowId, HarnessKind)>> {
+        use crate::herdr::launch::ClaimsNativeIdentity;
+        use std::io::{Error, ErrorKind};
+        let identity = Self::canonical_native_identity(native_session);
+        if identity.len() != 32 || !identity.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "not a full native session",
+            ));
+        }
+        let mut found = None;
+        for entry in fs::read_dir(self.flows_root.current().as_ref())? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(alias) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix('.'))
+                .and_then(|name| name.strip_suffix(".flow-id"))
+            else {
+                continue;
+            };
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let marker = fs::read_to_string(entry.path())?;
+            let Some(claim) = FlowClaim::decode(&marker) else {
+                continue;
+            };
+            if claim.identity != identity || claim.alias != alias {
+                continue;
+            }
+            if found.is_some() {
+                return Err(Error::new(
+                    ErrorKind::InvalidData,
+                    "native session has multiple aliases",
+                ));
+            }
+            found = Some((signal_flow::FlowId(claim.alias), claim.harness_kind));
+        }
+        Ok(found)
+    }
+}
+
 struct FlowClaim {
     harness_kind: HarnessKind,
     identity: String,
@@ -1392,6 +1448,43 @@ mod tests {
         }]}}});
         assert!(snapshot.has_route(&route(), &HarnessKind::Claude));
         assert!(idle(&snapshot));
+    }
+
+    #[test]
+    fn registration_reads_a_lengthened_exact_claim_without_allocating_an_alias() {
+        use super::FindsExistingClaim;
+        use std::fs;
+
+        let root = tempfile::tempdir().unwrap();
+        let herdr = HerdrCli::at(root.path().join("not-executed"), root.path().to_owned());
+        let native = "019ad2f1-7c3e-7000-8a1b-c2d3e4f5a6b7";
+        let alias = "019ad2f";
+        let marker = root.path().join(format!(".{alias}.flow-id"));
+        assert_eq!(herdr.existing_claim(native).unwrap(), None);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+        fs::write(
+            &marker,
+            format!(
+                "version=1\nharness=codex\nidentity={}\nalias={alias}\n",
+                native.replace('-', "")
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            herdr.existing_claim(native).unwrap(),
+            Some((signal_flow::FlowId(alias.to_owned()), HarnessKind::Codex))
+        );
+        assert!(herdr.existing_claim("019ad2").is_err());
+        let duplicate = "019ad2f1";
+        fs::write(
+            root.path().join(format!(".{duplicate}.flow-id")),
+            format!(
+                "version=1\nharness=codex\nidentity={}\nalias={duplicate}\n",
+                native.replace('-', "")
+            ),
+        )
+        .unwrap();
+        assert!(herdr.existing_claim(native).is_err());
     }
 
     #[test]

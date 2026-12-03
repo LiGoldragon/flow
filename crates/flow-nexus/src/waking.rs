@@ -1705,6 +1705,12 @@ impl RefreshesMetaflows for RunningNexus {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let _authority = self.store.effect_epochs.enter(address);
+        use crate::registering::ObservesForeignRegistration;
+        match self.observes_foreign_registration(address) {
+            Ok(false) => {}
+            Ok(true) => return Output::RefreshRejected(RefreshRejection::NotAwake),
+            Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
+        }
         match self.store.down(address) {
             Ok(None) => {}
             Ok(Some(_)) => return Output::RefreshRejected(RefreshRejection::NotAwake),
@@ -2600,6 +2606,10 @@ impl DrainsHeldSeats for RunningNexus {
                 Ok(None) => {}
                 Ok(Some(_)) => return Outcome::Failed(Failed_Data::NotAwake),
                 Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+            }
+            use crate::registering::ObservesForeignRegistration;
+            if !matches!(self.observes_foreign_registration(&address), Ok(false)) {
+                return Outcome::Failed(Failed_Data::NotAwake);
             }
             if self.permaflow_held(address.clone()) || self.held() {
                 return Outcome::Drained(Vec::new());

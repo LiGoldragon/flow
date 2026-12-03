@@ -1,5 +1,5 @@
-//! Launch publication only: a new flow gets a stable socket path before
-//! its harness first uses it. An existing link is never moved by launch.
+//! A new launch publishes the stable path. Register alone can retarget an
+//! existing link, and neither operation changes the running harness.
 use flow_ethos::{FlowId, socket_link::NamesSocketLink};
 use std::{
     fs,
@@ -66,6 +66,87 @@ impl LinksOrdinarySocket for LaunchSockets {
             directory: directory.clone(),
             view,
         }))
+    }
+}
+
+/// The observed stable path and its target. This is a snapshot, not an
+/// interprocess lease: a different Nexus may still have effects in flight.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ExistingSocketLink {
+    path: PathBuf,
+    target: PathBuf,
+}
+
+pub(crate) trait ObservesSocketLinks {
+    fn existing_link(&self, flow_id: &FlowId) -> io::Result<ExistingSocketLink>;
+}
+
+impl ObservesSocketLinks for LaunchSockets {
+    fn existing_link(&self, flow_id: &FlowId) -> io::Result<ExistingSocketLink> {
+        let path = self
+            .directory
+            .as_deref()
+            .and_then(|directory| flow_id.socket_link_in(directory))
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "no configured link path")
+            })?;
+        SocketAddr::from_pathname(&path)?;
+        let target = fs::read_link(&path)?;
+        if !target.is_absolute() || target == path {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the existing link does not name a different absolute path",
+            ));
+        }
+        Ok(ExistingSocketLink { path, target })
+    }
+}
+
+pub(crate) trait RetargetsExistingLink {
+    fn target(&self) -> &Path;
+    fn retarget(self, receiving_socket: &Path) -> io::Result<()>;
+}
+
+impl RetargetsExistingLink for ExistingSocketLink {
+    fn target(&self) -> &Path {
+        &self.target
+    }
+
+    fn retarget(self, receiving_socket: &Path) -> io::Result<()> {
+        use std::os::unix::fs::FileTypeExt;
+        if !receiving_socket.is_absolute()
+            || receiving_socket == self.path
+            || !fs::symlink_metadata(receiving_socket)?
+                .file_type()
+                .is_socket()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the receiving path is not an absolute ordinary socket",
+            ));
+        }
+        SocketAddr::from_pathname(receiving_socket)?;
+        let parent = self.path.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "link has no parent directory")
+        })?;
+        let staging = tempfile::tempdir_in(parent)?;
+        // The temporary object is on the same filesystem as the link. It
+        // never names a third-party path for cleanup.
+        let replacement =
+            staging.path().join(self.path.file_name().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "link has no filename")
+            })?);
+        symlink(receiving_socket, &replacement)?;
+        if fs::read_link(&self.path)? != self.target {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "the observed socket link changed before retargeting",
+            ));
+        }
+        if self.target == receiving_socket {
+            return Ok(());
+        }
+        fs::rename(replacement, self.path)
     }
 }
 
@@ -140,6 +221,41 @@ mod tests {
         fs::write(&regular, b"not a link").unwrap();
         assert!(links.publish_link(&second, &target).is_err());
         assert_eq!(fs::read(&regular).unwrap(), b"not a link");
+    }
+
+    #[test]
+    fn handoff_retargets_an_existing_path_and_leaves_connections_open() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("old.sock");
+        let new = root.path().join("new.sock");
+        let first = UnixListener::bind(&old).unwrap();
+        let second = UnixListener::bind(&new).unwrap();
+        let id = FlowId("831cdf1".into());
+        let missing = FlowId("831cdf2".into());
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            mcp: None,
+        };
+        assert!(links.existing_link(&missing).is_err());
+        let path = links.publish_link(&id, &old).unwrap();
+        let mut client = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let (mut old_peer, _) = first.accept().unwrap();
+        let observed = links.existing_link(&id).unwrap();
+        let stale = links.existing_link(&id).unwrap();
+        assert_eq!(observed.target(), old);
+        observed.retarget(&new).unwrap();
+        assert!(stale.retarget(&old).is_err());
+        assert_eq!(fs::read_link(&path).unwrap(), new);
+        let _new_client = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        second.accept().unwrap();
+        client.write_all(b"still connected").unwrap();
+        let mut received = [0; 15];
+        std::io::Read::read_exact(&mut old_peer, &mut received).unwrap();
+        assert_eq!(&received, b"still connected");
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, b"not a link").unwrap();
+        assert!(links.existing_link(&id).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"not a link");
     }
 
     #[test]

@@ -226,6 +226,15 @@ impl crate::generated::overriding::AdmitsPermaflowControl for RunningNexus {
         let Some(address) = address else {
             return Ok(None);
         };
+        use crate::registering::ObservesForeignRegistration;
+        if self
+            .observes_foreign_registration(&address)
+            .map_err(|error| {
+                Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
+            })?
+        {
+            return Err(Output::Refused(Refused_Data::UnknownAddress(address)));
+        }
         let effect = self.waking.effect(address.clone());
         if self.permaflow_held(address.clone()) {
             return Err(Output::Refused(Refused_Data::PermaflowHeld(address)));

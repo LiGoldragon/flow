@@ -96,6 +96,7 @@ pub mod performing;
 pub mod place;
 pub mod placed_socket;
 pub mod reaping;
+mod registering;
 pub mod reporting;
 pub mod request_waking;
 pub mod rest_watching;
@@ -1048,6 +1049,11 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
                 "Current owner at this place is unresolved".into(),
             ))
         };
+        use crate::registering::ObservesForeignRegistration;
+        if nexus.observes_foreign_registration(address).map_err(refused)? {
+            return Ok(Current_Data::Down);
+        }
+
         if nexus
             .store
             .disputed_address(address)
@@ -1403,6 +1409,17 @@ struct MetaCall<'nexus> {
 }
 
 impl meta_signal_flow::Answering for MetaCall<'_> {
+    fn register(
+        &self,
+        register: &meta_signal_flow::Register_Data,
+    ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
+        use crate::registering::RegistersRunningSession;
+        match self.nexus.register_running_session(&register.address, &register.session) {
+            meta_signal_flow::Output::Registered(id) => Ok(id),
+            refusal => Err(refusal),
+        }
+    }
+
     fn configure_socket_link(
         &self,
         change: &meta_signal_flow::SocketLinkChange,
@@ -3845,6 +3862,7 @@ impl DispatchesSerially for RunningNexus {
             meta_signal_flow::Input::ForceAssign(_)
                 | meta_signal_flow::Input::ConfigureSocketLink(_)
                 | meta_signal_flow::Input::SocketLinkConfiguration
+                | meta_signal_flow::Input::Register(_)
         ) {
             return self.dispatch_meta_from(query, resolver);
         }
@@ -6792,6 +6810,69 @@ printf 'cccccc\n'
         use crate::store::ReadsFlowRows as _;
         let rows = fixture.nexus.store.flow_nodes().expect("Flow rows read");
         assert_eq!(rows[0].flow_lifecycle, FlowLifecycle::Pending);
+    }
+
+    #[test]
+    fn observed_registration_moves_the_link_and_only_the_old_local_binding() {
+        use crate::store::ReadsFlowRows;
+        use crate::binding::ChecksProcessIdentity;
+        use crate::registering::{ObservedRegistration, ObservesForeignRegistration};
+        use crate::socket_link::{LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks};
+        use crate::store::metaflow::SeedsMetaflow;
+        use crate::store::registration::RecordsRegistration;
+        use crate::store::socket_links::ConfiguresSocketLinks;
+
+        let mut old = NexusFixture::new();
+        let new = NexusFixture::new();
+        let links = tempfile::tempdir().unwrap();
+        let source = links.path().join("old.sock");
+        let target = links.path().join("new.sock");
+        let _old_listener = UnixListener::bind(&source).unwrap();
+        let _new_listener = UnixListener::bind(&target).unwrap();
+        old.nexus.herdr.ordinary_socket = source.clone();
+        let link_settings = LaunchSockets { directory: Some(links.path().to_owned()), mcp: None };
+        old.nexus.store.configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(links.path().to_string_lossy().into_owned()),
+        ))).unwrap();
+        configure_existing_binding_model(&new);
+        let address = signal_flow::Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("registerSeat".into()),
+            model: Model::Sol,
+        };
+        let node = old.node();
+        let id = node.flow_id.clone();
+        old.nexus.store.register_flow(node.clone()).unwrap();
+        old.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            address: address.clone(),
+            state: flow_ethos::State::Awake(id.clone()),
+            past: flow_ethos::Past(vec![]),
+            queue: flow_ethos::Queue(vec![]),
+        });
+        let mut binding = existing_binding(&id.0, "w1:p3");
+        binding.native_session_id = signal_flow::NativeSessionId(node.session_id.0.clone());
+        let process = binding.process_identity.clone();
+        let path = link_settings.publish_link(&id, &source).unwrap();
+        assert!(!old.nexus.observes_foreign_registration(&address).unwrap());
+        let read = || ObservedRegistration {
+            binding: binding.clone(),
+            node: node.clone(),
+            link: link_settings.existing_link(&id).unwrap(),
+        };
+        // A non-socket target must not leave a receiving row behind.
+        let regular = links.path().join("not-a-socket");
+        fs::write(&regular, b"regular").unwrap();
+        assert!(new.nexus.store.record_and_retarget(&address, read(), &regular).is_err());
+        assert_eq!(fs::read_link(&path).unwrap(), source);
+        assert!(new.nexus.store.flow_node(&id.0).unwrap().is_none());
+
+        assert_eq!(new.nexus.store.record_and_retarget(&address, read(), &target).unwrap(), id);
+        assert!(old.nexus.store.flow_node(&id.0).unwrap().is_some());
+        assert!(old.nexus.observes_foreign_registration(&address).unwrap());
+        assert!(old.nexus.store.flow_node(&id.0).unwrap().is_none());
+        assert!(new.nexus.store.flow_node(&id.0).unwrap().is_some());
+        assert_eq!(fs::read_link(&path).unwrap(), target);
+        assert!(process.is_live_process());
     }
 
     #[test]

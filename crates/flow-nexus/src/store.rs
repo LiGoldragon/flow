@@ -68,6 +68,7 @@ pub(crate) mod pending_handover;
 pub(crate) mod pending_reap;
 pub(crate) mod queue_delivery;
 pub(crate) mod reap_upgrade;
+pub(crate) mod registration;
 pub mod recipient_retries;
 pub(crate) mod recovery_upgrade;
 pub(crate) mod refresh_caller_upgrade;

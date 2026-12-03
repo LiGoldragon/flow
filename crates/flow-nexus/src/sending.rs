@@ -397,8 +397,9 @@ impl FindsSendRecipient for RunningNexus {
         use crate::store::RecordsLaunchOutcome;
         use crate::store::down::RecordsDown;
         use crate::store::successor::SuccessionCause;
+        use crate::registering::ObservesForeignRegistration;
         use crate::waking::HoldsWakingMetaflows;
-        if self.store.down(address)?.is_some() {
+        if self.observes_foreign_registration(address)? || self.store.down(address)?.is_some() {
             return Ok(None);
         }
         let running = self.confirmed_running_recipient(address)?;
@@ -1140,7 +1141,7 @@ impl GathersSeatEvidence for RunningNexus {
 }
 
 /// The Claude process a pane's agent runs, read from its foreground.
-trait ReadsClaudeSeat {
+pub(crate) trait ReadsClaudeSeat {
     /// The one foreground process of `route` Claude keeps a session file
     /// for, with that session, which agrees with the session Herdr reports
     /// when it reports one; else, with no such file, the one foreground
@@ -1149,7 +1150,7 @@ trait ReadsClaudeSeat {
 }
 
 /// The route of the agent a session snapshot shows.
-trait RoutesAgent {
+pub(crate) trait RoutesAgent {
     fn agent_route(&self, herdr_session_name: &str) -> HerdrRoute;
 }
 

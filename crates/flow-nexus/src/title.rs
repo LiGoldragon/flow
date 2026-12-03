@@ -10,7 +10,7 @@
 
 use datom_codec::Datomizable;
 use protos::{Compactable, Protosizable};
-use signal_flow::LaunchProfile;
+use signal_flow::{Address, LaunchProfile};
 use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
@@ -51,6 +51,12 @@ pub trait TitlesFlow {
 
 impl TitlesFlow for LaunchProfile {
     fn native_title(&self, flow_id: &str) -> Result<NativeTitle, TitleRefused> {
+        self.address.native_title(flow_id)
+    }
+}
+
+impl TitlesFlow for Address {
+    fn native_title(&self, flow_id: &str) -> Result<NativeTitle, TitleRefused> {
         if flow_id.len() < 6
             || !flow_id
                 .bytes()
@@ -59,9 +65,9 @@ impl TitlesFlow for LaunchProfile {
             return Err(TitleRefused::InvalidFlowId);
         }
         let seat = TitledSeat {
-            aspect: self.address.aspect.display_spelling(),
-            topic: self.address.topic.clone().0,
-            model: self.address.model.display_spelling(),
+            aspect: self.aspect.display_spelling(),
+            topic: self.topic.clone().0,
+            model: self.model.display_spelling(),
             flow_id: flow_id.into(),
         };
         Ok(NativeTitle(seat.datomize(Vec::new()).protosize().compact()))

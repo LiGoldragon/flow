@@ -85,7 +85,7 @@ impl EncodesIncumbentReply for current::Output {
                 DebugDeliveryRejected, WithdrawRejected, AbandonQueueDeliveryRejected,
                 ParkedLaunchReleaseRejected,
             ];
-            absent: [ForceAssigned, ForceAssignRejected, SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused];
+            absent: [ForceAssigned, ForceAssignRejected, SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused, Registered];
         );
         rkyv::to_bytes::<Error>(&reply)
             .map(|bytes| bytes.to_vec())

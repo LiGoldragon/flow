@@ -1,0 +1,81 @@
+use signal_flow::{Contracted, ETHOS, Handshake, HandshakeReceipt, HandshakeRejection, Input};
+
+#[test]
+fn a_peer_built_from_this_source_is_greeted() {
+    let digest = Input::contract_digest();
+    assert_eq!(digest, Handshake::of_source(ETHOS).contract_digest);
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(ETHOS)),
+        HandshakeReceipt::Greeted(digest)
+    );
+}
+
+#[test]
+fn a_peer_built_from_another_source_is_refused_with_this_digest() {
+    let older = format!("{ETHOS}\n");
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(&older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}
+
+/// A peer built on signal-flow 67.0.0 greets with 67's digest and is
+/// refused with 0.68's, before any of its inputs is read.
+#[test]
+fn a_signal_flow_67_peer_is_refused_with_this_digest() {
+    let older = include_str!("fixtures/signal-flow-67.ethos");
+    assert_ne!(Handshake::of_source(older), Input::greeting());
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}
+
+/// A peer built on signal-flow 0.68.0, whose NotYet named no hold, greets
+/// with 0.68's digest and is refused with 0.69's, before any of its inputs
+/// is read.
+#[test]
+fn a_signal_flow_0_68_peer_is_refused_with_this_digest() {
+    let older = include_str!("fixtures/signal-flow-0.68.ethos");
+    assert_ne!(Handshake::of_source(older), Input::greeting());
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}
+
+/// A peer built on signal-flow 0.69.0 is refused before it can send an old
+/// output discriminant that 0.70 shifted by pairing SnapshotSends.
+#[test]
+fn a_signal_flow_0_69_peer_is_refused_before_shifted_outputs_are_read() {
+    let older = include_str!("fixtures/signal-flow-0.69.ethos");
+    assert_ne!(Handshake::of_source(older), Input::greeting());
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}
+
+/// The greeting a peer writes is the rkyv archive of its Handshake, and it
+/// reads the receipt back the same way.
+#[test]
+fn the_greeting_and_its_receipt_round_trip_as_frames() {
+    let greeting = Input::greeting();
+    let frame = rkyv::to_bytes::<rkyv::rancor::Error>(&greeting).unwrap();
+    let read = rkyv::from_bytes::<Handshake, rkyv::rancor::Error>(&frame).unwrap();
+    assert_eq!(read, greeting);
+    let receipt = Input::receipt(&read);
+    let frame = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<HandshakeReceipt, rkyv::rancor::Error>(&frame).unwrap(),
+        HandshakeReceipt::Greeted(Input::contract_digest())
+    );
+}

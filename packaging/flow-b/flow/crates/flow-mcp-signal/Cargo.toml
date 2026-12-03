@@ -1,0 +1,19 @@
+[package]
+name = "flow-mcp-signal"
+version = "0.2.1"
+edition.workspace = true
+
+[features]
+datom = ["dep:datom-codec", "dep:protos", "signal-flow/datom", "meta-signal-flow/datom"]
+
+[dependencies]
+signal-flow.workspace = true
+flow-ethos.workspace = true
+meta-signal-flow.workspace = true
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "6d4eb74", default-features = false }
+rkyv.workspace = true
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526", optional = true }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598", optional = true }
+
+[build-dependencies]
+ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "f23eacf" }

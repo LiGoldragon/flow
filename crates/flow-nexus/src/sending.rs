@@ -45,7 +45,10 @@ use signal_flow::{
     Output, PrivateSendResponse, Process, Refusal, Request, SendPayloadSize, SendRequest,
     SendableMessage, SentBy, StartRejection, Unknown_Data,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{
+    MutexGuard,
+    atomic::{AtomicU64, Ordering},
+};
 
 /// Flow's maximum UTF-8 byte length for one rendered native Send prompt.
 pub const MAX_SEND_PAYLOAD_BYTES: usize = 64 * 1024;
@@ -200,6 +203,46 @@ pub struct SendAnswer {
     pub(crate) _pending_answer: Option<crate::store::logical_delivery::PendingAnswerHold>,
 }
 
+/// The holds that belong to one admitted Send through the response write.
+pub(crate) struct SendCompletion {
+    pub(crate) pending: PendingSend,
+    pub(crate) pending_answer: Option<crate::store::logical_delivery::PendingAnswerHold>,
+}
+
+pub(crate) trait CompletesAdmittedSends {
+    fn complete_sends(&self, sends: impl IntoIterator<Item = SendCompletion>);
+}
+
+impl CompletesAdmittedSends for RunningNexus {
+    fn complete_sends(&self, sends: impl IntoIterator<Item = SendCompletion>) {
+        use crate::waking::SleepsAndWakesSeats;
+        let mut recipients = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        {
+            // Release all reply holds as one visibility turn. Otherwise a
+            // background drain could type a proper prefix of this batch.
+            let _turn = self
+                .dispatch_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for SendCompletion {
+                pending,
+                pending_answer,
+            } in sends
+            {
+                drop(pending_answer);
+                drop(pending.pane_input);
+                if seen.insert(pending.address.clone()) {
+                    recipients.push(pending.address);
+                }
+            }
+        }
+        for recipient in recipients {
+            self.drain_awake(&recipient);
+        }
+    }
+}
+
 impl From<PrivateSendResponse> for SendAnswer {
     fn from(private_response: PrivateSendResponse) -> Self {
         Self {
@@ -271,11 +314,9 @@ pub trait SendsRequests {
 impl SendsRequests for RunningNexus {
     #[cfg(test)]
     fn send_request(&self, send: SendRequest, peer: Option<&Process>) -> SendAnswer {
-        self.answer_send(
-            send,
-            MessageCaller::Process(peer),
-            SendResponseBoundary::NativeDelivery,
-        )
+        let caller = MessageCaller::Process(peer);
+        let sender = ObservedSendCaller::new(self, caller);
+        self.answer_send(send, &sender, SendResponseBoundary::NativeDelivery, None)
     }
 
     fn admit_ordinary_send(&self, send: SendRequest, peer: Option<&Process>) -> SendAnswer {
@@ -533,11 +574,140 @@ impl FindsSendRecipient for RunningNexus {
 /// completion owns wake/drain, not the caller's wait.
 pub(crate) trait AdmitsOrdinarySend {
     fn admit_send_from(&self, send: SendRequest, caller: MessageCaller<'_>) -> SendAnswer;
+    fn admit_sends_from(
+        &self,
+        sends: impl IntoIterator<Item = SendRequest>,
+        caller: MessageCaller<'_>,
+    ) -> Vec<SendAnswer>;
 }
 
 impl AdmitsOrdinarySend for RunningNexus {
     fn admit_send_from(&self, send: SendRequest, caller: MessageCaller<'_>) -> SendAnswer {
-        self.answer_send(send, caller, SendResponseBoundary::Admission)
+        let sender = ObservedSendCaller::new(self, caller);
+        self.answer_send(send, &sender, SendResponseBoundary::Admission, None)
+    }
+
+    fn admit_sends_from(
+        &self,
+        sends: impl IntoIterator<Item = SendRequest>,
+        caller: MessageCaller<'_>,
+    ) -> Vec<SendAnswer> {
+        let sender = ObservedSendCaller::new(self, caller);
+        // The batch has a single admission turn, not a single outcome.
+        // Each Send still takes its usual path, but neither a drain nor
+        // another Send can insert a queue boundary between its items.
+        let turn = self
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        sends
+            .into_iter()
+            .map(|send| {
+                self.answer_send(send, &sender, SendResponseBoundary::Admission, Some(&turn))
+            })
+            .collect()
+    }
+}
+
+/// A whole ordinary reply and the admitted work that leaves after its
+/// write. An unrepresentable observation suppresses the reply, not the work.
+pub(crate) struct BatchSend {
+    pub(crate) reached: Option<Vec<signal_flow::Reached>>,
+    pub(crate) completion: Vec<SendCompletion>,
+}
+
+pub(crate) trait AdmitsSeveralSends {
+    fn admit_several(
+        &self,
+        written: Vec<signal_flow::Sending>,
+        caller: MessageCaller<'_>,
+    ) -> BatchSend;
+}
+
+impl AdmitsSeveralSends for RunningNexus {
+    fn admit_several(
+        &self,
+        written: Vec<signal_flow::Sending>,
+        caller: MessageCaller<'_>,
+    ) -> BatchSend {
+        use signal_flow::Sending;
+        let sends = written.into_iter().flat_map(|sending| match sending {
+            Sending::ToOne(send) => vec![send],
+            Sending::ToSeveral(sending) => sending
+                .address_vector
+                .into_iter()
+                .map(|address| SendRequest {
+                    address,
+                    sendable_message: sending.sendable_message.clone(),
+                })
+                .collect(),
+        });
+        let appended = self.admit_sends_from(sends, caller);
+        let mut reached = Some(Vec::with_capacity(appended.len()));
+        let mut completion = Vec::new();
+        for answer in appended {
+            if let Some(projected) = answer.private_response.reached() {
+                if let Some(reached) = &mut reached {
+                    reached.push(projected);
+                }
+            } else {
+                reached = None;
+            }
+            if let Some(pending) = answer.pending {
+                completion.push(SendCompletion {
+                    pending,
+                    pending_answer: answer._pending_answer,
+                });
+            }
+        }
+        BatchSend {
+            reached,
+            completion,
+        }
+    }
+}
+
+trait ProjectsBatchAdmission {
+    fn reached(&self) -> Option<signal_flow::Reached>;
+}
+
+impl ProjectsBatchAdmission for PrivateSendResponse {
+    fn reached(&self) -> Option<signal_flow::Reached> {
+        use crate::message_projection::ProjectsRefusal;
+        use signal_flow::{Reached, SendFailure, SendFailureReason};
+        Some(match self {
+            Self::SendAccepted(accepted) => Reached::Sent(accepted.request_id.clone()),
+            Self::Sent(kept) => Reached::Sent(kept.request_id.clone()),
+            Self::Down(address) => Reached::Down(address.clone()),
+            Self::Refused(refusal)
+            | Self::Failed(SendFailure::Unadmitted(SendFailureReason::Refused(refusal))) => {
+                Reached::Refused(refusal.visible_refusal())
+            }
+            // The ordinary admission path does not await a native attempt.
+            // Should it ever yield other evidence, neither a fabricated
+            // Down nor a per-address refusal is a faithful reply.
+            Self::Failed(_) => return None,
+        })
+    }
+}
+
+struct ObservedSendCaller<'a> {
+    caller: MessageCaller<'a>,
+    sender: Result<SentBy, Box<Output>>,
+}
+
+trait ObservesSendCaller<'a> {
+    fn new(nexus: &RunningNexus, caller: MessageCaller<'a>) -> Self;
+}
+
+impl<'a> ObservesSendCaller<'a> for ObservedSendCaller<'a> {
+    fn new(nexus: &RunningNexus, caller: MessageCaller<'a>) -> Self {
+        // Read the sender before admission, including when a held refresh
+        // can commit a successor while this call waits for its turn.
+        Self {
+            caller,
+            sender: nexus.message_sender(caller),
+        }
     }
 }
 
@@ -551,8 +721,9 @@ trait AnswersSend {
     fn answer_send(
         &self,
         send: SendRequest,
-        caller: MessageCaller<'_>,
+        sender: &ObservedSendCaller<'_>,
         boundary: SendResponseBoundary,
+        batch_turn: Option<&MutexGuard<'_, ()>>,
     ) -> SendAnswer;
 }
 
@@ -560,24 +731,23 @@ impl AnswersSend for RunningNexus {
     fn answer_send(
         &self,
         send: SendRequest,
-        caller: MessageCaller<'_>,
+        sender: &ObservedSendCaller<'_>,
         boundary: SendResponseBoundary,
+        batch_turn: Option<&MutexGuard<'_, ()>>,
     ) -> SendAnswer {
         let abrupt = !matches!(&send.sendable_message, SendableMessage::Soft(_));
-        // The sender is read when the Send arrives. A refresh may hold the
-        // address until its successor is committed; that transition cannot
-        // make the already-arrived caller cease to be this request's sender.
-        let observed_sender = self.message_sender(caller);
+        let observed_sender = &sender.sender;
         // The sender the outcome is recorded with: Unknown when it could
         // not be read.
         let recorded_sender = observed_sender.clone().unwrap_or(SentBy::Unknown);
         let mut recipient = Some(send.address.clone());
         let mut pending_answer = None;
         let mut answer = (|| -> SendAnswer {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let _turn = batch_turn.is_none().then(|| {
+                self.dispatch_gate
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+            });
             // The recipient's topic is input, checked before anything else:
             // an uncapitalized camelCase identifier, kept as written.
             {
@@ -794,7 +964,7 @@ impl AnswersSend for RunningNexus {
         use sha2::{Digest, Sha256};
         let digest_text = send.datomize(Vec::new()).protosize().compact();
         let request_digest = format!("{:x}", Sha256::digest(digest_text.as_bytes()));
-        let peer = match caller {
+        let peer = match sender.caller {
             MessageCaller::Process(peer) | MessageCaller::Flow(_, peer) => peer,
         };
         match self.store.record_send_outcome(

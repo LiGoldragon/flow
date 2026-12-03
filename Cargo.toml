@@ -3,7 +3,7 @@ members = ["crates/flow-defaults", "crates/flow-native", "crates/flow-ethos", "c
 resolver = "3"
 
 [workspace.package]
-version = "0.71.0"
+version = "0.72.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -17,7 +17,7 @@ flow-ethos = { path = "crates/flow-ethos", default-features = false, features = 
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 serde_json = "1"
 thiserror = "2"
-signal-flow = { git = "https://github.com/LiGoldragon/signal-flow", rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38" }
+signal-flow = { path = "../signal-flow" }
 meta-signal-flow = { path = "../register-meta" }
 # The incumbent daemon's exact meta contract, retained as a separate dependency.
 incumbent-meta = { package = "meta-signal-flow", git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "e7ab5a55ba422d1e4ba8d99e15ffd18fc97cfd83", default-features = false, features = ["datom"] }
@@ -27,3 +27,7 @@ incumbent-meta = { package = "meta-signal-flow", git = "https://github.com/LiGol
 # type has one Cargo package identity during the Flow workspace build.
 [patch."https://github.com/LiGoldragon/flow"]
 flow-ethos = { path = "crates/flow-ethos" }
+
+# Keep the private ordinary and the paired meta contracts nominally aligned.
+[patch."https://github.com/LiGoldragon/signal-flow"]
+signal-flow = { path = "../signal-flow" }

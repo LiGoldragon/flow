@@ -4,7 +4,10 @@
 
 use super::*;
 use crate::peer::NamesResolverProcess;
-use crate::sending::{AdmitsOrdinarySend, AttributesMessages, MessageCaller};
+use crate::sending::{
+    AdmitsOrdinarySend, AdmitsSeveralSends, AttributesMessages, CompletesAdmittedSends,
+    MessageCaller, SendCompletion,
+};
 use crate::store::metaflow::BoundCaller;
 
 /// Kernel process evidence stays kernel-owned. Only the tagged entrance
@@ -65,6 +68,7 @@ struct FlowConnectionAdapter<'a> {
 enum ReplyOutput {
     Ordinary(Box<Output>),
     Meta(Box<meta_signal_flow::Output>),
+    Unwritten(String),
 }
 
 struct Reply {
@@ -89,10 +93,7 @@ enum PostReplyOperation {
         event: signal_flow::Event,
         attribution: crate::reporting::ReportAttribution,
     },
-    SendAdmitted(
-        crate::sending::PendingSend,
-        Option<crate::store::logical_delivery::PendingAnswerHold>,
-    ),
+    SendsAdmitted(Vec<SendCompletion>),
     DrainAwake(signal_flow::Address),
     SettleThenBoundExisting(Option<signal_flow::FlowId>),
 }
@@ -259,13 +260,32 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 };
                 return answer.response.reply(completion);
             }
+            Input::SendSeveral(written) => {
+                let batch = nexus.admit_several(written, caller.message());
+                let output = match batch.reached {
+                    Some(reached) => ReplyOutput::Ordinary(Box::new(Output::SentSeveral(reached))),
+                    None => ReplyOutput::Unwritten(
+                        "batch admission returned an observation outside the reply contract".into(),
+                    ),
+                };
+                return Serving::Reply(Box::new(Reply {
+                    output,
+                    completion: Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(
+                        batch.completion,
+                    )),
+                }));
+            }
             Input::Send(send) => {
                 let answer = nexus.admit_send_from(send, caller.message());
                 let completion = match answer.pending {
-                    Some(pending) => Completion::AfterAnyWrite(PostReplyOperation::SendAdmitted(
-                        pending,
-                        answer._pending_answer,
-                    )),
+                    Some(pending) => {
+                        Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(vec![
+                            SendCompletion {
+                                pending,
+                                pending_answer: answer._pending_answer,
+                            },
+                        ]))
+                    }
                     None => Completion::NoPostReplyWork,
                 };
                 return answer.response.reply(completion);
@@ -435,11 +455,7 @@ impl PerformsPostReply for PostReplyOperation {
                     );
                 }
             }
-            Self::SendAdmitted(pending, answer) => {
-                drop(answer);
-                drop(pending.pane_input);
-                nexus.drain_awake(&pending.address);
-            }
+            Self::SendsAdmitted(sends) => nexus.complete_sends(sends),
             Self::DrainAwake(address) => nexus.drain_awake(&address),
             Self::SettleThenBoundExisting(bound) => {
                 nexus.settle_stops_at_confirmation();
@@ -577,6 +593,7 @@ impl WritesAdaptedReply for Connection {
             ReplyOutput::Meta(output) => connection
                 .entrance
                 .meta_reply(&mut connection.peer, &output),
+            ReplyOutput::Unwritten(error) => Err(error),
         };
         drop(connection);
         reply.completion.complete(written, perform)

@@ -1011,6 +1011,74 @@ fn a_result_goes_to_the_requests_sender_whatever_address_it_names() {
     );
 }
 
+#[test]
+fn send_several_retains_a_kept_answer_and_groups_by_effective_recipient() {
+    use crate::sending::{AdmitsSeveralSends, MessageCaller};
+    use signal_flow::{Reached, SendableMessage, SendableRequest, Sending};
+
+    let fixture = NexusFixture::new();
+    let asker = at("batchAsker");
+    let answerer = at("batchAnswerer");
+    let written = at("batchWritten");
+    for address in [&asker, &answerer, &written] {
+        running(&fixture, address);
+    }
+    let routed = admitted(
+        &fixture,
+        &answerer,
+        SentBy::Sender(asker.clone()),
+        Request::Question("Does this route?".into()),
+    );
+    delivered(&fixture, &answerer, &routed);
+    let kept = admitted(
+        &fixture,
+        &answerer,
+        SentBy::Unbound,
+        Request::Question("Does this stay?".into()),
+    );
+    delivered(&fixture, &answerer, &kept);
+
+    let batch = fixture.nexus.admit_several(
+        vec![
+            Sending::ToOne(answer_to(&written, &routed.request_id)),
+            Sending::ToOne(answer_to(&written, &kept.request_id)),
+            Sending::ToOne(SendRequest {
+                address: asker.clone(),
+                sendable_message: SendableMessage::Soft(SendableRequest::Notice(
+                    "Same recipient".into(),
+                )),
+            }),
+        ],
+        MessageCaller::Process(None),
+    );
+    let reached = batch.reached.expect("all outcomes represented");
+    let [
+        Reached::Sent(first),
+        Reached::Sent(stayed),
+        Reached::Sent(last),
+    ] = reached.as_slice()
+    else {
+        panic!("wrong admissions: {reached:?}");
+    };
+    assert_eq!(stayed, &kept.request_id);
+    assert!(queued(&fixture, &answerer).is_empty());
+    assert!(queued(&fixture, &written).is_empty());
+    let queue = queued(&fixture, &asker);
+    assert_eq!(queue.len(), 2);
+    assert_eq!([first, last], [&queue[0].request_id, &queue[1].request_id]);
+    assert_eq!(batch.completion.len(), 2);
+    assert!(
+        batch
+            .completion
+            .iter()
+            .all(|entry| entry.pending.address == asker)
+    );
+    assert!(matches!(
+        fixture.nexus.dispatch(Input::Answer(kept.request_id)),
+        Output::Answered(_)
+    ));
+}
+
 /// A request whose sender is no Address keeps its answer: the Send is
 /// answered Sent with the request's id, nothing is queued anywhere, the
 /// request is closed, and Answer reads the answer with its sender and

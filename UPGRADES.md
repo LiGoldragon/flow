@@ -1,3 +1,23 @@
+# Flow 0.72.0 private joined cohort
+
+The configured daemon, ordinary and meta clients, hook, and Flow MCP 0.2.6
+are one cohort. Signal Flow 0.79.0 includes SendSeveral; the exact meta
+contract is 0.112.0. The receiving ordinary socket recognizes the exact
+retained 0.76.0 direct and tagged ordinary contracts, with their own typed
+frames and replies. Selection is by greeting, never by caller or target
+place. There is no new legacy meta entrance and no cross-place fallback.
+
+Open a stopped 0.71.0 copy for verification before using the candidate.
+No authority, flow, or queue rows are imported from a different place.
+Keep a separate untouched 0.71.0 copy. Register still needs an existing
+per-flow link and its exact native identity and route. No-link handoff and
+changes to either running place are outside this cohort.
+
+The private Cargo source set is a sibling closure: this repository, ordinary
+Signal 0.79.0 in `signal-flow`, exact old ordinary Signal 0.76.0 in
+`ordinary-076`, meta 0.112.0 in `register-meta`, and matched `flow-mcp`.
+The checked-in Nix realization is not a verified build of this private set.
+
 # Flow 0.71.0 private Register candidate: Codex responder authority
 
 Open a copy of the exact 0.69.1 running Memory. The staged open adds an

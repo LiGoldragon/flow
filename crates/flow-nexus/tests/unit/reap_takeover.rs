@@ -1606,7 +1606,7 @@ fn an_adoption_takes_over_the_reaps_its_dead_predecessor_owed() {
         if refused {
             store.faults.refuse_next(RefusedWrite::Adoption);
         }
-        let adopted = store.adopt_existing_flow(node, role, world.address(), &binding, None);
+        let adopted = store.adopt_existing_flow(node, role, world.address(), &binding, None, None);
         if refused {
             assert!(adopted.is_err(), "{adopted:?}");
             assert_eq!(world.lifecycle(SUCCESSOR), FlowLifecycle::Active);

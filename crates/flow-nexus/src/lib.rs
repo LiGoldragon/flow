@@ -92,6 +92,7 @@ pub mod observe_agent;
 pub mod observe_configuration;
 pub mod observe_metaflows;
 pub mod observe_sends;
+mod ordinary_076;
 pub mod overriding;
 pub mod peer;
 pub mod performing;
@@ -1140,6 +1141,17 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
             Output::Sent(receipt) => Ok(receipt),
             other => Err(other),
         }
+    }
+
+    fn send_several(
+        &self,
+        _sending_vector: &Vec<signal_flow::Sending>,
+    ) -> Result<StartRejection, Output> {
+        // The ordinary connection owns caller attribution and the holds
+        // through the reply write. A value-only dispatch cannot admit it.
+        Err(Output::Refused(signal_flow::Refusal::Store(
+            "SendSeveral requires the ordinary connection".into(),
+        )))
     }
 
     // An observation streams over a connection; a direct dispatch answers
@@ -3231,12 +3243,19 @@ impl ServesConnection for Connection {
     }
 
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        use crate::tagged_entrance::ServesOrdinary076;
         use crate::undecodable::ReadsOrdinaryFrames;
-        // Select one exact contract before decoding the request. Legacy
-        // clients keep their original request and reply shapes.
-        let tagged = SignalEntrance::Tagged
-            .offer::<flow_mcp_signal::ordinary::FromFlowId>(Self::serve_tagged_ordinary);
-        match self.greet::<Input>(nexus, &[tagged]) {
+        // The greeting selects the exact request and reply types on this
+        // connection, never another socket or a second decoder.
+        let alternatives = [
+            SignalEntrance::Tagged
+                .offer::<flow_mcp_signal::ordinary::FromFlowId>(Self::serve_tagged_ordinary),
+            SignalEntrance::Ordinary076
+                .offer::<signal_flow_076::Input>(Self::serve_direct_076),
+            SignalEntrance::TaggedOrdinary076
+                .offer::<ordinary_076::FromFlowId>(Self::serve_tagged_076),
+        ];
+        match self.greet::<Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
             Ok(None) => {}
             Err(GreetingEnd::Refused) => return Err("ordinary greeting refused".into()),

@@ -27,6 +27,13 @@ pub trait ReadsOrdinaryFrames {
         process: Option<&Process>,
         caller: Option<CallerProcess>,
     ) -> Result<Input, Box<Output>>;
+    /// The same direct refusal and caller audit for any selected ordinary codec.
+    fn refused_input(
+        &self,
+        error: rkyv::rancor::Error,
+        process: Option<&Process>,
+        caller: Option<CallerProcess>,
+    ) -> Output;
     /// Records a first frame that is not this contract's greeting, on the
     /// ordinary or the meta socket, after its typed refusal was written:
     /// metadata alone, as `ordinary_query` records a refused Input.
@@ -87,11 +94,16 @@ impl ReadsOrdinaryFrames for RunningNexus {
         process: Option<&Process>,
         caller: Option<CallerProcess>,
     ) -> Result<Input, Box<Output>> {
-        let decoded = rkyv::from_bytes::<Input, rkyv::rancor::Error>(frame);
-        let error = match decoded {
-            Ok(query) => return Ok(query),
-            Err(error) => error,
-        };
+        rkyv::from_bytes::<Input, rkyv::rancor::Error>(frame)
+            .map_err(|error| Box::new(self.refused_input(error, process, caller)))
+    }
+
+    fn refused_input(
+        &self,
+        error: rkyv::rancor::Error,
+        process: Option<&Process>,
+        caller: Option<CallerProcess>,
+    ) -> Output {
         let refused = self.refused_caller(process, caller);
         eprintln!(
             "flow-nexus: an ordinary frame decoded as no Input ({error}); refused: {refused:?}"
@@ -99,7 +111,7 @@ impl ReadsOrdinaryFrames for RunningNexus {
         if let Err(store_error) = self.store.record_undecodable(refused.clone()) {
             eprintln!("flow-nexus: the undecodable frame was not recorded: {store_error}");
         }
-        Err(Box::new(Output::FrameRefused(refused)))
+        Output::FrameRefused(refused)
     }
 
     fn refused_greeting(

@@ -1,12 +1,17 @@
 //! The additional Signal entrances. A greeting has already selected one
 //! of these; neither request is probed as a legacy Input, or vice versa.
 
+use crate::caller::IdentifiesPeer;
 use crate::connection_adapter::AdaptsDecodedConnection;
 use crate::incumbent_meta::EncodesIncumbentReply;
+use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
+use crate::store::metaflow::BoundCaller;
 use crate::store::metaflow::ReadsCallerBinding;
+use crate::undecodable::ReadsOrdinaryFrames;
 use crate::{CarriesSignalFrames, Connection, RunningNexus};
 use flow_mcp_signal::{meta, ordinary};
 use rkyv::rancor::Error;
+use signal_flow_076 as old;
 use std::os::unix::net::UnixStream;
 
 #[derive(Clone, Copy)]
@@ -14,6 +19,8 @@ pub(super) enum SignalEntrance {
     Direct,
     Tagged,
     IncumbentMeta,
+    Ordinary076,
+    TaggedOrdinary076,
 }
 
 pub(super) type ServeRequest = fn(Connection, &RunningNexus) -> Result<(), String>;
@@ -62,7 +69,11 @@ impl CarriesEntranceReplies for SignalEntrance {
         match self {
             Self::Direct => peer.write_response(output),
             Self::IncumbentMeta => Err("ordinary output on a meta connection".into()),
-            Self::Tagged => peer.write_tagged(&ordinary::Reply::Answered(output.clone())),
+            Self::Tagged => peer.write_archive(&ordinary::Reply::Answered(output.clone())),
+            Self::Ordinary076 | Self::TaggedOrdinary076 => match output.old_output() {
+                Ok(output) => self.write_076(peer, output),
+                Err(error) => self.refuse_076(peer, error.to_string()),
+            },
         }
     }
 
@@ -74,13 +85,41 @@ impl CarriesEntranceReplies for SignalEntrance {
         match self {
             Self::Direct => peer.write_meta_response(output),
             Self::IncumbentMeta => peer.write_frame(&output.incumbent_reply()?),
-            Self::Tagged => peer.write_tagged(&meta::Reply::Answered(output.clone())),
+            Self::Tagged => peer.write_archive(&meta::Reply::Answered(output.clone())),
+            Self::Ordinary076 | Self::TaggedOrdinary076 => {
+                Err("meta output on an ordinary 0.76 connection".into())
+            }
         }
     }
 }
 
-trait WritesTagged {
-    fn write_tagged<T>(&mut self, value: &T) -> Result<(), String>
+trait WritesOrdinary076 {
+    fn write_076(self, peer: &mut UnixStream, output: old::Output) -> Result<(), String>;
+    fn refuse_076(self, peer: &mut UnixStream, reason: String) -> Result<(), String>;
+}
+
+impl WritesOrdinary076 for SignalEntrance {
+    fn write_076(self, peer: &mut UnixStream, output: old::Output) -> Result<(), String> {
+        match self {
+            Self::Ordinary076 => peer.write_archive(&output),
+            Self::TaggedOrdinary076 => peer.write_archive(&ordinary_076::Reply::Answered(output)),
+            _ => Err("ordinary 0.76 output on a different contract".into()),
+        }
+    }
+
+    fn refuse_076(self, peer: &mut UnixStream, reason: String) -> Result<(), String> {
+        self.write_076(
+            peer,
+            old::Output::Refused(old::Refusal::Direct(reason.clone())),
+        )?;
+        // The diagnostic reached the peer, not the requested reply. In
+        // particular it cannot admit Report's after-successful-write work.
+        Err(reason)
+    }
+}
+
+trait WritesSignalArchive {
+    fn write_archive<T>(&mut self, value: &T) -> Result<(), String>
     where
         T: for<'a> rkyv::Serialize<
                 rkyv::api::high::HighSerializer<
@@ -91,8 +130,8 @@ trait WritesTagged {
             >;
 }
 
-impl WritesTagged for UnixStream {
-    fn write_tagged<T>(&mut self, value: &T) -> Result<(), String>
+impl WritesSignalArchive for UnixStream {
+    fn write_archive<T>(&mut self, value: &T) -> Result<(), String>
     where
         T: for<'a> rkyv::Serialize<
                 rkyv::api::high::HighSerializer<
@@ -121,7 +160,7 @@ impl ServesTaggedEntrance for Connection {
             Ok(Some(origin)) => self.serve_decoded_ordinary(nexus, input, Some(origin)),
             Ok(None) => self
                 .peer
-                .write_tagged(&ordinary::Reply::UnknownFlow(flow_id)),
+                .write_archive(&ordinary::Reply::UnknownFlow(flow_id)),
             Err(error) => self.entrance.ordinary_reply(
                 &mut self.peer,
                 &signal_flow::Output::Refused(signal_flow::Refusal::Store(error.to_string())),
@@ -135,13 +174,103 @@ impl ServesTaggedEntrance for Connection {
                 .map_err(|err| err.to_string())?;
         match nexus.store.caller_binding(&flow_id) {
             Ok(Some(origin)) => self.serve_decoded_meta(nexus, input, Some(origin)),
-            Ok(None) => self.peer.write_tagged(&meta::Reply::UnknownFlow(flow_id)),
+            Ok(None) => self.peer.write_archive(&meta::Reply::UnknownFlow(flow_id)),
             Err(error) => self.entrance.meta_reply(
                 &mut self.peer,
                 &meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
                     meta_signal_flow::StoreFailure(error.to_string()),
                 )),
             ),
+        }
+    }
+}
+
+pub(super) trait ServesOrdinary076 {
+    fn serve_direct_076(self, nexus: &RunningNexus) -> Result<(), String>;
+    fn serve_tagged_076(self, nexus: &RunningNexus) -> Result<(), String>;
+    fn serve_input_076(
+        self,
+        nexus: &RunningNexus,
+        input: old::Input,
+        caller: Option<BoundCaller>,
+    ) -> Result<(), String>;
+}
+
+impl ServesOrdinary076 for Connection {
+    fn serve_direct_076(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        let frame = self.peer.read_frame()?;
+        match rkyv::from_bytes::<old::Input, Error>(&frame) {
+            Ok(input) => self.serve_input_076(nexus, input, None),
+            Err(error) => {
+                let refusal =
+                    nexus.refused_input(error, self.process.as_ref(), self.peer.peer_process());
+                self.entrance.ordinary_reply(&mut self.peer, &refusal)
+            }
+        }
+    }
+
+    fn serve_tagged_076(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        let ordinary_076::FromFlowId { flow_id, input } =
+            rkyv::from_bytes::<ordinary_076::FromFlowId, Error>(&self.peer.read_frame()?)
+                .map_err(|error| error.to_string())?;
+        match nexus.store.caller_binding(&flow_id) {
+            Ok(Some(caller)) => self.serve_input_076(nexus, input, Some(caller)),
+            Ok(None) => self
+                .peer
+                .write_archive(&ordinary_076::Reply::UnknownFlow(flow_id)),
+            Err(error) => self.entrance.ordinary_reply(
+                &mut self.peer,
+                &signal_flow::Output::Refused(signal_flow::Refusal::Store(error.to_string())),
+            ),
+        }
+    }
+
+    fn serve_input_076(
+        mut self,
+        nexus: &RunningNexus,
+        input: old::Input,
+        caller: Option<BoundCaller>,
+    ) -> Result<(), String> {
+        match input.current_input() {
+            Ok(input) => self.serve_decoded_ordinary(nexus, input, caller),
+            Err(error) => self.entrance.refuse_076(
+                &mut self.peer,
+                format!("ordinary 0.76 input projection failed: {error}"),
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod ordinary_076_tests {
+    use super::*;
+
+    #[test]
+    fn an_unrepresentable_old_reply_writes_a_refusal_but_does_not_report_success() {
+        for entrance in [
+            SignalEntrance::Ordinary076,
+            SignalEntrance::TaggedOrdinary076,
+        ] {
+            let (mut server, mut client) = UnixStream::pair().unwrap();
+            let failed = entrance
+                .ordinary_reply(&mut server, &signal_flow::Output::SentSeveral(Vec::new()))
+                .unwrap_err();
+            let frame = client.read_frame().unwrap();
+            let response = match entrance {
+                SignalEntrance::Ordinary076 => {
+                    rkyv::from_bytes::<old::Output, Error>(&frame).unwrap()
+                }
+                SignalEntrance::TaggedOrdinary076 => {
+                    let ordinary_076::Reply::Answered(output) =
+                        rkyv::from_bytes::<ordinary_076::Reply, Error>(&frame).unwrap()
+                    else {
+                        panic!("expected the old nested refusal");
+                    };
+                    output
+                }
+                _ => unreachable!(),
+            };
+            assert_eq!(response, old::Output::Refused(old::Refusal::Direct(failed)));
         }
     }
 }

@@ -3068,6 +3068,135 @@ fn a_reply_left_unwritten_fences_only_its_recipient_and_reopens_in_order() {
 }
 
 #[test]
+fn grouped_ordinary_admission_retains_order_and_waits_for_the_reply() {
+    use crate::sending::{
+        AdmitsOrdinarySend, CompletesAdmittedSends, MessageCaller, SendCompletion,
+    };
+    use crate::store::logical_delivery::HoldsAdmissionAnswers;
+    use signal_flow::{Output, SendRequest};
+
+    let fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let receiving = address(Model::Sol);
+    let down = address(Model::Astra);
+    let mut invalid = receiving.clone();
+    invalid.topic.0 = "BadTopic".into();
+    let request = |address, words: &str| SendRequest {
+        address,
+        sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
+            words.into(),
+        ))),
+    };
+
+    let answers = fixture.nexus.admit_sends_from(
+        [
+            request(receiving.clone(), "one to the receiver"),
+            request(down.clone(), "independent Down"),
+            request(invalid, "independent refusal"),
+            request(receiving.clone(), "two to the receiver"),
+        ],
+        MessageCaller::Process(None),
+    );
+    assert_eq!(answers.len(), 4);
+    assert_eq!(answers[1].response, Output::Down(down));
+    assert!(matches!(
+        &answers[2].private_response,
+        signal_flow::PrivateSendResponse::Failed(signal_flow::SendFailure::Unadmitted(
+            signal_flow::SendFailureReason::Refused(signal_flow::Refusal::TopicRefused(_))
+        ))
+    ));
+    let id = |index: usize| match &answers[index].response {
+        Output::SendAccepted(accepted) => accepted.request_id.clone(),
+        reply => panic!("expected admitted request {index}: {reply:?}"),
+    };
+    let first = id(0);
+    let second = id(3);
+    assert_ne!(first, second);
+    for id in [&first, &second] {
+        assert!(fixture.nexus.store.pane_input_waits_for_reply(id));
+    }
+    fixture.nexus.wake_due(receiving);
+    assert!(fixture.typed().is_none());
+
+    fixture
+        .nexus
+        .complete_sends(answers.into_iter().filter_map(|answer| {
+            answer.pending.map(|pending| SendCompletion {
+                pending,
+                pending_answer: answer._pending_answer,
+            })
+        }));
+    let prompts = super::prompts(&fixture.directory.path().join("herdr-operations.log"));
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(prompts[0].find(&first.0).unwrap() < prompts[0].find(&second.0).unwrap());
+}
+
+#[test]
+fn send_several_socket_flattens_in_order_and_types_one_prompt() {
+    use super::GreetsOrdinarySocket;
+    use crate::{CarriesSignalFrames, Connection, ServesConnection};
+    use signal_flow::{
+        Input, Output, Reached, SendRequest, Sending, ToSeveral_Data, VisibleRefusal,
+    };
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    let fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let receiving = address(Model::Sol);
+    let down = address(Model::Astra);
+    let mut invalid = receiving.clone();
+    invalid.topic.0 = "BadTopic".into();
+    let sendable =
+        |text: &str| super::sendable_message(Message::MiddleAbrupt(Request::Order(text.into())));
+    let (peer, mut client) = UnixStream::pair().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let reached = std::thread::scope(|scope| {
+        let server = scope.spawn(|| {
+            Connection::accepted(peer)
+                .unwrap()
+                .serve_ordinary(&fixture.nexus)
+        });
+        client.greet_ordinary();
+        client
+            .write_query(&Input::SendSeveral(vec![
+                Sending::ToOne(SendRequest {
+                    address: receiving.clone(),
+                    sendable_message: sendable("first"),
+                }),
+                Sending::ToSeveral(ToSeveral_Data {
+                    address_vector: vec![down.clone(), receiving.clone(), invalid.clone()],
+                    sendable_message: sendable("second"),
+                }),
+            ]))
+            .unwrap();
+        let Output::SentSeveral(reached) = client.read_response().unwrap() else {
+            panic!("expected the ordinary batch reply");
+        };
+        drop(client);
+        assert!(server.join().unwrap().is_ok());
+        reached
+    });
+    let [
+        Reached::Sent(first),
+        Reached::Down(absent),
+        Reached::Sent(second),
+        Reached::Refused(VisibleRefusal::TopicRefused(topic)),
+    ] = reached.as_slice()
+    else {
+        panic!("wrong written order or outcome: {reached:?}");
+    };
+    assert_eq!(absent, &down);
+    assert_eq!(&invalid.topic, topic);
+    assert_ne!(first, second);
+    let prompts = super::prompts(&fixture.directory.path().join("herdr-operations.log"));
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(prompts[0].find(&first.0).unwrap() < prompts[0].find(&second.0).unwrap());
+}
+
+#[test]
 fn held_socket_admissions_survive_disconnect_and_reopen_with_the_same_receipt_ids() {
     use super::GreetsOrdinarySocket;
     use crate::{CarriesSignalFrames, Connection, ServesConnection};

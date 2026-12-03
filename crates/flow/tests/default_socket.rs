@@ -391,6 +391,78 @@ fn close_request_round_trips_through_the_cli() {
     );
 }
 
+#[test]
+fn send_several_round_trips_through_the_cli() {
+    use rkyv::rancor::Error;
+    use signal_flow::{Input, Output, Reached, Sending, VisibleRefusal};
+    use std::time::{Duration, Instant};
+
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("config");
+    let runtime = root.path().join("runtime");
+    std::fs::create_dir_all(config.join("nexus")).unwrap();
+    std::fs::write(config.join("nexus/flow-nexus.datom"), "{ main }\n").unwrap();
+    std::fs::create_dir(&runtime).unwrap();
+    write_place_file(&config, "main", &runtime);
+    let listener = UnixListener::bind(runtime.join("flow.sock")).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut peer = loop {
+            match listener.accept() {
+                Ok((peer, _)) => break peer,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("CLI did not connect: {error}"),
+            }
+        };
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert!(answer_greeting(&mut peer, true));
+        let mut length = [0; 4];
+        peer.read_exact(&mut length).unwrap();
+        let mut frame = vec![0; u32::from_be_bytes(length) as usize];
+        peer.read_exact(&mut frame).unwrap();
+        let Input::SendSeveral(sending) = rkyv::from_bytes::<Input, Error>(&frame).unwrap() else {
+            panic!("CLI did not send a batch");
+        };
+        let [Sending::ToOne(first), Sending::ToSeveral(rest)] = sending.as_slice() else {
+            panic!("wrong sending shapes");
+        };
+        assert_eq!(first.address.topic.0, "target");
+        let [down, invalid] = rest.address_vector.as_slice() else {
+            panic!("wrong address count");
+        };
+        assert_eq!(down.topic.0, "absent");
+        assert_eq!(invalid.topic.0, "BadTopic");
+        let reply = Output::SentSeveral(vec![
+            Reached::Sent(flow_ethos::RequestId("k7ph".into())),
+            Reached::Down(down.clone()),
+            Reached::Refused(VisibleRefusal::TopicRefused(invalid.topic.clone())),
+        ]);
+        let reply = rkyv::to_bytes::<Error>(&reply).unwrap();
+        peer.write_all(&(reply.len() as u32).to_be_bytes()).unwrap();
+        peer.write_all(&reply).unwrap();
+    });
+    let result = client(
+        root.path(),
+        &config,
+        &root.path().join("unused.sock"),
+        &[
+            "SendSeveral.[ ToOne.{ { Mind target Sol } Soft.Notice.«first» } ToSeveral.{ [ { Mind absent Sol } { Mind BadTopic Sol } ] Soft.Notice.«second» } ]",
+        ],
+    );
+    assert!(result.status.success(), "{result:?}");
+    server.join().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).trim(),
+        "SentSeveral.[ Sent.k7ph Down.{ Mind absent Sol } Refused.TopicRefused.BadTopic ]"
+    );
+}
+
 fn answer_current_fixture(
     listener: UnixListener,
     done: &std::sync::atomic::AtomicBool,

@@ -261,7 +261,7 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "flow"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",
@@ -271,14 +271,14 @@ dependencies = [
  "protos",
  "rkyv",
  "serde_json",
- "signal-flow 0.76.0",
+ "signal-flow 0.79.0",
  "tempfile",
  "translator",
 ]
 
 [[package]]
 name = "flow-defaults"
-version = "0.71.0"
+version = "0.72.0"
 
 [[package]]
 name = "flow-ethos"
@@ -309,12 +309,12 @@ dependencies = [
  "protos",
  "rkyv",
  "signal",
- "signal-flow 0.76.0",
+ "signal-flow 0.79.0",
 ]
 
 [[package]]
 name = "flow-meta"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",
@@ -324,21 +324,21 @@ dependencies = [
  "protos",
  "rkyv",
  "signal",
- "signal-flow 0.76.0",
+ "signal-flow 0.79.0",
  "tempfile",
  "translator",
 ]
 
 [[package]]
 name = "flow-native"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "flow-nexus"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "base64",
  "datom-codec",
@@ -370,6 +370,7 @@ dependencies = [
  "signal",
  "signal-curriculum-nexus",
  "signal-flow 0.76.0",
+ "signal-flow 0.79.0",
  "signal-flow 60.0.0",
  "signal-flow-before-request-ids",
  "tempfile",
@@ -380,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "flow-place"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "datom-codec",
  "flow-ethos",
@@ -577,7 +578,7 @@ dependencies = [
  "protos",
  "rkyv",
  "signal",
- "signal-flow 0.76.0",
+ "signal-flow 0.79.0",
 ]
 
 [[package]]
@@ -590,7 +591,7 @@ dependencies = [
  "protos",
  "rkyv",
  "signal",
- "signal-flow 0.76.0",
+ "signal-flow 0.79.0",
 ]
 
 [[package]]
@@ -1005,7 +1006,16 @@ dependencies = [
 [[package]]
 name = "signal-flow"
 version = "0.76.0"
-source = "git+https://github.com/LiGoldragon/signal-flow?rev=b2adcb59f9f000b2cc5d5120a767fc8019d03c38#b2adcb59f9f000b2cc5d5120a767fc8019d03c38"
+dependencies = [
+ "ethos-zero 27.0.0",
+ "flow-ethos",
+ "rkyv",
+ "signal",
+]
+
+[[package]]
+name = "signal-flow"
+version = "0.79.0"
 dependencies = [
  "datom-codec",
  "ethos-zero 27.0.0",
@@ -1018,7 +1028,7 @@ dependencies = [
 [[package]]
 name = "signal-flow"
 version = "60.0.0"
-source = "git+https://github.com/LiGoldragon/signal-flow?rev=04a72fd#04a72fd35345f63a06352c17f46f997d7fdafaee"
+source = "git+https://www.github.com/LiGoldragon/signal-flow?rev=04a72fd#04a72fd35345f63a06352c17f46f997d7fdafaee"
 dependencies = [
  "datom-codec",
  "ethos-zero 22.0.0",

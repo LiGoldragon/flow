@@ -1108,3 +1108,108 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
     assert_eq!(after.len(), native_before.len() + 1);
     assert!(after.last().unwrap().contains("pane close w1:p3"));
 }
+
+#[test]
+fn sterile_dry_start_receives_one_private_handover_as_its_first_native_prompt() {
+    use super::GreetsOrdinarySocket;
+    use crate::{CarriesSignalFrames, Connection, ServesConnection};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain_without_prompt(&fixture, at.clone());
+    let result = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::StartedDry(started) = result else {
+        panic!("sterile B did not start dry: {result:?}; {}", world.calls());
+    };
+    let binding = fixture
+        .nexus
+        .store
+        .flow_node(&started.flow_id.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        current(&fixture, &at),
+        Current_Data::Awake(binding.flow_id.clone())
+    );
+    assert!(world.user_turns(&fixture).is_empty());
+    assert!(
+        fixture
+            .nexus
+            .store
+            .read_every_delivery_snapshot(None)
+            .unwrap()
+            .delivery_snapshot_vector
+            .is_empty()
+    );
+
+    let handover = "## Synthetic private handover\nExact body: cedar-6gyt, rain after noon.";
+    let (peer, mut client) = UnixStream::pair().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let admitted = std::thread::scope(|scope| {
+        let server = scope.spawn(|| {
+            Connection::accepted(peer)
+                .unwrap()
+                .serve_ordinary(&fixture.nexus)
+        });
+        client.greet_ordinary();
+        client
+            .write_query(&Input::Send(signal_flow::SendRequest {
+                address: at.clone(),
+                sendable_message: signal_flow::SendableMessage::Soft(
+                    signal_flow::SendableRequest::Order(handover.into()),
+                ),
+            }))
+            .unwrap();
+        let reply = client.read_response().unwrap();
+        drop(client);
+        assert!(server.join().unwrap().is_ok());
+        reply
+    });
+    let Output::SendAccepted(admitted) = admitted else {
+        panic!(
+            "expected address admission, got {admitted:?}; {}",
+            world.calls()
+        );
+    };
+
+    // An admitted id is not a receipt. Require the independent native
+    // transcript and its recorded delivery receipt for this exact seat.
+    let observation = fixture
+        .nexus
+        .store
+        .read_every_delivery_snapshot(None)
+        .unwrap();
+    let [delivered] = observation.delivery_snapshot_vector.as_slice() else {
+        panic!("expected only the handover admission: {observation:?}");
+    };
+    assert_eq!(delivered.request_id, admitted.request_id);
+    assert_eq!(delivered.address, at);
+    let signal_flow::DeliveryState::Delivered(receipt) = &delivered.delivery_state else {
+        panic!("no native receipt for the handover: {delivered:?}");
+    };
+    assert_eq!(receipt.native_session_id.0, binding.session_id.0);
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .flow_node(&binding.flow_id.0)
+            .unwrap()
+            .as_ref(),
+        Some(&binding)
+    );
+    assert_eq!(
+        current(&fixture, &at),
+        Current_Data::Awake(binding.flow_id.clone())
+    );
+    let turns = world.user_turns(&fixture);
+    let [first] = turns.as_slice() else {
+        panic!("expected exactly one first native prompt: {turns:?}");
+    };
+    assert_eq!(first.matches(handover).count(), 1, "{first:?}");
+    assert_eq!(world.claude_starts(), 1);
+}

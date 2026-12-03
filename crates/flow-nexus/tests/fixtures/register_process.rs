@@ -1,7 +1,8 @@
 use super::*;
 
 // Provider-free process witness: old hook and MCP artifacts do not get rebuilt
-// against the Register wire. Both daemons use the private Register candidate.
+// against the Register wire. The optional joined tools exercise the receiving
+// daemon's current direct and tagged SendSeveral contracts on the same seat.
 #[test]
 #[ignore = "requires the independently built 0.68.0 hook and 0.2.4 MCP binaries"]
 fn register_retargets_the_unchanged_ordinary_cohort() {
@@ -182,20 +183,23 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
             "{output:?}"
         );
     };
-    let mcp = Command::new(old_tools.join("flow-mcp"))
-        .arg("--socket-links")
-        .arg(&links)
-        .env_clear()
-        .env("FLOW_MCP_CODEX_BINDINGS", &view)
-        .env("FLOW_ID", "not-the-calling-flow")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut mcp = StartedNexus {
-        child: Some(mcp),
-        _notify: tempfile::tempdir().unwrap(),
+    let start_mcp = |binary: PathBuf| {
+        let child = Command::new(binary)
+            .arg("--socket-links")
+            .arg(&links)
+            .env_clear()
+            .env("FLOW_MCP_CODEX_BINDINGS", &view)
+            .env("FLOW_ID", "not-the-calling-flow")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        StartedNexus {
+            child: Some(child),
+            _notify: tempfile::tempdir().unwrap(),
+        }
     };
+    let mut mcp = start_mcp(old_tools.join("flow-mcp"));
     let mut input = mcp.child().stdin.take().unwrap();
     let mut output = BufReader::new(mcp.child().stdout.take().unwrap());
     let mut rpc = |query: Value| -> Value {
@@ -271,13 +275,131 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
         .unwrap(),
         signal_flow::HandshakeReceipt::Greeted(signal_flow::Input::contract_digest())
     );
-    peer.write_query(&signal_flow::Input::Current(address))
+    peer.write_query(&signal_flow::Input::Current(address.clone()))
         .unwrap();
     assert_eq!(
         peer.read_response().unwrap(),
         signal_flow::Output::Current(signal_flow::Current_Data::Down)
     );
     current("after-old-withdraws");
+
+    if let Some(joined_tools) = std::env::var_os("ETJX_JOINED_TOOLS") {
+        use datom_codec::{Actualizing, Budget, Potential};
+        use protos::ReaderBudget;
+        use signal_flow::{
+            Output as Ordinary, Reached, VisibleDeliveryState, VisibleRefusal, VisibleSender,
+        };
+
+        let joined_tools = PathBuf::from(joined_tools);
+        assert_eq!(
+            meta_call(&b, &Input::HoldPermaflow(address.clone())),
+            Output::PermaflowHeld(address.clone()),
+        );
+        // B's place file was written by setup. This CLI has just the explicit
+        // scratch configured place; an inherited socket cannot select A.
+        let config = root.join(".config");
+        fs::write(config.join("nexus/flow-nexus.datom"), "{ b }\n").unwrap();
+        let batch = |cohort: &str| {
+            format!(
+                "SendSeveral.[ ToOne.{{ {{ Mind registerWitness Sol }} Soft.Notice.«{cohort} one» }} \
+                 ToSeveral.{{ [ {{ Mind absent Sol }} {{ Mind BadTopic Sol }} {{ Mind registerWitness Sol }} ] Soft.Notice.«{cohort} several» }} ]"
+            )
+        };
+        let read_reached = |text: &str| {
+            let mut budget = Budget {
+                remaining: 65536,
+                reader: ReaderBudget::try_from(65536).unwrap(),
+                depth: 0,
+                maximum_depth: 1024,
+            };
+            let reply = Potential::<Ordinary>::from(text.to_owned())
+                .actualize(&mut budget)
+                .unwrap();
+            let Ordinary::SentSeveral(reached) = &reply else {
+                panic!("expected the tool's batch answer: {reply:?}");
+            };
+            let [
+                Reached::Sent(first),
+                Reached::Down(down),
+                Reached::Refused(VisibleRefusal::TopicRefused(invalid)),
+                Reached::Sent(last),
+            ] = reached.as_slice()
+            else {
+                panic!("batch did not preserve ordered admission outcomes: {reply:?}");
+            };
+            let mut absent = address.clone();
+            absent.topic.0 = "absent".into();
+            assert_eq!(down, &absent);
+            assert_eq!(invalid.0, "BadTopic");
+            assert_ne!(first, last);
+            [first.clone(), last.clone()]
+        };
+        let cli = Command::new(joined_tools.join("flow"))
+            .env_clear()
+            .env("XDG_CONFIG_HOME", &config)
+            .arg(batch("direct"))
+            .output()
+            .unwrap();
+        assert!(cli.status.success(), "{cli:?}");
+        let cli_ids = read_reached(std::str::from_utf8(&cli.stdout).unwrap().trim());
+
+        // The new stdio server follows the same link and exact binding view.
+        // The deliberately wrong inherited FLOW_ID must not be consulted.
+        let mut joined_mcp = start_mcp(joined_tools.join("flow-mcp"));
+        let mut joined_input = joined_mcp.child().stdin.take().unwrap();
+        let mut joined_output = BufReader::new(joined_mcp.child().stdout.take().unwrap());
+        let mut joined_rpc = |query: Value| -> Value {
+            writeln!(joined_input, "{query}").unwrap();
+            let mut line = String::new();
+            joined_output.read_line(&mut line).unwrap();
+            let reply: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(reply["id"], query["id"], "{reply}");
+            reply
+        };
+        let initialized = joined_rpc(
+            json!({"jsonrpc":"2.0","id":"joined-init","method":"initialize","params":{}}),
+        );
+        assert_eq!(initialized["result"]["serverInfo"]["name"], "flow-mcp");
+        let answer = joined_rpc(
+            json!({"jsonrpc":"2.0","id":"joined-batch","method":"tools/call",
+            "params":{"name":"flow","arguments":{"request":batch("tagged")},
+            "_meta":{"threadId":session}}}),
+        );
+        assert_ne!(
+            answer["result"]["isError"].as_bool(),
+            Some(true),
+            "{answer}"
+        );
+        let mcp_ids = read_reached(answer["result"]["content"][0]["text"].as_str().unwrap());
+
+        let mut sends = codex_witness_ordinary(&b, signal_flow::Input::SnapshotSends(None));
+        let Ordinary::SendsSnapshotted(snapshot) = sends.read_response().unwrap() else {
+            panic!("expected B's typed delivery snapshot");
+        };
+        let rows = snapshot.visible_delivery_snapshot_vector;
+        assert_eq!(rows.len(), 4, "{rows:?}");
+        let expected = cli_ids
+            .into_iter()
+            .map(|id| (id, VisibleSender::Unbound))
+            .chain(
+                mcp_ids
+                    .into_iter()
+                    .map(|id| (id, VisibleSender::Sender(address.clone()))),
+            );
+        for (row, (id, sender)) in rows.iter().zip(expected) {
+            assert_eq!(row.request_id, id);
+            assert_eq!(row.address, address);
+            assert_eq!(row.visible_sender, sender);
+            assert_eq!(row.visible_delivery_state, VisibleDeliveryState::Queued);
+        }
+        assert!(
+            rows.windows(2)
+                .all(|pair| pair[0].delivery_cursor.0 < pair[1].delivery_cursor.0),
+            "B did not retain the four admissions in order: {rows:?}"
+        );
+        assert!(joined_mcp.child().try_wait().unwrap().is_none());
+        current("after-joined-batches");
+    }
 
     assert!(mcp.child().try_wait().unwrap().is_none());
     assert!(seat.child().try_wait().unwrap().is_none());
@@ -322,6 +444,32 @@ fn codex_witness_ordinary(place: &Place, query: signal_flow::Input) -> UnixStrea
     );
     peer.write_query(&query).unwrap();
     peer
+}
+
+fn codex_witness_prior_ordinary(
+    place: &Place,
+    query: signal_flow_076::Input,
+) -> signal_flow_076::Output {
+    use signal_flow_076::Contracted;
+
+    let mut peer = UnixStream::connect(place.ordinary_socket()).unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(25)))
+        .unwrap();
+    peer.write_frame(
+        &rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow_076::Input::greeting()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<signal_flow_076::HandshakeReceipt, rkyv::rancor::Error>(
+            &peer.read_frame().unwrap()
+        )
+        .unwrap(),
+        signal_flow_076::HandshakeReceipt::Greeted(signal_flow_076::Input::contract_digest())
+    );
+    peer.write_frame(&rkyv::to_bytes::<rkyv::rancor::Error>(&query).unwrap())
+        .unwrap();
+    rkyv::from_bytes::<signal_flow_076::Output, rkyv::rancor::Error>(&peer.read_frame().unwrap())
+        .unwrap()
 }
 
 #[test]
@@ -623,35 +771,169 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
     // Separate receiving Memory, same fixture process: a fresh, explicit
     // adoption establishes custody and really may enter the mutating responder.
     // This manual fixture link merely directs custody for the isolated positive control.
-    let (adopting, adopted_model) = if let Some(predecessor) = std::env::var_os("ETJX_OLD_DAEMON") {
+    let link_to_c = || {
+        fs::remove_file(&link).unwrap();
+        symlink(c.ordinary_socket(), &link).unwrap();
+    };
+    if let Some(predecessor) = std::env::var_os("ETJX_PRIOR_0710") {
+        use signal_flow_076 as old;
+
+        let version = |daemon: &Path, expected: &str| {
+            let reply = Command::new(daemon)
+                .arg("--version")
+                .env_clear()
+                .output()
+                .unwrap();
+            assert!(reply.status.success(), "{reply:?}");
+            assert_eq!(std::str::from_utf8(&reply.stdout).unwrap().trim(), expected);
+        };
         let predecessor = PathBuf::from(predecessor);
         assert!(predecessor.is_absolute());
+        version(&predecessor, "flow-nexus 0.71.0");
+        version(
+            Path::new(env!("CARGO_BIN_EXE_flow-nexus-daemon")),
+            "flow-nexus 0.72.0",
+        );
+
+        // The grant and queued item are authored by the retained predecessor,
+        // not recreated with the joined daemon or inferred on its startup.
         let pre = ready(start_with(&predecessor, root, &c, &environment));
-        let model = configure_place(&c);
-        let before = meta_call(&c, &Input::Configuration);
-        assert!(matches!(before, Output::Configuration(_)), "{before:?}");
+        assert_eq!(configure_place(&c), native_model);
+        assert_eq!(
+            requests(),
+            passive,
+            "opening C did not authorize a native call"
+        );
+        link_to_c();
+        control(&format!("status {session} active"), "status");
+        adopt(&c);
+        control("wait-resumes 1", "resumes 1");
+        assert_eq!(
+            meta_call(&c, &Input::HoldPermaflow(address.clone())),
+            Output::PermaflowHeld(address.clone()),
+        );
+        let accepted = codex_witness_prior_ordinary(
+            &c,
+            old::Input::Send(old::SendRequest {
+                address: address.clone(),
+                sendable_message: old::SendableMessage::Soft(old::SendableRequest::Order(
+                    "queued across the joined Matrix open".into(),
+                )),
+            }),
+        );
+        let old::Output::SendAccepted(accepted) = accepted else {
+            panic!("the predecessor did not admit the queue item: {accepted:?}");
+        };
+        assert_eq!(
+            accepted.visible_delivery_state,
+            old::VisibleDeliveryState::Queued
+        );
+        let inspect = |place| {
+            let reply = meta_call(place, &Input::Inspect(address.clone()));
+            let Output::Inspected(inspected) = reply else {
+                panic!("exact binding and queue were not readable: {reply:?}");
+            };
+            assert_eq!(
+                inspected.permaflow_hold,
+                meta_signal_flow::PermaflowHold::Held
+            );
+            let node = inspected.binding.flow_node_option.as_ref().unwrap();
+            assert_eq!(node.flow_id, flow);
+            assert_eq!(node.session_id.0, session);
+            assert!(matches!(
+                &node.herdr_route_selection,
+                signal_flow::HerdrRouteSelection::Available(route)
+                    if route.herdr_pane_id.0 == pane_id
+            ));
+            assert_eq!(
+                inspected.visible_metaflow.visible_native_input_vector.len(),
+                1
+            );
+            (inspected.binding, inspected.visible_metaflow)
+        };
+        let debug_delivery = |place| {
+            let reply = meta_call(place, &Input::DebugDelivery(accepted.request_id.clone()));
+            let Output::DeliveryDebugged(delivery) = reply else {
+                panic!("queue item not readable: {reply:?}");
+            };
+            assert_eq!(delivery.delivery_snapshot.request_id, accepted.request_id);
+            assert_eq!(
+                delivery.delivery_snapshot.delivery_cursor.0,
+                accepted.delivery_cursor.0
+            );
+            assert_eq!(
+                delivery.delivery_snapshot.delivery_state,
+                signal_flow::DeliveryState::Queued
+            );
+            delivery
+        };
+        let before_configuration = meta_call(&c, &Input::Configuration);
+        assert!(matches!(before_configuration, Output::Configuration(_)));
+        let before_binding = inspect(&c);
+        let before_delivery = debug_delivery(&c);
         assert!(pre.terminate().success());
-        let upgraded = start_ready(root, &c, &environment);
-        assert_eq!(meta_call(&c, &Input::Configuration), before);
-        (upgraded, model)
+        assert_eq!(
+            requests()
+                .into_iter()
+                .filter(|call| call["method"] == "thread/resume")
+                .count(),
+            1,
+            "the predecessor resumed the granted binding exactly once",
+        );
+
+        // Open a copy: retain the original stopped 0.71.0 bytes. Runtime,
+        // endpoint, process, pane, claim and exact bound link stay the same.
+        let original = fs::read(c.store()).unwrap();
+        let mut copy = c.clone();
+        copy.state.0 = abs("sc-upgraded");
+        fs::create_dir_all(copy.state_directory()).unwrap();
+        fs::copy(c.store(), copy.store()).unwrap();
+        let upgraded = start_ready(root, &copy, &environment);
+        control("wait-resumes 2", "resumes 2"); // No adoption was called on the new daemon.
+        assert_eq!(
+            meta_call(&copy, &Input::Configuration),
+            before_configuration
+        );
+        assert_eq!(inspect(&copy), before_binding);
+        assert_eq!(debug_delivery(&copy), before_delivery);
+        assert_eq!(fs::read_link(&link).unwrap(), copy.ordinary_socket());
+        assert!(upgraded.terminate().success());
+        assert_eq!(fs::read(c.store()).unwrap(), original);
+        assert!(
+            !requests().iter().any(|call| call["method"] == "turn/start"),
+            "the held queue item was not submitted"
+        );
     } else {
-        setup(&c)
-    };
-    assert_eq!(native_model, adopted_model);
-    assert_eq!(
-        requests(),
-        passive,
-        "opening C did not authorize a native call"
-    );
-    fs::remove_file(&link).unwrap();
-    symlink(c.ordinary_socket(), &link).unwrap();
-    control(&format!("status {session} active"), "status");
-    adopt(&c);
-    control("wait-resumes 1", "resumes 1");
-    assert!(adopting.terminate().success());
-    let reopened = start_ready(root, &c, &environment);
-    control("wait-resumes 2", "resumes 2");
-    assert!(reopened.terminate().success());
+        let (adopting, adopted_model) =
+            if let Some(predecessor) = std::env::var_os("ETJX_OLD_DAEMON") {
+                let predecessor = PathBuf::from(predecessor);
+                assert!(predecessor.is_absolute());
+                let pre = ready(start_with(&predecessor, root, &c, &environment));
+                let model = configure_place(&c);
+                let before = meta_call(&c, &Input::Configuration);
+                assert!(matches!(before, Output::Configuration(_)), "{before:?}");
+                assert!(pre.terminate().success());
+                let upgraded = start_ready(root, &c, &environment);
+                assert_eq!(meta_call(&c, &Input::Configuration), before);
+                (upgraded, model)
+            } else {
+                setup(&c)
+            };
+        assert_eq!(native_model, adopted_model);
+        assert_eq!(
+            requests(),
+            passive,
+            "opening C did not authorize a native call"
+        );
+        link_to_c();
+        control(&format!("status {session} active"), "status");
+        adopt(&c);
+        control("wait-resumes 1", "resumes 1");
+        assert!(adopting.terminate().success());
+        let reopened = start_ready(root, &c, &environment);
+        control("wait-resumes 2", "resumes 2");
+        assert!(reopened.terminate().success());
+    }
     let resumed = requests()
         .into_iter()
         .filter(|call| call["method"] == "thread/resume")

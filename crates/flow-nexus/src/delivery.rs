@@ -37,8 +37,8 @@ use crate::performing::Performs;
 use crate::store::context::JudgesCompaction;
 use crate::store::delivery::{LeaseStep, PaneLease, RecordsDeliveries, SelectsHarnessProfile};
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
-use crate::store::metaflow::{ReadsSuccession, SleepsMetaflows, Succession};
-use crate::store::{NamesConfiguredModel, ReadsFlowRows};
+use crate::store::metaflow::{ReadsSuccession, Succession};
+use crate::store::{ReadsFlowRoles, ReadsFlowRows};
 use crate::submission::{SeatSubmission, WitnessesSubmissions};
 use crate::waking::{HoldsWakingMetaflows, IdentifiesWakingLease, WakingLease};
 use body::{RecognizesLetter, RendersPaneText, VetsBody};
@@ -452,7 +452,7 @@ impl DeliversUnderLease for RunningNexus {
             Ok(metaflow) => metaflow,
             Err(_) => return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused),
         };
-        match (lease, metaflow) {
+        match (lease, &metaflow) {
             (Some(_), None) => {
                 // A binding disappearing after custody was acquired is a
                 // failed revalidation, never an unbound delivery.
@@ -477,7 +477,14 @@ impl DeliversUnderLease for RunningNexus {
             return Output::DeliveryRejected(DeliveryRejection::BodyRefused(refusal));
         }
         let _lease = self.pane_leases.hold(&target.route);
-        match LeasedDelivery::new(self, &request, &target).run() {
+        match LeasedDelivery::new(
+            self,
+            &request,
+            &target,
+            metaflow.as_ref().map(|metaflow| &metaflow.address),
+        )
+        .run()
+        {
             Ok(delivery) => Output::MessageTyped(
                 crate::message_projection::ProjectsDelivery::visible_delivery(&delivery),
             ),
@@ -518,6 +525,7 @@ struct LeasedDelivery<'run> {
     nexus: &'run RunningNexus,
     request: &'run DeliveryRequest,
     target: &'run DeliveryTarget,
+    address: Option<&'run signal_flow::Address>,
 }
 
 trait RunsLeasedDelivery<'run> {
@@ -525,6 +533,7 @@ trait RunsLeasedDelivery<'run> {
         nexus: &'run RunningNexus,
         request: &'run DeliveryRequest,
         target: &'run DeliveryTarget,
+        address: Option<&'run signal_flow::Address>,
     ) -> Self;
     fn step(&self, lease_step: LeaseStep) -> Result<(), DeliveryRejection>;
     /// Nothing reached the pane's composer: the lease row goes, and nothing
@@ -557,10 +566,9 @@ trait RunsLeasedDelivery<'run> {
     /// interrupt cancelled, which its writer had already submitted. It is
     /// never deleted; the letter follows it.
     fn resubmitted_cancelled_prompt(&self) -> bool;
-    /// Binds the native reader once, before pane placement. Configuration
-    /// may change while a delivery is in flight; its receipt must still be
-    /// read from the same endpoint and exact native thread it began with.
-    fn codex_receipt_subscription(&self) -> Option<CodexUserItemSubscription>;
+    /// Hold the audited native session through all pane writes. An unavailable
+    /// or mismatched Codex catalog is a refusal, not an absent receipt.
+    fn guard_codex_delivery(&self) -> Result<Option<CodexUserItemSubscription>, DeliveryRejection>;
     fn run(&self) -> Result<Delivery, DeliveryRejection>;
 }
 
@@ -569,11 +577,13 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         nexus: &'run RunningNexus,
         request: &'run DeliveryRequest,
         target: &'run DeliveryTarget,
+        address: Option<&'run signal_flow::Address>,
     ) -> Self {
         Self {
             nexus,
             request,
             target,
+            address,
         }
     }
 
@@ -589,23 +599,30 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
             .map_err(|_| DeliveryRejection::PersistenceRefused)
     }
 
-    fn codex_receipt_subscription(&self) -> Option<CodexUserItemSubscription> {
-        if self.target.node.harness_kind != HarnessKind::Codex
-            || self.target.node.session_id.0.is_empty()
-        {
-            return None;
+    fn guard_codex_delivery(&self) -> Result<Option<CodexUserItemSubscription>, DeliveryRejection> {
+        if self.target.node.harness_kind != HarnessKind::Codex {
+            return Ok(None);
         }
-        let address = self
+        let address = self.address.ok_or(DeliveryRejection::RouteUnavailable)?;
+        let session = &self.target.node.session_id.0;
+        if session.is_empty() {
+            return Err(DeliveryRejection::RouteUnavailable);
+        }
+        let model = self
             .nexus
             .store
-            .metaflow_awake_as(&self.target.node.flow_id.0)
-            .ok()??
-            .address;
-        let model = self.nexus.store.configured_model(&address).ok()??;
-        let adapter = self.nexus.codex_for(&model, &address).ok()?;
-        adapter
-            .subscribe_user_items(&self.target.node.session_id.0)
-            .ok()
+            .role(&self.target.node.flow_id.0)
+            .map_err(|_| DeliveryRejection::PersistenceRefused)?
+            .ok_or(DeliveryRejection::RouteUnavailable)?
+            .model_name;
+        self.nexus
+            .codex_for(&model.0, address)
+            .and_then(|adapter| adapter.subscribe_user_items(session))
+            .map(Some)
+            .map_err(|error| {
+                eprintln!("flow-nexus: Codex delivery refused for thread {session}: {error}");
+                DeliveryRejection::NotDelivered
+            })
     }
 
     fn refuse(&self, rejection: DeliveryRejection) -> Result<Delivery, DeliveryRejection> {
@@ -756,6 +773,9 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         let mut composer_was_blank = false;
         let mut agent_state = if hard {
             let agent_state = self.nexus.harness_input_state(self.target)?;
+            if agent_state == AgentState::Blocked {
+                return Err(DeliveryRejection::RecipientBlocked);
+            }
             match self
                 .nexus
                 .herdr
@@ -770,6 +790,9 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         } else {
             self.nexus.writable_state(self.target)?
         };
+        // Do not acquire a durable write lease, interrupt, or place text if
+        // the native policy cannot be witnessed on this very UUID.
+        let codex_guard = self.guard_codex_delivery()?;
         let acquired = PaneLease {
             delivery_id: self.request.delivery_id.clone(),
             flow_id: self.target.node.flow_id.clone(),
@@ -838,14 +861,6 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         }
         let observe = matches!(agent_state, AgentState::Idle | AgentState::Done);
         let text = self.request.message.pane_text();
-        // Subscribe to this exact working Codex thread before the one Herdr
-        // placement.  The resume answer is the native cut: a matching item
-        // notification after it is fresh without any polling or retry.
-        let codex_receipt = (self.target.node.harness_kind == HarnessKind::Codex
-            && agent_state == AgentState::Working
-            && !hard)
-            .then(|| self.codex_receipt_subscription())
-            .flatten();
         // A resting seat reports taking the text; a working one announces
         // nothing until it takes its input, so only its composer shows the
         // submission. The mark is taken before any key.
@@ -873,7 +888,10 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         // generated client-message id before placement, so another actor
         // typing byte-identical text after the cut is outside this receipt's
         // distinguishable scope.
-        if let Some(subscription) = codex_receipt {
+        if !hard
+            && agent_state == AgentState::Working
+            && let Some(subscription) = codex_guard
+        {
             let receipt = subscription.wait_for(text.as_str()).unwrap_or(false);
             return self.settle(
                 interrupt_witness,

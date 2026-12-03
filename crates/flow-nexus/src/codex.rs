@@ -2,7 +2,7 @@
 //! The proxy is a byte bridge, so this module owns its bounded WebSocket and
 //! JSON-RPC conversation; it never falls back to a direct Unix-socket client.
 
-use crate::codex_tool_policy::{NativeToolPolicy, PolicyFailure};
+use crate::codex_tool_policy::{NativeToolPolicy, PolicyFailure, ProjectsNativeToolPolicy};
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
@@ -317,8 +317,21 @@ pub enum CodexAdapterUnavailable {
     SendToolUnsupported(String),
 }
 
-impl CodexAdapter {
-    pub(crate) fn resume_policy_params(&self, mut params: serde_json::Value) -> serde_json::Value {
+pub(crate) trait AdaptsToolPolicy {
+    fn resume_policy_params(&self, params: serde_json::Value) -> serde_json::Value;
+    fn effective_policy_config(
+        &self,
+        launch: &ComposedLaunch,
+    ) -> serde_json::Map<String, serde_json::Value>;
+    fn verify_policy(
+        &self,
+        thread: &str,
+        ask: impl FnMut(u64, &str, serde_json::Value) -> Result<serde_json::Value, CodexAdapterUnavailable>,
+    ) -> Result<(), CodexAdapterUnavailable>;
+}
+
+impl AdaptsToolPolicy for CodexAdapter {
+    fn resume_policy_params(&self, mut params: serde_json::Value) -> serde_json::Value {
         if let Some(policy) = &self.tool_policy {
             policy.resume_params(&mut params);
         }
@@ -1654,6 +1667,97 @@ pub(crate) trait ReadsThreadStanding {
         id: &str,
     ) -> Result<crate::generated::memory::SeatStanding, CodexAdapterUnavailable>;
 }
+pub(crate) trait ChecksPolicyColdCut {
+    /// A read-only cut at one native endpoint. It is not a reservation:
+    /// independent clients may attach again immediately after the cut.
+    fn policy_cold_cut(&self, id: &str) -> Result<bool, CodexAdapterUnavailable>;
+}
+
+trait ReadsLoadedThreadIds {
+    fn loaded_thread_ids(
+        &self,
+        session: &mut ProxySession,
+        request_id: u64,
+    ) -> Result<BTreeSet<String>, CodexAdapterUnavailable>;
+}
+
+impl ChecksPolicyColdCut for CodexAdapter {
+    fn policy_cold_cut(&self, id: &str) -> Result<bool, CodexAdapterUnavailable> {
+        let mut session = self.initialize_bound_session()?;
+        let result = (|| {
+            let reply = session.request(
+                2,
+                "thread/read",
+                serde_json::json!({ "threadId": id, "includeTurns": false }),
+                self.timeout,
+            )?;
+            if reply.pointer("/thread/id").and_then(serde_json::Value::as_str) != Some(id) {
+                return Err(CodexAdapterUnavailable::Protocol(
+                    "thread/read did not identify the prior Codex thread".into(),
+                ));
+            }
+            match reply.pointer("/thread/status/type").and_then(serde_json::Value::as_str) {
+                Some("notLoaded") => Ok(!self.loaded_thread_ids(&mut session, 3)?.contains(id)),
+                Some("idle" | "active" | "systemError") => Ok(false),
+                _ => Err(CodexAdapterUnavailable::Protocol(
+                    "thread/read did not report a known Codex status".into(),
+                )),
+            }
+        })();
+        session.stop_proxy();
+        result
+    }
+}
+
+impl ReadsLoadedThreadIds for CodexAdapter {
+    fn loaded_thread_ids(
+        &self,
+        session: &mut ProxySession,
+        request_id: u64,
+    ) -> Result<BTreeSet<String>, CodexAdapterUnavailable> {
+        // Only live server membership counts. A saved thread may have
+        // history on disk even after it was closed on the server.
+        let mut cursor: Option<String> = None;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut ids = std::collections::BTreeSet::new();
+        for _ in 0..8 {
+            let page = session.request(
+                request_id,
+                "thread/loaded/list",
+                serde_json::json!({"cursor":cursor}),
+                self.timeout,
+            )?;
+            let entries = page["data"].as_array().ok_or_else(|| {
+                CodexAdapterUnavailable::Protocol("invalid loaded thread list".into())
+            })?;
+            for entry in entries {
+                ids.insert(
+                    entry
+                        .as_str()
+                        .ok_or_else(|| {
+                            CodexAdapterUnavailable::Protocol("invalid loaded thread id".into())
+                        })?
+                        .to_owned(),
+                );
+            }
+            match page.get("nextCursor") {
+                Some(serde_json::Value::Null) => return Ok(ids),
+                Some(serde_json::Value::String(next)) if !next.is_empty() && seen.insert(next.clone()) => {
+                    cursor = Some(next.clone());
+                }
+                _ => {
+                    return Err(CodexAdapterUnavailable::Protocol(
+                        "invalid loaded thread cursor".into(),
+                    ));
+                }
+            }
+        }
+        Err(CodexAdapterUnavailable::Protocol(
+            "loaded thread list exceeded the bounded inventory".into(),
+        ))
+    }
+}
+
 impl ReadsThreadStanding for CodexAdapter {
     fn thread_standing(
         &self,
@@ -1662,43 +1766,7 @@ impl ReadsThreadStanding for CodexAdapter {
         use crate::generated::memory::SeatStanding;
         let mut session = self.initialize_bound_session()?;
         let result = (|| {
-            // Only live server membership counts. A saved thread may have
-            // history on disk even after it was closed on the server.
-            let mut cursor: Option<String> = None;
-            let mut seen = std::collections::BTreeSet::new();
-            let mut ids = std::collections::BTreeSet::new();
-            loop {
-                let page = session.request(
-                    2,
-                    "thread/loaded/list",
-                    serde_json::json!({"cursor":cursor}),
-                    self.timeout,
-                )?;
-                let entries = page["data"].as_array().ok_or_else(|| {
-                    CodexAdapterUnavailable::Protocol("invalid loaded thread list".into())
-                })?;
-                for entry in entries {
-                    ids.insert(
-                        entry
-                            .as_str()
-                            .ok_or_else(|| {
-                                CodexAdapterUnavailable::Protocol("invalid loaded thread id".into())
-                            })?
-                            .to_owned(),
-                    );
-                }
-                match page.get("nextCursor") {
-                    Some(serde_json::Value::Null) => break,
-                    Some(serde_json::Value::String(next)) if seen.insert(next.clone()) => {
-                        cursor = Some(next.clone());
-                    }
-                    _ => {
-                        return Err(CodexAdapterUnavailable::Protocol(
-                            "invalid loaded thread cursor".into(),
-                        ));
-                    }
-                }
-            }
+            let ids = self.loaded_thread_ids(&mut session, 2)?;
             if !ids.contains(id) {
                 return Ok(SeatStanding::Ended);
             }
@@ -2564,6 +2632,41 @@ mod tests {
             executable,
             timeout: Duration::from_secs(5),
             ..adapter()
+        }
+    }
+
+    #[test]
+    fn codex_policy_cold_cut_is_read_only_and_rejects_loaded_or_unproven_ids() {
+        let _guard = FAKE_PROXY_LOCK.lock().unwrap();
+        let fake = FakeProxy;
+        for (returned, status, loaded, expected) in [
+            ("prior", "notLoaded", vec![], Some(true)),
+            ("prior", "idle", vec![], Some(false)),
+            ("prior", "notLoaded", vec!["prior"], Some(false)),
+            ("prior", "future-status", vec![], None),
+            ("different", "notLoaded", vec![], None),
+        ] {
+            let frames = [
+                fake.websocket_frame(r#"{"id":1,"result":{}}"#),
+                fake.websocket_frame(&serde_json::json!({"id":2,"result":{"thread":{
+                    "id":returned,"status":{"type":status}
+                }}}).to_string()),
+                fake.websocket_frame(&serde_json::json!({"id":3,"result":{
+                    "data":loaded,"nextCursor":null
+                }}).to_string()),
+            ];
+            let (_directory, executable, record) = RecordingFakeProxy.install(&frames);
+            let adapter = adapter_at(executable);
+            assert_eq!(adapter.policy_cold_cut("prior").ok(), expected);
+            let requests = record.requests(if returned == "prior" && status == "notLoaded" { 4 } else { 3 });
+            assert!(requests.iter().any(|request| request["method"] == "thread/read"));
+            for request in requests {
+                assert!(
+                    matches!(request["method"].as_str(),
+                        Some("initialize" | "initialized" | "thread/read" | "thread/loaded/list")),
+                    "{request}"
+                );
+            }
         }
     }
 

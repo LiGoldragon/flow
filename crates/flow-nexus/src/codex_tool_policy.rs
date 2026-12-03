@@ -12,8 +12,12 @@ use std::collections::BTreeMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ConnectorGrant(String);
 
-impl ConnectorGrant {
-    pub(crate) fn from_connector(id: &ConnectorId) -> Option<Self> {
+pub(crate) trait ChecksConnectorId: Sized {
+    fn from_connector(id: &ConnectorId) -> Option<Self>;
+}
+
+impl ChecksConnectorId for ConnectorGrant {
+    fn from_connector(id: &ConnectorId) -> Option<Self> {
         // Connector ids are values, never dotted override paths or a
         // reserved Apps table name. Reject empty, alias and malformed ids.
         let suffix = id.0.strip_prefix("connector_")?;
@@ -63,7 +67,18 @@ pub enum PolicyFailure {
     UncheckedHarnessFlags,
 }
 
-impl NativeToolPolicy {
+pub(crate) trait ProjectsNativeToolPolicy {
+    fn gates(&self) -> [(&'static str, bool); 4];
+    fn write_config(&self, map: &mut Map<String, Value>);
+    fn resume_params(&self, params: &mut Value);
+    fn verify(
+        &self,
+        thread: &str,
+        ask: impl FnMut(&str, Value) -> Result<Value, CodexAdapterUnavailable>,
+    ) -> Result<(), CodexAdapterUnavailable>;
+}
+
+impl ProjectsNativeToolPolicy for NativeToolPolicy {
     // These are the only Codex keys this policy owns. The ordinary leave-outs,
     // built-in tools, sandbox, and permissions are not part of this map.
     fn gates(&self) -> [(&'static str, bool); 4] {
@@ -75,7 +90,7 @@ impl NativeToolPolicy {
         ]
     }
 
-    pub(crate) fn write_config(&self, map: &mut Map<String, Value>) {
+    fn write_config(&self, map: &mut Map<String, Value>) {
         for (name, enabled) in self.gates() {
             map.insert(format!("features.{name}"), json!(enabled));
         }
@@ -86,7 +101,7 @@ impl NativeToolPolicy {
         map.insert("apps".into(), Value::Object(apps));
     }
 
-    pub(crate) fn resume_params(&self, params: &mut Value) {
+    fn resume_params(&self, params: &mut Value) {
         let mut config = Map::new();
         self.write_config(&mut config);
         params["config"] = Value::Object(config);
@@ -96,7 +111,7 @@ impl NativeToolPolicy {
     /// app/installed projects effective callable tools, not backend discovery.
     /// The same subscription that passed the check remains held through the
     /// caller's submit or native TUI attachment.
-    pub(crate) fn verify(
+    fn verify(
         &self,
         thread: &str,
         mut ask: impl FnMut(&str, Value) -> Result<Value, CodexAdapterUnavailable>,

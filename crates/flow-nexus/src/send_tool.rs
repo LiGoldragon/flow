@@ -35,7 +35,7 @@
 
 use crate::caller::NamesRootThread;
 use crate::codex::{
-    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread,
+    AdaptsToolPolicy, CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread,
     SubscriptionEnd, ThreadConnection, ThreadSubscription,
 };
 use crate::codex_tool_policy::CodexForAddress;
@@ -896,7 +896,46 @@ impl RespondsToSendCalls for RunningNexus {
                     }
                 }
             }
-            match adapter.subscribe_thread(thread, generation, &signals, &inbox, &notes) {
+            // A responder outlives many socket generations. Reclaim the
+            // live receiving owner and its desired policy under the same
+            // gate as TakeDown and Configure before issuing another resume.
+            let subscription = {
+                let _gate = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+                #[cfg(test)]
+                let native_fixture = adapter.tool_policy.is_none();
+                #[cfg(not(test))]
+                let native_fixture = false;
+                let selected = if native_fixture {
+                    adapter.clone()
+                } else {
+                    use crate::store::metaflow::{ReadsSuccession, SleepsMetaflows};
+                    let Some(node) = self.codex_flow_on(thread) else {
+                        return;
+                    };
+                    let Ok(Some(seat)) = self.store.metaflow_awake_as(&node.flow_id.0) else {
+                        return;
+                    };
+                    if !matches!(self.store.receiving_flow(&seat.address), Ok(Some(owner)) if owner == node.flow_id)
+                        || !matches!(self.store.restart_record(&node.flow_id.0), Ok(None))
+                    {
+                        return;
+                    }
+                    let Ok(Some(role)) = self.store.role(&node.flow_id.0) else {
+                        return;
+                    };
+                    let Ok(selected) = self.codex_for(&role.model_name.0, &seat.address) else {
+                        return;
+                    };
+                    // The supervisor will start a new responder with the
+                    // changed route on its next ownership pass.
+                    if selected.socket != adapter.socket {
+                        return;
+                    }
+                    selected
+                };
+                selected.subscribe_thread(thread, generation, &signals, &inbox, &notes)
+            };
+            match subscription {
                 Err(SubscriptionEnd::Stopped) => return,
                 // No launch work is served beside a responder of its own.
                 Err(SubscriptionEnd::WorkEnded) => continue,
@@ -1547,7 +1586,7 @@ impl RefusesInterruptedCalls for RunningNexus {
 /// on a thread of its own with the sender that stops it.
 #[derive(Default)]
 pub struct SendToolResponders {
-    responders: BTreeMap<String, mpsc::Sender<ResponderSignal>>,
+    responders: BTreeMap<String, (String, mpsc::Sender<ResponderSignal>)>,
     /// Threads whose flow names no model a Codex endpoint serves, each
     /// logged once.
     unserved: BTreeSet<String>,
@@ -1578,6 +1617,7 @@ impl KeepsSendToolResponders for SendToolResponders {
             if node.harness_kind != HarnessKind::Codex
                 || !node.flow_lifecycle.is_live()
                 || node.session_id.0.is_empty()
+                || !matches!(nexus.store.restart_record(&node.flow_id.0), Ok(None))
             {
                 continue;
             }
@@ -1613,13 +1653,17 @@ impl KeepsSendToolResponders for SendToolResponders {
                 .ok()
                 .flatten()
                 .and_then(|role| {
-                    use crate::store::metaflow::SleepsMetaflows;
+                    use crate::store::metaflow::{ReadsSuccession, SleepsMetaflows};
                     let address = nexus
                         .store
                         .metaflow_awake_as(&node.flow_id.0)
                         .ok()??
                         .address;
-                    nexus.codex_for(&role.model_name.0, &address).ok()
+                    match nexus.store.receiving_flow(&address) {
+                        Ok(Some(id)) if id == node.flow_id =>
+                            nexus.codex_for(&role.model_name.0, &address).ok(),
+                        _ => None,
+                    }
                 });
             match adapter {
                 Some(adapter) => {
@@ -1644,8 +1688,8 @@ impl KeepsSendToolResponders for SendToolResponders {
         scope: &'scope Scope<'scope, 'env>,
     ) {
         let wanted = self.wanted(nexus);
-        self.responders.retain(|thread, stop| {
-            let keep = wanted.contains_key(thread);
+        self.responders.retain(|thread, (socket, stop)| {
+            let keep = wanted.get(thread).is_some_and(|adapter| &adapter.socket == socket);
             if !keep {
                 let _ = stop.send(ResponderSignal::Stop);
             }
@@ -1656,13 +1700,14 @@ impl KeepsSendToolResponders for SendToolResponders {
                 continue;
             }
             let (signals, inbox) = mpsc::channel();
-            self.responders.insert(thread.clone(), signals.clone());
+            self.responders
+                .insert(thread.clone(), (adapter.socket.clone(), signals.clone()));
             scope.spawn(move || nexus.respond_for(&thread, &adapter, signals, inbox));
         }
     }
 
     fn stop_all(&mut self) {
-        for stop in self.responders.values() {
+        for (_, stop) in self.responders.values() {
             let _ = stop.send(ResponderSignal::Stop);
         }
         self.responders.clear();

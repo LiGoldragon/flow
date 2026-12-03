@@ -149,6 +149,18 @@ pub(super) fn tool_call(thread: &str, call: &str, body: &str) -> ToolCall {
     }
 }
 
+pub(super) fn default_off_policy_frame() -> String {
+    let gates = ["apps", "plugins", "remote_plugin", "tool_suggest"]
+        .map(|name| serde_json::json!({"name": name, "enabled": false}));
+    frame(&serde_json::json!({
+        "id": 101,
+        "result": {
+            "data": gates,
+            "nextCursor": null
+        }
+    }))
+}
+
 fn native_family_reply(thread: &str, status: &str) -> String {
     [
         frame(&serde_json::json!({"id":1,"result":{}})),
@@ -241,14 +253,18 @@ impl RunsFakeAppServer for FakeAppServer {
                 .iter()
                 .map(|turn| serde_json::json!({ "id": turn, "status": "inProgress", "items": [] }))
                 .collect::<Vec<_>>();
-            let frames = [
+            let mut frames = vec![
                 initialized.clone(),
                 frame(&serde_json::json!({ "id": 2, "result": {
-                    "thread": {},
+                    "thread": confirmed_thread.map(|id| serde_json::json!({"id":id}))
+                        .unwrap_or_else(|| serde_json::json!({})),
                     "initialTurnsPage": { "data": page }
                 } })),
-                frame(&serde_json::json!({ "id": 3, "result": { "data": [] } })),
             ];
+            if confirmed_thread.is_some() {
+                frames.push(default_off_policy_frame());
+            }
+            frames.push(frame(&serde_json::json!({ "id": 3, "result": { "data": [] } })));
             std::fs::write(root.join(format!("frames-{}", run + 1)), frames.concat()).unwrap();
             let calls = connection.requests.iter().map(frame).collect::<String>();
             std::fs::write(root.join(format!("calls-{}", run + 1)), calls).unwrap();

@@ -102,7 +102,7 @@ pub(crate) use crate::generated::memory::{
     StoredMetaflowLock, StoredRole,
 };
 use address_hold::HoldsLaunchAddress;
-use codex_tool_policy::DescribesCodexToolPolicy;
+use codex_tool_policy::{DescribesCodexToolPolicy, PreservesCodexGrant};
 use crate::generated::memory::StoredCodexToolPolicy;
 use context_warnings::{
     ConfiguresContextWarnings, ContextWarningConfigurationTables, DescribesWarningRecord,
@@ -3703,10 +3703,6 @@ impl ManagesMetaflowState for FlowStore {
         match edit {
             ConfigurationEdit::Declare(change) => match *change {
                 ConfigurationChange::Counters(declared) => self.configure_counters(declared),
-                ConfigurationChange::CodexToolPolicy(setting) => {
-                    use codex_tool_policy::HoldsCodexToolPolicy;
-                    self.set_codex_tool_policy(setting)
-                }
                 change => FlowStore::configure_meta_change(
                     &self.engine,
                     &self.meta_configuration_tables,
@@ -7280,7 +7276,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 RecordKey::new(model.0),
             ),
             meta_signal_flow::Removal::Permaflow(address) => {
-                codex_tool_policy::require_no_grant(engine, tables, &address)?;
+                FlowStore::require_no_grant(engine, tables, &address)?;
                 FlowStore::remove_configuration_entry(
                     engine,
                     tables.metaflows,
@@ -12090,6 +12086,100 @@ mod tests {
                 assert_eq!(fs::read(&path).unwrap(), bytes, "{edit:?} was written");
             }
         }
+    }
+
+    #[test]
+    fn codex_policy_mutation_is_atomic_against_active_and_unverified_history() {
+        use super::codex_tool_policy::HoldsCodexToolPolicy as _;
+        use meta_signal_flow::{
+            CodexToolPolicy::{Connector, NoGrant, Plugin},
+            CodexToolPolicyRefusal as Refusal, CodexToolPolicySetting, ConfigurationChange,
+            ConfigureModel, ConnectorId, Native, PluginId,
+        };
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        let store = fixture.configured_store();
+        let address = Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("nativePolicyCold".into()),
+            model: Model::Sol,
+        };
+        let native = "gpt-6.2-sol";
+        let mut nexus = store.configuration_snapshot().unwrap().unwrap().configured_nexus.0;
+        nexus.first_codex_endpoint.model_name_vector = vec![flow_ethos::ModelName(native.into())];
+        nexus.second_codex_endpoint.model_name_vector.clear();
+        store.configure_change(ConfigurationChange::Nexus(nexus)).unwrap();
+        store.configure_change(ConfigurationChange::Models(vec![ConfigureModel {
+            model: Model::Sol,
+            native: Native(native.into()),
+        }])).unwrap();
+        store.configure_change(ConfigurationChange::Permaflow(
+            crate::tests::configuring::permaflow(address.clone(), Vec::new()),
+        )).unwrap();
+        let setting = |policy| CodexToolPolicySetting {
+            address: address.clone(),
+            codex_tool_policy: policy,
+        };
+        let grant = Connector(ConnectorId("connector_a".into()));
+        let no_history = |_: &super::codex_tool_policy::PriorCodexThread| panic!("must not probe a prior thread");
+        assert_eq!(store.codex_tool_policy(&address).unwrap(), NoGrant);
+        assert!(matches!(
+            store.set_codex_tool_policy(setting(Plugin(PluginId("any@market".into()))), no_history),
+            Err(super::StoreError::CodexToolPolicyRefused(Refusal::PluginIsolationUnavailable(_)))
+        ));
+        assert!(matches!(
+            store.set_codex_tool_policy(setting(Connector(ConnectorId("connector_.apps".into()))), no_history),
+            Err(super::StoreError::CodexToolPolicyRefused(Refusal::InvalidConnector(_)))
+        ));
+        assert_eq!(
+            store.set_codex_tool_policy(setting(grant.clone()), no_history).unwrap(),
+            super::ConfigurationCommit::Written
+        );
+        let mut node = pane_node("policyFlow", "w1:p4");
+        node.session_id = signal_flow::SessionId("0192f2b1-0000-7000-8000-000000000001".into());
+        node.harness_kind = HarnessKind::Codex;
+        store.register_flow_in_role(node.clone(), CallerIdentity {
+            flow_id: node.flow_id.clone(),
+            aspect: address.aspect.clone(),
+            model_name: flow_ethos::ModelName(native.into()),
+        }).unwrap();
+        store.seed_metaflow(signal_flow::Metaflow {
+            address: address.clone(),
+            state: flow_ethos::State::Awake(node.flow_id.clone()),
+            past: flow_ethos::Past(Vec::new()),
+            queue: flow_ethos::Queue(Vec::new()),
+        });
+        assert_eq!(
+            store.set_codex_tool_policy(setting(grant.clone()), no_history).unwrap(),
+            super::ConfigurationCommit::Unchanged
+        );
+        assert!(matches!(
+            store.set_codex_tool_policy(setting(NoGrant), no_history),
+            Err(super::StoreError::CodexToolPolicyRefused(Refusal::NativeThreadActive(_)))
+        ));
+        store.seed_metaflow(signal_flow::Metaflow {
+            address: address.clone(),
+            state: flow_ethos::State::Asleep,
+            past: flow_ethos::Past(vec![node.flow_id.clone()]),
+            queue: flow_ethos::Queue(Vec::new()),
+        });
+        for refusal in [Refusal::NativeThreadActive(address.clone()), Refusal::NativeThreadUnverified(address.clone())] {
+            let attempted = store.set_codex_tool_policy(setting(NoGrant), |prior| {
+                assert_eq!(prior.uuid, node.session_id.0);
+                assert_eq!(prior.model, native);
+                Err(refusal.clone())
+            });
+            assert!(matches!(attempted, Err(super::StoreError::CodexToolPolicyRefused(reason)) if reason == refusal));
+            assert_eq!(store.codex_tool_policy(&address).unwrap(), grant);
+        }
+        assert_eq!(
+            store.set_codex_tool_policy(setting(NoGrant), |prior| {
+                assert_eq!(prior.uuid, node.session_id.0);
+                Ok(())
+            }).unwrap(),
+            super::ConfigurationCommit::Written
+        );
+        assert_eq!(store.codex_tool_policy(&address).unwrap(), NoGrant);
     }
 
     #[test]

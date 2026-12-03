@@ -126,9 +126,8 @@ impl NexusFixture {
     }
 }
 
-/// A real working Codex delivery target whose read-only app-server is the
-/// fixture executable. This is deliberately the same store, routing and
-/// delivery path an ordinary Send uses; only the native endpoint is fake.
+/// A working Codex delivery target whose app-server is a fixture executable.
+/// This is the same store, routing and delivery path an ordinary Send uses.
 fn working_codex_recipient(
     fixture: &mut NexusFixture,
     client: &std::path::Path,
@@ -185,6 +184,7 @@ fn codex_subscription_frames(
     thread: &str,
     prior_items: Vec<serde_json::Value>,
     notification: Option<(&str, serde_json::Value)>,
+    apps_enabled: bool,
 ) -> String {
     use super::send_tool::frame;
     let mut frames = vec![
@@ -196,6 +196,15 @@ fn codex_subscription_frames(
                 "status": "inProgress",
                 "items": prior_items
             }]}
+        }})),
+        frame(&serde_json::json!({"id": 101, "result": {
+            "data": [
+                {"name": "apps", "enabled": apps_enabled},
+                {"name": "plugins", "enabled": false},
+                {"name": "remote_plugin", "enabled": false},
+                {"name": "tool_suggest", "enabled": false},
+            ],
+            "nextCursor": null,
         }})),
     ];
     if let Some((method, item)) = notification {
@@ -209,6 +218,64 @@ fn codex_subscription_frames(
         })));
     }
     frames.concat()
+}
+
+impl NexusFixture {
+    fn audited_catalog_server(
+        &self,
+        model: signal_flow::Model,
+        native_model: &str,
+        runs: u64,
+    ) -> super::send_tool::FakeAppServer {
+        use super::send_tool::{FakeAppServer, RunsFakeAppServer as _};
+        let fake = FakeAppServer::install(vec![]);
+        let frames = codex_subscription_frames(&self.node().session_id.0, vec![], None, false);
+        for run in 1..=runs {
+            fs::write(fake.directory.path().join(format!("frames-{run}")), &frames).unwrap();
+        }
+        super::model::configure(self, &[(model, native_model)]);
+        let mut endpoints = (*self.nexus.codex_endpoints.current()).clone();
+        endpoints.stable.client_path = fake.executable.clone();
+        endpoints.stable.model_names.insert(native_model.to_owned());
+        endpoints.timeout = std::time::Duration::from_millis(250);
+        self.nexus.codex_endpoints.replace(endpoints);
+        fake
+    }
+
+    /// Tests that need pane input bind an actual address and provide a
+    /// successful policy audit. Bare registered Codex IDs cannot be typed.
+    fn register_audited_codex(
+        &self,
+        lifecycle: FlowLifecycle,
+        runs: u64,
+    ) -> super::send_tool::FakeAppServer {
+        use signal_flow::{Address, Aspect, Model};
+        self.register_with(lifecycle);
+        self.seed_audited_codex_address(Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("deliveryFixture".into()),
+            model: Model::Sol,
+        });
+        self.audited_catalog_server(Model::Sol, "gpt-sol", runs)
+    }
+
+    fn seed_audited_codex_address(&self, address: signal_flow::Address) {
+        use crate::store::SeedsRole as _;
+        use crate::store::metaflow::SeedsMetaflow as _;
+        use signal_flow::CallerIdentity;
+        let node = self.node();
+        self.nexus.store.seed_role(CallerIdentity {
+            flow_id: node.flow_id.clone(),
+            aspect: address.aspect.clone(),
+            model_name: flow_ethos::ModelName("gpt-sol".into()),
+        });
+        self.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            address,
+            state: flow_ethos::State::Awake(node.flow_id),
+            past: flow_ethos::Past(vec![]),
+            queue: flow_ethos::Queue(vec![]),
+        });
+    }
 }
 
 fn user_item(id: &str, text: &str) -> serde_json::Value {
@@ -293,7 +360,12 @@ fn ordinary_send_to_working_codex(
     };
     fs::write(
         fake.directory.path().join("frames-1"),
-        codex_subscription_frames(&thread, vec![user_item("item-old", &text)], notification),
+        codex_subscription_frames(
+            &thread,
+            vec![user_item("item-old", &text)],
+            notification,
+            false,
+        ),
     )
     .unwrap();
     drop(lease);
@@ -376,7 +448,7 @@ fn a_stale_working_codex_item_remains_uncertain_without_retransmission() {
 }
 
 #[test]
-fn an_unavailable_working_codex_history_keeps_the_conservative_transport_fallback() {
+fn an_unavailable_working_codex_policy_refuses_without_falling_back_to_transport() {
     use super::send_tool::{FakeAppServer, RunsFakeAppServer as _};
     let fake = FakeAppServer::install(vec![]);
     let mut fixture = NexusFixture::new();
@@ -384,23 +456,126 @@ fn an_unavailable_working_codex_history_keeps_the_conservative_transport_fallbac
 
     assert_eq!(
         fixture.deliver(
-            "unavailable-native-history",
-            middle_abrupt("history unavailable")
+            "unavailable-native-policy",
+            middle_abrupt("policy unavailable")
         ),
-        MetaResponse::MessageTyped(meta_signal_flow::VisibleDelivery {
-            interrupt_witness: InterruptWitness::NotRequested,
-            delivery_grade: DeliveryGrade::Transported,
-        })
+        MetaResponse::DeliveryRejected(DeliveryRejection::NotDelivered)
     );
     let operations = fixture.operations();
-    assert_eq!(
-        operations
-            .lines()
-            .filter(|line| line.contains(" agent prompt "))
-            .count(),
-        1,
-        "the legacy writer still places exactly once: {operations}"
+    assert!(
+        !operations.contains("agent prompt") && !operations.contains("send-keys"),
+        "no input without a policy audit: {operations}"
     );
+}
+
+#[test]
+fn an_unbound_codex_flow_cannot_receive_a_direct_pane_write() {
+    let fixture = NexusFixture::new();
+    fixture.accept_pane_operations(
+        vec![fixture.settled_agent()],
+        PromptFixture::Prompted("w1:p3"),
+    );
+    fixture.register_with(FlowLifecycle::Active);
+
+    assert_eq!(
+        fixture.deliver("unbound", middle_abrupt("no audited address")),
+        MetaResponse::DeliveryRejected(DeliveryRejection::RouteUnavailable)
+    );
+    let operations = fixture.operations();
+    assert!(!operations.contains("agent prompt") && !operations.contains("send-keys"));
+}
+
+#[test]
+fn every_routed_codex_priority_refuses_stale_loaded_catalog_before_pane_input() {
+    use super::send_tool::{FakeAppServer, RunsFakeAppServer as _};
+    use crate::generated::memory::SeatActivity;
+    use crate::sending::SendsRequests as _;
+    use crate::store::metaflow::SleepsMetaflows as _;
+    use crate::waking::{HoldsWakingMetaflows as _, SleepsAndWakesSeats as _};
+    use signal_flow::{Message as SignalMessage, Request, SendRequest, VisibleDeliveryState};
+
+    for (message, rest) in [
+        (
+            SignalMessage::HardAbrupt(Request::Order("hard stale grant".into())),
+            false,
+        ),
+        (
+            SignalMessage::MiddleAbrupt(Request::Order("middle stale grant".into())),
+            false,
+        ),
+        (
+            SignalMessage::Soft(Request::Order("soft stale grant".into())),
+            true,
+        ),
+    ] {
+        let fake = FakeAppServer::install(vec![]);
+        let mut fixture = NexusFixture::new();
+        let address = working_codex_recipient(&mut fixture, &fake.executable);
+        let node = fixture.node();
+        if rest {
+            fixture.native_activity(&node.flow_id.0, SeatActivity::Resting);
+            fixture.accept_pane_operations(
+                vec![fixture.settled_agent()],
+                PromptFixture::Prompted("w1:p3"),
+            );
+        }
+        fs::write(
+            fake.directory.path().join("frames-1"),
+            codex_subscription_frames(&node.session_id.0, vec![], None, true),
+        )
+        .unwrap();
+        let lease = fixture.nexus.waking.hold(&address).unwrap();
+        let sent = fixture.nexus.send_request(
+            SendRequest {
+                address: address.clone(),
+                sendable_message: super::sendable_message(message.clone()),
+            },
+            None,
+        );
+        let Output::SendAccepted(accepted) = sent.response else {
+            panic!("ordinary Send was not accepted: {:?}", sent.response);
+        };
+        drop(lease);
+        fixture.nexus.wake_due(address.clone());
+
+        let attempts = fake.written_on(1, |frame| frame["method"] == "experimentalFeature/list");
+        assert!(
+            attempts
+                .iter()
+                .any(|frame| frame["method"] == "experimentalFeature/list"
+                    && frame["params"]["threadId"].as_str() == Some(&node.session_id.0)),
+            "{message:?} did not audit the exact thread: {attempts:?}"
+        );
+        assert!(attempts.iter().all(|frame| frame["method"] != "turn/start"));
+        let operations = fixture.operations();
+        assert!(
+            !operations.contains("agent prompt") && !operations.contains("send-keys"),
+            "{message:?} reached Herdr despite a stale loaded catalog: {operations}"
+        );
+        let Output::SendsObserved(observed) = fixture.nexus.dispatch(Input::ObserveSends(None))
+        else {
+            panic!("ordinary send outcome is observable");
+        };
+        let recorded = observed
+            .visible_delivery_snapshot_vector
+            .iter()
+            .find(|entry| entry.request_id == accepted.request_id)
+            .expect("accepted request remains observable");
+        assert_eq!(
+            recorded.visible_delivery_state,
+            VisibleDeliveryState::Queued
+        );
+        let queue = fixture
+            .nexus
+            .store
+            .metaflow(&address)
+            .unwrap()
+            .unwrap()
+            .queue;
+        assert_eq!(queue.0.len(), 1);
+        assert_eq!(queue.0[0].request_id, accepted.request_id);
+        assert_eq!(queue.0[0].message, message);
+    }
 }
 
 /// A Soft Send waits for an idle recipient. To a seat in its turn nothing
@@ -444,7 +619,6 @@ fn soft_waits_for_an_idle_recipient() {
 /// places the prompt without an interrupt.
 #[test]
 fn both_harnesses_deliver_every_priority_and_only_hard_interrupts_working() {
-    use crate::store::RegistersFlowIdentity;
     for harness_kind in [
         signal_flow::HarnessKind::Claude,
         signal_flow::HarnessKind::Codex,
@@ -456,20 +630,23 @@ fn both_harnesses_deliver_every_priority_and_only_hard_interrupts_working() {
                 ("soft", Message::Soft(letter("soft"))),
             ] {
                 let fixture = NexusFixture::new();
-                let (flow_id, mut agent) = if harness_kind == signal_flow::HarnessKind::Claude {
-                    super::waking::claude_seat(&fixture, 40_000);
-                    (
-                        super::waking::CLAUDE_SEAT,
-                        super::waking::claude_agent(&fixture),
-                    )
-                } else {
-                    fixture
-                        .nexus
-                        .store
-                        .register_flow(fixture.node())
-                        .expect("delivery target registered");
-                    ("908786", fixture.current_agent())
-                };
+                let (flow_id, mut agent, _audit) =
+                    if harness_kind == signal_flow::HarnessKind::Claude {
+                        super::waking::claude_seat(&fixture, 40_000);
+                        (
+                            super::waking::CLAUDE_SEAT,
+                            super::waking::claude_agent(&fixture),
+                            None,
+                        )
+                    } else {
+                        let agent = fixture.current_agent();
+                        fixture.accept_pane_operations(
+                            vec![agent.clone()],
+                            PromptFixture::Prompted("w1:p3"),
+                        );
+                        let audit = fixture.register_audited_codex(FlowLifecycle::Active, 1);
+                        ("908786", agent, Some(audit))
+                    };
                 agent["agent_status"] =
                     serde_json::Value::String(if working { "working" } else { "idle" }.into());
                 let harness_name = match harness_kind {
@@ -581,7 +758,7 @@ fn hard_abrupt_interrupts_a_working_recipient_before_typing() {
         vec![fixture.current_agent()],
         PromptFixture::Prompted("w1:p3"),
     );
-    fixture.register_with(FlowLifecycle::Active);
+    let _audit = fixture.register_audited_codex(FlowLifecycle::Active, 1);
     assert_eq!(
         fixture.deliver("hard-1", Message::HardAbrupt(letter("stop the build"))),
         MetaResponse::MessageTyped(meta_signal_flow::VisibleDelivery {
@@ -613,7 +790,7 @@ fn hard_abrupt_presses_the_interrupt_again_while_the_recipient_still_works() {
         PromptFixture::Prompted("w1:p3"),
     );
     fixture.leave_working_after(Some(1));
-    fixture.register_with(FlowLifecycle::Active);
+    let _audit = fixture.register_audited_codex(FlowLifecycle::Active, 1);
     let MetaResponse::MessageTyped(delivery) =
         fixture.deliver("hard-again", Message::HardAbrupt(letter("stop now")))
     else {
@@ -642,7 +819,7 @@ fn an_interrupt_that_never_shows_is_pressed_a_bounded_number_of_times() {
         PromptFixture::Prompted("w1:p3"),
     );
     fixture.leave_working_after(None);
-    fixture.register_with(FlowLifecycle::Active);
+    let _audit = fixture.register_audited_codex(FlowLifecycle::Active, 1);
     let MetaResponse::MessageTyped(delivery) =
         fixture.deliver("hard-stuck", Message::HardAbrupt(letter("stop now")))
     else {
@@ -661,7 +838,7 @@ fn a_resting_recipient_is_not_interrupted() {
         vec![fixture.settled_agent()],
         PromptFixture::Prompted("w1:p3"),
     );
-    fixture.register_with(FlowLifecycle::Active);
+    let _audit = fixture.register_audited_codex(FlowLifecycle::Active, 1);
     fixture.native_activity("908786", crate::generated::memory::SeatActivity::Resting);
     let MetaResponse::MessageTyped(delivery) =
         fixture.deliver("hard-2", Message::HardAbrupt(letter("now")))
@@ -729,7 +906,7 @@ fn a_path_and_a_later_command_line_are_ordinary_text() {
             vec![fixture.settled_agent()],
             PromptFixture::Prompted("w1:p3"),
         );
-        fixture.register_with(FlowLifecycle::Active);
+        let _audit = fixture.register_audited_codex(FlowLifecycle::Active, 1);
         fixture.native_activity("908786", crate::generated::memory::SeatActivity::Resting);
         assert_eq!(
             fixture.nexus.dispatch_meta(MetaQuery::Vet(DeliveryRequest {
@@ -755,7 +932,7 @@ fn a_repeated_delivery_answers_its_outcome_and_types_nothing_more() {
         vec![fixture.settled_agent()],
         PromptFixture::Prompted("w1:p3"),
     );
-    fixture.register_with(FlowLifecycle::Active);
+    let _audit = fixture.register_audited_codex(FlowLifecycle::Active, 1);
     let first = fixture.deliver("once", middle_abrupt("only once"));
     let second = fixture.deliver("once", middle_abrupt("only once"));
     assert!(matches!(first, MetaResponse::MessageTyped(_)));
@@ -774,6 +951,7 @@ fn a_recorded_delivery_answers_while_refresh_custody_is_held_without_input() {
     );
     fixture.register_with(FlowLifecycle::Active);
     fixture.at_secondary_refreshing_at(200_000);
+    let _audit = fixture.audited_catalog_server(signal_flow::Model::Opus, "claude-opus-5-5", 1);
     let first = fixture.deliver("refresh-receipt", middle_abrupt("only once"));
     assert!(matches!(first, MetaResponse::MessageTyped(_)));
     let address = Address {
@@ -830,11 +1008,13 @@ fn a_delivery_a_crash_left_under_its_lease_settles_uncertain_and_is_never_retrie
 #[test]
 fn two_deliveries_to_one_pane_never_interleave() {
     let fixture: &'static NexusFixture = Box::leak(Box::new(NexusFixture::new()));
+    // Exercise the pane lease itself, without an Address's own wake
+    // custody; use Claude since an unbound Codex seat cannot be written.
+    super::waking::claude_seat(fixture, 40_000);
     fixture.accept_pane_operations(
-        vec![fixture.settled_agent()],
+        vec![super::waking::claude_agent(fixture)],
         PromptFixture::Prompted("w1:p3"),
     );
-    fixture.register_with(FlowLifecycle::Active);
     // Each prompt writes begin, pauses, writes end.
     let journal = fixture.directory.path().join("journal");
     let body = fs::read_to_string(&fixture.snapshot_program).expect("Herdr fixture");
@@ -852,7 +1032,7 @@ fn two_deliveries_to_one_pane_never_interleave() {
     .install(&body);
     let writers: Vec<_> = ["first", "second", "third"]
         .into_iter()
-        .map(|text| std::thread::spawn(move || fixture.send(text)))
+        .map(|text| std::thread::spawn(move || fixture.send_to(super::waking::CLAUDE_SEAT, text)))
         .collect();
     for writer in writers {
         assert!(matches!(writer.join().unwrap(), Sent::Graded(_)));
@@ -876,7 +1056,7 @@ fn a_pending_flow_seen_reacting_to_a_delivery_is_active() {
         vec![fixture.settled_agent()],
         PromptFixture::Prompted("w1:p3"),
     );
-    fixture.register_with(FlowLifecycle::Pending);
+    let _audit = fixture.register_audited_codex(FlowLifecycle::Pending, 1);
     fixture.native_activity("908786", crate::generated::memory::SeatActivity::Resting);
     assert_eq!(
         fixture.send("hello"),
@@ -1122,6 +1302,7 @@ fn a_deliver_into_a_flow_past_its_threshold_reaches_the_pane() {
     );
     fixture.register_with(FlowLifecycle::Active);
     fixture.at_secondary_refreshing_at(200_000);
+    let _audit = fixture.audited_catalog_server(signal_flow::Model::Opus, "claude-opus-5-5", 2);
     fixture
         .nexus
         .store
@@ -1166,6 +1347,7 @@ fn direct_delivery_is_refused_while_refresh_owns_address() {
     );
     fixture.register_with(FlowLifecycle::Active);
     fixture.at_secondary_refreshing_at(200_000);
+    let _audit = fixture.audited_catalog_server(signal_flow::Model::Opus, "claude-opus-5-5", 1);
     let address = Address {
         aspect: Aspect::Psyche,
         topic: flow_ethos::Topic("flow".into()),
@@ -1211,6 +1393,7 @@ fn direct_delivery_custody_blocks_refresh_until_pane_input_finishes() {
     );
     fixture.register_with(FlowLifecycle::Active);
     fixture.at_secondary_refreshing_at(200_000);
+    let _audit = fixture.audited_catalog_server(signal_flow::Model::Opus, "claude-opus-5-5", 1);
     let reached = fixture.directory.path().join("direct-prompt-reached");
     let release = Latch::closed(fixture.directory.path().join("direct-prompt-release"));
     let body = fs::read_to_string(&fixture.snapshot_program).expect("Herdr fixture");
@@ -1273,9 +1456,8 @@ fn direct_delivery_custody_blocks_refresh_until_pane_input_finishes() {
 }
 
 /// The public meta dispatcher serializes a direct Deliver and a real
-/// MetaBindExisting.  Binding cannot create custody while pane input is in
-/// flight; once that input completes, the same public route performs the
-/// verified binding.
+/// MetaBindExisting. When the seat has an audited address, a verified
+/// repeat binding cannot take custody while pane input is in flight.
 #[test]
 fn public_direct_delivery_finishes_before_a_concurrent_existing_bind() {
     use crate::DispatchesSerially;
@@ -1306,10 +1488,17 @@ fn public_direct_delivery_finishes_before_a_concurrent_existing_bind() {
         }
     }
 
+    let _audit = fixture.audited_catalog_server(signal_flow::Model::Sol, "gpt-sol", 1);
+    let address = signal_flow::Address {
+        aspect: signal_flow::Aspect::Mind,
+        topic: flow_ethos::Topic("core".into()),
+        model: signal_flow::Model::Sol,
+    };
     let (delivered, bound) = with_bound_world(fixture, &[&binding], || {
         // Registration validates the native claim and live pane supplied by
         // this world; doing it before the world exists is truthfully refused.
         fixture.register_with(FlowLifecycle::Active);
+        fixture.seed_audited_codex_address(address.clone());
         let body = fs::read_to_string(&fixture.snapshot_program).expect("bound Herdr world");
         let pattern = "  *) exit 64 ;;";
         assert!(body.contains(pattern), "{body}");
@@ -1358,11 +1547,7 @@ fn public_direct_delivery_finishes_before_a_concurrent_existing_bind() {
                 fixture.nexus.dispatch_meta_serially(
                     MetaQuery::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                         flow_container: flow_container(&socket_for_thread),
-                        address: signal_flow::Address {
-                            aspect: signal_flow::Aspect::Mind,
-                            topic: flow_ethos::Topic("core".into()),
-                            model: signal_flow::Model::Sol,
-                        },
+                        address,
                         flow_binding: binding_for_thread,
                     }),
                     Some(adoption_resolver()),

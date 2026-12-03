@@ -3697,6 +3697,14 @@ pub(super) struct FreshWorld {
 const FRESH_THREAD: &str = "01a0b22c-f00d-7000-8000-00000000f7e5";
 const FRESH_CODEX_FLOW: &str = "f7e5a1";
 
+// The fixtures with a real Flow-owned native subscription witness the exact
+// enabled feature projection before naming, sending, or replaying calls.
+const DEFAULT_CODEX_POLICY_READBACK: &str = r#"{"id":101,"result":{"data":[{"name":"apps","enabled":false},{"name":"plugins","enabled":false},{"name":"remote_plugin","enabled":false},{"name":"tool_suggest","enabled":false}],"nextCursor":null}}"#;
+
+fn codex_resumed_reply(id: u64, thread: &str) -> String {
+    serde_json::json!({"id":id, "result":{"thread":{"id":thread}}}).to_string()
+}
+
 /// One server-to-client WebSocket text frame, as `printf %b` octal escapes.
 fn websocket_frame(json: &str) -> String {
     let mut bytes = vec![0x81];
@@ -4069,6 +4077,7 @@ esac
         let opening = [
             initialized.clone(),
             opened(2),
+            websocket_frame(DEFAULT_CODEX_POLICY_READBACK),
             websocket_frame(r#"{"id":3,"result":{}}"#),
             named(4),
             websocket_frame(r#"{"id":5,"result":{}}"#),
@@ -4084,6 +4093,7 @@ esac
         let readback = [
             initialized.clone(),
             opened(2),
+            websocket_frame(DEFAULT_CODEX_POLICY_READBACK),
             websocket_frame(r#"{"id":3,"result":{}}"#),
         ]
         .concat();
@@ -4451,6 +4461,7 @@ impl ShowsCodexLaunchOrder for FirstTurnSend {
                 "initialize",
                 "initialized",
                 "thread/start",
+                "experimentalFeature/list",
                 "thread/name/set",
                 "thread/read",
                 "thread/section/move"
@@ -4462,6 +4473,7 @@ impl ShowsCodexLaunchOrder for FirstTurnSend {
                 "initialize",
                 "initialized",
                 "thread/resume",
+                "experimentalFeature/list",
                 "thread/inject_items",
                 "turn/start"
             ]
@@ -4813,9 +4825,10 @@ fn write_recovery_attempt(state: &std::path::Path, first_connection: u64, archiv
         state,
         first_connection + 1,
         &[
-            r#"{"id":2,"result":{"thread":{}}}"#,
-            r#"{"id":3,"result":{"thread":{}}}"#,
-            r#"{"id":4,"result":{"thread":{}}}"#,
+            &codex_resumed_reply(2, FRESH_THREAD),
+            DEFAULT_CODEX_POLICY_READBACK,
+            &codex_resumed_reply(3, FRESH_THREAD),
+            &codex_resumed_reply(4, FRESH_THREAD),
         ],
     );
     write_archive_answer(state, first_connection + 2, archived);
@@ -4871,6 +4884,7 @@ fn script_another_codex_thread(fixture: &NexusFixture, setup: &FirstTurnSend) {
         next + 1,
         &[
             &opened,
+            DEFAULT_CODEX_POLICY_READBACK,
             r#"{"id":3,"result":{}}"#,
             &named(4),
             r#"{"id":5,"result":{}}"#,
@@ -6683,12 +6697,13 @@ fn interrupted_launch(fixture: &mut NexusFixture) -> FirstTurnSend {
     .concat();
     let resumed = [
         initialized.clone(),
-        websocket_frame(r#"{"id":2,"result":{"thread":{}}}"#),
+        websocket_frame(&codex_resumed_reply(2, FRESH_THREAD)),
+        websocket_frame(DEFAULT_CODEX_POLICY_READBACK),
     ]
     .concat();
     let barrier = [
-        websocket_frame(r#"{"id":3,"result":{"thread":{}}}"#),
-        websocket_frame(r#"{"id":4,"result":{"thread":{}}}"#),
+        websocket_frame(&codex_resumed_reply(3, FRESH_THREAD)),
+        websocket_frame(&codex_resumed_reply(4, FRESH_THREAD)),
     ];
     let (barrier, answers_read) = (&barrier[0], &barrier[1]);
     let account = [
@@ -6971,8 +6986,11 @@ fn every_call_replayed_before_the_resume_barrier_is_answered_once() {
         }
     };
     let resumed = position(&request(2, "thread/resume"));
+    let policy = position(&request(101, "experimentalFeature/list"));
     let barrier = position(&request(3, "thread/resume"));
     let read = position(&request(4, "thread/read"));
+    assert!(resumed < policy && policy < barrier, "{written:?}");
+    assert_eq!(written[policy]["params"]["threadId"], FRESH_THREAD);
     for call in [FIRST_CALL_REQUEST, FIRST_CALL_REQUEST + 1] {
         let answers = written
             .iter()

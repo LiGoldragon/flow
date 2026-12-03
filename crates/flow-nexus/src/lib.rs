@@ -3041,6 +3041,63 @@ impl ServesAttachedRetirement for Connection {
     }
 }
 
+trait DeclaresDesiredCodexPolicy {
+    fn declare_desired_codex_policy(
+        &self,
+        setting: &meta_signal_flow::CodexToolPolicySetting,
+    ) -> meta_signal_flow::Output;
+}
+
+impl DeclaresDesiredCodexPolicy for RunningNexus {
+    fn declare_desired_codex_policy(
+        &self,
+        setting: &meta_signal_flow::CodexToolPolicySetting,
+    ) -> meta_signal_flow::Output {
+        use codex::{ChecksPolicyColdCut, SelectsCodexEndpoint};
+        use meta_signal_flow::{CodexToolPolicyRefusal, ConfigureRefusal, Output};
+        use store::codex_tool_policy::HoldsCodexToolPolicy;
+        // Configure dispatch owns the same gate as Flow launch and Adopt.
+        // A native client's private subscription is not governed by it.
+        let endpoints = self.codex_endpoints.current();
+        let address = &setting.address;
+        let result = self.store.set_codex_tool_policy(setting.clone(), |prior| {
+            let unverified = || CodexToolPolicyRefusal::NativeThreadUnverified(address.clone());
+            let adapter = endpoints.adapter_for(&prior.model).map_err(|_| unverified())?;
+            if prior.recorded_socket.as_ref().is_some_and(|socket| socket != &adapter.socket) {
+                return Err(unverified());
+            }
+            match adapter.policy_cold_cut(&prior.uuid) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(CodexToolPolicyRefusal::NativeThreadActive(address.clone())),
+                Err(error) => {
+                    eprintln!("flow-nexus: Codex policy cold cut refused for {}: {error}", prior.uuid);
+                    Err(unverified())
+                }
+            }
+        });
+        match result {
+            Ok(commit) => {
+                if commit == store::ConfigurationCommit::Written {
+                    self.configuration_changes.announce();
+                }
+                // Neither a cold observation nor a write proves a new
+                // effective policy. Only a guarded attach or submit can use it.
+                Output::CodexToolPolicyPending(setting.clone())
+            }
+            Err(store::StoreError::CodexToolPolicyRefused(reason)) => {
+                Output::ConfigureRefused(ConfigureRefusal::CodexToolPolicy(reason))
+            }
+            Err(store::StoreError::UnknownPermaflow(address)) => {
+                Output::ConfigureRefused(ConfigureRefusal::UnknownPermaflow(address))
+            }
+            Err(error) => {
+                eprintln!("flow-nexus: Codex policy is not durable: {error}");
+                Output::ConfigureRefused(ConfigureRefusal::StoreRefused)
+            }
+        }
+    }
+}
+
 /// A configuration change, one family whole or one declaration alone,
 /// committed and applied.
 pub trait ConfiguresFromMeta {
@@ -3050,6 +3107,11 @@ pub trait ConfiguresFromMeta {
 impl ConfiguresFromMeta for RunningNexus {
     fn configure_meta(&self, edit: store::ConfigurationEdit) -> meta_signal_flow::Output {
         use store::EchoesConfigurationEdit;
+        if let store::ConfigurationEdit::Declare(change) = &edit
+            && let meta_signal_flow::ConfigurationChange::CodexToolPolicy(setting) = change.as_ref()
+        {
+            return self.declare_desired_codex_policy(setting);
+        }
         let before = self.store.configuration_snapshot().ok().flatten();
         // A taken edit is answered by its echo, whether or not it wrote.
         let echo = edit.echo();

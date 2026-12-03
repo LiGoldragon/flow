@@ -48,7 +48,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.67.2";
+      version = "0.68.0";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working
@@ -521,9 +521,9 @@ EOF
               pkgs.runCommand "flow-request-id-immutable-contract-pins" { nativeBuildInputs = [ pkgs.gnugrep ]; }
                 ''
                   grep -F 'rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38"' ${./Cargo.toml}
-                  grep -F 'rev = "d3f493542a017659f63ca6a8cd637ad5671c8e0b"' ${./Cargo.toml}
+                  grep -F 'rev = "db949d7f790db21f20db7222e5206a53b8bed1e6"' ${./Cargo.toml}
                   grep -F 'signal-flow?rev=b2adcb59f9f000b2cc5d5120a767fc8019d03c38#b2adcb59f9f000b2cc5d5120a767fc8019d03c38' ${./Cargo.lock}
-                  grep -F 'https://github.com/LiGoldragon/meta-signal-flow?rev=d3f493542a017659f63ca6a8cd637ad5671c8e0b#d3f493542a017659f63ca6a8cd637ad5671c8e0b' ${./Cargo.lock}
+                  grep -F 'https://github.com/LiGoldragon/meta-signal-flow?rev=db949d7f790db21f20db7222e5206a53b8bed1e6#db949d7f790db21f20db7222e5206a53b8bed1e6' ${./Cargo.lock}
                   touch "$out"
                 '';
 

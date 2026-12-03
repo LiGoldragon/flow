@@ -1,3 +1,23 @@
+# Flow 0.68.0 candidate: launch SocketLinks and one configured endpoint
+
+Configure an absolute shared directory using
+`ConfigureSocketLink.Directory.Some.<path>`, and then the executable using
+`ConfigureSocketLink.OrdinaryMcp.Some.<path>`. Read the two back with
+`SocketLinkConfiguration`. The configuration occupies one additive Memory
+family; an earlier store leaves both unset. Existing seats' paths are not
+rewritten. Keep the shared directory and the per-seat binding files while
+their harnesses are running.
+
+A newly launched Claude hook and ordinary MCP take the stable link path.
+Codex selects it on each ordinary MCP call using the exact native thread's
+FlowId, supplied by the private binding view declared at launch.
+The ordinary wire is unchanged. The paired meta wire is 0.111.0.
+
+The CLI connects once to its configured endpoint. The prior temporary
+incumbent Send/identity bridge and automatic peer fallback are absent.
+This candidate does not provide Register, SendSeveral, or live migration.
+Use a disposable place while evaluating it.
+
 # Flow 0.60.6: permaflow refresh mode
 
 Take a store copy before activation. Permaflow declaration Memory v9 adds

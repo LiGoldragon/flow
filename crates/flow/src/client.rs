@@ -72,75 +72,16 @@ impl CallsFlowNexus for FlowClient {
     }
 }
 
-pub trait CallsGreetedFlow {
-    fn greet_bounded(
-        &self,
-        socket: &str,
-        timeout: std::time::Duration,
-    ) -> Result<UnixStream, String>;
+trait CallsGreetedFlow {
     fn call_greeted(
         &self,
         peer: UnixStream,
         query: &Input,
         each: &mut dyn FnMut(Output),
     ) -> Result<(), String>;
-    fn query_bounded(
-        &self,
-        socket: &str,
-        timeout: std::time::Duration,
-        query: &Input,
-    ) -> Result<Output, BoundedCallFailure>;
-}
-
-#[derive(Debug)]
-pub enum BoundedCallFailure {
-    Unsent(String),
-    Uncertain(String),
 }
 
 impl CallsGreetedFlow for FlowClient {
-    fn greet_bounded(
-        &self,
-        socket: &str,
-        timeout: std::time::Duration,
-    ) -> Result<UnixStream, String> {
-        use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
-        let fd = net::socket_with(
-            AddressFamily::UNIX,
-            SocketType::STREAM,
-            SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
-            None,
-        )
-        .map_err(|e| e.to_string())?;
-        let address = SocketAddrUnix::new(socket).map_err(|e| e.to_string())?;
-        // A full Unix listener backlog is refused before any request. Do not
-        // wait in connect(), or turn an unreachable new place into a stall.
-        net::connect(&fd, &address).map_err(|e| e.to_string())?;
-        let mut peer = UnixStream::from(fd);
-        peer.set_nonblocking(false).map_err(|e| e.to_string())?;
-        peer.set_write_timeout(Some(timeout))
-            .map_err(|e| e.to_string())?;
-        peer.set_read_timeout(Some(timeout))
-            .map_err(|e| e.to_string())?;
-        peer.greet_flow()?;
-        Ok(peer)
-    }
-
-    fn query_bounded(
-        &self,
-        socket: &str,
-        timeout: std::time::Duration,
-        query: &Input,
-    ) -> Result<Output, BoundedCallFailure> {
-        let peer = self
-            .greet_bounded(socket, timeout)
-            .map_err(BoundedCallFailure::Unsent)?;
-        let mut reply = None;
-        self.call_greeted(peer, query, &mut |output| reply = Some(output))
-            .map_err(BoundedCallFailure::Uncertain)?;
-        reply.ok_or_else(|| BoundedCallFailure::Uncertain("no reply".into()))
-    }
-
     fn call_greeted(
         &self,
         mut peer: UnixStream,

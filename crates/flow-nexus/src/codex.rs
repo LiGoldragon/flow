@@ -495,13 +495,14 @@ pub(crate) trait OpensCodexThread {
         root: &Path,
         title_for: &mut dyn FnMut(&str) -> Result<String, CodexAdapterUnavailable>,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable> {
-        self.open_thread_with_progress(launch, root, title_for, &mut ThreadOpenProgress::NoThread)
+        self.open_thread_with_progress(launch, root, None, title_for, &mut ThreadOpenProgress::NoThread)
     }
 
     fn open_thread_with_progress(
         &self,
         launch: &ComposedLaunch,
         root: &Path,
+        flow_mcp: Option<serde_json::Value>,
         title_for: &mut dyn FnMut(&str) -> Result<String, CodexAdapterUnavailable>,
         progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable>;
@@ -1233,6 +1234,7 @@ impl OpensCodexThread for CodexAdapter {
         &self,
         launch: &ComposedLaunch,
         root: &Path,
+        flow_mcp: Option<serde_json::Value>,
         title_for: &mut dyn FnMut(&str) -> Result<String, CodexAdapterUnavailable>,
         progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable> {
@@ -1274,6 +1276,10 @@ impl OpensCodexThread for CodexAdapter {
         // Even a transport failure or malformed reply from here can
         // conceal a real thread. Do not derive absence from its error.
         *progress = ThreadOpenProgress::MayHaveOpened;
+        let mut config = Self::exclusion_config(launch);
+        if let Some(server) = flow_mcp {
+            config.insert("mcp_servers.flow".into(), server);
+        }
         let started = ask(
             2,
             "thread/start",
@@ -1284,7 +1290,7 @@ impl OpensCodexThread for CodexAdapter {
                 "sandbox": "danger-full-access",
                 "baseInstructions": launch.system_prompt.system_prompt_text.0,
                 "ephemeral": false,
-                "config": Self::exclusion_config(launch),
+                "config": config,
                 "dynamicTools": [SendTool::tool_spec()]
             }),
         )
@@ -3017,12 +3023,15 @@ mod tests {
         let workspace = tempfile::tempdir().expect("metaflow workspace");
         let adapter = lean_adapter_at(executable, &launch);
         let mut given = Vec::new();
+        let mcp = serde_json::json!({"command": "/fixture/bin/flow-mcp",
+            "args": ["--socket-links", "/fixture/shared"],
+            "env": {"FLOW_MCP_CODEX_BINDINGS": "/fixture/shared/exact-binding"}  });
         assert_eq!(
             adapter
-                .open_thread_in(&launch, workspace.path(), &mut |thread| {
+                .open_thread_with_progress(&launch, workspace.path(), Some(mcp.clone()), &mut |thread| {
                     given.push(thread.to_owned());
                     Ok(OPENED_TITLE.into())
-                })
+                }, &mut ThreadOpenProgress::NoThread)
                 .map(|(thread, _)| thread)
                 .unwrap(),
             "thread-lean"
@@ -3053,6 +3062,7 @@ mod tests {
         assert!(start["baseInstructions"].as_str().unwrap().contains(
             "Metaflow: { Field flow Sol }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
         ));
+        assert_eq!(start["config"]["mcp_servers.flow"], mcp);
         assert_eq!(start["config"]["project_doc_max_bytes"], 0);
         assert_eq!(start["config"]["skills.include_instructions"], false);
         // The developer-instructions leave-out empties the developer

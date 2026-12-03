@@ -113,6 +113,7 @@ pub(crate) trait StartsConfiguredNativeHerdrHarness {
         launch: &ComposedLaunch,
         pane: &HerdrPaneBinding,
         reserved: Option<&str>,
+        sockets: &crate::socket_link::LaunchSockets,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure>;
     fn attach_configured_codex_harness(
@@ -174,6 +175,7 @@ impl ResumesHarness for HerdrCli {
                 pane,
                 Some(flow_id),
                 ClaudeSession::Resumed(native_session_id.to_owned()),
+                None,
                 harness_arguments,
             ),
             HarnessKind::Codex => self.spawn_native_harness(
@@ -181,6 +183,7 @@ impl ResumesHarness for HerdrCli {
                 pane,
                 None,
                 ClaudeSession::Attached(native_session_id.to_owned()),
+                None,
                 harness_arguments,
             ),
         }
@@ -195,6 +198,7 @@ trait SpawnsNativeHarness {
         pane: &HerdrPaneBinding,
         flow_id: Option<&str>,
         session: ClaudeSession,
+        hook_socket: Option<&Path>,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure>;
 }
@@ -489,7 +493,10 @@ pub(crate) trait PreparesClaudePane {
     /// request, and a session's end the flow's exit.
     /// A launch that leaves out the attribution reminder sets the
     /// attribution lines empty here.
-    fn claude_flag_settings(&self, lean: &LeanStart) -> String;
+    fn claude_flag_settings(&self, lean: &LeanStart) -> String {
+        self.claude_flag_settings_at(lean, None)
+    }
+    fn claude_flag_settings_at(&self, lean: &LeanStart, socket: Option<&Path>) -> String;
     fn prepare_claude_pane_environment(
         &self,
         launch: &ComposedLaunch,
@@ -499,10 +506,10 @@ pub(crate) trait PreparesClaudePane {
 }
 
 impl PreparesClaudePane for HerdrCli {
-    fn claude_flag_settings(&self, lean: &LeanStart) -> String {
+    fn claude_flag_settings_at(&self, lean: &LeanStart, socket: Option<&Path>) -> String {
         let configuration = HookConfiguration {
             ordinary_socket_path: flow_ethos::OrdinarySocketPath(
-                self.ordinary_socket.to_string_lossy().into_owned(),
+                socket.unwrap_or(&self.ordinary_socket).to_string_lossy().into_owned(),
             ),
         }
         .datomize(DatomPath::new())
@@ -1917,7 +1924,7 @@ impl StartsNativeHerdrHarness for HerdrCli {
             Some(session) => ClaudeSession::Chosen(session),
             None => ClaudeSession::Unchosen,
         };
-        self.spawn_native_harness(launch, pane, reserved, session, &[])
+        self.spawn_native_harness(launch, pane, reserved, session, None, &[])
     }
 
     fn attach_codex_harness(
@@ -1937,6 +1944,7 @@ impl StartsNativeHerdrHarness for HerdrCli {
             pane,
             None,
             ClaudeSession::Attached(thread.into()),
+            None,
             &[],
         )
     }
@@ -1948,13 +1956,29 @@ impl StartsConfiguredNativeHerdrHarness for HerdrCli {
         launch: &ComposedLaunch,
         pane: &HerdrPaneBinding,
         reserved: Option<&str>,
+        sockets: &crate::socket_link::LaunchSockets,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure> {
         let session = match reserved.and_then(|_| self.reserved_native_session_id(launch)) {
             Some(session) => ClaudeSession::Chosen(session),
             None => ClaudeSession::Unchosen,
         };
-        self.spawn_native_harness(launch, pane, reserved, session, harness_arguments)
+        use crate::socket_link::LinksOrdinarySocket;
+        let flow_id = reserved.ok_or_else(|| SpawnFailure::NotSubmitted(
+            "a Claude start requires its reserved FlowId".into()
+        ))?;
+        let socket = sockets.publish_link(&signal_flow::FlowId(flow_id.to_owned()), &self.ordinary_socket)
+            .map_err(|error| SpawnFailure::NotSubmitted(format!("cannot publish Flow socket link: {error}")))?;
+        let mut arguments = harness_arguments.to_vec();
+        if let Some(executable) = &sockets.mcp {
+            let text = |path: &Path| path.to_str().map(str::to_owned).ok_or_else(||
+                SpawnFailure::NotSubmitted("Flow MCP paths must be UTF-8".into())
+            );
+            arguments.extend(["--mcp-config".into(), serde_json::json!({
+                "mcpServers": {"flow": {"type": "stdio", "command": text(executable)?, "args": [text(&socket)?] }}
+            }).to_string()]);
+        }
+        self.spawn_native_harness(launch, pane, reserved, session, Some(&socket), &arguments)
     }
 
     fn attach_configured_codex_harness(
@@ -1972,6 +1996,7 @@ impl StartsConfiguredNativeHerdrHarness for HerdrCli {
             pane,
             None,
             ClaudeSession::Attached(thread.into()),
+            None,
             harness_arguments,
         )
     }
@@ -2075,6 +2100,7 @@ impl SpawnsNativeHarness for HerdrCli {
         pane: &HerdrPaneBinding,
         reserved: Option<&str>,
         session: ClaudeSession,
+        hook_socket: Option<&Path>,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure> {
         launch.binding_matches_launch(pane)?;
@@ -2149,7 +2175,7 @@ impl SpawnsNativeHarness for HerdrCli {
             program,
             codex_socket: codex_endpoint.map(|endpoint| endpoint.socket.clone()),
             claude_settings: (launch.harness_kind == HarnessKind::Claude)
-                .then(|| self.claude_flag_settings(&launch.lean_start())),
+                .then(|| self.claude_flag_settings_at(&launch.lean_start(), hook_socket)),
             claude_title: claude_title.map(|title| title.as_str().to_owned()),
             prompt_fd,
             claude_session: match &session {
@@ -3820,6 +3846,20 @@ esac
                 command.ends_with("'{ /fixture/run/flow-next/flow/flow.sock }'"),
                 "{event}: {command}"
             );
+        }
+    }
+
+    #[test]
+    fn a_linked_claude_launch_renders_the_stable_path_in_every_hook() {
+        let adapter = HerdrCli::default()
+            .with_harness_hook_events(vec![meta_signal_flow::HarnessHookEvent::Stop]);
+        let socket = Path::new("/fixture/shared/831cdf.sock");
+        let settings: serde_json::Value = serde_json::from_str(&adapter.claude_flag_settings_at(
+            &launch(HarnessKind::Claude).lean_start(),
+            Some(socket),
+        )).unwrap();
+        for handlers in settings["hooks"].as_object().unwrap().values() {
+            assert!(handlers[0]["hooks"][0]["command"].as_str().unwrap().contains(socket.to_str().unwrap()));
         }
     }
 

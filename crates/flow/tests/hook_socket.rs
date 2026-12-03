@@ -286,3 +286,71 @@ fn the_hook_stops_at_a_refused_greeting() {
         "no Report after a refused greeting"
     );
 }
+
+#[test]
+fn subsequent_hook_calls_follow_the_same_link_after_its_target_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let a = root.path().join("a.sock");
+    let b = root.path().join("b.sock");
+    let link = root.path().join("831cdf.sock");
+    let listeners = [
+        UnixListener::bind(&a).unwrap(),
+        UnixListener::bind(&b).unwrap(),
+    ];
+    std::os::unix::fs::symlink(&a, &link).unwrap();
+    let configuration = format!("{{ {} }}", link.display());
+
+    for (index, listener) in listeners.into_iter().enumerate() {
+        if index == 1 {
+            let staged = root.path().join("repoint");
+            std::os::unix::fs::symlink(&b, &staged).unwrap();
+            std::fs::rename(staged, &link).unwrap();
+        }
+        listener.set_nonblocking(true).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_flow-hook"))
+            .arg(&configuration)
+            .env_clear()
+            .env("FLOW_ID", "831cdf")
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(
+            br#"{"hook_event_name":"Stop","session_id":"s","transcript_path":"/t/s.jsonl","background_tasks":[]}"#
+        ).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut peer = loop {
+            match listener.accept() {
+                Ok((peer, _)) => break peer,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::yield_now()
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("hook did not connect to expected listener: {error}");
+                }
+            }
+        };
+        peer.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        assert!(answer_greeting(&mut peer, true));
+        let mut length = [0; 4];
+        peer.read_exact(&mut length).unwrap();
+        let mut query = vec![0; u32::from_be_bytes(length) as usize];
+        peer.read_exact(&mut query).unwrap();
+        match rkyv::from_bytes::<signal_flow::Input, rkyv::rancor::Error>(&query).unwrap() {
+            signal_flow::Input::Report(report) => assert_eq!(report.flow_id.0, "831cdf"),
+            other => panic!("expected same flow's Report, got {other:?}"),
+        }
+        let reply = rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Output::Reported).unwrap();
+        peer.write_all(&(reply.len() as u32).to_be_bytes()).unwrap();
+        peer.write_all(&reply).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).ends_with("\t0\tReported\n"));
+    }
+}

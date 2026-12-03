@@ -431,7 +431,7 @@ fn answer_current_fixture(
                     process: process.clone(),
                 }),
             )),
-            signal_flow::Input::Current(_) => answer.clone(),
+            signal_flow::Input::Current(_) | signal_flow::Input::Send(_) => answer.clone(),
             other => panic!("unexpected non-read request: {other:?}"),
         };
         calls.push(request);
@@ -444,7 +444,7 @@ fn answer_current_fixture(
 }
 
 #[test]
-fn current_uses_the_new_holder_or_one_incumbent_read_after_a_definite_non_holder() {
+fn the_configured_endpoint_is_the_only_place_used() {
     use signal_flow::{Current_Data as Current, FlowId, Input, Output};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -453,49 +453,35 @@ fn current_uses_the_new_holder_or_one_incumbent_read_after_a_definite_non_holder
         topic: flow_ethos::Topic("assistance".into()),
         model: signal_flow::Model::Opus,
     };
-    let current = Input::Current(address);
-    // The before/after symptom, the reverse control, known-down authority,
-    // and a truncated new reply that must not select the incumbent.
-    for (local, incumbent, old_calls, expected) in [
-        (
-            Some(Output::Current(Current::Awake(FlowId("new123".into())))),
-            Current::Down,
-            0,
-            Some("Current.Awake.new123"),
+    let current = Input::Current(address.clone());
+    let send = Input::Send(signal_flow::SendRequest {
+        address: address.clone(),
+        sendable_message: signal_flow::SendableMessage::Soft(
+            signal_flow::SendableRequest::Notice("configured endpoint only".into())
         ),
+    });
+    for (datom, request, local, expected) in [
         (
+            "Current.{ Psyche assistance Opus }",
+            current.clone(),
             Some(Output::Current(Current::Unknown)),
-            Current::Awake(FlowId("old456".into())),
-            1,
-            Some("Current.Awake.old456"),
+            Some("Current.Unknown"),
         ),
         (
-            Some(Output::Current(Current::Asleep)),
-            Current::Awake(FlowId("old456".into())),
-            1,
-            Some("Current.Awake.old456"),
-        ),
-        (
+            "Current.{ Psyche assistance Opus }",
+            current.clone(),
             Some(Output::Current(Current::Down)),
-            Current::Awake(FlowId("old456".into())),
-            1,
-            Some("Current.Awake.old456"),
-        ),
-        (
-            Some(Output::Current(Current::Down)),
-            Current::Unknown,
-            1,
             Some("Current.Down"),
         ),
         (
-            Some(Output::Refused(signal_flow::Refusal::Store(
-                "Current owner at this place is unresolved".into(),
-            ))),
-            Current::Awake(FlowId("old456".into())),
-            0,
-            Some("Refused.Store.«Current owner at this place is unresolved»"),
+            "Current.{ Psyche assistance Opus }", current, None, None,
         ),
-        (None, Current::Down, 0, None),
+        (
+            "Send.{ { Psyche assistance Opus } Soft.Notice.«configured endpoint only» }",
+            send,
+            Some(Output::Down(address)),
+            Some("Down.{ Psyche assistance Opus }"),
+        ),
     ] {
         let root = tempfile::tempdir().unwrap();
         let config = root.path().join("config");
@@ -505,26 +491,22 @@ fn current_uses_the_new_holder_or_one_incumbent_read_after_a_definite_non_holder
         std::fs::write(config.join("nexus/flow-nexus.datom"), "{ v0670 }\n").unwrap();
         write_place_file(&config, "v0670", &new);
         let old_socket = root.path().join("old.sock");
+        // A stale old deployment file and a listening old socket must not
+        // provoke a probe or fallback, even on Down or truncated response.
         std::fs::write(
             new.join("flow-incumbent.datom"),
             format!("{{ {} 1000 }}\n", old_socket.display()),
-        )
-        .unwrap();
+        ).unwrap();
         let local_socket = UnixListener::bind(new.join("flow.sock")).unwrap();
         let old_listener = UnixListener::bind(&old_socket).unwrap();
         let done = AtomicBool::new(false);
-        let (observed, local_calls, incumbent_calls) = std::thread::scope(|scope| {
+        let (observed, local_calls, old_calls) = std::thread::scope(|scope| {
             let done = &done;
             let local = scope.spawn(move || answer_current_fixture(local_socket, done, local));
-            let old = scope.spawn(move || {
-                answer_current_fixture(old_listener, done, Some(Output::Current(incumbent)))
-            });
-            let observed = client(
-                root.path(),
-                &config,
-                &old_socket,
-                &["Current.{ Psyche assistance Opus }"],
-            );
+            let old = scope.spawn(move || answer_current_fixture(
+                old_listener, done, Some(Output::Current(Current::Awake(FlowId("old456".into()))))
+            ));
+            let observed = client(root.path(), &config, &old_socket, &[datom]);
             done.store(true, Ordering::Release);
             (observed, local.join().unwrap(), old.join().unwrap())
         });
@@ -536,14 +518,9 @@ fn current_uses_the_new_holder_or_one_incumbent_read_after_a_definite_non_holder
             None => {
                 assert_eq!(observed.status.code(), Some(2), "{observed:?}");
                 assert!(observed.stdout.is_empty());
-                assert!(
-                    String::from_utf8_lossy(&observed.stderr)
-                        .contains("could not check Current at the new place")
-                );
             }
         }
-        assert_eq!(local_calls, std::slice::from_ref(&current));
-        assert_eq!(incumbent_calls.len(), old_calls);
-        assert!(incumbent_calls.iter().all(|call| call == &current));
+        assert_eq!(local_calls, [request]);
+        assert!(old_calls.is_empty());
     }
 }

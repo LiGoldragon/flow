@@ -75,6 +75,8 @@ pub mod reminder;
 pub(crate) mod repair;
 #[cfg(test)]
 mod request_id_migration_process;
+pub(crate) mod socket_links;
+use socket_links::DescribesSocketLinkSettings;
 pub(crate) mod request_id_upgrade;
 pub(crate) mod restart;
 pub(crate) mod scheduled_reminder;
@@ -307,6 +309,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     "flow_nexus_meta_protected_address_configuration",
     "flow_nexus_meta_handover_configuration",
     OPTIONAL_HARNESS_HOOK_TABLE,
+    socket_links::TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
 ];
 /// The tables a running store holds, all of them.
@@ -367,6 +370,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_UNDECODABLE_FRAME_TABLE,
     OPTIONAL_TURN_END_TABLE,
     OPTIONAL_HARNESS_HOOK_TABLE,
+    socket_links::TABLE,
     OPTIONAL_KEPT_ANSWER_TABLE,
     OPTIONAL_SCHEDULED_REMINDER_TABLE,
     OPTIONAL_PENDING_REAP_TABLE,
@@ -1773,6 +1777,7 @@ pub(crate) struct MetaConfigurationTables {
     heartbeat: TableReference<StoredMetaHeartbeatConfiguration>,
     protected_addresses: TableReference<StoredMetaProtectedAddressConfiguration>,
     harness_hook: TableReference<StoredMetaHarnessHookConfiguration>,
+    socket_links: TableReference<socket_links::StoredSocketLinks>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
 }
 
@@ -1805,6 +1810,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             protected_addresses: engine
                 .register_table(StoredMetaProtectedAddressConfiguration::descriptor())?,
             harness_hook: engine.register_table(StoredMetaHarnessHookConfiguration::descriptor())?,
+            socket_links: engine.register_table(socket_links::StoredSocketLinks::descriptor())?,
             turn_retention: engine
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
             metaflows: engine.register_table(
@@ -2186,6 +2192,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let meta_protected_addresses_descriptor =
             StoredMetaProtectedAddressConfiguration::descriptor();
         let meta_harness_hook_descriptor = StoredMetaHarnessHookConfiguration::descriptor();
+        let socket_link_descriptor = socket_links::StoredSocketLinks::descriptor();
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
@@ -2209,6 +2216,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_heartbeat_descriptor)
                 .with_family(&meta_protected_addresses_descriptor)
                 .with_family(&meta_harness_hook_descriptor)
+                .with_family(&socket_link_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
@@ -2251,6 +2259,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             heartbeat: engine.register_table(meta_heartbeat_descriptor)?,
             protected_addresses: engine.register_table(meta_protected_addresses_descriptor)?,
             harness_hook: engine.register_table(meta_harness_hook_descriptor)?,
+            socket_links: engine.register_table(socket_link_descriptor)?,
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
@@ -6325,6 +6334,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 META_TURN_RETENTION_CONFIGURATION_FAMILY,
                 META_TURN_RETENTION_CONFIGURATION_SCHEMA,
             ),
+            socket_links::TABLE => (socket_links::FAMILY, socket_links::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             down::TABLE => (down::FAMILY, down::SCHEMA),
             down::IMPLICIT_START_TABLE => {
@@ -6747,6 +6757,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_PENDING_REAP_TABLE
                     || *name == OPTIONAL_PENDING_HANDOVER_TABLE
                     || *name == OPTIONAL_HARNESS_HOOK_TABLE
+                    || *name == socket_links::TABLE
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == down::TABLE

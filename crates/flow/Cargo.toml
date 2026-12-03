@@ -19,7 +19,6 @@ flow-native = { path = "../flow-native" }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526" }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598" }
 rkyv.workspace = true
-rustix = { version = "1", features = ["net"] }
 serde_json.workspace = true
 signal-flow = { workspace = true, features = ["datom"] }
 [dev-dependencies]

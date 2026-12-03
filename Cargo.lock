@@ -261,7 +261,7 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "flow"
-version = "0.67.2"
+version = "0.68.0"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",
@@ -270,7 +270,6 @@ dependencies = [
  "flow-place",
  "protos",
  "rkyv",
- "rustix",
  "serde_json",
  "signal-flow 0.76.0",
  "tempfile",
@@ -279,11 +278,11 @@ dependencies = [
 
 [[package]]
 name = "flow-defaults"
-version = "0.67.2"
+version = "0.68.0"
 
 [[package]]
 name = "flow-ethos"
-version = "0.57.0"
+version = "0.57.1"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",
@@ -301,12 +300,12 @@ dependencies = [
 
 [[package]]
 name = "flow-mcp-signal"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",
  "flow-ethos",
- "meta-signal-flow 0.110.0",
+ "meta-signal-flow 0.111.0",
  "protos",
  "rkyv",
  "signal",
@@ -315,13 +314,13 @@ dependencies = [
 
 [[package]]
 name = "flow-meta"
-version = "0.67.2"
+version = "0.68.0"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",
  "flow-ethos",
  "flow-place",
- "meta-signal-flow 0.110.0",
+ "meta-signal-flow 0.111.0",
  "protos",
  "rkyv",
  "signal",
@@ -332,14 +331,14 @@ dependencies = [
 
 [[package]]
 name = "flow-native"
-version = "0.67.2"
+version = "0.68.0"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "flow-nexus"
-version = "0.67.2"
+version = "0.68.0"
 dependencies = [
  "base64",
  "datom-codec",
@@ -354,7 +353,7 @@ dependencies = [
  "getrandom",
  "libc",
  "meta-signal-flow 0.109.0",
- "meta-signal-flow 0.110.0",
+ "meta-signal-flow 0.111.0",
  "meta-signal-flow 77.0.0",
  "meta-signal-flow-before-request-ids",
  "notify",
@@ -381,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "flow-place"
-version = "0.67.2"
+version = "0.68.0"
 dependencies = [
  "datom-codec",
  "flow-ethos",
@@ -583,8 +582,8 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "0.110.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-flow?rev=d3f493542a017659f63ca6a8cd637ad5671c8e0b#d3f493542a017659f63ca6a8cd637ad5671c8e0b"
+version = "0.111.0"
+source = "git+https://github.com/LiGoldragon/meta-signal-flow?rev=db949d7f790db21f20db7222e5206a53b8bed1e6#db949d7f790db21f20db7222e5206a53b8bed1e6"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",

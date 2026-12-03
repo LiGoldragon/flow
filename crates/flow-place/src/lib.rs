@@ -10,7 +10,6 @@
 //! one that cannot be read as this place's, the daemon and the CLIs refuse,
 //! naming the file.
 
-pub mod incumbent;
 
 pub use translator::place_file::{ConfigurationHome, LocatesConfigurationHome};
 pub use translator::placement::{Place, PlaceFileRefusal, PlaceName};

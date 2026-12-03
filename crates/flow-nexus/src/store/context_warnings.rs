@@ -457,7 +457,9 @@ mod tests {
                     HarnessHookEvent::SessionEnd,
                 ])],
             );
-            FlowStore::configure_hooks(&engine, &tables, selected.clone()).unwrap();
+            use super::super::writer_version::StampsWrites;
+            let writer = super::super::WritingEngine::new(engine, None);
+            FlowStore::configure_hooks(&writer, &tables, selected.clone()).unwrap();
         }
         {
             let mut engine = Engine::open(EngineOpen::new(&path, SchemaVersion::new(1))).unwrap();
@@ -473,7 +475,9 @@ mod tests {
                     .records(),
                 &[StoredHarnessHookEvents(selected)]
             );
-            FlowStore::configure_hooks(&engine, &tables, Vec::new()).unwrap();
+            use super::super::writer_version::StampsWrites;
+            let writer = super::super::WritingEngine::new(engine, None);
+            FlowStore::configure_hooks(&writer, &tables, Vec::new()).unwrap();
         }
         let mut engine = Engine::open(EngineOpen::new(&path, SchemaVersion::new(1))).unwrap();
         let tables = ContextWarningConfigurationTables::register(

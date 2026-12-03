@@ -446,6 +446,18 @@ impl ReportsSpawnEvidence for RunningNexus {
                 // and named with its title, then the TUI attaches to it while
                 // it is idle; its first turn is started at Submit, once the
                 // pane is bound.
+                use crate::socket_link::{DeclaresCodexSocketBinding, LinksOrdinarySocket};
+                use crate::store::socket_links::ConfiguresSocketLinks;
+                let sockets = match self.store.launch_sockets() {
+                    Ok(sockets) => sockets,
+                    Err(error) => {
+                        eprintln!("flow-nexus: cannot read launch socket settings: {error}");
+                        return NativeLaunchRefusal {
+                            native_launch_stage: NativeLaunchStage::Spawn,
+                            native_launch_failure: NativeLaunchFailure::AdapterRefused,
+                        }.logged();
+                    }
+                };
                 let mut progress = ThreadOpenProgress::NoThread;
                 let opened = match composed_launch.harness_kind {
                     HarnessKind::Codex => match self
@@ -453,9 +465,15 @@ impl ReportsSpawnEvidence for RunningNexus {
                         .current()
                         .adapter_for(&composed_launch.launch_profile.model_name.0)
                         .and_then(|adapter| {
+                            let refused = |error: std::io::Error|
+                                crate::codex::CodexAdapterUnavailable::Protocol(error.to_string());
+                            let mut binding = sockets.prepare_codex_binding().map_err(refused)?;
+                            let config = binding.as_ref().map(|binding| binding.server_config())
+                                .transpose().map_err(refused)?;
                             adapter.open_thread_with_progress(
                                 &composed_launch,
                                 std::path::Path::new(&root.0),
+                                config,
                                 &mut |thread| {
                                     // Before anything runs on it: the thread is
                                     // recorded as this launch's, durably (a
@@ -484,6 +502,13 @@ impl ReportsSpawnEvidence for RunningNexus {
                                         .herdr
                                         .claim_flow_identity(&HarnessKind::Codex, thread)
                                         .map_err(refused)?;
+                                    let alias = signal_flow::FlowId(flow_id.clone());
+                                    sockets.publish_link(&alias, &self.herdr.ordinary_socket)
+                                        .map_err(|error| refused(error.to_string()))?;
+                                    if let Some(binding) = binding.take() {
+                                        binding.bind(thread, &alias)
+                                            .map_err(|error| refused(error.to_string()))?;
+                                    }
                                     composed_launch
                                         .launch_profile
                                         .native_title(&flow_id)
@@ -536,6 +561,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                         &composed_launch,
                         &herdr_pane_binding,
                         flow_id_option.as_ref().map(|value| value.0.as_str()),
+                        &sockets,
                         &harness_arguments.0,
                     ),
                 };

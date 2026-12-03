@@ -103,6 +103,7 @@ pub mod seat_observation;
 pub mod seat_routes;
 pub mod send_tool;
 pub mod sending;
+mod socket_link;
 pub mod store;
 pub mod store_check;
 pub mod submission;
@@ -169,7 +170,6 @@ use waking::SettlesStopsAtConfirmation;
 use waking::SleepsAndWakesSeats;
 
 pub struct RunningNexus {
-    incumbent: Option<flow_place::incumbent::Incumbent>,
     pub store: Arc<FlowStore>,
     /// The Codex endpoints as the configuration names them; a Configure
     /// replaces them at once ([`AppliesConfiguration`]).
@@ -1072,7 +1072,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
             Output::Current(Current_Data::Awake(_)) => {
                 // The acknowledged successor does not own the Address until
                 // confirmation. A launch with no receiving predecessor is
-                // unresolved, not proof that the incumbent should answer.
+                // unresolved; answer the actual custody uncertainty.
                 let flow = nexus
                     .store
                     .receiving_flow(address)
@@ -1403,6 +1403,30 @@ struct MetaCall<'nexus> {
 }
 
 impl meta_signal_flow::Answering for MetaCall<'_> {
+    fn configure_socket_link(
+        &self,
+        change: &meta_signal_flow::SocketLinkChange,
+    ) -> Result<meta_signal_flow::SocketLinkChange, meta_signal_flow::Output> {
+        use store::socket_links::ConfiguresSocketLinks;
+        let _turn = self.nexus.dispatch_gate.lock().unwrap_or_else(|error| error.into_inner());
+        self.nexus.store.configure_socket_link(change)
+            .map_err(meta_signal_flow::Output::SocketLinkRefused)?;
+        Ok(change.clone())
+    }
+
+    fn socket_link_configuration(
+        &self,
+    ) -> Result<meta_signal_flow::SocketLinkSettings, meta_signal_flow::Output> {
+        use store::socket_links::ConfiguresSocketLinks;
+        self.nexus.store.socket_link_settings().map_err(|error|
+            meta_signal_flow::Output::SocketLinkRefused(
+                meta_signal_flow::SocketLinkRefused_Data::StoreRefused(
+                    meta_signal_flow::StoreFailure(error.to_string())
+                )
+            )
+        )
+    }
+
     // A direct dispatch of the subscription answers its first frame; a meta
     // connection streams the rest (`serve_meta`).
     fn configuration(
@@ -2656,17 +2680,6 @@ impl OpensPlacedNexus for RunningNexus {
         use herdr::PlacesHerdr;
         use place::LaysOutPlace;
         let ordinary_socket = place.ordinary_socket();
-        let incumbent = if binding_view_runtime.is_some() {
-            use flow_place::incumbent::ReadsIncumbent;
-            ordinary_socket
-                .as_path()
-                .parent()
-                .ok_or(store::StoreError::InvalidStorePath)?
-                .incumbent(ordinary_socket.as_path())
-                .map_err(store::StoreError::StartupValidation)?
-        } else {
-            None
-        };
         let store_path = place.store();
         let store_path = store_path.as_path();
         // A new memory is made empty, holding no configuration.
@@ -2703,7 +2716,6 @@ impl OpensPlacedNexus for RunningNexus {
             .with_ordinary_socket(&ordinary_socket);
         herdr.place_herdr(configured.herdr_target.clone());
         Ok(Self {
-            incumbent,
             store: store.clone(),
             codex_endpoints: Live::holding(configured.codex_endpoints.clone()),
             herdr,
@@ -3829,7 +3841,11 @@ impl DispatchesSerially for RunningNexus {
     ) -> meta_signal_flow::Output {
         // ForceAssign answers its commit. It does not run deferred
         // delivery or wait for any of the superseded owners.
-        if matches!(&query, meta_signal_flow::Input::ForceAssign(_)) {
+        if matches!(&query,
+            meta_signal_flow::Input::ForceAssign(_)
+                | meta_signal_flow::Input::ConfigureSocketLink(_)
+                | meta_signal_flow::Input::SocketLinkConfiguration
+        ) {
             return self.dispatch_meta_from(query, resolver);
         }
         // A Restart and every override run off the gate, each taking it for
@@ -5636,7 +5652,6 @@ printf 'cccccc\n'
             });
             let store = Arc::new(store);
             let nexus = RunningNexus {
-                incumbent: None,
                 native_prompt_receipt_wait: std::time::Duration::from_secs(1),
                 store: store.clone(),
                 codex_endpoints: Live::holding(codex_endpoints.clone()),

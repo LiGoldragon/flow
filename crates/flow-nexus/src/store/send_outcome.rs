@@ -1,5 +1,6 @@
 //! Durable, countable answers to ordinary Send queries.
 
+use super::writer_version::StampsWrites as _;
 use super::*;
 pub(crate) use crate::generated::memory::StoredSendOutcome;
 pub(crate) use crate::generated::memory::{NextId, SendOutcomeCounter};

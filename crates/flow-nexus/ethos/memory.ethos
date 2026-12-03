@@ -126,7 +126,9 @@ Memory
   ; The sockets half of the meta Configuration.
   FlowStoreConfiguration.{ OrdinarySocketPath MetaSocketPath }
   ; The store's flow counter: the number the next flow is minted with.
-  FlowStoreState.{ NextFlowNumber.Integer }
+  FlowStoreStateV2.{ NextFlowNumber.Integer }
+  NexusVersion.{ Major.Integer Subversion.Integer Revision.Integer }
+  FlowStoreState.{ NextFlowNumber NexusVersion }
   ; One native flow's durable record, keyed by its FlowId: what launched it,
   ; its native thread once bound, its harness and endpoint, its lifecycle,
   ; and the generation of its seat.

@@ -8,6 +8,7 @@
 //! again carries it out as it was asked. The flow still receives what is
 //! sent to it until it rests.
 
+use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::{OrderedLaunch, OrderedReplacement, ReplacementOrder};
 use sema_engine::{

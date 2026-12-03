@@ -5,6 +5,7 @@
 //! call the app-server replays after a crash or a reconnect finds its row
 //! and is answered from it, its request queued once.
 
+use super::writer_version::StampsWrites as _;
 use super::{
     FlowStore, NamesLiveFlow, ReadsFlowRows, ReadsLaunchAttempt, StoreError,
     metaflow::{SleepsMetaflows, TakesLaunchAddress},

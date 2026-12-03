@@ -2,6 +2,7 @@
 //! of these; neither request is probed as a legacy Input, or vice versa.
 
 use crate::connection_adapter::AdaptsDecodedConnection;
+use crate::incumbent_meta::EncodesIncumbentReply;
 use crate::store::metaflow::ReadsCallerBinding;
 use crate::{CarriesSignalFrames, Connection, RunningNexus};
 use flow_mcp_signal::{meta, ordinary};
@@ -12,6 +13,31 @@ use std::os::unix::net::UnixStream;
 pub(super) enum SignalEntrance {
     Direct,
     Tagged,
+    IncumbentMeta,
+}
+
+pub(super) type ServeRequest = fn(Connection, &RunningNexus) -> Result<(), String>;
+
+/// A second contract offered at a socket: the same greeting decision
+/// selects both its request handler and its encoding for every reply.
+pub(super) struct AlternativeEntrance {
+    pub(super) receipt: fn(&signal::Handshake) -> signal::HandshakeReceipt,
+    pub(super) replies: SignalEntrance,
+    pub(super) serve: ServeRequest,
+}
+
+pub(super) trait OffersAlternativeEntrance {
+    fn offer<C: signal::Contracted>(self, serve: ServeRequest) -> AlternativeEntrance;
+}
+
+impl OffersAlternativeEntrance for SignalEntrance {
+    fn offer<C: signal::Contracted>(self, serve: ServeRequest) -> AlternativeEntrance {
+        AlternativeEntrance {
+            receipt: C::receipt,
+            replies: self,
+            serve,
+        }
+    }
 }
 
 pub(super) trait CarriesEntranceReplies {
@@ -35,6 +61,7 @@ impl CarriesEntranceReplies for SignalEntrance {
     ) -> Result<(), String> {
         match self {
             Self::Direct => peer.write_response(output),
+            Self::IncumbentMeta => Err("ordinary output on a meta connection".into()),
             Self::Tagged => peer.write_tagged(&ordinary::Reply::Answered(output.clone())),
         }
     }
@@ -46,6 +73,7 @@ impl CarriesEntranceReplies for SignalEntrance {
     ) -> Result<(), String> {
         match self {
             Self::Direct => peer.write_meta_response(output),
+            Self::IncumbentMeta => peer.write_frame(&output.incumbent_reply()?),
             Self::Tagged => peer.write_tagged(&meta::Reply::Answered(output.clone())),
         }
     }

@@ -3,6 +3,7 @@
 //! cannot substitute for that observation.
 
 use super::opened_thread::RecordsOpenedThreads;
+use super::writer_version::StampsWrites as _;
 use super::*;
 use signal_flow::{HerdrPaneBinding, LaunchRequestId, NativeLaunchStage};
 

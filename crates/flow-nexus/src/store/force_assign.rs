@@ -2,6 +2,7 @@
 
 use super::metaflow::SleepsMetaflows;
 use super::restart::RecordsRestarts;
+use super::writer_version::StampsWrites as _;
 use super::*;
 use crate::generated::memory::{Flow, SeatActivity, SeatStanding};
 use crate::generated::overriding::{EntersByOverride, Seat};

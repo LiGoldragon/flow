@@ -6,6 +6,7 @@
 //! refusal is seen, through Observe.Undecodable. Nothing in the frame is
 //! read or kept.
 
+use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, StoreError};
 pub(crate) use crate::generated::memory::{UndecodableKey, UndecodableRecord};
 use sema_engine::{

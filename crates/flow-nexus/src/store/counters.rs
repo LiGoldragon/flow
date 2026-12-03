@@ -7,6 +7,7 @@
 use super::logical_delivery::LogicalDeliveryIds;
 use super::queue_delivery::QueueAttemptIds;
 use super::send_outcome::SendOutcomeIds;
+use super::writer_version::StampsWrites as _;
 use super::*;
 use sema_engine::AtomicCommit;
 

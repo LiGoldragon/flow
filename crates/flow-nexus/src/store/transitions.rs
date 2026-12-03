@@ -1,6 +1,7 @@
 //! Append-only transition audit and the separate durable current-state read.
 
 use super::current_seat::{CurrentSeatRead, SeatEvent};
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowStore, StoreError};
 use crate::generated::memory::{Cause, Event, Flow, Moment, Transition};
 use crate::generated::memory::{SeatActivity, SeatStanding};

@@ -8,6 +8,7 @@
 //! before the launch is settled, keyed by the launch request, in its own
 //! table.
 
+use super::writer_version::StampsWrites as _;
 use super::*;
 pub(crate) use crate::generated::memory::{CleanupStep, LaunchCleanup};
 

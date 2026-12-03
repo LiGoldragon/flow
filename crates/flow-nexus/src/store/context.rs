@@ -7,6 +7,7 @@
 //! is given no new message and is replaced as it goes idle.
 
 use super::AnnouncesLaunchChanges;
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ManagesMetaflowState, ReadsFlowRoles, ReadsLaunchAttempt, StoreError};
 pub(crate) use crate::generated::memory::FlowContextSize;
 use meta_signal_flow::{CompactionRefusal, ContextBelowThreshold};

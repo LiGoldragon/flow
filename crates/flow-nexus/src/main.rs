@@ -5,8 +5,8 @@ use flow_nexus::place::{
 use flow_nexus::placed_socket::{PlacedSocket, PlacesSocket};
 use flow_nexus::store::recipient_retries::RetriesRecipients;
 use flow_nexus::{
-    AnnouncesReadiness, OpensRunningNexus, Readiness, RunningNexus, ServesMeta, ServesOrdinary,
-    StopsNexus, TerminationSignals, WatchesTerminationSignals,
+    AnnouncesReadiness, OpensRunningNexus, Readiness, ReportsDisputedClaims, RunningNexus,
+    ServesMeta, ServesOrdinary, StopsNexus, TerminationSignals, WatchesTerminationSignals,
     launching::ReconcilesInterruptedLaunches, send_tool::ServesSendTool, store::StoreError,
     store::delivery_retirement::SettlesRetiredDeliveries, waking::SleepsAndWakesSeats,
 };
@@ -180,6 +180,7 @@ fn main() -> ExitCode {
     // Every thread borrows the Nexus inside this scope, so when a stop has
     // ended them all the Nexus drops here and its store closes cleanly.
     std::thread::scope(|scope| {
+        scope.spawn(|| nexus.report_disputed_claims());
         let retries = &nexus;
         scope.spawn(move || retries.serve_recipient_retries());
         let routes = &nexus;

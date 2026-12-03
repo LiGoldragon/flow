@@ -1,6 +1,7 @@
 //! The sole decision state of a flow. No observation is a different result
 //! from an observed end. Opening a store never infers this row from history.
 use super::transitions::StagesObservationAudit;
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
 use crate::generated::memory::{CurrentSeat, SeatActivity, SeatStanding, StateRevision};
 use sema_engine::{

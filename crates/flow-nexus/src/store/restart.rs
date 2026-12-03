@@ -15,6 +15,7 @@
 
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::transitions::StagesObservationAudit;
+use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowHerdrRouteRecord, FlowStore, ReadsFlowStore, StoreError};
 pub(crate) use crate::generated::memory::StoredRestart;
 use crate::generated::memory::{SeatBirth, SeatStanding};

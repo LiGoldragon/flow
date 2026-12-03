@@ -9,6 +9,7 @@ use super::handover_reminders::SchedulesHandoverReminders;
 use super::metaflow::SleepsMetaflows;
 use super::queue_delivery::{AccountsQueueDelivery, QueueDeliveryAttempt, RequestState};
 use super::reminder::RecordsReminders;
+use super::writer_version::StampsWrites as _;
 use super::*;
 pub(crate) use crate::generated::memory::StoredStoreIdentity;
 pub(crate) use crate::generated::memory::{

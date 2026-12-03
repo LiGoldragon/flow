@@ -8,6 +8,7 @@ use super::launch_reservation_owner::{KeepsLaunchReservationOwners, TracksLaunch
 use super::logical_delivery::RecordsQueueWrites;
 use super::logical_delivery::StagesQueueStates;
 use super::queue_delivery::RequestState;
+use super::writer_version::StampsWrites as _;
 use super::*;
 use crate::generated::memory::{
     Completed, FreshLaunchCohort, InputDeliveryId, Recipient, SimplifiedReplyBinding, Source,

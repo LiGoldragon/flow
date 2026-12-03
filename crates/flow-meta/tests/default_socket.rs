@@ -45,6 +45,76 @@ fn client(runtime: &Path, configuration_home: &Path, other: &Path, arguments: &[
         .expect("client runs")
 }
 
+fn answer_greeting(peer: &mut std::os::unix::net::UnixStream) {
+    let mut length = [0; 4];
+    use signal::Contracted;
+    peer.read_exact(&mut length).expect("greeting length");
+    let mut greeting = vec![0; u32::from_be_bytes(length) as usize];
+    peer.read_exact(&mut greeting).expect("greeting");
+    let greeting = rkyv::from_bytes::<signal::Handshake, rkyv::rancor::Error>(&greeting)
+        .expect("the client sends a Signal greeting first");
+    let receipt = meta_signal_flow::Input::receipt(&greeting);
+    assert!(matches!(receipt, signal::HandshakeReceipt::Greeted(_)));
+    let receipt = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt).expect("receipt encodes");
+    peer.write_all(&(receipt.len() as u32).to_be_bytes())
+        .and_then(|_| peer.write_all(&receipt))
+        .expect("receipt written");
+}
+
+fn observe_client_case(reply_bytes: Vec<u8>) -> Output {
+    let runtime = tempfile::tempdir().unwrap();
+    let configuration = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(configuration.path().join("nexus")).unwrap();
+    std::fs::write(
+        configuration.path().join("nexus/flow-nexus.datom"),
+        "{ main }\n",
+    )
+    .unwrap();
+    let place_runtime = runtime.path().join("place");
+    std::fs::create_dir_all(&place_runtime).unwrap();
+    write_place_file(configuration.path(), "main", &place_runtime);
+    let listener = UnixListener::bind(place_runtime.join("flow-meta.sock")).unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut peer, _) = listener.accept().unwrap();
+        answer_greeting(&mut peer);
+        let mut length = [0; 4];
+        peer.read_exact(&mut length).unwrap();
+        let mut query = vec![0; u32::from_be_bytes(length) as usize];
+        peer.read_exact(&mut query).unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<meta_signal_flow::Input, rkyv::rancor::Error>(&query).unwrap(),
+            meta_signal_flow::Input::ObserveConfiguration
+        );
+        peer.write_all(&reply_bytes).unwrap();
+    });
+    let output = client(
+        runtime.path(),
+        configuration.path(),
+        &runtime.path().join("unused.sock"),
+        &["ObserveConfiguration"],
+    );
+    server.join().unwrap();
+    output
+}
+
+#[test]
+fn observe_configuration_requires_complete_frames_but_allows_clean_close() {
+    let snapshot =
+        rkyv::to_bytes::<rkyv::rancor::Error>(&meta_signal_flow::Output::Unconfigured).unwrap();
+    let frame = [&(snapshot.len() as u32).to_be_bytes()[..], &snapshot[..]].concat();
+    for (opening, stdout) in [(&[][..], ""), (&frame[..], "Unconfigured\n")] {
+        for suffix in [&[][..], &[0], &[0, 0], &[0, 0, 0], &[0, 0, 0, 2, 0]] {
+            let result = observe_client_case([opening, suffix].concat());
+            assert_eq!(
+                result.status.success(),
+                suffix.is_empty(),
+                "{suffix:?}: {result:?}"
+            );
+            assert_eq!(result.stdout, stdout.as_bytes(), "{suffix:?}: {result:?}");
+        }
+    }
+}
+
 #[test]
 fn the_client_reaches_only_the_meta_socket_of_the_place_its_configuration_names() {
     let runtime = tempfile::tempdir().expect("temporary runtime directory");
@@ -75,19 +145,8 @@ fn the_client_reaches_only_the_meta_socket_of_the_place_its_configuration_names(
     }
     let answering = std::thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("the selected client connects");
+        answer_greeting(&mut peer);
         let mut length = [0; 4];
-        use signal::Contracted;
-        peer.read_exact(&mut length).expect("greeting length");
-        let mut greeting = vec![0; u32::from_be_bytes(length) as usize];
-        peer.read_exact(&mut greeting).expect("greeting");
-        let greeting = rkyv::from_bytes::<signal::Handshake, rkyv::rancor::Error>(&greeting)
-            .expect("the client sends a Signal greeting first");
-        let receipt = meta_signal_flow::Input::receipt(&greeting);
-        assert!(matches!(receipt, signal::HandshakeReceipt::Greeted(_)));
-        let receipt = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt).expect("receipt encodes");
-        peer.write_all(&(receipt.len() as u32).to_be_bytes())
-            .and_then(|_| peer.write_all(&receipt))
-            .expect("receipt written");
         peer.read_exact(&mut length).expect("query length");
         let mut query = vec![0; u32::from_be_bytes(length) as usize];
         peer.read_exact(&mut query).expect("query");

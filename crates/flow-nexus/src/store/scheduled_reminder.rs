@@ -5,6 +5,7 @@
 //! they lapse the Address it names is sent `Reminder.{ RequestId String }`.
 
 use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
+use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, StoreError};
 pub(crate) use crate::generated::memory::ScheduledReminder;
 use sema_engine::{

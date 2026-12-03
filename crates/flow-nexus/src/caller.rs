@@ -470,7 +470,17 @@ impl AuthenticatesProcessAuthority for RunningNexus {
         if let Output::Identified(address) = self.store.identify_process(peer.clone())? {
             sending.push(address);
         }
-        if let Some(pane) = process.caller_pane(&self.herdr)
+        let marked_pane = process.caller_pane(&self.herdr);
+        if let Some(pane) = &marked_pane
+            && let Some(flow) = crate::store::ChecksStartup::disputed_pane(
+                &*self.store,
+                &pane.herdr_session_name,
+                &pane.herdr_pane_id,
+            )?
+        {
+            return Err(StoreError::DisputedFlow(flow));
+        }
+        if let Some(pane) = marked_pane
             && self.pane_holds_flow(&pane)
             && let Ok(caller) = self.bound_caller(&pane)
             && let ProcessAuthority::Bound(origin) = self.authority_for_flow(&caller.flow_id.0)?

@@ -517,7 +517,7 @@ mod tests {
         frozen::FlowStoreState {
             next_flow_number: 4_242,
         }
-        .archives_alike(&generated::FlowStoreState {
+        .archives_alike(&generated::FlowStoreStateV2 {
             next_flow_number: generated::NextFlowNumber(4_242),
         });
         frozen::FlowStoreConfiguration {

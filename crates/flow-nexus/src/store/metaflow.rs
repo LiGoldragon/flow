@@ -2,6 +2,7 @@
 //! the serial dispatcher holds exclusion across authorization and mutation.
 use super::logical_delivery::{RecordsLogicalDeliveries, VerifiedDeliveryLock};
 use super::pending_reap::ReassignsPendingReaps;
+use super::writer_version::StampsWrites as _;
 use super::*;
 use crate::sending::AdmitsSendPayload;
 use crate::sending::RefusesUnidentified;
@@ -224,6 +225,7 @@ impl MutatesMetaflows for FlowStore {
             self.state,
             FlowStoreState {
                 next_flow_number: crate::generated::memory::NextFlowNumber(next),
+                nexus_version: <FlowStoreState as super::VersionsState>::writer(),
             },
         );
         let commit = if new_metaflow {
@@ -252,7 +254,7 @@ impl MutatesMetaflows for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
         }
-        self.engine.commit_atomic(reassigned.commit)?;
+        self.engine.commit_counter(reassigned.commit)?;
         if reassigned.moved > 0 {
             self.launch_changes.announce();
         }
@@ -491,6 +493,9 @@ impl SleepsMetaflows for FlowStore {
     }
 
     fn metaflow_awake_as(&self, flow_id: &str) -> Result<Option<Metaflow>, StoreError> {
+        if super::ChecksStartup::disputed_claim(self, flow_id)? {
+            return Ok(None);
+        }
         let awake = MetaflowState::Awake(flow_ethos::FlowId(flow_id.to_owned()));
         Ok(self
             .engine
@@ -502,6 +507,9 @@ impl SleepsMetaflows for FlowStore {
     }
 
     fn metaflow(&self, address: &Address) -> Result<Option<Metaflow>, StoreError> {
+        if let Some(flow) = super::ChecksStartup::disputed_address(self, address)? {
+            return Err(StoreError::DisputedFlow(flow));
+        }
         Ok(self.stored_metaflow(address)?.map(|stored| stored.metaflow))
     }
 }

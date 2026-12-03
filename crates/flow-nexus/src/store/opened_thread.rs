@@ -9,6 +9,7 @@
 //! send call the first turn makes is sent from the Address of the launch
 //! that opened the thread (`store::send_call`).
 
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
 pub(crate) use crate::generated::memory::OpenedLaunchThread;
 use sema_engine::{

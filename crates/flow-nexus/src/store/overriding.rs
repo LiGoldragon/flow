@@ -4,6 +4,7 @@
 //! each registered empty, its switch Acting and no flow's transition held.
 
 use super::codex_bindings::PublishesCodexBindings;
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowStore, StoreError};
 use crate::generated::memory::{Flow, StoredHold, StoredPermaflowHold};
 use crate::generated::overriding::{

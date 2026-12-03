@@ -14,6 +14,7 @@ use super::native_absence::KeepsNativeAbsence;
 use super::pending_reap::ReassignsPendingReaps;
 use super::restart::RecordsRestarts;
 use super::successor::{OwesSuccessors, SuccessionCause};
+use super::writer_version::StampsWrites as _;
 use super::{
     AnnouncesLaunchChanges, FlowStore, LaunchOutcome, ManagesMetaflowState, NamesLiveFlow,
     ReadsFlowMemory, ReadsFlowRows, ReadsFlowStore, ReadsLaunchAttempt, RecordsLaunchOutcome,

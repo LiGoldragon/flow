@@ -8,6 +8,7 @@
 //! opens is a delivery a crash interrupted: it settles `Uncertain` then and
 //! there and is never retried, since what reached the pane is not known.
 
+use super::writer_version::StampsWrites as _;
 use super::{DefaultConfiguration, FlowStore, SeedsConfiguration, StoreError};
 pub(crate) use crate::generated::memory::StoredDelivery;
 pub(crate) use crate::generated::memory::{DeliveryConfiguration, LeaseStep, PaneLease};

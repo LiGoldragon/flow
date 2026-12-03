@@ -5,6 +5,7 @@
 //! data only: no predecessor behavior is linked into the Nexus.
 
 use super::StoreError;
+use super::writer_version::StampsWrites as _;
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use sema_engine::{
     Engine, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, RecordKey, SchemaHash,

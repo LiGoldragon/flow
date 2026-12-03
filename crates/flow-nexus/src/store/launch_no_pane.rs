@@ -5,6 +5,7 @@
 
 use super::native_absence::KeepsNativeAbsence;
 use super::opened_thread::RecordsOpenedThreads;
+use super::writer_version::StampsWrites as _;
 use super::*;
 pub(crate) use crate::herdr::launch::NoPaneEvidence;
 use signal_flow::{LaunchRequestId, NativeLaunchStage};

@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.62.2"
+version = "0.67.0"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -24,6 +24,7 @@ base64 = "0.22"
 # pane (F6: Flow textualizes the letter so its Priority head comes first).
 # That one exception is why the Nexus compiles its meta contract with datom.
 meta-signal-flow = { workspace = true, features = ["datom"] }
+incumbent-meta.workspace = true
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526" }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598" }
 notify = "8"

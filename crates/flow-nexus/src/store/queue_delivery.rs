@@ -8,6 +8,7 @@
 
 use super::attempt_membership::{KeepsAttemptMemberships, MembershipOwner};
 use super::logical_delivery::{DeliveryRecipient, RecordsLogicalDeliveries};
+use super::writer_version::StampsWrites as _;
 use super::*;
 pub(crate) use crate::generated::memory::{
     AbsenceRecord, DeliveryCounter, NativeDeliveryReceipt, NativeHistoryAnchor,

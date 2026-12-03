@@ -6,6 +6,7 @@
 //! Memory.  This is deliberately separate from the source-frozen record
 //! fixtures in `request_id_upgrade`.
 
+use super::writer_version::StampsWrites as _;
 use super::{
     DescribesRequestPolicyTable, FLOW_SCHEMA_VERSION, FlowStore, ManagesMetaflowState,
     OpensFlowStore, ReadsFlowMemory, RecordsLogicalDeliveries,

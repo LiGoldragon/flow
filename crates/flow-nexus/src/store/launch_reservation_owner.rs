@@ -1,6 +1,7 @@
 //! Durable ownership of a Claude launch reservation and its external lane.
 use super::events::ReadsEventRow;
 use super::fresh_launch::ChecksUnissuedLaunch;
+use super::writer_version::StampsWrites as _;
 use super::*;
 use crate::generated::memory::FlowEvents;
 use signal_flow::{FlowId, LaunchRequestId, NativeSessionId};

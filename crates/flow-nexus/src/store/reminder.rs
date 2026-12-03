@@ -8,6 +8,7 @@
 //! line. A Done naming the task closes it.
 
 use super::AnnouncesLaunchChanges;
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
 pub(crate) use crate::generated::memory::{Due, Reminder, Sent};
 use sema_engine::{

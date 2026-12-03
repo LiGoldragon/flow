@@ -48,7 +48,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.62.2";
+      version = "0.67.0";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working
@@ -111,6 +111,15 @@
         let
           context = base.lib.contexts.${system};
           inherit (context) pkgs toolchain;
+          adapterDrv = pkgs.runCommand "flow-opencode-adapter-${version}" { } ''
+            mkdir -p "$out/libexec/flow-opencode-adapter" "$out/bin"
+            cp -r ${./launcher/opencode}/. "$out/libexec/flow-opencode-adapter/"
+            cat > "$out/bin/flow-opencode-adapter" <<EOF
+#!${pkgs.runtimeShell}
+exec ${pkgs.nodejs}/bin/node "$out/libexec/flow-opencode-adapter/adapter.mjs" "\$@"
+EOF
+            chmod +x "$out/bin/flow-opencode-adapter"
+          '';
           # The base's workspace: each member's build and test build, and
           # checks.default, every check below with the base's cargo-nix. Each
           # member with tests is checked in its own environment, and the
@@ -422,6 +431,12 @@
           flowNexus = "${members.flow-nexus}/bin/flow-nexus-daemon";
           # The checks beyond each member's, which join checks.default.
           extraChecks = {
+            hermes-adapter = pkgs.runCommand "flow-hermes-adapter-contract" {
+              nativeBuildInputs = [ pkgs.nodejs ];
+            } ''
+              node --test ${./hermes}/*.test.mjs
+              touch "$out"
+            '';
             # nix/curriculum/Cargo.nix is what the base's crate2nix generates
             # from the pinned Curriculum, as cargo-nix proves Cargo.nix.
             curriculum-cargo-nix = context.cargoNixCheck {
@@ -512,6 +527,15 @@
                   touch "$out"
                 '';
 
+            opencode-tests = pkgs.runCommand "flow-opencode-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+              mkdir -p checks launcher
+              cp -r ${./checks/opencode} checks/opencode
+              ln -s ${adapterDrv}/libexec/flow-opencode-adapter launcher/opencode
+              export FLOW_OPENCODE_ADAPTER=${adapterDrv}/bin/flow-opencode-adapter
+              node --test checks/opencode/*.test.mjs
+              touch "$out"
+            '';
+
           };
           # The pinned Curriculum, built per crate on the same base.
           curriculumCrates = import ./nix/curriculum/Cargo.nix {
@@ -547,6 +571,7 @@
             lintFeatures
             rustSource
             lawSource
+            adapterDrv
             ;
           crate2nix = context.crate2nix;
           curriculum = curriculumCrates.rootCrate.build;
@@ -572,6 +597,9 @@
           # written in datom into the place file the Nexus and its clients
           # read, which a deployment runs where it knows the runtime directory.
           nexus-configure = translator.packages.${system}.nexus-configure;
+          flow-hermes-adapter = pkgs.writeShellScriptBin "flow-hermes-adapter" ''
+            exec ${pkgs.nodejs}/bin/node ${./hermes}/adapter.mjs "$@"
+          '';
           # The flow-nexus library test executable, from its test build, so a
           # test kept out of every check (one that needs a store no repository
           # holds, named at run time) can be run by name where a build runs.
@@ -585,6 +613,7 @@
           # The Curriculum Nexus and CLI of the Curriculum revision Flow
           # pins, as the capsule runs them.
           curriculum = context.curriculum;
+          flow-opencode-adapter = context.adapterDrv;
           # The capsule test: a Babashka script and the Configure datoms it
           # applies, kept side by side, with the Curriculum it runs. It is
           # given the flow package to run. Its waits answer events through

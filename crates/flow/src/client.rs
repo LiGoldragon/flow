@@ -65,10 +65,88 @@ pub trait TextualizesFlowReply {
 
 impl CallsFlowNexus for FlowClient {
     fn call(&self, invocation: &Invocation, each: &mut dyn FnMut(Output)) -> Result<(), String> {
-        let query = &invocation.input;
         let mut peer = UnixStream::connect(&invocation.ordinary_socket_path.0)
             .map_err(|error| error.to_string())?;
         peer.greet_flow()?;
+        self.call_greeted(peer, &invocation.input, each)
+    }
+}
+
+pub trait CallsGreetedFlow {
+    fn greet_bounded(
+        &self,
+        socket: &str,
+        timeout: std::time::Duration,
+    ) -> Result<UnixStream, String>;
+    fn call_greeted(
+        &self,
+        peer: UnixStream,
+        query: &Input,
+        each: &mut dyn FnMut(Output),
+    ) -> Result<(), String>;
+    fn query_bounded(
+        &self,
+        socket: &str,
+        timeout: std::time::Duration,
+        query: &Input,
+    ) -> Result<Output, BoundedCallFailure>;
+}
+
+#[derive(Debug)]
+pub enum BoundedCallFailure {
+    Unsent(String),
+    Uncertain(String),
+}
+
+impl CallsGreetedFlow for FlowClient {
+    fn greet_bounded(
+        &self,
+        socket: &str,
+        timeout: std::time::Duration,
+    ) -> Result<UnixStream, String> {
+        use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
+        let fd = net::socket_with(
+            AddressFamily::UNIX,
+            SocketType::STREAM,
+            SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+        let address = SocketAddrUnix::new(socket).map_err(|e| e.to_string())?;
+        // A full Unix listener backlog is refused before any request. Do not
+        // wait in connect(), or turn an unreachable new place into a stall.
+        net::connect(&fd, &address).map_err(|e| e.to_string())?;
+        let mut peer = UnixStream::from(fd);
+        peer.set_nonblocking(false).map_err(|e| e.to_string())?;
+        peer.set_write_timeout(Some(timeout))
+            .map_err(|e| e.to_string())?;
+        peer.set_read_timeout(Some(timeout))
+            .map_err(|e| e.to_string())?;
+        peer.greet_flow()?;
+        Ok(peer)
+    }
+
+    fn query_bounded(
+        &self,
+        socket: &str,
+        timeout: std::time::Duration,
+        query: &Input,
+    ) -> Result<Output, BoundedCallFailure> {
+        let peer = self
+            .greet_bounded(socket, timeout)
+            .map_err(BoundedCallFailure::Unsent)?;
+        let mut reply = None;
+        self.call_greeted(peer, query, &mut |output| reply = Some(output))
+            .map_err(BoundedCallFailure::Uncertain)?;
+        reply.ok_or_else(|| BoundedCallFailure::Uncertain("no reply".into()))
+    }
+
+    fn call_greeted(
+        &self,
+        mut peer: UnixStream,
+        query: &Input,
+        each: &mut dyn FnMut(Output),
+    ) -> Result<(), String> {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(query).map_err(|e| e.to_string())?;
         peer.write_all(&(bytes.len() as u32).to_be_bytes())
             .map_err(|e| e.to_string())?;
@@ -83,15 +161,16 @@ impl CallsFlowNexus for FlowClient {
         let retirement_stream = matches!(query, Input::Observe(ObserveSelection::Retirement(_)));
         loop {
             let mut length = [0; 4];
-            match peer.read_exact(&mut length) {
+            // EOF is a clean stream boundary only before any byte of the
+            // next prefix. read_exact alone cannot distinguish a cut prefix.
+            let received = match peer.read(&mut length) {
+                Ok(0) if streams && !retirement_stream => return Ok(()),
+                Ok(received) => received,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            match peer.read_exact(&mut length[received..]) {
                 Ok(()) => {}
-                Err(error)
-                    if streams
-                        && !retirement_stream
-                        && error.kind() == std::io::ErrorKind::UnexpectedEof =>
-                {
-                    return Ok(());
-                }
                 Err(error)
                     if retirement_stream && error.kind() == std::io::ErrorKind::UnexpectedEof =>
                 {

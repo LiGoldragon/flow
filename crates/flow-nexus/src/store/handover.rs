@@ -3,6 +3,7 @@
 use super::AnnouncesLaunchChanges;
 use super::context::NamesFlowModel;
 use super::handover_configuration::ReadsHandoverConfiguration;
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::{ClosedHandover, HandoverMemory};
 use crate::handover_observation::{ObservesHandoverRetirement, RetirementSubscription};

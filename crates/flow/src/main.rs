@@ -1,8 +1,11 @@
+mod migration;
+
 use datom_codec::{Actualizing, Budget, Potential};
 use flow::Invocation;
-use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
+use flow::client::{FlowClient, TextualizesFlowReply};
 use flow_ethos::place::{NamesPlaceSockets, PlaceSockets};
 use flow_place::{CliEnvironment, ReadsCliEnvironment, ResolvesCliPlace};
+use migration::RoutesInvocation;
 use protos::ReaderBudget;
 use std::env;
 
@@ -79,7 +82,7 @@ fn main() {
     match client
         .parse_command(arguments.into_iter(), &CliEnvironment::of_process())
         .and_then(|invocation| {
-            client.call(&invocation, &mut |reply| {
+            client.run(invocation, &mut |reply| {
                 println!("{}", client.textualize_reply(&reply))
             })
         }) {
@@ -95,7 +98,7 @@ fn main() {
 mod tests {
     use super::{AnswersVersion, ParsesFlowCommand};
     use flow::Invocation;
-    use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
+    use flow::client::{FlowClient, TextualizesFlowReply};
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
 

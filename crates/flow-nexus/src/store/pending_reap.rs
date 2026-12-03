@@ -36,6 +36,7 @@
 use super::address_hold::HoldsLaunchAddress;
 use super::codex_bindings::PublishesCodexBindings;
 use super::handover::{HandoverClosing, SupersedesObligations, WritesHandoverClosing};
+use super::writer_version::StampsWrites as _;
 use super::{
     AnnouncesLaunchChanges, FlowLifecycle, FlowStore, LaunchOutcome, NamesLiveFlow, ReadsFlowStore,
     ReadsLaunchAttempt, RecordsLaunchOutcome, StoreError, WritesLaunchOutcome,

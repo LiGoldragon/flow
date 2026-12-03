@@ -1,0 +1,6 @@
+{
+  "name": "flow-opencode-report",
+  "private": true,
+  "type": "module",
+  "main": "./index.js"
+}

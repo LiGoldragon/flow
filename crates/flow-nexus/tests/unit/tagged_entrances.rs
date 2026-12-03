@@ -219,3 +219,163 @@ fn tagged_entrances_are_exact_and_coexist_with_both_legacy_entrances() {
     }
     assert_eq!(nexus.store.read_send_outcomes().unwrap().len(), 3);
 }
+
+#[test]
+fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
+    use ::incumbent_meta as old;
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    assert_ne!(
+        old::Input::contract_digest(),
+        meta_signal_flow::Input::contract_digest()
+    );
+    assert!(matches!(
+        exchange!(nexus, serve_ordinary, Input, Input::Metaflows, Output),
+        Output::Listed(_)
+    ));
+    let missing = FlowId("absent".into());
+    // ForceAssigned was inserted before this refusal in 0.110.0. A current
+    // Output written unconverted is not the incumbent peer's typed answer.
+    assert_eq!(
+        exchange!(
+            nexus,
+            serve_meta,
+            old::Input,
+            old::Input::ReadEvents(missing.clone()),
+            old::Output
+        ),
+        old::Output::ReadEventsRejected(old::ReadEventsRejected_Data::UnknownFlow)
+    );
+    assert_eq!(
+        exchange!(
+            nexus,
+            serve_meta,
+            meta_signal_flow::Input,
+            meta_signal_flow::Input::ReadEvents(missing),
+            meta_signal_flow::Output
+        ),
+        meta_signal_flow::Output::ReadEventsRejected(
+            meta_signal_flow::ReadEventsRejected_Data::UnknownFlow
+        )
+    );
+}
+
+#[test]
+fn incumbent_meta_stream_starts_with_its_own_configuration_snapshot() {
+    use ::incumbent_meta as old;
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    let expected = exchange!(
+        nexus,
+        serve_meta,
+        old::Input,
+        old::Input::Configuration,
+        old::Output
+    );
+    assert!(matches!(expected, old::Output::Configuration(_)));
+    std::thread::scope(|scope| {
+        let (peer, mut client) = UnixStream::pair().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let served = scope.spawn(|| Connection::accepted(peer).unwrap().serve_meta(nexus));
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&old::Input::greeting()).unwrap())
+            .unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                .unwrap(),
+            signal::HandshakeReceipt::Greeted(old::Input::contract_digest())
+        );
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&old::Input::ObserveConfiguration).unwrap())
+            .unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<old::Output, Error>(&client.read_frame().unwrap()).unwrap(),
+            expected
+        );
+        // Change only fixture metadata through a separate request, while
+        // the original peer keeps its own negotiated stream.
+        let change = old::ConfigurationChange::DefaultMinutes(flow_ethos::Minutes(45));
+        assert_eq!(
+            exchange!(
+                nexus,
+                serve_meta,
+                old::Input,
+                old::Input::Configure(change.clone()),
+                old::Output
+            ),
+            old::Output::Configured(change)
+        );
+        let observed =
+            rkyv::from_bytes::<old::Output, Error>(&client.read_frame().unwrap()).unwrap();
+        assert_ne!(observed, expected);
+        let old::Output::Configuration(ref snapshot) = observed else {
+            panic!("expected a changed incumbent Configuration");
+        };
+        assert_eq!(
+            snapshot.configured_default_minutes.0,
+            flow_ethos::Minutes(45)
+        );
+        assert_eq!(
+            observed,
+            exchange!(
+                nexus,
+                serve_meta,
+                old::Input,
+                old::Input::Configuration,
+                old::Output
+            )
+        );
+        // The client is local to the scope body: a failed read/assertion
+        // drops it on unwind before scope joins the server's EOF watcher.
+        drop(client);
+        assert!(served.join().unwrap().is_err());
+    });
+}
+
+#[test]
+fn incumbent_meta_is_not_an_ordinary_or_arbitrary_meta_greeting() {
+    use crate::store::undecodable_frame::RecordsUndecodableFrames;
+    use ::incumbent_meta as old;
+    let fixture = NexusFixture::new();
+    fn refused(
+        nexus: &RunningNexus,
+        serve: fn(Connection, &RunningNexus) -> Result<(), String>,
+        greeting: signal::Handshake,
+        expected: signal::ContractDigest,
+    ) {
+        let (peer, mut client) = UnixStream::pair().unwrap();
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&greeting).unwrap())
+            .unwrap();
+        assert!(serve(Connection::accepted(peer).unwrap(), nexus).is_err());
+        assert_eq!(
+            rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                .unwrap(),
+            signal::HandshakeReceipt::GreetingRefused(
+                signal::HandshakeRejection::ContractMismatch(expected)
+            )
+        );
+        assert!(client.read_frame().is_err());
+    }
+    refused(
+        &fixture.nexus,
+        Connection::serve_ordinary,
+        old::Input::greeting(),
+        Input::contract_digest(),
+    );
+    refused(
+        &fixture.nexus,
+        Connection::serve_meta,
+        Input::greeting(),
+        meta_signal_flow::Input::contract_digest(),
+    );
+    refused(
+        &fixture.nexus,
+        Connection::serve_meta,
+        meta_signal_flow_77::Query::greeting(),
+        meta_signal_flow::Input::contract_digest(),
+    );
+    assert_eq!(fixture.nexus.store.undecodable_frames().unwrap().len(), 3);
+}

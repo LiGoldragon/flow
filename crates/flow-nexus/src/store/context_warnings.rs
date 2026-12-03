@@ -56,12 +56,12 @@ pub(crate) trait DescribesWarningRecord: EngineRecord + MemoryDefinition {
 
 pub(crate) trait ConfiguresContextWarnings {
     fn configure_policy(
-        engine: &Engine,
+        engine: &super::WritingEngine,
         tables: &ContextWarningConfigurationTables,
         policy: ContextWarningPolicy,
     ) -> Result<ConfigurationCommit, StoreError>;
     fn configure_hooks(
-        engine: &Engine,
+        engine: &super::WritingEngine,
         tables: &ContextWarningConfigurationTables,
         events: Vec<HarnessHookEvent>,
     ) -> Result<ConfigurationCommit, StoreError>;
@@ -186,7 +186,7 @@ impl ProjectsWarningPolicy for StoredContextWarningPolicy {
 
 impl ConfiguresContextWarnings for FlowStore {
     fn configure_policy(
-        engine: &Engine,
+        engine: &super::WritingEngine,
         tables: &ContextWarningConfigurationTables,
         policy: ContextWarningPolicy,
     ) -> Result<ConfigurationCommit, StoreError> {
@@ -206,7 +206,7 @@ impl ConfiguresContextWarnings for FlowStore {
     }
 
     fn configure_hooks(
-        engine: &Engine,
+        engine: &super::WritingEngine,
         tables: &ContextWarningConfigurationTables,
         events: Vec<HarnessHookEvent>,
     ) -> Result<ConfigurationCommit, StoreError> {

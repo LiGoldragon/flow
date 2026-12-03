@@ -82,6 +82,10 @@ pub(crate) mod send_call;
 pub(crate) mod send_outcome;
 pub(crate) mod send_server;
 pub(crate) mod sent;
+mod startup_validation;
+pub(crate) use startup_validation::ChecksStartup;
+mod writer_version;
+use writer_version::{CURRENT_STATE, OLD_STATE, StampsWrites, VersionsState, WritingEngine};
 mod staged_open;
 pub(crate) mod successor;
 pub(crate) mod successor_upgrade;
@@ -401,7 +405,7 @@ pub(crate) enum FlowMemoryEra {
     Current,
     RequestIdPredecessor,
 }
-const FLOW_MEMORY_SCHEMA_VERSION: u64 = 2;
+const FLOW_MEMORY_SCHEMA_VERSION: u64 = 3;
 const STATE_KEY: &str = "identity";
 const CONFIGURATION_KEY: &str = "configured";
 const RUNTIME_CONFIGURATION_KEY: &str = "runtime";
@@ -1206,7 +1210,7 @@ impl MemoryDefinition for FlowStoreState {
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-state-v2")
+        SchemaHash::for_label(CURRENT_STATE)
     }
 }
 
@@ -1664,6 +1668,10 @@ pub enum StoreError {
     CodexBindingView(#[source] std::io::Error),
     #[error("flow nexus state record is absent or duplicated")]
     StateInvariant,
+    #[error("startup validation: {0}")]
+    StartupValidation(String),
+    #[error("unresolved ownership claim for flow {0}")]
+    DisputedFlow(String),
     #[error("Herdr placement must name an absolute configuration root and a named session")]
     HerdrPlacementRefused,
     #[error("launch inspection rows changed while being read")]
@@ -1814,7 +1822,8 @@ trait ReadsRequestPolicy {
 pub struct FlowStore {
     // The view is withdrawn on drop while the sole Memory writer is still held.
     codex_bindings: Option<Mutex<codex_bindings::CodexBindingView>>,
-    engine: Engine,
+    disputed_claims: std::collections::BTreeMap<String, Vec<Address>>,
+    engine: WritingEngine,
     native_owner_environment_reader: Arc<dyn ReadsNativeOwnerEnvironment>,
     request_id_drawer: Arc<dyn logical_delivery::DrawsRequestId>,
     flows: TableReference<FlowRecord>,
@@ -2118,7 +2127,7 @@ impl CompletesSnapshot for ConfiguredFamilies {
 /// Keeping this Engine alive holds redb's exclusive writer lock while that
 /// listener owns the meta socket.
 pub struct ConfigurationOnlyStore {
-    engine: Engine,
+    engine: WritingEngine,
     configuration: TableReference<FlowStoreConfiguration>,
     runtime_configuration: TableReference<RuntimeConfiguration>,
     delivery_configuration: TableReference<DeliveryConfiguration>,
@@ -2143,16 +2152,13 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
     /// seeding or settlement path. A store this Flow did not write, an
     /// earlier Flow's among them, is refused before anything is written.
     fn open(path: &Path) -> Result<Self, StoreError> {
+        StagedOpen::run_configuration(path, |copy| Self::open_in_place(copy).map(drop))?;
         Self::open_in_place(path)
     }
 
     fn open_in_place(path: &Path) -> Result<Self, StoreError> {
         let recognized = FlowStore::recognize_flow_memory(path)?;
-        let state_descriptor = TableDescriptor::<FlowStoreState>::new(
-            FLOW_STATE_TABLE_NAME,
-            FamilyName::new("flow-nexus-state"),
-            SchemaHash::for_label("flow-nexus-state-v2"),
-        );
+        let state_descriptor = FlowStoreState::descriptor();
         let configuration_descriptor = TableDescriptor::new(
             FLOW_CONFIGURATION_TABLE_NAME,
             FamilyName::new("flow-nexus-configuration"),
@@ -2223,6 +2229,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             .announce();
         }
         <FlowStore as effort_upgrade::UpgradesEffort>::upgrade_effort(&mut engine)?;
+        FlowStoreState::upgrade(&mut engine)?;
         let state = engine.register_table(state_descriptor)?;
         let configuration = engine.register_table(configuration_descriptor)?;
         let runtime_configuration = engine.register_table(runtime_configuration_descriptor)?;
@@ -2252,6 +2259,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 state,
                 FlowStoreState {
                     next_flow_number: NextFlowNumber(1),
+                    nexus_version: FlowStoreState::writer(),
                 },
             ))?;
             engine.assert(Assertion::new(
@@ -2277,7 +2285,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             _ => return Err(StoreError::StateInvariant),
         }
         Ok(Self {
-            engine,
+            engine: WritingEngine::new(engine, Some(state)),
             configuration,
             runtime_configuration,
             delivery_configuration,
@@ -2670,11 +2678,7 @@ impl OpensFlowStore for FlowStore {
             FlowRecord::schema_hash(),
         );
         let native_owner_proofs_descriptor = NativeOwnerProofRecord::descriptor();
-        let state_descriptor = TableDescriptor::<FlowStoreState>::new(
-            FLOW_STATE_TABLE_NAME,
-            FamilyName::new("flow-nexus-state"),
-            SchemaHash::for_label("flow-nexus-state-v2"),
-        );
+        let state_descriptor = FlowStoreState::descriptor();
         let metaflows_descriptor = <FlowStore as DescribesMetaflowTable>::metaflow_descriptor();
         let metaflow_processes_descriptor = TableDescriptor::<StoredMetaflowProcess>::new(
             METAFLOW_PROCESS_TABLE_NAME,
@@ -2779,9 +2783,9 @@ impl OpensFlowStore for FlowStore {
         let seat_birth_descriptor =
             <FlowStore as restart::DescribesRestartTables>::seat_birth_descriptor();
         let mut engine_open = EngineOpen::new(path, SchemaVersion::new(FLOW_SCHEMA_VERSION))
+                .with_family(&state_descriptor)
                 .with_family(&flows_descriptor)
                 .with_family(&native_owner_proofs_descriptor)
-                .with_family(&state_descriptor)
                 .with_family(&metaflows_descriptor)
                 .with_family(&metaflow_processes_descriptor)
                 .with_family(&metaflow_locks_descriptor)
@@ -2931,6 +2935,7 @@ impl OpensFlowStore for FlowStore {
 
         let flows = engine.register_table(flows_descriptor)?;
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
+        FlowStoreState::upgrade(&mut engine)?;
         let state = engine.register_table(state_descriptor)?;
         let metaflows = engine.register_table(metaflows_descriptor)?;
         let metaflow_processes = engine.register_table(metaflow_processes_descriptor)?;
@@ -3026,9 +3031,10 @@ impl OpensFlowStore for FlowStore {
             <closed_request::ClosedRequest as closed_request::DescribesClosedRequestTable>::descriptor(),
         )?;
         let attempt_memberships = <attempt_membership::AttemptMembershipTables as attempt_membership::DeclaresAttemptMembershipTables>::register(&mut engine)?;
-        let store = Self {
+        let mut store = Self {
             codex_bindings: None,
-            engine,
+            disputed_claims: Default::default(),
+            engine: WritingEngine::new(engine, Some(state)),
             native_owner_environment_reader: Arc::new(SystemNativeOwnerEnvironment),
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
             flows,
@@ -3118,6 +3124,7 @@ impl OpensFlowStore for FlowStore {
         // starts unconfigured and takes its configuration over the meta
         // socket, and each use that needs it is refused until then.
         store.state()?;
+        store.validate_startup()?;
         store.seed_request_policy()?;
         attempt_membership::KeepsAttemptMemberships::build_attempt_memberships(&store)?;
         store.archive_legacy_queue()?;
@@ -3316,7 +3323,8 @@ impl OpensFlowStore for FlowStore {
         let attempt_memberships = <attempt_membership::AttemptMembershipTables as attempt_membership::DeclaresAttemptMembershipTables>::register(&mut engine)?;
         let store = Self {
             codex_bindings: None,
-            engine,
+            disputed_claims: Default::default(),
+            engine: WritingEngine::new(engine, None),
             native_owner_environment_reader: Arc::new(SystemNativeOwnerEnvironment),
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
             flows,
@@ -3417,6 +3425,7 @@ impl OpensFlowStore for FlowStore {
                 store.state,
                 FlowStoreState {
                     next_flow_number: NextFlowNumber(1),
+                    nexus_version: FlowStoreState::writer(),
                 },
             ))?;
         }
@@ -3805,6 +3814,9 @@ impl ManagesMetaflowState for FlowStore {
             }) else {
                 continue;
             };
+            if let Some(flow) = self.disputed_address(&binding.address)? {
+                return Err(StoreError::DisputedFlow(flow));
+            }
             return Ok(Output::Identified(binding.address.clone()));
         }
         Ok(Output::Refused(
@@ -5424,6 +5436,9 @@ impl ReadsFlowStore for FlowStore {
     }
 
     fn flow(&self, flow_id: &str) -> Result<Option<FlowRecord>, StoreError> {
+        if self.disputed_claim(flow_id)? {
+            return Ok(None);
+        }
         let records = self
             .engine
             .match_records(QueryPlan::key(self.flows, RecordKey::new(flow_id)))?
@@ -5847,7 +5862,7 @@ impl WritesFlowStore for FlowStore {
             .control_socket_path
             .0;
         let flow_id = format!("flow-{:016x}", state.next_flow_number.0);
-        self.engine.commit_atomic(
+        self.engine.commit_counter(
             self.engine
                 .begin_atomic_commit()
                 .assert(
@@ -5872,6 +5887,7 @@ impl WritesFlowStore for FlowStore {
                     self.state,
                     FlowStoreState {
                         next_flow_number: NextFlowNumber(state.next_flow_number.0 + 1),
+                        nexus_version: FlowStoreState::writer(),
                     },
                 ),
         )?;
@@ -6227,7 +6243,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 context_warnings::PROGRESS_SCHEMA,
             ),
             "flow_nexus_flows" => return Some(("flow-nexus-flow", FlowRecord::schema_hash())),
-            "flow_nexus_state" => ("flow-nexus-state", "flow-nexus-state-v2"),
+            "flow_nexus_state" => ("flow-nexus-state", CURRENT_STATE),
             "flow_nexus_configuration" => {
                 ("flow-nexus-configuration", "flow-nexus-configuration-v1")
             }
@@ -6861,7 +6877,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         reject: &dyn Fn(String) -> StoreError,
         earlier: &dyn Fn(u64) -> StoreError,
     ) -> Result<FlowMemoryEra, StoreError> {
-        use redb::{ReadableDatabase as _, ReadableTable as _};
+        use redb::{
+            ReadableDatabase as _, ReadableTable as _, ReadableTableMetadata as _, TableHandle as _,
+        };
         let read = database
             .begin_read()
             .map_err(|error| reject(error.to_string()))?;
@@ -6905,11 +6923,12 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             )));
         }
 
-        let catalog_era = {
+        let (catalog_era, old_state) = {
             let catalog = read
                 .open_table(SEMA_CATALOG_TABLE)
                 .map_err(|error| reject(error.to_string()))?;
             let mut registered_tables = std::collections::BTreeSet::new();
+            let mut old_state = false;
             let mut all_current = true;
             let mut all_request_id_predecessor = true;
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
@@ -6922,6 +6941,16 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                                 "Flow family registration {table_key:?} cannot be read: {error}"
                             ))
                         })?;
+                if table_key == FLOW_STATE_TABLE_NAME.as_str() {
+                    let identity = registration.identity();
+                    old_state = identity.table_name() == table_key
+                        && identity.family().as_str() == "flow-nexus-state"
+                        && identity.schema_hash() == SchemaHash::for_label(OLD_STATE);
+                    if old_state {
+                        registered_tables.insert(table_key.to_owned());
+                        continue;
+                    }
+                }
                 all_current &= FlowStore::is_current_flow_registration(table_key, &registration);
                 all_request_id_predecessor &=
                     FlowStore::is_request_id_predecessor_registration(table_key, &registration);
@@ -6932,16 +6961,54 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 }
                 registered_tables.insert(table_key.to_owned());
             }
+            const ENGINE_TABLES: &[&str] = &[
+                "__sema_meta",
+                "__sema_headers",
+                "__sema_engine_catalog",
+                "__sema_engine_chain_head",
+                "__sema_engine_change_receipts",
+                "__sema_engine_checkpoint_segments",
+                "__sema_engine_checkpoints",
+                "__sema_engine_commit_log",
+                "__sema_engine_compaction_intent",
+                "__sema_engine_counters",
+                "__sema_engine_identified_counters",
+                "__sema_engine_mirror_cursor",
+                "__sema_engine_outbox",
+                "__sema_engine_staging_slot",
+                "__sema_engine_subscriptions",
+                "__sema_engine_versioned_commit_log",
+                "__sema_engine_versioning_policy",
+            ];
+            for physical in read
+                .list_tables()
+                .map_err(|error| reject(error.to_string()))?
+            {
+                if !registered_tables.contains(physical.name())
+                    && !ENGINE_TABLES.contains(&physical.name())
+                {
+                    return Err(reject(format!(
+                        "unregistered physical table {:?}",
+                        physical.name()
+                    )));
+                }
+            }
             if !FlowStore::has_expected_flow_catalog(&registered_tables) {
                 return Err(reject(
                     "family catalog is not a complete authored Flow Memory v3 configuration-only or running schema".into(),
                 ));
             }
-            match (all_current, all_request_id_predecessor) {
+            let era = match (all_current, all_request_id_predecessor) {
                 (true, false) | (true, true) => FlowMemoryEra::Current,
                 (false, true) => FlowMemoryEra::RequestIdPredecessor,
                 (false, false) => unreachable!("rejected during catalog walk"),
+            };
+            if !old_state && era != FlowMemoryEra::Current {
+                return Err(reject(
+                    "current writer with predecessor request families".into(),
+                ));
             }
+            (era, old_state)
         };
 
         let state_is_recognized = {
@@ -6952,9 +7019,25 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 .get(STATE_KEY.to_owned())
                 .map_err(|error| reject(error.to_string()))?
                 .ok_or_else(|| reject("Flow state identity record is absent".into()))?;
-            let state = rkyv::from_bytes::<FlowStoreState, rkyv::rancor::Error>(bytes.value())
-                .map_err(|error| reject(format!("Flow state identity cannot be read: {error}")))?;
-            state.next_flow_number.0 > 0
+            if table.len().map_err(|error| reject(error.to_string()))? != 1 {
+                return Err(reject("Flow state identity has unexpected records".into()));
+            }
+            if old_state {
+                let state = rkyv::from_bytes::<
+                    crate::generated::memory::FlowStoreStateV2,
+                    rkyv::rancor::Error,
+                >(bytes.value())
+                .map_err(|error| {
+                    reject(format!("old Flow state identity cannot be read: {error}"))
+                })?;
+                state.next_flow_number.0 > 0
+            } else {
+                let state = rkyv::from_bytes::<FlowStoreState, rkyv::rancor::Error>(bytes.value())
+                    .map_err(|error| {
+                        reject(format!("Flow state identity cannot be read: {error}"))
+                    })?;
+                state.next_flow_number.0 > 0 && state.valid_writer()
+            }
         };
         if !state_is_recognized {
             return Err(reject("Flow state identity is invalid".into()));
@@ -7149,7 +7232,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// out retracted. A declaration naming one key twice is refused before
     /// any write; one equal to the committed rows writes nothing.
     fn replace_configuration_family<T>(
-        engine: &Engine,
+        engine: &WritingEngine,
         table: TableReference<T>,
         declared: Vec<T>,
     ) -> Result<ConfigurationCommit, StoreError>
@@ -7216,7 +7299,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// one atomic commit; the rest of its family is kept. One equal to the
     /// committed row writes nothing.
     fn declare_configuration_entry<T>(
-        engine: &Engine,
+        engine: &WritingEngine,
         table: TableReference<T>,
         declared: T,
     ) -> Result<ConfigurationCommit, StoreError>
@@ -7250,7 +7333,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// One declaration taken away by its key; none held under it writes
     /// nothing.
     fn remove_configuration_entry<T>(
-        engine: &Engine,
+        engine: &WritingEngine,
         table: TableReference<T>,
         key: RecordKey,
     ) -> Result<ConfigurationCommit, StoreError>
@@ -7282,7 +7365,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// committed as the Nexus family; refused NexusUnconfigured while no
     /// Nexus is declared.
     fn edit_harness_profiles(
-        engine: &Engine,
+        engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         change: impl FnOnce(&mut Vec<flow_ethos::HarnessProfile>),
     ) -> Result<ConfigurationCommit, StoreError> {
@@ -7311,7 +7394,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
 
     /// One declaration taken away from its family, by its key.
     fn remove_meta_entry(
-        engine: &Engine,
+        engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         removal: meta_signal_flow::Removal,
     ) -> Result<ConfigurationCommit, StoreError> {
@@ -7405,7 +7488,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// checked against the permaflow's harness. The read and the write are
     /// one turn of the meta socket, which serves one dispatch at a time.
     fn amend_permaflow(
-        engine: &Engine,
+        engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         amendment: meta_signal_flow::Amend_Data,
         modules: &dyn crate::context::ResolvesModule,
@@ -7501,7 +7584,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// leave-out of another harness than its Model runs on, are refused
     /// before any write.
     fn configure_meta_change(
-        engine: &Engine,
+        engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         change: ConfigurationChange,
         modules: &dyn crate::context::ResolvesModule,

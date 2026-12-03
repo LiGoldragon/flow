@@ -16,6 +16,7 @@
 //! the flow joining Past: a topic never dies, its flows are turned off.
 
 use super::metaflow::{AddressTaking, SleepsMetaflows, TakesLaunchAddress, WritesTakenAddress};
+use super::writer_version::StampsWrites as _;
 use super::{
     FlowStore, ManagesMetaflowState, MetaflowState, ReadsFlowMemory, StoreError, StoredMetaflow,
 };

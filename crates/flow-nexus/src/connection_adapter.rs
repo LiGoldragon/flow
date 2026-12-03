@@ -151,6 +151,107 @@ trait ServesAdaptedConnection {
     ) -> Result<(), String>;
 }
 
+/// The incumbent speaks its existing ordinary contract. It is not given a
+/// new entrance, and a forward is never repeated after any request write.
+enum IncumbentRoute {
+    Here,
+    OldSender(signal_flow::Address),
+    Answered(Output),
+}
+
+trait RoutesIncumbent {
+    fn route_to_incumbent(
+        &self,
+        caller: &ConnectionCaller,
+        send: &signal_flow::SendRequest,
+    ) -> Result<IncumbentRoute, String>;
+}
+
+impl RoutesIncumbent for FlowConnectionAdapter<'_> {
+    fn route_to_incumbent(
+        &self,
+        caller: &ConnectionCaller,
+        send: &signal_flow::SendRequest,
+    ) -> Result<IncumbentRoute, String> {
+        use crate::store::{ChecksStartup, down::RecordsDown, metaflow::MutatesMetaflows};
+        use flow::client::{BoundedCallFailure, CallsGreetedFlow, FlowClient};
+        let Some(incumbent) = &self.nexus.incumbent else {
+            return Ok(IncumbentRoute::Here);
+        };
+        let store = &self.nexus.store;
+        if store
+            .disputed_address(&send.address)
+            .map_err(|error| error.to_string())?
+            .is_some()
+        {
+            return Ok(IncumbentRoute::Here);
+        }
+        let held = store
+            .metaflow(&send.address)
+            .map_err(|error| error.to_string())?
+            .is_some()
+            || store
+                .down(&send.address)
+                .map_err(|error| error.to_string())?
+                .is_some();
+        let sender = match self.nexus.message_sender(caller.message()) {
+            Ok(sender) => sender,
+            Err(output) => return Ok(IncumbentRoute::Answered(*output)),
+        };
+        let old = |query: Input| {
+            FlowClient
+                .query_bounded(&incumbent.socket, incumbent.handshake_timeout, &query)
+                .map_err(|error| match error {
+                    BoundedCallFailure::Unsent(error) => {
+                        format!("incumbent unavailable, no request sent: {error}")
+                    }
+                    BoundedCallFailure::Uncertain(error) => {
+                        format!("incumbent outcome uncertain, not retried: {error}")
+                    }
+                })
+        };
+        match (held, sender) {
+            (true, signal_flow::SentBy::Unbound) => {
+                let Some(process) = &caller.process else {
+                    return Ok(IncumbentRoute::Here);
+                };
+                match old(Input::Identify(process.clone()))? {
+                    Output::Identified(address) => Ok(IncumbentRoute::OldSender(address)),
+                    Output::Refused(signal_flow::Refusal::Unidentified(_)) => {
+                        Ok(IncumbentRoute::Here)
+                    }
+                    other => Err(format!("incumbent caller was not identified: {other:?}")),
+                }
+            }
+            (false, signal_flow::SentBy::Sender(address)) => {
+                use signal_flow::{SendableMessage, SendableRequest};
+                let notice = |request: &mut SendableRequest| {
+                    if let SendableRequest::Notice(body) = request {
+                        *body = format!(
+                            "From {{ {:?} {} {:?} }} at the new place: {body}",
+                            address.aspect, address.topic.0, address.model
+                        );
+                        true
+                    } else {
+                        false
+                    }
+                };
+                let mut send = send.clone();
+                let is_notice = match &mut send.sendable_message {
+                    SendableMessage::Soft(request)
+                    | SendableMessage::MiddleAbrupt(request)
+                    | SendableMessage::HardAbrupt(request) => notice(request),
+                };
+                if !is_notice {
+                    return Err("incumbent answers are not bridged; use a Notice in words".into());
+                }
+                old(Input::Send(send)).map(IncumbentRoute::Answered)
+            }
+            _ => Ok(IncumbentRoute::Here),
+        }
+    }
+}
+
 impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
     fn ordinary(&self, envelope: OrdinaryEnvelope) -> Serving {
         let nexus = self.nexus;
@@ -249,7 +350,22 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 return answer.response.reply(completion);
             }
             Input::Send(send) => {
-                let answer = nexus.admit_send_from(send, caller.message());
+                let incumbent = match self.route_to_incumbent(&caller, &send) {
+                    Ok(IncumbentRoute::Here) => None,
+                    Ok(IncumbentRoute::OldSender(address)) => Some(address),
+                    Ok(IncumbentRoute::Answered(output)) => {
+                        return output.reply(Completion::NoPostReplyWork);
+                    }
+                    Err(error) => {
+                        return Output::Refused(signal_flow::Refusal::Direct(error))
+                            .reply(Completion::NoPostReplyWork);
+                    }
+                };
+                let attributed = incumbent.as_ref().map_or_else(
+                    || caller.message(),
+                    |address| MessageCaller::Flow(address, caller.process.as_ref()),
+                );
+                let answer = nexus.admit_send_from(send, attributed);
                 let completion = match answer.pending {
                     Some(pending) => Completion::AfterAnyWrite(PostReplyOperation::SendAdmitted(
                         pending,

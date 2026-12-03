@@ -5,6 +5,7 @@
 //! nothing again, so a transcript read twice, or read again after a Nexus
 //! restart, warns once.
 
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
 pub(crate) use crate::generated::memory::{Compaction, Investigation};
 use sema_engine::{

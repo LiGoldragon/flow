@@ -17,6 +17,7 @@
 //! 0.54.6 records metadata alone under v6; both supported predecessors
 //! upgrade before serving, preserving original keys and event ordering.
 
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowStore, StoreError};
 pub use crate::generated::memory::{FlowEvents, RecordedHarnessEvent, RecordedStop};
 use crate::store::current_seat::RecordsCurrentSeats;

@@ -4,6 +4,7 @@
 //! the state it names even after a restart; and one per Address, the last
 //! turn end of its flows, which `Hot` reads.
 
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
 pub(crate) use crate::generated::memory::TurnEndRecord;
 use sema_engine::{

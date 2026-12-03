@@ -6,6 +6,7 @@
 
 use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
 use super::queue_delivery::AccountsQueueDelivery;
+use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, StoreError};
 pub(crate) use crate::generated::memory::KeptAnswer;
 use sema_engine::{

@@ -84,6 +84,7 @@ pub mod handover_reminding;
 pub(crate) mod harness_command;
 pub mod heartbeat;
 pub mod herdr;
+mod incumbent_meta;
 pub mod launching;
 pub mod observe_agent;
 pub mod observe_configuration;
@@ -160,11 +161,15 @@ use store::{
     AppliesFlowQuery, FlowStore, NamesLiveFlow, OpensFlowStore, ReadsFlowRows,
     RegistersExistingFlow, RegistersFlowIdentity,
 };
-use tagged_entrance::{CarriesEntranceReplies, ServesTaggedEntrance, SignalEntrance};
+use tagged_entrance::{
+    AlternativeEntrance, CarriesEntranceReplies, OffersAlternativeEntrance, ServeRequest,
+    ServesTaggedEntrance, SignalEntrance,
+};
 use waking::SettlesStopsAtConfirmation;
 use waking::SleepsAndWakesSeats;
 
 pub struct RunningNexus {
+    incumbent: Option<flow_place::incumbent::Incumbent>,
     pub store: Arc<FlowStore>,
     /// The Codex endpoints as the configuration names them; a Configure
     /// replaces them at once ([`AppliesConfiguration`]).
@@ -2607,6 +2612,18 @@ impl OpensPlacedNexus for RunningNexus {
     ) -> Result<Self, store::StoreError> {
         use herdr::PlacesHerdr;
         use place::LaysOutPlace;
+        let ordinary_socket = place.ordinary_socket();
+        let incumbent = if binding_view_runtime.is_some() {
+            use flow_place::incumbent::ReadsIncumbent;
+            ordinary_socket
+                .as_path()
+                .parent()
+                .ok_or(store::StoreError::InvalidStorePath)?
+                .incumbent(ordinary_socket.as_path())
+                .map_err(store::StoreError::StartupValidation)?
+        } else {
+            None
+        };
         let store_path = place.store();
         let store_path = store_path.as_path();
         // A new memory is made empty, holding no configuration.
@@ -2619,11 +2636,11 @@ impl OpensPlacedNexus for RunningNexus {
         // earlier Flow wrote.
         use crate::store::codex_bindings::PublishesCodexBindings;
         let store = FlowStore::open_configured(store_path)?;
+        let snapshot = store.configuration_snapshot()?;
         let store = Arc::new(match binding_view_runtime {
             Some(runtime) => store.with_codex_binding_view(runtime)?,
             None => store,
         });
-        let snapshot = store.configuration_snapshot()?;
         let configured = snapshot
             .as_ref()
             .map_or_else(ConfiguredRunner::unconfigured, ConfiguredRunner::from);
@@ -2635,7 +2652,6 @@ impl OpensPlacedNexus for RunningNexus {
             snapshot.configured_harness_hook_events.0.clone()
         });
         // The socket this Nexus serves is its place's, never the store's.
-        let ordinary_socket = place.ordinary_socket();
         let herdr = herdr::HerdrCli::default()
             .with_source_root(&configured.source_root)
             .with_codex_endpoints(configured.codex_endpoints.clone())
@@ -2644,6 +2660,7 @@ impl OpensPlacedNexus for RunningNexus {
             .with_ordinary_socket(&ordinary_socket);
         herdr.place_herdr(configured.herdr_target.clone());
         Ok(Self {
+            incumbent,
             store: store.clone(),
             codex_endpoints: Live::holding(configured.codex_endpoints.clone()),
             herdr,
@@ -2670,6 +2687,54 @@ impl OpensPlacedNexus for RunningNexus {
             seat_submissions: Arc::default(),
             configuration_changes: store::LaunchChanges::default(),
         })
+    }
+}
+
+/// Claims are reported only by a serving Nexus after startup validation.
+pub trait ReportsDisputedClaims {
+    fn report_disputed_claims(&self);
+}
+
+impl ReportsDisputedClaims for RunningNexus {
+    fn report_disputed_claims(&self) {
+        use crate::store::logical_delivery::RecordsLogicalDeliveries;
+        use crate::store::{ChecksStartup, ManagesMetaflowState};
+        for (flow, addresses) in self.store.disputed_claims() {
+            let claimants = addresses
+                .iter()
+                .map(|address| {
+                    format!(
+                        "{{ {:?} {} {:?} }}",
+                        address.aspect, address.topic.0, address.model
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let words = format!(
+                "Flow {flow} has unresolved ownership claims: {claimants}. Neither is the owner; use the manual bind-to-address override to settle it.",
+            );
+            eprintln!("flow-nexus: {words}");
+            if let Ok(Some(address)) = self.store.configured_investigator()
+                && crate::sending::SendsRequests::confirmed_running_recipient(self, &address)
+                    .is_ok_and(|id| id.is_some())
+            {
+                match self.store.accept_logical_delivery(
+                    &address,
+                    signal_flow::SentBy::Flow,
+                    flow_ethos::Delivery::Wake,
+                    signal_flow::Message::Soft(signal_flow::Request::Notice(words)),
+                    None,
+                ) {
+                    Ok(signal_flow::PrivateSendResponse::SendAccepted(_)) => {
+                        self.defer_wake(address);
+                        self.wake_deferred();
+                    }
+                    other => {
+                        eprintln!("flow-nexus: Investigator notice was not accepted: {other:?}")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -3089,9 +3154,11 @@ impl ServesConnection for Connection {
         use crate::undecodable::ReadsOrdinaryFrames;
         // Select one exact contract before decoding the request. Legacy
         // clients keep their original request and reply shapes.
-        match self.greet::<Input, flow_mcp_signal::ordinary::FromFlowId>(nexus) {
-            Ok(SignalEntrance::Direct) => {}
-            Ok(SignalEntrance::Tagged) => return self.serve_tagged_ordinary(nexus),
+        let tagged = SignalEntrance::Tagged
+            .offer::<flow_mcp_signal::ordinary::FromFlowId>(Self::serve_tagged_ordinary);
+        match self.greet::<Input>(nexus, &[tagged]) {
+            Ok(Some(serve)) => return serve(self, nexus),
+            Ok(None) => {}
             Err(GreetingEnd::Refused) => return Err("ordinary greeting refused".into()),
             Err(GreetingEnd::Transport(error)) => return Err(error),
         }
@@ -3108,9 +3175,21 @@ impl ServesConnection for Connection {
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        match self.greet::<meta_signal_flow::Input, flow_mcp_signal::meta::FromFlowId>(nexus) {
-            Ok(SignalEntrance::Direct) => {}
-            Ok(SignalEntrance::Tagged) => return self.serve_tagged_meta(nexus),
+        let alternatives = [
+            SignalEntrance::Tagged
+                .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
+            SignalEntrance::IncumbentMeta.offer::<::incumbent_meta::Input>(
+                |mut connection, nexus| {
+                    use crate::incumbent_meta::ReadsIncumbentRequest;
+                    use connection_adapter::AdaptsDecodedConnection;
+                    let input = connection.peer.read_frame()?.read_incumbent_request()?;
+                    connection.serve_decoded_meta(nexus, input, None)
+                },
+            ),
+        ];
+        match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
+            Ok(Some(serve)) => return serve(self, nexus),
+            Ok(None) => {}
             Err(GreetingEnd::Refused) => return Err("meta greeting refused".into()),
             Err(GreetingEnd::Transport(error)) => return Err(error),
         }
@@ -3858,31 +3937,37 @@ pub enum GreetingEnd {
 
 /// A greeting selects one exact contract for this socket, before any
 /// request is decoded. An unrecognized digest is refused as before.
-pub(crate) trait GreetsPeers {
-    fn greet<C: signal::Contracted, T: signal::Contracted>(
+trait GreetsPeers {
+    fn greet<C: signal::Contracted>(
         &mut self,
         nexus: &RunningNexus,
-    ) -> Result<SignalEntrance, GreetingEnd>;
+        alternatives: &[AlternativeEntrance],
+    ) -> Result<Option<ServeRequest>, GreetingEnd>;
 }
 
 impl GreetsPeers for Connection {
-    fn greet<C: signal::Contracted, T: signal::Contracted>(
+    fn greet<C: signal::Contracted>(
         &mut self,
         nexus: &RunningNexus,
-    ) -> Result<SignalEntrance, GreetingEnd> {
+        alternatives: &[AlternativeEntrance],
+    ) -> Result<Option<ServeRequest>, GreetingEnd> {
         use crate::undecodable::ReadsOrdinaryFrames;
         let frame = self.peer.read_frame().map_err(GreetingEnd::Transport)?;
-        let (receipt, entrance) =
+        let (receipt, alternative) =
             match rkyv::from_bytes::<signal::Handshake, rkyv::rancor::Error>(&frame) {
-                Ok(greeting) if greeting.contract_digest == T::contract_digest() => {
-                    (T::receipt(&greeting), SignalEntrance::Tagged)
-                }
-                Ok(greeting) => (C::receipt(&greeting), SignalEntrance::Direct),
+                Ok(greeting) => alternatives
+                    .iter()
+                    .find_map(|entrance| {
+                        let receipt = (entrance.receipt)(&greeting);
+                        matches!(receipt, signal::HandshakeReceipt::Greeted(_))
+                            .then_some((receipt, Some(entrance)))
+                    })
+                    .unwrap_or_else(|| (C::receipt(&greeting), None)),
                 Err(_) => (
                     signal::HandshakeReceipt::GreetingRefused(
                         signal::HandshakeRejection::ContractMismatch(C::contract_digest()),
                     ),
-                    SignalEntrance::Direct,
+                    None,
                 ),
             };
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt)
@@ -3892,8 +3977,8 @@ impl GreetsPeers for Connection {
             .map_err(GreetingEnd::Transport)?;
         match receipt {
             signal::HandshakeReceipt::Greeted(_) => {
-                self.entrance = entrance;
-                Ok(entrance)
+                self.entrance = alternative.map_or(SignalEntrance::Direct, |offer| offer.replies);
+                Ok(alternative.map(|offer| offer.serve))
             }
             signal::HandshakeReceipt::GreetingRefused(_) => {
                 nexus.refused_greeting(self.process.as_ref(), self.peer.peer_process());
@@ -5508,6 +5593,7 @@ printf 'cccccc\n'
             });
             let store = Arc::new(store);
             let nexus = RunningNexus {
+                incumbent: None,
                 native_prompt_receipt_wait: std::time::Duration::from_secs(1),
                 store: store.clone(),
                 codex_endpoints: Live::holding(codex_endpoints.clone()),

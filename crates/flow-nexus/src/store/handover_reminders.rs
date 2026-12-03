@@ -5,6 +5,7 @@
 //! to call `advance_handover_reminder` and what address/message to deliver.
 
 use super::AnnouncesLaunchChanges;
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::HandoverReminder;
 use sema_engine::{

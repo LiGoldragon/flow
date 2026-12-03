@@ -2,6 +2,7 @@
 //! carrying the native thread ID. The MCP opens the view afresh for each
 //! call and matches the full, untouched thread ID.
 
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, NamesLiveFlow, QueryPlan, StoreError};
 use sema_engine::AtomicCommit;
 use signal_flow::HarnessKind;
@@ -32,9 +33,14 @@ impl MaintainsCodexBindingView for CodexBindingView {
 
     fn publish(&self, store: &FlowStore) -> Result<(), StoreError> {
         let snapshot = store.engine.match_records(QueryPlan::all(store.flows))?;
-        let mut pairs = snapshot
-            .records()
-            .iter()
+        let mut eligible = Vec::new();
+        for flow in snapshot.records() {
+            if !super::ChecksStartup::disputed_claim(store, &flow.flow_id.0)? {
+                eligible.push(flow);
+            }
+        }
+        let mut pairs = eligible
+            .into_iter()
             .filter(|flow| flow.harness_kind == HarnessKind::Codex && flow.flow_lifecycle.is_live())
             .filter_map(|flow| {
                 let native = &flow.session_id_option.as_ref()?.0;

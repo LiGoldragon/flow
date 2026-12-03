@@ -10,6 +10,7 @@
 //! as built in the same commit, so every later open skips it.
 
 use super::queue_delivery::{EndsQueueDeliveryPhase, QueueDeliveryAttempt, QueueDeliveryPhase};
+use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::{
     AddressAttempt, AttemptMembership, AttemptMembershipBuilt, ByLogicalDelivery_Data,

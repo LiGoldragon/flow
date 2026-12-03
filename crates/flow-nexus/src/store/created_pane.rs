@@ -1,4 +1,5 @@
 //! Durable one-shot launch pane recording, reconciled from e41621a.
+use super::writer_version::StampsWrites as _;
 use super::*;
 pub(crate) use crate::generated::memory::StoredLaunchPane;
 use signal_flow::HerdrPaneBinding;

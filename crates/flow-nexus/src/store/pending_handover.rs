@@ -9,6 +9,7 @@
 //! Every write announces `launch_changes` after its commit.
 
 use super::handover::{HandoverClosing, SupersedesObligations, WritesHandoverClosing};
+use super::writer_version::StampsWrites as _;
 use super::{
     AnnouncesLaunchChanges, FlowStore, LaunchOutcome, ReadsFlowMemory, RecordsLaunchOutcome,
     StoreError, WritesLaunchOutcome,

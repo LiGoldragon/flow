@@ -11,7 +11,11 @@ use crate::store::force_assign::{DescribesAssignmentTable, PlacesForcedSeats};
 use crate::test_faults;
 pub(crate) mod address_hold;
 pub(crate) mod codex_bindings;
+pub(crate) mod responder_authority;
 use codex_bindings::PublishesCodexBindings;
+use responder_authority::{
+    DescribesResponderAuthority, ResponderAuthority, StagesResponderAuthority,
+};
 pub(crate) mod attempt_membership;
 pub(crate) mod closed_request;
 pub mod compaction;
@@ -68,10 +72,10 @@ pub(crate) mod pending_handover;
 pub(crate) mod pending_reap;
 pub(crate) mod queue_delivery;
 pub(crate) mod reap_upgrade;
-pub(crate) mod registration;
 pub mod recipient_retries;
 pub(crate) mod recovery_upgrade;
 pub(crate) mod refresh_caller_upgrade;
+pub(crate) mod registration;
 pub mod reminder;
 pub(crate) mod repair;
 #[cfg(test)]
@@ -335,6 +339,7 @@ const RUNNING_TABLES: &[&str] = &[
     "flow_nexus_meta_model_configuration",
     "flow_nexus_flow_events",
     "flow_nexus_native_owner_proofs",
+    responder_authority::TABLE,
     "flow_nexus_flow_context_sizes",
     "flow_nexus_address_holds",
     "flow_nexus_launch_opened_threads",
@@ -1835,6 +1840,7 @@ pub struct FlowStore {
     request_id_drawer: Arc<dyn logical_delivery::DrawsRequestId>,
     flows: TableReference<FlowRecord>,
     native_owner_proofs: TableReference<NativeOwnerProofRecord>,
+    codex_responder_authority: TableReference<ResponderAuthority>,
     state: TableReference<FlowStoreState>,
     metaflows: TableReference<StoredMetaflow>,
     down_permaflows: TableReference<down::DownRecord>,
@@ -2509,6 +2515,7 @@ pub(crate) trait RegistersExistingFlow {
         address: Address,
         binding: &meta_signal_flow::FlowBinding,
         resumed_claude: Option<ResumedClaudeSeat>,
+        responder_endpoint: Option<signal_flow::EndpointPath>,
     ) -> Result<ExistingSeatAdoption, StoreError>;
 }
 
@@ -2688,6 +2695,7 @@ impl OpensFlowStore for FlowStore {
             FlowRecord::schema_hash(),
         );
         let native_owner_proofs_descriptor = NativeOwnerProofRecord::descriptor();
+        let responder_authority_descriptor = ResponderAuthority::descriptor();
         let state_descriptor = FlowStoreState::descriptor();
         let metaflows_descriptor = <FlowStore as DescribesMetaflowTable>::metaflow_descriptor();
         let metaflow_processes_descriptor = TableDescriptor::<StoredMetaflowProcess>::new(
@@ -2796,6 +2804,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&state_descriptor)
                 .with_family(&flows_descriptor)
                 .with_family(&native_owner_proofs_descriptor)
+                .with_family(&responder_authority_descriptor)
                 .with_family(&metaflows_descriptor)
                 .with_family(&metaflow_processes_descriptor)
                 .with_family(&metaflow_locks_descriptor)
@@ -2945,6 +2954,7 @@ impl OpensFlowStore for FlowStore {
 
         let flows = engine.register_table(flows_descriptor)?;
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
+        let codex_responder_authority = engine.register_table(responder_authority_descriptor)?;
         FlowStoreState::upgrade(&mut engine)?;
         let state = engine.register_table(state_descriptor)?;
         let metaflows = engine.register_table(metaflows_descriptor)?;
@@ -3049,6 +3059,7 @@ impl OpensFlowStore for FlowStore {
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
             flows,
             native_owner_proofs,
+            codex_responder_authority,
             state,
             metaflows,
             down_permaflows,
@@ -3160,6 +3171,7 @@ impl OpensFlowStore for FlowStore {
             FlowRecord::schema_hash(),
         ))?;
         let native_owner_proofs = engine.register_table(NativeOwnerProofRecord::descriptor())?;
+        let codex_responder_authority = engine.register_table(ResponderAuthority::descriptor())?;
         let state = engine.register_table(TableDescriptor::new(
             FLOW_STATE_TABLE_NAME,
             FamilyName::new("flow-nexus-state"),
@@ -3339,6 +3351,7 @@ impl OpensFlowStore for FlowStore {
             request_id_drawer: Arc::new(logical_delivery::SystemRequestIdDrawer),
             flows,
             native_owner_proofs,
+            codex_responder_authority,
             state,
             metaflows,
             down_permaflows,
@@ -4204,6 +4217,7 @@ impl RegistersExistingFlow for FlowStore {
         address: Address,
         binding: &meta_signal_flow::FlowBinding,
         resumed_claude: Option<ResumedClaudeSeat>,
+        responder_endpoint: Option<signal_flow::EndpointPath>,
     ) -> Result<ExistingSeatAdoption, StoreError> {
         use crate::generated::memory::SeatStanding;
         use current_seat::{SeatDecision, SeatEvent};
@@ -4331,6 +4345,7 @@ impl RegistersExistingFlow for FlowStore {
                 past: flow_ethos::generated::library::Past(Vec::new()),
                 queue: flow_ethos::generated::library::Queue(Vec::new()),
             });
+        let already_current = metaflow.state == MetaflowState::Awake(flow_node.flow_id.clone());
         let previous_flow = match &metaflow.state {
             MetaflowState::Awake(current) if current == &flow_node.flow_id => None,
             MetaflowState::Awake(_) => {
@@ -4414,7 +4429,44 @@ impl RegistersExistingFlow for FlowStore {
             native_owner_proof: owner_proof,
         };
         let existing_role = self.role(id)?;
+        if flow_node.harness_kind == HarnessKind::Codex
+            && already_current
+            && existing_flow.as_ref().is_some_and(|old| {
+                old.flow_lifecycle == FlowLifecycle::Active
+                    && old.session_id_option == flow_record.session_id_option
+                    && old.harness_kind == flow_record.harness_kind
+            })
+            && existing_route
+                .as_ref()
+                .is_some_and(|row| row.herdr_route == route)
+            && existing_role.as_ref() == Some(&role)
+            && existing_owner_proof
+                .as_ref()
+                .is_none_or(|proof| proof == &owner_proof)
+        {
+            // Repeating the same binding is not a fresh adoption, and
+            // wakes no responder (including an observation-only Register).
+            return Ok(ExistingSeatAdoption::Bound(Box::new(flow_node)));
+        }
         let mut commit = self.engine.begin_atomic_commit();
+        let grant = responder_endpoint
+            .filter(|_| flow_node.harness_kind == HarnessKind::Codex && !already_current)
+            .map(|endpoint| ResponderAuthority {
+                flow_id: flow_node.flow_id.clone(),
+                address: address.clone(),
+                generation: flow_record.generation,
+                route: route.clone(),
+                role: role.clone(),
+                process: owner_proof.native_owner_proof.clone(),
+                endpoint,
+            });
+        commit = match grant {
+            Some(grant) if self.responder_authority(id)?.is_some() => {
+                commit.mutate(self.codex_responder_authority, grant)
+            }
+            Some(grant) => commit.assert(self.codex_responder_authority, grant),
+            None => self.stage_authority_revocation(commit, id)?,
+        };
         if let Some(resumed) = recovering {
             use crate::binding::ChecksProcessIdentity;
             use transitions::StagesObservationAudit;
@@ -4473,12 +4525,14 @@ impl RegistersExistingFlow for FlowStore {
             Some(_) => commit.mutate(self.native_owner_proofs, owner_proof),
             None => commit.assert(self.native_owner_proofs, owner_proof),
         };
-        if let Some(previous) = previous_flow.filter(|previous| previous != &flow_node.flow_id)
-            && let Some(mut old) = self.flow(&previous.0)?
-            && old.flow_lifecycle.is_live()
-        {
-            old.flow_lifecycle = FlowLifecycle::Exited;
-            commit = commit.mutate(self.flows, old);
+        if let Some(previous) = previous_flow.filter(|previous| previous != &flow_node.flow_id) {
+            commit = self.stage_authority_revocation(commit, &previous.0)?;
+            if let Some(mut old) = self.flow(&previous.0)?
+                && old.flow_lifecycle.is_live()
+            {
+                old.flow_lifecycle = FlowLifecycle::Exited;
+                commit = commit.mutate(self.flows, old);
+            }
         }
         commit = match existing_metaflow {
             Some(_) => commit.mutate(self.metaflows, StoredMetaflow { metaflow }),
@@ -5843,6 +5897,7 @@ impl RebindsNativeSession for FlowStore {
                 signal_flow::NativeSessionId(session.to_owned());
             commit = commit.mutate(self.native_owner_proofs, owner_proof);
         }
+        let commit = self.stage_authority_revocation(commit, flow_id)?;
         self.commit_flow_bindings(commit)?;
         Ok(true)
     }
@@ -6502,6 +6557,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 context::FLOW_CONTEXT_SIZE_FAMILY,
                 context::FLOW_CONTEXT_SIZE_SCHEMA,
             ),
+            responder_authority::TABLE => {
+                (responder_authority::FAMILY, responder_authority::SCHEMA)
+            }
             "flow_nexus_native_owner_proofs" => (
                 "flow-nexus-native-owner-proof",
                 "flow-nexus-native-owner-proof-v1",
@@ -6769,6 +6827,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == launch_reservation_owner::CLAIM_TABLE
                     || *name == unbegun_launch::TABLE
                     || *name == current_seat::TABLE
+                    || *name == responder_authority::TABLE
                     || *name == force_assign::TABLE
                     || *name == force_assign::REVOKED_TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE
@@ -9805,6 +9864,7 @@ mod tests {
                     address.clone(),
                     &incumbent,
                     None,
+                    None,
                 )
                 .expect("initial live owner imports"),
             super::ExistingSeatAdoption::Bound(_)
@@ -9834,6 +9894,7 @@ mod tests {
                     role("challenger"),
                     address.clone(),
                     &challenger,
+                    None,
                     None,
                 )
                 .expect("exact dead process owner can be replaced"),

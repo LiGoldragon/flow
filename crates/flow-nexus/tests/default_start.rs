@@ -111,6 +111,20 @@ fn place_file(home: &Path, place_name: &str) -> PlaceFile {
 /// empty environment and the notify socket systemd would give it: its place
 /// is written to its place file, and it is started with its place's name.
 fn start(home: &Path, place: &Place, environment: &[(&str, &str)]) -> (StartedNexus, UnixDatagram) {
+    start_with(
+        Path::new(env!("CARGO_BIN_EXE_flow-nexus-daemon")),
+        home,
+        place,
+        environment,
+    )
+}
+
+fn start_with(
+    daemon: &Path,
+    home: &Path,
+    place: &Place,
+    environment: &[(&str, &str)],
+) -> (StartedNexus, UnixDatagram) {
     let file = place_file(home, &place.place_name.0);
     file.write_place(place).expect("the place file is written");
     std::fs::write(
@@ -119,7 +133,7 @@ fn start(home: &Path, place: &Place, environment: &[(&str, &str)]) -> (StartedNe
         "1000",
     )
     .expect("the typed launch wait is written");
-    start_named(home, &place.place_name.0, environment)
+    start_named_with(daemon, home, &place.place_name.0, environment)
 }
 
 /// Starts the Nexus with the place name alone, whatever its place file
@@ -129,7 +143,21 @@ fn start_named(
     place_name: &str,
     environment: &[(&str, &str)],
 ) -> (StartedNexus, UnixDatagram) {
-    let daemon = Path::new(env!("CARGO_BIN_EXE_flow-nexus-daemon"));
+    start_named_with(
+        Path::new(env!("CARGO_BIN_EXE_flow-nexus-daemon")),
+        home,
+        place_name,
+        environment,
+    )
+}
+
+/// The same ready handshake for a retained predecessor binary in a disposable place.
+fn start_named_with(
+    daemon: &Path,
+    home: &Path,
+    place_name: &str,
+    environment: &[(&str, &str)],
+) -> (StartedNexus, UnixDatagram) {
     let notify_directory = tempfile::tempdir().expect("notify directory");
     let notify_path = notify_directory.path().join("notify.sock");
     let notify = UnixDatagram::bind(&notify_path).expect("the notify socket binds");

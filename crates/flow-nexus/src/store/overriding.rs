@@ -256,7 +256,11 @@ impl RemembersOverrides for FlowStore {
             return Ok(false);
         }
         let key = || RecordKey::new(flow_id.clone());
-        let mut commit = self.engine.begin_atomic_commit().retract(self.flows, key());
+        use super::responder_authority::StagesResponderAuthority;
+        let mut commit = self.stage_authority_revocation(
+            self.engine.begin_atomic_commit().retract(self.flows, key()),
+            &flow_id,
+        )?;
         if !self
             .engine
             .match_records(QueryPlan::key(self.herdr_routes, key()))?

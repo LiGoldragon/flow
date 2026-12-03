@@ -1,3 +1,16 @@
+# Flow 0.71.0 private Register candidate: Codex responder authority
+
+Open a copy of the exact 0.69.1 running Memory. The staged open adds an
+empty Codex responder authority family (v1); it does not infer grants for
+existing seats. Restore the original copy to roll back to 0.69.1. The
+configuration-only Memory, ordinary and meta contracts are unchanged.
+
+Register leaves a moved Codex thread observation-only. The receiving
+daemon reconciles working and resting with read-only app-server calls.
+An exact fresh explicit adoption may grant a responder for that binding;
+a same-binding adoption does not. Local launches retain their own exact
+native launch authority. Withdrawing a foreign binding retracts its grant.
+
 # Flow 0.68.0 candidate: launch SocketLinks and one configured endpoint
 
 Configure an absolute shared directory using

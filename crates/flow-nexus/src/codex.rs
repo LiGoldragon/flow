@@ -1995,6 +1995,79 @@ pub(crate) trait SubscribesThread {
     ) -> Result<ThreadSubscription, SubscriptionEnd>;
 }
 
+/// An initialized app-server connection that never enrolls a thread and
+/// never answers a request. Its only domain output is a status cue.
+pub(crate) struct CodexStatusConnection {
+    connection: ThreadSubscription,
+    early: std::collections::VecDeque<serde_json::Value>,
+}
+
+pub(crate) trait OpensCodexStatusConnection {
+    fn open_status_connection(
+        &self,
+        generation: u64,
+        signals: &mpsc::Sender<ResponderSignal>,
+        inbox: &Receiver<ResponderSignal>,
+    ) -> Result<CodexStatusConnection, SubscriptionEnd>;
+}
+
+impl OpensCodexStatusConnection for CodexAdapter {
+    fn open_status_connection(
+        &self,
+        generation: u64,
+        signals: &mpsc::Sender<ResponderSignal>,
+        inbox: &Receiver<ResponderSignal>,
+    ) -> Result<CodexStatusConnection, SubscriptionEnd> {
+        let notes: Arc<dyn NotesAppServerMessage> = Arc::new(crate::submission::NothingNoted);
+        let mut connection = self.connect_experimental(generation, signals, inbox, &notes)?;
+        let early = std::mem::take(&mut connection.early).into();
+        Ok(CodexStatusConnection { connection, early })
+    }
+}
+
+pub(crate) trait ReceivesCodexStatusCues {
+    fn next_status_cue(
+        &mut self,
+        inbox: &Receiver<ResponderSignal>,
+    ) -> Result<String, SubscriptionEnd>;
+}
+
+impl ReceivesCodexStatusCues for CodexStatusConnection {
+    fn next_status_cue(
+        &mut self,
+        inbox: &Receiver<ResponderSignal>,
+    ) -> Result<String, SubscriptionEnd> {
+        loop {
+            let message = if let Some(message) = self.early.pop_front() {
+                message
+            } else {
+                match self.connection.next_event(inbox, None)? {
+                    ProxyEvent::Reply(Ok(message)) => message,
+                    ProxyEvent::Reply(Err(error)) => return Err(SubscriptionEnd::Failed(error)),
+                    ProxyEvent::Upgraded | ProxyEvent::Ping(_) => continue,
+                }
+            };
+            // The cue never proves standing on its own. A server request,
+            // another notification, or a reply neither names a cue nor gets
+            // an answer from this connection.
+            if message.get("id").is_none()
+                && message["method"].as_str() == Some("thread/status/changed")
+                && message["params"]["status"]["type"].as_str().is_some()
+                && let Some(thread) = message["params"]["threadId"].as_str()
+                && !thread.is_empty()
+            {
+                return Ok(thread.to_owned());
+            }
+        }
+    }
+}
+
+impl Drop for CodexStatusConnection {
+    fn drop(&mut self) {
+        self.connection.close();
+    }
+}
+
 pub(crate) trait ExchangesOnSubscription {
     /// The next event of this connection; a ping is answered and skipped,
     /// another generation's event dropped. `deadline` bounds the wait.

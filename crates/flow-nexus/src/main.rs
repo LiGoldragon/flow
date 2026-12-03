@@ -188,6 +188,13 @@ fn main() -> ExitCode {
         // One connection per live Codex thread answers its send-tool calls.
         let send_tool_nexus = &nexus;
         scope.spawn(move || send_tool_nexus.serve_send_tool(scope));
+        // A different connection observes attached threads without enrolling
+        // them as send-tool responders or resuming them.
+        let observing_nexus = &nexus;
+        scope.spawn(move || {
+            use flow_nexus::codex_observation::ServesCodexObservations;
+            observing_nexus.serve_codex_observations(scope);
+        });
         // One reap worker per pending reap whose pane step is owed takes the
         // reap's Herdr steps outside the dispatch gate.
         let reap_nexus = &nexus;

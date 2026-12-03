@@ -517,6 +517,20 @@ impl PlacesForcedSeats for FlowStore {
         let vacated: Vec<_> = rows.vacated().cloned().collect();
         let commit =
             self.retire_assignment_effects(self.engine.begin_atomic_commit(), address, &vacated)?;
+        use super::responder_authority::StagesResponderAuthority;
+        let mut commit = self.stage_authority_revocation(commit, &id.0)?;
+        if let Some(previous) = &displaced {
+            commit = self.stage_authority_revocation(commit, &previous.0)?;
+        }
+        for flow in &rows.conflicting_routes {
+            if flow != &id.0
+                && displaced
+                    .as_ref()
+                    .is_none_or(|previous| &previous.0 != flow)
+            {
+                commit = self.stage_authority_revocation(commit, flow)?;
+            }
+        }
         let mut commit = rows.stage(self, commit);
         for affected in std::iter::once(address).chain(&vacated) {
             let key = || RecordKey::new(Self::address_record_key(affected));

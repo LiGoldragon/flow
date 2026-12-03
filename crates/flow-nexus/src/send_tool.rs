@@ -55,7 +55,6 @@ use crate::launching::NamesTopic;
 use crate::live::HoldsLiveValue;
 use crate::sending::{AdmitsSendPayload, MintsId, SendsRequests};
 use crate::store::current_seat::RecordsCurrentSeats;
-use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::restart::RecordsRestarts;
 use crate::store::send_call::KeepsSendCalls;
@@ -898,6 +897,12 @@ impl RespondsToSendCalls for RunningNexus {
                     }
                 }
             }
+            use crate::codex_authority::ReadsCodexAuthority;
+            if !self.codex_flow_on(thread).is_some_and(|node| {
+                matches!(self.may_resume_codex_at(&node, &adapter.socket), Ok(true))
+            }) {
+                return;
+            }
             match adapter.subscribe_thread(thread, generation, &signals, &inbox, &notes) {
                 Err(SubscriptionEnd::Stopped) => return,
                 // No launch work is served beside a responder of its own.
@@ -1594,33 +1599,14 @@ impl KeepsSendToolResponders for SendToolResponders {
             {
                 continue;
             }
-            // Before acknowledgement, the launch's own connection answers
-            // calls under the gate. After an exit, cleanup alone owns them.
-            // A persisted Hold defers that cleanup, not send authority.
-            use crate::generated::overriding::RecognizesInterruptedLaunches;
-            use crate::store::ReadsLaunchAttempt;
-            use crate::store::opened_thread::RecordsOpenedThreads;
-            let interrupted = (|| -> Result<bool, crate::store::StoreError> {
-                let Some(request) = nexus.store.thread_launch(&node.session_id.0)? else {
-                    return Ok(false);
-                };
-                // An assigned seat is independent of a revoked launch that
-                // once started this thread. That launch cannot keep its proxy.
-                if nexus.store.launch_revoked(&request)? {
-                    return Ok(false);
-                }
-                let Some(attempt) = nexus.store.launch_attempt(&request)? else {
-                    return Ok(false);
-                };
-                nexus.store.launch_is_interrupted(attempt)
-            })();
-            match interrupted {
-                Ok(false) => {}
-                Ok(true) => continue,
+            use crate::codex_authority::ReadsCodexAuthority;
+            match nexus.may_resume_codex(&node) {
+                Ok(true) => {}
+                Ok(false) => continue,
                 Err(error) => {
                     eprintln!(
-                        "flow-nexus: send tool thread {} interruption unreadable: {error}",
-                        node.session_id.0
+                        "flow-nexus: send tool thread {} responder authority unreadable: {error}",
+                        node.session_id.0,
                     );
                     continue;
                 }

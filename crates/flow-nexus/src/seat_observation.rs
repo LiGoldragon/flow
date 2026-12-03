@@ -3,6 +3,7 @@
 use crate::RunningNexus;
 use crate::claude::{ReadsClaudeSessions, ReadsClaudeTurns};
 use crate::codex::{ReadsThreadStanding, SelectsCodexEndpoint};
+use crate::codex_observation::SelectsPassiveCodexSeats;
 use crate::generated::memory::SeatStanding;
 use crate::live::HoldsLiveValue;
 use crate::store::current_seat::CurrentSeatRead;
@@ -110,8 +111,13 @@ impl ObservesCurrentSeats for RunningNexus {
             if let flow_ethos::State::Awake(id) = seat.state
                 && let Some(node) = self.store.flow_node(&id.0)?
             {
-                self.store
-                    .record_observation(&id.0, self.read_native_standing(&node))?;
+                // The passive endpoint worker owns the first read of a
+                // received Codex seat. It verifies the witnessed endpoint and
+                // listens before reading, so takeover cannot bypass that cut.
+                if !self.observes_codex_passively(&node) {
+                    self.store
+                        .record_observation(&id.0, self.read_native_standing(&node))?;
+                }
             }
         }
         Ok(())

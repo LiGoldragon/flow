@@ -16,8 +16,9 @@ use flow_ethos::{Address, State};
 use sema_engine::{
     DeltaKind, QueryPlan, SinkError, SubscriptionDeliveryMode, SubscriptionEvent, SubscriptionSink,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
+use std::thread::{self, ThreadId};
 
 #[derive(Default)]
 struct Targets {
@@ -30,11 +31,60 @@ struct Targets {
 pub(crate) struct RecipientRetries {
     targets: Mutex<Targets>,
     changes: LaunchChanges,
+    passive_commits: Mutex<HashSet<(ThreadId, String)>>,
     #[cfg(test)]
     completed: Mutex<Vec<Address>>,
     #[cfg(test)]
     completion: LaunchChanges,
 }
+/// An inline Memory sink runs in the committing thread. Suppress only the
+/// passive observation's exact seat delta, not other commits for that seat.
+struct PassiveCommit<'a> {
+    retries: &'a RecipientRetries,
+    key: Option<(ThreadId, String)>,
+}
+
+impl Drop for PassiveCommit<'_> {
+    fn drop(&mut self) {
+        if let Some(key) = self.key.take() {
+            self.retries
+                .passive_commits
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&key);
+        }
+    }
+}
+
+pub(crate) trait RecordsPassiveCodexObservations {
+    fn record_passive_codex_observation(
+        &self,
+        id: &str,
+        standing: SeatStanding,
+    ) -> Result<(), StoreError>;
+}
+
+impl RecordsPassiveCodexObservations for FlowStore {
+    fn record_passive_codex_observation(
+        &self,
+        id: &str,
+        standing: SeatStanding,
+    ) -> Result<(), StoreError> {
+        let retries = &self.recipient_retries;
+        let key = (thread::current().id(), id.to_owned());
+        let armed = retries
+            .passive_commits
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.clone());
+        let _passive = PassiveCommit {
+            retries,
+            key: armed.then_some(key),
+        };
+        self.record_observation(id, Some(standing))
+    }
+}
+
 struct ReleasedRecipients {
     retries: Arc<RecipientRetries>,
     observers: LaunchChanges,
@@ -74,6 +124,11 @@ impl SubscriptionSink<CurrentSeat> for RecipientRetries {
                 delta.record().seat_standing_option,
                 Some(SeatStanding::Alive(_))
             )
+            && !self
+                .passive_commits
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains(&(thread::current().id(), delta.record().flow_id.0.clone()))
         {
             self.targets
                 .lock()
@@ -257,5 +312,38 @@ impl ObservesRetryCompletion for FlowStore {
                 let completed = self.recipient_retries.completed.lock().unwrap();
                 addresses.iter().all(|address| completed.contains(address))
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{generated::memory::SeatActivity, store::OpensFlowStore};
+
+    #[test]
+    fn a_passive_codex_observation_does_not_schedule_a_recipient_retry() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = FlowStore::open(&directory.path().join("flow.sema")).unwrap();
+        let sink = &store.recipient_retries;
+        store
+            .engine
+            .subscribe(QueryPlan::all(store.current_seats), sink.clone())
+            .unwrap();
+        let thread = "received";
+        for activity in [SeatActivity::Working, SeatActivity::Resting] {
+            let standing = SeatStanding::Alive(activity);
+            store
+                .record_passive_codex_observation(thread, standing.clone())
+                .unwrap();
+            assert!(matches!(
+                store.seat_decision(thread),
+                Ok(SeatDecision::Observed(state)) if state == standing
+            ));
+            assert!(sink.targets.lock().unwrap().seats.is_empty());
+        }
+        store
+            .record_observation(thread, Some(SeatStanding::Alive(SeatActivity::Working)))
+            .unwrap();
+        assert!(sink.targets.lock().unwrap().seats.contains(thread));
     }
 }

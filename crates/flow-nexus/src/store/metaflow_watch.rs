@@ -42,6 +42,8 @@ pub trait WatchesMetaflows {
     fn watch_metaflows(&self) -> Result<(), StoreError>;
     /// Announces changes that can invalidate a pending native rest.
     fn watch_native_rests(&self, changes: LaunchChanges) -> Result<(), StoreError>;
+    /// Announces committed changes in the exact active Codex binding.
+    fn watch_codex_observations(&self, changes: LaunchChanges) -> Result<(), StoreError>;
 
     /// The metaflows as `Metaflows` lists them: each Awake one, and each
     /// asleep one still declared. An undeclared sleeping row is history,
@@ -92,6 +94,27 @@ impl WatchesMetaflows for FlowStore {
             .subscribe(QueryPlan::all(self.metaflow_processes), sink.clone())?;
         self.engine
             .subscribe(QueryPlan::all(self.seat_births), sink)?;
+        Ok(())
+    }
+
+    fn watch_codex_observations(&self, changes: LaunchChanges) -> Result<(), StoreError> {
+        let sink = Arc::new(MetaflowChangeSink { changes });
+        self.engine
+            .subscribe(QueryPlan::all(self.flows), sink.clone())?;
+        self.engine
+            .subscribe(QueryPlan::all(self.herdr_routes), sink.clone())?;
+        self.engine
+            .subscribe(QueryPlan::all(self.metaflows), sink.clone())?;
+        self.engine
+            .subscribe(QueryPlan::all(self.roles), sink.clone())?;
+        self.engine
+            .subscribe(QueryPlan::all(self.native_owner_proofs), sink.clone())?;
+        self.engine
+            .subscribe(QueryPlan::all(self.codex_responder_authority), sink.clone())?;
+        self.engine.subscribe(
+            QueryPlan::all(self.meta_configuration_tables.socket_links),
+            sink,
+        )?;
         Ok(())
     }
 

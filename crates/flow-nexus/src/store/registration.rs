@@ -225,6 +225,8 @@ impl WithdrawsLocalRegistration for FlowStore {
         if self.native_owner_proof_record(&id.0)?.is_some() {
             update = update.retract(self.native_owner_proofs, key);
         }
+        use super::responder_authority::StagesResponderAuthority;
+        let update = self.stage_authority_revocation(update, &id.0)?;
         row.metaflow.state = MetaflowState::Asleep;
         row.metaflow.past.0.retain(|old| old != &id);
         row.metaflow.past.0.push(id);

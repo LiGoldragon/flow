@@ -46,6 +46,8 @@ pub mod binding;
 pub mod caller;
 pub mod claude;
 pub mod codex;
+mod codex_authority;
+pub mod codex_observation;
 pub mod codex_turns;
 pub mod compacting;
 pub mod composition;
@@ -1565,10 +1567,16 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                     aspect: binding.aspect.clone(),
                     model_name: binding.model_name.clone(),
                 };
-                match nexus
-                    .store
-                    .adopt_existing_flow(node, role, request.address, &binding, None)
-                {
+                use crate::codex_authority::ReadsCodexAuthority;
+                let responder = nexus.adoption_codex_endpoint(&node, &role.model_name.0);
+                match nexus.store.adopt_existing_flow(
+                    node,
+                    role,
+                    request.address,
+                    &binding,
+                    None,
+                    responder,
+                ) {
                     Ok(store::ExistingSeatAdoption::Bound(_)) => {
                         meta_signal_flow::FlowBindingResult::Bound(
                             meta_signal_flow::BoundFlowBinding {

@@ -393,11 +393,11 @@ impl FindsSendRecipient for RunningNexus {
         &self,
         address: &Address,
     ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError> {
+        use crate::registering::ObservesForeignRegistration;
         use crate::send_tool::KeepsLaunchEffects;
         use crate::store::RecordsLaunchOutcome;
         use crate::store::down::RecordsDown;
         use crate::store::successor::SuccessionCause;
-        use crate::registering::ObservesForeignRegistration;
         use crate::waking::HoldsWakingMetaflows;
         if self.observes_foreign_registration(address)? || self.store.down(address)?.is_some() {
             return Ok(None);
@@ -1574,9 +1574,16 @@ impl AdoptsSeat for RunningNexus {
                 } else {
                     None
                 };
-                let adopted =
-                    self.store
-                        .adopt_existing_flow(node, role, address.clone(), &binding, resumed);
+                use crate::codex_authority::ReadsCodexAuthority;
+                let responder = self.adoption_codex_endpoint(&node, &role.model_name.0);
+                let adopted = self.store.adopt_existing_flow(
+                    node,
+                    role,
+                    address.clone(),
+                    &binding,
+                    resumed,
+                    responder,
+                );
                 drop(recovery_admission);
                 match adopted {
                     Ok(ExistingSeatAdoption::Bound(_)) => {

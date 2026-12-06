@@ -2677,9 +2677,7 @@ pub(crate) mod tests {
             _address: &Address,
         ) -> Result<Option<crate::generated::memory::SuccessorIntent>, crate::store::StoreError>
         {
-            Err(crate::store::StoreError::SuccessorIntentUpgrade(
-                "the intent row could not be read".into(),
-            ))
+            Err(crate::store::StoreError::StateInvariant)
         }
         fn successor_recovery_text(
             &self,
@@ -2705,9 +2703,7 @@ pub(crate) mod tests {
         fn successor_recovery_text(
             &self,
         ) -> Result<meta_signal_flow::SuccessorRecoveryText, crate::store::StoreError> {
-            Err(crate::store::StoreError::HandoverConfigurationUpgrade(
-                "the recovery text could not be read".into(),
-            ))
+            Err(crate::store::StoreError::ConfigurationReadViewChanged)
         }
     }
 
@@ -2727,12 +2723,8 @@ pub(crate) mod tests {
             &launched.0,
             None,
         );
-        let intent_failure = crate::store::StoreError::SuccessorIntentUpgrade(
-            "the intent row could not be read".into(),
-        );
-        let text_failure = crate::store::StoreError::HandoverConfigurationUpgrade(
-            "the recovery text could not be read".into(),
-        );
+        let intent_failure = crate::store::StoreError::StateInvariant;
+        let text_failure = crate::store::StoreError::ConfigurationReadViewChanged;
         let sources: [(Arc<dyn super::ReadsSuccessorRecovery>, String); 2] = [
             (
                 Arc::new(UnreadableSuccessorIntent),

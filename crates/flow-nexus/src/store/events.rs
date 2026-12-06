@@ -10,10 +10,8 @@
 //! events row, and that row is what lets the harness's first `Started`
 //! land.
 //!
-//! 0.53.3 (signal-flow 57.0.0) gives a Stop the background work its harness
-//! had in flight, and stores events under v5. The 0.53.2 -> 0.53.3 upgrade
-//! converts every stored v4 row with the rest of that Memory, each Stop
-//! carrying no background work: a v4 Stop was read as the flow's rest.
+//! The v4 and v5 identities are named only so the open guard can recognise
+//! and refuse an earlier store; nothing upgrades them.
 //! 0.54.6 records metadata alone under v6.
 
 use super::writer_version::StampsWrites as _;

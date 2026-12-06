@@ -693,11 +693,10 @@ impl DeclaresRequestIdUpgradeTables for RequestIdUpgradeTables {
     }
 }
 
-/// A notice header, and the lines and parts a notice under it is bounded to,
-/// so each part fits one prompt.
+/// A notice header, and the lines a notice under it is bounded to, so each
+/// line fits one prompt.
 pub(crate) trait BoundsNoticeParts {
     fn render_bounded_line(&self, prefix: &str, words: &str) -> String;
-    fn partition_rows<T: Clone>(&self, rows: impl IntoIterator<Item = (T, String)>) -> Vec<Vec<T>>;
 }
 
 impl BoundsNoticeParts for str {
@@ -715,27 +714,6 @@ impl BoundsNoticeParts for str {
             boundary -= 1;
         }
         format!("{prefix}{}{ELLIPSIS}", &words[..boundary])
-    }
-
-    fn partition_rows<T: Clone>(&self, rows: impl IntoIterator<Item = (T, String)>) -> Vec<Vec<T>> {
-        let mut parts = Vec::new();
-        let mut current = Vec::new();
-        let mut bytes = self.len();
-        for (item, line) in rows {
-            let addition = 1usize.saturating_add(line.len());
-            if !current.is_empty()
-                && bytes.saturating_add(addition) > crate::sending::MAX_SEND_PAYLOAD_BYTES
-            {
-                parts.push(std::mem::take(&mut current));
-                bytes = self.len();
-            }
-            bytes = bytes.saturating_add(addition);
-            current.push(item);
-        }
-        if !current.is_empty() {
-            parts.push(current);
-        }
-        parts
     }
 }
 

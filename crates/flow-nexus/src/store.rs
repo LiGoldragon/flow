@@ -57,6 +57,8 @@ pub(crate) mod fresh_launch;
 pub(crate) mod living_upgrade;
 pub(crate) mod logical_delivery;
 #[cfg(test)]
+pub(crate) mod archived_layouts;
+#[cfg(test)]
 mod memory_bytes;
 #[cfg(test)]
 mod memory_digest;
@@ -1709,10 +1711,6 @@ pub enum StoreError {
     UndeclaredModelRange(ConfigureModel),
     #[error("handover configuration refused: {0:?}")]
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
-    #[error("handover configuration upgrade failed: {0}")]
-    HandoverConfigurationUpgrade(String),
-    #[error("successor intent upgrade failed: {0}")]
-    SuccessorIntentUpgrade(String),
     #[error("heartbeat period must be positive")]
     InvalidHeartbeatPeriod,
     #[error("store path must be an absolute file path")]
@@ -6174,22 +6172,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         model.name().to_owned()
     }
 
-    /// A leave-out default's key: its Address's key, then its harness.
-    fn leave_out_record_key(address: &Address, harness_kind: &HarnessKind) -> String {
-        format!(
-            "{}:{}",
-            FlowStore::address_record_key(address),
-            FlowStore::harness_key(harness_kind)
-        )
-    }
-
-    fn harness_key(harness_kind: &HarnessKind) -> &'static str {
-        match harness_kind {
-            HarnessKind::Claude => "Claude",
-            HarnessKind::Codex => "Codex",
-        }
-    }
-
     fn address_record_key(address: &Address) -> String {
         format!(
             "{}:{}:{}:{}",
@@ -6654,9 +6636,32 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         )
     }
 
-    /// A family registration this Flow opens: its current identity, or the
-    /// 0.54.2 identity of a family it upgrades on open.
+    /// A family registration a Flow store may hold: its current identity,
+    /// or the identity an earlier Flow gave it. The catalog walk admits
+    /// both, so that the writer named in the state decides the refusal: a
+    /// store of another format is refused as one, and a store of this
+    /// format holding an earlier identity is refused as unrecognized.
     fn is_current_flow_registration(table_key: &str, registration: &TableRegistration) -> bool {
+        FlowStore::is_exact_current_flow_registration(table_key, registration)
+            || FlowStore::is_earlier_flow_registration(table_key, registration)
+    }
+
+    /// A family registration under the identity this Flow writes.
+    fn is_exact_current_flow_registration(
+        table_key: &str,
+        registration: &TableRegistration,
+    ) -> bool {
+        let identity = registration.identity();
+        FlowStore::current_flow_family_identity(table_key).is_some_and(|(family, schema_hash)| {
+            identity.table_name() == table_key
+                && identity.family().as_str() == family
+                && identity.schema_hash() == schema_hash
+        })
+    }
+
+    /// A family registration under an identity an earlier Flow gave it,
+    /// from 0.54.2 on. Nothing upgrades it on open.
+    fn is_earlier_flow_registration(table_key: &str, registration: &TableRegistration) -> bool {
         let identity = registration.identity();
         let before_living =
             <FlowStore as living_upgrade::NamesIdentityBeforeLiving>::identity_before_living(
@@ -6734,18 +6739,19 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || before_event_metadata
             || before_pending_reaps
             || before_leave_outs
-            || FlowStore::current_flow_family_identity(table_key).is_some_and(
-                |(family, schema_hash)| {
-                    let predecessor_handover = table_key == OPTIONAL_HANDOVER_TABLE
-                        && (identity.schema_hash()
-                            == SchemaHash::for_label("flow-nexus-handover-configuration-v1")
-                            || identity.schema_hash()
-                                == SchemaHash::for_label("flow-nexus-handover-configuration-v2"));
-                    identity.table_name() == table_key
-                        && identity.family().as_str() == family
-                        && (identity.schema_hash() == schema_hash || predecessor_handover)
-                },
-            )
+            || (table_key == OPTIONAL_HANDOVER_TABLE
+                && FlowStore::current_flow_family_identity(table_key).is_some_and(
+                    |(family, _)| {
+                        identity.table_name() == table_key
+                            && identity.family().as_str() == family
+                            && (identity.schema_hash()
+                                == SchemaHash::for_label("flow-nexus-handover-configuration-v1")
+                                || identity.schema_hash()
+                                    == SchemaHash::for_label(
+                                        "flow-nexus-handover-configuration-v2",
+                                    ))
+                    },
+                ))
     }
 
     /// The catalog of a configuration-only store or of a running store,
@@ -6977,7 +6983,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             )));
         }
 
-        let (catalog_era, old_state) = {
+        let (catalog_era, old_state, earlier_families) = {
             let catalog = read
                 .open_table(SEMA_CATALOG_TABLE)
                 .map_err(|error| reject(error.to_string()))?;
@@ -6985,6 +6991,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let mut old_state = false;
             let mut all_current = true;
             let mut all_request_id_predecessor = true;
+            let mut earlier_families = Vec::new();
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
                 let (table_key, bytes) = entry.map_err(|error| reject(error.to_string()))?;
                 let table_key = table_key.value();
@@ -7006,6 +7013,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     }
                 }
                 all_current &= FlowStore::is_current_flow_registration(table_key, &registration);
+                if FlowStore::is_earlier_flow_registration(table_key, &registration) {
+                    earlier_families.push(table_key.to_owned());
+                }
                 all_request_id_predecessor &=
                     FlowStore::is_request_id_predecessor_registration(table_key, &registration);
                 if !all_current && !all_request_id_predecessor {
@@ -7062,7 +7072,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     "current writer with predecessor request families".into(),
                 ));
             }
-            (era, old_state)
+            (era, old_state, earlier_families)
         };
 
         let (state_is_recognized, writer) = {
@@ -7107,6 +7117,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
         {
             return Err(other_format(writer));
+        }
+        // A store of this format holds every family under its current
+        // identity: one under an earlier identity is refused, read-only,
+        // since nothing upgrades it on open.
+        if !earlier_families.is_empty() {
+            return Err(reject(format!(
+                "a store of this format holds families under an earlier identity: {earlier_families:?}"
+            )));
         }
         Ok(catalog_era)
     }
@@ -11563,6 +11581,260 @@ mod tests {
             );
         }
         assert_eq!(std::fs::read(&path).expect("store rereads"), before);
+    }
+
+    /// Every earlier family identity the guard's catalog walk still names,
+    /// by table: the identities the removed upgrades once took to current.
+    fn earlier_family_identities() -> Vec<(&'static str, &'static str, SchemaHash)> {
+        use super::leave_out_upgrade::NamesMetaflowDeclarationV6 as _;
+        use super::living_upgrade::NamesIdentityBeforeLiving as _;
+        let mut identities = vec![
+            (
+                "flow_nexus_flow_events",
+                super::events::FLOW_EVENT_FAMILY,
+                SchemaHash::for_label("flow-nexus-flow-events-v5"),
+            ),
+            (
+                "flow_nexus_launch_outcomes",
+                "flow-nexus-launch-outcome",
+                SchemaHash::for_label(super::reap_upgrade::LAUNCH_OUTCOME_SCHEMA_V9),
+            ),
+            (
+                "flow_nexus_launch_outcomes",
+                "flow-nexus-launch-outcome",
+                SchemaHash::for_label(super::recovery_upgrade::LAUNCH_OUTCOME_SCHEMA_V10),
+            ),
+            (
+                super::successor::SUCCESSOR_INTENT_TABLE_NAME.as_str(),
+                super::successor::SUCCESSOR_INTENT_FAMILY,
+                SchemaHash::for_label("flow-nexus-successor-intent-v3"),
+            ),
+            (
+                super::successor::SUCCESSOR_INTENT_TABLE_NAME.as_str(),
+                super::successor::SUCCESSOR_INTENT_FAMILY,
+                SchemaHash::for_label(super::successor_upgrade::SUCCESSOR_INTENT_SCHEMA_V4),
+            ),
+            (
+                super::OPTIONAL_ORDERED_REPLACEMENT_TABLE,
+                super::ordered_replacement::ORDERED_REPLACEMENT_FAMILY,
+                SchemaHash::for_label(super::refresh_caller_upgrade::ORDERED_REPLACEMENT_SCHEMA_V1),
+            ),
+            (
+                "flow_nexus_meta_metaflow_configuration",
+                super::metaflow_declaration::META_METAFLOW_CONFIGURATION_FAMILY,
+                SchemaHash::for_label(super::effort_upgrade::SCHEMA_V7),
+            ),
+            (
+                "flow_nexus_meta_metaflow_configuration",
+                super::metaflow_declaration::META_METAFLOW_CONFIGURATION_FAMILY,
+                SchemaHash::for_label(super::effort_upgrade::SCHEMA_V8),
+            ),
+            {
+                let (family, schema_hash) = FlowStore::metaflow_declaration_v6_identity();
+                ("flow_nexus_meta_metaflow_configuration", family, schema_hash)
+            },
+            (
+                super::delivery_attempt_upgrade::TABLE,
+                super::delivery_attempt_upgrade::FAMILY,
+                SchemaHash::for_label(super::delivery_attempt_upgrade::SCHEMA_V10),
+            ),
+        ];
+        let handover_family = FlowStore::current_flow_family_identity(super::OPTIONAL_HANDOVER_TABLE)
+            .expect("the handover family is current")
+            .0;
+        for label in [
+            "flow-nexus-handover-configuration-v1",
+            "flow-nexus-handover-configuration-v2",
+        ] {
+            identities.push((
+                super::OPTIONAL_HANDOVER_TABLE,
+                handover_family,
+                SchemaHash::for_label(label),
+            ));
+        }
+        for table in [
+            "flow_nexus_metaflows",
+            "flow_nexus_address_holds",
+            "flow_nexus_queue_delivery_requests",
+            "flow_nexus_queue_delivery_attempts",
+            "flow_nexus_send_calls",
+            "flow_nexus_send_outcomes",
+            "flow_nexus_meta_nexus_configuration",
+        ] {
+            let (family, schema_hash) = FlowStore::identity_before_living(table)
+                .expect("the walk names this table's 0.54.2 identity");
+            identities.push((table, family, schema_hash));
+        }
+        identities
+    }
+
+    /// A store this format wrote, holding one family, with a row in it,
+    /// under an identity an earlier Flow gave it, is refused by each open
+    /// as unrecognized, naming the family, before anything is written: its
+    /// bytes and its directory, sidecars included, are unchanged right after
+    /// each refusal. The guard reads it with a read-only database alone; no
+    /// writable Engine open and no registration is reached, so no
+    /// family-identity mismatch inside the Engine is relied on. Nothing
+    /// upgrades the family, and the store is not claimed compatible.
+    #[test]
+    fn a_store_of_this_format_holding_an_earlier_family_identity_is_refused_before_any_write() {
+        #[derive(Archive, RkyvSerialize, RkyvDeserialize, Debug, Clone)]
+        struct EarlierRow {
+            key: String,
+        }
+        impl EngineRecord for EarlierRow {
+            fn record_key(&self) -> sema_engine::RecordKey {
+                sema_engine::RecordKey::new(self.key.clone())
+            }
+        }
+        for (table, family, schema_hash) in earlier_family_identities() {
+            let fixture = StoreFixture::new();
+            fixture.configured();
+            drop(fixture.configured_store());
+            let path = fixture.path();
+            {
+                let database = redb::Database::open(&path).expect("store opens directly");
+                let write = database.begin_write().expect("catalog transaction starts");
+                {
+                    let mut catalog = write
+                        .open_table(super::SEMA_CATALOG_TABLE)
+                        .expect("catalog opens");
+                    catalog.remove(table).expect("the current family removes");
+                }
+                let _ = write.delete_table(redb::TableDefinition::<String, &[u8]>::new(table));
+                write.commit().expect("catalog commits");
+            }
+            {
+                let mut engine = Engine::open(EngineOpen::new(
+                    &path,
+                    SchemaVersion::new(super::FLOW_SCHEMA_VERSION),
+                ))
+                .expect("store opens");
+                let earlier = engine
+                    .register_table(TableDescriptor::<EarlierRow>::new(
+                        TableName::new(table),
+                        FamilyName::new(family),
+                        schema_hash,
+                    ))
+                    .expect("the earlier family registers");
+                engine
+                    .assert(sema_engine::Assertion::new(
+                        earlier,
+                        EarlierRow {
+                            key: "earlier-row".into(),
+                        },
+                    ))
+                    .expect("an earlier row is written");
+            }
+            let before = std::fs::read(&path).expect("store reads");
+            let inventory = directory_inventory(&path);
+            let openers: [(&str, fn(&std::path::Path) -> Option<super::StoreError>); 2] = [
+                ("the configuration open", |path| {
+                    ConfigurationOnlyStore::open(path).err()
+                }),
+                ("the running open", |path| FlowStore::open_configured(path).err()),
+            ];
+            for (opener, open) in openers {
+                let refused = open(&path);
+                assert!(
+                    matches!(
+                        &refused,
+                        Some(super::StoreError::UnrecognizedMemory { reason, .. })
+                            if reason.contains(table)
+                    ),
+                    "{table} {family}: {opener} refuses before writing, not {refused:?}"
+                );
+                assert_eq!(
+                    std::fs::read(&path).expect("store rereads"),
+                    before,
+                    "{table} {family}: {opener} wrote nothing"
+                );
+                assert_eq!(
+                    directory_inventory(&path),
+                    inventory,
+                    "{table} {family}: {opener} left no copy or sidecar"
+                );
+            }
+        }
+    }
+
+    /// The request policy rows a store holds, read apart from any Flow open.
+    fn request_policy_rows(path: &std::path::Path) -> Vec<super::StoredMetaRequestPolicyConfiguration> {
+        use super::DescribesRequestPolicyTable as _;
+        let descriptor = super::StoredMetaRequestPolicyConfiguration::descriptor();
+        let mut engine = Engine::open(
+            EngineOpen::new(path, SchemaVersion::new(super::FLOW_SCHEMA_VERSION))
+                .with_family(&descriptor),
+        )
+        .expect("request policy inspection opens");
+        let table = engine
+            .register_table(descriptor)
+            .expect("request policy table registers");
+        engine
+            .match_records(QueryPlan::all(table))
+            .expect("request policy reads")
+            .records()
+            .to_vec()
+    }
+
+    /// The same-format refusal the request-id migration process test ended
+    /// with, kept apart from it: a store of this format whose request
+    /// policy row is malformed (no draw) fails each open, and the row is
+    /// left as it was, with no staged copy beside the store.
+    #[test]
+    fn a_malformed_request_policy_row_fails_each_open_and_is_left_unchanged() {
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        let malformed = vec![super::StoredMetaRequestPolicyConfiguration {
+            draw_bound: meta_signal_flow::DrawBound(0),
+            try_bound: meta_signal_flow::TryBound(3),
+        }];
+        {
+            let store = fixture.configured_store();
+            FlowStore::replace_configuration_family(
+                &store.engine,
+                store.meta_configuration_tables.request_policy,
+                malformed.clone(),
+            )
+            .expect("the test seam writes the malformed policy row");
+        }
+        let path = fixture.path();
+        assert_eq!(request_policy_rows(&path), malformed);
+        assert!(
+            matches!(
+                FlowStore::open_configured(&path).err(),
+                Some(super::StoreError::StateInvariant)
+            ),
+            "the running open fails on the malformed policy"
+        );
+        assert!(
+            matches!(
+                ConfigurationOnlyStore::open(&path).err(),
+                Some(super::StoreError::StateInvariant)
+            ),
+            "the configuration open fails on the malformed policy"
+        );
+        assert_eq!(
+            request_policy_rows(&path),
+            malformed,
+            "a failed open leaves the malformed policy row unchanged"
+        );
+        assert!(fixture.staged_copies().is_empty(), "no staged copy is left");
+    }
+
+    /// Every entry of a store's directory, the store and any sidecar beside
+    /// it, by name, with its length.
+    fn directory_inventory(path: &std::path::Path) -> Vec<(std::ffi::OsString, u64)> {
+        let mut entries = std::fs::read_dir(path.parent().expect("store directory"))
+            .expect("store directory lists")
+            .map(|entry| {
+                let entry = entry.expect("directory entry");
+                let length = entry.metadata().expect("entry metadata").len();
+                (entry.file_name(), length)
+            })
+            .collect::<Vec<_>>();
+        entries.sort();
+        entries
     }
 
     #[test]

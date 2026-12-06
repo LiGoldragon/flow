@@ -251,6 +251,61 @@ mod frozen {
     }
 
     #[derive(Archive, Serialize, Deserialize)]
+    pub(super) struct NativeDeliveryReceipt {
+        pub(super) native_request_id: u64,
+        pub(super) thread_id: String,
+        pub(super) turn_id: String,
+        pub(super) native_receipt: String,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) struct NativeTranscriptCursor {
+        pub(super) device: u64,
+        pub(super) inode: u64,
+        pub(super) offset: u64,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) enum NativeHistoryAnchor {
+        ClaudeTranscript(NativeTranscriptCursor),
+        CodexTurns(Option<String>),
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) struct AbsenceRecord {
+        pub(super) proof: meta_signal_flow::AbsenceProof,
+        pub(super) observation: String,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) enum QueueDeliveryPhase {
+        Prepared,
+        Uncertain(Option<meta_signal_flow::Undecided>),
+        ReceiptRecorded(NativeDeliveryReceipt),
+        Settled(NativeDeliveryReceipt),
+        Read {
+            answer: String,
+            late_receipt: Option<NativeDeliveryReceipt>,
+        },
+        Absent(AbsenceRecord),
+        Resolved(meta_signal_flow::QueueResolutionRecord),
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) struct QueueDeliveryAttempt {
+        pub(super) request_id: String,
+        pub(super) attempt_id: String,
+        pub(super) native_request_id: u64,
+        pub(super) flow_id: String,
+        pub(super) thread_id: String,
+        pub(super) harness_kind: signal_flow::HarnessKind,
+        pub(super) history_anchor: NativeHistoryAnchor,
+        pub(super) address: Address,
+        pub(super) queue_evidence: meta_signal_flow::QueueEvidence,
+        pub(super) phase: QueueDeliveryPhase,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
     pub(super) enum Investigation {
         Started(String),
         Queued,
@@ -324,10 +379,24 @@ mod frozen {
     }
 
     #[derive(Archive, Serialize, Deserialize)]
+    pub(super) enum ReplacementOrder {
+        Refresh,
+        Launch(Box<OrderedLaunch>),
+        Restart,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct OrderedLaunch {
         pub(super) launch_profile: signal_flow::LaunchProfile,
         pub(super) origin: signal_flow::Origin,
         pub(super) prompt_sha256: String,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) struct OrderedReplacement {
+        pub(super) address: Address,
+        pub(super) predecessor: String,
+        pub(super) order: ReplacementOrder,
     }
 
     #[derive(Archive, Serialize, Deserialize)]
@@ -338,6 +407,22 @@ mod frozen {
         pub(super) minutes: i64,
         pub(super) due: Option<i64>,
         pub(super) sent: i64,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) enum SuccessionCause {
+        Refresh,
+        Exit,
+        Ordered,
+        Replace,
+    }
+
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) struct SuccessorIntent {
+        pub(super) address: Address,
+        pub(super) predecessor: String,
+        pub(super) cause: SuccessionCause,
+        pub(super) launch_request_id: String,
     }
 
     #[derive(Archive, Serialize, Deserialize)]
@@ -720,6 +805,9 @@ mod tests {
     #[test]
     fn queue_delivery_records_archive_as_they_did() {
         use crate::generated::memory as generated;
+        use crate::store::archived_layouts::{
+            QueueDeliveryAttemptV10, QueueDeliveryPhaseV10,
+        };
         use meta_signal_flow::QueueEvidence;
         for (frozen_state, state) in [
             (
@@ -751,6 +839,150 @@ mod tests {
                 queue_evidence: QueueEvidence::sample(),
                 request_state: state,
             });
+        }
+        let frozen_receipt = || frozen::NativeDeliveryReceipt {
+            native_request_id: 41,
+            thread_id: "thread".into(),
+            turn_id: "turn".into(),
+            native_receipt: r#"{"id":41,"result":{}}"#.into(),
+        };
+        let receipt = || generated::NativeDeliveryReceipt {
+            native_request_id: generated::NativeRequestId(41),
+            thread_id: generated::ThreadId("thread".into()),
+            turn_id: generated::TurnId("turn".into()),
+            native_receipt_text: generated::NativeReceiptText(r#"{"id":41,"result":{}}"#.into()),
+        };
+        let phases = vec![
+            (
+                frozen::QueueDeliveryPhase::Prepared,
+                QueueDeliveryPhaseV10::Prepared,
+            ),
+            (
+                frozen::QueueDeliveryPhase::Uncertain(None),
+                QueueDeliveryPhaseV10::Uncertain(None),
+            ),
+            (
+                frozen::QueueDeliveryPhase::ReceiptRecorded(frozen_receipt()),
+                QueueDeliveryPhaseV10::ReceiptRecorded(receipt()),
+            ),
+            (
+                frozen::QueueDeliveryPhase::Settled(frozen_receipt()),
+                QueueDeliveryPhaseV10::Settled(receipt()),
+            ),
+            (
+                frozen::QueueDeliveryPhase::Read {
+                    answer: "logical-answer".into(),
+                    late_receipt: None,
+                },
+                QueueDeliveryPhaseV10::Read(generated::Read_Data {
+                    answer: generated::Answer("logical-answer".into()),
+                    late_receipt: generated::LateReceipt(None),
+                }),
+            ),
+            (
+                frozen::QueueDeliveryPhase::Read {
+                    answer: "logical-answer".into(),
+                    late_receipt: Some(frozen_receipt()),
+                },
+                QueueDeliveryPhaseV10::Read(generated::Read_Data {
+                    answer: generated::Answer("logical-answer".into()),
+                    late_receipt: generated::LateReceipt(Some(receipt())),
+                }),
+            ),
+            (
+                frozen::QueueDeliveryPhase::Absent(frozen::AbsenceRecord {
+                    proof: meta_signal_flow::AbsenceProof::HistoryAbsent,
+                    observation: "never reached".into(),
+                }),
+                QueueDeliveryPhaseV10::Absent(generated::AbsenceRecord {
+                    absence_proof: meta_signal_flow::AbsenceProof::HistoryAbsent,
+                    observation: generated::Observation("never reached".into()),
+                }),
+            ),
+        ];
+        let anchors = || {
+            vec![
+                (
+                    frozen::NativeHistoryAnchor::ClaudeTranscript(frozen::NativeTranscriptCursor {
+                        device: 66_311,
+                        inode: u64::MAX - 5,
+                        offset: 1_048_576,
+                    }),
+                    generated::NativeHistoryAnchor::ClaudeTranscript(
+                        generated::NativeTranscriptCursor {
+                            device: generated::Device(66_311),
+                            inode: generated::Inode((u64::MAX - 5) as i64),
+                            offset: generated::Offset(1_048_576),
+                        },
+                    ),
+                ),
+                (
+                    frozen::NativeHistoryAnchor::CodexTurns(Some("turn-0".into())),
+                    generated::NativeHistoryAnchor::CodexTurns(Some("turn-0".into())),
+                ),
+                (
+                    frozen::NativeHistoryAnchor::CodexTurns(None),
+                    generated::NativeHistoryAnchor::CodexTurns(None),
+                ),
+            ]
+        };
+        for (frozen_phase, phase) in phases {
+            for (frozen_anchor, anchor) in anchors() {
+                frozen::QueueDeliveryAttempt {
+                    request_id: "logical-q".into(),
+                    attempt_id: "queue-attempt-0000000000000029".into(),
+                    native_request_id: 41,
+                    flow_id: "flow-q".into(),
+                    thread_id: "thread".into(),
+                    harness_kind: signal_flow::HarnessKind::Claude,
+                    history_anchor: frozen_anchor,
+                    address: Address::sample("queue"),
+                    queue_evidence: QueueEvidence::sample(),
+                    phase: match &frozen_phase {
+                        frozen::QueueDeliveryPhase::Prepared => {
+                            frozen::QueueDeliveryPhase::Prepared
+                        }
+                        frozen::QueueDeliveryPhase::Uncertain(_) => {
+                            frozen::QueueDeliveryPhase::Uncertain(None)
+                        }
+                        frozen::QueueDeliveryPhase::ReceiptRecorded(_) => {
+                            frozen::QueueDeliveryPhase::ReceiptRecorded(frozen_receipt())
+                        }
+                        frozen::QueueDeliveryPhase::Settled(_) => {
+                            frozen::QueueDeliveryPhase::Settled(frozen_receipt())
+                        }
+                        frozen::QueueDeliveryPhase::Read { late_receipt, .. } => {
+                            frozen::QueueDeliveryPhase::Read {
+                                answer: "logical-answer".into(),
+                                late_receipt: late_receipt.as_ref().map(|_| frozen_receipt()),
+                            }
+                        }
+                        frozen::QueueDeliveryPhase::Absent(_) => {
+                            frozen::QueueDeliveryPhase::Absent(frozen::AbsenceRecord {
+                                proof: meta_signal_flow::AbsenceProof::HistoryAbsent,
+                                observation: "never reached".into(),
+                            })
+                        }
+                        frozen::QueueDeliveryPhase::Resolved(record) => {
+                            frozen::QueueDeliveryPhase::Resolved(record.clone())
+                        }
+                    },
+                }
+                .archives_alike(&QueueDeliveryAttemptV10 {
+                    queue_request_id: meta_signal_flow::QueueRequestId("logical-q".into()),
+                    queue_attempt_id: meta_signal_flow::QueueAttemptId(
+                        "queue-attempt-0000000000000029".into(),
+                    ),
+                    native_request_id: generated::NativeRequestId(41),
+                    flow_id: signal_flow::FlowId("flow-q".into()),
+                    thread_id: generated::ThreadId("thread".into()),
+                    harness_kind: signal_flow::HarnessKind::Claude,
+                    native_history_anchor: anchor,
+                    address: Address::sample("queue"),
+                    queue_evidence: QueueEvidence::sample(),
+                    queue_delivery_phase: phase.clone(),
+                });
+            }
         }
     }
 
@@ -905,6 +1137,53 @@ mod tests {
             launch_request_id: signal_flow::LaunchRequestId("launch-l".into()),
             native_session_id: signal_flow::NativeSessionId("thread-l".into()),
         });
+        // The ordered replacement the hand type declared is the v1 format,
+        // kept in `store::archived_layouts` as fixture evidence since v2 gave a Refresh its
+        // caller.
+        use crate::store::archived_layouts::{OrderedReplacementV1, ReplacementOrderV1};
+        for (frozen_order, order) in [
+            (
+                frozen::ReplacementOrder::Refresh,
+                ReplacementOrderV1::Refresh,
+            ),
+            (
+                frozen::ReplacementOrder::Restart,
+                ReplacementOrderV1::Restart,
+            ),
+        ] {
+            frozen::OrderedReplacement {
+                address: Address::sample("replaced"),
+                predecessor: "flow-old".into(),
+                order: frozen_order,
+            }
+            .archives_alike(&OrderedReplacementV1 {
+                address: Address::sample("replaced"),
+                predecessor: generated::Predecessor("flow-old".into()),
+                replacement_order: order,
+            });
+        }
+        // The successor intent the hand type declared is the v3 format,
+        // kept in `store::archived_layouts` as fixture evidence since v4 added the emergency cause.
+        use crate::store::archived_layouts::{SuccessionCauseV3, SuccessorIntentV3};
+        for (frozen_cause, cause) in [
+            (frozen::SuccessionCause::Refresh, SuccessionCauseV3::Refresh),
+            (frozen::SuccessionCause::Exit, SuccessionCauseV3::Exit),
+            (frozen::SuccessionCause::Ordered, SuccessionCauseV3::Ordered),
+            (frozen::SuccessionCause::Replace, SuccessionCauseV3::Replace),
+        ] {
+            frozen::SuccessorIntent {
+                address: Address::sample("succeeded"),
+                predecessor: "flow-old".into(),
+                cause: frozen_cause,
+                launch_request_id: "launch-s".into(),
+            }
+            .archives_alike(&SuccessorIntentV3 {
+                address: Address::sample("succeeded"),
+                predecessor: generated::Predecessor("flow-old".into()),
+                succession_cause: cause,
+                launch_request_id: signal_flow::LaunchRequestId("launch-s".into()),
+            });
+        }
         let frame = signal_flow::UndecodableFrame {
             flow_id_option: Some(signal_flow::FlowId("flow-u".into())),
             seat_evidence: signal_flow::SeatEvidence {

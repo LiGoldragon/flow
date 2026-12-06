@@ -8,6 +8,7 @@ use super::{NexusFixture, pane_unopened};
 use crate::Dispatches;
 use signal_flow::{Aspect, Input, Model, Output, StartRejection};
 use std::fs;
+use crate::store::faculty_fixture::NamesFixtureFaculty;
 
 #[test]
 fn public_start_profile_does_not_start_an_initial_or_ordinary_asleep_address() {
@@ -186,6 +187,14 @@ fn a_topic_that_is_not_camel_case_is_refused_at_start_and_configure() {
             None
         );
         let declared = meta_signal_flow::ConfigureMetaflow {
+            // The topic here is not a name, so no fixture name is spelled from
+            // it: the role is the fixture name of a valid Address.
+            role: signal_flow::Address {
+                aspect: Aspect::Mind,
+                topic: flow_ethos::Topic("topicRefused".into()),
+                model: Model::Sol,
+            }
+            .fixture_role(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,

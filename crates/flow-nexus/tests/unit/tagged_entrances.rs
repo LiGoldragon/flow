@@ -75,7 +75,7 @@ fn tagged_entrances_are_exact_and_coexist_with_both_legacy_entrances() {
         model: Model::Sol,
     };
     for (flow, address) in [(&short, &a), (&long, &b)] {
-        nexus.store.seed_metaflow(signal_flow::Metaflow {
+        nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: address.clone(),
             state: flow_ethos::State::Awake(flow.flow_id.clone()),
             past: flow_ethos::Past(vec![]),
@@ -203,7 +203,7 @@ fn tagged_entrances_are_exact_and_coexist_with_both_legacy_entrances() {
 
     // Ordinary Bind can hold this same ID Awake at two addresses. Tagged
     // callers must never pick one, even if ending the row forgets only one.
-    nexus.store.seed_metaflow(signal_flow::Metaflow {
+    nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: signal_flow::Address {
             aspect: Aspect::Field,
             topic: flow_ethos::Topic("secondAddress".into()),
@@ -246,7 +246,7 @@ fn retained_0_79_entrances_keep_caller_priority_and_reply() {
         topic: flow_ethos::Topic("core".into()),
         model: Model::Opus,
     };
-    nexus.store.seed_metaflow(signal_flow::Metaflow {
+    nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: a.clone(),
         state: flow_ethos::State::Awake(short.flow_id.clone()),
         past: flow_ethos::Past(vec![]),

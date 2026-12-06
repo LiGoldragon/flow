@@ -26,10 +26,12 @@ use flow_ethos::Delivery;
 use flow_ethos::State;
 use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow, Continuity};
 use signal_flow::{
-    Address, FlowLifecycle, HerdrRouteSelection, Input, Message, Metaflow, Model, Origin, Output,
+    Address, FlowLifecycle, HerdrRouteSelection, Input, Message, Model, Origin, Output,
     RefreshRejection, Refusal, ReplaceRejection, Request, SendRequest, SentBy, Unknown_Data,
 };
+use flow_ethos::Metaflow;
 use std::fs;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 fn seat_address() -> Address {
     address(Model::Sol)
@@ -1434,13 +1436,10 @@ fn declare(fixture: &NexusFixture, at: Address) {
 }
 
 fn declare_many(fixture: &NexusFixture, addresses: Vec<Address>) {
-    fixture
-        .nexus
-        .store
-        .configure_change(ConfigurationChange::Metaflows(
-            addresses
+    let declarations: Vec<ConfigureMetaflow> = addresses
                 .into_iter()
                 .map(|address| ConfigureMetaflow {
+                    role: address.fixture_role(),
                     effort: meta_signal_flow::Effort::Default,
                     leave_outs: signal_flow::LeaveOuts(Vec::new()),
                     root_option: None,
@@ -1459,8 +1458,16 @@ fn declare_many(fixture: &NexusFixture, addresses: Vec<Address>) {
                     purpose: meta_signal_flow::Purpose(String::new()),
                     records: meta_signal_flow::Records(vec![]),
                 })
-                .collect(),
-        ))
+                .collect();
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::Metaflows(declarations))
         .expect("metaflows declared");
 }
 

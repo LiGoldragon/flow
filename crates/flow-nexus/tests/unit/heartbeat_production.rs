@@ -3,7 +3,8 @@ use crate::heartbeat::{DeliveryPurpose, RunsHeartbeat};
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{StoredHeartbeatStanding, TracksHeartbeat};
-use signal_flow::{Address, Aspect, DeliveryState, Message, Metaflow, Model, Request, SentBy};
+use signal_flow::{Address, Aspect, DeliveryState, Message, Model, Request, SentBy};
+use flow_ethos::Metaflow;
 
 trait HeartbeatFixture {
     fn recipient(topic: &str) -> Address;

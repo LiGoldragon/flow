@@ -11,6 +11,7 @@ use signal_flow::{
     Address, Aspect, ComposedLaunch, FirstPromptPayload, HarnessFlagsRefusal, HarnessKind,
     LaunchProfile, Model, Remembering, SystemPrompt, TargetReceiptRequest, ToolSet,
 };
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 trait RehearsalFixture {
     fn launch(harness: HarnessKind) -> ComposedLaunch;
@@ -224,6 +225,7 @@ fn production_rehearse_success_and_refusal_create_nothing() {
         model: Model::Sol,
     };
     let declaration = meta_signal_flow::ConfigureMetaflow {
+        role: address.fixture_role(),
         effort: meta_signal_flow::Effort::Default,
         address: address.clone(),
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
@@ -241,6 +243,11 @@ fn production_rehearse_success_and_refusal_create_nothing() {
         purpose: meta_signal_flow::Purpose(String::new()),
         records: meta_signal_flow::Records(vec![]),
     };
+    fixture
+        .nexus
+        .store
+        .configure_change(std::slice::from_ref(&declaration).fixture_domains())
+        .unwrap();
     for change in [
         meta_signal_flow::ConfigurationChange::Metaflows(vec![declaration]),
         meta_signal_flow::ConfigurationChange::Models(vec![meta_signal_flow::ConfigureModel {

@@ -10,8 +10,9 @@ use crate::store::queue_delivery::{
     AccountsQueueDelivery, NativeHistoryAnchor, PrepareQueueDelivery,
 };
 use signal_flow::{
-    Address, Aspect, DeliveryState, Message, Metaflow, Model, NativeReceipt, Request, SentBy,
+    Address, Aspect, DeliveryState, Message, Model, NativeReceipt, Request, SentBy,
 };
+use flow_ethos::Metaflow;
 
 #[test]
 #[ignore = "the exact predecessor derivation supplies the private output path"]

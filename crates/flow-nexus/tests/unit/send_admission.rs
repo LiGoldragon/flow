@@ -2,6 +2,7 @@ use crate::sending::{AdmitsSendPayload, MAX_SEND_PAYLOAD_BYTES, MeasuresSendPayl
 use crate::store::ReadsFlowMemory;
 use crate::store::metaflow::SleepsMetaflows;
 use flow_ethos::{Address, Aspect, Model, Request};
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 fn sender() -> Address {
     Address {
@@ -60,7 +61,8 @@ fn an_abrupt_direct_send_to_a_down_or_unknown_address_is_not_admitted() {
     use crate::sending::SendsRequests;
     use crate::store::counters::ConfiguresCounters;
     use crate::store::metaflow::SeedsMetaflow;
-    use signal_flow::{Metaflow, Output, SendRequest, SendableMessage, SendableRequest};
+    use signal_flow::{Output, SendRequest, SendableMessage, SendableRequest};
+    use flow_ethos::Metaflow;
 
     let fixture = NexusFixture::new();
     let target = Address {
@@ -117,7 +119,8 @@ fn an_admitted_send_holds_archive_until_its_answer_object_is_released() {
     use crate::store::logical_delivery::RecordsLogicalDeliveries;
     use crate::store::metaflow::SeedsMetaflow;
     use crate::store::queue_delivery::AccountsQueueDelivery;
-    use signal_flow::{FlowLifecycle, Message, Metaflow, PrivateSendResponse, SendRequest};
+    use signal_flow::{FlowLifecycle, Message, PrivateSendResponse, SendRequest};
+    use flow_ethos::Metaflow;
 
     let fixture = NexusFixture::new();
     bind_existing_caller(&fixture, "a001", "pane-1");
@@ -195,6 +198,7 @@ fn direct_send_lease_never_materializes_a_down_address() {
     assert!(matches!(fixture.nexus.direct_send_lease(&target), Ok(None)));
     assert!(fixture.nexus.store.metaflow(&target).unwrap().is_none());
     let declaration = meta_signal_flow::ConfigureMetaflow {
+        role: target.fixture_role(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
@@ -219,6 +223,11 @@ fn direct_send_lease_never_materializes_a_down_address() {
                 native: meta_signal_flow::Native("gpt-6.2-sol".into()),
             },
         ]))
+        .unwrap();
+    fixture
+        .nexus
+        .store
+        .configure_change(std::slice::from_ref(&declaration).fixture_domains())
         .unwrap();
     fixture
         .nexus
@@ -264,7 +273,8 @@ fn a_task_is_admitted_only_with_minutes_above_zero_and_a_reachable_deadline() {
     use super::NexusFixture;
     use crate::store::logical_delivery::RecordsLogicalDeliveries;
     use crate::store::metaflow::SeedsMetaflow;
-    use signal_flow::{Message, Metaflow, MinutesRefusal, Refusal, SentBy};
+    use signal_flow::{Message, MinutesRefusal, Refusal, SentBy};
+    use flow_ethos::Metaflow;
     let fixture = NexusFixture::new();
     let target = Address {
         aspect: Aspect::Mind,

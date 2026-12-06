@@ -84,6 +84,8 @@ pub(crate) mod registration;
 pub mod reminder;
 pub(crate) mod repair;
 pub(crate) mod faculties;
+#[cfg(test)]
+pub(crate) mod faculty_fixture;
 pub(crate) mod codex_tool_groups;
 pub(crate) mod plain_send_priority;
 pub(crate) mod socket_links;
@@ -164,10 +166,11 @@ use signal_flow::{
     Address, Aspect, CallerIdentity, CallerResolutionRejection, ComposedLaunch, EndpointSelection,
     FlowLifecycle, FlowNode, HarnessKind, HerdrRouteSelection, Input, LaunchAttempt,
     LaunchAttemptPhase, LaunchAttemptReservation, LaunchProfile, Launched, LeaveOut, Lock,
-    Metaflow, Model, NativeLaunchBinding, NativeLaunchIntent, Origin, Output, Process,
+    Model, NativeLaunchBinding, NativeLaunchIntent, Origin, Output, Process,
     PromptDeliveryIntent, PromptDeliveryResult, RecipientResolutionRejection,
     RegistrationAcknowledgement, ReplaceRejection, Replaced, RouteReadiness, StartRejection,
 };
+use flow_ethos::Metaflow;
 
 const FLOW_TABLE_NAME: TableName = TableName::new("flow_nexus_flows");
 const FLOW_NATIVE_OWNER_PROOF_TABLE_NAME: TableName =
@@ -3588,15 +3591,15 @@ impl ManagesMetaflowState for FlowStore {
                 ConfigurationChange::Counters(declared) => self.configure_counters(declared),
                 change => {
                     use faculties::{NamesFacultyChange, SeedsFaculties};
-                    let declares = change.declares_permaflows();
+                    let declares = change.declarations().is_some();
                     let commit = FlowStore::configure_meta_change(
                         &self.engine,
                         &self.meta_configuration_tables,
                         change,
                         modules,
                     )?;
-                    // A permaflow declared at a new Address is a faculty
-                    // from its declaration on.
+                    // A declared permaflow is a faculty, under the name its
+                    // declaration gives, from its declaration on.
                     if declares && self.seed_faculties()? == ConfigurationCommit::Written {
                         return Ok(ConfigurationCommit::Written);
                     }
@@ -3861,7 +3864,14 @@ impl AppliesFlowQuery for FlowStore {
                 )))
             }
             Input::Current(address) => self.current_metaflow(&address),
-            Input::Metaflows => self.list_metaflows().map(Output::Listed),
+            Input::Metaflows => {
+                use faculties::ListsFaculties;
+                self.listed_faculties().map(Output::Listed)
+            }
+            Input::MetaflowsWithIds => {
+                use faculties::ListsFaculties;
+                self.listed_with_ids().map(Output::ListedWithIds)
+            }
             Input::Replace(_) => Ok(Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
                 StartRejection::LaunchPersistenceRefused,
             ))),
@@ -3901,6 +3911,7 @@ impl ReservesPendingStart for FlowStore {
             | Input::Stop(_)
             | Input::Current(_)
             | Input::Metaflows
+            | Input::MetaflowsWithIds
             | Input::Replace(_)
             | Input::LaunchStatus(_)
             | Input::Observe(_)
@@ -7675,6 +7686,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         {
             return Err(StoreError::TopicRefused(refused.topic.clone().0));
         }
+        // The names a Configure declares are checked whole before anything
+        // is written.
+        {
+            use faculties::{ChecksDeclaredNames, NamesFacultyChange};
+            if let Some(declarations) = change.declarations() {
+                FlowStore::check_declared_names(engine, tables, declarations)?;
+            }
+        }
         match change {
             // The faculty directory's own Configures.
             faculty @ (ConfigurationChange::Rename(_)
@@ -8179,8 +8198,9 @@ mod tests {
         use crate::generated::overriding::RemembersOverrides;
         use signal_flow::StartRejection;
         use signal_flow::{
-            Address, Aspect, DeliveryState, Message, Metaflow, Model, Request, SentBy,
+            Address, Aspect, DeliveryState, Message, Model, Request, SentBy,
         };
+        use flow_ethos::Metaflow;
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let address = Address {
@@ -8306,7 +8326,8 @@ mod tests {
     fn heartbeat_admission_atomically_advances_and_survives_reopen() {
         use super::{StoredHeartbeatStanding, TracksHeartbeat};
         use crate::heartbeat::DeliveryPurpose;
-        use signal_flow::{Address, Aspect, Message, Metaflow, Model, Request, SentBy};
+        use signal_flow::{Address, Aspect, Message, Model, Request, SentBy};
+        use flow_ethos::Metaflow;
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let recipient = Address {
@@ -8402,9 +8423,10 @@ mod tests {
     #[test]
     fn simplified_reply_requires_consumed_input_and_queues_once_to_its_sender() {
         use signal_flow::{
-            Address, Aspect, DeliveryState, Message, Metaflow, Model, NativeReceipt, Request,
+            Address, Aspect, DeliveryState, Message, Model, NativeReceipt, Request,
             SentBy,
         };
+        use flow_ethos::Metaflow;
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let source = Address {
@@ -8619,9 +8641,10 @@ mod tests {
     #[test]
     fn core_presentation_is_queued_as_is_once_and_its_sender_is_sent_nothing() {
         use signal_flow::{
-            Address, Aspect, DeliveryState, Message, Metaflow, Model, NativeReceipt, Request,
+            Address, Aspect, DeliveryState, Message, Model, NativeReceipt, Request,
             SentBy,
         };
+        use flow_ethos::Metaflow;
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let source = Address {
@@ -9231,7 +9254,7 @@ mod tests {
         };
         let flow_id = signal_flow::FlowId("12abcd".into());
         let store = mem.configured_store();
-        store.seed_metaflow(signal_flow::Metaflow {
+        store.seed_metaflow(flow_ethos::Metaflow {
             address: address.clone(),
             state: flow_ethos::State::Awake(flow_id.clone()),
             past: flow_ethos::Past(vec![]),
@@ -13018,7 +13041,8 @@ mod tests {
     fn message_delivery_observation_is_one_global_private_stream_across_ack_archive_and_restart() {
         use super::logical_delivery::{DeliverCallSpec, VerifiedDeliveryLock};
         use crate::store::metaflow::MutatesMetaflows;
-        use signal_flow::{DeliveryState, Lock_Data, Message, Metaflow, Output, Request, SentBy};
+        use signal_flow::{DeliveryState, Lock_Data, Message, Output, Request, SentBy};
+        use flow_ethos::Metaflow;
 
         let fixture = StoreFixture::new();
         fixture.configured();

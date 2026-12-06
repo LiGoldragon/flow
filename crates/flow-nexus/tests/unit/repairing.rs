@@ -19,9 +19,9 @@ use meta_signal_flow::{
     VisibleAttempt, Withdraw_Data, WithdrawRejected_Data,
 };
 use signal_flow::{
-    Address, Aspect, DeliveryState, HerdrRoute, HerdrRouteSelection, Lock_Data, Message, Metaflow,
-    Model, Output, QueueEntry, Request, SentBy,
+    Address, Aspect, DeliveryState, HerdrRoute, HerdrRouteSelection, Lock_Data, Message, Model, Output, QueueEntry, Request, SentBy,
 };
+use flow_ethos::Metaflow;
 use std::fs;
 
 fn seat_address() -> Address {

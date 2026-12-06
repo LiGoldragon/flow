@@ -1107,11 +1107,19 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         }
     }
 
-    fn metaflows(&self) -> Result<Vec<signal_flow::Metaflow>, Output> {
-        use crate::store::metaflow_watch::WatchesMetaflows;
+    fn metaflows(&self) -> Result<Vec<signal_flow::Faculty>, Output> {
+        use crate::store::faculties::ListsFaculties;
         self.nexus
             .store
-            .available_metaflows()
+            .listed_faculties()
+            .map_err(|error| Output::Refused(signal_flow::Refusal::Store(error.to_string())))
+    }
+
+    fn metaflows_with_ids(&self) -> Result<Vec<signal_flow::Metaflow>, Output> {
+        use crate::store::faculties::ListsFaculties;
+        self.nexus
+            .store
+            .listed_with_ids()
             .map_err(|error| Output::Refused(signal_flow::Refusal::Store(error.to_string())))
     }
 
@@ -4346,11 +4354,13 @@ mod tests {
 
     fn declared_assignment_fixture(fixture: &NexusFixture, addresses: &[signal_flow::Address]) {
         use crate::store::ManagesMetaflowState;
+        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
         configure_existing_binding_model(fixture);
-        let declarations = addresses
+        let declarations: Vec<meta_signal_flow::ConfigureMetaflow> = addresses
             .iter()
             .cloned()
             .map(|address| meta_signal_flow::ConfigureMetaflow {
+                role: address.fixture_role(),
                 address,
                 root_option: None,
                 leave_outs: signal_flow::LeaveOuts(vec![]),
@@ -4365,6 +4375,11 @@ mod tests {
                 effort: meta_signal_flow::Effort::Default,
             })
             .collect();
+        fixture
+            .nexus
+            .store
+            .configure_change(declarations.fixture_domains())
+            .unwrap();
         fixture
             .nexus
             .store
@@ -4430,7 +4445,7 @@ mod tests {
         );
         let assigned_addresses = [&target, &thread_owner, &pane_owner];
         for (index, address) in assigned_addresses.into_iter().enumerate() {
-            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
                 address: address.clone(),
                 state: flow_ethos::State::Asleep,
                 past: flow_ethos::Past(vec![]),
@@ -4975,7 +4990,7 @@ printf 'cccccc\n'
     }
 
     #[test]
-    fn metaflows_do_not_advertise_undeclared_sleeping_history() {
+    fn a_metaflow_with_no_declaration_is_in_neither_listing() {
         use crate::store::ManagesMetaflowState;
         use crate::store::metaflow::SeedsMetaflow;
         let fixture = NexusFixture::new();
@@ -4984,29 +4999,34 @@ printf 'cccccc\n'
             topic: flow_ethos::Topic("retiredTest".into()),
             model: signal_flow::Model::Haiku,
         };
-        let history = signal_flow::Metaflow {
+        let history = flow_ethos::Metaflow {
             address: address.clone(),
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![flow_ethos::FlowId("abcdef".into())]),
             queue: flow_ethos::Queue(vec![]),
         };
-        fixture.nexus.store.seed_metaflow(history.clone());
-        let Output::Listed(listed) = fixture.nexus.dispatch(Input::Metaflows) else {
-            panic!("metaflows must be listed");
+        let listings = |fixture: &NexusFixture| {
+            let Output::Listed(listed) = fixture.nexus.dispatch(Input::Metaflows) else {
+                panic!("faculties must be listed");
+            };
+            let Output::ListedWithIds(with_ids) =
+                fixture.nexus.dispatch(Input::MetaflowsWithIds)
+            else {
+                panic!("faculties must be listed with their states");
+            };
+            (listed, with_ids)
         };
-        assert!(!listed.iter().any(|row| row.address == address));
+        fixture.nexus.store.seed_metaflow(history.clone());
+        assert_eq!(listings(&fixture), (vec![], vec![]));
         assert_eq!(
             fixture.nexus.store.list_metaflows().unwrap(),
             vec![history.clone()]
         );
-        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             state: flow_ethos::State::Awake(flow_ethos::FlowId("123abc".into())),
             ..history
         });
-        let Output::Listed(listed) = fixture.nexus.dispatch(Input::Metaflows) else {
-            panic!("metaflows must be listed");
-        };
-        assert!(listed.iter().any(|row| row.address == address));
+        assert_eq!(listings(&fixture), (vec![], vec![]));
     }
 
     #[test]
@@ -5037,7 +5057,7 @@ printf 'cccccc\n'
         // admitted as Unbound and is observable.
         {
             use crate::store::metaflow::SeedsMetaflow;
-            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
                 address: address.clone(),
                 state: flow_ethos::State::Awake(fixture.node().flow_id),
                 past: flow_ethos::Past(vec![]),
@@ -6902,7 +6922,7 @@ printf 'cccccc\n'
         let node = old.node();
         let id = node.flow_id.clone();
         old.nexus.store.register_flow(node.clone()).unwrap();
-        old.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        old.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: address.clone(),
             state: flow_ethos::State::Awake(id.clone()),
             past: flow_ethos::Past(vec![]),
@@ -7170,7 +7190,7 @@ printf 'cccccc\n'
             .store
             .register_flow_in_role(previous, previous_role)
             .expect("legacy owner row persists without native proof");
-        let original = signal_flow::Metaflow {
+        let original = flow_ethos::Metaflow {
             address: address.clone(),
             state: flow_ethos::State::Awake(flow_ethos::FlowId("historical-owner".into())),
             past: flow_ethos::Past(vec![]),
@@ -7252,7 +7272,7 @@ printf 'cccccc\n'
             delivery: flow_ethos::Delivery::Queue,
             message: signal_flow::Message::Soft(signal_flow::Request::Order("leave queued".into())),
         }];
-        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address,
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![]),
@@ -7833,7 +7853,7 @@ printf 'cccccc\n'
             topic: flow_ethos::Topic("message".into()),
             model: Model::Sol,
         };
-        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: recipient.clone(),
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![]),
@@ -7924,7 +7944,7 @@ printf 'cccccc\n'
             topic: flow_ethos::Topic("message".into()),
             model: Model::Sol,
         };
-        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: recipient.clone(),
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![]),
@@ -8138,7 +8158,7 @@ printf 'cccccc\n'
         );
         let node = fixture.node();
         fixture.register_with(FlowLifecycle::Active);
-        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: signal_flow::Address {
                 aspect: signal_flow::Aspect::Mind,
                 topic: signal_flow::Topic("core".into()),
@@ -8574,6 +8594,7 @@ printf 'cccccc\n'
     #[test]
     fn metaflows_resolve_their_own_workspace_or_the_nexus_source_root() {
         use crate::launching::ResolvesLaunchRoot as _;
+        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
         use crate::store::{ConfiguresFlowStore as _, ManagesMetaflowState as _};
         let fixture = NexusFixture::new();
         let first = fixture.staged_launch("workspace-first", None).profile;
@@ -8582,6 +8603,7 @@ printf 'cccccc\n'
         fs::create_dir(&own_root).unwrap();
         let declaration =
             |profile: &LaunchProfile, root_option| meta_signal_flow::ConfigureMetaflow {
+                role: profile.address.fixture_role(),
                 effort: meta_signal_flow::Effort::Default,
                 address: profile.address.clone(),
                 root_option,
@@ -8595,18 +8617,24 @@ printf 'cccccc\n'
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
             };
+        let declarations = vec![
+            declaration(
+                &first,
+                Some(meta_signal_flow::Root(
+                    own_root.to_string_lossy().into_owned(),
+                )),
+            ),
+            declaration(&second, None),
+        ];
         fixture
             .nexus
             .store
-            .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![
-                declaration(
-                    &first,
-                    Some(meta_signal_flow::Root(
-                        own_root.to_string_lossy().into_owned(),
-                    )),
-                ),
-                declaration(&second, None),
-            ]))
+            .configure_change(declarations.fixture_domains())
+            .unwrap();
+        fixture
+            .nexus
+            .store
+            .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
             .unwrap();
         assert_eq!(
             fixture.nexus.launch_root(&first.address).unwrap().0,
@@ -8628,15 +8656,13 @@ printf 'cccccc\n'
 
     #[test]
     fn invalid_metaflow_workspace_is_refused_before_launch_reservation_or_native_artifacts() {
+        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
         use crate::store::{ManagesMetaflowState as _, ReadsLaunchAttempt as _};
         let fixture = NexusFixture::new();
         let staged = fixture.staged_launch("invalid-workspace", None);
         let invalid = fixture.directory.path().join("absent-workspace");
-        fixture
-            .nexus
-            .store
-            .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![
-                meta_signal_flow::ConfigureMetaflow {
+        let declarations = vec![meta_signal_flow::ConfigureMetaflow {
+                    role: staged.profile.address.fixture_role(),
                     effort: meta_signal_flow::Effort::Default,
                     address: staged.profile.address.clone(),
                     leave_outs: signal_flow::LeaveOuts(Vec::new()),
@@ -8651,8 +8677,10 @@ printf 'cccccc\n'
                     refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                     purpose: meta_signal_flow::Purpose(String::new()),
                     records: meta_signal_flow::Records(vec![]),
-                },
-            ]))
+                }];
+        fixture.nexus.store.configure_change(declarations.fixture_domains())
+            .expect("fixture names are registered");
+        fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
             .expect("invalid workspace declaration is stored as configuration");
 
         assert_eq!(
@@ -9474,7 +9502,7 @@ printf 'cccccc\n'
         fixture.register_predecessor("fac697");
         let mut refused = fixture.staged_launch("refused-request", Some("fac697"));
         use crate::store::metaflow::SeedsMetaflow;
-        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: refused.profile.address.clone(),
             state: flow_ethos::State::Awake(flow_ethos::FlowId("fac697".into())),
             past: flow_ethos::Past(vec![]),
@@ -9801,7 +9829,8 @@ printf 'cccccc\n'
         use crate::sending::SendsRequests;
         use crate::store::ReadsFlowMemory;
         use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
-        use signal_flow::{Address, Message, Metaflow, Model, Request, SendRequest, SentBy};
+        use signal_flow::{Address, Message, Model, Request, SendRequest, SentBy};
+        use flow_ethos::Metaflow;
         let fixture = NexusFixture::new();
         bind_existing_caller(&fixture, "a001", "pane-1");
         fixture.set_agents(vec![codex_agent_in("pane-1", "terminal-pane-1")]);
@@ -9949,7 +9978,7 @@ printf 'cccccc\n'
         let recipient = at("resultRecipient");
         let stranger = at("resultStranger");
         for address in [&sender, &recipient, &stranger] {
-            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
                 address: address.clone(),
                 state: State::Asleep,
                 past: flow_ethos::Past(vec![]),
@@ -10024,7 +10053,7 @@ printf 'cccccc\n'
         let sender = at("archiveQuestionSender");
         let recipient = at("archiveQuestionRecipient");
         for address in [&sender, &recipient] {
-            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
                 address: address.clone(),
                 state: State::Asleep,
                 past: flow_ethos::Past(vec![]),
@@ -10152,7 +10181,7 @@ printf 'cccccc\n'
         let sender = at("taskSender");
         let recipient = at("taskRecipient");
         for address in [&sender, &recipient] {
-            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
                 address: address.clone(),
                 state: State::Asleep,
                 past: flow_ethos::Past(vec![]),
@@ -10238,6 +10267,7 @@ printf 'cccccc\n'
     #[test]
     fn a_launch_is_composed_from_the_declaration_or_refused_undeclared() {
         use crate::sending::LaunchesDeclared;
+        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
         use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow, ConfigureModel};
         use signal_flow::{Address, LaunchRequest, Model};
         let fixture = NexusFixture::new();
@@ -10246,11 +10276,8 @@ printf 'cccccc\n'
             topic: flow_ethos::Topic("publisher".into()),
             model: Model::Terra,
         };
-        assert!(matches!(
-            fixture
-                .nexus
-                .dispatch_meta(meta_signal_flow::Input::Configure(
-                    ConfigurationChange::Metaflows(vec![ConfigureMetaflow {
+        let declarations = vec![ConfigureMetaflow {
+                        role: declared.fixture_role(),
                         effort: meta_signal_flow::Effort::Default,
                         leave_outs: signal_flow::LeaveOuts(Vec::new()),
                         root_option: None,
@@ -10269,7 +10296,20 @@ printf 'cccccc\n'
                         records: meta_signal_flow::Records(vec![meta_signal_flow::RecordPath(
                             "flows/a68420/vision/flow.md".into()
                         )]),
-                    }])
+                    }];
+        assert!(matches!(
+            fixture
+                .nexus
+                .dispatch_meta(meta_signal_flow::Input::Configure(
+                    declarations.fixture_domains()
+                )),
+            meta_signal_flow::Output::Configured(_)
+        ));
+        assert!(matches!(
+            fixture
+                .nexus
+                .dispatch_meta(meta_signal_flow::Input::Configure(
+                    ConfigurationChange::Metaflows(declarations)
                 )),
             meta_signal_flow::Output::Configured(_)
         ));
@@ -10349,7 +10389,7 @@ printf 'cccccc\n'
         fixture.register_with(FlowLifecycle::Active);
         {
             use crate::store::metaflow::SeedsMetaflow;
-            fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+            fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
                 address: declared.clone(),
                 state: flow_ethos::State::Awake(fixture.node().flow_id),
                 past: flow_ethos::Past(vec![]),

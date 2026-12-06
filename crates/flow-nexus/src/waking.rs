@@ -63,8 +63,9 @@ use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use meta_signal_flow::Continuity;
 use signal_flow::{
     Address, DeliveryId, FlowId, FlowNode, HarnessKind, HerdrRouteSelection, LaunchProfile,
-    Metaflow, NativePrompt, Origin, Output, QueueEntry,
+    NativePrompt, Origin, Output, QueueEntry,
 };
+use flow_ethos::Metaflow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 

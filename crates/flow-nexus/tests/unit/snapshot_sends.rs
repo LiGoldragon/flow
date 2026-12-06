@@ -68,7 +68,7 @@ fn snapshot_sends_is_a_cursor_filtered_public_snapshot_and_then_eof() {
     let sender = address(Aspect::Field, "snapshotSender", Model::Luna);
     let recipient = address(Aspect::Mind, "snapshotRecipient", Model::Sol);
     use crate::store::metaflow::SeedsMetaflow;
-    fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: recipient.clone(),
         state: flow_ethos::State::Asleep,
         past: flow_ethos::Past(vec![]),

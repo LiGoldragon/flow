@@ -321,7 +321,7 @@ fn reminder_admission_waits_for_handover_gate_before_commit() {
     use signal_flow::{Message, Request};
     let fixture = NexusFixture::new();
     let address = address();
-    fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId("fixture-seat".into())),
         past: flow_ethos::Past(vec![]),
@@ -374,7 +374,7 @@ fn reminder_snapshot_closed_before_admission_creates_no_notice() {
     use signal_flow::{Message, Request};
     let fixture = NexusFixture::new();
     let address = address();
-    fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId("predecessor".into())),
         past: flow_ethos::Past(vec![]),
@@ -543,7 +543,8 @@ fn runtime_discovery_warns_once_across_later_ticks_and_window_reopening() {
     use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
     use crate::store::{ManagesMetaflowState, SeedsRole};
     use meta_signal_flow::{ConfigurationChange, ConfigureThreshold, HandoverPolicy};
-    use signal_flow::{Address, Aspect, CallerIdentity, Metaflow, Model};
+    use signal_flow::{Address, Aspect, CallerIdentity, Model};
+    use flow_ethos::Metaflow;
     let fixture = NexusFixture::new();
     let address = Address {
         aspect: Aspect::Mind,
@@ -660,7 +661,8 @@ fn green_keep_preserves_the_once_only_warning_witness() {
     use crate::store::metaflow::SeedsMetaflow;
     use crate::store::{ManagesMetaflowState, SeedsRole};
     use meta_signal_flow::{ConfigurationChange, ConfigureThreshold, HandoverPolicy};
-    use signal_flow::{Address, Aspect, CallerIdentity, Known_Data, Metaflow, Model, Touch};
+    use signal_flow::{Address, Aspect, CallerIdentity, Known_Data, Model, Touch};
+    use flow_ethos::Metaflow;
     let fixture = NexusFixture::new();
     let address = Address {
         aspect: Aspect::Mind,

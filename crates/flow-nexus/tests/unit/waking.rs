@@ -28,9 +28,10 @@ use crate::waking::{
 use flow_ethos::{Delivery, State};
 use signal_flow::{
     Address, Aspect, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind,
-    HerdrRoute, HerdrRouteSelection, LaunchProfile, Message, Metaflow, Model, NativeLaunchBinding,
+    HerdrRoute, HerdrRouteSelection, LaunchProfile, Message, Model, NativeLaunchBinding,
     NativeLaunchIntent, Origin, QueueEntry, Request, SentBy,
 };
+use flow_ethos::Metaflow;
 use std::fs;
 
 pub(super) fn address(model: Model) -> Address {
@@ -126,11 +127,8 @@ fn maintain_at_root(
     root_option: Option<meta_signal_flow::Root>,
     with_prompt: bool,
 ) {
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![
-            meta_signal_flow::ConfigureMetaflow {
+    let declarations = vec![meta_signal_flow::ConfigureMetaflow {
+                role: address.fixture_role(),
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 root_option,
@@ -151,19 +149,18 @@ fn maintain_at_root(
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
-            },
-        ]))
+            }];
+    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared Maintained");
 }
 
 /// Declares the permaflow at `address` OneShot with the fixture's modules,
 /// beside every other declaration.
 pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Permaflow(
-            meta_signal_flow::ConfigureMetaflow {
+    let declaration = meta_signal_flow::ConfigureMetaflow {
+                role: address.fixture_role(),
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 root_option: None,
@@ -181,8 +178,10 @@ pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
-            },
-        ))
+            };
+    fixture.nexus.store.configure_change(std::slice::from_ref(&declaration).fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Permaflow(declaration))
         .expect("the permaflow is declared");
 }
 
@@ -197,11 +196,8 @@ pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) 
     ) {
         return;
     }
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Permaflow(
-            meta_signal_flow::ConfigureMetaflow {
+    let declaration = meta_signal_flow::ConfigureMetaflow {
+                role: profile.address.fixture_role(),
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 root_option: None,
@@ -222,8 +218,10 @@ pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) 
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
-            },
-        ))
+            };
+    fixture.nexus.store.configure_change(std::slice::from_ref(&declaration).fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Permaflow(declaration))
         .expect("the launched permaflow is declared");
 }
 
@@ -8196,7 +8194,7 @@ fn stale_successor_reservations_are_settled_before_unlinking() {
     ] {
         let launch = fixture.staged_launch(id, predecessor);
         let address = launch.profile.address.clone();
-        fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: address.clone(),
             state: State::Asleep,
             past: flow_ethos::Past(vec![flow_ethos::FlowId("abc123".into())]),
@@ -8258,7 +8256,7 @@ fn legacy_exit_keeps_rejected_native_only_cohort_until_proof() {
     let launch = fixture.staged_launch("old-exit-native", None);
     let address = launch.profile.address.clone();
     let id = launch.profile.launch_request_id.clone();
-    fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: address.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
@@ -8326,7 +8324,7 @@ fn issued_emergency_refresh_keeps_its_request_across_refusal_and_release() {
     let launch = fixture.staged_launch("old-emergency-refresh", Some("abc123"));
     declare_launched(&fixture, &launch.profile);
     let address = launch.profile.address.clone();
-    let metaflow = signal_flow::Metaflow {
+    let metaflow = flow_ethos::Metaflow {
         address: address.clone(),
         state: State::Awake(flow_ethos::FlowId("abc123".into())),
         past: flow_ethos::Past(vec![]),
@@ -8412,11 +8410,8 @@ fn a_start_starts_no_other_models_seat_first() {
         .store
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
     let world = fixture.fresh_claude_world();
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![
-            meta_signal_flow::ConfigureMetaflow {
+    let declarations = vec![meta_signal_flow::ConfigureMetaflow {
+                role: address(Model::Sol).fixture_role(),
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 root_option: None,
@@ -8434,8 +8429,10 @@ fn a_start_starts_no_other_models_seat_first() {
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
-            },
-        ]))
+            }];
+    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
         .expect("the Sol metaflow is declared");
     let mut primary = crate::composition::tests::fixture_profile();
     primary.launch_request_id = signal_flow::LaunchRequestId("primary-request".into());
@@ -8753,6 +8750,7 @@ fn a_simplified_answer_uses_bound_transcript_b_and_never_hook_a() {
 }
 
 use crate::generated::memory::SeatActivity::{Resting, Working};
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 fn family(
     fixture: &NexusFixture,
@@ -9521,7 +9519,7 @@ fn check_fresh_receipt(late: bool) {
     let calls = fixture.herdr_for_replacement(0);
     let mut launch = fixture.staged_launch("fresh-cohort-proof", None);
     let at = launch.profile.address.clone();
-    fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: at.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
@@ -9665,7 +9663,7 @@ fn boot_refuses_a_legacy_parked_wake_before_native_effect() {
     let launch = fixture.staged_launch("parked-cut", None);
     declare_launched(&fixture, &launch.profile);
     let at = launch.profile.address.clone();
-    fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
         address: at.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),

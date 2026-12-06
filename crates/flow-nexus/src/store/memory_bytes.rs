@@ -379,7 +379,7 @@ mod frozen {
     pub(super) struct AddressHold {
         pub(super) flow_id: String,
         pub(super) address: Address,
-        pub(super) found: Option<signal_flow::Metaflow>,
+        pub(super) found: Option<flow_ethos::Metaflow>,
     }
 }
 

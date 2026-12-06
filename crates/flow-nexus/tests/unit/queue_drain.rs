@@ -28,9 +28,10 @@ use flow_ethos::Delivery;
 use flow_ethos::State;
 use meta_signal_flow::{ProcessIdentity, ResolverIdentity};
 use signal_flow::{
-    Address, Aspect, Event, Message, Metaflow, Model, NativeStop, Output, QueueEntry, Report_Data,
+    Address, Aspect, Event, Message, Model, NativeStop, Output, QueueEntry, Report_Data,
     Request, SentBy,
 };
+use flow_ethos::Metaflow;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TestRequest {

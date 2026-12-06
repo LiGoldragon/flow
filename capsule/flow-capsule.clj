@@ -748,9 +748,10 @@
   (let [line (first (filter #(str/starts-with? % "Configure.Metaflows.")
                             (str/split-lines (slurp (fs/file libexec "configure.datom")))))]
     (reduce (fn [configuration [address root]]
+              ;; the row's name stands between its Address and its workspace
               (str/replace-first configuration
-                                 (str "{ " address " None ")
-                                 (str "{ " address " Some.«" root "» ")))
+                                 (re-pattern (str "(\\{ " (java.util.regex.Pattern/quote address) " \\S+ )None "))
+                                 (fn [[_ head]] (str head "Some.«" root "» "))))
             line
             workspaces)))
 
@@ -784,7 +785,7 @@
   "The low-level StartProfile for a declared capsule seat, without a predecessor.
   Its workspace is resolved by the server from the actual declaration."
   [lines addr prompt request-id]
-  (let [[_ _ _ system prompt-modules kind tool-set _ _ purpose _ effort]
+  (let [[_ _ _ _ system prompt-modules kind tool-set _ _ purpose _ effort]
         (declared-seat (configuration-line lines "Metaflows") addr)
         model-role (last (address-items addr))
         model-name (some (fn [node]
@@ -1281,7 +1282,7 @@
 (defn seat-declaration
   "The FlowKind and continuity declared at an Address."
   [metaflows-line addr]
-  (when-let [[_ _ _ _ _ kind _ continuity] (declared-seat metaflows-line addr)]
+  (when-let [[_ _ _ _ _ _ kind _ continuity] (declared-seat metaflows-line addr)]
     [(str kind) (str continuity)]))
 
 ;; ---------------------------------------------------------------- capsule life
@@ -1736,7 +1737,7 @@
   the rest of the capsule declaration intact."
   [line addr]
   (let [seat (re-pattern (str "\\{\\s+" (java.util.regex.Pattern/quote addr)
-                              "\\s+None\\s+\\[[^\\]]*\\]\\s+\\[\\s*(spirit:knowing:0)(?=\\s|\\])"))
+                              "\\s+\\S+\\s+None\\s+\\[[^\\]]*\\]\\s+\\[\\s*(spirit:knowing:0)(?=\\s|\\])"))
         match (re-matcher seat line)]
     (when-not (.find match)
       (throw (ex-info "the capsule's knowing module is not declared for the seat" {:address addr})))
@@ -1982,6 +1983,25 @@
 
 (def codex-secondary "{ Mind test Sol }")
 (def asleep-primary "{ Psyche test Fable }")
+
+(defn faculty-name
+  "The name a row carries after its Address: the role of its aspect
+  (Psyche Design, Mind Code, Field Operation), its domain the topic with its
+  first letter capitalised, characters that cannot stand in a word dropped
+  and the next letter capitalised, then the Model word. { Mind test Sol }
+  is Code.TestSol."
+  [address]
+  (let [[aspect topic model] (rest (re-matches #"\{ (\w+) (\S+) (\w+) \}" address))
+        role ({"Psyche" "Design" "Mind" "Code" "Field" "Operation"} aspect)
+        words (remove str/blank? (str/split topic #"[^A-Za-z0-9]+"))
+        domain (str (apply str (map #(str (str/upper-case (subs % 0 1)) (subs % 1)) words)) model)]
+    (str role "." domain)))
+
+(defn faculty-domain
+  "The domain word of an Address's name: { Mind test Sol } is TestSol."
+  [address]
+  (second (str/split (faculty-name address) #"\.")))
+
 ;; The margin ruled for the counters: the old maximum plus this.
 (def counter-margin 10000)
 ;; The night's seat count the window is extrapolated to.
@@ -2006,9 +2026,9 @@
   (str/replace line #"\s*\]\s*$" (java.util.regex.Matcher/quoteReplacement (str " " (str/join " " entries) " ]"))))
 
 (def permaflow-leave-outs
-  "A permaflow entry's head up to its leave-outs: its Address, its
-  workspace, then the leave-out vector 0.55.0 places after it."
-  #"(\{ \{ ((?:Psyche|Mind|Field) [^}]+) \} (?:None|Some\.\S+) )\[([^\]]*)\] ")
+  "A permaflow entry's head up to its leave-outs: its Address, its name,
+  its workspace, then the leave-out vector 0.55.0 places after it."
+  #"(\{ \{ ((?:Psyche|Mind|Field) [^}]+) \} \S+ (?:None|Some\.\S+) )\[([^\]]*)\] ")
 
 (defn split-leave-outs
   "A Metaflows line as a Nexus before 0.55.0 reads it: each entry's
@@ -2029,31 +2049,39 @@
   "The takeover's declarations from the capsule's Configure lines: every
   seat it keeps Awake is Maintained, a Codex Sol on the Codex
   Haiku's model, leaving out what the Codex Terra does, and a OneShot
-  Fable that stays down are added. :old omits DefaultMinutes, which the
-  old Nexus does not know, omits HerdrConfigRoot from its Nexus declaration,
-  and gives it the leave-outs as a LeaveOuts family of their own; :replay
-  is every line, in the file's order."
+  Fable that stays down are added, each with its name, whose domain words
+  a Configure.Domains line registers just before the Metaflows line. :old
+  omits DefaultMinutes, Domains and the names, which the old Nexus does not
+  know, omits HerdrConfigRoot from its Nexus declaration, and gives it the
+  leave-outs as a LeaveOuts family of their own; :replay is every line, in
+  the file's order."
   [lines]
   (let [codex-model (some #(second (re-find #"\{ Terra (\S+) \}" %)) lines)
-        terra-leave-outs (or (some #(second (re-find #"\{ \{ Mind test Terra \} None (\[[^\]]*\])" %)) lines)
+        terra-leave-outs (or (some #(second (re-find #"\{ \{ Mind test Terra \} \S+ None (\[[^\]]*\])" %)) lines)
                              "[]")
+        added-domains (str "Configure.Domains.[ " (faculty-domain codex-secondary) " "
+                           (faculty-domain asleep-primary) " ]")
         line-of (fn [line]
                   (cond
                     (str/starts-with? line "Configure.Metaflows.")
                     (append-entries (str/replace line " OneShot Automatic «" " Maintained Automatic «")
-                                    [(str "{ " codex-secondary " None " terra-leave-outs " [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }")
-                                     (str "{ " asleep-primary " None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }")])
+                                    [(str "{ " codex-secondary " " (faculty-name codex-secondary) " None " terra-leave-outs " [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }")
+                                     (str "{ " asleep-primary " " (faculty-name asleep-primary) " None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }")])
                     (and codex-model (str/starts-with? line "Configure.Models."))
                     (append-entries line [(str "{ Sol " codex-model " }")])
                     :else line))
-        replay (mapv line-of lines)]
+        replay (vec (mapcat #(if (str/starts-with? % "Configure.Metaflows.")
+                               [added-domains (line-of %)]
+                               [(line-of %)])
+                            lines))]
     {:old (->> replay
-               (remove #(str/starts-with? % "Configure.DefaultMinutes."))
+               (remove #(or (str/starts-with? % "Configure.DefaultMinutes.")
+                            (str/starts-with? % "Configure.Domains.")))
                (mapcat #(if (str/starts-with? % "Configure.Metaflows.")
                           (let [[leave-outs metaflows] (split-leave-outs %)]
                             [leave-outs
                              (-> metaflows
-                                 (str/replace #"(\{ \{ (?:Psyche|Mind|Field) [^}]+ \}) None " "$1 ")
+                                 (str/replace #"(\{ \{ (?:Psyche|Mind|Field) [^}]+ \}) \S+ None " "$1 ")
                                  (str/replace " OneShot Automatic " " OnDemand Automatic ")
                                  (str/replace " [] Default }" " [] }"))])
                           [(if (str/starts-with? % "Configure.Nexus.")

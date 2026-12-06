@@ -435,11 +435,15 @@ configured endpoint lists, or a Claude model's full name as its transcript
 records it (`claude-haiku-5-5`); a launch naming an alias (`haiku`) or a
 suffixed name (`claude-opus-5-5[1m]`) is `StartRejected.CompositionRefused`.
 A permaflow is one definition: its declaration (`Configure.Permaflow`, or
-an entry of `Metaflows`) carries, after its workspace, the leave-outs its
-flows start without, of the harness its Model runs on, then its
+an entry of `Metaflows`) carries, after its Address, its name, then its
+workspace, then the leave-outs its flows start without, of the harness its
+Model runs on, then its
 `SystemModules`, composed into the system prompt, and its `PromptModules`,
 composed into the first prompt,
-`{ { Psyche flow Opus } None [ SkillTool WorkflowTool ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }`;
+`{ { Psyche flow Opus } Design.FlowOpus None [ SkillTool WorkflowTool ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }`;
+the row's second field, `Design.FlowOpus`, is the faculty's name, a Role
+carrying a Domain, and its domain word is registered with
+`Configure.Domains.[ FlowOpus ]` before the Configure that declares it;
 one naming a leave-out of the other harness is refused
 `UnknownFeature.<leave-out>` while that harness is known (the Model's
 native model configured, a Nexus declared). A Start takes its own

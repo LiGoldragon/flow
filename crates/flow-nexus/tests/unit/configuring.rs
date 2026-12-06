@@ -307,7 +307,7 @@ struct OtherRows {
     models: Vec<ConfigureModel>,
     thresholds: Vec<ConfigureThreshold>,
     flow: Option<FlowNode>,
-    metaflows: Vec<signal_flow::Metaflow>,
+    metaflows: Vec<flow_ethos::Metaflow>,
     message_bound: bool,
     message_locked: bool,
 }
@@ -383,14 +383,16 @@ fn configures_nothing(
     );
 }
 
-/// A permaflow at `address` with `leave_outs`, a versioned system module
-/// and nothing else.
+/// A permaflow at `address` with `leave_outs`, a versioned system module,
+/// the Address's fixture name and nothing else.
 pub(crate) fn permaflow(
     address: Address,
     leave_outs: Vec<signal_flow::LeaveOut>,
 ) -> ConfigureMetaflow {
+    use crate::store::faculty_fixture::NamesFixtureFaculty;
     ConfigureMetaflow {
         effort: meta_signal_flow::Effort::Default,
+        role: address.fixture_role(),
         address,
         root_option: None,
         leave_outs: signal_flow::LeaveOuts(leave_outs),
@@ -1321,6 +1323,10 @@ fn amend_world() -> (
         vec![signal_flow::LeaveOut::ClaudeMd],
     );
     beta.purpose = meta_signal_flow::Purpose("Beta fixed".into());
+    {
+        use crate::store::faculty_fixture::RegistersFixtureNames;
+        configures(&nexus, [alpha.clone(), beta.clone()].fixture_domains());
+    }
     for declared in [&alpha, &beta] {
         configures(&nexus, ConfigurationChange::Permaflow(declared.clone()));
     }
@@ -2569,21 +2575,21 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
 }
 
 /// The faculty directory (item 2 of the night of 5 December 2026): a
-/// FacultyId for every present Address, a name and a next model held beside
-/// it, the Address staying the storage key.
+/// FacultyId for every declared Address, the name its declaration gives and
+/// a next model held beside it, the Address staying the storage key.
 mod faculty_directory {
     use super::{amend_world, configure, configures, ConfiguredStore};
     use crate::store::faculties::{AdmitsIncarnationModel, ReadsFaculties};
     use crate::store::effort_configuration::ReadsEffort;
     use crate::store::NamesConfiguredModel;
     use crate::{Dispatches, RunningNexus};
-    use flow_ethos::{Domain, Faculty, Role, Target, VariantName};
+    use flow_ethos::{Domain, FacultyDirectoryEntry, Role, Target, VariantName};
     use meta_signal_flow::{
         ConfigurationChange, ConfigureModel, ConfigureRefusal, Output as MetaResponse,
     };
     use signal_flow::{Address, Model};
 
-    fn faculties(nexus: &RunningNexus) -> Vec<Faculty> {
+    fn faculties(nexus: &RunningNexus) -> Vec<FacultyDirectoryEntry> {
         let MetaResponse::FacultyDirectory(directory) =
             nexus.dispatch_meta(meta_signal_flow::Input::Faculties)
         else {
@@ -2592,7 +2598,7 @@ mod faculty_directory {
         directory.directory.0
     }
 
-    fn faculty_at(nexus: &RunningNexus, address: &Address) -> Faculty {
+    fn faculty_at(nexus: &RunningNexus, address: &Address) -> FacultyDirectoryEntry {
         faculties(nexus)
             .into_iter()
             .find(|faculty| &faculty.address == address)
@@ -2618,15 +2624,17 @@ mod faculty_directory {
         );
     }
 
-    /// Every declared Address has one faculty from the first open on, with
-    /// no name and the Address's own model, and a reopen keeps its id.
+    /// Every declared Address has one faculty, under the name its
+    /// declaration gives and with the Address's own model, and a reopen
+    /// keeps its id.
     #[test]
-    fn every_present_address_has_one_faculty_and_a_reopen_keeps_its_id() {
+    fn every_declared_address_has_one_named_faculty_and_a_reopen_keeps_its_id() {
         let (fixture, nexus, alpha, beta) = amend_world();
         let held = faculties(&nexus);
+        assert_eq!(held.len(), 2, "a faculty for each declaration, and none else");
         for declared in [&alpha, &beta] {
             let faculty = faculty_at(&nexus, &declared.address);
-            assert_eq!(faculty.role_option, None);
+            assert_eq!(faculty.role, declared.role);
             assert!(faculty.former.0.is_empty());
             assert_eq!(faculty.model, declared.address.model);
             assert_eq!(faculty.codex_server_option, None);
@@ -2664,8 +2672,8 @@ mod faculty_directory {
         );
         let renamed = faculty_at(&nexus, &beta.address);
         assert_eq!(renamed.faculty_id, id);
-        assert_eq!(renamed.role_option, Some(name("Code.Trial")));
-        assert_eq!(renamed.former.0, vec![name("Design.Trial")]);
+        assert_eq!(renamed.role, name("Code.Trial"));
+        assert_eq!(renamed.former.0, vec![beta.role.clone(), name("Design.Trial")]);
         for target in [
             Target::Addressed(beta.address.clone()),
             Target::Named(name("Design.Trial")),
@@ -2705,19 +2713,141 @@ mod faculty_directory {
         // left can be taken back by it.
         drop(nexus);
         let reopened = ConfiguredStore::open(&fixture);
+        // The open follows the declarations, and Rename wrote the new name
+        // into beta's: the name stands.
+        assert_eq!(faculty_at(&reopened, &beta.address).role, name("Code.Trial"));
         configures(
             &reopened,
             rename(Target::Named(name("Code.Trial")), name("Design.Trial")),
         );
         let back = faculty_at(&reopened, &beta.address);
         assert_eq!(back.faculty_id, id);
-        assert_eq!(back.role_option, Some(name("Design.Trial")));
-        assert_eq!(back.former.0, vec![name("Code.Trial")]);
+        assert_eq!(back.role, name("Design.Trial"));
+        assert_eq!(back.former.0, vec![beta.role.clone(), name("Code.Trial")]);
         assert_eq!(
             Role::Design(Domain::System).to_string(),
             "Design.System",
             "a fixed name prints as written"
         );
+    }
+
+    fn trial(topic: &str) -> meta_signal_flow::ConfigureMetaflow {
+        super::permaflow(
+            Address {
+                aspect: signal_flow::Aspect::Mind,
+                topic: flow_ethos::Topic(topic.into()),
+                model: Model::Sol,
+            },
+            Vec::new(),
+        )
+    }
+
+    /// The names a Configure declares are checked whole before anything is
+    /// written: a name never registered, one name given twice, and a name
+    /// another faculty holds are each refused, and the directory stays as
+    /// it was.
+    #[test]
+    fn declared_names_are_checked_whole_before_anything_is_written() {
+        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+        use meta_signal_flow::ConfigureMetaflow;
+        let (_fixture, nexus, alpha, beta) = amend_world();
+        let before = faculties(&nexus);
+        let gamma = trial("atomicTrialGamma");
+        let delta = trial("atomicTrialDelta");
+        refused(
+            &nexus,
+            ConfigurationChange::Permaflow(gamma.clone()),
+            ConfigureRefusal::NameUnregistered(gamma.address.fixture_domain()),
+        );
+        configures(&nexus, [gamma.clone(), delta.clone()].fixture_domains());
+        let given_twice = ConfigureMetaflow {
+            role: gamma.role.clone(),
+            ..delta.clone()
+        };
+        refused(
+            &nexus,
+            ConfigurationChange::Metaflows(vec![alpha.clone(), beta, gamma.clone(), given_twice]),
+            ConfigureRefusal::NameTaken(gamma.role.clone()),
+        );
+        let held = ConfigureMetaflow {
+            role: alpha.role.clone(),
+            ..gamma
+        };
+        refused(
+            &nexus,
+            ConfigurationChange::Permaflow(held),
+            ConfigureRefusal::NameTaken(alpha.role.clone()),
+        );
+        assert_eq!(faculties(&nexus), before);
+    }
+
+    /// A declaration that names a declared faculty anew renames it; the
+    /// name it leaves stays its own.
+    #[test]
+    fn a_declaration_naming_a_faculty_anew_renames_it() {
+        let (_fixture, nexus, _alpha, beta) = amend_world();
+        let id = faculty_at(&nexus, &beta.address).faculty_id;
+        configures(
+            &nexus,
+            ConfigurationChange::Permaflow(meta_signal_flow::ConfigureMetaflow {
+                role: name("Audit.System"),
+                ..beta.clone()
+            }),
+        );
+        let renamed = faculty_at(&nexus, &beta.address);
+        assert_eq!(renamed.faculty_id, id);
+        assert_eq!(renamed.role, name("Audit.System"));
+        assert_eq!(renamed.former.0, vec![beta.role.clone()]);
+    }
+
+    /// Both listings show every declared faculty by its name, in the names'
+    /// order: Awake as the flow that runs it, Asleep when none does.
+    #[test]
+    fn both_listings_show_every_declared_faculty_asleep_when_none_runs() {
+        use crate::store::metaflow::SeedsMetaflow;
+        let (_fixture, nexus, alpha, beta) = amend_world();
+        let listings = || {
+            let signal_flow::Output::Listed(listed) =
+                nexus.dispatch(signal_flow::Input::Metaflows)
+            else {
+                panic!("Metaflows lists the faculties")
+            };
+            let signal_flow::Output::ListedWithIds(with_ids) =
+                nexus.dispatch(signal_flow::Input::MetaflowsWithIds)
+            else {
+                panic!("MetaflowsWithIds lists them with their states")
+            };
+            (listed, with_ids)
+        };
+        let expected = |awake: Option<&flow_ethos::FlowId>| {
+            let mut declared = vec![(alpha.role.clone(), awake), (beta.role.clone(), None)];
+            declared.sort_by(|left, right| left.0.cmp(&right.0));
+            (
+                declared
+                    .iter()
+                    .map(|(name, _)| flow_ethos::Faculty(name.clone()))
+                    .collect::<Vec<_>>(),
+                declared
+                    .into_iter()
+                    .map(|(name, awake)| signal_flow::Metaflow {
+                        faculty: flow_ethos::Faculty(name),
+                        state: match awake {
+                            Some(flow) => flow_ethos::State::Awake(flow.clone()),
+                            None => flow_ethos::State::Asleep,
+                        },
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(listings(), expected(None));
+        let flow = flow_ethos::FlowId("123abc".into());
+        nexus.store.seed_metaflow(flow_ethos::Metaflow {
+            address: alpha.address.clone(),
+            state: flow_ethos::State::Awake(flow.clone()),
+            past: flow_ethos::Past(Vec::new()),
+            queue: flow_ethos::Queue(Vec::new()),
+        });
+        assert_eq!(listings(), expected(Some(&flow)));
     }
 
     /// NextModel changes what the faculty's next fresh thread launches on

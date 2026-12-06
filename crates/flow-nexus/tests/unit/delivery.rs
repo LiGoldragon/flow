@@ -97,7 +97,7 @@ impl NexusFixture {
             aspect: signal_flow::Aspect::Psyche,
             model_name: flow_ethos::ModelName("claude-opus-5-5".into()),
         });
-        self.nexus.store.seed_metaflow(signal_flow::Metaflow {
+        self.nexus.store.seed_metaflow(flow_ethos::Metaflow {
             address: signal_flow::Address {
                 aspect: signal_flow::Aspect::Psyche,
                 topic: flow_ethos::Topic("flow".into()),
@@ -137,7 +137,8 @@ fn working_codex_recipient(
     use crate::store::RegistersFlowIdentity as _;
     use crate::store::current_seat::RecordsCurrentSeats as _;
     use crate::store::metaflow::SeedsMetaflow as _;
-    use signal_flow::{Address, Aspect, CallerIdentity, Metaflow, Model};
+    use signal_flow::{Address, Aspect, CallerIdentity, Model};
+    use flow_ethos::Metaflow;
 
     let address = Address {
         aspect: Aspect::Mind,

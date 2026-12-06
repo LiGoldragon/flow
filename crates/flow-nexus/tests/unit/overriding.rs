@@ -22,7 +22,9 @@ use crate::store::{ManagesMetaflowState, ReadsFlowRows};
 use crate::waking::{AtStop, SleepsAndWakesSeats};
 use flow_ethos::State;
 use meta_signal_flow as meta;
-use signal_flow::{FlowLifecycle, Message, Metaflow, Model, PrivateSendResponse, Request, SentBy};
+use signal_flow::{FlowLifecycle, Message, Model, PrivateSendResponse, Request, SentBy};
+use flow_ethos::Metaflow;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 /// One override, an input at the root of the meta Signal, and its answer.
 fn overridden(fixture: &NexusFixture, input: meta::Input) -> meta::Output {
@@ -2465,11 +2467,8 @@ fn refused_parked_launch_is_terminal_and_never_reexecuted_after_release_or_resta
         let world = fixture.fresh_claude_world();
         let mut profile = seat.profile;
         profile.launch_request_id = signal_flow::LaunchRequestId("refused-parked-launch".into());
-        fixture
-            .nexus
-            .store
-            .configure_change(meta::ConfigurationChange::Metaflows(vec![
-                meta::ConfigureMetaflow {
+        let declarations = vec![meta::ConfigureMetaflow {
+                    role: at.fixture_role(),
                     effort: meta_signal_flow::Effort::Default,
                     address: at.clone(),
                     root_option: None,
@@ -2482,8 +2481,10 @@ fn refused_parked_launch_is_terminal_and_never_reexecuted_after_release_or_resta
                     refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                     purpose: meta::Purpose(String::new()),
                     records: meta::Records(vec![]),
-                },
-            ]))
+                }];
+        fixture.nexus.store.configure_change(declarations.fixture_domains())
+            .unwrap();
+        fixture.nexus.store.configure_change(meta::ConfigurationChange::Metaflows(declarations))
             .unwrap();
         overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
         assert!(matches!(

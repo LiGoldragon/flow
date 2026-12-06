@@ -132,11 +132,14 @@ impl ProjectsOldOutput for current::Output {
                 CloseRequestRejected.close_request_rejected,
             ];
             kept: [];
-            // Listed, MetaflowsObserved and MetaflowChanged carry each
-            // metaflow's queue, whose entries name their delivery by the
-            // current id, which has no old spelling. Never answered.
+            // Listed and ListedWithIds answer the current Metaflows and
+            // MetaflowsWithIds, which have no old form. MetaflowsObserved
+            // and MetaflowChanged carry each metaflow's queue, whose entries
+            // name their delivery by the current id, which has no old
+            // spelling. Never answered.
             absent: [
                 SentSeveral, Answered, UnknownFaculty, Listed, MetaflowsObserved, MetaflowChanged,
+                ListedWithIds,
             ];
         ))
     }
@@ -221,7 +224,8 @@ mod tests {
 
     #[test]
     fn the_metaflow_records_have_no_old_reply() {
-        let metaflow = current::Metaflow {
+        let faculty = current::Faculty(flow_ethos::Role::Design(flow_ethos::Domain::System));
+        let metaflow = flow_ethos::Metaflow {
             address: current::Address {
                 aspect: current::Aspect::Psyche,
                 topic: current::Topic("messageForm".into()),
@@ -232,7 +236,14 @@ mod tests {
             queue: flow_ethos::Queue(Vec::new()),
         };
         for (output, variant) in [
-            (current::Output::Listed(vec![metaflow.clone()]), "Listed"),
+            (current::Output::Listed(vec![faculty.clone()]), "Listed"),
+            (
+                current::Output::ListedWithIds(vec![current::Metaflow {
+                    faculty,
+                    state: flow_ethos::State::Asleep,
+                }]),
+                "ListedWithIds",
+            ),
             (current::Output::MetaflowsObserved(vec![metaflow.clone()]), "MetaflowsObserved"),
             (current::Output::MetaflowChanged(metaflow), "MetaflowChanged"),
         ] {

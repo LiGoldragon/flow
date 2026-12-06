@@ -15,7 +15,8 @@ use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::SeedsMetaflow;
 use crate::store::send_outcome::RecordsSendOutcomes;
 use flow_ethos::State;
-use signal_flow::{Message, Metaflow, Model, Request, SendAcceptance, SentBy};
+use signal_flow::{Message, Model, Request, SendAcceptance, SentBy};
+use flow_ethos::Metaflow;
 
 fn ask(fixture: &NexusFixture, text: &str) -> String {
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};

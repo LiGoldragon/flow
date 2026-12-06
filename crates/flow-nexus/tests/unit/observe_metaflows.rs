@@ -7,7 +7,8 @@ use crate::Dispatches;
 use crate::observe_metaflows::ObservesMetaflows;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use flow_ethos::State;
-use signal_flow::{Address, Aspect, Input, Metaflow, Model, ObserveSelection, Output};
+use signal_flow::{Address, Aspect, Input, Model, ObserveSelection, Output};
+use flow_ethos::Metaflow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
@@ -53,8 +54,11 @@ fn a_metaflow_subscriber_receives_the_list_on_open_then_each_change_once() {
     let first = undeclared("observedFirst");
     let second = undeclared("observedSecond");
     fixture.nexus.store.seed_metaflow(awake(&first, "c1a0de"));
-    let Output::Listed(listed) = fixture.nexus.dispatch(Input::Metaflows) else {
-        panic!("Metaflows lists the metaflows");
+    // Observe.Metaflows opens on every metaflow whole, undeclared ones among
+    // them; Metaflows lists the faculties alone.
+    let listed = {
+        use crate::store::metaflow_watch::WatchesMetaflows;
+        fixture.nexus.store.available_metaflows().unwrap()
     };
     assert!(listed.contains(&awake(&first, "c1a0de")), "{listed:?}");
     let disconnected = AtomicBool::new(false);
@@ -113,8 +117,9 @@ fn a_metaflow_subscriber_receives_the_list_on_open_then_each_change_once() {
         );
     });
     // A direct Observe answers the opening frame: the list as it now is.
-    let Output::Listed(now) = fixture.nexus.dispatch(Input::Metaflows) else {
-        panic!("Metaflows lists the metaflows");
+    let now = {
+        use crate::store::metaflow_watch::WatchesMetaflows;
+        fixture.nexus.store.available_metaflows().unwrap()
     };
     assert!(!now.iter().any(|metaflow| metaflow.address == first));
     assert_eq!(

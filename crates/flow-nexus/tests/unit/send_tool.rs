@@ -26,9 +26,9 @@ use crate::store::send_call::KeepsSendCalls;
 use crate::store::{AnnouncesLaunchChanges, RecordsFlowLifecycle, RegistersFlowIdentity};
 use flow_ethos::State;
 use signal_flow::{
-    Address, Aspect, CallerIdentity, FlowNode, HerdrRoute, HerdrRouteSelection, Message, Metaflow,
-    Model, QueueEntry, Request, SentBy,
+    Address, Aspect, CallerIdentity, FlowNode, HerdrRoute, HerdrRouteSelection, Message, Model, QueueEntry, Request, SentBy,
 };
+use flow_ethos::Metaflow;
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,

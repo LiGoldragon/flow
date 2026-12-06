@@ -2112,7 +2112,7 @@ fn an_orphaned_replacement_cannot_take_over_a_down_seats_reap() {
     // was put to sleep.
     {
         let store = &fixture.nexus.store;
-        store.seed_metaflow(signal_flow::Metaflow {
+        store.seed_metaflow(flow_ethos::Metaflow {
             address: at.clone(),
             state: flow_ethos::State::Awake(FlowId("abc123".into())),
             past: flow_ethos::Past(vec![]),

@@ -131,17 +131,17 @@
 (let [lines [(flow-capsule/fill "Configure.Nexus.{ /src 60 @HERDR_SESSION@ «@HERDR_CONFIG_ROOT@» }")
              "Configure.Models.[ { Opus haiku } { Terra luna } ]"
              "Configure.DefaultMinutes.30"
-             (str "Configure.Metaflows.[ { { Psyche test Opus } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"
-                  " { { Psyche test Sonnet } None [] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
-                  " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] }"
-                  " { { Mind test Terra } None [ CodexAgentsMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
+             (str "Configure.Metaflows.[ { { Psyche test Opus } Design.TestOpus None [ ClaudeMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"
+                  " { { Psyche test Sonnet } Design.TestSonnet None [] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
+                  " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] }"
+                  " { { Mind test Terra } Code.TestTerra None [ CodexAgentsMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
       {:keys [old replay]} (flow-capsule/takeover-configuration lines)
       metaflows (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") old))]
   (check "the old Nexus is not given DefaultMinutes"
          (not-any? #(clojure.string/starts-with? % "Configure.DefaultMinutes.") old))
   (check "the replay carries every old declaration and DefaultMinutes, in the file's order"
          (= (map #(subs % 0 14) replay)
-            ["Configure.Nexu" "Configure.Mode" "Configure.Defa" "Configure.Meta"]))
+            ["Configure.Nexu" "Configure.Mode" "Configure.Defa" "Configure.Doma" "Configure.Meta"]))
   (check "only the matched new Nexus receives the capsule Herdr root"
          (and (= (first replay) (first lines))
               (= (first old) "Configure.Nexus.{ /src 60 flow-testing }")))
@@ -151,12 +151,20 @@
   (check "the replay's Codex Sol leaves out what the Codex Terra does, in place"
          (clojure.string/includes?
           (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))
-          "{ { Mind test Sol } None [ CodexAgentsMd ] [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }"))
-  (check "the old declarations omit the new workspace position and the replay keeps it"
-         (and (not (clojure.string/includes? metaflows "} None ["))
+          "{ { Mind test Sol } Code.TestSol None [ CodexAgentsMd ] [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }"))
+  (check "the old declarations omit the new name and workspace positions and the replay keeps them"
+         (and (not (clojure.string/includes? metaflows " None ["))
+              (not (re-find #"\} (?:Design|Code|Operation)\." metaflows))
               (clojure.string/includes?
                (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))
-               "} None [")))
+               "} Design.TestOpus None [")))
+  (check "the replay registers the added names' domains just before the Metaflows, and the old Nexus is not given them"
+         (and (= "Configure.Domains.[ TestSol TestFable ]" (nth replay 3))
+              (not-any? #(clojure.string/starts-with? % "Configure.Domains.") old)))
+  (check "a row's name is the aspect's role and the topic's capitalised words with the Model"
+         (= ["Design.TestOpus" "Code.CodexSecondaryTerra" "Operation.AsleepPrimaryFable"]
+            (map flow-capsule/faculty-name
+                 ["{ Psyche test Opus }" "{ Mind codexSecondary Terra }" "{ Field asleep-primary Fable }"])))
   (check "the old profile retains its historical continuity name"
          (= 1 (count (re-seq #"OnDemand" metaflows))))
   (check "the asleep Fable is declared OnDemand only to the predecessor"
@@ -164,7 +172,7 @@
   (check "the replay declares the dormant Fable OneShot, without its prior wake choice"
          (let [new (first (filter #(str/starts-with? % "Configure.Metaflows.") replay))]
            (and (not (str/includes? new "OnDemand"))
-                (str/includes? new "{ { Psyche test Fable } None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }"))))
+                (str/includes? new "{ { Psyche test Fable } Design.TestFable None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }"))))
   (check "a Codex Sol is declared Maintained"
          (clojure.string/includes? metaflows "{ { Mind test Sol } [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"))
   (check "the Codex Sol runs the Codex Terra's model"
@@ -314,7 +322,7 @@
 (let [replay ["Configure.Models.[ { Opus haiku } ]"
               "Configure.Nexus.{ /src 60 }"
               "Configure.DefaultMinutes.30"
-              "Configure.Metaflows.[ { { Psyche test Opus } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] } ]"]
+              "Configure.Metaflows.[ { { Psyche test Opus } Design.TestOpus None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] } ]"]
       plan (flow-capsule/seed-plan replay "Configure.Counters.{ 3 2 1 }" "Configure.Counters.{ 2 1 0 }")
       steps (map (juxt :via :datom) plan)]
   (check "the seed declares the Nexus first, through a configuration-only Nexus"
@@ -325,7 +333,7 @@
   (check "the rest of the replay follows configuration-only, in the file's order"
          (= [[:configure-only "Configure.Models.[ { Opus haiku } ]"]
              [:configure-only "Configure.DefaultMinutes.30"]
-             [:configure-only "Configure.Metaflows.[ { { Psyche test Opus } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] } ]"]]
+             [:configure-only "Configure.Metaflows.[ { { Psyche test Opus } Design.TestOpus None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] } ]"]]
             (drop 4 steps)))
   (check "no Counters goes to a configuration-only Nexus"
          (not-any? (fn [[via datom]] (and (= via :configure-only) (str/starts-with? datom "Configure.Counters."))) steps))
@@ -434,8 +442,8 @@
           (flow-capsule/fill "Configure.Nexus.{ 60 None @HERDR_SESSION@ «@HERDR_CONFIG_ROOT@» }")))
 
 ;; Scenario 20 starts a Regular OneShot explicitly, after refusing Sends.
-(let [metaflows (str "Configure.Metaflows.[ { { Psyche test Sonnet } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
-                     " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
+(let [metaflows (str "Configure.Metaflows.[ { { Psyche test Sonnet } Design.TestSonnet None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
+                     " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
   (check "a seat's declaration reads its FlowKind and continuity"
          (= ["Regular" "OneShot"] (flow-capsule/seat-declaration metaflows "{ Psyche test Sonnet }")))
   (check "a Simplified seat reads as Simplified"
@@ -466,7 +474,7 @@
 (let [address "{ Psyche test Sonnet }"
       lines ["Configure.Models.[ { Sonnet claude-haiku-5-5 } ]"
              "Configure.ModelEfforts.[ { Sonnet High } ]"
-             (str "Configure.Metaflows.[ { " address
+             (str "Configure.Metaflows.[ { " address " Design.TestSonnet"
                   " None [] [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] "
                   "Regular Explicit.[] OneShot Automatic «Seat purpose.» [] Default } ]")]]
   (check "an explicit StartProfile starts this fresh fixture, with no predecessor or queued work"
@@ -528,12 +536,12 @@
     (println "skip | scenario 20's seat in configure.datom: no configure.datom beside this file")))
 
 (let [before (str "Configure.Metaflows.["
-                  " { { Psyche test Sonnet } None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] Default }"
-                  " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")
+                  " { { Psyche test Sonnet } Design.TestSonnet None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+                  " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")
       address "{ Psyche test Sonnet }"
       after (str "Configure.Metaflows.["
-                 " { { Psyche test Sonnet } None [ ClaudeMd ] [ vision:no-such-module-2a9116:0 ] [] Regular Default OneShot Automatic «» [] Default }"
-                 " { { Psyche test Haiku } None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")]
+                 " { { Psyche test Sonnet } Design.TestSonnet None [ ClaudeMd ] [ vision:no-such-module-2a9116:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+                 " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")]
   (check "the missing-module scenario replaces a present module for only its exact seat"
          (= after (flow-capsule/with-missing-seat-module before address)))
   (check "the missing-module scenario refuses to leave an already changed seat unchanged"

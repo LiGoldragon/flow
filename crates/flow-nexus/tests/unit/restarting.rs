@@ -37,6 +37,7 @@ use signal_flow::{
     StopRejection,
 };
 use std::{fs, path::Path, time::Duration};
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 const FLOW: &str = "abc123";
 const OLD_PANE: &str = "w1:p3";
@@ -2279,11 +2280,8 @@ fn declared_with_tools(
     root_option: Option<String>,
     tool_set: signal_flow::ToolSet,
 ) {
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![
-            meta_signal_flow::ConfigureMetaflow {
+    let declarations = vec![meta_signal_flow::ConfigureMetaflow {
+                role: address(Model::Sol).fixture_role(),
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 root_option: root_option.map(meta_signal_flow::Root),
@@ -2303,8 +2301,10 @@ fn declared_with_tools(
                 refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                 purpose: meta_signal_flow::Purpose(String::new()),
                 records: meta_signal_flow::Records(vec![]),
-            },
-        ]))
+            }];
+    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared");
 }
 
@@ -3522,9 +3522,8 @@ impl OpensSecondNexus for NexusFixture {
                 },
             ]))
             .expect("model configured");
-        opened
-            .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(vec![
-                meta_signal_flow::ConfigureMetaflow {
+        let declarations = vec![meta_signal_flow::ConfigureMetaflow {
+                    role: address(Model::Sol).fixture_role(),
                     effort: meta_signal_flow::Effort::Default,
                     leave_outs: signal_flow::LeaveOuts(Vec::new()),
                     root_option: None,
@@ -3542,8 +3541,10 @@ impl OpensSecondNexus for NexusFixture {
                     refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                     purpose: meta_signal_flow::Purpose(String::new()),
                     records: meta_signal_flow::Records(vec![]),
-                },
-            ]))
+                }];
+        opened.configure_change(declarations.fixture_domains())
+            .expect("fixture names are registered");
+        opened.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
             .expect("metaflow declared");
         crate::RunningNexus {
             native_prompt_receipt_wait: std::time::Duration::from_secs(1),
@@ -4287,7 +4288,7 @@ fn not_composed() -> Output {
     }))
 }
 
-fn new_metaflow(nexus: &crate::RunningNexus) -> signal_flow::Metaflow {
+fn new_metaflow(nexus: &crate::RunningNexus) -> flow_ethos::Metaflow {
     use crate::store::metaflow::SleepsMetaflows;
     nexus
         .store

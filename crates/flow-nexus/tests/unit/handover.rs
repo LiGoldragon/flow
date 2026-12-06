@@ -29,6 +29,7 @@ use signal_flow::{
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 /// The handover the tests leave: markdown with a heading, non-ASCII text,
 /// blank lines, indentation and a trailing blank line, so a trimmed or
@@ -173,10 +174,8 @@ fn assert_asleep_with_its_queue(
 /// The metaflow declared Maintained with abc123's modules, under
 /// `root_option`.
 fn declare(fixture: &NexusFixture, root_option: Option<String>) {
-    fixture
-        .nexus
-        .store
-        .configure_change(ConfigurationChange::Metaflows(vec![ConfigureMetaflow {
+    let declarations = vec![ConfigureMetaflow {
+            role: address(Model::Sol).fixture_role(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: root_option.map(meta_signal_flow::Root),
@@ -194,7 +193,10 @@ fn declare(fixture: &NexusFixture, root_option: Option<String>) {
             refresh_mode: meta_signal_flow::RefreshMode::Automatic,
             purpose: meta_signal_flow::Purpose(String::new()),
             records: meta_signal_flow::Records(vec![]),
-        }]))
+        }];
+    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared");
 }
 
@@ -403,10 +405,8 @@ fn a_launch_whose_root_cannot_be_resolved_is_refused_naming_its_predecessor() {
         .staged_launch("handover-compose", Some("abc123"))
         .profile;
     profile.model_name = flow_ethos::ModelName("claude-fixture".into());
-    fixture
-        .nexus
-        .store
-        .configure_change(ConfigurationChange::Metaflows(vec![ConfigureMetaflow {
+    let declarations = vec![ConfigureMetaflow {
+            role: profile.address.fixture_role(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: Some(meta_signal_flow::Root(root.clone())),
@@ -419,7 +419,10 @@ fn a_launch_whose_root_cannot_be_resolved_is_refused_naming_its_predecessor() {
             refresh_mode: meta_signal_flow::RefreshMode::Automatic,
             purpose: meta_signal_flow::Purpose(String::new()),
             records: meta_signal_flow::Records(vec![]),
-        }]))
+        }];
+    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared");
     assert_eq!(
         fixture.nexus.perform(Operation::Compose(profile.clone())),
@@ -845,10 +848,8 @@ fn one_shot_closes_without_preflighting_another_start() {
             let gone = tempfile::tempdir().unwrap();
             let root = gone.path().to_string_lossy().into_owned();
             drop(gone);
-            fixture
-                .nexus
-                .store
-                .configure_change(ConfigurationChange::Metaflows(vec![ConfigureMetaflow {
+            let declarations = vec![ConfigureMetaflow {
+                    role: address(Model::Sol).fixture_role(),
                     effort: meta_signal_flow::Effort::Default,
                     leave_outs: signal_flow::LeaveOuts(Vec::new()),
                     root_option: Some(meta_signal_flow::Root(root)),
@@ -866,7 +867,10 @@ fn one_shot_closes_without_preflighting_another_start() {
                     refresh_mode: meta_signal_flow::RefreshMode::Automatic,
                     purpose: meta_signal_flow::Purpose(String::new()),
                     records: meta_signal_flow::Records(vec![]),
-                }]))
+                }];
+            fixture.nexus.store.configure_change(declarations.fixture_domains())
+                .expect("fixture names are registered");
+            fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
                 .expect("metaflow declared");
         } else {
             leave(

@@ -11,7 +11,8 @@ use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::queue_delivery::AccountsQueueDelivery;
 use crate::store::reminder::{RecordsReminders, TASK_REMINDERS};
 use flow_ethos::{Address, Aspect, Model, Request};
-use signal_flow::{Message, Metaflow, PrivateSendResponse, QueueEntry, SentBy};
+use signal_flow::{Message, PrivateSendResponse, QueueEntry, SentBy};
+use flow_ethos::Metaflow;
 
 fn at(aspect: Aspect, topic: &str, model: Model) -> Address {
     Address {

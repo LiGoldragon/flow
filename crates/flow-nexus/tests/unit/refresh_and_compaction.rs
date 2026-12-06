@@ -26,11 +26,13 @@ use meta_signal_flow::{
     ConfigurationChange, ConfigureMetaflow, ConfigureModel, ConfigureThreshold, Continuity,
 };
 use signal_flow::{
-    Address, Aspect, CallerIdentity, FlowLifecycle, Message, Metaflow, Model, Request, Section,
+    Address, Aspect, CallerIdentity, FlowLifecycle, Message, Model, Request, Section,
     SentBy,
 };
+use flow_ethos::Metaflow;
 use std::fs;
 use std::io::Write;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 const CLAUDE_MODEL: &str = "claude-opus-5-5";
 
@@ -153,10 +155,8 @@ pub(super) fn declare_seat(
     continuity: Continuity,
     system_modules: Vec<String>,
 ) {
-    fixture
-        .nexus
-        .store
-        .configure_change(ConfigurationChange::Metaflows(vec![ConfigureMetaflow {
+    let declarations = vec![ConfigureMetaflow {
+            role: seat_address().fixture_role(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,
@@ -176,7 +176,10 @@ pub(super) fn declare_seat(
             refresh_mode: meta_signal_flow::RefreshMode::Automatic,
             purpose: meta_signal_flow::Purpose(String::new()),
             records: meta_signal_flow::Records(vec![]),
-        }]))
+        }];
+    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared");
     fixture
         .nexus
@@ -1633,12 +1636,8 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
         aspect: Aspect::Psyche,
         model_name: flow_ethos::ModelName(FABLE_MODEL.into()),
     });
-    for change in [
-        ConfigurationChange::Thresholds(vec![ConfigureThreshold {
-            model_name: flow_ethos::ModelName(FABLE_MODEL.into()),
-            refresh_threshold: meta_signal_flow::RefreshThreshold(200_000),
-        }]),
-        ConfigurationChange::Metaflows(vec![ConfigureMetaflow {
+    let declarations = vec![ConfigureMetaflow {
+            role: fable_address("core").fixture_role(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,
@@ -1655,7 +1654,18 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
             refresh_mode: meta_signal_flow::RefreshMode::Automatic,
             purpose: meta_signal_flow::Purpose(String::new()),
             records: meta_signal_flow::Records(vec![]),
+        }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
+        .expect("fixture names are registered");
+    for change in [
+        ConfigurationChange::Thresholds(vec![ConfigureThreshold {
+            model_name: flow_ethos::ModelName(FABLE_MODEL.into()),
+            refresh_threshold: meta_signal_flow::RefreshThreshold(200_000),
         }]),
+        ConfigurationChange::Metaflows(declarations),
         ConfigurationChange::Models(vec![ConfigureModel {
             model: Model::Fable,
             native: meta_signal_flow::Native(FABLE_MODEL.into()),

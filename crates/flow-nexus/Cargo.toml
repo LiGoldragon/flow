@@ -50,6 +50,10 @@ signal-flow.workspace = true
 signal-flow-076 = { package = "signal-flow", path = "../../../ordinary-076" }
 # Ordinary 0.79, the form written before a message named no priority: signal-flow 5bb4953c at this path.
 signal-flow-079 = { package = "signal-flow", path = "../../../ordinary-079", features = ["datom"] }
+# Meta 0.118, the meta contract Flow 0.78 spoke, and ordinary 0.81, the signal-flow it was built on
+# (meta-signal-flow 4530588a and signal-flow 5141bf4c at these paths): the retained meta 0.118 entrance.
+retained-meta-118 = { package = "meta-signal-flow", path = "../../../meta-118", default-features = false }
+signal-flow-081 = { package = "signal-flow", path = "../../../ordinary-081" }
 # Curriculum's wire: the frames Flow asks the Curriculum Nexus for a launch's context.
 signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "0712f352d8e31ea0f8b009fff07a7f62e2d88db9", features = ["datom"] }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "6d4eb74", default-features = false }

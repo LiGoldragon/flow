@@ -4,6 +4,7 @@
 use crate::caller::IdentifiesPeer;
 use crate::connection_adapter::AdaptsDecodedConnection;
 use crate::incumbent_meta::EncodesIncumbentReply;
+use crate::retained_meta_118::EncodesMeta118Reply;
 use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
 use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
 use crate::retained_ordinary::{
@@ -23,6 +24,7 @@ pub(super) enum SignalEntrance {
     Direct,
     Tagged,
     IncumbentMeta,
+    Meta118,
     Ordinary076,
     TaggedOrdinary076,
     Ordinary079,
@@ -81,7 +83,9 @@ impl CarriesEntranceReplies for SignalEntrance {
     ) -> Result<(), String> {
         match self {
             Self::Direct => peer.write_response(output),
-            Self::IncumbentMeta => Err("ordinary output on a meta connection".into()),
+            Self::IncumbentMeta | Self::Meta118 => {
+                Err("ordinary output on a meta connection".into())
+            }
             Self::Tagged => peer.write_archive(&ordinary::Reply::Answered(output.clone())),
             Self::Ordinary076 | Self::TaggedOrdinary076 => match output.old_output() {
                 Ok(output) => self.write_076(peer, output),
@@ -102,6 +106,7 @@ impl CarriesEntranceReplies for SignalEntrance {
         match self {
             Self::Direct => peer.write_meta_response(output),
             Self::IncumbentMeta => peer.write_frame(&output.incumbent_reply()?),
+            Self::Meta118 => peer.write_frame(&output.meta_118_reply()?),
             Self::Tagged => peer.write_archive(&meta::Reply::Answered(output.clone())),
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
                 Err("meta output on an ordinary 0.76 connection".into())
@@ -121,7 +126,7 @@ impl CarriesEntranceReplies for SignalEntrance {
         // ones the old contracts name: it is projected field by field to the
         // old VisibleNativeInput, never restored from its archive bytes.
         match self {
-            Self::Direct | Self::Tagged | Self::IncumbentMeta => {
+            Self::Direct | Self::Tagged | Self::IncumbentMeta | Self::Meta118 => {
                 Err("an old answer on a contract that has none".into())
             }
             Self::Ordinary076 | Self::TaggedOrdinary076 => {

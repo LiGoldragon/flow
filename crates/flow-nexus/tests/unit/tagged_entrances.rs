@@ -809,3 +809,160 @@ fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
     reads_the_id_as_the_cursor!(signal_flow_076);
     reads_the_id_as_the_cursor!(signal_flow_079);
 }
+
+/// Meta 0.118 crosses every payload but SendOutcomesRead by its archive, on
+/// two premises this test pins: its Ethos text is meta 0.119's word for word,
+/// and signal-flow 0.81's text is 0.82's but for the two acceptance lines.
+/// Its greeting is still the digest of its own text, and differs from the
+/// current meta greeting and the current tagged meta greeting.
+#[test]
+fn the_meta_0_118_entrance_differs_only_by_the_acceptance() {
+    use ::retained_meta_118 as old;
+    assert_eq!(old::ETHOS, meta_signal_flow::ETHOS);
+    let before: Vec<&str> = signal_flow_081::ETHOS.lines().collect();
+    let after: Vec<&str> = signal_flow::ETHOS.lines().collect();
+    assert_eq!(before.len(), after.len());
+    let changed: Vec<(&str, &str)> = before
+        .iter()
+        .zip(&after)
+        .filter(|(before, after)| before != after)
+        .map(|(before, after)| (before.trim(), after.trim()))
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            (
+                "SendAcceptance.{ DeliveryId RequestId DeliveryCursor DeliveryState }",
+                "SendAcceptance.{ DeliveryId RequestId DeliveryState }",
+            ),
+            (
+                "VisibleSendAcceptance.{ RequestId DeliveryCursor VisibleDeliveryState }",
+                "VisibleSendAcceptance.{ RequestId DeliveryId VisibleDeliveryState }",
+            ),
+        ]
+    );
+    assert_eq!(
+        old::Input::contract_digest(),
+        signal::Handshake::of_source(old::ETHOS).contract_digest
+    );
+    assert_ne!(
+        old::Input::contract_digest(),
+        meta_signal_flow::Input::contract_digest()
+    );
+    // The tagged meta greeting a flow MCP built on meta 0.118 sends.
+    let old_tagged = signal::Handshake::of_source(&format!(
+        "{}\n{}",
+        <meta::FromFlowId as Contracted>::CONTRACT_SOURCE,
+        old::ETHOS
+    ));
+    assert_ne!(
+        old_tagged.contract_digest,
+        meta::FromFlowId::contract_digest()
+    );
+}
+
+/// A genuine meta 0.118 peer greets the meta socket and reads the send
+/// outcomes in its own layout, byte for byte: the expected bytes are an
+/// Output the 0.118 crate archives itself, written by hand from the recorded
+/// facts, with the accepted outcome's cursor the delivery id it was admitted
+/// under. Every other outcome crosses as it was.
+#[test]
+fn a_meta_0_118_peer_reads_its_send_outcomes_in_its_own_bytes() {
+    use ::retained_meta_118 as old;
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    for response in [
+        signal_flow::PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {
+            delivery_id: flow_ethos::DeliveryId(9584),
+            request_id: flow_ethos::RequestId("k7ph".into()),
+            delivery_state: signal_flow::DeliveryState::Queued,
+        }),
+        signal_flow::PrivateSendResponse::Sent(signal_flow::SendReceipt {
+            delivery_id: flow_ethos::DeliveryId(9585),
+            request_id: flow_ethos::RequestId("m2qa".into()),
+        }),
+    ] {
+        nexus
+            .store
+            .record_send_outcome(None, SentBy::Unknown, None, "digest".into(), response)
+            .unwrap();
+    }
+    let expected = rkyv::to_bytes::<Error>(&old::Output::SendOutcomesRead(vec![
+        old::VisibleSendOutcomeRecord {
+            process_option: None,
+            sent_by: SentBy::Unknown,
+            address_option: None,
+            request_digest: old::RequestDigest("digest".into()),
+            visible_ordinary_send_outcome: old::VisibleOrdinarySendOutcome::Accepted(
+                signal_flow_081::VisibleSendAcceptance {
+                    request_id: flow_ethos::RequestId("k7ph".into()),
+                    delivery_cursor: signal_flow_081::DeliveryCursor(9584),
+                    visible_delivery_state: signal_flow_081::VisibleDeliveryState::Queued,
+                },
+            ),
+        },
+        old::VisibleSendOutcomeRecord {
+            process_option: None,
+            sent_by: SentBy::Unknown,
+            address_option: None,
+            request_digest: old::RequestDigest("digest".into()),
+            visible_ordinary_send_outcome: old::VisibleOrdinarySendOutcome::Sent(
+                signal_flow_081::VisibleSendReceipt(flow_ethos::RequestId("m2qa".into())),
+            ),
+        },
+    ]))
+    .unwrap();
+    let (reply, served) = std::thread::scope(|scope| {
+        let (peer, mut client) = UnixStream::pair().unwrap();
+        let served = scope.spawn(|| Connection::accepted(peer).unwrap().serve_meta(nexus));
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&old::Input::greeting()).unwrap())
+            .unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                .unwrap(),
+            signal::HandshakeReceipt::Greeted(old::Input::contract_digest())
+        );
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&old::Input::ReadSendOutcomes).unwrap())
+            .unwrap();
+        (client.read_frame().unwrap(), served.join().unwrap())
+    });
+    served.unwrap();
+    assert_eq!(reply, expected.to_vec());
+
+    // The current meta peer reads the same outcomes with the delivery id.
+    let meta_signal_flow::Output::SendOutcomesRead(current) = exchange!(
+        nexus,
+        serve_meta,
+        meta_signal_flow::Input,
+        meta_signal_flow::Input::ReadSendOutcomes,
+        meta_signal_flow::Output
+    ) else {
+        panic!("the current meta peer reads the send outcomes");
+    };
+    assert!(matches!(
+        &current[0].visible_ordinary_send_outcome,
+        meta_signal_flow::VisibleOrdinarySendOutcome::Accepted(acceptance)
+            if acceptance.delivery_id == flow_ethos::DeliveryId(9584)
+    ));
+}
+
+/// A meta 0.118 peer's other requests reach the same dispatch as the
+/// current meta peer's, and their replies cross whole.
+#[test]
+fn a_meta_0_118_peer_is_answered_as_the_current_meta_peer() {
+    use ::retained_meta_118 as old;
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    assert_eq!(
+        exchange!(
+            nexus,
+            serve_meta,
+            old::Input,
+            old::Input::ReadEvents(FlowId("absent".into())),
+            old::Output
+        ),
+        old::Output::ReadEventsRejected(old::ReadEventsRejected_Data::UnknownFlow)
+    );
+}

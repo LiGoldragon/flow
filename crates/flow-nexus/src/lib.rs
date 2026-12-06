@@ -87,6 +87,7 @@ pub(crate) mod harness_command;
 pub mod heartbeat;
 pub mod herdr;
 mod incumbent_meta;
+mod retained_meta_118;
 pub mod launching;
 pub mod observe_agent;
 pub mod observe_configuration;
@@ -3342,6 +3343,12 @@ impl ServesConnection for Connection {
                     connection.serve_decoded_meta(nexus, input, None)
                 },
             ),
+            SignalEntrance::Meta118.offer::<::retained_meta_118::Input>(|mut connection, nexus| {
+                use crate::retained_meta_118::ReadsMeta118Request;
+                use connection_adapter::AdaptsDecodedConnection;
+                let input = connection.peer.read_frame()?.read_meta_118_request()?;
+                connection.serve_decoded_meta(nexus, input, None)
+            }),
         ];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),

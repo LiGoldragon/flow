@@ -24,13 +24,14 @@ use meta_signal_flow::generated::signal as current_signal;
 use rkyv::rancor::Error;
 
 // Where the two generated crates each declare a payload, the conversion is of
-// that named variant's payload alone. A typed arm projects its whole body by
+// that named variant's payload alone, and a failure is worded in the retained
+// contract's name. The retained meta 0.118 entrance crosses by the same arms. A typed arm projects its whole body by
 // the trait method named after `via`; a payload arm is archived only where
 // its whole type tree is declared identically at both pins and holds no
 // flow-ethos type. Never pass the bytes of an Input or Output through as
 // another root enum, and keep no clone of one crate's type as the other's.
 macro_rules! translate_variants {
-    ($value:expr, $from:ident => $to:ident via $via:ident;
+    ($value:expr, $from:ident => $to:ident via $via:ident in $contract:literal;
         empty: [$($empty:ident),* $(,)?];
         typed: [$($typed:ident),* $(,)?];
         payload: [$($payload:ident),* $(,)?];
@@ -39,18 +40,19 @@ macro_rules! translate_variants {
         match $value {
             $($from::$empty => $to::$empty,)*
             $($from::$typed(body) => $to::$typed(
-                body.$via().map_err(|error| error.worded("incumbent meta"))?,
+                body.$via().map_err(|error| error.worded($contract))?,
             ),)*
             $($from::$payload(body) => {
                 let bytes = rkyv::to_bytes::<Error>(body).map_err(|error| error.to_string())?;
                 $to::$payload(rkyv::from_bytes::<_, Error>(&bytes).map_err(|error| error.to_string())?)
             },)*
             $($from::$absent { .. } => return Err(concat!(
-                "incumbent meta contract's ", stringify!($absent), " has no current counterpart"
+                $contract, " contract's ", stringify!($absent), " has no current counterpart"
             ).to_owned()),)*
         }
     };
 }
+pub(crate) use translate_variants;
 
 pub(super) trait ReadsIncumbentRequest {
     fn read_incumbent_request(&self) -> Result<current::Input, String>;
@@ -85,7 +87,7 @@ impl ReadsIncumbentRequest for [u8] {
         // subscription. The incumbent has no typed word for it: the
         // connection closes after the request frame, with no reply frame,
         // as for Withdraw.
-        Ok(translate_variants!(&input, From => To via to_current;
+        Ok(translate_variants!(&input, From => To via to_current in "incumbent meta";
             empty: [ReadSendOutcomes, ObserveLegacyArchive, Hold, Resume];
             typed: [
                 InspectModelEffort, Configure, RegisterFlow, MetaBindExisting, Restart, TypeMessage,
@@ -107,7 +109,7 @@ impl EncodesIncumbentReply for current::Output {
     fn incumbent_reply(&self) -> Result<Vec<u8>, String> {
         use current::Output as From;
         use incumbent::Output as To;
-        let reply = translate_variants!(self, From => To via to_old;
+        let reply = translate_variants!(self, From => To via to_old in "incumbent meta";
             empty: [
                 Vetted, Withdrawn, Unconfigured, Held, Resumed, ReadSendOutcomesRejected, InspectRejected,
             ];

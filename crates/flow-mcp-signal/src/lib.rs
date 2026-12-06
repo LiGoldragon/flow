@@ -7,26 +7,23 @@
 include!(concat!(env!("OUT_DIR"), "/ingresses.rs"));
 
 macro_rules! contract {
-    ($name:ident, $base:ident, $file:literal) => {
+    ($name:ident, $file:literal, $($base:ident),+) => {
         impl signal::Contracted for $name::FromFlowId {
             const CONTRACT_SOURCE: &'static str =
                 include_str!(concat!("../ethos/", $file, ".ethos"));
 
             fn greeting() -> signal::Handshake {
-                // The projection imports the base types. Fingerprint both
-                // sources so changes to nested wire types change this greeting.
-                signal::Handshake::of_source(&format!(
-                    "{}\n{}",
-                    Self::CONTRACT_SOURCE,
-                    $base::ETHOS,
-                ))
+                // The projection imports the base types, and the meta base
+                // nests the ordinary one. Fingerprint every source so changes
+                // to nested wire types change this greeting.
+                signal::Handshake::of_source(&[Self::CONTRACT_SOURCE, $($base::ETHOS),+].join("\n"))
             }
         }
     };
 }
 
-contract!(ordinary, signal_flow, "ordinary");
-contract!(meta, meta_signal_flow, "meta");
+contract!(ordinary, "ordinary", signal_flow);
+contract!(meta, "meta", meta_signal_flow, signal_flow);
 
 #[cfg(test)]
 mod tests {

@@ -446,32 +446,6 @@ fn codex_witness_ordinary(place: &Place, query: signal_flow::Input) -> UnixStrea
     peer
 }
 
-fn codex_witness_prior_ordinary(
-    place: &Place,
-    query: signal_flow_076::Input,
-) -> signal_flow_076::Output {
-    use signal_flow_076::Contracted;
-
-    let mut peer = UnixStream::connect(place.ordinary_socket()).unwrap();
-    peer.set_read_timeout(Some(Duration::from_secs(25)))
-        .unwrap();
-    peer.write_frame(
-        &rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow_076::Input::greeting()).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        rkyv::from_bytes::<signal_flow_076::HandshakeReceipt, rkyv::rancor::Error>(
-            &peer.read_frame().unwrap()
-        )
-        .unwrap(),
-        signal_flow_076::HandshakeReceipt::Greeted(signal_flow_076::Input::contract_digest())
-    );
-    peer.write_frame(&rkyv::to_bytes::<rkyv::rancor::Error>(&query).unwrap())
-        .unwrap();
-    rkyv::from_bytes::<signal_flow_076::Output, rkyv::rancor::Error>(&peer.read_frame().unwrap())
-        .unwrap()
-}
-
 #[test]
 #[ignore = "requires absolute ETJX_FIXTURE_SHELL and ETJX_FIXTURE_PYTHON paths"]
 fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
@@ -775,165 +749,27 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
         fs::remove_file(&link).unwrap();
         symlink(c.ordinary_socket(), &link).unwrap();
     };
-    if let Some(predecessor) = std::env::var_os("ETJX_PRIOR_0710") {
-        use signal_flow_076 as old;
-
-        let version = |daemon: &Path, expected: &str| {
-            let reply = Command::new(daemon)
-                .arg("--version")
-                .env_clear()
-                .output()
-                .unwrap();
-            assert!(reply.status.success(), "{reply:?}");
-            assert_eq!(std::str::from_utf8(&reply.stdout).unwrap().trim(), expected);
-        };
-        let predecessor = PathBuf::from(predecessor);
-        assert!(predecessor.is_absolute());
-        version(&predecessor, "flow-nexus 0.71.0");
-        version(
-            Path::new(env!("CARGO_BIN_EXE_flow-nexus-daemon")),
-            "flow-nexus 0.72.6",
-        );
-
-        // The grant and queued item are authored by the retained predecessor,
-        // not recreated with the joined daemon or inferred on its startup.
-        let pre = ready(start_with(&predecessor, root, &c, &environment));
-        assert_eq!(configure_place(&c), native_model);
-        assert_eq!(
-            requests(),
-            passive,
-            "opening C did not authorize a native call"
-        );
-        link_to_c();
-        control(&format!("status {session} active"), "status");
-        adopt(&c);
-        control("wait-resumes 1", "resumes 1");
-        assert_eq!(
-            meta_call(&c, &Input::HoldPermaflow(address.clone())),
-            Output::PermaflowHeld(address.clone()),
-        );
-        let accepted = codex_witness_prior_ordinary(
-            &c,
-            old::Input::Send(old::SendRequest {
-                address: address.clone(),
-                sendable_message: old::SendableMessage::Soft(old::SendableRequest::Order(
-                    "queued across the joined Matrix open".into(),
-                )),
-            }),
-        );
-        let old::Output::SendAccepted(accepted) = accepted else {
-            panic!("the predecessor did not admit the queue item: {accepted:?}");
-        };
-        assert_eq!(
-            accepted.visible_delivery_state,
-            old::VisibleDeliveryState::Queued
-        );
-        let inspect = |place| {
-            let reply = meta_call(place, &Input::Inspect(address.clone()));
-            let Output::Inspected(inspected) = reply else {
-                panic!("exact binding and queue were not readable: {reply:?}");
-            };
-            assert_eq!(
-                inspected.permaflow_hold,
-                meta_signal_flow::PermaflowHold::Held
-            );
-            let node = inspected.binding.flow_node_option.as_ref().unwrap();
-            assert_eq!(node.flow_id, flow);
-            assert_eq!(node.session_id.0, session);
-            assert!(matches!(
-                &node.herdr_route_selection,
-                signal_flow::HerdrRouteSelection::Available(route)
-                    if route.herdr_pane_id.0 == pane_id
-            ));
-            assert_eq!(
-                inspected.visible_metaflow.visible_native_input_vector.len(),
-                1
-            );
-            (inspected.binding, inspected.visible_metaflow)
-        };
-        let debug_delivery = |place| {
-            let reply = meta_call(place, &Input::DebugDelivery(accepted.request_id.clone()));
-            let Output::DeliveryDebugged(delivery) = reply else {
-                panic!("queue item not readable: {reply:?}");
-            };
-            assert_eq!(delivery.delivery_snapshot.request_id, accepted.request_id);
-            assert_eq!(
-                delivery.delivery_snapshot.delivery_cursor.0,
-                accepted.delivery_cursor.0
-            );
-            assert_eq!(
-                delivery.delivery_snapshot.delivery_state,
-                signal_flow::DeliveryState::Queued
-            );
-            delivery
-        };
-        let before_configuration = meta_call(&c, &Input::Configuration);
-        assert!(matches!(before_configuration, Output::Configuration(_)));
-        let before_binding = inspect(&c);
-        let before_delivery = debug_delivery(&c);
-        assert!(pre.terminate().success());
-        assert_eq!(
-            requests()
-                .into_iter()
-                .filter(|call| call["method"] == "thread/resume")
-                .count(),
-            1,
-            "the predecessor resumed the granted binding exactly once",
-        );
-
-        // Open a copy: retain the original stopped 0.71.0 bytes. Runtime,
-        // endpoint, process, pane, claim and exact bound link stay the same.
-        let original = fs::read(c.store()).unwrap();
-        let mut copy = c.clone();
-        copy.state.0 = abs("sc-upgraded");
-        fs::create_dir_all(copy.state_directory()).unwrap();
-        fs::copy(c.store(), copy.store()).unwrap();
-        let upgraded = start_ready(root, &copy, &environment);
-        control("wait-resumes 2", "resumes 2"); // No adoption was called on the new daemon.
-        assert_eq!(
-            meta_call(&copy, &Input::Configuration),
-            before_configuration
-        );
-        assert_eq!(inspect(&copy), before_binding);
-        assert_eq!(debug_delivery(&copy), before_delivery);
-        assert_eq!(fs::read_link(&link).unwrap(), copy.ordinary_socket());
-        assert!(upgraded.terminate().success());
-        assert_eq!(fs::read(c.store()).unwrap(), original);
-        assert!(
-            !requests().iter().any(|call| call["method"] == "turn/start"),
-            "the held queue item was not submitted"
-        );
-    } else {
-        let (adopting, adopted_model) =
-            if let Some(predecessor) = std::env::var_os("ETJX_OLD_DAEMON") {
-                let predecessor = PathBuf::from(predecessor);
-                assert!(predecessor.is_absolute());
-                let pre = ready(start_with(&predecessor, root, &c, &environment));
-                let model = configure_place(&c);
-                let before = meta_call(&c, &Input::Configuration);
-                assert!(matches!(before, Output::Configuration(_)), "{before:?}");
-                assert!(pre.terminate().success());
-                let upgraded = start_ready(root, &c, &environment);
-                assert_eq!(meta_call(&c, &Input::Configuration), before);
-                (upgraded, model)
-            } else {
-                setup(&c)
-            };
-        assert_eq!(native_model, adopted_model);
-        assert_eq!(
-            requests(),
-            passive,
-            "opening C did not authorize a native call"
-        );
-        link_to_c();
-        control(&format!("status {session} active"), "status");
-        adopt(&c);
-        control("wait-resumes 1", "resumes 1");
-        assert!(adopting.terminate().success());
-        let reopened = start_ready(root, &c, &environment);
-        control("wait-resumes 2", "resumes 2");
-        assert!(reopened.terminate().success());
-    }
+    // The 0.71.0 predecessor branch (ETJX_PRIOR_0710) and the old-daemon
+    // branch (ETJX_OLD_DAEMON) asserted that an earlier store opens
+    // upgraded. From 0.78 an earlier store is refused before any write, so
+    // neither is current: both stand as historical evidence at flow
+    // 6d92f7ae, this file :778-919, and are not wired. The independent
+    // old-writer witness is the real 0.72.6 store.
+    let (adopting, adopted_model) = setup(&c);
+    assert_eq!(native_model, adopted_model);
+    assert_eq!(
+        requests(),
+        passive,
+        "opening C did not authorize a native call"
+    );
+    link_to_c();
+    control(&format!("status {session} active"), "status");
+    adopt(&c);
+    control("wait-resumes 1", "resumes 1");
+    assert!(adopting.terminate().success());
+    let reopened = start_ready(root, &c, &environment);
+    control("wait-resumes 2", "resumes 2");
+    assert!(reopened.terminate().success());
     let resumed = requests()
         .into_iter()
         .filter(|call| call["method"] == "thread/resume")

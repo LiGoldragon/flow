@@ -218,6 +218,156 @@ fn tagged_entrances_are_exact_and_coexist_with_both_legacy_entrances() {
     assert_eq!(nexus.store.read_send_outcomes().unwrap().len(), 3);
 }
 
+/// The retained ordinary 0.79 contract names a priority on every Send. Direct
+/// and tagged entrances keep the priority the caller wrote, answer in 0.79's
+/// own Output, and the tagged one still refuses an unbound flow id.
+#[test]
+fn retained_0_79_entrances_keep_caller_priority_and_reply() {
+    use crate::ordinary_079::{FromFlowId, Reply};
+    use signal_flow_079 as old;
+    let fixture = NexusFixture::new();
+    fixture.set_agents(vec![fixture.current_agent()]);
+    fixture.register_with(FlowLifecycle::Active);
+    let nexus = &fixture.nexus;
+    let short = fixture.node();
+    let a = signal_flow::Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("core".into()),
+        model: Model::Opus,
+    };
+    nexus.store.seed_metaflow(signal_flow::Metaflow {
+        address: a.clone(),
+        state: flow_ethos::State::Awake(short.flow_id.clone()),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let old_a = old::Address {
+        aspect: old::Aspect::Psyche,
+        topic: old::Topic("core".into()),
+        model: old::Model::Opus,
+    };
+    let notice = |text: &str| old::SendableRequest::Notice(text.into());
+    let send = |message: old::SendableMessage| {
+        old::Input::Send(old::SendRequest {
+            address: old_a.clone(),
+            sendable_message: message,
+        })
+    };
+    // The message queued at `a` under this request id, as the Nexus kept it.
+    let queued = |request_id: &str| {
+        nexus
+            .store
+            .metaflow(&a)
+            .unwrap()
+            .unwrap()
+            .queue
+            .0
+            .into_iter()
+            .find(|entry| entry.request_id.0 == request_id)
+            .unwrap_or_else(|| panic!("request {request_id} is not queued at a"))
+            .message
+    };
+    let notice_kept = |text: &str| flow_ethos::Request::Notice(text.into());
+
+    // 1. A direct 0.79 Send written Soft: answered in 0.79's Output, from no
+    //    bound flow, and kept Soft.
+    let old::Output::SendAccepted(direct) = exchange!(
+        nexus,
+        serve_ordinary,
+        old::Input,
+        send(old::SendableMessage::Soft(notice("direct soft"))),
+        old::Output
+    ) else {
+        panic!("expected the 0.79 SendAccepted for a direct Send");
+    };
+    assert_eq!(
+        queued(&direct.request_id.0),
+        flow_ethos::Message::Soft(notice_kept("direct soft"))
+    );
+
+    // 2. A tagged 0.79 Send from the bound flow, written HardAbrupt.
+    let tagged = |flow_id: &str, input: old::Input| {
+        exchange!(
+            nexus,
+            serve_ordinary,
+            FromFlowId,
+            FromFlowId {
+                flow_id: old::FlowId(flow_id.into()),
+                input
+            },
+            Reply
+        )
+    };
+    let Reply::Answered(old::Output::SendAccepted(bound)) = tagged(
+        &short.flow_id.0,
+        send(old::SendableMessage::HardAbrupt(notice("tagged hard"))),
+    ) else {
+        panic!("expected the 0.79 SendAccepted for the bound flow");
+    };
+    assert_eq!(
+        queued(&bound.request_id.0),
+        flow_ethos::Message::HardAbrupt(notice_kept("tagged hard"))
+    );
+    assert_eq!(
+        nexus
+            .store
+            .read_send_outcomes()
+            .unwrap()
+            .into_iter()
+            .map(|record| record.sent_by)
+            .collect::<Vec<_>>(),
+        [SentBy::Unbound, SentBy::Sender(a.clone())]
+    );
+
+    // 3. A tagged 0.79 call from an unbound flow id admits nothing.
+    let unbound = format!("{}ef", short.flow_id.0);
+    let Reply::UnknownFlow(refused) = tagged(
+        &unbound,
+        send(old::SendableMessage::Soft(notice("must not be admitted"))),
+    ) else {
+        panic!("expected UnknownFlow for an unbound flow id");
+    };
+    assert_eq!(refused, old::FlowId(unbound));
+    assert_eq!(nexus.store.read_send_outcomes().unwrap().len(), 2);
+
+    // 4. A direct 0.79 SendSeveral answers one Sent per address, in the
+    //    order written, each queued at the priority it wrote.
+    let old::Output::SentSeveral(reached) = exchange!(
+        nexus,
+        serve_ordinary,
+        old::Input,
+        old::Input::SendSeveral(vec![
+            old::Sending::ToOne(old::SendRequest {
+                address: old_a.clone(),
+                sendable_message: old::SendableMessage::MiddleAbrupt(notice("several middle")),
+            }),
+            old::Sending::ToSeveral(old::ToSeveral_Data {
+                address_vector: vec![old_a.clone()],
+                sendable_message: old::SendableMessage::Soft(notice("several soft")),
+            }),
+        ]),
+        old::Output
+    ) else {
+        panic!("expected the 0.79 SentSeveral");
+    };
+    let ids: Vec<_> = reached
+        .into_iter()
+        .map(|each| match each {
+            old::Reached::Sent(request_id) => request_id.0,
+            other => panic!("expected a Sent per address: {other:?}"),
+        })
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        queued(&ids[0]),
+        flow_ethos::Message::MiddleAbrupt(notice_kept("several middle"))
+    );
+    assert_eq!(
+        queued(&ids[1]),
+        flow_ethos::Message::Soft(notice_kept("several soft"))
+    );
+}
+
 #[test]
 fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
     use ::incumbent_meta as old;

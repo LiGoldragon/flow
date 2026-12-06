@@ -1998,3 +1998,150 @@ fn ordinary_0_81_peers_start_profile_with_old_leave_outs_is_read_and_answered_in
         "no launch was reserved"
     );
 }
+
+/// The ordinary Outputs whose tree reaches a leave-out or its refusal, as one
+/// namespace spells them: `$ns` is the crate (`signal_flow` or
+/// `signal_flow_081`), `$leave_outs` the leave-outs of every profile, and
+/// `$rejection` a StartRejection that refuses a leave-out.
+macro_rules! leave_out_bearing_outputs {
+    ($ns:ident, $leave_outs:expr, $rejection:expr) => {{
+        use $ns as ns;
+        let address = || ns::Address {
+            aspect: ns::Aspect::Psyche,
+            topic: ns::Topic("core".into()),
+            model: ns::Model::Opus,
+        };
+        let launch_request_id = || ns::LaunchRequestId("pinl".into());
+        let profile = || ns::LaunchProfile {
+            launch_request_id: launch_request_id(),
+            system_modules: ns::SystemModules(vec![ns::ModuleIdentity("spirit:core:0".into())]),
+            prompt_modules: ns::PromptModules(vec![]),
+            remembering: ns::Remembering::Predecessors(ns::RememberingDepth(1)),
+            address: address(),
+            model_name: ns::ModelName("pin-model".into()),
+            effort: ns::Effort("high".into()),
+            flow_id_option: None,
+            herdr_session_name: ns::HerdrSessionName("pin".into()),
+            leave_outs_option: Some($leave_outs),
+            flow_kind: ns::FlowKind::Regular,
+            tool_set: ns::ToolSet::Default,
+            instruction_prompt: ns::InstructionPrompt("".into()),
+        };
+        let pane = || ns::HerdrPaneBinding {
+            launch_request_id: launch_request_id(),
+            herdr_session_name: ns::HerdrSessionName("pin".into()),
+            herdr_agent_name: ns::HerdrAgentName("agent".into()),
+            herdr_workspace_id: ns::HerdrWorkspaceId("workspace".into()),
+            herdr_pane_id: ns::HerdrPaneId("w1:p1".into()),
+            herdr_terminal_id: ns::HerdrTerminalId("terminal".into()),
+        };
+        let intent = || ns::PromptDeliveryIntent {
+            launch_request_id: launch_request_id(),
+            prompt_sha256: ns::PromptSha256("sha".into()),
+            flow_id: ns::FlowId("aaaaaa".into()),
+            native_session_id: ns::NativeSessionId("session".into()),
+            harness_kind: ns::HarnessKind::Codex,
+            model_name: ns::ModelName("pin-model".into()),
+            effort: ns::Effort("high".into()),
+            prompt_sha256_vector: vec![ns::PromptSha256("sha".into())],
+            parts_submitted: ns::PartsSubmitted(1),
+            stops_reported: ns::StopsReported(0),
+            leave_outs: $leave_outs,
+            herdr_pane_binding: pane(),
+            native_transcript_boundary: ns::NativeTranscriptBoundary::Absent(
+                ns::NativeTranscriptAbsence {
+                    native_session_id: ns::NativeSessionId("session".into()),
+                    harness_kind: ns::HarnessKind::Codex,
+                    transcript_root_device: ns::TranscriptRootDevice("1".into()),
+                    transcript_root_inode: ns::TranscriptRootInode("2".into()),
+                },
+            ),
+        };
+        let attempt = || ns::LaunchAttempt {
+            launch_request_id: launch_request_id(),
+            launch_profile: profile(),
+            prompt_sha256: ns::PromptSha256("sha".into()),
+            origin: ns::Origin::Unbound,
+            launch_attempt_phase: ns::LaunchAttemptPhase::PromptIntentRecorded,
+            native_launch_intent_option: None,
+            native_launch_binding_option: None,
+            registration_acknowledgement_option: None,
+            prompt_delivery_intent_option: Some(intent()),
+            prompt_delivery_result_option: Some(ns::PromptDeliveryResult::Ambiguous(intent())),
+        };
+        let replace_refused = || ns::ReplaceRejection::LaunchRefused($rejection);
+        let snapshot = || ns::VisibleDeliverySnapshot {
+            request_id: ns::RequestId("k7ph".into()),
+            delivery_cursor: ns::DeliveryCursor(9584),
+            visible_sender: ns::VisibleSender::Unbound,
+            address: address(),
+            visible_delivery_state: ns::VisibleDeliveryState::Retryable(
+                ns::RetryCause::WakeRefused($rejection),
+            ),
+        };
+        let observation = || ns::VisibleSendObservation {
+            store_identity: ns::StoreIdentity("store".into()),
+            delivery_cursor: ns::DeliveryCursor(9584),
+            visible_delivery_snapshot_vector: vec![snapshot()],
+        };
+        vec![
+            ns::Output::LaunchInspected(ns::LaunchInspection {
+                launch_attempt: attempt(),
+                launch_status_outcome_option: Some(ns::LaunchStatusOutcome::ReplaceRejected(
+                    replace_refused(),
+                )),
+                flow_node_option: None,
+            }),
+            ns::Output::LaunchPending(attempt()),
+            ns::Output::StartAmbiguous(intent()),
+            ns::Output::StartRejected($rejection),
+            ns::Output::RehearseRejected($rejection),
+            ns::Output::ReplaceRejected(replace_refused()),
+            ns::Output::RefreshRejected(ns::RefreshRejection::SuccessorRefused(replace_refused())),
+            ns::Output::SendsObserved(observation()),
+            ns::Output::DeliveriesObserved(observation()),
+            ns::Output::SendsSnapshotted(observation()),
+            ns::Output::SendChanged(snapshot()),
+        ]
+    }};
+}
+
+/// Every ordinary Output whose tree reaches a leave-out or its refusal, with
+/// the current leave-out names and the current refusal, is answered as the
+/// 0.81 crate would write the same facts with its closed leave-outs and its
+/// NotForHarness refusal; the tagged entrance wraps the same value.
+#[test]
+fn every_ordinary_0_81_output_that_reaches_a_leave_out_is_projected_to_the_old_words() {
+    use crate::ordinary_081::ProjectsOutput081;
+    let current = leave_out_bearing_outputs!(
+        signal_flow,
+        pinned_leave_out_names(),
+        StartRejection::LeaveOutRefused(signal_flow::LeaveOutRefusal::UnknownFeature(
+            leave_out_named("Permissions")
+        ))
+    );
+    let old = leave_out_bearing_outputs!(
+        signal_flow_081,
+        signal_flow_081::LeaveOuts(vec![
+            signal_flow_081::LeaveOut::ClaudeMd,
+            signal_flow_081::LeaveOut::CodexPermissions,
+        ]),
+        signal_flow_081::StartRejection::LeaveOutRefused(
+            signal_flow_081::LeaveOutRefusal::NotForHarness(
+                signal_flow_081::LeaveOut::CodexPermissions
+            )
+        )
+    );
+    assert_eq!(current.len(), 11);
+    for (current, old) in current.iter().zip(old) {
+        assert_eq!(current.output_081().unwrap(), old, "{current:?}");
+    }
+    // A current feature the old wire has no word for is no reply.
+    let undeclared = Output::StartRejected(StartRejection::LeaveOutRefused(
+        signal_flow::LeaveOutRefusal::UnknownFeature(leave_out_named("Brand")),
+    ));
+    assert_eq!(
+        undeclared.output_081(),
+        Err("ordinary 0.81 has no LeaveOut.UndeclaredInOldWire reply".to_owned())
+    );
+}

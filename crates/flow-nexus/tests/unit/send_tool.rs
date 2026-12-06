@@ -496,6 +496,14 @@ fn launched_as(
             .record_opened_thread(&profile.launch_request_id.0, thread)
             .unwrap()
     );
+    // Confirmation keeps the Address and drops the hold the acknowledgement
+    // took; until then the flow's succession is Unconfirmed and nothing is
+    // delivered to it.
+    use crate::store::ConfirmsStartedFlow;
+    assert!(matches!(
+        store.confirm_started(flow_id).unwrap(),
+        signal_flow::Output::Started(_)
+    ));
 }
 
 trait SeatsCodexFlows {
@@ -871,6 +879,29 @@ fn a_replayed_call_of_a_retired_flow_is_answered_from_its_record_and_a_supersede
             .sleep_metaflow(&sender_b(), "b2b2b2")
             .unwrap()
     );
+    // The successor is a live flow: while the Address is held by a live
+    // flow, the superseded flow's launch does not stand for it.
+    let mut successor: FlowNode = fixture.node();
+    successor.flow_id = flow_ethos::FlowId("b3b3b3".into());
+    successor.session_id = signal_flow::SessionId("01a0b22c-0000-7000-8000-0000000000b3".into());
+    successor.herdr_route_selection = HerdrRouteSelection::Available(HerdrRoute {
+        herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
+        herdr_agent_name: signal_flow::HerdrAgentName("agent-b3b3b3".into()),
+        herdr_pane_id: signal_flow::HerdrPaneId("w1:p7".into()),
+        herdr_terminal_id: signal_flow::HerdrTerminalId("terminal-b3b3b3".into()),
+    });
+    fixture
+        .nexus
+        .store
+        .register_flow_in_role(
+            successor,
+            CallerIdentity {
+                flow_id: flow_ethos::FlowId("b3b3b3".into()),
+                aspect: Aspect::Mind,
+                model_name: flow_ethos::ModelName("gpt-sol".into()),
+            },
+        )
+        .expect("the successor registered");
     fixture.nexus.store.seed_metaflow(Metaflow {
         address: sender_b(),
         state: State::Awake(flow_ethos::FlowId("b3b3b3".into())),
@@ -2839,27 +2870,33 @@ fn a_duplicated_turn_completed_delivers_nothing_twice() {
     assert!(typed.contains("Second."), "{typed}");
 }
 
-/// Soft work queued while the seat is in a turn (here by a send call its
-/// own thread makes to it) waits for the turn's completion, the seat's idle
-/// event, and is then steered into its pane once, without starting a turn.
+/// Soft work queued while the seat is in a turn waits for the turn's
+/// completion, the seat's idle event, and is then steered into its pane
+/// once, without starting a turn.
 #[test]
 fn soft_work_queued_while_a_codex_turn_runs_waits_for_its_completion() {
+    use crate::waking::SleepsAndWakesSeats;
     let mut fixture = NexusFixture::new();
     fixture.awake_codex_seat(vec![]);
-    let to_self = send_request(42, SEAT_THREAD, "call-self", &seat_at(), "Order", "later");
 
+    // The seat is in a turn. A send call is handed over at once (a call
+    // names no priority), so the Soft work is the queue's own entry.
     let _first = seat_responding(
         &mut fixture,
-        vec![
-            turn_notice("turn/started", SEAT_THREAD, "turn-running"),
-            to_self,
-        ],
+        vec![turn_notice("turn/started", SEAT_THREAD, "turn-running")],
         43,
     );
     let queued = TestRequest {
         sent_by: SentBy::Sender(seat_at()),
         request: Request::Order("later".into()),
     };
+    fixture.nexus.store.seed_metaflow(Metaflow {
+        address: seat_at(),
+        state: State::Awake(flow_ethos::FlowId("908786".into())),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![queue_entry(300, queued.clone())]),
+    });
+    fixture.nexus.wake_due(seat_at());
     assert_eq!(fixture.seat_queue(), vec![queued.clone()], "held");
     assert_eq!(fixture.typed_count(&queued), 0, "nothing typed in the turn");
     assert!(fixture.typed().is_none());

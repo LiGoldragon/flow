@@ -11148,21 +11148,6 @@ mod tests {
         assert!(fixture.staged_copies().is_empty(), "no staged copy is left");
     }
 
-    /// Every entry of a store's directory, the store and any sidecar beside
-    /// it, by name, with its length.
-    fn directory_inventory(path: &std::path::Path) -> Vec<(std::ffi::OsString, u64)> {
-        let mut entries = std::fs::read_dir(path.parent().expect("store directory"))
-            .expect("store directory lists")
-            .map(|entry| {
-                let entry = entry.expect("directory entry");
-                let length = entry.metadata().expect("entry metadata").len();
-                (entry.file_name(), length)
-            })
-            .collect::<Vec<_>>();
-        entries.sort();
-        entries
-    }
-
     #[test]
     fn configuration_only_refuses_corrupt_bytes_without_changing_them() {
         let fixture = StoreFixture::new();

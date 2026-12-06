@@ -152,7 +152,7 @@ impl ProjectsOutput079 for current::Output {
         Ok(project_variants!(self, From => To;
             unit: [Reported, Acknowledged, Released, DeliverKeyReused];
             shared: [
-                Stopped, Locked, Bound, Identified, RequestArchived, ThreadIdentified,
+                Stopped, Locked, Bound, Identified, RequestArchived, Listed, ThreadIdentified,
                 SeatBound, Adopted, Restarted, Cancelled, Silenced, Cleared, AllCleared, Pushed,
                 Reminded, RequestClosed, Woken, MetaflowsObserved, MetaflowChanged, MetaflowGone,
                 RestartQueued, Down, TakenDown,
@@ -176,7 +176,7 @@ impl ProjectsOutput079 for current::Output {
             // 0.79 answered an Answer with VisibleNativeInput; the Nexus now
             // answers with a Reading, from which that cannot be rebuilt. An
             // old Answer is answered from the kept message, not from this.
-            absent: [Answered, UnknownFaculty, Faculties, Flows];
+            absent: [Answered, UnknownFaculty];
         ))
     }
 }
@@ -300,19 +300,6 @@ mod tests {
                 current::ObserveSelection::TurnEnds
             ))
         );
-    }
-
-    #[test]
-    fn the_new_lists_have_no_old_reply() {
-        for output in [
-            current::Output::Faculties(Vec::new()),
-            current::Output::Flows(Vec::new()),
-        ] {
-            assert!(matches!(
-                output.output_079(),
-                Err(ProjectionFailure::NoOldReply(_))
-            ));
-        }
     }
 
     #[test]

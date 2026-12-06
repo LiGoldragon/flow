@@ -105,7 +105,7 @@ impl ProjectsOldOutput for current::Output {
         Ok(project_variants!(self, From => To;
             unit: [Reported, Acknowledged, Released, DeliverKeyReused];
             shared: [
-                Stopped, Locked, Bound, Identified, RequestArchived, ThreadIdentified,
+                Stopped, Locked, Bound, Identified, RequestArchived, Listed, ThreadIdentified,
                 SeatBound, Adopted, Restarted, Cancelled, Silenced, Cleared, AllCleared, Pushed,
                 Reminded, RequestClosed, Woken, MetaflowsObserved, MetaflowChanged, MetaflowGone,
                 RestartQueued, Down, TakenDown,
@@ -126,7 +126,7 @@ impl ProjectsOldOutput for current::Output {
             ];
             projected: [];
             kept: [];
-            absent: [SentSeveral, Answered, UnknownFaculty, Faculties, Flows];
+            absent: [SentSeveral, Answered, UnknownFaculty];
         ))
     }
 }
@@ -204,17 +204,5 @@ mod tests {
                 current::ObserveSelection::TurnEnds
             ))
         );
-    }
-
-    #[test]
-    fn the_new_lists_have_no_old_reply() {
-        assert!(matches!(
-            current::Output::Faculties(Vec::new()).old_output(),
-            Err(ProjectionFailure::NoOldReply("Faculties"))
-        ));
-        assert!(matches!(
-            current::Output::Flows(Vec::new()).old_output(),
-            Err(ProjectionFailure::NoOldReply("Flows"))
-        ));
     }
 }

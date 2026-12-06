@@ -297,7 +297,7 @@ fn meta_call(place: &Place, query: &meta_signal_flow::Input) -> meta_signal_flow
     read_meta(&mut peer)
 }
 
-fn faculties_listed(place: &Place) -> bool {
+fn metaflows_listed(place: &Place) -> bool {
     let mut ordinary =
         UnixStream::connect(place.ordinary_socket()).expect("the ordinary socket listens");
     // Every ordinary connection greets first.
@@ -319,11 +319,11 @@ fn faculties_listed(place: &Place) -> bool {
         );
     }
     ordinary
-        .write_query(&signal_flow::Input::Faculties)
-        .expect("Faculties written");
+        .write_query(&signal_flow::Input::Metaflows)
+        .expect("Metaflows written");
     matches!(
-        ordinary.read_response().expect("Faculties answered"),
-        signal_flow::Output::Faculties(_)
+        ordinary.read_response().expect("Metaflows answered"),
+        signal_flow::Output::Listed(_)
     )
 }
 
@@ -343,7 +343,7 @@ fn two_places_serve_disjoint_sockets_and_memory() {
     let _nexus_a = start_ready(home_a.path(), &place_a, &[]);
     let _nexus_b = start_ready(home_b.path(), &place_b, &[]);
     for place in [&place_a, &place_b] {
-        assert!(faculties_listed(place));
+        assert!(metaflows_listed(place));
     }
     let configuration_of =
         |place: &Place| match meta_call(place, &meta_signal_flow::Input::Configuration) {
@@ -380,7 +380,7 @@ fn the_nexus_notifies_readiness_only_after_its_socket_is_bound() {
     configured(&place, home.path());
     let _nexus = start_ready(home.path(), &place, &[]);
     UnixStream::connect(place.meta_socket()).expect("the meta socket listens at readiness");
-    assert!(faculties_listed(&place));
+    assert!(metaflows_listed(&place));
 }
 
 /// A Configure applied to a running Nexus takes effect without a restart,
@@ -477,7 +477,7 @@ fn environment_overrides_do_not_replace_the_explicit_configuration() {
             meta_signal_flow::HarnessHookConfiguration::Unconfigured
         )
     );
-    assert!(faculties_listed(&place));
+    assert!(metaflows_listed(&place));
     assert!(nexus.terminate().success());
     assert!(
         !home.path().join(".local/state/flow/flow.sema").exists(),
@@ -516,7 +516,7 @@ fn sigterm_stops_the_daemon_and_closes_its_store_cleanly() {
     plant_stale_socket(&place.meta_socket());
 
     let nexus = start_ready(home.path(), &place, &[]);
-    assert!(faculties_listed(&place), "answered past the stale socket");
+    assert!(metaflows_listed(&place), "answered past the stale socket");
     assert_eq!(recovery_flag(&store), 2, "a running writer holds the flag");
 
     assert!(nexus.terminate().success());
@@ -548,7 +548,7 @@ fn a_live_nexus_socket_is_never_taken_over() {
         !intruder.exit().success(),
         "a live socket is refused, and the intruder exits"
     );
-    assert!(faculties_listed(&place), "the live Nexus still answers");
+    assert!(metaflows_listed(&place), "the live Nexus still answers");
 }
 
 /// A place whose Runtime or State is absent is refused: the Nexus exits
@@ -774,7 +774,7 @@ fn each_socket_appears_at_its_name_only_listening() {
     }
     moved_in.sort();
     assert_eq!(moved_in, ["flow-meta.sock", "flow.sock"]);
-    assert!(faculties_listed(&place));
+    assert!(metaflows_listed(&place));
     for leftover in &leftovers {
         assert!(leftover.exists(), "another's leftover stays");
         assert!(
@@ -951,7 +951,7 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
         panic!("the configured Nexus answers its Configuration")
     };
     assert_eq!(now.configured_nexus.0, configuration(home.path()));
-    assert!(faculties_listed(&place));
+    assert!(metaflows_listed(&place));
     assert!(nexus.terminate().success());
 
     // A memory that exists keeps its configuration across a start.

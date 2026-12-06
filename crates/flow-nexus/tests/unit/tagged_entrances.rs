@@ -468,8 +468,8 @@ fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
         meta_signal_flow::Input::contract_digest()
     );
     assert!(matches!(
-        exchange!(nexus, serve_ordinary, Input, Input::Faculties, Output),
-        Output::Faculties(_)
+        exchange!(nexus, serve_ordinary, Input, Input::Metaflows, Output),
+        Output::Listed(_)
     ));
     let missing = FlowId("absent".into());
     // ForceAssigned was inserted before this refusal in 0.110.0. A current

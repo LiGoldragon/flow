@@ -163,21 +163,20 @@ fn the_client_reaches_only_the_socket_of_the_place_its_configuration_names() {
         peer.read_exact(&mut length).expect("query length");
         let mut query = vec![0; u32::from_be_bytes(length) as usize];
         peer.read_exact(&mut query).expect("query");
-        let reply =
-            rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Output::Faculties(vec![]))
-                .expect("reply encodes");
+        let reply = rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Output::Listed(vec![]))
+            .expect("reply encodes");
         peer.write_all(&(reply.len() as u32).to_be_bytes())
             .and_then(|_| peer.write_all(&reply))
             .expect("reply written");
     });
-    let output = client(runtime.path(), configuration.path(), &other, &["Faculties"]);
+    let output = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
     assert!(output.status.success(), "{output:?}");
     answering.join().expect("selected fixture answered");
-    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Faculties.[]");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Listed.[]");
 
     // A place typed before the datom is a second argument, and refused:
     // no place is ever typed, and nothing is sent anywhere.
-    for typed in [&["main", "Faculties"][..], &["next", "Faculties"][..]] {
+    for typed in [&["main", "Metaflows"][..], &["next", "Metaflows"][..]] {
         let refused = client(runtime.path(), configuration.path(), &other, typed);
         assert_eq!(refused.status.code(), Some(2), "{typed:?}: {refused:?}");
         assert!(
@@ -208,7 +207,7 @@ fn a_missing_configuration_is_refused_naming_its_path() {
         .expect("nonblocking fixture");
     let other = runtime.path().join("other.sock");
     let path = configuration.path().join("nexus/flow-nexus.datom");
-    let refused = client(runtime.path(), configuration.path(), &other, &["Faculties"]);
+    let refused = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
@@ -222,7 +221,7 @@ fn a_missing_configuration_is_refused_naming_its_path() {
         .env_clear()
         .env("XDG_RUNTIME_DIR", runtime.path())
         .env("HOME", home.path())
-        .arg("Faculties")
+        .arg("Metaflows")
         .output()
         .expect("client runs");
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
@@ -236,7 +235,7 @@ fn a_missing_configuration_is_refused_naming_its_path() {
     // A configuration naming no place is refused, naming the file too.
     std::fs::create_dir_all(path.parent().expect("nexus directory")).expect("nexus directory");
     std::fs::write(&path, "{ «../main» }\n").expect("an invalid configuration");
-    let refused = client(runtime.path(), configuration.path(), &other, &["Faculties"]);
+    let refused = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
@@ -275,7 +274,7 @@ fn a_missing_place_file_is_refused_naming_it_and_the_default_runtime_is_not_trie
         .expect("nonblocking fixture");
     let other = runtime.path().join("other.sock");
     let file = configuration.path().join("nexus/main/flow-nexus.signal");
-    let refused = client(runtime.path(), configuration.path(), &other, &["Faculties"]);
+    let refused = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
@@ -286,7 +285,7 @@ fn a_missing_place_file_is_refused_naming_it_and_the_default_runtime_is_not_trie
     let refused = Command::new(env!("CARGO_BIN_EXE_flow"))
         .env_clear()
         .env("XDG_CONFIG_HOME", configuration.path())
-        .arg("Faculties")
+        .arg("Metaflows")
         .output()
         .expect("client runs");
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
@@ -328,7 +327,7 @@ fn the_flow_cli_stops_at_a_refused_greeting() {
         peer.read_to_end(&mut rest).expect("the client closes");
         rest
     });
-    let output = client(runtime.path(), configuration.path(), &other, &["Faculties"]);
+    let output = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("ordinary greeting refused"),

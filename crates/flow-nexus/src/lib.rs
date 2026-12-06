@@ -1107,21 +1107,12 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         }
     }
 
-    fn faculties(&self) -> Result<Vec<signal_flow::Address>, Output> {
-        use crate::store::faculties::{ReadsFaculties, ResolvesInDirectory};
+    fn metaflows(&self) -> Result<Vec<signal_flow::Metaflow>, Output> {
+        use crate::store::metaflow_watch::WatchesMetaflows;
         self.nexus
             .store
-            .faculty_directory()
-            .map(|directory| directory.addresses())
+            .available_metaflows()
             .map_err(|error| Output::Refused(signal_flow::Refusal::Store(error.to_string())))
-    }
-
-    // Flows is appended last; its answer is its own, so it is passed whole.
-    fn flows(&self) -> Result<signal_flow::RecipientResolutionRejection, Output> {
-        Err(match self.nexus.store.list_flows() {
-            Ok(flows) => Output::Flows(flows),
-            Err(error) => Output::Refused(signal_flow::Refusal::Store(error.to_string())),
-        })
     }
 
     fn identify_thread(
@@ -5036,9 +5027,8 @@ printf 'cccccc\n'
     }
 
     #[test]
-    fn the_retained_listing_does_not_advertise_undeclared_sleeping_history() {
+    fn metaflows_do_not_advertise_undeclared_sleeping_history() {
         use crate::store::ManagesMetaflowState;
-        use crate::store::metaflow_watch::WatchesMetaflows;
         use crate::store::metaflow::SeedsMetaflow;
         let fixture = NexusFixture::new();
         let address = signal_flow::Address {
@@ -5053,7 +5043,9 @@ printf 'cccccc\n'
             queue: flow_ethos::Queue(vec![]),
         };
         fixture.nexus.store.seed_metaflow(history.clone());
-        let listed = fixture.nexus.store.available_metaflows().unwrap();
+        let Output::Listed(listed) = fixture.nexus.dispatch(Input::Metaflows) else {
+            panic!("metaflows must be listed");
+        };
         assert!(!listed.iter().any(|row| row.address == address));
         assert_eq!(
             fixture.nexus.store.list_metaflows().unwrap(),
@@ -5063,7 +5055,9 @@ printf 'cccccc\n'
             state: flow_ethos::State::Awake(flow_ethos::FlowId("123abc".into())),
             ..history
         });
-        let listed = fixture.nexus.store.available_metaflows().unwrap();
+        let Output::Listed(listed) = fixture.nexus.dispatch(Input::Metaflows) else {
+            panic!("metaflows must be listed");
+        };
         assert!(listed.iter().any(|row| row.address == address));
     }
 
@@ -6178,11 +6172,11 @@ printf 'cccccc\n'
 
         let mut peer = connect();
         peer.greet_ordinary();
-        peer.write_query(&Input::Faculties)
-            .expect("faculties query written");
+        peer.write_query(&Input::Metaflows)
+            .expect("metaflows query written");
         assert!(matches!(
             peer.read_response().expect("list answered"),
-            Output::Faculties(_)
+            Output::Listed(_)
         ));
         idle.write_all(&[0]).expect("idle peer still open");
     }
@@ -6206,8 +6200,8 @@ printf 'cccccc\n'
                     .serve_ordinary(&fixture.nexus)
             });
             client.greet_ordinary();
-            client.write_query(&Input::Faculties).unwrap();
-            assert!(matches!(client.read_response().unwrap(), Output::Faculties(_)));
+            client.write_query(&Input::Metaflows).unwrap();
+            assert!(matches!(client.read_response().unwrap(), Output::Listed(_)));
             assert!(server.join().unwrap().is_ok());
         });
         // An Observe stream greets once, then streams.

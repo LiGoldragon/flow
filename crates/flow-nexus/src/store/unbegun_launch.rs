@@ -50,6 +50,7 @@ impl DescribesUnbegunLaunchTable for UnbegunLaunch {
             FamilyName::new(FAMILY),
             Self::schema_hash(),
         )
+        .with_predecessor::<super::feature_name_upgrade::frozen::UnbegunLaunchBefore>()
     }
 }
 

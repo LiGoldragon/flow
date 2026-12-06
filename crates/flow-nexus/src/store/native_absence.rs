@@ -9,7 +9,7 @@ use signal_flow::{HerdrPaneBinding, LaunchRequestId, NativeLaunchStage};
 
 pub(super) const TABLE: &str = "flow_nexus_native_absences";
 pub(super) const FAMILY: &str = "flow-nexus-native-absence";
-pub(super) const SCHEMA: &str = "flow-nexus-native-absence-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-native-absence-v2";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NativeAbsence {
@@ -56,7 +56,7 @@ impl ClassifiesNativeAbsence for NativeAbsence {
 pub(crate) struct NativeAbsenceRecord {
     pub(crate) request: LaunchRequestId,
     pub(crate) proof: NativeAbsence,
-    intent: NativeLaunchIntent,
+    pub(super) intent: NativeLaunchIntent,
     pub(crate) pane: HerdrPaneBinding,
     pub(crate) pane_done: bool,
     pub(crate) rejection: StartRejection,
@@ -89,6 +89,7 @@ impl DescribesNativeAbsenceTable for NativeAbsenceRecord {
             FamilyName::new(FAMILY),
             Self::schema_hash(),
         )
+        .with_predecessor::<super::feature_name_upgrade::frozen::NativeAbsenceRecordBefore>()
     }
 }
 
@@ -100,7 +101,7 @@ impl EngineRecord for NativeAbsenceRecord {
 
 impl MemoryDefinition for NativeAbsenceRecord {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {

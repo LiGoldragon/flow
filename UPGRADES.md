@@ -1,14 +1,32 @@
-# Flow 0.78.5 step 2 candidate: leave-outs as declared harness features
+# Flow 0.80.0: leave-outs as declared harness features
 
 Leave-outs are names of features a harness declares (`Configure.Harness`),
-no longer a closed list the Nexus holds. The Matrix format of five
-families changes, since `LeaveOut` is stored in them (permaflow
-declaration, launch attempts, launch outcomes, ordered replacements and
-unbegun launches), and their labels move: a store written before is
-refused, and no upgrade is written here. One additive family holds the
-harness declarations and one the effects pinned for each launch; the three
-Codex tool-group families are retired and admitted as retired. The seed
-declares Claude's 20 features and Codex's 6, which drop the prefix `Codex`.
+no longer a closed list the Nexus holds. The Matrix format of eight
+families changes, since `LeaveOut` and the leave-out refusal are stored in
+them, and their labels move: the permaflow declarations (v10 to v11), launch
+attempts (v5 to v6), launch outcomes (v11 to v12), ordered replacements (v2
+to v3), unbegun launches (v1 to v2), launch claim attempts, launches
+without panes and native absences (each v1 to v2). One additive family holds
+the harness declarations and one the effects pinned for each launch; the
+three Codex tool-group families are retired and admitted as retired. The
+seed declares Claude's 20 features and Codex's 6, which drop the prefix
+`Codex`.
+
+A store 0.79 wrote is upgraded on open, a real 0.78 store through 0.79's
+delivery step first, and stamped 0.80.0 once, after both. The two harness
+declarations are written from a table of what 0.79 hardwired, which is
+migration data and no fallback; each Codex tool group becomes a Codex
+feature, the groups a permaflow left out join its leave-outs, and each
+launch in flight with leave-outs is pinned to the effects they composed,
+with its pinned Codex settings after them.
+
+A store holding a record with no faithful mapping is refused before anything
+is written, the refusal naming each family and record key: a launch refused
+with `Indispensable` or `NeedsWorkflowLeftOut` (in a launch outcome, a claim
+attempt, a launch without a pane or a native absence), a Codex tool group
+named as a feature the Codex declaration holds, with other settings, and a
+group a permaflow left out that no configuration held, which 0.79 passed over.
+Its records, catalog and stamp are left as they were.
 
 # Flow 0.72.0 private joined cohort
 

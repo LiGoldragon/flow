@@ -50,6 +50,7 @@ impl DescribesOrderedReplacementTable for OrderedReplacement {
             FamilyName::new(ORDERED_REPLACEMENT_FAMILY),
             SchemaHash::for_label(ORDERED_REPLACEMENT_SCHEMA),
         )
+        .with_predecessor::<super::feature_name_upgrade::frozen::OrderedReplacementBefore>()
     }
 }
 

@@ -53,6 +53,7 @@ use effort_configuration::{
 pub(crate) mod current_seat;
 mod delivery_attempt_upgrade;
 pub(crate) mod delivery_cursor_upgrade;
+pub(crate) mod feature_name_upgrade;
 pub(crate) mod delivery_record_key;
 pub mod delivery_retirement;
 pub(crate) mod fresh_launch;
@@ -1712,6 +1713,17 @@ pub enum StoreError {
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
     #[error("0.78 delivery-cursor Memory upgrade failed: {0}")]
     DeliveryCursorUpgrade(String),
+    #[error("0.79 feature-name Memory upgrade failed: {0}")]
+    FeatureNameUpgrade(String),
+    /// The store holds records that 0.80 has no faithful mapping for: the
+    /// open is refused before anything is written, and the store is left as
+    /// it is. Each record is named by its table and key, with the refusal
+    /// kind or the conflicting feature name.
+    #[error("store {path} holds records the 0.80 upgrade has no faithful mapping for, and nothing was written: {records}")]
+    UpgradeRefused {
+        path: String,
+        records: feature_name_upgrade::UnfaithfulRecords,
+    },
     #[error("heartbeat period must be positive")]
     InvalidHeartbeatPeriod,
     #[error("store path must be an absolute file path")]
@@ -2246,10 +2258,10 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
-        // A running store 0.78 wrote is upgraded here as it is on the running
-        // open: stamped 0.79, it would otherwise be refused at its old
+        // A running store 0.78 or 0.79 wrote is upgraded here as it is on the
+        // running open: stamped 0.80, it would otherwise be refused at its old
         // identities.
-        <FlowStore as delivery_cursor_upgrade::UpgradesBeforeNoCursor>::upgrade_before_no_cursor(
+        <FlowStore as feature_name_upgrade::UpgradesBeforeFeatureNames>::upgrade_before_feature_names(
             &mut engine,
         )?;
         let state = engine.register_table(state_descriptor)?;
@@ -2734,11 +2746,8 @@ impl OpensFlowStore for FlowStore {
             FamilyName::new("flow-nexus-herdr-route"),
             SchemaHash::for_label("flow-nexus-herdr-route-v1"),
         );
-        let launch_attempts_descriptor = TableDescriptor::<StoredLaunchAttempt>::new(
-            FLOW_LAUNCH_ATTEMPT_TABLE_NAME,
-            FamilyName::new("flow-nexus-launch-attempt"),
-            StoredLaunchAttempt::schema_hash(),
-        );
+        let launch_attempts_descriptor =
+            <StoredLaunchAttempt as feature_name_upgrade::DescribesLaunchAttemptTable>::descriptor();
         let launch_panes_descriptor = TableDescriptor::<StoredLaunchPane>::new(
             FLOW_LAUNCH_PANE_TABLE_NAME,
             FamilyName::new("flow-nexus-launch-pane"),
@@ -2869,8 +2878,8 @@ impl OpensFlowStore for FlowStore {
             .with_family(&logical_delivery_descriptors.store_identity)
             .with_family(&request_policy_descriptor);
         let mut engine = Engine::open(engine_open)?;
-        // What 0.78 stored is upgraded before anything is registered.
-        <FlowStore as delivery_cursor_upgrade::UpgradesBeforeNoCursor>::upgrade_before_no_cursor(
+        // What 0.78 and 0.79 stored is upgraded before anything is registered.
+        <FlowStore as feature_name_upgrade::UpgradesBeforeFeatureNames>::upgrade_before_feature_names(
             &mut engine,
         )?;
         let flows = engine.register_table(flows_descriptor)?;
@@ -6661,9 +6670,26 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         })
     }
 
+    /// A family registration under the identity 0.78 and 0.79 gave it, with
+    /// the leave-outs a closed enum: 0.80 upgrades it on open.
+    fn is_before_feature_names_registration(
+        table_key: &str,
+        registration: &TableRegistration,
+    ) -> bool {
+        let identity = registration.identity();
+        <FlowStore as feature_name_upgrade::NamesIdentityBeforeFeatureNames>::identity_before_feature_names(
+            table_key,
+        )
+        .is_some_and(|(family, schema_hash)| {
+            identity.table_name() == table_key
+                && identity.family().as_str() == family
+                && identity.schema_hash() == schema_hash
+        })
+    }
+
     /// A family registration under an identity an earlier Flow gave it,
-    /// from 0.54.2 on. Nothing upgrades it on open, 0.78's three families
-    /// aside.
+    /// from 0.54.2 on. Nothing upgrades it on open, the families 0.78 and
+    /// 0.79 wrote aside.
     fn is_earlier_flow_registration(table_key: &str, registration: &TableRegistration) -> bool {
         let identity = registration.identity();
         let before_living =
@@ -6734,6 +6760,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             && identity.schema_hash()
                 == SchemaHash::for_label(delivery_attempt_upgrade::SCHEMA_V10);
         FlowStore::is_before_no_cursor_registration(table_key, registration)
+            || FlowStore::is_before_feature_names_registration(table_key, registration)
             || before_abandonment
             || before_effort
             || before_refresh_callers
@@ -6859,13 +6886,25 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 path: path.display().to_string(),
                 writer,
             };
+        let refused = |records: feature_name_upgrade::UnfaithfulRecords| {
+            StoreError::UpgradeRefused {
+                path: path.display().to_string(),
+                records,
+            }
+        };
         // ReadOnlyDatabase refuses an active writer and never runs redb recovery.
         // In particular, do not use Database::open here: Sema's normal writer open
         // can stamp schema/layout metadata before a caller discovers this is an
         // old or foreign occupant.
         match redb::ReadOnlyDatabase::open(path) {
             Ok(database) => {
-                FlowStore::recognize_open_memory(&database, &reject, &earlier, &other_format)
+                FlowStore::recognize_open_memory(
+                    &database,
+                    &reject,
+                    &earlier,
+                    &other_format,
+                    &refused,
+                )
                     .map(Some)
             }
             // A writer that did not close cleanly leaves redb's recovery flag,
@@ -6873,7 +6912,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             // recognized through a repaired copy, so the original is written
             // only by the writer open that follows recognition.
             Err(redb::DatabaseError::RepairAborted) => {
-                FlowStore::recognize_repaired_copy(path, &reject, &earlier, &other_format)
+                FlowStore::recognize_repaired_copy(path, &reject, &earlier, &other_format, &refused)
             }
             Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(StoreError::StoreHeld {
                 path: path.display().to_string(),
@@ -6887,6 +6926,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         reject: &dyn Fn(String) -> StoreError,
         earlier: &dyn Fn(u64) -> StoreError,
         other_format: &dyn Fn(Option<crate::generated::memory::NexusVersion>) -> StoreError,
+        refused: &dyn Fn(feature_name_upgrade::UnfaithfulRecords) -> StoreError,
     ) -> Result<Option<FlowMemoryEra>, StoreError> {
         /// The repaired copy is removed however recognition ends.
         struct RecognitionCopy(std::path::PathBuf);
@@ -6918,7 +6958,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let database = redb::ReadOnlyDatabase::open(&copy.0)
             .map_err(|error| reject(format!("repaired store copy: {error}")))?;
         let recognized =
-            FlowStore::recognize_open_memory(&database, reject, earlier, other_format).map(Some);
+            FlowStore::recognize_open_memory(&database, reject, earlier, other_format, refused)
+                .map(Some);
         drop(database);
         recognized
     }
@@ -6928,6 +6969,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         reject: &dyn Fn(String) -> StoreError,
         earlier: &dyn Fn(u64) -> StoreError,
         other_format: &dyn Fn(Option<crate::generated::memory::NexusVersion>) -> StoreError,
+        refused: &dyn Fn(feature_name_upgrade::UnfaithfulRecords) -> StoreError,
     ) -> Result<FlowMemoryEra, StoreError> {
         use redb::{
             ReadableDatabase as _, ReadableTable as _, ReadableTableMetadata as _, TableHandle as _,
@@ -6975,7 +7017,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             )));
         }
 
-        let (catalog_era, old_state, mut earlier_families, no_cursor_families) = {
+        let (catalog_era, old_state, mut earlier_families, no_cursor_families, feature_name_families) = {
             let catalog = read
                 .open_table(SEMA_CATALOG_TABLE)
                 .map_err(|error| reject(error.to_string()))?;
@@ -6985,6 +7027,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let mut all_request_id_predecessor = true;
             let mut earlier_families = Vec::new();
             let mut no_cursor_families = Vec::new();
+            let mut feature_name_families = Vec::new();
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
                 let (table_key, bytes) = entry.map_err(|error| reject(error.to_string()))?;
                 let table_key = table_key.value();
@@ -7008,6 +7051,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 all_current &= FlowStore::is_current_flow_registration(table_key, &registration);
                 if FlowStore::is_before_no_cursor_registration(table_key, &registration) {
                     no_cursor_families.push(table_key.to_owned());
+                } else if FlowStore::is_before_feature_names_registration(table_key, &registration)
+                {
+                    feature_name_families.push(table_key.to_owned());
                 } else if FlowStore::is_earlier_flow_registration(table_key, &registration) {
                     earlier_families.push(table_key.to_owned());
                 }
@@ -7067,7 +7113,13 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     "current writer with predecessor request families".into(),
                 ));
             }
-            (era, old_state, earlier_families, no_cursor_families)
+            (
+                era,
+                old_state,
+                earlier_families,
+                no_cursor_families,
+                feature_name_families,
+            )
         };
 
         let (state_is_recognized, writer) = {
@@ -7106,12 +7158,15 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         }
         // A store of another Matrix format is refused here, read-only and
         // before any open writes, and left as it is: this Flow converts no
-        // earlier store but 0.78's, whose three families it upgrades on
+        // earlier store but 0.78's and 0.79's, whose families it upgrades on
         // open. A store of its own format, any revision, reopens.
         let wrote_acceptance_cursor = writer
             .as_ref()
             .is_some_and(delivery_cursor_upgrade::WroteAcceptanceCursor::wrote_acceptance_cursor);
-        if !wrote_acceptance_cursor
+        let wrote_closed_leave_outs = writer
+            .as_ref()
+            .is_some_and(feature_name_upgrade::WroteClosedLeaveOuts::wrote_closed_leave_outs);
+        if !wrote_closed_leave_outs
             && !writer
                 .as_ref()
                 .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
@@ -7121,6 +7176,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         if !wrote_acceptance_cursor {
             earlier_families.extend(no_cursor_families);
         }
+        if !wrote_closed_leave_outs {
+            earlier_families.extend(feature_name_families);
+        }
         // A store of this format holds every family under its current
         // identity: one under an earlier identity is refused, read-only,
         // since nothing upgrades it on open.
@@ -7128,6 +7186,15 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             return Err(reject(format!(
                 "a store of this format holds families under an earlier identity: {earlier_families:?}"
             )));
+        }
+        // A store 0.78 or 0.79 wrote is upgraded on open, and is read once
+        // more here, still read-only, for every record the upgrade has no
+        // faithful mapping for: the open is refused before the first write.
+        if wrote_closed_leave_outs {
+            <FlowStore as feature_name_upgrade::ScansBeforeFeatureNames>::scan_before_feature_names(
+                &read,
+            )
+            .map_err(refused)?;
         }
         Ok(catalog_era)
     }
@@ -11032,6 +11099,21 @@ mod tests {
             use super::delivery_cursor_upgrade::NamesIdentityBeforeNoCursor as _;
             let (family, schema_hash) = FlowStore::identity_before_no_cursor(table)
                 .expect("the walk names this table's 0.78 identity");
+            identities.push((table, family, schema_hash));
+        }
+        for table in [
+            super::metaflow_declaration::META_METAFLOW_CONFIGURATION_TABLE_NAME.as_str(),
+            super::FLOW_LAUNCH_ATTEMPT_TABLE_NAME.as_str(),
+            super::FLOW_LAUNCH_OUTCOME_TABLE_NAME.as_str(),
+            super::ordered_replacement::ORDERED_REPLACEMENT_TABLE_NAME.as_str(),
+            super::unbegun_launch::TABLE,
+            super::launch_reservation_owner::CLAIM_TABLE,
+            super::launch_no_pane::TABLE,
+            super::native_absence::TABLE,
+        ] {
+            use super::feature_name_upgrade::NamesIdentityBeforeFeatureNames as _;
+            let (family, schema_hash) = FlowStore::identity_before_feature_names(table)
+                .expect("the walk names this table's 0.79 identity");
             identities.push((table, family, schema_hash));
         }
         identities

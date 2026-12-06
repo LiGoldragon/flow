@@ -6,15 +6,15 @@
 //! tool's calls, whose `Accepted` outcome holds one. Each declares its 0.78
 //! identity as a predecessor and is upgraded on open, row by row, before
 //! anything is registered: every row and every field is kept, the
-//! acceptance's cursor alone is dropped. The store is then stamped 0.79.
+//! acceptance's cursor alone is dropped. The stamp is the caller's: 0.80 stamps
+//! once, after this step and its own.
 //! The records below are the 0.78 shapes, built from the current component
 //! types wherever the bytes are the same.
 
 use super::logical_delivery::{DeclaresLogicalDeliveryTables, LogicalDeliveryTables};
 use super::send_call::{DescribesSendCallTable, KeysToolCall};
 use super::send_outcome::{DeclaresSendOutcomeTables, SendOutcomeTables, StoredSendOutcome};
-use super::writer_version::VersionsState as _;
-use super::{FlowStore, FlowStoreState, STATE_KEY, StoreError};
+use super::{FlowStore, StoreError};
 use crate::generated::memory::{DeliverCall, NexusVersion, Sender};
 use crate::generated::send_tool::{
     Accepted_Data, Archived_Data, ContentSha256, Kept_Data, LegacyUnknown_Data, SendCall,
@@ -22,7 +22,7 @@ use crate::generated::send_tool::{
 };
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use sema_engine::{
-    Decision, Engine, EngineRecord, MemoryDefinition, MemoryUpgrades, MemoryVersion, QueryPlan,
+    Decision, Engine, EngineRecord, MemoryDefinition, MemoryUpgrades, MemoryVersion,
     RecordKey, SchemaHash, UpgradeFrom, UpgradeOutcome,
 };
 use signal_flow::{DeliveryCursor, DeliveryState, SendAcceptance, SentBy};
@@ -244,7 +244,7 @@ impl<Current, Refusal: std::fmt::Debug> SettlesUpgrade for UpgradeOutcome<Curren
 }
 
 /// Whether a store holds a family under one 0.78 identity.
-trait HoldsFamilyBefore {
+pub(super) trait HoldsFamilyBefore {
     fn holds_family_before<Before: MemoryDefinition>(&self) -> bool;
 }
 
@@ -289,52 +289,43 @@ impl WroteAcceptanceCursor for NexusVersion {
 }
 
 /// Upgrades every family 0.79 changes that the store holds at its 0.78
-/// identity, then stamps the store 0.79.
+/// identity. The stamp is the caller's: 0.80 stamps once, after this step and
+/// its own.
 pub(crate) trait UpgradesBeforeNoCursor {
     fn upgrade_before_no_cursor(engine: &mut Engine) -> Result<(), StoreError>;
 }
 
 impl UpgradesBeforeNoCursor for FlowStore {
     fn upgrade_before_no_cursor(engine: &mut Engine) -> Result<(), StoreError> {
-        let mut upgraded = false;
         if engine.holds_family_before::<DeliverCallBeforeNoCursor>() {
-            upgraded |= engine
+            engine
                 .upgrade_table::<DeliverCallBeforeNoCursor, DeliverCall>(
                     LogicalDeliveryTables::descriptors().deliver_calls,
                 )
                 .settled("the deliver calls")?;
         }
         if engine.holds_family_before::<StoredSendOutcomeBeforeNoCursor>() {
-            upgraded |= engine
+            engine
                 .upgrade_table::<StoredSendOutcomeBeforeNoCursor, StoredSendOutcome>(
                     SendOutcomeTables::descriptors().outcomes,
                 )
                 .settled("the send outcomes")?;
         }
         if engine.holds_family_before::<SendCallBeforeNoCursor>() {
-            upgraded |= engine
+            engine
                 .upgrade_table::<SendCallBeforeNoCursor, SendCall>(SendCall::descriptor())
                 .settled("the send calls")?;
-        }
-        if upgraded {
-            let table = engine.register_table(FlowStoreState::descriptor())?;
-            let rows = engine.match_records(QueryPlan::key(table, RecordKey::new(STATE_KEY)))?;
-            let [state] = rows.records() else {
-                return Err(StoreError::StateInvariant);
-            };
-            let stamped = FlowStoreState {
-                next_flow_number: state.next_flow_number,
-                nexus_version: FlowStoreState::writer(),
-            };
-            engine.commit_atomic(engine.begin_atomic_commit().mutate(table, stamped))?;
         }
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::store) mod tests {
     use super::*;
+    use crate::store::{FlowStoreState, STATE_KEY};
+    use sema_engine::{QueryPlan};
+    use super::super::writer_version::VersionsState as _;
     use crate::generated::memory::{Major, Revision, Subversion};
     use crate::generated::send_tool::{CallId, ThreadId, TurnId};
     use crate::store::{
@@ -594,9 +585,22 @@ mod tests {
 
     /// A running store as 0.78 left it: its three families under their 0.78
     /// identities holding `rows`, stamped with `writer`.
-    fn plant_0_78_store(path: &std::path::Path, writer: NexusVersion) {
+    pub(in crate::store) fn plant_0_78_store(path: &std::path::Path, writer: NexusVersion) {
+        plant_0_78_store_holding(path, writer, &super::super::feature_name_upgrade::fixtures::clean().0);
+    }
+
+    /// The same, the eight families 0.79 changed held as 0.78 held them
+    /// too: under their 0.79 identities, which 0.78 gave them, holding
+    /// `contents`, with the three Codex tool group families, and none of
+    /// the tables 0.80 added.
+    pub(in crate::store) fn plant_0_78_store_holding(
+        path: &std::path::Path,
+        writer: NexusVersion,
+        contents: &super::super::feature_name_upgrade::fixtures::Contents,
+    ) {
         drop(ConfigurationOnlyStore::open(path).expect("a fresh store opens"));
         drop(crate::store::FlowStore::open_configured(path).expect("its running open"));
+        super::super::feature_name_upgrade::fixtures::plant_closed_families(path, contents);
         {
             let database = redb::Database::open(path).expect("store opens directly");
             let write = database.begin_write().expect("catalog transaction starts");
@@ -769,7 +773,7 @@ mod tests {
 
     /// A store of 0.78 opens in 0.79 upgraded: each family's every row is
     /// kept and equal but for the dropped cursor, the families sit under
-    /// their current identities, and the store is stamped 0.79. A second
+    /// their current identities, and the store is stamped 0.80. A second
     /// open changes nothing.
     #[test]
     fn a_0_78_store_opens_upgraded_with_every_row_kept() {
@@ -783,10 +787,10 @@ mod tests {
             first.current_labels,
             "the families are under their 0.79 identities"
         );
-        assert_eq!(first.writer, FlowStoreState::writer(), "stamped 0.79");
+        assert_eq!(first.writer, FlowStoreState::writer(), "stamped 0.80");
         let entries = std::fs::read_dir(directory.path()).expect("lists").count();
         assert_eq!(entries, 1, "no staged copy is left");
-        drop(crate::store::FlowStore::open_configured(&path).expect("0.79 store reopens"));
+        drop(crate::store::FlowStore::open_configured(&path).expect("0.80 store reopens"));
         let second = held_at(&path);
         assert_kept(&second);
         assert!(second.current_labels);
@@ -794,9 +798,10 @@ mod tests {
     }
 
     /// The step alone, on a raw engine and before any Flow write, upgrades
-    /// the three families and stamps the store; run again it finds all current.
+    /// the three families and leaves the stamp to the caller; run again it
+    /// finds all current.
     #[test]
-    fn the_step_alone_upgrades_the_three_families_and_stamps_the_store() {
+    fn the_step_alone_upgrades_the_three_families_and_leaves_the_stamp() {
         let directory = tempfile::tempdir().expect("temporary store directory");
         let path = directory.path().join("flow.sema");
         plant_0_78_store(&path, version(78, 0));
@@ -811,7 +816,7 @@ mod tests {
             let after = held(&mut engine);
             assert_kept(&after);
             assert!(after.current_labels);
-            assert_eq!(after.writer, FlowStoreState::writer());
+            assert_eq!(after.writer, version(78, 0), "the stamp is the caller's");
         }
     }
 

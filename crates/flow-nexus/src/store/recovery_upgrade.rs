@@ -21,5 +21,6 @@ impl DescribesLaunchOutcomeTables for FlowStore {
             FamilyName::new("flow-nexus-launch-outcome"),
             StoredLaunchOutcome::schema_hash(),
         )
+        .with_predecessor::<super::feature_name_upgrade::frozen::StoredLaunchOutcomeBefore>()
     }
 }

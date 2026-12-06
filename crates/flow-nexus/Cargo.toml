@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.79.1"
+version = "0.80.1"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -27,6 +27,10 @@ incumbent-meta.workspace = true
 # leaves, and the 60 and 77 refusal tests build their values from it. Its library is named flow_ethos,
 # as the current one is, so Flow imports it under its own alias.
 retained-flow-ethos = { package = "flow-ethos-before-integer-delivery-ids", path = "../flow-ethos-before-integer-delivery-ids", default-features = false }
+# The flow-ethos of Flow 0.79 that meta 0.118 and signal-flow 0.81 are built on: the Codex tool groups
+# a 0.118 peer declares, which only it names, and the Codex tool group families a store 0.78 or 0.79
+# wrote, which the 0.80 open reads once and converts.
+retained-flow-ethos-harness-features = { package = "flow-ethos-before-harness-features", path = "../flow-ethos-before-harness-features", default-features = false }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526" }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598" }
 notify = "8"
@@ -64,9 +68,6 @@ tungstenite = "0.28"
 [build-dependencies]
 ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "f23eacf" }
 [dev-dependencies]
-# The flow-ethos of Flow 0.79 that meta 0.118 and signal-flow 0.81 are built on: the 0.118 entrance
-# tests build the Codex tool groups a 0.118 peer declares, which only it names.
-retained-flow-ethos-harness-features = { package = "flow-ethos-before-harness-features", path = "../flow-ethos-before-harness-features", default-features = false }
 # The published signal-flow 60, whose peers the ordinary greeting refuses and
 # whose launch outcomes the 0.54.7 Memory step upgrades from.
 signal-flow-60 = { package = "signal-flow", path = "../../../signal-flow-60", features = ["datom"] }

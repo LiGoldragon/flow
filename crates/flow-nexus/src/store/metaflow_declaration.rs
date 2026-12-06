@@ -50,6 +50,7 @@ impl DescribesMetaflowDeclarationTable for StoredMetaMetaflowConfiguration {
             FamilyName::new(META_METAFLOW_CONFIGURATION_FAMILY),
             SchemaHash::for_label(META_METAFLOW_CONFIGURATION_SCHEMA),
         )
+        .with_predecessor::<super::feature_name_upgrade::frozen::StoredMetaMetaflowConfigurationBefore>()
     }
 }
 

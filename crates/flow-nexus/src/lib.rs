@@ -1116,12 +1116,14 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
             .map_err(|error| Output::Refused(signal_flow::Refusal::Store(error.to_string())))
     }
 
-    fn metaflows_with_ids(&self) -> Result<Vec<signal_flow::Metaflow>, Output> {
+    // MetaflowsWithIds is appended without moving a wire ordinal; its answer
+    // is selected explicitly, never by its ordinal pair.
+    fn metaflows_with_ids(&self) -> Result<signal_flow::RecipientResolutionRejection, Output> {
         use crate::store::faculties::ListsFaculties;
-        self.nexus
-            .store
-            .listed_with_ids()
-            .map_err(|error| Output::Refused(signal_flow::Refusal::Store(error.to_string())))
+        Err(match self.nexus.store.listed_with_ids() {
+            Ok(metaflows) => Output::ListedWithIds(metaflows),
+            Err(error) => Output::Refused(signal_flow::Refusal::Store(error.to_string())),
+        })
     }
 
     fn identify_thread(

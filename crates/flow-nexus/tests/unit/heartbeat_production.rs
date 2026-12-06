@@ -9,7 +9,7 @@ use flow_ethos::Metaflow;
 trait HeartbeatFixture {
     fn recipient(topic: &str) -> Address;
     fn seed(&self, address: &Address, state: flow_ethos::State);
-    fn ordinary(&self, address: &Address, body: &str) -> String;
+    fn ordinary(&self, address: &Address, body: &str) -> flow_ethos::DeliveryId;
     fn standing(&self, address: &Address) -> StoredHeartbeatStanding;
 }
 

@@ -17,6 +17,10 @@ use crate::retained_ordinary::{
 };
 use ::incumbent_meta as incumbent;
 use meta_signal_flow as current;
+// Each crate root re-exports flow-ethos's Path over its generated Path; the
+// Configuration Path is named explicitly on both sides.
+use ::incumbent_meta::generated::signal as incumbent_signal;
+use meta_signal_flow::generated::signal as current_signal;
 use rkyv::rancor::Error;
 
 // Where the two generated crates each declare a payload, the conversion is of
@@ -230,7 +234,7 @@ project_type!(both; enum incumbent::OpusEffort => current::OpusEffort { unit: [L
 project_type!(both; enum incumbent::ParkedLaunchDisposition => current::ParkedLaunchDisposition { unit: [Start, Drop]; tuple: []; old_only: []; cur_only: []; refused: []; });
 project_type!(both; struct incumbent::ParkedLaunchRelease => current::ParkedLaunchRelease { address, parked_launch_disposition, launch_request_id_vector });
 project_type!(outputs; struct incumbent::ParkedLaunchReleaseRejected_Data => current::ParkedLaunchReleaseRejected_Data { address, launch_request_id_vector });
-project_type!(both; newtype incumbent::Path => current::Path);
+project_type!(both; newtype incumbent_signal::Path => current_signal::Path);
 project_type!(outputs; enum incumbent::PermaflowHold => current::PermaflowHold { unit: [Held, Released]; tuple: []; old_only: []; cur_only: []; refused: []; });
 project_type!(both; newtype incumbent::PresentationPrompt => current::PresentationPrompt);
 project_type!(outputs; enum incumbent::PriorSendOutcome => current::PriorSendOutcome { unit: [Queued, Delivered]; tuple: []; old_only: []; cur_only: []; refused: []; });

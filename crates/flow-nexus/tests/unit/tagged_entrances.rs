@@ -810,45 +810,123 @@ fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
     reads_the_id_as_the_cursor!(signal_flow_079);
 }
 
+/// The declarations of an Ethos text, one per line with its comment dropped,
+/// each as many times as it is written.
+fn ethos_declarations(text: &str) -> std::collections::BTreeMap<String, usize> {
+    let mut lines = std::collections::BTreeMap::new();
+    for line in text.lines() {
+        let declaration = line.split(';').next().unwrap_or_default().trim();
+        if !declaration.is_empty() {
+            *lines.entry(declaration.to_owned()).or_insert(0) += 1;
+        }
+    }
+    lines
+}
+
+/// The declarations `text` writes more often than `other` does, sorted.
+fn written_beyond(text: &str, other: &str) -> Vec<String> {
+    let other = ethos_declarations(other);
+    let mut beyond = Vec::new();
+    for (declaration, count) in ethos_declarations(text) {
+        let known = other.get(&declaration).copied().unwrap_or(0);
+        for _ in known..count {
+            beyond.push(declaration.clone());
+        }
+    }
+    beyond
+}
+
+/// What signal-flow 0.81's Ethos text writes that the current one does not,
+/// and the other way round: the one premise ordinary 0.81 and meta 0.118
+/// both cross by. A variant whose type tree reaches none of these four
+/// declarations crosses by its archive; the others are projected.
+#[test]
+fn the_signal_flow_0_81_text_differs_from_the_current_one_in_exactly_four_declarations() {
+    assert_eq!(
+        written_beyond(signal_flow_081::ETHOS, signal_flow::ETHOS),
+        [
+            "LeaveOut.[ ClaudeAiConnectors ConfiguredMcpServers AgentTool ExplorePlanAgents \
+                FileTools WorkflowTool ScheduleWakeupTool ReportFindingsTool ListAgentsTool \
+                CronTools WebTools DeferredTools SkillTool BundledSkills ClaudeMd \
+                GitInstructions AttributionReminder UserSettings ToolSearch BashTool \
+                CodexSkillListing CodexAgentsMd CodexCollaborationMode CodexEnvironmentContext \
+                CodexPermissions CodexDeveloperInstructions ]",
+            "LeaveOutRefusal.[ Indispensable.LeaveOut NeedsWorkflowLeftOut.LeaveOut \
+                NotForHarness.LeaveOut ]",
+            "SendAcceptance.{ DeliveryId RequestId DeliveryCursor DeliveryState }",
+            "VisibleSendAcceptance.{ RequestId DeliveryCursor VisibleDeliveryState }",
+            "flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry \
+                NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty \
+                Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName \
+                HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender \
+                Target ] ]",
+        ]
+    );
+    assert_eq!(
+        written_beyond(signal_flow::ETHOS, signal_flow_081::ETHOS),
+        [
+            "LeaveOut.FeatureName",
+            "LeaveOutRefusal.[ UnknownFeature.LeaveOut ]",
+            "SendAcceptance.{ DeliveryId RequestId DeliveryState }",
+            "VisibleSendAcceptance.{ RequestId DeliveryId VisibleDeliveryState }",
+            "flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry \
+                NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty \
+                Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName \
+                HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender \
+                Target FeatureName ] ]",
+        ]
+    );
+}
+
+/// Ordinary 0.81 crosses a variant by its archive unless its type tree
+/// reaches one of the four declarations above, and projects the rest. The
+/// variants that reach them, found by following the types of both Input and
+/// Output transitively through the Ethos text, are StartProfile and Replace
+/// of the Input, and of the Output SendAccepted, LaunchInspected,
+/// LaunchPending, StartAmbiguous, StartRejected, RehearseRejected,
+/// RefreshRejected, ReplaceRejected, SendsObserved, SendChanged,
+/// DeliveriesObserved and SendsSnapshotted. The entrance's greeting is the
+/// digest of its own text, as the real 0.78.4 build's was, and differs from
+/// the current ordinary greeting and the current tagged ordinary greeting.
+#[test]
+fn the_ordinary_0_81_entrances_differ_only_in_the_declared_changes() {
+    use crate::ordinary_081::FromFlowId;
+    assert_eq!(
+        <signal_flow_081::Input as Contracted>::contract_digest(),
+        signal::Handshake::of_source(signal_flow_081::ETHOS).contract_digest
+    );
+    assert_ne!(
+        <signal_flow_081::Input as Contracted>::contract_digest(),
+        Input::contract_digest()
+    );
+    assert_eq!(
+        FromFlowId::contract_digest(),
+        signal::Handshake::of_source(&format!(
+            "{}\n{}",
+            <FromFlowId as Contracted>::CONTRACT_SOURCE,
+            signal_flow_081::ETHOS
+        ))
+        .contract_digest
+    );
+    assert_ne!(
+        FromFlowId::contract_digest(),
+        ordinary::FromFlowId::contract_digest()
+    );
+}
+
 /// Meta 0.118 crosses a payload whose whole type tree is declared identically
 /// at both pins by its archive, and projects the rest, on a premise this test
 /// pins: its Ethos text is meta 0.119's but for the declarations that name a
 /// leave-out, a Codex tool group or a harness, and signal-flow 0.81's text is
 /// the current one's but for the leave-out, its refusal, and the send
-/// acceptance. Each side's declarations, one per line and comments dropped,
-/// differ by exactly the lines below: a later change to either text is seen
-/// here before any payload is misread. Its greeting is still the digest of
+/// acceptance, which the test above pins. Each side's declarations, one per
+/// line and comments dropped, differ by exactly the lines below: a later
+/// change to either text is seen here before any payload is misread. Its greeting is still the digest of
 /// its own text, and differs from the current meta greeting and the current
 /// tagged meta greeting.
 #[test]
 fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
     use ::retained_meta_118 as old;
-    use std::collections::BTreeMap;
-
-    /// The declarations of an Ethos text, one per line with its comment
-    /// dropped, each as many times as it is written.
-    fn declarations(text: &str) -> BTreeMap<String, usize> {
-        let mut lines = BTreeMap::new();
-        for line in text.lines() {
-            let declaration = line.split(';').next().unwrap_or_default().trim();
-            if !declaration.is_empty() {
-                *lines.entry(declaration.to_owned()).or_insert(0) += 1;
-            }
-        }
-        lines
-    }
-    /// The declarations `text` writes more often than `other` does, sorted.
-    fn written_beyond(text: &str, other: &str) -> Vec<String> {
-        let other = declarations(other);
-        let mut beyond = Vec::new();
-        for (declaration, count) in declarations(text) {
-            let known = other.get(&declaration).copied().unwrap_or(0);
-            for _ in known..count {
-                beyond.push(declaration.clone());
-            }
-        }
-        beyond
-    }
 
     assert_eq!(
         written_beyond(old::ETHOS, meta_signal_flow::ETHOS),
@@ -915,40 +993,6 @@ fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
                 Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes Role \
                 VariantName Target CodexServer FacultyId FacultyDirectoryEntry FeatureName \
                 HarnessName HarnessFeatures ] ]",
-        ]
-    );
-    assert_eq!(
-        written_beyond(signal_flow_081::ETHOS, signal_flow::ETHOS),
-        [
-            "LeaveOut.[ ClaudeAiConnectors ConfiguredMcpServers AgentTool ExplorePlanAgents \
-                FileTools WorkflowTool ScheduleWakeupTool ReportFindingsTool ListAgentsTool \
-                CronTools WebTools DeferredTools SkillTool BundledSkills ClaudeMd \
-                GitInstructions AttributionReminder UserSettings ToolSearch BashTool \
-                CodexSkillListing CodexAgentsMd CodexCollaborationMode CodexEnvironmentContext \
-                CodexPermissions CodexDeveloperInstructions ]",
-            "LeaveOutRefusal.[ Indispensable.LeaveOut NeedsWorkflowLeftOut.LeaveOut \
-                NotForHarness.LeaveOut ]",
-            "SendAcceptance.{ DeliveryId RequestId DeliveryCursor DeliveryState }",
-            "VisibleSendAcceptance.{ RequestId DeliveryCursor VisibleDeliveryState }",
-            "flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry \
-                NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty \
-                Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName \
-                HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender \
-                Target ] ]",
-        ]
-    );
-    assert_eq!(
-        written_beyond(signal_flow::ETHOS, signal_flow_081::ETHOS),
-        [
-            "LeaveOut.FeatureName",
-            "LeaveOutRefusal.[ UnknownFeature.LeaveOut ]",
-            "SendAcceptance.{ DeliveryId RequestId DeliveryState }",
-            "VisibleSendAcceptance.{ RequestId DeliveryId VisibleDeliveryState }",
-            "flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry \
-                NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty \
-                Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName \
-                HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender \
-                Target FeatureName ] ]",
         ]
     );
     assert_eq!(
@@ -1447,7 +1491,7 @@ fn the_retained_0_81_and_0_118_entrances_greet_and_frame_as_flow_0_78_4() {
     }
 
     let accepted = old::Output::SendAccepted(old::VisibleSendAcceptance {
-        request_id: flow_ethos::RequestId("k7ph".into()),
+        request_id: old::RequestId("k7ph".into()),
         delivery_cursor: old::DeliveryCursor(9584),
         visible_delivery_state: old::VisibleDeliveryState::Queued,
     });
@@ -1504,11 +1548,13 @@ fn ordinary_0_81_peers_read_the_delivery_id_as_the_acceptance_cursor() {
     });
     let send = |text: &str| {
         old::Input::Send(old::TargetedRequest {
-            target: flow_ethos::Target::Addressed(a.clone()),
+            target: old::Target::Addressed(restored!(&a)),
             sendable_request: old::SendableRequest::Notice(text.into()),
         })
     };
-    let queued_id = |request_id: &flow_ethos::RequestId| {
+    // The Nexus holds the id as its own RequestId, and the 0.81 peer reads it
+    // as its own: they are one String.
+    let queued_id = |request_id: &old::RequestId| {
         nexus
             .store
             .metaflow(&a)
@@ -1517,11 +1563,11 @@ fn ordinary_0_81_peers_read_the_delivery_id_as_the_acceptance_cursor() {
             .queue
             .0
             .into_iter()
-            .find(|entry| &entry.request_id == request_id)
+            .find(|entry| entry.request_id.0 == request_id.0)
             .unwrap_or_else(|| panic!("request {request_id:?} is not queued at a"))
             .delivery_id
     };
-    let expected = |request_id: &flow_ethos::RequestId| {
+    let expected = |request_id: &old::RequestId| {
         old::Output::SendAccepted(old::VisibleSendAcceptance {
             request_id: request_id.clone(),
             delivery_cursor: old::DeliveryCursor(queued_id(request_id).0),
@@ -1607,4 +1653,348 @@ fn ordinary_0_81_peers_read_the_delivery_id_as_the_acceptance_cursor() {
         )
         .unwrap();
     assert!(moved.delivery_cursor.0 > tagged.delivery_cursor.0);
+}
+
+/// One exchange on the ordinary socket with the greeting a peer sends, its
+/// request frame, and the reply frame as it arrives.
+fn ordinary_exchange(nexus: &RunningNexus, greeting: signal::Handshake, request: &[u8]) -> Vec<u8> {
+    std::thread::scope(|scope| {
+        let (peer, mut client) = UnixStream::pair().unwrap();
+        let served = scope.spawn(|| Connection::accepted(peer).unwrap().serve_ordinary(nexus));
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&greeting).unwrap())
+            .unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                .unwrap(),
+            signal::HandshakeReceipt::Greeted(greeting.contract_digest)
+        );
+        client.write_frame(request).unwrap();
+        let reply = client.read_frame().unwrap();
+        served.join().unwrap().unwrap();
+        reply
+    })
+}
+
+/// A feature name, as the current contract spells a leave-out.
+fn leave_out_named(name: &str) -> signal_flow::LeaveOut {
+    signal_flow::LeaveOut(flow_ethos::FeatureName(name.into()))
+}
+
+/// The leave-outs of the pinned values, [ClaudeMd, CodexPermissions] on the
+/// old wire, as the Nexus names them: the variant's own name, the Codex one
+/// without its prefix.
+fn pinned_leave_out_names() -> signal_flow::LeaveOuts {
+    signal_flow::LeaveOuts(vec![
+        leave_out_named("ClaudeMd"),
+        leave_out_named("Permissions"),
+    ])
+}
+
+/// Ordinary 0.81 bytes the real Flow 0.78.4 build wrote, carrying leave-outs,
+/// read through the direct and the tagged entrance, and the current replies
+/// projected through each, are the pinned bytes the 0.78.4 build wrote of
+/// the same values. The pins are the archives of a 0.78.4 build with its own
+/// flow-ethos, not of the frozen crate this tree holds.
+#[test]
+fn the_real_0_78_4_ordinary_leave_out_bytes_read_as_current_names_and_current_replies_archive_to_them()
+{
+    use crate::ordinary_081::{FromFlowId, ProjectsOutput081, ReadsInput081, Reply};
+    use signal_flow_081 as old;
+
+    // An input: StartProfile and Replace, direct, and StartProfile tagged.
+    let held_leave_outs = old::LeaveOuts(vec![old::LeaveOut::ClaudeMd, old::LeaveOut::CodexPermissions]);
+    for (pin, replaces) in [
+        ("direct_start_profile_leave_outs", false),
+        ("direct_replace_leave_outs", true),
+        ("tagged_start_profile_leave_outs", false),
+    ] {
+        let bytes = pinned_0784_bytes(pin);
+        let input = if pin.starts_with("tagged") {
+            let tagged = rkyv::from_bytes::<FromFlowId, Error>(&bytes).unwrap();
+            assert_eq!(tagged.flow_id, FlowId("aaaaaa".into()));
+            tagged.input
+        } else {
+            rkyv::from_bytes::<old::Input, Error>(&bytes).unwrap()
+        };
+        // The frozen crate reads the 0.78.4 bytes as the leave-outs they hold.
+        let (old::Input::StartProfile(held) | old::Input::Replace(held)) = &input else {
+            panic!("{pin} is a StartProfile or a Replace");
+        };
+        assert_eq!(held.leave_outs_option, Some(held_leave_outs.clone()), "{pin}");
+        // Through the entrance, the current names, and the rest of the profile.
+        let (is_replace, profile) = match input.current_input().unwrap() {
+            Input::StartProfile(profile) => (false, profile),
+            Input::Replace(profile) => (true, profile),
+            other => panic!("{pin} is read as {other:?}"),
+        };
+        assert_eq!(is_replace, replaces, "{pin}");
+        assert_eq!(profile.leave_outs_option, Some(pinned_leave_out_names()), "{pin}");
+        assert_eq!(
+            profile.launch_request_id,
+            signal_flow::LaunchRequestId("pinl".into())
+        );
+        assert_eq!(profile.model_name, flow_ethos::ModelName("pin-model".into()));
+        assert_eq!(
+            profile.address,
+            signal_flow::Address {
+                aspect: Aspect::Psyche,
+                topic: flow_ethos::Topic("core".into()),
+                model: Model::Opus,
+            }
+        );
+    }
+
+    // An output: the current refusals, each through both entrances.
+    let direct = |output: &Output| {
+        rkyv::to_bytes::<Error>(&output.output_081().unwrap())
+            .unwrap()
+            .to_vec()
+    };
+    let tagged = |output: &Output| {
+        rkyv::to_bytes::<Error>(&Reply::Answered(output.output_081().unwrap()))
+            .unwrap()
+            .to_vec()
+    };
+    let rejected = |name: &str| {
+        Output::StartRejected(StartRejection::LeaveOutRefused(
+            signal_flow::LeaveOutRefusal::UnknownFeature(leave_out_named(name)),
+        ))
+    };
+    // An unknown Codex feature is the old wire's refusal of a leave-out of
+    // the other harness, under the old variant's own name.
+    let not_for_harness = rejected("Permissions");
+    assert_eq!(
+        direct(&not_for_harness),
+        pinned_0784_bytes("direct_start_rejected_not_for_harness_codex_permissions")
+    );
+    assert_eq!(
+        tagged(&not_for_harness),
+        pinned_0784_bytes("tagged_start_rejected_not_for_harness_codex_permissions")
+    );
+    assert_eq!(
+        rkyv::from_bytes::<old::Output, Error>(&direct(&not_for_harness)).unwrap(),
+        old::Output::StartRejected(old::StartRejection::LeaveOutRefused(
+            old::LeaveOutRefusal::NotForHarness(old::LeaveOut::CodexPermissions)
+        ))
+    );
+    // A delivery whose retry holds the refusal.
+    let changed = Output::SendChanged(signal_flow::VisibleDeliverySnapshot {
+        request_id: flow_ethos::RequestId("k7ph".into()),
+        delivery_cursor: signal_flow::DeliveryCursor(9584),
+        visible_sender: signal_flow::VisibleSender::Unbound,
+        address: signal_flow::Address {
+            aspect: Aspect::Psyche,
+            topic: flow_ethos::Topic("core".into()),
+            model: Model::Opus,
+        },
+        visible_delivery_state: signal_flow::VisibleDeliveryState::Retryable(
+            signal_flow::RetryCause::WakeRefused(StartRejection::LeaveOutRefused(
+                signal_flow::LeaveOutRefusal::UnknownFeature(leave_out_named("Permissions")),
+            )),
+        ),
+    });
+    assert_eq!(
+        direct(&changed),
+        pinned_0784_bytes("direct_send_changed_not_for_harness_codex_permissions")
+    );
+    assert_eq!(
+        tagged(&changed),
+        pinned_0784_bytes("tagged_send_changed_not_for_harness_codex_permissions")
+    );
+
+    // Indispensable is a word of the old wire the current contract has no
+    // word for. The frozen crate reads the 0.78.4 bytes as what they hold, no
+    // current refusal is ever written as it, and its bytes are not read as a
+    // current feature of that name.
+    let indispensable = pinned_0784_bytes("direct_start_rejected_indispensable_agent_tool");
+    assert_eq!(
+        rkyv::from_bytes::<old::Output, Error>(&indispensable).unwrap(),
+        old::Output::StartRejected(old::StartRejection::LeaveOutRefused(
+            old::LeaveOutRefusal::Indispensable(old::LeaveOut::AgentTool)
+        ))
+    );
+    let agent_tool = rejected("AgentTool");
+    assert_ne!(direct(&agent_tool), indispensable);
+    assert_eq!(
+        rkyv::from_bytes::<old::Output, Error>(&direct(&agent_tool)).unwrap(),
+        old::Output::StartRejected(old::StartRejection::LeaveOutRefused(
+            old::LeaveOutRefusal::NotForHarness(old::LeaveOut::AgentTool)
+        ))
+    );
+    assert_ne!(
+        tagged(&agent_tool),
+        pinned_0784_bytes("tagged_start_rejected_indispensable_agent_tool")
+    );
+    assert!(
+        !matches!(
+            rkyv::from_bytes::<Output, Error>(&indispensable),
+            Ok(Output::StartRejected(StartRejection::LeaveOutRefused(
+                signal_flow::LeaveOutRefusal::UnknownFeature(name)
+            ))) if name == leave_out_named("AgentTool")
+        ),
+        "the old Indispensable is not read as the current unknown feature"
+    );
+}
+
+/// Meta 0.118 bytes the real Flow 0.78.4 build wrote, carrying leave-outs,
+/// read through the direct meta 0.118 entrance, and the current replies
+/// projected through it, are the pinned bytes the 0.78.4 build wrote of the
+/// same values.
+#[test]
+fn the_real_0_78_4_meta_leave_out_bytes_read_as_current_names_and_current_replies_archive_to_them()
+{
+    use crate::retained_meta_118::{EncodesMeta118Reply, ReadsMeta118Request};
+    use ::retained_meta_118 as old;
+
+    // Configure.Permaflow.
+    let request = pinned_0784_bytes("meta_configure_permaflow_leave_outs");
+    let old::Input::Configure(old::ConfigurationChange::Permaflow(held)) =
+        rkyv::from_bytes::<old::Input, Error>(&request).unwrap()
+    else {
+        panic!("the pinned request is a 0.118 Configure.Permaflow");
+    };
+    assert_eq!(
+        held.leave_outs,
+        signal_flow_081::LeaveOuts(vec![
+            signal_flow_081::LeaveOut::ClaudeMd,
+            signal_flow_081::LeaveOut::CodexPermissions,
+        ])
+    );
+    let meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Permaflow(
+        permaflow,
+    )) = request.as_slice().read_meta_118_request().unwrap()
+    else {
+        panic!("the pinned request is read as a Configure.Permaflow");
+    };
+    assert_eq!(permaflow.leave_outs, pinned_leave_out_names());
+    assert_eq!(permaflow.address.topic, flow_ethos::Topic("core".into()));
+    assert_eq!(permaflow.purpose, meta_signal_flow::Purpose("pin".into()));
+
+    // The Configured and the Configuration replies that hold the permaflow.
+    assert_eq!(
+        meta_signal_flow::Output::Configured(meta_signal_flow::ConfigurationChange::Permaflow(
+            permaflow.clone()
+        ))
+        .meta_118_reply()
+        .unwrap(),
+        pinned_0784_bytes("meta_configured_permaflow_leave_outs")
+    );
+    let pinned = pinned_0784_bytes("meta_configuration_permaflow_leave_outs");
+    let old::Output::Configuration(mut snapshot) =
+        rkyv::from_bytes::<old::Output, Error>(&pinned).unwrap()
+    else {
+        panic!("the pinned reply is a 0.118 Configuration");
+    };
+    assert_eq!(snapshot.configured_metaflows.0, vec![held]);
+    // The rest of the snapshot is declared identically at both pins: it
+    // crosses by its archive, with no permaflow to carry a leave-out.
+    snapshot.configured_metaflows = old::ConfiguredMetaflows(vec![]);
+    let mut current_snapshot: meta_signal_flow::ConfigurationSnapshot =
+        rkyv::from_bytes::<_, Error>(&rkyv::to_bytes::<Error>(&snapshot).unwrap()).unwrap();
+    current_snapshot.configured_metaflows =
+        meta_signal_flow::ConfiguredMetaflows(vec![permaflow]);
+    assert_eq!(
+        meta_signal_flow::Output::Configuration(current_snapshot)
+            .meta_118_reply()
+            .unwrap(),
+        pinned
+    );
+
+    // ConfigureRefused: an unknown feature, as the leave-out of its name.
+    assert_eq!(
+        meta_signal_flow::Output::ConfigureRefused(
+            meta_signal_flow::ConfigureRefusal::UnknownFeature(flow_ethos::FeatureName(
+                "Permissions".into()
+            ))
+        )
+        .meta_118_reply()
+        .unwrap(),
+        pinned_0784_bytes("meta_configure_refused_unknown_feature_codex_permissions")
+    );
+}
+
+/// An ordinary 0.81 peer sends a StartProfile that names a leave-out as the
+/// old wire writes it, on the direct and the tagged entrance. The Nexus reads
+/// it, and, since no Start of its address came first, refuses it before any
+/// effect, answering in the old wire's own bytes, as the 0.81 crate archives
+/// them. (The refusal of the leave-out itself, which follows the Start, is
+/// pinned to the real 0.78.4 bytes above.)
+#[test]
+fn ordinary_0_81_peers_start_profile_with_old_leave_outs_is_read_and_answered_in_their_words() {
+    use crate::ordinary_081::{FromFlowId, Reply};
+    use crate::store::ReadsLaunchAttempt;
+    use signal_flow_081 as old;
+    let fixture = NexusFixture::new();
+    fixture.set_agents(vec![fixture.current_agent()]);
+    fixture.register_with(FlowLifecycle::Active);
+    let nexus = &fixture.nexus;
+    let bound = fixture.node().flow_id.clone();
+    // The tagged peer is a flow bound to its Address.
+    nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        address: signal_flow::Address {
+            aspect: Aspect::Psyche,
+            topic: flow_ethos::Topic("core".into()),
+            model: Model::Opus,
+        },
+        state: flow_ethos::State::Awake(bound.clone()),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let launch = fixture.staged_launch("old-claude-leave-out", None);
+    let current = &launch.profile;
+    let profile = old::LaunchProfile {
+        launch_request_id: restored!(&current.launch_request_id),
+        system_modules: restored!(&current.system_modules),
+        prompt_modules: restored!(&current.prompt_modules),
+        remembering: restored!(&current.remembering),
+        address: restored!(&current.address),
+        model_name: restored!(&current.model_name),
+        effort: restored!(&current.effort),
+        flow_id_option: restored!(&current.flow_id_option),
+        herdr_session_name: restored!(&current.herdr_session_name),
+        leave_outs_option: Some(old::LeaveOuts(vec![old::LeaveOut::ClaudeMd])),
+        flow_kind: restored!(&current.flow_kind),
+        tool_set: restored!(&current.tool_set),
+        instruction_prompt: restored!(&current.instruction_prompt),
+    };
+    let refused = old::Output::StartRejected(old::StartRejection::StartRequired);
+
+    // Direct, as the 0.78 flow CLI and hooks greet.
+    let reply = ordinary_exchange(
+        nexus,
+        old::Input::greeting(),
+        &rkyv::to_bytes::<Error>(&old::Input::StartProfile(profile.clone())).unwrap(),
+    );
+    assert_eq!(
+        rkyv::from_bytes::<old::Output, Error>(&reply).unwrap(),
+        refused
+    );
+    assert_eq!(reply, rkyv::to_bytes::<Error>(&refused).unwrap().to_vec());
+
+    // Tagged, as the 0.78 flow MCP beside a thread greets.
+    let reply = ordinary_exchange(
+        nexus,
+        FromFlowId::greeting(),
+        &rkyv::to_bytes::<Error>(&FromFlowId {
+            flow_id: bound,
+            input: old::Input::StartProfile(profile),
+        })
+        .unwrap(),
+    );
+    let Reply::Answered(answered) = rkyv::from_bytes::<Reply, Error>(&reply).unwrap() else {
+        panic!("a tagged 0.81 StartProfile is answered");
+    };
+    assert_eq!(answered, refused);
+    assert_eq!(
+        reply,
+        rkyv::to_bytes::<Error>(&Reply::Answered(refused))
+            .unwrap()
+            .to_vec()
+    );
+    assert_eq!(
+        nexus.store.launch_attempt("old-claude-leave-out").unwrap(),
+        None,
+        "no launch was reserved"
+    );
 }

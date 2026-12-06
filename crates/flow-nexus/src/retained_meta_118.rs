@@ -31,142 +31,22 @@
 //! - an accepted outcome's cursor is its delivery id, the cursor its
 //!   admission always had.
 //!
+//! The signal-flow 0.81 types the replies reach (the leave-out, its refusal,
+//! the launch and delivery types that hold them, and the send acceptance) are
+//! projected once, in `ordinary_081::signal_types`, which this entrance and
+//! the ordinary 0.81 entrances alike read their replies through.
+//!
 //! The test `the_meta_0_118_entrance_differs_only_in_the_declared_changes`
 //! pins both texts to exactly those declarations, so a later change to
 //! either is seen before any payload is misread.
 
 use crate::incumbent_meta::translate_variants;
 use crate::retained_ordinary::{
-    ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure, project_type,
+    ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure, project_crossing, project_type,
 };
 use ::retained_meta_118 as old;
 use meta_signal_flow as current;
 use rkyv::rancor::Error;
-
-/// A value whose type tree is declared identically at both pins, carried
-/// across by its archive. The two pins' flow-ethos types are different Rust
-/// types, so the value is restored as the other pin's type from the bytes of
-/// its own: an archive is the layout of the declaration, which is the same.
-macro_rules! cross {
-    ($value:expr) => {
-        rkyv::from_bytes::<_, Error>(&rkyv::to_bytes::<Error>($value)?)?
-    };
-}
-
-// One old type and the current type of its declaration, projected in the
-// direction its entrance needs (`inputs`, `outputs` or `both`, as
-// `project_type!` reads them), where only the named fields or variants hold a
-// changed declaration:
-//   struct  the named fields, the same on both sides: `typed` ones by the
-//           projection of their type, `crossed` ones by archive;
-//   enum    `unit` variants, `typed` and `crossed` tuple variants both sides
-//           declare, `old_only` and `cur_only` variants one side declares,
-//           and optional `renamed: [old => current]` variants the two sides
-//           declare under different names, their payload crossed.
-// Every field and variant of the matched side is placed: there is no
-// catch-all, so one added to either declaration does not compile until it is.
-macro_rules! project_crossing {
-    (inputs; $($shape:tt)*) => {
-        project_crossing!(@current $($shape)*);
-    };
-    (outputs; $($shape:tt)*) => {
-        project_crossing!(@old $($shape)*);
-    };
-    (both; $($shape:tt)*) => {
-        project_crossing!(@current $($shape)*);
-        project_crossing!(@old $($shape)*);
-    };
-
-    (@current struct $om:ident :: $on:ident => $cm:ident :: $cn:ident {
-        typed: [$($typed:ident),* $(,)?];
-        crossed: [$($crossed:ident),* $(,)?];
-    }) => {
-        impl $crate::retained_ordinary::ProjectsToCurrent for $om::$on {
-            type Current = $cm::$cn;
-            fn to_current(
-                &self,
-            ) -> Result<$cm::$cn, $crate::retained_ordinary::ProjectionFailure> {
-                Ok($cm::$cn {
-                    $($typed: $crate::retained_ordinary::ProjectsToCurrent::to_current(&self.$typed)?,)*
-                    $($crossed: cross!(&self.$crossed),)*
-                })
-            }
-        }
-    };
-    (@old struct $om:ident :: $on:ident => $cm:ident :: $cn:ident {
-        typed: [$($typed:ident),* $(,)?];
-        crossed: [$($crossed:ident),* $(,)?];
-    }) => {
-        impl $crate::retained_ordinary::ProjectsToOld<$om::$on> for $cm::$cn {
-            fn to_old(
-                &self,
-            ) -> Result<$om::$on, $crate::retained_ordinary::ProjectionFailure> {
-                Ok($om::$on {
-                    $($typed: $crate::retained_ordinary::ProjectsToOld::to_old(&self.$typed)?,)*
-                    $($crossed: cross!(&self.$crossed),)*
-                })
-            }
-        }
-    };
-
-    (@current enum $om:ident :: $on:ident => $cm:ident :: $cn:ident {
-        unit: [$($unit:ident),* $(,)?];
-        typed: [$($typed:ident),* $(,)?];
-        crossed: [$($crossed:ident),* $(,)?];
-        old_only: [$($old_only:ident),* $(,)?];
-        cur_only: [$($cur_only:ident),* $(,)?];
-        $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
-    }) => {
-        impl $crate::retained_ordinary::ProjectsToCurrent for $om::$on {
-            type Current = $cm::$cn;
-            fn to_current(
-                &self,
-            ) -> Result<$cm::$cn, $crate::retained_ordinary::ProjectionFailure> {
-                Ok(match self {
-                    $($om::$on::$unit => $cm::$cn::$unit,)*
-                    $($om::$on::$typed(body) => $cm::$cn::$typed(
-                        $crate::retained_ordinary::ProjectsToCurrent::to_current(body)?,
-                    ),)*
-                    $($om::$on::$crossed(body) => $cm::$cn::$crossed(cross!(body)),)*
-                    $($($om::$on::$renamed_old(body) => $cm::$cn::$renamed_cur(cross!(body)),)*)?
-                    $($om::$on::$old_only { .. } => return Err(
-                        $crate::retained_ordinary::ProjectionFailure::NoOldReply(
-                            concat!(stringify!($on), ".", stringify!($old_only)),
-                        ),
-                    ),)*
-                })
-            }
-        }
-    };
-    (@old enum $om:ident :: $on:ident => $cm:ident :: $cn:ident {
-        unit: [$($unit:ident),* $(,)?];
-        typed: [$($typed:ident),* $(,)?];
-        crossed: [$($crossed:ident),* $(,)?];
-        old_only: [$($old_only:ident),* $(,)?];
-        cur_only: [$($cur_only:ident),* $(,)?];
-        $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
-    }) => {
-        impl $crate::retained_ordinary::ProjectsToOld<$om::$on> for $cm::$cn {
-            fn to_old(
-                &self,
-            ) -> Result<$om::$on, $crate::retained_ordinary::ProjectionFailure> {
-                Ok(match self {
-                    $($cm::$cn::$unit => $om::$on::$unit,)*
-                    $($cm::$cn::$typed(body) => $om::$on::$typed(
-                        $crate::retained_ordinary::ProjectsToOld::to_old(body)?,
-                    ),)*
-                    $($cm::$cn::$crossed(body) => $om::$on::$crossed(cross!(body)),)*
-                    $($($cm::$cn::$renamed_cur(body) => $om::$on::$renamed_old(cross!(body)),)*)?
-                    $($cm::$cn::$cur_only { .. } => return Err(
-                        $crate::retained_ordinary::ProjectionFailure::NoOldReply(
-                            concat!(stringify!($cn), ".", stringify!($cur_only)),
-                        ),
-                    ),)*
-                })
-            }
-        }
-    };
-}
 
 pub(super) trait ReadsMeta118Request {
     fn read_meta_118_request(&self) -> Result<current::Input, String>;
@@ -366,116 +246,3 @@ project_crossing!(outputs; enum old::VisibleOrdinarySendOutcome => current::Visi
     old_only: [];
     cur_only: [];
 });
-
-/// The signal-flow 0.81 types whose tree holds a changed declaration, and the
-/// current ones, down to the leave-out and the send acceptance.
-mod signal_flow_types {
-    use crate::retained_ordinary::{ProjectionFailure, ProjectsToOld, project_type};
-    use crate::retained_signal_types::{
-        project_feature_name, project_leave_out, project_leave_out_refusal,
-    };
-    use rkyv::rancor::Error;
-    use signal_flow as current;
-
-    project_leave_out!(signal_flow_081; [ClaudeAiConnectors, ConfiguredMcpServers, AgentTool, ExplorePlanAgents, FileTools, WorkflowTool, ScheduleWakeupTool, ReportFindingsTool, ListAgentsTool, CronTools, WebTools, DeferredTools, SkillTool, BundledSkills, ClaudeMd, GitInstructions, AttributionReminder, UserSettings, ToolSearch, BashTool, CodexSkillListing, CodexAgentsMd, CodexCollaborationMode, CodexEnvironmentContext, CodexPermissions, CodexDeveloperInstructions]);
-    project_leave_out_refusal!(signal_flow_081);
-    project_feature_name!(signal_flow_081);
-    project_type!(both; newtype signal_flow_081::LeaveOuts => signal_flow::LeaveOuts);
-
-    project_crossing!(outputs; struct signal_flow_081::LaunchAttempt => signal_flow::LaunchAttempt {
-        typed: [launch_profile, prompt_delivery_intent_option, prompt_delivery_result_option];
-        crossed: [
-            launch_request_id, prompt_sha256, origin, launch_attempt_phase,
-            native_launch_intent_option, native_launch_binding_option,
-            registration_acknowledgement_option
-        ];
-    });
-    project_crossing!(outputs; struct signal_flow_081::LaunchProfile => signal_flow::LaunchProfile {
-        typed: [leave_outs_option];
-        crossed: [
-            launch_request_id, system_modules, prompt_modules, remembering, address, model_name,
-            effort, flow_id_option, herdr_session_name, flow_kind, tool_set, instruction_prompt
-        ];
-    });
-    project_crossing!(outputs; struct signal_flow_081::PromptDeliveryIntent => signal_flow::PromptDeliveryIntent {
-        typed: [leave_outs];
-        crossed: [
-            launch_request_id, prompt_sha256, flow_id, native_session_id, harness_kind,
-            model_name, effort, prompt_sha256_vector, parts_submitted, stops_reported,
-            herdr_pane_binding, native_transcript_boundary
-        ];
-    });
-    project_crossing!(outputs; enum signal_flow_081::PromptDeliveryResult => signal_flow::PromptDeliveryResult {
-        unit: [];
-        typed: [Ambiguous];
-        crossed: [Observed];
-        old_only: [];
-        cur_only: [];
-    });
-    project_crossing!(outputs; struct signal_flow_081::DeliverySnapshot => signal_flow::DeliverySnapshot {
-        typed: [delivery_state];
-        crossed: [delivery_cursor, delivery_id, request_id, sent_by, address];
-    });
-    project_crossing!(outputs; enum signal_flow_081::DeliveryState => signal_flow::DeliveryState {
-        unit: [Queued, Attempting, Uncertain, Read, Withdrawn, Archived, Abandoned];
-        typed: [Retryable];
-        crossed: [Delivered, Failed];
-        old_only: [];
-        cur_only: [];
-    });
-    project_crossing!(outputs; enum signal_flow_081::RetryCause => signal_flow::RetryCause {
-        unit: [HistoryAbsent, HandOverRefused, OwnerResolvedAbsent];
-        typed: [WakeRefused];
-        crossed: [];
-        old_only: [];
-        cur_only: [];
-    });
-    project_crossing!(outputs; enum signal_flow_081::RefreshRejection => signal_flow::RefreshRejection {
-        unit: [NotAwake, Locked, CloseRefused, PersistenceRefused, HerdrUnavailable, Undeclared, SuccessorUnconfirmed];
-        typed: [SuccessorRefused];
-        crossed: [CallerNotCurrent];
-        old_only: [];
-        cur_only: [];
-    });
-    project_crossing!(outputs; enum signal_flow_081::ReplaceRejection => signal_flow::ReplaceRejection {
-        unit: [PredecessorAbsent, UnknownPredecessor, PredecessorStopped, Locked];
-        typed: [LaunchRefused];
-        crossed: [];
-        old_only: [];
-        cur_only: [];
-    });
-    project_crossing!(outputs; enum signal_flow_081::StartRejection => signal_flow::StartRejection {
-        unit: [
-            LaunchRequestConflict, LaunchPersistenceRefused, IntentPersistenceRefused,
-            OriginUnavailable, AddressAwake, Undeclared, ParkedLaunchDropped, StartRequired
-        ];
-        typed: [LeaveOutRefused];
-        crossed: [
-            CompositionRefused, MalformedHarnessFlags, NativeLaunchRefused, BindingRefused,
-            RegistrationRefused, ContextRefused, HarnessSpawnRefused, ModelRefused, TopicRefused,
-            ToolCatalogRefused
-        ];
-        old_only: [];
-        cur_only: [];
-    });
-    project_crossing!(outputs; enum signal_flow_081::VisibleDeliveryState => signal_flow::VisibleDeliveryState {
-        unit: [Queued, Attempting, Uncertain, Delivered, Read, Withdrawn, Archived, Abandoned];
-        typed: [Retryable];
-        crossed: [Failed];
-        old_only: [];
-        cur_only: [];
-    });
-
-    /// The old acceptance answered with the cursor of the delivery's
-    /// admission, and the delivery id is that cursor: meta 0.118's cursor is
-    /// the current delivery id, as it always was.
-    impl ProjectsToOld<signal_flow_081::VisibleSendAcceptance> for signal_flow::VisibleSendAcceptance {
-        fn to_old(&self) -> Result<signal_flow_081::VisibleSendAcceptance, ProjectionFailure> {
-            Ok(signal_flow_081::VisibleSendAcceptance {
-                request_id: cross!(&self.request_id),
-                delivery_cursor: signal_flow_081::DeliveryCursor(self.delivery_id.0),
-                visible_delivery_state: ProjectsToOld::to_old(&self.visible_delivery_state)?,
-            })
-        }
-    }
-}

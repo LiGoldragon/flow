@@ -450,3 +450,131 @@ impl WordsProjectionFailure for ProjectionFailure {
         }
     }
 }
+
+/// A value whose type tree is declared identically at both pins, carried
+/// across by its archive. The two pins' flow-ethos types are different Rust
+/// types, so the value is restored as the other pin's type from the bytes of
+/// its own: an archive is the layout of the declaration, which is the same.
+macro_rules! cross {
+    ($value:expr) => {
+        rkyv::from_bytes::<_, rkyv::rancor::Error>(&rkyv::to_bytes::<rkyv::rancor::Error>($value)?)?
+    };
+}
+
+pub(crate) use cross;
+
+// One old type and the current type of its declaration, projected in the
+// direction its entrance needs (`inputs`, `outputs` or `both`, as
+// `project_type!` reads them), where only the named fields or variants hold a
+// changed declaration:
+//   struct  the named fields, the same on both sides: `typed` ones by the
+//           projection of their type, `crossed` ones by archive;
+//   enum    `unit` variants, `typed` and `crossed` tuple variants both sides
+//           declare, `old_only` and `cur_only` variants one side declares,
+//           and optional `renamed: [old => current]` variants the two sides
+//           declare under different names, their payload crossed.
+// Every field and variant of the matched side is placed: there is no
+// catch-all, so one added to either declaration does not compile until it is.
+macro_rules! project_crossing {
+    (inputs; $($shape:tt)*) => {
+        $crate::retained_ordinary::project_crossing!(@current $($shape)*);
+    };
+    (outputs; $($shape:tt)*) => {
+        $crate::retained_ordinary::project_crossing!(@old $($shape)*);
+    };
+    (both; $($shape:tt)*) => {
+        $crate::retained_ordinary::project_crossing!(@current $($shape)*);
+        $crate::retained_ordinary::project_crossing!(@old $($shape)*);
+    };
+
+    (@current struct $om:ident :: $on:ident => $cm:ident :: $cn:ident {
+        typed: [$($typed:ident),* $(,)?];
+        crossed: [$($crossed:ident),* $(,)?];
+    }) => {
+        impl $crate::retained_ordinary::ProjectsToCurrent for $om::$on {
+            type Current = $cm::$cn;
+            fn to_current(
+                &self,
+            ) -> Result<$cm::$cn, $crate::retained_ordinary::ProjectionFailure> {
+                Ok($cm::$cn {
+                    $($typed: $crate::retained_ordinary::ProjectsToCurrent::to_current(&self.$typed)?,)*
+                    $($crossed: $crate::retained_ordinary::cross!(&self.$crossed),)*
+                })
+            }
+        }
+    };
+    (@old struct $om:ident :: $on:ident => $cm:ident :: $cn:ident {
+        typed: [$($typed:ident),* $(,)?];
+        crossed: [$($crossed:ident),* $(,)?];
+    }) => {
+        impl $crate::retained_ordinary::ProjectsToOld<$om::$on> for $cm::$cn {
+            fn to_old(
+                &self,
+            ) -> Result<$om::$on, $crate::retained_ordinary::ProjectionFailure> {
+                Ok($om::$on {
+                    $($typed: $crate::retained_ordinary::ProjectsToOld::to_old(&self.$typed)?,)*
+                    $($crossed: $crate::retained_ordinary::cross!(&self.$crossed),)*
+                })
+            }
+        }
+    };
+
+    (@current enum $om:ident :: $on:ident => $cm:ident :: $cn:ident {
+        unit: [$($unit:ident),* $(,)?];
+        typed: [$($typed:ident),* $(,)?];
+        crossed: [$($crossed:ident),* $(,)?];
+        old_only: [$($old_only:ident),* $(,)?];
+        cur_only: [$($cur_only:ident),* $(,)?];
+        $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
+    }) => {
+        impl $crate::retained_ordinary::ProjectsToCurrent for $om::$on {
+            type Current = $cm::$cn;
+            fn to_current(
+                &self,
+            ) -> Result<$cm::$cn, $crate::retained_ordinary::ProjectionFailure> {
+                Ok(match self {
+                    $($om::$on::$unit => $cm::$cn::$unit,)*
+                    $($om::$on::$typed(body) => $cm::$cn::$typed(
+                        $crate::retained_ordinary::ProjectsToCurrent::to_current(body)?,
+                    ),)*
+                    $($om::$on::$crossed(body) => $cm::$cn::$crossed($crate::retained_ordinary::cross!(body)),)*
+                    $($($om::$on::$renamed_old(body) => $cm::$cn::$renamed_cur($crate::retained_ordinary::cross!(body)),)*)?
+                    $($om::$on::$old_only { .. } => return Err(
+                        $crate::retained_ordinary::ProjectionFailure::NoOldReply(
+                            concat!(stringify!($on), ".", stringify!($old_only)),
+                        ),
+                    ),)*
+                })
+            }
+        }
+    };
+    (@old enum $om:ident :: $on:ident => $cm:ident :: $cn:ident {
+        unit: [$($unit:ident),* $(,)?];
+        typed: [$($typed:ident),* $(,)?];
+        crossed: [$($crossed:ident),* $(,)?];
+        old_only: [$($old_only:ident),* $(,)?];
+        cur_only: [$($cur_only:ident),* $(,)?];
+        $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
+    }) => {
+        impl $crate::retained_ordinary::ProjectsToOld<$om::$on> for $cm::$cn {
+            fn to_old(
+                &self,
+            ) -> Result<$om::$on, $crate::retained_ordinary::ProjectionFailure> {
+                Ok(match self {
+                    $($cm::$cn::$unit => $om::$on::$unit,)*
+                    $($cm::$cn::$typed(body) => $om::$on::$typed(
+                        $crate::retained_ordinary::ProjectsToOld::to_old(body)?,
+                    ),)*
+                    $($cm::$cn::$crossed(body) => $om::$on::$crossed($crate::retained_ordinary::cross!(body)),)*
+                    $($($cm::$cn::$renamed_cur(body) => $om::$on::$renamed_old($crate::retained_ordinary::cross!(body)),)*)?
+                    $($cm::$cn::$cur_only { .. } => return Err(
+                        $crate::retained_ordinary::ProjectionFailure::NoOldReply(
+                            concat!(stringify!($cn), ".", stringify!($cur_only)),
+                        ),
+                    ),)*
+                })
+            }
+        }
+    };
+}
+pub(crate) use project_crossing;

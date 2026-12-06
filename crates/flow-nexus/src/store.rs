@@ -11,7 +11,7 @@ use crate::store::force_assign::{DescribesAssignmentTable, PlacesForcedSeats};
 use crate::test_faults;
 pub(crate) mod address_hold;
 pub(crate) mod codex_bindings;
-pub(crate) mod codex_server_pin;
+pub mod codex_server_pin;
 pub(crate) mod responder_authority;
 use codex_bindings::PublishesCodexBindings;
 use codex_server_pin::{CodexServerPin, DescribesCodexServerPin};

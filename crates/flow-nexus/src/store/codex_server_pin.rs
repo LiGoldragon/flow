@@ -56,7 +56,7 @@ impl DescribesCodexServerPin for CodexServerPin {
 }
 
 /// Where a launch or a thread runs on Codex.
-pub(crate) trait ReadsCodexPlacement: Send + Sync {
+pub trait ReadsCodexPlacement: Send + Sync {
     fn codex_placement_of_launch(&self, launch_request_id: &str)
     -> Result<CodexPlacement, StoreError>;
     /// A thread is where the launch that bound it was pinned.

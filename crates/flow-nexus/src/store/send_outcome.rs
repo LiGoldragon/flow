@@ -10,7 +10,7 @@ use signal_flow::{Address, PrivateSendResponse, Process, SentBy};
 pub(super) const COUNTER_FAMILY: &str = "flow-nexus-send-outcome-counter";
 pub(super) const COUNTER_SCHEMA: &str = "flow-nexus-send-outcome-counter-v1";
 pub(super) const OUTCOME_FAMILY: &str = "flow-nexus-send-outcome";
-pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v9";
+pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v10";
 
 const COUNTER_KEY: &str = "counter";
 const SEND_OUTCOME_COUNTER_TABLE_NAME: TableName =
@@ -41,7 +41,7 @@ impl EngineRecord for StoredSendOutcome {
 
 impl MemoryDefinition for StoredSendOutcome {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(9)
+        MemoryVersion::new(10)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -80,7 +80,8 @@ impl DeclaresSendOutcomeTables for SendOutcomeTables {
                 SEND_OUTCOME_TABLE_NAME,
                 FamilyName::new(OUTCOME_FAMILY),
                 StoredSendOutcome::schema_hash(),
-            ),
+            )
+            .with_predecessor::<super::delivery_cursor_upgrade::StoredSendOutcomeBeforeNoCursor>(),
         }
     }
 
@@ -276,7 +277,6 @@ mod tests {
             ordinary_send_outcome: OrdinarySendOutcome::Accepted(signal_flow::SendAcceptance {
                 delivery_id: flow_ethos::DeliveryId(1),
                 request_id: flow_ethos::RequestId("test".into()),
-                delivery_cursor: signal_flow::DeliveryCursor(1),
                 delivery_state: signal_flow::DeliveryState::Queued,
             }),
         };

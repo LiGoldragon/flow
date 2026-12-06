@@ -2380,7 +2380,7 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
             .logical_delivery_snapshot(&acceptance.delivery_id)
             .unwrap()
             .unwrap();
-        assert_eq!(snapshot.delivery_cursor, acceptance.delivery_cursor);
+        assert_eq!(snapshot.delivery_cursor.0, acceptance.delivery_id.0);
         assert_eq!(snapshot.delivery_state, DeliveryState::Queued);
         acceptance.delivery_id
     });
@@ -2398,6 +2398,88 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
         fixture.typed().unwrap_or_default().is_empty(),
         "waiting before a native attempt types nothing"
     );
+}
+
+/// The direct send answers a waiting recipient with its durable acceptance,
+/// and each retained ordinary wire reads that acceptance with its delivery
+/// id as the old cursor, the cursor of its admission.
+#[test]
+fn a_direct_send_acceptance_reads_its_delivery_id_as_the_old_cursor() {
+    use crate::ordinary_076::ProjectsOldOutput;
+    use crate::ordinary_079::ProjectsOutput079;
+    use crate::sending::SendsRequests;
+    use crate::store::logical_delivery::SimplifiedReplyBinding;
+    use crate::store::{FlowStore, ReadsFlowMemory};
+    use signal_flow::{Output, SendRequest};
+
+    let fixture = NexusFixture::new();
+    super::bind_existing_caller(&fixture, "a001", "pane-1");
+    let launched = active_simplified_claude(&fixture);
+    let at = address(Model::Sol);
+    fixture.nexus.store.seed_metaflow(Metaflow {
+        address: at.clone(),
+        state: State::Awake(flow_ethos::FlowId("abc123".into())),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let mut recipient_agent = fixture.settled_agent();
+    recipient_agent["agent"] = serde_json::Value::String("claude".into());
+    recipient_agent["agent_session"] = serde_json::json!({
+        "source":"herdr:claude", "agent":"claude", "kind":"id",
+        "value": launched.session
+    });
+    fixture.accept_pane_operations(
+        vec![
+            super::codex_agent_in("pane-1", "terminal-pane-1"),
+            recipient_agent,
+        ],
+        PromptFixture::PromptedUnrecorded("w1:p3"),
+    );
+    fixture
+        .nexus
+        .store
+        .bind_simplified_reply(SimplifiedReplyBinding {
+            flow_id: flow_ethos::FlowId("abc123".into()),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(flow_ethos::DeliveryId(101)),
+            source: crate::generated::memory::Source(at.clone()),
+            recipient: crate::generated::memory::Recipient(Address {
+                aspect: Aspect::Mind,
+                topic: flow_ethos::Topic("core".into()),
+                model: Model::Sol,
+            }),
+            completed: crate::generated::memory::Completed(false),
+        })
+        .unwrap();
+    let caller = super::MarkedProcess::spawn("sleep", &["30"], "pane-1");
+    let peer = FlowStore::process_identity_for_pid(caller.0.id()).unwrap();
+    let answer = fixture.nexus.send_request(
+        SendRequest {
+            address: at.clone(),
+            sendable_message: super::sendable_message(Message::Soft(Request::Order(
+                "direct".into(),
+            ))),
+        },
+        Some(&peer),
+    );
+    assert!(answer.pending.is_some(), "waiting remains scheduled");
+    let signal_flow::PrivateSendResponse::SendAccepted(acceptance) = &answer.private_response
+    else {
+        panic!("waiting is answered with its durable acceptance")
+    };
+    let Output::SendAccepted(visible) = &answer.response else {
+        panic!("the visible answer is the acceptance")
+    };
+    assert_eq!(visible.delivery_id, acceptance.delivery_id);
+    let signal_flow_076::Output::SendAccepted(old_076) = answer.response.old_output().unwrap()
+    else {
+        panic!("ordinary 0.76 reads the acceptance")
+    };
+    assert_eq!(old_076.delivery_cursor.0, acceptance.delivery_id.0);
+    let signal_flow_079::Output::SendAccepted(old_079) = answer.response.output_079().unwrap()
+    else {
+        panic!("ordinary 0.79 reads the acceptance")
+    };
+    assert_eq!(old_079.delivery_cursor.0, acceptance.delivery_id.0);
 }
 
 /// An address lease never holds admission or another recipient: the held
@@ -10796,7 +10878,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         .unwrap();
     let (opened, failed) = std::thread::scope(|scope| {
         let nexus = &fixture.nexus;
-        let cursor = second.delivery_cursor.0;
+        let cursor = second.delivery_id.0;
         let server = scope.spawn(move || {
             crate::Connection {
                 peer,

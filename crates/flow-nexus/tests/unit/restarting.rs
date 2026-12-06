@@ -2020,7 +2020,7 @@ fn restart_failed_settles_send_admitted_in_native_gap() {
         .unwrap();
     let (opened, failed) = std::thread::scope(|scope| {
         let nexus = &fixture.nexus;
-        let cursor = acceptance.delivery_cursor.0;
+        let cursor = acceptance.delivery_id.0;
         let server = scope.spawn(move || {
             crate::Connection {
                 peer,

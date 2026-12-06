@@ -250,7 +250,6 @@ fn a_direct_send_read_by_its_answer_returns_sent_without_a_native_receipt() {
     let acceptance = signal_flow::SendAcceptance {
         delivery_id: flow_ethos::DeliveryId(101),
         request_id: flow_ethos::RequestId("r3ad".into()),
-        delivery_cursor: signal_flow::DeliveryCursor(7),
         delivery_state: signal_flow::DeliveryState::Uncertain,
     };
     assert_eq!(

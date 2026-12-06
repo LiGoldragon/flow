@@ -473,22 +473,23 @@ mod tests {
         );
     }
 
-    /// A send's visible acceptance keeps the old DeliveryCursor and carries
-    /// no delivery id; a failure and a refusal carry their addresses, locks
-    /// and processes through the typed projections.
+    /// A send's visible acceptance carries the delivery id, and the old
+    /// acceptance carries it as its cursor, the cursor of admission the old
+    /// wire always answered with; a failure and a refusal carry their
+    /// addresses, locks and processes through the typed projections.
     #[test]
-    fn send_replies_project_with_the_old_cursor_and_no_delivery_id() {
+    fn send_replies_project_the_delivery_id_as_the_old_cursor() {
         assert_eq!(
             current::Output::SendAccepted(current::VisibleSendAcceptance {
                 request_id: current::RequestId("ab12".into()),
-                delivery_cursor: current::DeliveryCursor(7),
+                delivery_id: flow_ethos::DeliveryId(9584),
                 visible_delivery_state: current::VisibleDeliveryState::Queued,
             })
             .old_output()
             .unwrap(),
             old::Output::SendAccepted(old::VisibleSendAcceptance {
                 request_id: old::RequestId("ab12".into()),
-                delivery_cursor: old::DeliveryCursor(7),
+                delivery_cursor: old::DeliveryCursor(9584),
                 visible_delivery_state: old::VisibleDeliveryState::Queued,
             })
         );

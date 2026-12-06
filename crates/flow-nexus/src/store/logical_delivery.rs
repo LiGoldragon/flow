@@ -721,7 +721,7 @@ impl OpensAnswerBinding for Option<RequestIdBinding> {
     }
 }
 
-trait KeysDeliverCalls {
+pub(super) trait KeysDeliverCalls {
     fn deliver_call_record_key(&self) -> RecordKey;
 }
 impl KeysDeliverCalls for signal_flow::DeliverKey {
@@ -738,10 +738,10 @@ impl EngineRecord for DeliverCall {
 }
 impl MemoryDefinition for DeliverCall {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-deliver-call-v1")
+        SchemaHash::for_label("flow-nexus-deliver-call-v2")
     }
 }
 
@@ -990,7 +990,8 @@ impl DeclaresLogicalDeliveryTables for LogicalDeliveryTables {
                 DELIVER_CALL_TABLE_NAME,
                 FamilyName::new("flow-nexus-deliver-call"),
                 DeliverCall::schema_hash(),
-            ),
+            )
+            .with_predecessor::<super::delivery_cursor_upgrade::DeliverCallBeforeNoCursor>(),
             store_identity: TableDescriptor::new(
                 STORE_IDENTITY_TABLE_NAME,
                 FamilyName::new("flow-nexus-store-identity"),
@@ -2374,7 +2375,6 @@ impl RecordsLogicalDeliveries for FlowStore {
         let acceptance = SendAcceptance {
             delivery_id: id.clone(),
             request_id: request_id.clone(),
-            delivery_cursor: signal_flow::DeliveryCursor(cursor),
             delivery_state: DeliveryState::Queued,
         };
         let accepted_logical_id = acceptance.delivery_id.clone();
@@ -2926,7 +2926,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                     send_acceptance: SendAcceptance {
                         delivery_id: id.clone(),
                         request_id: request_id.clone(),
-                        delivery_cursor: signal_flow::DeliveryCursor(next),
                         delivery_state: DeliveryState::Queued,
                     },
                 },
@@ -3050,7 +3049,6 @@ impl RecordsLogicalDeliveries for FlowStore {
             SendAcceptance {
                 delivery_id: id,
                 request_id,
-                delivery_cursor: signal_flow::DeliveryCursor(next),
                 delivery_state: DeliveryState::Queued,
             },
         ))

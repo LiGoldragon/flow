@@ -52,6 +52,7 @@ use effort_configuration::{
 };
 pub(crate) mod current_seat;
 mod delivery_attempt_upgrade;
+pub(crate) mod delivery_cursor_upgrade;
 pub(crate) mod delivery_record_key;
 pub mod delivery_retirement;
 pub(crate) mod fresh_launch;
@@ -1711,6 +1712,8 @@ pub enum StoreError {
     UndeclaredModelRange(ConfigureModel),
     #[error("handover configuration refused: {0:?}")]
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
+    #[error("0.78 delivery-cursor Memory upgrade failed: {0}")]
+    DeliveryCursorUpgrade(String),
     #[error("heartbeat period must be positive")]
     InvalidHeartbeatPeriod,
     #[error("store path must be an absolute file path")]
@@ -2248,6 +2251,12 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
+        )?;
+        // A running store 0.78 wrote is upgraded here as it is on the running
+        // open: stamped 0.79, it would otherwise be refused at its old
+        // identities.
+        <FlowStore as delivery_cursor_upgrade::UpgradesBeforeNoCursor>::upgrade_before_no_cursor(
+            &mut engine,
         )?;
         let state = engine.register_table(state_descriptor)?;
         let configuration = engine.register_table(configuration_descriptor)?;
@@ -2867,6 +2876,10 @@ impl OpensFlowStore for FlowStore {
             .with_family(&logical_delivery_descriptors.store_identity)
             .with_family(&request_policy_descriptor);
         let mut engine = Engine::open(engine_open)?;
+        // What 0.78 stored is upgraded before anything is registered.
+        <FlowStore as delivery_cursor_upgrade::UpgradesBeforeNoCursor>::upgrade_before_no_cursor(
+            &mut engine,
+        )?;
         let flows = engine.register_table(flows_descriptor)?;
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
         let codex_responder_authority = engine.register_table(responder_authority_descriptor)?;
@@ -6419,7 +6432,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 "flow-nexus-logical-delivery-purpose-v2",
             ),
             "flow_nexus_request_ids" => ("flow-nexus-request-id", "flow-nexus-request-id-v1"),
-            "flow_nexus_deliver_calls" => ("flow-nexus-deliver-call", "flow-nexus-deliver-call-v1"),
+            "flow_nexus_deliver_calls" => ("flow-nexus-deliver-call", "flow-nexus-deliver-call-v2"),
             "flow_nexus_store_identity" => {
                 ("flow-nexus-store-identity", "flow-nexus-store-identity-v1")
             }
@@ -6639,8 +6652,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         })
     }
 
+    /// A family registration under the identity 0.78 gave it, with the
+    /// acceptance's cursor: 0.79 upgrades it on open.
+    fn is_before_no_cursor_registration(table_key: &str, registration: &TableRegistration) -> bool {
+        let identity = registration.identity();
+        <FlowStore as delivery_cursor_upgrade::NamesIdentityBeforeNoCursor>::identity_before_no_cursor(
+            table_key,
+        )
+        .is_some_and(|(family, schema_hash)| {
+            identity.table_name() == table_key
+                && identity.family().as_str() == family
+                && identity.schema_hash() == schema_hash
+        })
+    }
+
     /// A family registration under an identity an earlier Flow gave it,
-    /// from 0.54.2 on. Nothing upgrades it on open.
+    /// from 0.54.2 on. Nothing upgrades it on open, 0.78's three families
+    /// aside.
     fn is_earlier_flow_registration(table_key: &str, registration: &TableRegistration) -> bool {
         let identity = registration.identity();
         let before_living =
@@ -6710,7 +6738,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             && identity.family().as_str() == delivery_attempt_upgrade::FAMILY
             && identity.schema_hash()
                 == SchemaHash::for_label(delivery_attempt_upgrade::SCHEMA_V10);
-        before_abandonment
+        FlowStore::is_before_no_cursor_registration(table_key, registration)
+            || before_abandonment
             || before_effort
             || before_refresh_callers
             || before_recovery_cause
@@ -6951,7 +6980,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             )));
         }
 
-        let (catalog_era, old_state, earlier_families) = {
+        let (catalog_era, old_state, mut earlier_families, no_cursor_families) = {
             let catalog = read
                 .open_table(SEMA_CATALOG_TABLE)
                 .map_err(|error| reject(error.to_string()))?;
@@ -6960,6 +6989,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let mut all_current = true;
             let mut all_request_id_predecessor = true;
             let mut earlier_families = Vec::new();
+            let mut no_cursor_families = Vec::new();
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
                 let (table_key, bytes) = entry.map_err(|error| reject(error.to_string()))?;
                 let table_key = table_key.value();
@@ -6981,7 +7011,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     }
                 }
                 all_current &= FlowStore::is_current_flow_registration(table_key, &registration);
-                if FlowStore::is_earlier_flow_registration(table_key, &registration) {
+                if FlowStore::is_before_no_cursor_registration(table_key, &registration) {
+                    no_cursor_families.push(table_key.to_owned());
+                } else if FlowStore::is_earlier_flow_registration(table_key, &registration) {
                     earlier_families.push(table_key.to_owned());
                 }
                 all_request_id_predecessor &=
@@ -7040,7 +7072,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     "current writer with predecessor request families".into(),
                 ));
             }
-            (era, old_state, earlier_families)
+            (era, old_state, earlier_families, no_cursor_families)
         };
 
         let (state_is_recognized, writer) = {
@@ -7079,12 +7111,20 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         }
         // A store of another Matrix format is refused here, read-only and
         // before any open writes, and left as it is: this Flow converts no
-        // earlier store. A store of its own format, any revision, reopens.
-        if !writer
+        // earlier store but 0.78's, whose three families it upgrades on
+        // open. A store of its own format, any revision, reopens.
+        let wrote_acceptance_cursor = writer
             .as_ref()
-            .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
+            .is_some_and(delivery_cursor_upgrade::WroteAcceptanceCursor::wrote_acceptance_cursor);
+        if !wrote_acceptance_cursor
+            && !writer
+                .as_ref()
+                .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
         {
             return Err(other_format(writer));
+        }
+        if !wrote_acceptance_cursor {
+            earlier_families.extend(no_cursor_families);
         }
         // A store of this format holds every family under its current
         // identity: one under an earlier identity is refused, read-only,
@@ -11014,6 +11054,16 @@ mod tests {
                 .expect("the walk names this table's 0.54.2 identity");
             identities.push((table, family, schema_hash));
         }
+        for table in [
+            "flow_nexus_deliver_calls",
+            "flow_nexus_send_calls",
+            "flow_nexus_send_outcomes",
+        ] {
+            use super::delivery_cursor_upgrade::NamesIdentityBeforeNoCursor as _;
+            let (family, schema_hash) = FlowStore::identity_before_no_cursor(table)
+                .expect("the walk names this table's 0.78 identity");
+            identities.push((table, family, schema_hash));
+        }
         identities
     }
 
@@ -12575,7 +12625,7 @@ mod tests {
         };
         assert_eq!(reused.request_id, question.request_id);
         assert_ne!(reused.delivery_id, question.delivery_id);
-        assert!(reused.delivery_cursor > answer.delivery_cursor);
+        assert!(reused.delivery_id > answer.delivery_id);
         store
             .transition_logical_delivery(
                 &reused.delivery_id,

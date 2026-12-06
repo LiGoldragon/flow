@@ -412,8 +412,8 @@ impl ProjectsToolOutcome for SendOutcome {
                 sender: value.sent_by.clone(),
                 target: value.target.clone().0,
                 visible_send_acceptance: signal_flow::VisibleSendAcceptance {
-                    delivery_cursor: value.send_acceptance.delivery_cursor,
                     request_id: value.send_acceptance.request_id.clone(),
+                    delivery_id: value.send_acceptance.delivery_id,
                     visible_delivery_state:
                         crate::message_projection::ProjectsDeliveryState::visible_delivery_state(
                             &value.send_acceptance.delivery_state,
@@ -514,7 +514,6 @@ impl HandlesSendCallAnswers for RunningNexus {
                     && snapshot.delivery_state != accepted.send_acceptance.delivery_state
                 {
                     accepted.send_acceptance.delivery_state = snapshot.delivery_state;
-                    accepted.send_acceptance.delivery_cursor = snapshot.delivery_cursor;
                     let refreshed = SendOutcome::Accepted(accepted);
                     let _ = self.store.update_send_call(SendCall {
                         tool_call_key: call_key,

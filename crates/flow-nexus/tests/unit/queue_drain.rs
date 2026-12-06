@@ -206,7 +206,7 @@ fn logical_delivery_snapshots_are_sender_filtered_replayable_and_idempotent() {
     let replay = fixture
         .nexus
         .store
-        .read_logical_delivery_snapshots(&sender, Some(accepted.delivery_cursor.0))
+        .read_logical_delivery_snapshots(&sender, Some(accepted.delivery_id.0))
         .unwrap();
     assert_eq!(replay.delivery_cursor, first.delivery_cursor);
     assert_eq!(replay.delivery_snapshot_vector, vec![first]);

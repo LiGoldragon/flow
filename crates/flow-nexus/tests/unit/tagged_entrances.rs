@@ -692,3 +692,120 @@ fn retained_refused_arms_are_refused_before_effect() {
     );
     assert_eq!(nexus.store.read_send_outcomes().unwrap().len(), before);
 }
+
+/// Both retained ordinary wires read a send's acceptance with its delivery
+/// id as the old cursor, the cursor of its admission: a fresh Send, a fresh
+/// Deliver, and that Deliver replayed from its stored call each answer with
+/// the id the Nexus queued the request under. A later event of the delivery
+/// takes a cursor of its own, past every acceptance.
+#[test]
+fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
+    use crate::store::logical_delivery::RecordsLogicalDeliveries;
+    macro_rules! reads_the_id_as_the_cursor {
+        ($old:ident) => {{
+            use $old as old;
+            let fixture = NexusFixture::new();
+            fixture.set_agents(vec![fixture.current_agent()]);
+            fixture.register_with(FlowLifecycle::Active);
+            let nexus = &fixture.nexus;
+            let a = signal_flow::Address {
+                aspect: Aspect::Psyche,
+                topic: flow_ethos::Topic("core".into()),
+                model: Model::Opus,
+            };
+            nexus.store.seed_metaflow(flow_ethos::Metaflow {
+                address: a.clone(),
+                state: flow_ethos::State::Awake(fixture.node().flow_id.clone()),
+                past: flow_ethos::Past(vec![]),
+                queue: flow_ethos::Queue(vec![]),
+            });
+            let old_address = |topic: &str| old::Address {
+                aspect: old::Aspect::Psyche,
+                topic: old::Topic(topic.into()),
+                model: old::Model::Opus,
+            };
+            let notice = |text: &str| {
+                old::SendableMessage::Soft(old::SendableRequest::Notice(text.into()))
+            };
+            // The delivery id the Nexus queued the request under.
+            let queued_id = |request_id: &str| {
+                nexus
+                    .store
+                    .metaflow(&a)
+                    .unwrap()
+                    .unwrap()
+                    .queue
+                    .0
+                    .into_iter()
+                    .find(|entry| entry.request_id.0 == request_id)
+                    .unwrap_or_else(|| panic!("request {request_id} is not queued at a"))
+                    .delivery_id
+            };
+
+            // A fresh Send.
+            let old::Output::SendAccepted(sent) = exchange!(
+                nexus,
+                serve_ordinary,
+                old::Input,
+                old::Input::Send(old::SendRequest {
+                    address: old_address("core"),
+                    sendable_message: notice("fresh send"),
+                }),
+                old::Output
+            ) else {
+                panic!("a fresh Send is accepted");
+            };
+            let sent_id = queued_id(&sent.request_id.0);
+            assert_eq!(sent.delivery_cursor.0, sent_id.0);
+
+            // A fresh Deliver, whose acceptance is stored with its call.
+            let old::Output::Locked(lock) = exchange!(
+                nexus,
+                serve_ordinary,
+                old::Input,
+                old::Input::Lock(old::Lock_Data {
+                    first_address: old_address("deliverySender"),
+                    second_address: old_address("core"),
+                }),
+                old::Output
+            ) else {
+                panic!("the delivery lock is taken");
+            };
+            let deliver = old::Input::Deliver(old::Deliver_Data {
+                lock,
+                deliver_key: old::DeliverKey {
+                    namespace: old::Namespace("retainedAcceptance".into()),
+                    counter: old::Counter(1),
+                },
+                sendable_message: notice("fresh deliver"),
+            });
+            let old::Output::SendAccepted(delivered) =
+                exchange!(nexus, serve_ordinary, old::Input, deliver.clone(), old::Output)
+            else {
+                panic!("a fresh Deliver is accepted");
+            };
+            let delivered_id = queued_id(&delivered.request_id.0);
+            assert_eq!(delivered.delivery_cursor.0, delivered_id.0);
+            assert_ne!(delivered_id, sent_id);
+
+            // The same Deliver again answers its stored acceptance and
+            // queues nothing more.
+            assert_eq!(
+                exchange!(nexus, serve_ordinary, old::Input, deliver, old::Output),
+                old::Output::SendAccepted(delivered.clone())
+            );
+            assert_eq!(nexus.store.metaflow(&a).unwrap().unwrap().queue.0.len(), 2);
+
+            // A later event takes a cursor of its own.
+            let moved = nexus
+                .store
+                .transition_logical_delivery(&sent_id, signal_flow::DeliveryState::Attempting)
+                .unwrap();
+            assert_eq!(moved.delivery_id, sent_id);
+            assert!(moved.delivery_cursor.0 > delivered.delivery_cursor.0);
+            assert_ne!(moved.delivery_cursor.0, sent.delivery_cursor.0);
+        }};
+    }
+    reads_the_id_as_the_cursor!(signal_flow_076);
+    reads_the_id_as_the_cursor!(signal_flow_079);
+}

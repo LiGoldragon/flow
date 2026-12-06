@@ -5073,13 +5073,11 @@ printf 'cccccc\n'
             signal_flow::PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {
                 delivery_id: flow_ethos::DeliveryId(1),
                 request_id: flow_ethos::RequestId("req1".into()),
-                delivery_cursor: signal_flow::DeliveryCursor(1),
                 delivery_state: signal_flow::DeliveryState::Queued,
             }),
             signal_flow::PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {
                 delivery_id: flow_ethos::DeliveryId(2),
                 request_id: flow_ethos::RequestId("req2".into()),
-                delivery_cursor: signal_flow::DeliveryCursor(2),
                 delivery_state: signal_flow::DeliveryState::Attempting,
             }),
         ] {
@@ -7913,7 +7911,7 @@ printf 'cccccc\n'
             .store
             .read_logical_delivery_snapshots(&sender, Some(initial.delivery_cursor.0))
             .expect("resume reads changes after the last cursor");
-        assert_eq!(resumed.delivery_cursor, accepted.delivery_cursor);
+        assert_eq!(resumed.delivery_cursor.0, accepted.delivery_id.0);
         assert_eq!(resumed.delivery_snapshot_vector.len(), 1);
         assert_eq!(
             resumed.delivery_snapshot_vector[0].delivery_id,

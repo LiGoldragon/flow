@@ -3294,7 +3294,7 @@ fn held_socket_admissions_survive_disconnect_and_reopen_with_the_same_receipt_id
                 ),
                 "{matching:?}"
             );
-            assert!(matching[0].delivery_cursor > first.delivery_cursor);
+            assert!(matching[0].delivery_cursor.0 > first.delivery_id.0);
         }
         drop(observer);
         // Closing the live observation can race its next socket write.

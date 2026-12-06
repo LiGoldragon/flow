@@ -123,7 +123,7 @@ impl ProjectsSendResponse for signal_flow::PrivateSendResponse {
             PrivateSendResponse::SendAccepted(value) => {
                 Output::SendAccepted(signal_flow::VisibleSendAcceptance {
                     request_id: value.request_id.clone(),
-                    delivery_cursor: value.delivery_cursor,
+                    delivery_id: value.delivery_id,
                     visible_delivery_state: value.delivery_state.visible_delivery_state(),
                 })
             }
@@ -758,7 +758,7 @@ impl ProjectsSendOutcomeRecord for meta_signal_flow::SendOutcomeRecord {
         let visible_ordinary_send_outcome = match &value.ordinary_send_outcome {
             Private::Accepted(value) => Visible::Accepted(signal_flow::VisibleSendAcceptance {
                 request_id: value.request_id.clone(),
-                delivery_cursor: value.delivery_cursor,
+                delivery_id: value.delivery_id,
                 visible_delivery_state: value.delivery_state.visible_delivery_state(),
             }),
             Private::Refused(value) => Visible::Refused(value.visible_refusal()),

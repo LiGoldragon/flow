@@ -86,7 +86,7 @@ fn snapshot_sends_is_a_cursor_filtered_public_snapshot_and_then_eof() {
     }));
 
     let Output::SendsSnapshotted(after_first) =
-        snapshot_over_socket(&fixture, Some(first.delivery_cursor))
+        snapshot_over_socket(&fixture, Some(signal_flow::DeliveryCursor(first.delivery_id.0)))
     else {
         panic!("cursor snapshot answers SendsSnapshotted")
     };
@@ -98,5 +98,5 @@ fn snapshot_sends_is_a_cursor_filtered_public_snapshot_and_then_eof() {
             .collect::<Vec<_>>(),
         vec![second.request_id]
     );
-    assert_eq!(after_first.delivery_cursor, second.delivery_cursor);
+    assert_eq!(after_first.delivery_cursor.0, second.delivery_id.0);
 }

@@ -210,7 +210,25 @@ macro_rules! project_ordinary_types {
         $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleDrainState => current::VisibleDrainState { unit: [Delivered, Held]; tuple: []; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleNativeInput => current::VisibleNativeInput { visible_sender, delivered_message });
         $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleRefusal => current::VisibleRefusal { unit: [Locked, Awake, Asleep, Lapsed, NotConfigured, NotMessage, Unresolved, RequestIdSpaceFull, RequestIdDrawsCollided]; tuple: [Held, Unknown, Taken, Unidentified, Store, NotSendServer, Oversized, Direct, TopicRefused, MinutesRefused, PermaflowHeld]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleSendAcceptance => current::VisibleSendAcceptance { request_id, delivery_cursor, visible_delivery_state });
+        // The old acceptance answered with the cursor of the delivery's
+        // admission, and the delivery id is that cursor: the old wire's
+        // cursor is the current delivery id, as it always was.
+        impl $crate::retained_ordinary::ProjectsToOld<$old::VisibleSendAcceptance>
+            for current::VisibleSendAcceptance
+        {
+            fn to_old(
+                &self,
+            ) -> Result<$old::VisibleSendAcceptance, $crate::retained_ordinary::ProjectionFailure>
+            {
+                Ok($old::VisibleSendAcceptance {
+                    request_id: $crate::retained_ordinary::ProjectsToOld::to_old(&self.request_id)?,
+                    delivery_cursor: $old::DeliveryCursor(self.delivery_id.0),
+                    visible_delivery_state: $crate::retained_ordinary::ProjectsToOld::to_old(
+                        &self.visible_delivery_state,
+                    )?,
+                })
+            }
+        }
         $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleSendFailure => current::VisibleSendFailure { unit: []; tuple: [Unadmitted, Admitted]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleSendFailureReason => current::VisibleSendFailureReason { unit: [QueueNotPermitted, ReceiptUncertain]; tuple: [RecipientUnavailable, Refused, NotSent]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleSendFailure_Admitted_Data => current::VisibleSendFailure_Admitted_Data { request_id, visible_send_failure_reason });

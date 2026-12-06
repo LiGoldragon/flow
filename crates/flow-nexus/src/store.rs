@@ -80,6 +80,9 @@ pub mod reminder;
 pub(crate) mod repair;
 #[cfg(test)]
 mod request_id_migration_process;
+pub(crate) mod faculties;
+pub(crate) mod codex_tool_groups;
+pub(crate) mod plain_send_priority;
 pub(crate) mod socket_links;
 use socket_links::DescribesSocketLinkSettings;
 pub(crate) mod request_id_upgrade;
@@ -315,6 +318,12 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     "flow_nexus_meta_handover_configuration",
     OPTIONAL_HARNESS_HOOK_TABLE,
     socket_links::TABLE,
+    faculties::TABLE,
+    faculties::SETTINGS_TABLE,
+    codex_tool_groups::TABLE,
+    codex_tool_groups::LEFT_OUT_TABLE,
+    codex_tool_groups::RETIRED_TABLE,
+    plain_send_priority::TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
 ];
 /// The tables a running store holds, all of them.
@@ -377,6 +386,12 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_TURN_END_TABLE,
     OPTIONAL_HARNESS_HOOK_TABLE,
     socket_links::TABLE,
+    faculties::TABLE,
+    faculties::SETTINGS_TABLE,
+    codex_tool_groups::TABLE,
+    codex_tool_groups::LEFT_OUT_TABLE,
+    codex_tool_groups::RETIRED_TABLE,
+    plain_send_priority::TABLE,
     OPTIONAL_KEPT_ANSWER_TABLE,
     OPTIONAL_SCHEDULED_REMINDER_TABLE,
     OPTIONAL_PENDING_REAP_TABLE,
@@ -386,6 +401,7 @@ const RUNNING_TABLES: &[&str] = &[
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
     fresh_launch::TABLE,
+    codex_tool_groups::PIN_TABLE,
     down::TABLE,
     down::IMPLICIT_START_TABLE,
     native_absence::TABLE,
@@ -1139,7 +1155,8 @@ pub(crate) trait NamesConfiguredModel {
 
 impl NamesConfiguredModel for FlowStore {
     fn configured_model(&self, address: &Address) -> Result<Option<String>, StoreError> {
-        let key = RecordKey::new(FlowStore::model_record_key(&address.model));
+        use faculties::ReadsFaculties;
+        let key = RecordKey::new(FlowStore::model_record_key(&self.next_model(address)?));
         Ok((self
             .engine
             .match_records(QueryPlan::key(self.meta_configuration_tables.models, key))?
@@ -1735,6 +1752,8 @@ pub enum StoreError {
     UnknownFeature(signal_flow::LeaveOut),
     #[error("no permaflow is declared at {0:?}")]
     UnknownPermaflow(Address),
+    #[error("{0:?}")]
+    ConfigureRefused(meta_signal_flow::ConfigureRefusal),
     #[error("the module {0:?} is not one Curriculum holds")]
     UnknownModule(signal_flow::ModuleIdentity),
     #[error("the Curriculum Nexus cannot be asked")]
@@ -1784,6 +1803,12 @@ pub(crate) struct MetaConfigurationTables {
     protected_addresses: TableReference<StoredMetaProtectedAddressConfiguration>,
     harness_hook: TableReference<StoredMetaHarnessHookConfiguration>,
     socket_links: TableReference<socket_links::StoredSocketLinks>,
+    faculties: TableReference<faculties::StoredFaculty>,
+    faculty_settings: TableReference<faculties::StoredFacultySettings>,
+    codex_tool_groups: TableReference<codex_tool_groups::StoredCodexToolGroup>,
+    codex_tool_groups_left_out: TableReference<codex_tool_groups::StoredCodexToolGroupsLeftOut>,
+    codex_tool_groups_retired: TableReference<codex_tool_groups::StoredRetiredGroupsWritten>,
+    plain_send_priority: TableReference<plain_send_priority::StoredPlainSendPriority>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
 }
 
@@ -1817,6 +1842,12 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
                 .register_table(StoredMetaProtectedAddressConfiguration::descriptor())?,
             harness_hook: engine.register_table(StoredMetaHarnessHookConfiguration::descriptor())?,
             socket_links: engine.register_table(socket_links::StoredSocketLinks::descriptor())?,
+            faculties: engine.register_table(<faculties::StoredFaculty as faculties::DescribesFacultyTables>::descriptor())?,
+            faculty_settings: engine.register_table(<faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor())?,
+            codex_tool_groups: engine.register_table(<codex_tool_groups::StoredCodexToolGroup as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
+            codex_tool_groups_left_out: engine.register_table(<codex_tool_groups::StoredCodexToolGroupsLeftOut as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
+            codex_tool_groups_retired: engine.register_table(<codex_tool_groups::StoredRetiredGroupsWritten as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
+            plain_send_priority: engine.register_table(<plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor())?,
             turn_retention: engine
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
             metaflows: engine.register_table(
@@ -1880,6 +1911,7 @@ pub struct FlowStore {
     kept_answers: TableReference<kept_answer::KeptAnswer>,
     scheduled_reminders: TableReference<scheduled_reminder::ScheduledReminder>,
     fresh_launch_cohorts: TableReference<crate::generated::memory::FreshLaunchCohort>,
+    codex_setting_pins: TableReference<codex_tool_groups::StoredCodexSettingsPin>,
     current_seats: TableReference<crate::generated::memory::CurrentSeat>,
     forced_seats: TableReference<force_assign::ForcedSeat>,
     revoked_launches: TableReference<force_assign::RevokedLaunch>,
@@ -2200,6 +2232,12 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             StoredMetaProtectedAddressConfiguration::descriptor();
         let meta_harness_hook_descriptor = StoredMetaHarnessHookConfiguration::descriptor();
         let socket_link_descriptor = socket_links::StoredSocketLinks::descriptor();
+        let faculties_descriptor = <faculties::StoredFaculty as faculties::DescribesFacultyTables>::descriptor();
+        let faculty_settings_descriptor = <faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor();
+        let codex_tool_groups_descriptor = <codex_tool_groups::StoredCodexToolGroup as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
+        let codex_tool_groups_left_out_descriptor = <codex_tool_groups::StoredCodexToolGroupsLeftOut as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
+        let codex_tool_groups_retired_descriptor = <codex_tool_groups::StoredRetiredGroupsWritten as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
+        let plain_send_priority_descriptor = <plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor();
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
@@ -2224,6 +2262,12 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_protected_addresses_descriptor)
                 .with_family(&meta_harness_hook_descriptor)
                 .with_family(&socket_link_descriptor)
+                .with_family(&faculties_descriptor)
+                .with_family(&faculty_settings_descriptor)
+                .with_family(&codex_tool_groups_descriptor)
+                .with_family(&codex_tool_groups_left_out_descriptor)
+                .with_family(&codex_tool_groups_retired_descriptor)
+                .with_family(&plain_send_priority_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
@@ -2267,6 +2311,12 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             protected_addresses: engine.register_table(meta_protected_addresses_descriptor)?,
             harness_hook: engine.register_table(meta_harness_hook_descriptor)?,
             socket_links: engine.register_table(socket_link_descriptor)?,
+            faculties: engine.register_table(faculties_descriptor)?,
+            faculty_settings: engine.register_table(faculty_settings_descriptor)?,
+            codex_tool_groups: engine.register_table(codex_tool_groups_descriptor)?,
+            codex_tool_groups_left_out: engine.register_table(codex_tool_groups_left_out_descriptor)?,
+            codex_tool_groups_retired: engine.register_table(codex_tool_groups_retired_descriptor)?,
+            plain_send_priority: engine.register_table(plain_send_priority_descriptor)?,
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
@@ -3024,6 +3074,7 @@ impl OpensFlowStore for FlowStore {
             <scheduled_reminder::ScheduledReminder as scheduled_reminder::DescribesScheduledReminderTable>::descriptor(),
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
+        let codex_setting_pins = engine.register_table(<codex_tool_groups::StoredCodexSettingsPin as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let forced_seats = engine.register_table(force_assign::ForcedSeat::descriptor())?;
         let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
@@ -3103,6 +3154,7 @@ impl OpensFlowStore for FlowStore {
             revoked_launches,
             effect_epochs: Default::default(),
             fresh_launch_cohorts,
+            codex_setting_pins,
             flow_transitions,
             transitions_gate: Mutex::new(()),
             hold,
@@ -3147,6 +3199,9 @@ impl OpensFlowStore for FlowStore {
         store.state()?;
         store.validate_startup()?;
         store.seed_request_policy()?;
+        faculties::SeedsFaculties::seed_faculties(&store)?;
+        codex_tool_groups::SeedsRetiredCodexToolGroups::seed_retired_codex_tool_groups(&store)?;
+        plain_send_priority::SeedsPlainSendPriority::seed_plain_send_priority(&store)?;
         attempt_membership::KeepsAttemptMemberships::build_attempt_memberships(&store)?;
         store.archive_legacy_queue()?;
         store.align_followed_requests()?;
@@ -3316,6 +3371,7 @@ impl OpensFlowStore for FlowStore {
             <scheduled_reminder::ScheduledReminder as scheduled_reminder::DescribesScheduledReminderTable>::descriptor(),
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
+        let codex_setting_pins = engine.register_table(<codex_tool_groups::StoredCodexSettingsPin as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let forced_seats = engine.register_table(force_assign::ForcedSeat::descriptor())?;
         let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
@@ -3395,6 +3451,7 @@ impl OpensFlowStore for FlowStore {
             revoked_launches,
             effect_epochs: Default::default(),
             fresh_launch_cohorts,
+            codex_setting_pins,
             flow_transitions,
             transitions_gate: Mutex::new(()),
             hold,
@@ -3432,6 +3489,9 @@ impl OpensFlowStore for FlowStore {
             recipient_retries: Arc::default(),
         };
         store.seed_request_policy()?;
+        faculties::SeedsFaculties::seed_faculties(&store)?;
+        codex_tool_groups::SeedsRetiredCodexToolGroups::seed_retired_codex_tool_groups(&store)?;
+        plain_send_priority::SeedsPlainSendPriority::seed_plain_send_priority(&store)?;
         attempt_membership::KeepsAttemptMemberships::build_attempt_memberships(&store)?;
         store.archive_legacy_queue()?;
         store.align_followed_requests()?;
@@ -3671,12 +3731,22 @@ impl ManagesMetaflowState for FlowStore {
         match edit {
             ConfigurationEdit::Declare(change) => match *change {
                 ConfigurationChange::Counters(declared) => self.configure_counters(declared),
-                change => FlowStore::configure_meta_change(
-                    &self.engine,
-                    &self.meta_configuration_tables,
-                    change,
-                    modules,
-                ),
+                change => {
+                    use faculties::{NamesFacultyChange, SeedsFaculties};
+                    let declares = change.declares_permaflows();
+                    let commit = FlowStore::configure_meta_change(
+                        &self.engine,
+                        &self.meta_configuration_tables,
+                        change,
+                        modules,
+                    )?;
+                    // A permaflow declared at a new Address is a faculty
+                    // from its declaration on.
+                    if declares && self.seed_faculties()? == ConfigurationCommit::Written {
+                        return Ok(ConfigurationCommit::Written);
+                    }
+                    Ok(commit)
+                }
             },
             ConfigurationEdit::Remove(removal) => {
                 FlowStore::remove_meta_entry(&self.engine, &self.meta_configuration_tables, removal)
@@ -4238,7 +4308,12 @@ impl RegistersExistingFlow for FlowStore {
         if role.flow_id != flow_node.flow_id || role.aspect != address.aspect {
             return Ok(ExistingSeatAdoption::Refused(Refusal::RoleMismatch));
         }
-        if self.configured_model(&address)?.as_deref() != Some(role.model_name.0.as_str()) {
+        if !faculties::AdmitsIncarnationModel::admits_native_model(
+            self,
+            &address,
+            &role.flow_id.0,
+            &role.model_name.0,
+        )? {
             return Ok(ExistingSeatAdoption::Refused(Refusal::RoleMismatch));
         }
         let HerdrRouteSelection::Available(route) = flow_node.herdr_route_selection.clone() else {
@@ -6393,7 +6468,18 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 META_TURN_RETENTION_CONFIGURATION_SCHEMA,
             ),
             socket_links::TABLE => (socket_links::FAMILY, socket_links::SCHEMA),
+            faculties::TABLE => (faculties::FAMILY, faculties::SCHEMA),
+            faculties::SETTINGS_TABLE => (faculties::SETTINGS_FAMILY, faculties::SETTINGS_SCHEMA),
+            codex_tool_groups::TABLE => (codex_tool_groups::FAMILY, codex_tool_groups::SCHEMA),
+            codex_tool_groups::LEFT_OUT_TABLE => {
+                (codex_tool_groups::LEFT_OUT_FAMILY, codex_tool_groups::LEFT_OUT_SCHEMA)
+            }
+            codex_tool_groups::RETIRED_TABLE => {
+                (codex_tool_groups::RETIRED_FAMILY, codex_tool_groups::RETIRED_SCHEMA)
+            }
+            plain_send_priority::TABLE => (plain_send_priority::FAMILY, plain_send_priority::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
+            codex_tool_groups::PIN_TABLE => (codex_tool_groups::PIN_FAMILY, codex_tool_groups::PIN_SCHEMA),
             down::TABLE => (down::FAMILY, down::SCHEMA),
             down::IMPLICIT_START_TABLE => {
                 (down::IMPLICIT_START_FAMILY, down::IMPLICIT_START_SCHEMA)
@@ -6819,8 +6905,15 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_PENDING_HANDOVER_TABLE
                     || *name == OPTIONAL_HARNESS_HOOK_TABLE
                     || *name == socket_links::TABLE
+                    || *name == faculties::TABLE
+                    || *name == faculties::SETTINGS_TABLE
+                    || *name == codex_tool_groups::TABLE
+                    || *name == codex_tool_groups::LEFT_OUT_TABLE
+                    || *name == codex_tool_groups::RETIRED_TABLE
+                    || *name == plain_send_priority::TABLE
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == fresh_launch::TABLE
+                    || *name == codex_tool_groups::PIN_TABLE
                     || *name == down::TABLE
                     || *name == down::IMPLICIT_START_TABLE
                     || *name == native_absence::TABLE
@@ -7477,11 +7570,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 tables.context_warnings.policies,
                 RecordKey::new(model.0),
             ),
-            meta_signal_flow::Removal::Permaflow(address) => FlowStore::remove_configuration_entry(
-                engine,
-                tables.metaflows,
-                RecordKey::new(FlowStore::address_record_key(&address)),
-            ),
+            meta_signal_flow::Removal::Permaflow(address) => {
+                use codex_tool_groups::ConfiguresCodexToolGroups;
+                let removed = FlowStore::remove_configuration_entry(
+                    engine,
+                    tables.metaflows,
+                    RecordKey::new(FlowStore::address_record_key(&address)),
+                )?;
+                // The groups it left out go with it.
+                match FlowStore::forget_codex_tool_groups_left_out(engine, tables, &address)? {
+                    ConfigurationCommit::Written => Ok(ConfigurationCommit::Written),
+                    ConfigurationCommit::Unchanged => Ok(removed),
+                }
+            }
+            meta_signal_flow::Removal::CodexToolGroup(name) => {
+                use codex_tool_groups::ConfiguresCodexToolGroups;
+                FlowStore::remove_codex_tool_group(engine, tables, name)
+            }
             meta_signal_flow::Removal::Refresh(model_name) => {
                 FlowStore::remove_configuration_entry(
                     engine,
@@ -7637,6 +7742,20 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             Change::Remove(Element::LeaveOut(leave_out)) => {
                 metaflow.leave_outs.0.retain(|held| held != &leave_out)
             }
+            // The groups a permaflow leaves out are a family of their own,
+            // so its declaration is not rewritten for them.
+            Change::Add(Element::CodexToolGroup(name)) => {
+                use codex_tool_groups::{ConfiguresCodexToolGroups, Naming};
+                return FlowStore::amend_codex_tool_groups_left_out(
+                    engine, tables, &address, name, Naming::Add,
+                );
+            }
+            Change::Remove(Element::CodexToolGroup(name)) => {
+                use codex_tool_groups::{ConfiguresCodexToolGroups, Naming};
+                return FlowStore::amend_codex_tool_groups_left_out(
+                    engine, tables, &address, name, Naming::Remove,
+                );
+            }
         }
         if metaflow == committed {
             return Ok(ConfigurationCommit::Unchanged);
@@ -7688,6 +7807,24 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             return Err(StoreError::TopicRefused(refused.topic.clone().0));
         }
         match change {
+            // The faculty directory's own Configures.
+            faculty @ (ConfigurationChange::Rename(_)
+            | ConfigurationChange::NextModel(_)
+            | ConfigurationChange::NextCodexServer(_)
+            | ConfigurationChange::DefaultCodexServer(_)
+            | ConfigurationChange::Roles(_)
+            | ConfigurationChange::Domains(_)) => {
+                use faculties::ConfiguresFaculties;
+                FlowStore::configure_faculty(engine, tables, faculty)
+            }
+            ConfigurationChange::CodexToolGroup(group) => {
+                use codex_tool_groups::ConfiguresCodexToolGroups;
+                FlowStore::configure_codex_tool_group(engine, tables, group)
+            }
+            ConfigurationChange::PlainSendPriority(priority) => {
+                use plain_send_priority::ConfiguresPlainSendPriority;
+                FlowStore::configure_plain_send_priority(engine, tables, priority)
+            }
             ConfigurationChange::ContextWarningPolicy(policy) => {
                 Self::configure_policy(engine, &tables.context_warnings, policy)
             }

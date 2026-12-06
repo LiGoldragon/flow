@@ -2848,3 +2848,370 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
         "ultra"
     );
 }
+
+/// The faculty directory (item 2 of the night of 5 December 2026): a
+/// FacultyId for every present Address, a name and a next model held beside
+/// it, the Address staying the storage key.
+mod faculty_directory {
+    use super::{amend_world, configure, configures, ConfiguredStore};
+    use crate::store::faculties::{AdmitsIncarnationModel, ReadsFaculties};
+    use crate::store::effort_configuration::ReadsEffort;
+    use crate::store::NamesConfiguredModel;
+    use crate::{Dispatches, RunningNexus};
+    use flow_ethos::{Domain, Faculty, Role, Target, VariantName};
+    use meta_signal_flow::{
+        ConfigurationChange, ConfigureModel, ConfigureRefusal, Output as MetaResponse,
+    };
+    use signal_flow::{Address, Model};
+
+    fn faculties(nexus: &RunningNexus) -> Vec<Faculty> {
+        let MetaResponse::FacultyDirectory(directory) =
+            nexus.dispatch_meta(meta_signal_flow::Input::Faculties)
+        else {
+            panic!("Faculties answers the directory")
+        };
+        directory.directory.0
+    }
+
+    fn faculty_at(nexus: &RunningNexus, address: &Address) -> Faculty {
+        faculties(nexus)
+            .into_iter()
+            .find(|faculty| &faculty.address == address)
+            .expect("the Address has a faculty")
+    }
+
+    fn word(text: &str) -> VariantName {
+        text.parse().expect("a variant name")
+    }
+
+    fn name(text: &str) -> Role {
+        text.parse().expect("a role carrying a domain")
+    }
+
+    fn rename(target: Target, role: Role) -> ConfigurationChange {
+        ConfigurationChange::Rename(meta_signal_flow::Rename_Data { target, role })
+    }
+
+    fn refused(nexus: &RunningNexus, change: ConfigurationChange, refusal: ConfigureRefusal) {
+        assert_eq!(
+            configure(nexus, change),
+            MetaResponse::ConfigureRefused(refusal)
+        );
+    }
+
+    /// Every declared Address has one faculty from the first open on, with
+    /// no name and the Address's own model, and a reopen keeps its id.
+    #[test]
+    fn every_present_address_has_one_faculty_and_a_reopen_keeps_its_id() {
+        let (fixture, nexus, alpha, beta) = amend_world();
+        let held = faculties(&nexus);
+        for declared in [&alpha, &beta] {
+            let faculty = faculty_at(&nexus, &declared.address);
+            assert_eq!(faculty.role_option, None);
+            assert!(faculty.former.0.is_empty());
+            assert_eq!(faculty.model, declared.address.model);
+            assert_eq!(faculty.codex_server_option, None);
+            assert_eq!(faculty.faculty_id.0.len(), 4);
+        }
+        let mut ids: Vec<_> = held.iter().map(|faculty| faculty.faculty_id.clone()).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), held.len(), "one id per faculty");
+        drop(nexus);
+        let reopened = ConfiguredStore::open(&fixture);
+        assert_eq!(faculties(&reopened), held);
+    }
+
+    /// A rename is reached by the old Address, the new name and every name
+    /// the faculty has had; each of those is refused Taken to another
+    /// faculty, and a word never added is refused by that word.
+    #[test]
+    fn a_renamed_faculty_answers_to_every_name_it_has_had() {
+        let (fixture, nexus, alpha, beta) = amend_world();
+        let id = faculty_at(&nexus, &beta.address).faculty_id;
+        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        refused(
+            &nexus,
+            rename(Target::Addressed(beta.address.clone()), name("Design.Untold")),
+            ConfigureRefusal::NameUnregistered(word("Untold")),
+        );
+        configures(
+            &nexus,
+            rename(Target::Addressed(beta.address.clone()), name("Design.Trial")),
+        );
+        configures(
+            &nexus,
+            rename(Target::Named(name("Design.Trial")), name("Code.Trial")),
+        );
+        let renamed = faculty_at(&nexus, &beta.address);
+        assert_eq!(renamed.faculty_id, id);
+        assert_eq!(renamed.role_option, Some(name("Code.Trial")));
+        assert_eq!(renamed.former.0, vec![name("Design.Trial")]);
+        for target in [
+            Target::Addressed(beta.address.clone()),
+            Target::Named(name("Design.Trial")),
+            Target::Named(name("Code.Trial")),
+        ] {
+            assert_eq!(
+                nexus.store.resolve_target(&target).unwrap(),
+                Some(beta.address.clone())
+            );
+        }
+        assert_eq!(
+            nexus.store.faculty_name(&beta.address).unwrap(),
+            Some(name("Code.Trial"))
+        );
+        for taken in ["Design.Trial", "Code.Trial"] {
+            refused(
+                &nexus,
+                rename(Target::Addressed(alpha.address.clone()), name(taken)),
+                ConfigureRefusal::NameTaken(name(taken)),
+            );
+        }
+        refused(
+            &nexus,
+            rename(Target::Named(name("Audit.Trial")), name("Design.System")),
+            ConfigureRefusal::UnknownFaculty(Target::Named(name("Audit.Trial"))),
+        );
+        refused(
+            &nexus,
+            ConfigurationChange::Roles(vec![word("Design")]),
+            ConfigureRefusal::VariantFixed(word("Design")),
+        );
+        assert_eq!(
+            nexus.store.resolve_target(&Target::Named(name("Audit.Trial"))).unwrap(),
+            None
+        );
+        // The rename reads the same after a reopen, and a name the faculty
+        // left can be taken back by it.
+        drop(nexus);
+        let reopened = ConfiguredStore::open(&fixture);
+        configures(
+            &reopened,
+            rename(Target::Named(name("Code.Trial")), name("Design.Trial")),
+        );
+        let back = faculty_at(&reopened, &beta.address);
+        assert_eq!(back.faculty_id, id);
+        assert_eq!(back.role_option, Some(name("Design.Trial")));
+        assert_eq!(back.former.0, vec![name("Code.Trial")]);
+        assert_eq!(
+            Role::Design(Domain::System).to_string(),
+            "Design.System",
+            "a fixed name prints as written"
+        );
+    }
+
+    /// NextModel changes what the faculty's next fresh thread launches on
+    /// and the effort it takes; a thread already running on the model it was
+    /// launched with is still admitted at its Address.
+    #[test]
+    fn a_next_model_changes_the_next_fresh_launch_alone() {
+        let (fixture, nexus, _alpha, beta) = amend_world();
+        configures(
+            &nexus,
+            ConfigurationChange::Models(vec![
+                ConfigureModel {
+                    model: Model::Astra,
+                    native: meta_signal_flow::Native("gpt-6.2-astra".into()),
+                },
+                ConfigureModel {
+                    model: Model::Opus,
+                    native: meta_signal_flow::Native("claude-opus-5-5".into()),
+                },
+                ConfigureModel {
+                    model: Model::Fable,
+                    native: meta_signal_flow::Native("claude-fable-5-2".into()),
+                },
+                ConfigureModel {
+                    model: Model::Sol,
+                    native: meta_signal_flow::Native(super::SOL.into()),
+                },
+            ]),
+        );
+        let opus_effort = nexus.store.configured_effort(&beta.address).unwrap();
+        assert_eq!(
+            nexus.store.configured_model(&beta.address).unwrap().as_deref(),
+            Some("claude-opus-5-5")
+        );
+        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(
+            &nexus,
+            rename(Target::Addressed(beta.address.clone()), name("Design.Trial")),
+        );
+        configures(
+            &nexus,
+            ConfigurationChange::NextModel(meta_signal_flow::NextModel_Data {
+                target: Target::Named(name("Design.Trial")),
+                model: Model::Fable,
+            }),
+        );
+        assert_eq!(faculty_at(&nexus, &beta.address).model, Model::Fable);
+        assert_eq!(beta.address.model, Model::Opus, "the Address stays the key");
+        assert_eq!(
+            nexus.store.configured_model(&beta.address).unwrap().as_deref(),
+            Some("claude-fable-5-2")
+        );
+        let fable_effort = nexus.store.configured_effort(&beta.address).unwrap();
+        assert_eq!(
+            fable_effort,
+            nexus.store.effort_of_model(&beta.address, &Model::Fable).unwrap()
+        );
+        // A thread with no recorded launch, one adopted, is admitted on the
+        // Model it is stored under alone: a next model is no right to bind.
+        // A launched thread's own recorded model is the store's launch
+        // fact, read by the same call.
+        assert!(
+            nexus
+                .store
+                .admits_native_model(&beta.address, "adopted", "claude-opus-5-5")
+                .unwrap()
+        );
+        for native in ["claude-fable-5-2", "gpt-6.2-astra"] {
+            assert!(
+                !nexus
+                    .store
+                    .admits_native_model(&beta.address, "adopted", native)
+                    .unwrap(),
+                "{native}"
+            );
+        }
+        assert_eq!(
+            nexus
+                .store
+                .incarnation_effort(&beta.address, "claude-opus-5-5")
+                .unwrap(),
+            opus_effort
+        );
+        drop(nexus);
+        let reopened = ConfiguredStore::open(&fixture);
+        assert_eq!(
+            reopened.store.configured_model(&beta.address).unwrap().as_deref(),
+            Some("claude-fable-5-2")
+        );
+    }
+}
+
+/// The Codex tool groups are configuration, set and read back as datom
+/// text: a fresh store holds the six groups the retired leave-outs read as,
+/// with the settings the code held; a group is added whole, named by a
+/// permaflow through Amend, refused unknown, kept while named, and taken
+/// away; a launch's settings are those of its retired leave-outs and its
+/// named groups, rendered as `-c` words and config values; and a group
+/// removed stays removed across a reopen.
+#[test]
+fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
+    use crate::store::codex_tool_groups::{ReadsCodexToolGroups, RendersCodexSetting};
+    use datom_codec::{Actualizing, Budget, Datomizable, Potential};
+    use protos::{Compactable, Protosizable, ReaderBudget};
+    let ask = |nexus: &RunningNexus, text: &str| -> String {
+        let mut budget = Budget {
+            remaining: 65536,
+            reader: ReaderBudget::try_from(65536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1024,
+        };
+        let query = Potential::<meta_signal_flow::Input>::from(text)
+            .actualize(&mut budget)
+            .unwrap_or_else(|error| panic!("{text}: {error:?}"));
+        nexus
+            .dispatch_meta(query)
+            .datomize(vec![])
+            .protosize()
+            .compact()
+    };
+    let (fixture, nexus, alpha, _beta) = amend_world();
+    let seeded = ask(&nexus, "CodexToolGroups");
+    for group in [
+        "{ SkillListing [ { skills.include_instructions Boolean.False } ] }",
+        "{ AgentsMd [ { project_doc_max_bytes Integer.0 } ] }",
+        "{ DeveloperInstructions [ { developer_instructions Text.«» }",
+    ] {
+        assert!(seeded.contains(group), "{group} in {seeded}");
+    }
+    let add = "Configure.CodexToolGroup.{ WebSearch [ { web_search Text.disabled } ] }";
+    assert_eq!(ask(&nexus, add), add.replacen("Configure.", "Configured.", 1));
+    let alpha_address = alpha.address.datomize(vec![]).protosize().compact();
+    assert_eq!(
+        ask(
+            &nexus,
+            &format!("Configure.Amend.{{ {alpha_address} Add.CodexToolGroup.Absent }}")
+        ),
+        "ConfigureRefused.UnknownCodexToolGroup.Absent"
+    );
+    let named = format!("Configure.Amend.{{ {alpha_address} Add.CodexToolGroup.WebSearch }}");
+    assert_eq!(ask(&nexus, &named), named.replacen("Configure.", "Configured.", 1));
+    assert!(
+        ask(&nexus, "CodexToolGroups")
+            .contains(&format!("[ {{ {alpha_address} [ WebSearch ] }} ]")),
+        "the left-out row reads back"
+    );
+    // alpha leaves out the retired CodexAgentsMd and names WebSearch.
+    let settings = nexus
+        .store
+        .codex_settings(&alpha.address, &alpha.leave_outs)
+        .unwrap();
+    assert_eq!(
+        settings.iter().map(RendersCodexSetting::tui_word).collect::<Vec<_>>(),
+        ["project_doc_max_bytes=0", "web_search=\"disabled\""]
+    );
+    assert_eq!(settings[0].json_value(), serde_json::json!(0));
+    assert_eq!(settings[1].json_value(), serde_json::json!("disabled"));
+    // A launch keeps the settings its thread was first opened with: a
+    // group changed afterwards reaches the next fresh launch alone.
+    let launch_of = |request: &str| {
+        use crate::composition::tests::{fixture_composer, fixture_profile};
+        use crate::generated::starter::ComposesLaunch;
+        let mut profile = fixture_profile();
+        profile.address = alpha.address.clone();
+        profile.launch_request_id = signal_flow::LaunchRequestId(request.into());
+        fixture_composer()
+            .compose(
+                crate::composition::HarnessedProfile {
+                    remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
+                    harness_kind: HarnessKind::Codex,
+                    launch_profile: profile,
+                },
+                alpha.leave_outs.0.clone(),
+            )
+            .expect("a Codex launch composes")
+    };
+    let first = launch_of("launch-first");
+    assert_eq!(nexus.store.launch_codex_settings(&first).unwrap(), settings);
+    let changed = "Configure.CodexToolGroup.{ WebSearch [ { web_search Text.cached } ] }";
+    assert_eq!(ask(&nexus, changed), changed.replacen("Configure.", "Configured.", 1));
+    assert_eq!(nexus.store.launch_codex_settings(&first).unwrap(), settings, "pinned");
+    assert_eq!(
+        nexus
+            .store
+            .launch_codex_settings(&launch_of("launch-next"))
+            .unwrap()
+            .iter()
+            .map(RendersCodexSetting::tui_word)
+            .collect::<Vec<_>>(),
+        ["project_doc_max_bytes=0", "web_search=\"cached\""]
+    );
+    // A named group, by name or by a retired leave-out, is kept.
+    assert_eq!(
+        ask(&nexus, "Remove.CodexToolGroup.WebSearch"),
+        "ConfigureRefused.CodexToolGroupNamed.WebSearch"
+    );
+    assert_eq!(
+        ask(&nexus, "Remove.CodexToolGroup.AgentsMd"),
+        "ConfigureRefused.CodexToolGroupNamed.AgentsMd"
+    );
+    let unnamed = format!("Configure.Amend.{{ {alpha_address} Remove.CodexToolGroup.WebSearch }}");
+    assert_eq!(ask(&nexus, &unnamed), unnamed.replacen("Configure.", "Configured.", 1));
+    assert_eq!(
+        ask(&nexus, "Remove.CodexToolGroup.WebSearch"),
+        "Removed.CodexToolGroup.WebSearch"
+    );
+    assert_eq!(
+        ask(&nexus, "Remove.CodexToolGroup.Permissions"),
+        "Removed.CodexToolGroup.Permissions"
+    );
+    drop(nexus);
+    let reopened = fixture.open();
+    let after = ask(&reopened, "CodexToolGroups");
+    assert!(!after.contains("WebSearch") && !after.contains("Permissions"), "{after}");
+    assert!(after.contains("{ AgentsMd [ { project_doc_max_bytes Integer.0 } ] }"));
+}

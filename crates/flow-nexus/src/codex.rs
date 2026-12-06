@@ -166,6 +166,20 @@ pub struct CodexAdapter {
     pub timeout: Duration,
     /// Exact cwd whose native Codex skill catalog is valid for this launch.
     pub workspace_root: PathBuf,
+    /// The settings of the Codex tool groups this launch leaves out, read
+    /// from configuration; none until `leaving_out` names them.
+    pub codex_settings: Vec<flow_ethos::CodexSetting>,
+}
+
+impl CodexAdapter {
+    /// This adapter, opening and configuring threads without the Codex
+    /// tool groups whose settings are given.
+    pub fn leaving_out(self, codex_settings: Vec<flow_ethos::CodexSetting>) -> Self {
+        Self {
+            codex_settings,
+            ..self
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -224,6 +238,7 @@ impl SelectsCodexEndpoint for CodexEndpoints {
             timeout: self.timeout,
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
+            codex_settings: Vec::new(),
         })
     }
 }
@@ -990,9 +1005,9 @@ trait OpensBoundCodexSession {
         launch: &ComposedLaunch,
         intent: &PromptDeliveryIntent,
     ) -> Option<serde_json::Value>;
-    /// The thread config a launch's Codex exclusions and effort make, each
-    /// leave-out as the setting its TUI switch names.
-    fn exclusion_config(launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value>;
+    /// The thread config a launch's Codex tool groups and effort make: each
+    /// setting of a group it leaves out, as configured, and its effort.
+    fn exclusion_config(&self, launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value>;
     /// Reads back what `thread/start` or `thread/resume` answered for the
     /// thread: its id, model and reasoning effort are the launch's, and no
     /// instruction source (AGENTS.md) is loaded when the launch left
@@ -1072,43 +1087,11 @@ impl OpensBoundCodexSession for CodexAdapter {
         Some(params)
     }
 
-    fn exclusion_config(launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value> {
+    fn exclusion_config(&self, launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value> {
+        use crate::store::codex_tool_groups::RendersCodexSetting;
         let mut config = serde_json::Map::new();
-        for leave_out in &launch.leave_outs.0 {
-            let (key, value) = match leave_out {
-                signal_flow::LeaveOut::CodexAgentsMd => {
-                    ("project_doc_max_bytes", serde_json::json!(0))
-                }
-                signal_flow::LeaveOut::CodexSkillListing => {
-                    ("skills.include_instructions", serde_json::json!(false))
-                }
-                signal_flow::LeaveOut::CodexCollaborationMode => (
-                    "include_collaboration_mode_instructions",
-                    serde_json::json!(false),
-                ),
-                signal_flow::LeaveOut::CodexEnvironmentContext => {
-                    ("include_environment_context", serde_json::json!(false))
-                }
-                signal_flow::LeaveOut::CodexPermissions => {
-                    ("include_permissions_instructions", serde_json::json!(false))
-                }
-                signal_flow::LeaveOut::CodexDeveloperInstructions => {
-                    // The multi-agent role and mode developer messages
-                    // codex 0.161.0-alpha.2 sends a v2 multi-agent model
-                    // are its root-agent usage hint and its mode hint; an
-                    // empty hint is no message. A per-thread
-                    // `features.multi_agent` setting does not remove them.
-                    for hint in [
-                        "features.multi_agent_v2.root_agent_usage_hint_text",
-                        "features.multi_agent_v2.multi_agent_mode_hint_text",
-                    ] {
-                        config.insert(hint.into(), serde_json::json!(""));
-                    }
-                    ("developer_instructions", serde_json::json!(""))
-                }
-                _ => continue,
-            };
-            config.insert(key.into(), value);
+        for setting in &self.codex_settings {
+            config.insert(setting.codex_setting_key.0.clone(), setting.json_value());
         }
         if !launch.launch_profile.effort.0.is_empty() {
             config.insert(
@@ -1191,7 +1174,7 @@ impl OpensBoundCodexSession for CodexAdapter {
         launch: &ComposedLaunch,
         intent: &PromptDeliveryIntent,
     ) -> Result<(), CodexAdapterUnavailable> {
-        let mut config = Self::exclusion_config(launch);
+        let mut config = self.exclusion_config(launch);
         config.insert(
             "shell_environment_policy".into(),
             serde_json::json!({ "inherit": "core", "set": {
@@ -1276,7 +1259,7 @@ impl OpensCodexThread for CodexAdapter {
         // Even a transport failure or malformed reply from here can
         // conceal a real thread. Do not derive absence from its error.
         *progress = ThreadOpenProgress::MayHaveOpened;
-        let mut config = Self::exclusion_config(launch);
+        let mut config = self.exclusion_config(launch);
         if let Some(server) = flow_mcp {
             config.insert("mcp_servers.flow".into(), server);
         }
@@ -2558,6 +2541,7 @@ mod tests {
             timeout: Duration::from_millis(100),
             workspace_root: std::env::current_dir().unwrap(),
             nonces: Arc::new(SampleNonce),
+            codex_settings: Vec::new(),
         }
     }
 
@@ -3036,7 +3020,7 @@ mod tests {
         for effort in ["", "high", "medium", "low", "xhigh", "max"] {
             let mut launch = lean_codex_launch();
             launch.launch_profile.effort = signal_flow::Effort(effort.into());
-            let config = CodexAdapter::exclusion_config(&launch);
+            let config = adapter().exclusion_config(&launch);
             assert_eq!(
                 config
                     .get("model_reasoning_effort")
@@ -3060,11 +3044,23 @@ mod tests {
         }
     }
 
+    /// The adapter a lean launch is opened by: its leave-outs read as the
+    /// retired groups, with the settings those are first written with.
     fn lean_adapter_at(executable: PathBuf, launch: &ComposedLaunch) -> CodexAdapter {
+        use crate::store::codex_tool_groups::ReadsRetiredCodexLeaveOut;
         CodexAdapter {
             model: launch.launch_profile.model_name.clone().0,
             ..adapter_at(executable)
         }
+        .leaving_out(
+            launch
+                .leave_outs
+                .0
+                .iter()
+                .filter_map(ReadsRetiredCodexLeaveOut::retired_group)
+                .flat_map(|group| group.codex_setting_vector)
+                .collect(),
+        )
     }
 
     /// The title a test's opened thread is named with.

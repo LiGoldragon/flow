@@ -3,7 +3,7 @@
 ; nominal type shared by addresses, launch profiles and meta configuration.
 
 Library
-[ crate:[ Delivery Message ] ]
+[ crate:[ Delivery Message Role ] ]
 [ FlowId.String
   ; ethos-zero 16 cannot express Topic:Name yet; check camelCase at input.
   Topic.String
@@ -49,6 +49,34 @@ Library
   ; consumer of Flow messages.
   Aspect.[ Psyche Mind Field ]
   Address.{ Aspect Topic Model }
+  ; A Codex server is one of the two endpoints the Nexus configuration
+  ; holds: First its first CodexEndpoint, Second its second.
+  CodexServer.[ First Second ]
+  ; A faculty is one continuing thread of work. Its id is forged once and
+  ; never changes; the Address it was stored under stays its storage key.
+  ; Its name, Role carrying Domain as Design.System, is set and changed by
+  ; Configure; every name it has had stays its own, in Former. Its model and
+  ; its Codex server are its next fresh thread's: the thread running now
+  ; keeps what it was launched with.
+  FacultyId.String
+  Faculty.{ FacultyId
+            Address
+            Option<Role>
+            Former.Vector<Role>
+            Model
+            Option<CodexServer> }
+  ; A Codex tool group is a feature of the Codex harness held as
+  ; configuration: its name, and the Codex settings that leave it out, each
+  ; a key and its typed value. A permaflow names the groups it leaves out;
+  ; each setting becomes one entry of the thread's config and one `-c`
+  ; word of its TUI.
+  CodexToolGroupName.String
+  CodexSettingKey.String
+  CodexSettingValue.[ Boolean.Boolean
+                      Text.String
+                      Integer.Integer ]
+  CodexSetting.{ CodexSettingKey CodexSettingValue }
+  CodexToolGroup.{ CodexToolGroupName Vector<CodexSetting> }
   ; Who a queued request is from: the Address Flow resolved for its sender
   ; (the sender Address of a Deliver's Lock, the thread's metaflow of a
   ; send-tool call), Unknown for a request queued before Flow kept

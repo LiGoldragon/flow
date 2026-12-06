@@ -3,7 +3,7 @@
 
 use crate::{
     RunningNexus,
-    store::{NamesConfiguredModel, ReadsFlowRows},
+    store::{ReadsFlowRows, faculties::AdmitsIncarnationModel},
 };
 use meta_signal_flow::{
     FlowBinding, FlowBindingRefusalReason, FlowBindingResult, FlowContainer, ProcessIdentity,
@@ -149,11 +149,11 @@ impl VerifiesAdoptedSeat for RunningNexus {
         {
             return Err(FlowBindingRefusalReason::AnatomyMismatch);
         }
-        let configured_model = self
+        let admitted = self
             .store
-            .configured_model(address)
+            .admits_native_model(address, &binding.flow_id.0, &binding.model_name.0)
             .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?;
-        if configured_model.as_deref() != Some(binding.model_name.0.as_str()) {
+        if !admitted {
             return Err(FlowBindingRefusalReason::RoleMismatch);
         }
         self.herdr

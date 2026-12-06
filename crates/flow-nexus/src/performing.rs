@@ -464,6 +464,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                         .codex_endpoints
                         .current()
                         .adapter_for(&composed_launch.launch_profile.model_name.0)
+                        .and_then(|adapter| self.leaving_out_codex_tool_groups(adapter, &composed_launch))
                         .and_then(|adapter| {
                             let refused = |error: std::io::Error|
                                 crate::codex::CodexAdapterUnavailable::Protocol(error.to_string());
@@ -654,6 +655,9 @@ impl ReportsSpawnEvidence for RunningNexus {
                                 self.codex_endpoints
                                     .current()
                                     .adapter_for(&composed_launch.launch_profile.model_name.0)
+                                    .and_then(|adapter| {
+                                        self.leaving_out_codex_tool_groups(adapter, &composed_launch)
+                                    })
                                     .map_err(|_| Failed_Data::CodexRefused)
                                     .and_then(|adapter| {
                                         adapter
@@ -1653,5 +1657,29 @@ mod failure_tests {
         assert!(!line.contains("/private/socket"));
         assert!(line.len() <= 96, "bounded fixed diagnostic");
         assert!(!format!("{failure:?}").contains("secret="));
+    }
+}
+
+/// The Codex adapter of a launch, leaving out the settings of the Codex tool
+/// groups its leave-outs and its permaflow name, as configured now.
+pub(crate) trait LeavesOutCodexToolGroups {
+    fn leaving_out_codex_tool_groups(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+        launch: &signal_flow::ComposedLaunch,
+    ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable>;
+}
+
+impl LeavesOutCodexToolGroups for RunningNexus {
+    fn leaving_out_codex_tool_groups(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+        launch: &signal_flow::ComposedLaunch,
+    ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable> {
+        use crate::store::codex_tool_groups::ReadsCodexToolGroups;
+        self.store
+            .launch_codex_settings(launch)
+            .map(|settings| adapter.leaving_out(settings))
+            .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))
     }
 }

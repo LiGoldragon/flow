@@ -1445,6 +1445,40 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         Ok(change.clone())
     }
 
+    // Faculties is appended without moving a wire ordinal; its answer is
+    // selected explicitly, never by its ordinal pair.
+    fn faculties(
+        &self,
+    ) -> Result<meta_signal_flow::ConfigureRefusal, meta_signal_flow::Output> {
+        use store::faculties::ReadsFaculties;
+        Err(match self.nexus.store.faculties_answer() {
+            Ok(directory) => meta_signal_flow::Output::FacultyDirectory(directory),
+            Err(error) => {
+                meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                    meta_signal_flow::StoreFailure(error.to_string()),
+                ))
+            }
+        })
+    }
+
+    // CodexToolGroups is appended like Faculties: its answer is selected
+    // explicitly, never by its ordinal pair.
+    fn codex_tool_groups(
+        &self,
+    ) -> Result<meta_signal_flow::ResetRejection, meta_signal_flow::Output> {
+        use store::codex_tool_groups::ReadsCodexToolGroups;
+        Err(match self.nexus.store.codex_tool_group_answer() {
+            Ok(configuration) => {
+                meta_signal_flow::Output::CodexToolGroupConfiguration(configuration)
+            }
+            Err(error) => {
+                meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                    meta_signal_flow::StoreFailure(error.to_string()),
+                ))
+            }
+        })
+    }
+
     fn socket_link_configuration(
         &self,
     ) -> Result<meta_signal_flow::SocketLinkSettings, meta_signal_flow::Output> {
@@ -3411,6 +3445,9 @@ impl ConfiguresFromMeta for RunningNexus {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::UnknownPermaflow(address),
                 )
+            }
+            Err(store::StoreError::ConfigureRefused(refusal)) => {
+                meta_signal_flow::Output::ConfigureRefused(refusal)
             }
             Err(store::StoreError::UnknownModule(identity)) => {
                 meta_signal_flow::Output::ConfigureRefused(

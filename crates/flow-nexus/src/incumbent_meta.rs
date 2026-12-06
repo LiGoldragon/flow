@@ -85,7 +85,7 @@ impl EncodesIncumbentReply for current::Output {
                 DebugDeliveryRejected, WithdrawRejected, AbandonQueueDeliveryRejected,
                 ParkedLaunchReleaseRejected,
             ];
-            absent: [ForceAssigned, ForceAssignRejected, SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused, Registered];
+            absent: [ForceAssigned, ForceAssignRejected, SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused, Registered, FacultyDirectory, CodexToolGroupConfiguration];
         );
         rkyv::to_bytes::<Error>(&reply)
             .map(|bytes| bytes.to_vec())
@@ -131,6 +131,48 @@ mod tests {
             rkyv::from_bytes::<incumbent::Output, Error>(&reply).unwrap(),
             expected
         );
+    }
+
+    /// The payloads Meta 0.118 appended variants to, ConfigurationChange
+    /// and ConfigureRefusal, still carry the incumbent's bytes both ways.
+    #[test]
+    fn incumbent_configure_and_its_refusal_cross_the_faculty_additions() {
+        let address = flow_ethos::Address {
+            aspect: flow_ethos::Aspect::Psyche,
+            topic: flow_ethos::Topic("atomicTrial".into()),
+            model: flow_ethos::Model::Opus,
+        };
+        let old = incumbent::Input::Configure(incumbent::ConfigurationChange::Amend(
+            incumbent::Amend_Data {
+                address: address.clone(),
+                change: incumbent::Change::Purpose(incumbent::Purpose("after".into())),
+            },
+        ));
+        let bytes = rkyv::to_bytes::<Error>(&old).unwrap();
+        assert_eq!(
+            bytes.read_incumbent_request().unwrap(),
+            current::Input::Configure(current::ConfigurationChange::Amend(current::Amend_Data {
+                address: address.clone(),
+                change: current::Change::Purpose(current::Purpose("after".into())),
+            }))
+        );
+        let refused = current::Output::ConfigureRefused(
+            current::ConfigureRefusal::UnknownPermaflow(address.clone()),
+        );
+        assert_eq!(
+            rkyv::from_bytes::<incumbent::Output, Error>(&refused.incumbent_reply().unwrap())
+                .unwrap(),
+            incumbent::Output::ConfigureRefused(incumbent::ConfigureRefusal::UnknownPermaflow(
+                address
+            ))
+        );
+        let directory = current::Output::FacultyDirectory(current::FacultyDirectory {
+            directory: current::Directory(vec![]),
+            added_roles: current::AddedRoles(vec![]),
+            added_domains: current::AddedDomains(vec![]),
+            default_server: current::DefaultServer(None),
+        });
+        assert!(directory.incumbent_reply().is_err());
     }
 
     #[test]

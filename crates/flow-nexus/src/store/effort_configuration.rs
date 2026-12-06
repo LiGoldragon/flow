@@ -156,28 +156,44 @@ declares_model_efforts! {
 }
 
 pub(crate) trait ReadsEffort {
+    /// The effort of the faculty's next fresh thread, on its next model.
     fn configured_effort(&self, address: &Address) -> Result<String, StoreError>;
+    /// The effort a thread at `address` running `model` takes: the
+    /// declared one where it is that model's, else that model's own.
+    fn effort_of_model(&self, address: &Address, model: &Model) -> Result<String, StoreError>;
 }
 impl ReadsEffort for FlowStore {
     fn configured_effort(&self, address: &Address) -> Result<String, StoreError> {
+        use super::faculties::ReadsFaculties;
+        self.effort_of_model(address, &self.next_model(address)?)
+    }
+
+    fn effort_of_model(&self, address: &Address, model: &Model) -> Result<String, StoreError> {
         let declared = self
             .metaflow_declaration(address)?
             .map(|value| value.effort)
             .unwrap_or(Effort::Default);
         let effort = match declared {
-            Effort::Default => {
+            // A declared effort of the model the faculty ran before its
+            // NextModel gives way to its new model's own.
+            Effort::Default => None,
+            effort if effort.check_model(model).is_err() => None,
+            effort => Some(effort),
+        };
+        let effort = match effort {
+            Some(effort) => effort,
+            None => {
                 let rows = self.engine.match_records(QueryPlan::key(
                     self.meta_configuration_tables.model_efforts,
-                    RecordKey::new(Self::model_record_key(&address.model)),
+                    RecordKey::new(Self::model_record_key(model)),
                 ))?;
                 match rows.records() {
                     [row] => row.model_effort.effort.clone(),
                     _ => return Err(StoreError::StateInvariant),
                 }
             }
-            effort => effort,
         };
-        effort.check_model(&address.model)?;
+        effort.check_model(model)?;
         Ok(effort.native_effort().to_owned())
     }
 }

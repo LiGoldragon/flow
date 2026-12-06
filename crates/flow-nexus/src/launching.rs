@@ -225,6 +225,35 @@ pub(crate) trait ReadsHarnessArguments {
     fn harness_arguments(&self, address: &Address) -> Result<Vec<String>, StartRejection>;
 }
 
+/// A Codex launch's TUI takes one `-c` word for each setting of the Codex
+/// tool groups it leaves out, after the configured argv tail; a Claude
+/// launch's tail is the configured one.
+pub(crate) trait AddsCodexToolGroupWords {
+    fn with_codex_tool_groups(
+        &self,
+        launch: &ComposedLaunch,
+        harness_arguments: Vec<String>,
+    ) -> Result<Vec<String>, crate::store::StoreError>;
+}
+
+impl AddsCodexToolGroupWords for RunningNexus {
+    fn with_codex_tool_groups(
+        &self,
+        launch: &ComposedLaunch,
+        mut harness_arguments: Vec<String>,
+    ) -> Result<Vec<String>, crate::store::StoreError> {
+        use crate::store::codex_tool_groups::{ReadsCodexToolGroups, RendersCodexSetting};
+        if launch.harness_kind != HarnessKind::Codex {
+            return Ok(harness_arguments);
+        }
+        for setting in self.store.launch_codex_settings(launch)? {
+            harness_arguments.push("-c".into());
+            harness_arguments.push(setting.tui_word());
+        }
+        Ok(harness_arguments)
+    }
+}
+
 impl ReadsHarnessArguments for RunningNexus {
     fn harness_arguments(&self, address: &Address) -> Result<Vec<String>, StartRejection> {
         self.store
@@ -1686,6 +1715,9 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
             if let Some(pane) = recorded_pane {
                 self.close_revoked_spare(&pane);
             }
+            return persistence();
+        };
+        let Ok(harness_arguments) = self.with_codex_tool_groups(&launch, harness_arguments) else {
             return persistence();
         };
         let pane_launch = PaneLaunch {

@@ -44,11 +44,13 @@ impl RecordsRegistration for FlowStore {
         {
             return Err("the observed pane process changed".into());
         }
-        if self
-            .configured_model(address)
-            .map_err(state_error)?
-            .as_deref()
-            != Some(binding.model_name.0.as_str())
+        if !super::faculties::AdmitsIncarnationModel::admits_native_model(
+            self,
+            address,
+            &id.0,
+            &binding.model_name.0,
+        )
+        .map_err(state_error)?
             || self.down(address).map_err(state_error)?.is_some()
         {
             return Err("the receiving address no longer admits the observed seat".into());

@@ -48,7 +48,7 @@ use crate::generated::operation::{Failed_Data, Open_Data, Operation, Outcome, Pa
 use crate::herdr::launch::{HoldsSystemPrompt, WaitsForPaneRest};
 use crate::herdr::{HerdrCli, PaneOwnership, PanePresence, ReadsHerdrPanes};
 use crate::performing::Performs;
-use crate::store::effort_configuration::ReadsEffort;
+use crate::store::faculties::AdmitsIncarnationModel;
 use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::restart::RecordsRestarts;
 use crate::store::{FlowStore, NamesLiveFlow, ReadsFlowMemory, ReadsFlowRows, StoreError};
@@ -699,7 +699,6 @@ impl RestartsInSteps for RunningNexus {
     }
 
     fn begun(&self, flow_id: &str, at_idle_event: bool) -> Result<PreparedRestart, Box<Output>> {
-        use crate::store::NamesConfiguredModel;
         use crate::store::address_hold::HoldsLaunchAddress;
         use crate::store::metaflow::SleepsMetaflows;
         use crate::waking::{HoldsWakingMetaflows, ReadsClaudeDelivery};
@@ -768,11 +767,14 @@ impl RestartsInSteps for RunningNexus {
         if node.harness_kind == HarnessKind::Claude && self.claude_transcript(&node).is_none() {
             return refused(RestartRefusal::TranscriptAbsent);
         }
-        match (
-            self.actual_model(flow_id),
-            self.store.configured_model(&address),
-        ) {
-            (Some(actual), Ok(Some(configured))) if actual == configured => {}
+        // The thread resumes on the model it runs; a NextModel waits for its
+        // next fresh thread and does not refuse this one.
+        match self.actual_model(flow_id) {
+            Some(actual)
+                if matches!(
+                    self.store.admits_native_model(&address, flow_id, &actual),
+                    Ok(true)
+                ) => {}
             _ => {
                 return Err(Box::new(Output::RestartRefused(
                     RestartRefusal::ResumeRefused(ResumeRefused_Data {
@@ -1230,6 +1232,10 @@ impl RestartsInSteps for RunningNexus {
         let model_name = self
             .actual_model(&record.flow_id.0)
             .ok_or_else(|| refused("ModelUnknown"))?;
+        let effort = self
+            .store
+            .incarnation_effort(&record.address, &model_name)
+            .map_err(|_| refused("StoreRefused"))?;
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|elapsed| elapsed.as_nanos())
@@ -1244,11 +1250,7 @@ impl RestartsInSteps for RunningNexus {
             remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)),
             address: record.address.clone(),
             model_name: signal_flow::ModelName(model_name),
-            effort: signal_flow::Effort(
-                self.store
-                    .configured_effort(&record.address)
-                    .map_err(|_| refused("StoreRefused"))?,
-            ),
+            effort: signal_flow::Effort(effort),
             flow_id_option: None,
             herdr_session_name: signal_flow::HerdrSessionName(herdr_session_name),
             leave_outs_option,
@@ -1271,6 +1273,12 @@ impl RestartsInSteps for RunningNexus {
         let harness_arguments = self
             .harness_arguments(&record.address)
             .map_err(|_| refused("MalformedHarnessFlags"))?;
+        let harness_arguments = crate::launching::AddsCodexToolGroupWords::with_codex_tool_groups(
+            self,
+            &composed_launch,
+            harness_arguments,
+        )
+        .map_err(|_| refused("StoreRefused"))?;
         self.rehearsed(record, &composed_launch, &harness_arguments)
             .map_err(ResumeLaunchRefusal::Restart)?;
         Ok(ResumeLaunch {

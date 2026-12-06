@@ -78,20 +78,15 @@ impl fmt::Display for VariantName {
     }
 }
 
+/// A refusal is spoken as its typed datom, `InitialNotCapital.«design»`,
+/// with no sentence of its own.
 impl fmt::Display for NameRefusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Empty => formatter.write_str("a variant name is empty"),
-            Self::InitialNotCapital(word) => {
-                write!(formatter, "{word:?} does not begin with a capital")
-            }
-            Self::NotLetterOrDigit(word) => {
-                write!(formatter, "{word:?} holds more than letters and digits")
-            }
-            Self::NotTwoWords(text) => write!(
-                formatter,
-                "{text:?} is not a role and a domain joined by one dot"
-            ),
+            Self::Empty => formatter.write_str("Empty"),
+            Self::InitialNotCapital(word) => write!(formatter, "InitialNotCapital.«{word}»"),
+            Self::NotLetterOrDigit(word) => write!(formatter, "NotLetterOrDigit.«{word}»"),
+            Self::NotTwoWords(text) => write!(formatter, "NotTwoWords.«{text}»"),
         }
     }
 }
@@ -378,7 +373,7 @@ mod datom {
             Error::composition(
                 datom.path.clone(),
                 ErrorKind::Value {
-                    expected: "a capitalized variant name".to_owned(),
+                    expected: "VariantName".to_owned(),
                     value: self.to_string(),
                 },
             )

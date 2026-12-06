@@ -5,7 +5,9 @@
 //! current Input it projects to, and a successful reply is encoded as the
 //! old type.
 
-use crate::retained_ordinary::{Arrival, KeepsAnswer, ProjectionFailure, project_variants};
+use crate::retained_ordinary::{
+    Arrival, KeepsAnswer, ProjectionFailure, project_rejections, project_variants,
+};
 use rkyv::rancor::Error;
 use signal_flow as current;
 use signal_flow_079 as old;
@@ -166,12 +168,16 @@ impl ProjectsOutput079 for current::Output {
                 ReplaceRejected, LaunchStatusRejected, CallerResolutionRejected, RetirementObserved,
                 RetirementChanged, RetirementObservationFailed, Refused, SendRefused, Failed,
                 RestartRefused, KeepRefused, DropRefused, GlanceRefused, ReadRefused,
-                ArchiveRejected, RefreshQueued, FrameRefused, UndecodableObserved,
-                TurnEndsObserved, TurnEnded, CancelRejected, SilenceRejected, AnswerRejected,
-                CloseRequestRejected, ReapPending, HandoverPending, HandoverSuperseded,
+                RefreshQueued, FrameRefused, UndecodableObserved,
+                TurnEndsObserved, TurnEnded, AnswerRejected,
+                ReapPending, HandoverPending, HandoverSuperseded,
                 TakeDownRejected, StartedDry, SentSeveral,
             ];
-            projected: [];
+            projected: [
+                ArchiveRejected.archive_rejected, CancelRejected.cancel_rejected,
+                SilenceRejected.silence_rejected,
+                CloseRequestRejected.close_request_rejected,
+            ];
             kept: [];
             // 0.79 answered an Answer with VisibleNativeInput; the Nexus now
             // answers with a Reading, from which that cannot be rebuilt. An
@@ -185,6 +191,8 @@ impl ProjectsOutput079 for current::Output {
         ))
     }
 }
+
+project_rejections!(old);
 
 #[cfg(test)]
 mod tests {
@@ -340,6 +348,61 @@ mod tests {
         assert_eq!(
             current::Output::Reported.output_079().unwrap(),
             old::Output::Reported
+        );
+    }
+
+    /// Each current hold, inside a CancelRejected and an ArchiveRejected, is
+    /// the old hold of the same name, never the one at its archive byte.
+    #[test]
+    fn each_current_archive_hold_projects_to_the_old_hold_of_its_name() {
+        use current::ArchiveHold as Now;
+        use old::ArchiveHold as Then;
+        for (now, then) in [
+            (Now::AdmissionPending, Then::AdmissionPending),
+            (Now::AttemptUnfinished, Then::AttemptUnfinished),
+            (Now::SimplifiedReplyOpen, Then::SimplifiedReplyOpen),
+            (Now::AnswerUndelivered, Then::AnswerUndelivered),
+            (Now::DirectSendInFlight, Then::DirectSendInFlight),
+            (Now::DeliveryNotEnded, Then::DeliveryNotEnded),
+        ] {
+            assert_eq!(
+                current::Output::CancelRejected(current::RequestRejection::NotYet(now.clone()))
+                    .output_079()
+                    .unwrap(),
+                old::Output::CancelRejected(old::RequestRejection::NotYet(then.clone()))
+            );
+            assert_eq!(
+                current::Output::SilenceRejected(current::RequestRejection::NotYet(now.clone()))
+                    .output_079()
+                    .unwrap(),
+                old::Output::SilenceRejected(old::RequestRejection::NotYet(then.clone()))
+            );
+            assert_eq!(
+                current::Output::CloseRequestRejected(current::RequestRejection::NotYet(
+                    now.clone()
+                ))
+                .output_079()
+                .unwrap(),
+                old::Output::CloseRequestRejected(old::RequestRejection::NotYet(then.clone()))
+            );
+            assert_eq!(
+                current::Output::ArchiveRejected(current::ArchiveRejection::NotYet(now))
+                    .output_079()
+                    .unwrap(),
+                old::Output::ArchiveRejected(old::ArchiveRejection::NotYet(then))
+            );
+        }
+        assert_eq!(
+            current::Output::CancelRejected(current::RequestRejection::NotTask)
+                .output_079()
+                .unwrap(),
+            old::Output::CancelRejected(old::RequestRejection::NotTask)
+        );
+        assert_eq!(
+            current::Output::ArchiveRejected(current::ArchiveRejection::StoreRefused)
+                .output_079()
+                .unwrap(),
+            old::Output::ArchiveRejected(old::ArchiveRejection::StoreRefused)
         );
     }
 }

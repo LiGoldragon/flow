@@ -36,6 +36,83 @@ macro_rules! project_variants {
 }
 pub(crate) use project_variants;
 
+// An ArchiveHold, and the ArchiveRejection and RequestRejection that carry
+// one, are projected by name, never by archive bytes: a retained contract
+// declares more holds than the current one, so the same archive byte can
+// name a different hold there. Each arm maps to the old arm of the same
+// name; there is no catch-all, so a new current arm does not compile until
+// it is mapped. Invoked once per retained contract with its crate's alias,
+// it defines the methods the `projected:` list of `project_variants!` names:
+// `archive_rejected` on an ArchiveRejection, and `cancel_rejected`,
+// `silence_rejected` and `close_request_rejected` on a RequestRejection.
+macro_rules! project_rejections {
+    ($old:ident) => {
+        trait RetainsArchiveHold {
+            fn retained_hold(&self) -> $old::ArchiveHold;
+        }
+
+        impl RetainsArchiveHold for signal_flow::ArchiveHold {
+            fn retained_hold(&self) -> $old::ArchiveHold {
+                match self {
+                    signal_flow::ArchiveHold::AdmissionPending => $old::ArchiveHold::AdmissionPending,
+                    signal_flow::ArchiveHold::AttemptUnfinished => $old::ArchiveHold::AttemptUnfinished,
+                    signal_flow::ArchiveHold::SimplifiedReplyOpen => $old::ArchiveHold::SimplifiedReplyOpen,
+                    signal_flow::ArchiveHold::AnswerUndelivered => $old::ArchiveHold::AnswerUndelivered,
+                    signal_flow::ArchiveHold::DirectSendInFlight => $old::ArchiveHold::DirectSendInFlight,
+                    signal_flow::ArchiveHold::DeliveryNotEnded => $old::ArchiveHold::DeliveryNotEnded,
+                }
+            }
+        }
+
+        trait RetainsArchiveRejection {
+            fn retained_rejection(&self) -> $old::ArchiveRejection;
+            fn archive_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+                Ok($old::Output::ArchiveRejected(self.retained_rejection()))
+            }
+        }
+
+        impl RetainsArchiveRejection for signal_flow::ArchiveRejection {
+            fn retained_rejection(&self) -> $old::ArchiveRejection {
+                match self {
+                    signal_flow::ArchiveRejection::UnknownRequest => $old::ArchiveRejection::UnknownRequest,
+                    signal_flow::ArchiveRejection::NotYet(hold) => {
+                        $old::ArchiveRejection::NotYet(hold.retained_hold())
+                    }
+                    signal_flow::ArchiveRejection::StoreRefused => $old::ArchiveRejection::StoreRefused,
+                }
+            }
+        }
+
+        trait RetainsRequestRejection {
+            fn retained_rejection(&self) -> $old::RequestRejection;
+            fn cancel_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+                Ok($old::Output::CancelRejected(self.retained_rejection()))
+            }
+            fn silence_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+                Ok($old::Output::SilenceRejected(self.retained_rejection()))
+            }
+            fn close_request_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+                Ok($old::Output::CloseRequestRejected(self.retained_rejection()))
+            }
+        }
+
+        impl RetainsRequestRejection for signal_flow::RequestRejection {
+            fn retained_rejection(&self) -> $old::RequestRejection {
+                match self {
+                    signal_flow::RequestRejection::UnknownRequest => $old::RequestRejection::UnknownRequest,
+                    signal_flow::RequestRejection::NotYet(hold) => {
+                        $old::RequestRejection::NotYet(hold.retained_hold())
+                    }
+                    signal_flow::RequestRejection::Closed => $old::RequestRejection::Closed,
+                    signal_flow::RequestRejection::NotTask => $old::RequestRejection::NotTask,
+                    signal_flow::RequestRejection::StoreRefused => $old::RequestRejection::StoreRefused,
+                }
+            }
+        }
+    };
+}
+pub(crate) use project_rejections;
+
 /// What an old input arrives as: the current Input it is, or a Send or a
 /// SendSeveral kept as written, each request admitted at the priority it
 /// wrote. A priority a sender wrote before a message named none keeps its

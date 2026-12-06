@@ -1,7 +1,5 @@
-//! The counter keeps its value across the v2 to v3 state-family edge.
 use super::*;
-use crate::generated::memory::{FlowStoreStateV2, Major, NexusVersion, Revision, Subversion};
-use sema_engine::{Decision, MemoryUpgrades, UpgradeFrom, UpgradeOutcome};
+use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
 
 pub(super) const OLD_STATE: &str = "flow-nexus-state-v2";
 pub(super) const CURRENT_STATE: &str = "flow-nexus-state-v3";
@@ -10,7 +8,6 @@ pub(super) trait VersionsState {
     fn writer() -> NexusVersion;
     fn valid_writer(&self) -> bool;
     fn descriptor() -> TableDescriptor<FlowStoreState>;
-    fn upgrade(engine: &mut Engine) -> Result<(), StoreError>;
 }
 
 impl VersionsState for FlowStoreState {
@@ -48,23 +45,6 @@ impl VersionsState for FlowStoreState {
             FamilyName::new("flow-nexus-state"),
             Self::schema_hash(),
         )
-        .with_predecessor::<FlowStoreStateV2>()
-    }
-
-    fn upgrade(engine: &mut Engine) -> Result<(), StoreError> {
-        if engine.list_tables().iter().any(|table| {
-            table.identity().table_name() == FLOW_STATE_TABLE_NAME.as_str()
-                && table.identity().schema_hash() == FlowStoreStateV2::schema_hash()
-        }) {
-            match engine.upgrade_table::<FlowStoreStateV2, Self>(Self::descriptor()) {
-                UpgradeOutcome::Upgraded(_) | UpgradeOutcome::AlreadyCurrent(_) => {}
-                UpgradeOutcome::Failed(error) => {
-                    return Err(StoreError::StagedOpen(format!("writer version: {error:?}")));
-                }
-                UpgradeOutcome::Refused(error) => match *error.reason() {},
-            }
-        }
-        Ok(())
     }
 }
 
@@ -78,31 +58,6 @@ pub(super) trait NamesMatrixFormat {
 impl NamesMatrixFormat for NexusVersion {
     fn shares_format_with(&self, running: &NexusVersion) -> bool {
         (self.major.0, self.subversion.0) == (running.major.0, running.subversion.0)
-    }
-}
-
-impl MemoryDefinition for FlowStoreStateV2 {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
-    }
-    fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label(OLD_STATE)
-    }
-}
-
-impl EngineRecord for FlowStoreStateV2 {
-    fn record_key(&self) -> RecordKey {
-        RecordKey::new(STATE_KEY)
-    }
-}
-
-impl UpgradeFrom<FlowStoreStateV2> for FlowStoreState {
-    type Refusal = std::convert::Infallible;
-    fn upgrade_from(old: FlowStoreStateV2) -> Decision<Self, Self::Refusal> {
-        Decision::Ready(Self {
-            next_flow_number: old.next_flow_number,
-            nexus_version: Self::writer(),
-        })
     }
 }
 

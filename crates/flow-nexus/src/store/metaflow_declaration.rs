@@ -3,8 +3,7 @@
 //! its workspace, its leave-outs, the belief modules an ordinary Launch of
 //! that Address composes into the system prompt and into the first user
 //! message, its kind, tool set, continuity, purpose and records. v7 (0.55.0)
-//! carries the leave-outs; v8 adds effort. Earlier declarations upgrade on
-//! open through `leave_out_upgrade` and `effort_upgrade`.
+//! carries the leave-outs; v8 adds effort.
 
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::StoredMetaMetaflowConfiguration;
@@ -51,9 +50,6 @@ impl DescribesMetaflowDeclarationTable for StoredMetaMetaflowConfiguration {
             FamilyName::new(META_METAFLOW_CONFIGURATION_FAMILY),
             SchemaHash::for_label(META_METAFLOW_CONFIGURATION_SCHEMA),
         )
-        .with_predecessor::<super::leave_out_upgrade::StoredMetaMetaflowConfigurationV6>()
-        .with_predecessor::<super::effort_upgrade::StoredMetaMetaflowConfigurationV7>()
-        .with_predecessor::<super::effort_upgrade::StoredMetaMetaflowConfigurationV8>()
     }
 }
 

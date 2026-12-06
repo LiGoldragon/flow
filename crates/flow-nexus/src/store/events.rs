@@ -14,8 +14,7 @@
 //! had in flight, and stores events under v5. The 0.53.2 -> 0.53.3 upgrade
 //! converts every stored v4 row with the rest of that Memory, each Stop
 //! carrying no background work: a v4 Stop was read as the flow's rest.
-//! 0.54.6 records metadata alone under v6; both supported predecessors
-//! upgrade before serving, preserving original keys and event ordering.
+//! 0.54.6 records metadata alone under v6.
 
 use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowStore, StoreError};
@@ -129,8 +128,6 @@ impl DescribesEventTable for FlowEvents {
             FamilyName::new(FLOW_EVENT_FAMILY),
             SchemaHash::for_label(FLOW_EVENT_SCHEMA),
         )
-        .with_predecessor::<super::request_id_upgrade::PriorFlowEvents>()
-        .with_predecessor::<super::event_upgrade::FlowEventsV5>()
     }
 }
 

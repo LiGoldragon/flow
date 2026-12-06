@@ -185,17 +185,12 @@ impl DeclaresQueueDeliveryTables for QueueDeliveryTables {
                 DELIVERY_REQUEST_TABLE_NAME,
                 FamilyName::new("flow-nexus-queue-delivery-request"),
                 StoredDeliveryRequest::schema_hash(),
-            )
-            .with_predecessor::<super::request_id_upgrade::PriorStoredDeliveryRequest>()
-            .with_predecessor::<super::living_upgrade::DeliveryRequestBeforeLiving>(),
+            ),
             TableDescriptor::new(
                 DELIVERY_ATTEMPT_TABLE_NAME,
                 FamilyName::new("flow-nexus-queue-delivery-attempt"),
                 QueueDeliveryAttempt::schema_hash(),
-            )
-            .with_predecessor::<super::request_id_upgrade::PriorQueueDeliveryAttempt>()
-            .with_predecessor::<super::living_upgrade::DeliveryAttemptBeforeLiving>()
-            .with_predecessor::<super::delivery_attempt_upgrade::QueueDeliveryAttemptV10>(),
+            ),
         )
     }
 

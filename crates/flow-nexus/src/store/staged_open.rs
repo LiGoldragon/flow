@@ -9,15 +9,12 @@
 //! rename leaves the store byte for byte as it was; after it, the store
 //! holds every running family.
 
-use std::fs::{File, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use redb::{ReadableDatabase as _, ReadableTable as _, ReadableTableMetadata as _};
+use redb::{ReadableDatabase as _, ReadableTable as _};
 use sema_engine::TableRegistration;
 
-use super::{FLOW_STATE_TABLE_NAME, OLD_STATE, SchemaHash};
 use super::{FlowStore, RUNNING_TABLES, ReadsFlowMemory, SEMA_CATALOG_TABLE, StoreError};
 
 /// A copy of the store an open adds families to in place of the store itself.
@@ -50,8 +47,6 @@ pub(crate) trait StagesOpen: Sized {
         open: impl FnOnce(&Path) -> Result<T, StoreError>,
     ) -> Result<Option<T>, StoreError>;
     fn finish<T>(self, open: impl FnOnce(&Path) -> Result<T, StoreError>) -> Result<T, StoreError>;
-    fn upgrade_observation(store: &Path) -> Result<Option<String>, StoreError>;
-    fn report_paths(store: &Path) -> Result<(PathBuf, PathBuf), StoreError>;
 
     fn copy(&self) -> &Path;
 
@@ -92,131 +87,12 @@ impl StagesOpen for StagedOpen {
     }
 
     fn finish<T>(self, open: impl FnOnce(&Path) -> Result<T, StoreError>) -> Result<T, StoreError> {
-        let before = Self::upgrade_observation(self.copy())?;
         let opened = open(self.copy())?;
         if !FlowStore::recognize_flow_memory(self.copy())? {
             return Err(StoreError::StateInvariant);
         }
-        let Some(observation) = before else {
-            self.land()?;
-            return Ok(opened);
-        };
-        if Self::upgrade_observation(self.copy())?.is_some() {
-            return Err(StoreError::StateInvariant);
-        }
-        let (pending, report) = Self::report_paths(&self.store)?;
-        let directory = self
-            .store
-            .parent()
-            .ok_or(StoreError::InvalidStorePath)?
-            .to_owned();
-        let fail = |e: std::io::Error| StoreError::StagedOpen(format!("upgrade report: {e}"));
-        if std::fs::symlink_metadata(&report).is_ok() {
-            return Err(StoreError::StagedOpen(format!(
-                "report already exists: {}",
-                report.display()
-            )));
-        }
-        let mut writer = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&pending)
-            .map_err(fail)?;
-        writer
-            .write_all(observation.as_bytes())
-            .and_then(|()| writer.sync_all())
-            .map_err(fail)?;
-        File::open(&directory)
-            .and_then(|file| file.sync_all())
-            .map_err(fail)?;
         self.land()?;
-        // After the store replacement a pending report is possible, but a
-        // completed report is never published before the replacement lands.
-        std::fs::hard_link(&pending, &report).map_err(fail)?;
-        File::open(&directory)
-            .and_then(|file| file.sync_all())
-            .map_err(fail)?;
-        std::fs::remove_file(&pending).map_err(fail)?;
-        File::open(directory)
-            .and_then(|file| file.sync_all())
-            .map_err(fail)?;
         Ok(opened)
-    }
-
-    fn report_paths(store: &Path) -> Result<(PathBuf, PathBuf), StoreError> {
-        let name = store
-            .file_name()
-            .ok_or(StoreError::InvalidStorePath)?
-            .to_string_lossy();
-        Ok((
-            store.with_file_name(format!("{name}.upgrade.pending")),
-            store.with_file_name(format!("{name}.upgrade")),
-        ))
-    }
-
-    fn upgrade_observation(store: &Path) -> Result<Option<String>, StoreError> {
-        let refuse = |error: &dyn std::fmt::Display| {
-            StoreError::StagedOpen(format!("upgrade source catalog: {error}"))
-        };
-        let reader = redb::ReadOnlyDatabase::open(store).map_err(|error| refuse(&error))?;
-        let snapshot = reader.begin_read().map_err(|error| refuse(&error))?;
-        let catalog = snapshot
-            .open_table(SEMA_CATALOG_TABLE)
-            .map_err(|error| refuse(&error))?;
-        let row = catalog
-            .get(FLOW_STATE_TABLE_NAME.as_str())
-            .map_err(|error| refuse(&error))?
-            .ok_or(StoreError::StateInvariant)?;
-        let registered = rkyv::from_bytes::<TableRegistration, rkyv::rancor::Error>(row.value())
-            .map_err(|error| refuse(&error))?;
-        if registered.identity().schema_hash() != SchemaHash::for_label(OLD_STATE) {
-            return Ok(None);
-        }
-        let row_count = |name: &str| -> Result<u64, StoreError> {
-            match snapshot.open_table(redb::TableDefinition::<String, &[u8]>::new(name)) {
-                Ok(table) => table.len().map_err(|error| refuse(&error)),
-                Err(redb::TableError::TableDoesNotExist(_)) => Ok(0),
-                Err(error) => Err(refuse(&error)),
-            }
-        };
-        let kinds = super::RUNNING_TABLES
-            .iter()
-            .copied()
-            .collect::<std::collections::BTreeSet<_>>();
-        let mut report = format!(
-            "PriorWriter.Unknown
-Writer.{}
-",
-            env!("CARGO_PKG_VERSION")
-        );
-        for name in kinds {
-            let present = catalog.get(name).map_err(|error| refuse(&error))?.is_some();
-            if present {
-                let rows = row_count(name)?;
-                report.push_str(&format!(
-                    "Family.{{ {name} Present.{rows} }}
-"
-                ));
-            } else {
-                report.push_str(&format!(
-                    "Family.{{ {name} Absent }}
-"
-                ));
-            }
-        }
-        for row in catalog.iter().map_err(|error| refuse(&error))? {
-            let (name, _) = row.map_err(|error| refuse(&error))?;
-            let name = name.value();
-            if !super::RUNNING_TABLES.contains(&name) {
-                let rows = row_count(name)?;
-                report.push_str(&format!(
-                    "Family.{{ {name} Present.{rows} }}
-"
-                ));
-            }
-        }
-        Ok(Some(report))
     }
 
     fn begin(store: &Path) -> Result<Option<Self>, StoreError> {
@@ -229,17 +105,6 @@ Writer.{}
         };
         if !store.exists() {
             return Ok(None);
-        }
-        let (pending, _) = Self::report_paths(store)?;
-        match std::fs::symlink_metadata(&pending) {
-            Ok(_) => {
-                return Err(StoreError::StagedOpen(format!(
-                    "unfinished upgrade report {}; inspect before opening",
-                    pending.display()
-                )));
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(failed("cannot inspect upgrade report for", &error)),
         }
         let held = || StoreError::StoreHeld {
             path: store.display().to_string(),
@@ -263,12 +128,7 @@ Writer.{}
         }
         match redb::ReadOnlyDatabase::open(store) {
             Ok(reader) => {
-                let needs_stage = if running {
-                    FlowStore::families_pending(&reader)?
-                } else {
-                    drop(reader);
-                    Self::upgrade_observation(store)?.is_some()
-                };
+                let needs_stage = running && FlowStore::families_pending(&reader)?;
                 if !needs_stage {
                     return Ok(None);
                 }

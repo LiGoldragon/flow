@@ -80,9 +80,7 @@ impl DeclaresSendOutcomeTables for SendOutcomeTables {
                 SEND_OUTCOME_TABLE_NAME,
                 FamilyName::new(OUTCOME_FAMILY),
                 StoredSendOutcome::schema_hash(),
-            )
-            .with_predecessor::<super::request_id_upgrade::PriorStoredSendOutcome>()
-            .with_predecessor::<super::living_upgrade::StoredSendOutcomeBeforeOrigin>(),
+            ),
         }
     }
 

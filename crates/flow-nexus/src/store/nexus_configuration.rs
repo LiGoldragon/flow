@@ -38,6 +38,5 @@ impl DescribesNexusConfigurationTable for StoredMetaNexusConfiguration {
             FamilyName::new(META_NEXUS_CONFIGURATION_FAMILY),
             StoredMetaNexusConfiguration::schema_hash(),
         )
-        .with_predecessor::<super::living_upgrade::StoredNexusBeforeSession>()
     }
 }

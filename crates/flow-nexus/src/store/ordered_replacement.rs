@@ -49,7 +49,6 @@ impl DescribesOrderedReplacementTable for OrderedReplacement {
             FamilyName::new(ORDERED_REPLACEMENT_FAMILY),
             SchemaHash::for_label(ORDERED_REPLACEMENT_SCHEMA),
         )
-        .with_predecessor::<super::refresh_caller_upgrade::OrderedReplacementV1>()
     }
 }
 

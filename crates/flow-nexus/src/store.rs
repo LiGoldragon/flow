@@ -80,8 +80,6 @@ pub(crate) mod refresh_caller_upgrade;
 pub(crate) mod registration;
 pub mod reminder;
 pub(crate) mod repair;
-#[cfg(test)]
-mod request_id_migration_process;
 pub(crate) mod faculties;
 pub(crate) mod codex_tool_groups;
 pub(crate) mod plain_send_priority;
@@ -300,8 +298,6 @@ pub(crate) const SEEDED_DEFAULT_MINUTES: i64 = 30;
 /// The leave-out family 0.55.0 retires: a store 0.54.7 wrote holds it, and
 /// after its upgrade still holds it, empty and read by nothing; a new store
 /// never has it.
-const META_LEAVE_OUT_CONFIGURATION_TABLE_NAME: TableName =
-    TableName::new("flow_nexus_meta_leave_out_configuration");
 const RETIRED_LEAVE_OUT_TABLE: &str = "flow_nexus_meta_leave_out_configuration";
 /// The tables a configuration-only store holds, all of them.
 const CONFIGURATION_ONLY_TABLES: &[&str] = &[
@@ -779,8 +775,7 @@ impl MemoryDefinition for StoredMetaflow {
     }
 }
 
-/// The metaflow family: current, upgraded from 0.53.2's request-id
-/// predecessor or from 0.54.2's.
+/// The metaflow family.
 pub(crate) trait DescribesMetaflowTable {
     fn metaflow_descriptor() -> TableDescriptor<StoredMetaflow>;
 }
@@ -792,8 +787,6 @@ impl DescribesMetaflowTable for FlowStore {
             FamilyName::new("flow-nexus-metaflow"),
             StoredMetaflow::schema_hash(),
         )
-        .with_predecessor::<request_id_upgrade::PriorStoredMetaflow>()
-        .with_predecessor::<living_upgrade::StoredMetaflowBeforeLiving>()
     }
 }
 
@@ -1688,12 +1681,8 @@ impl AnnouncesLaunchChanges for LaunchChanges {
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("RefreshMode Memory upgrade failed: {0}")]
-    RefreshModeUpgrade(String),
     #[error("sema-engine operation failed: {0}")]
     Engine(#[from] sema_engine::Error),
-    #[error("queue-delivery attempt Memory upgrade failed: {0}")]
-    DeliveryAttemptUpgrade(String),
     #[error("Codex binding view: {0}")]
     CodexBindingView(#[source] std::io::Error),
     #[error("flow nexus state record is absent or duplicated")]
@@ -1722,27 +1711,8 @@ pub enum StoreError {
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
     #[error("handover configuration upgrade failed: {0}")]
     HandoverConfigurationUpgrade(String),
-    #[error("launch-outcome v10 Memory upgrade failed: {0}")]
-    RecoveryUpgrade(String),
     #[error("successor intent upgrade failed: {0}")]
     SuccessorIntentUpgrade(String),
-    #[error(
-        "Memory upgrade refused, no caller can be invented for an open Refresh: {}",
-        .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ")
-    )]
-    RefreshCallerUpgrade(Vec<refresh_caller_upgrade::OpenRefreshWithoutCaller>),
-    #[error("refresh-caller Memory upgrade failed: {0}")]
-    RefreshCallerUpgradeFailed(String),
-    #[error("0.54.2 Memory upgrade failed: {0}")]
-    LivingUpgrade(String),
-    #[error("harness event Memory upgrade failed: {0}")]
-    EventUpgrade(String),
-    #[error("0.54.6 launch-outcome Memory upgrade refused: {0}")]
-    ReapUpgrade(String),
-    #[error("effort upgrade: {0}")]
-    EffortUpgrade(String),
-    #[error("0.54.7 permaflow and leave-out Memory upgrade refused: {0}")]
-    LeaveOutUpgrade(String),
     #[error("heartbeat period must be positive")]
     InvalidHeartbeatPeriod,
     #[error("store path must be an absolute file path")]
@@ -1833,7 +1803,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
         let nexus = engine.register_table(StoredMetaNexusConfiguration::descriptor())?;
         Ok(Self {
             context_warnings: ContextWarningConfigurationTables::register(engine, origin)?,
-            handover: <handover_configuration::StoredHandoverConfiguration as handover_configuration::UpgradesHandoverConfiguration>::upgrade_or_register(engine).map_err(StoreError::HandoverConfigurationUpgrade)?,
+            handover: engine.register_table(<handover_configuration::StoredHandoverConfiguration as handover_configuration::DescribesHandoverConfiguration>::descriptor())?,
             nexus,
             models: engine.register_table(StoredMetaModelConfiguration::descriptor())?,
             model_efforts: StoredModelEffort::register(engine)?,
@@ -2282,23 +2252,6 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
-        // The Nexus 0.54.2 declared is upgraded before anything is
-        // registered; the families a running store adds are upgraded when
-        // the running Nexus opens it.
-        <FlowStore as living_upgrade::UpgradesBeforeLiving>::upgrade_configuration_before_living(
-            &mut engine,
-        )?;
-        // The permaflows 0.54.7 declared take their leave-outs, in one
-        // evolution, before the family is registered.
-        {
-            use leave_out_upgrade::AnnouncesLeaveOutFold;
-            <FlowStore as leave_out_upgrade::UpgradesLeaveOutMemory>::upgrade_leave_out_memory(
-                &mut engine,
-            )?
-            .announce();
-        }
-        <FlowStore as effort_upgrade::UpgradesEffort>::upgrade_effort(&mut engine)?;
-        FlowStoreState::upgrade(&mut engine)?;
         let state = engine.register_table(state_descriptor)?;
         let configuration = engine.register_table(configuration_descriptor)?;
         let runtime_configuration = engine.register_table(runtime_configuration_descriptor)?;
@@ -2306,8 +2259,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let nexus = engine.register_table(meta_nexus_descriptor)?;
         let meta_configuration_tables = MetaConfigurationTables {
             context_warnings: ContextWarningConfigurationTables::register(&mut engine, if recognized { HookConfigurationOrigin::ExistingStore } else { HookConfigurationOrigin::NewStore })?,
-            handover: <handover_configuration::StoredHandoverConfiguration as handover_configuration::UpgradesHandoverConfiguration>::upgrade_or_register(&mut engine)
-                .map_err(StoreError::HandoverConfigurationUpgrade)?,
+            handover: engine.register_table(meta_handover_descriptor)?,
             nexus,
             models: engine.register_table(meta_models_descriptor)?,
             model_efforts: StoredModelEffort::register(&mut engine)?,
@@ -2746,7 +2698,7 @@ impl OpensFlowStore for FlowStore {
     }
 
     fn open_configured_in_place(path: &Path) -> Result<Self, StoreError> {
-        let era = FlowStore::recognize_flow_memory_era(path)?.ok_or(StoreError::NotConfigured)?;
+        FlowStore::recognize_flow_memory_era(path)?.ok_or(StoreError::NotConfigured)?;
 
         let flows_descriptor = TableDescriptor::<FlowRecord>::new(
             FLOW_TABLE_NAME,
@@ -2795,10 +2747,8 @@ impl OpensFlowStore for FlowStore {
         );
         let launch_outcomes_descriptor =
             <FlowStore as recovery_upgrade::DescribesLaunchOutcomeTables>::launch_outcome_descriptor();
-        // The two obligation families are not declared to the open: a
-        // declared family the catalog lacks is registered by the open
-        // itself, and the 0.54.6 upgrade registers them in its own
-        // evolution. Each is registered after the upgrade, new or existing.
+        // The two obligation families are registered after the open, new or
+        // existing.
         let pending_reaps_descriptor =
             <crate::generated::memory::PendingReap as pending_reap::DescribesPendingReapTable>::descriptor();
         let pending_handovers_descriptor =
@@ -2915,109 +2865,19 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&restart_descriptor)
                 .with_family(&seat_birth_descriptor)
                 .with_family(&<handover::HandoverMemory as handover::DescribesHandoverTable>::descriptor());
-        if era == FlowMemoryEra::Current {
-            engine_open = engine_open
-                .with_family(&logical_delivery_descriptors.request_ids)
-                .with_family(&logical_delivery_descriptors.deliver_calls)
-                .with_family(&logical_delivery_descriptors.store_identity)
-                .with_family(&request_id_upgrade_descriptors.prior_deliveries)
-                .with_family(&request_id_upgrade_descriptors.task_announcements)
-                .with_family(&request_id_upgrade_descriptors.upgrade_assignments)
-                .with_family(&request_policy_descriptor);
-        }
+        engine_open = engine_open
+            .with_family(&logical_delivery_descriptors.request_ids)
+            .with_family(&logical_delivery_descriptors.deliver_calls)
+            .with_family(&logical_delivery_descriptors.store_identity)
+            .with_family(&request_id_upgrade_descriptors.prior_deliveries)
+            .with_family(&request_id_upgrade_descriptors.task_announcements)
+            .with_family(&request_id_upgrade_descriptors.upgrade_assignments)
+            .with_family(&request_policy_descriptor);
         let mut engine = Engine::open(engine_open)?;
-        if era == FlowMemoryEra::RequestIdPredecessor {
-            let reminders = engine.register_table(reminders_descriptor.clone())?;
-            let simplified_replies =
-                engine.register_table(logical_delivery_descriptors.simplified_replies.clone())?;
-            let heartbeat_standings =
-                engine.register_table(heartbeat_standing_descriptor.clone())?;
-            let purposes = engine.register_table(logical_delivery_descriptors.purposes.clone())?;
-            let reminder_rows = engine
-                .match_records(QueryPlan::all(reminders))?
-                .records()
-                .to_vec();
-            let simplified_reply_rows = engine
-                .match_records(QueryPlan::all(simplified_replies))?
-                .records()
-                .to_vec();
-            let heartbeat_rows = engine
-                .match_records(QueryPlan::all(heartbeat_standings))?
-                .records()
-                .to_vec();
-            let purpose_rows = engine
-                .match_records(QueryPlan::all(purposes))?
-                .records()
-                .to_vec();
-            request_id_upgrade::EvolvesRequestIdMemory::evolve_request_id_memory(
-                request_id_upgrade::RequestIdEvolutionDescriptors {
-                    metaflows: metaflows_descriptor.clone(),
-                    address_holds: address_holds_descriptor.clone(),
-                    send_calls: send_calls_descriptor.clone(),
-                    requests: queue_delivery_descriptors.1.clone(),
-                    attempts: queue_delivery_descriptors.2.clone(),
-                    outcomes: send_outcome_descriptors.outcomes.clone(),
-                    current: logical_delivery_descriptors.current.clone(),
-                    events: logical_delivery_descriptors.events.clone(),
-                    request_ids: logical_delivery_descriptors.request_ids.clone(),
-                    deliver_calls: logical_delivery_descriptors.deliver_calls.clone(),
-                    store_identity: logical_delivery_descriptors.store_identity.clone(),
-                    prior_deliveries: request_id_upgrade_descriptors.prior_deliveries.clone(),
-                    task_announcements: request_id_upgrade_descriptors.task_announcements.clone(),
-                    upgrade_assignments: request_id_upgrade_descriptors.upgrade_assignments.clone(),
-                    request_policy: request_policy_descriptor.clone(),
-                    flow_events: events_descriptor.clone(),
-                },
-                &mut engine,
-                &reminder_rows,
-                &simplified_reply_rows,
-                &purpose_rows,
-                heartbeat_standings,
-                &heartbeat_rows,
-                &logical_delivery::SystemRequestIdDrawer,
-            )?;
-        }
-        <FlowStore as event_upgrade::UpgradesEventMemory>::upgrade_event_memory(&mut engine)?;
-        <FlowStore as delivery_attempt_upgrade::UpgradesDeliveryAttempts>::upgrade_delivery_attempts(
-            &mut engine,
-        )?;
-        // What 0.54.2 stored is upgraded before anything is registered.
-        <FlowStore as living_upgrade::UpgradesBeforeLiving>::upgrade_running_before_living(
-            &mut engine,
-        )?;
-        // What 0.54.6 stored of a refused reap is upgraded, in one evolution,
-        // before anything is registered.
-        <FlowStore as reap_upgrade::UpgradesReapMemory>::upgrade_reap_memory(&mut engine)?;
-        // The permaflows 0.54.7 declared take their leave-outs, in one
-        // evolution, before anything is registered.
-        {
-            use leave_out_upgrade::AnnouncesLeaveOutFold;
-            <FlowStore as leave_out_upgrade::UpgradesLeaveOutMemory>::upgrade_leave_out_memory(
-                &mut engine,
-            )?
-            .announce();
-        }
-        <FlowStore as effort_upgrade::UpgradesEffort>::upgrade_effort(&mut engine)?;
-        // This release's step: the launch outcomes 0.54.7 to 0.56.x wrote
-        // (v10) take signal-flow 64's wider rejection, and the successor
-        // intents (v3) the emergency cause, before anything is registered.
-        <FlowStore as recovery_upgrade::UpgradesRecoveryMemory>::upgrade_recovery_memory(
-            &mut engine,
-        )?;
-        // The next step: a Refresh's caller is recorded on its queued order
-        // (ordered replacements v1 to v2) and on the succession it causes
-        // (successor intents v4 to v5). It refuses, naming every open
-        // Refresh, since no caller can be invented for one, and writes
-        // nothing then.
-        <FlowStore as refresh_caller_upgrade::UpgradesRefreshCallers>::upgrade_refresh_callers(
-            &mut engine,
-        )?;
-
         let flows = engine.register_table(flows_descriptor)?;
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
         let codex_responder_authority = engine.register_table(responder_authority_descriptor)?;
         let codex_server_pins = engine.register_table(codex_server_pin_descriptor)?;
-        FlowStoreState::upgrade(&mut engine)?;
         let state = engine.register_table(state_descriptor)?;
         let metaflows = engine.register_table(metaflows_descriptor)?;
         let metaflow_processes = engine.register_table(metaflow_processes_descriptor)?;
@@ -7248,12 +7108,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         {
             return Err(other_format(writer));
         }
-        // Recognition is read-only and precedes both running and
-        // configuration-only opens, including staged registration. Refuse
-        // callerless historical refreshes before any earlier upgrade writes.
-        <FlowStore as refresh_caller_upgrade::PreflightsRefreshCallers>::preflight_refresh_callers(
-            &read,
-        )?;
         Ok(catalog_era)
     }
 
@@ -11265,95 +11119,6 @@ mod tests {
     }
 
     #[test]
-    fn effort_upgrade_admits_exact_v7_and_preserves_values_after_reopen() {
-        use super::effort_upgrade::{ConfigureMetaflowV7, StoredMetaMetaflowConfigurationV7};
-        use super::metaflow_declaration::{
-            META_METAFLOW_CONFIGURATION_FAMILY, META_METAFLOW_CONFIGURATION_TABLE_NAME,
-        };
-        use sema_engine::{FamilyIdentity, FamilyName, MemoryDefinition, TableRegistration};
-        let fixture = StoreFixture::new();
-        fixture.configured();
-        let address = signal_flow::Address {
-            aspect: signal_flow::Aspect::Psyche,
-            topic: flow_ethos::Topic("effortUpgrade".into()),
-            model: signal_flow::Model::Fable,
-        };
-        let previous = StoredMetaMetaflowConfigurationV7 {
-            configure_metaflow: ConfigureMetaflowV7 {
-                address: address.clone(),
-                root_option: Some(meta_signal_flow::Root("/kept/workspace".into())),
-                leave_outs: signal_flow::LeaveOuts(vec![signal_flow::LeaveOut::ClaudeMd]),
-                system_modules: signal_flow::SystemModules(vec![]),
-                prompt_modules: signal_flow::PromptModules(vec![]),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::Maintained,
-                purpose: meta_signal_flow::Purpose("kept purpose".into()),
-                records: meta_signal_flow::Records(vec![]),
-            },
-        };
-        let table_name = META_METAFLOW_CONFIGURATION_TABLE_NAME.as_str();
-        let registration = TableRegistration::new(FamilyIdentity::new(
-            FamilyName::new(META_METAFLOW_CONFIGURATION_FAMILY),
-            StoredMetaMetaflowConfigurationV7::schema_hash(),
-            META_METAFLOW_CONFIGURATION_TABLE_NAME,
-        ));
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&previous).unwrap();
-        let registration_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&registration).unwrap();
-        let database = redb::Database::open(fixture.path()).unwrap();
-        let write = database.begin_write().unwrap();
-        {
-            let mut catalog = write.open_table(super::SEMA_CATALOG_TABLE).unwrap();
-            catalog
-                .insert(table_name, registration_bytes.as_slice())
-                .unwrap();
-            catalog.remove(super::effort_configuration::TABLE).unwrap();
-            let mut rows = write
-                .open_table(redb::TableDefinition::<String, &[u8]>::new(table_name))
-                .unwrap();
-            rows.insert(FlowStore::address_record_key(&address), bytes.as_slice())
-                .unwrap();
-        }
-        write
-            .delete_table(redb::TableDefinition::<String, &[u8]>::new(
-                super::effort_configuration::TABLE,
-            ))
-            .unwrap();
-        write.commit().unwrap();
-        drop(database);
-        let upgraded = ConfigurationOnlyStore::open(&fixture.path()).unwrap();
-        let snapshot = upgraded.configuration_snapshot().unwrap().unwrap();
-        let row = snapshot
-            .metaflows
-            .iter()
-            .find(|row| row.address == address)
-            .unwrap();
-        assert_eq!(row.effort, meta_signal_flow::Effort::Default);
-        assert_eq!(row.purpose, previous.configure_metaflow.purpose);
-        assert_eq!(row.root_option, previous.configure_metaflow.root_option);
-        assert_eq!(row.leave_outs, previous.configure_metaflow.leave_outs);
-        use super::effort_configuration::DeclaresEffortRange as _;
-        assert_eq!(snapshot.model_efforts.len(), 8);
-        for entry in snapshot.model_efforts {
-            assert_eq!(entry.effort, entry.model.seed_effort());
-        }
-        upgraded
-            .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
-                meta_signal_flow::ModelEffort {
-                    model: signal_flow::Model::Fable,
-                    effort: meta_signal_flow::Effort::Fable(meta_signal_flow::FableEffort::High),
-                },
-            ))
-            .unwrap();
-        drop(upgraded);
-        for _ in 0..2 {
-            use super::effort_configuration::ReadsEffort;
-            let running = FlowStore::open_configured(&fixture.path()).unwrap();
-            assert_eq!(running.configured_effort(&address).unwrap(), "high");
-        }
-    }
-
-    #[test]
     fn serving_flat_effort_memory_is_refused_without_writing() {
         use super::effort_configuration::{FAMILY, TABLE};
         use super::metaflow_declaration::{
@@ -11397,249 +11162,6 @@ mod tests {
                 "{previous}"
             );
             assert_eq!(std::fs::read(fixture.path()).unwrap(), before);
-        }
-    }
-
-    #[test]
-    fn refresh_mode_upgrade_admits_exact_v8_with_automatic_and_preserves_effort() {
-        use super::effort_upgrade::{
-            ConfigureMetaflowV8, LegacyEffortV8, StoredMetaMetaflowConfigurationV8,
-        };
-        use super::metaflow_declaration::{
-            META_METAFLOW_CONFIGURATION_FAMILY, META_METAFLOW_CONFIGURATION_TABLE_NAME,
-        };
-        use sema_engine::{FamilyIdentity, FamilyName, MemoryDefinition, TableRegistration};
-        let fixture = StoreFixture::new();
-        fixture.configured();
-        let address = signal_flow::Address {
-            aspect: signal_flow::Aspect::Psyche,
-            topic: flow_ethos::Topic("refreshModeUpgrade".into()),
-            model: signal_flow::Model::Fable,
-        };
-        let previous = StoredMetaMetaflowConfigurationV8 {
-            configure_metaflow: ConfigureMetaflowV8 {
-                address: address.clone(),
-                root_option: Some(meta_signal_flow::Root("/kept/workspace".into())),
-                leave_outs: signal_flow::LeaveOuts(vec![signal_flow::LeaveOut::ClaudeMd]),
-                system_modules: signal_flow::SystemModules(vec![]),
-                prompt_modules: signal_flow::PromptModules(vec![]),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::Maintained,
-                purpose: meta_signal_flow::Purpose("kept purpose".into()),
-                records: meta_signal_flow::Records(vec![]),
-                effort: LegacyEffortV8::High,
-            },
-        };
-        let table_name = META_METAFLOW_CONFIGURATION_TABLE_NAME.as_str();
-        let registration = TableRegistration::new(FamilyIdentity::new(
-            FamilyName::new(META_METAFLOW_CONFIGURATION_FAMILY),
-            StoredMetaMetaflowConfigurationV8::schema_hash(),
-            META_METAFLOW_CONFIGURATION_TABLE_NAME,
-        ));
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&previous).unwrap();
-        let registration_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&registration).unwrap();
-        let database = redb::Database::open(fixture.path()).unwrap();
-        let write = database.begin_write().unwrap();
-        {
-            let mut catalog = write.open_table(super::SEMA_CATALOG_TABLE).unwrap();
-            catalog
-                .insert(table_name, registration_bytes.as_slice())
-                .unwrap();
-            let mut rows = write
-                .open_table(redb::TableDefinition::<String, &[u8]>::new(table_name))
-                .unwrap();
-            rows.insert(FlowStore::address_record_key(&address), bytes.as_slice())
-                .unwrap();
-        }
-        write.commit().unwrap();
-        drop(database);
-        let upgraded = ConfigurationOnlyStore::open(&fixture.path()).unwrap();
-        let snapshot = upgraded.configuration_snapshot().unwrap().unwrap();
-        let row = snapshot
-            .metaflows
-            .iter()
-            .find(|row| row.address == address)
-            .unwrap();
-        assert_eq!(
-            row.effort,
-            meta_signal_flow::Effort::Fable(meta_signal_flow::FableEffort::High)
-        );
-        assert_eq!(row.refresh_mode, meta_signal_flow::RefreshMode::Automatic);
-        assert_eq!(row.purpose, previous.configure_metaflow.purpose);
-        assert_eq!(row.root_option, previous.configure_metaflow.root_option);
-        assert_eq!(row.leave_outs, previous.configure_metaflow.leave_outs);
-    }
-
-    #[test]
-    fn actual_configuration_and_flow_openers_admit_and_upgrade_the_exact_v1_handover_family() {
-        use crate::store::handover::{ClosedHandover, DescribesHandoverTable, HandoverMemory};
-        use crate::store::handover_configuration::StoredHandoverConfigurationV1;
-        use sema_engine::{
-            Assertion, FamilyIdentity, FamilyName, MemoryDefinition, TableRegistration,
-        };
-        use signal_flow::{Address, Aspect, Model, Section, Touch};
-
-        let fixture = StoreFixture::new();
-        let path = fixture.path();
-        let defaults = super::DefaultConfiguration {
-            home: fixture.directory.path().join("home"),
-            runtime_directory: fixture.directory.path().join("runtime"),
-        };
-        let configuration = ConfigurationOnlyStore::open(&path).expect("fresh Memory opens");
-        let settings = defaults.configuration();
-        configuration
-            .configure_change(meta_signal_flow::ConfigurationChange::Nexus(
-                meta_signal_flow::ConfigureNexus {
-                    herdr_config_root: meta_signal_flow::HerdrConfigRoot(format!(
-                        "{}/herdr-test-config",
-                        settings.source_root
-                    )),
-                    source_root: flow_ethos::SourceRoot(settings.source_root),
-                    first_codex_endpoint: settings.stable_codex,
-                    second_codex_endpoint: settings.next_codex,
-                    harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                    meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
-                    message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
-                        settings.message_nexus_path,
-                    )),
-                    message_nexus_binary_option: Some(flow_ethos::MessageNexusBinary(
-                        "/fixture/message-nexus".into(),
-                    )),
-                    curriculum_nexus_path: meta_signal_flow::CurriculumNexusPath(
-                        "/fixture/curriculum.sock".into(),
-                    ),
-                    lease: flow_ethos::Lease(60),
-                    presentation_prompt_option: None,
-                    herdr_session_name: signal_flow::HerdrSessionName("fixture-herdr".into()),
-                },
-            ))
-            .expect("nexus configuration commits");
-        let policy = meta_signal_flow::HandoverPolicy {
-            model_name: flow_ethos::ModelName("claude-opus-5-5".into()),
-            warning_share_left: meta_signal_flow::WarningShareLeft(15),
-            reminder_text: meta_signal_flow::ReminderText("Continue every five minutes.".into()),
-            every_minutes: meta_signal_flow::EveryMinutes(5),
-        };
-        configuration
-            .configure_change(meta_signal_flow::ConfigurationChange::HandoverPolicies(
-                vec![policy.clone()],
-            ))
-            .unwrap();
-        configuration
-            .configure_change(meta_signal_flow::ConfigurationChange::HandoverArchive(
-                meta_signal_flow::generated::signal::Path("/archive/v1".into()),
-            ))
-            .unwrap();
-        configuration
-            .configure_change(meta_signal_flow::ConfigurationChange::HandoverCount(3))
-            .unwrap();
-        drop(configuration);
-
-        let address = Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("upgradeSibling".into()),
-            model: Model::Sol,
-        };
-        let sibling = HandoverMemory {
-            address: address.clone(),
-            section_vector: vec![Section {
-                title: signal_flow::Title("Live".into()),
-                description: signal_flow::Description("current generation".into()),
-                body: signal_flow::Body("live bytes".into()),
-            }],
-            touch_option: Some(Touch::Unknown),
-            handover_generation: signal_flow::HandoverGeneration(8),
-            flow_id_option: Some(flow_ethos::FlowId("successor".into())),
-            closed_handover_vector: vec![ClosedHandover {
-                handover_generation: signal_flow::HandoverGeneration(7),
-                predecessor: crate::generated::memory::Predecessor("predecessor".into()),
-                successor: signal_flow::Successor(flow_ethos::FlowId("successor".into())),
-                section_vector: vec![Section {
-                    title: signal_flow::Title("Closed".into()),
-                    description: signal_flow::Description("archived generation".into()),
-                    body: signal_flow::Body("closed bytes".into()),
-                }],
-                touch_option: Some(Touch::Unknown),
-            }],
-        };
-        {
-            let descriptor = HandoverMemory::descriptor();
-            let mut engine = Engine::open(
-                EngineOpen::new(&path, SchemaVersion::new(super::FLOW_SCHEMA_VERSION))
-                    .with_family(&descriptor),
-            )
-            .unwrap();
-            let handovers = engine.register_table(descriptor).unwrap();
-            engine
-                .assert(Assertion::new(handovers, sibling.clone()))
-                .unwrap();
-        }
-
-        let predecessor = StoredHandoverConfigurationV1 {
-            policies: meta_signal_flow::HandoverPoliciesConfiguration::Configured(vec![policy]),
-            archive: meta_signal_flow::HandoverArchiveConfiguration::Configured(
-                meta_signal_flow::generated::signal::Path("/archive/v1".into()),
-            ),
-            count: meta_signal_flow::HandoverCountConfiguration::Configured(3),
-        };
-        let registration = TableRegistration::new(FamilyIdentity::new(
-            FamilyName::new("flow-nexus-handover-configuration"),
-            StoredHandoverConfigurationV1::schema_hash(),
-            TableName::new(super::OPTIONAL_HANDOVER_TABLE),
-        ));
-        let registration_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&registration).unwrap();
-        let predecessor_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&predecessor).unwrap();
-        let database = redb::Database::open(&path).unwrap();
-        let write = database.begin_write().unwrap();
-        {
-            let mut catalog = write.open_table(super::SEMA_CATALOG_TABLE).unwrap();
-            catalog
-                .insert(
-                    super::OPTIONAL_HANDOVER_TABLE,
-                    registration_bytes.as_slice(),
-                )
-                .unwrap();
-            let table = redb::TableDefinition::<String, &[u8]>::new(super::OPTIONAL_HANDOVER_TABLE);
-            let mut rows = write.open_table(table).unwrap();
-            rows.insert("handover".to_owned(), predecessor_bytes.as_slice())
-                .unwrap();
-        }
-        write.commit().unwrap();
-        drop(database);
-
-        let upgraded = ConfigurationOnlyStore::open(&path)
-            .expect("the actual configuration opener admits and upgrades v1");
-        let snapshot = upgraded.configuration_snapshot().unwrap().unwrap();
-        assert_eq!(
-            snapshot.publication_deadline,
-            meta_signal_flow::Duration(60_000)
-        );
-        assert_eq!(snapshot.handover_policies, predecessor.policies);
-        assert_eq!(snapshot.handover_archive, predecessor.archive);
-        assert_eq!(snapshot.handover_count, predecessor.count);
-        drop(upgraded);
-
-        for _ in 0..2 {
-            let running = FlowStore::open_configured(&path)
-                .expect("the actual Flow opener admits the upgraded family");
-            assert_eq!(
-                running
-                    .engine
-                    .match_records(QueryPlan::key(running.handovers, sibling.record_key()))
-                    .unwrap()
-                    .records(),
-                std::slice::from_ref(&sibling)
-            );
-            assert_eq!(
-                running
-                    .configuration_snapshot()
-                    .unwrap()
-                    .unwrap()
-                    .configured_publication_deadline,
-                meta_signal_flow::ConfiguredPublicationDeadline(meta_signal_flow::Duration(60_000))
-            );
-            drop(running);
         }
     }
 
@@ -11834,6 +11356,71 @@ mod tests {
         earlier(FlowStore::open_configured(&path).err().expect("refused"));
         assert_eq!(std::fs::read(&path).expect("earlier store rereads"), before);
         assert_eq!(directory_entries(&path), entries, "no copy is left");
+    }
+
+    /// The six stores the published producers 4b813404 and b0331a84 wrote,
+    /// byte for byte; their provenance is
+    /// `tests/unit/historical-v1-handover/`.
+    const OLD_WRITER_STORES: [(&str, &[u8]); 6] = [
+        (
+            "4b813404/unconfigured",
+            include_bytes!("../tests/unit/historical-v1-handover/4b813404/stores/unconfigured.sema"),
+        ),
+        (
+            "4b813404/empty-policy",
+            include_bytes!("../tests/unit/historical-v1-handover/4b813404/stores/empty-policy.sema"),
+        ),
+        (
+            "4b813404/nonempty-policy",
+            include_bytes!(
+                "../tests/unit/historical-v1-handover/4b813404/stores/nonempty-policy.sema"
+            ),
+        ),
+        (
+            "b0331a84/unconfigured",
+            include_bytes!("../tests/unit/historical-v1-handover/b0331a84/stores/unconfigured.sema"),
+        ),
+        (
+            "b0331a84/empty-policy",
+            include_bytes!("../tests/unit/historical-v1-handover/b0331a84/stores/empty-policy.sema"),
+        ),
+        (
+            "b0331a84/nonempty-policy",
+            include_bytes!(
+                "../tests/unit/historical-v1-handover/b0331a84/stores/nonempty-policy.sema"
+            ),
+        ),
+    ];
+
+    /// A store a real earlier Flow wrote, Sema schema version 1, is refused
+    /// by each open as an earlier Flow's store before any write, and is left
+    /// byte for byte, with no copy beside it.
+    #[test]
+    fn a_store_a_real_earlier_writer_wrote_is_refused_and_left_byte_for_byte() {
+        for (store, bytes) in OLD_WRITER_STORES {
+            let directory = tempfile::tempdir().expect("temporary store directory");
+            let path = directory.path().join("flow.sema");
+            std::fs::write(&path, bytes).expect("old writer's store copies");
+            let entries = directory_entries(&path);
+            let earlier = |error: super::StoreError| match error {
+                super::StoreError::EarlierMemory {
+                    path: refused,
+                    version,
+                } => {
+                    assert_eq!(refused, path.display().to_string(), "{store}");
+                    assert_eq!(version, 1, "{store}");
+                }
+                other => panic!("{store} is refused as an earlier store: {other:?}"),
+            };
+            earlier(ConfigurationOnlyStore::open(&path).err().expect("refused"));
+            earlier(FlowStore::open_configured(&path).err().expect("refused"));
+            assert_eq!(
+                std::fs::read(&path).expect("old writer's store rereads"),
+                bytes,
+                "{store}"
+            );
+            assert_eq!(directory_entries(&path), entries, "{store}: no copy is left");
+        }
     }
 
     /// Rewrites the Flow version a store's state names as its last writer.

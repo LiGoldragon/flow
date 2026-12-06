@@ -52,8 +52,6 @@ impl DescribesSuccessorIntentTable for SuccessorIntent {
             FamilyName::new(SUCCESSOR_INTENT_FAMILY),
             SchemaHash::for_label(SUCCESSOR_INTENT_SCHEMA),
         )
-        .with_predecessor::<super::successor_upgrade::SuccessorIntentV3>()
-        .with_predecessor::<super::successor_upgrade::SuccessorIntentV4>()
     }
 }
 

@@ -95,6 +95,7 @@ pub mod observe_sends;
 mod ordinary_076;
 mod ordinary_079;
 mod retained_ordinary;
+mod retained_signal_types;
 pub mod overriding;
 pub mod peer;
 pub mod performing;

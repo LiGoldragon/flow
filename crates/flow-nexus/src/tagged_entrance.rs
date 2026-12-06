@@ -6,7 +6,9 @@ use crate::connection_adapter::AdaptsDecodedConnection;
 use crate::incumbent_meta::EncodesIncumbentReply;
 use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
 use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
-use crate::retained_ordinary::{ProjectionFailure, WordsProjectionFailure};
+use crate::retained_ordinary::{
+    ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure,
+};
 use crate::store::metaflow::BoundCaller;
 use crate::store::metaflow::ReadsCallerBinding;
 use crate::undecodable::ReadsOrdinaryFrames;
@@ -115,35 +117,25 @@ impl CarriesEntranceReplies for SignalEntrance {
         peer: &mut UnixStream,
         input: &signal_flow::VisibleNativeInput,
     ) -> Result<(), String> {
-        // The VisibleNativeInput declaration is the same in the current
-        // contract and in 0.76 and 0.79, so the kept message is restored by
-        // archive, as the payload variants are.
+        // The kept message names flow-ethos types, which are not the frozen
+        // ones the old contracts name: it is projected field by field to the
+        // old VisibleNativeInput, never restored from its archive bytes.
         match self {
             Self::Direct | Self::Tagged | Self::IncumbentMeta => {
                 Err("an old answer on a contract that has none".into())
             }
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
-                match rkyv::to_bytes::<Error>(input).and_then(|archive| {
-                    rkyv::from_bytes::<old::VisibleNativeInput, Error>(&archive)
-                }) {
+                match ProjectsToOld::<old::VisibleNativeInput>::to_old(input) {
                     Ok(visible) => self.write_076(peer, old::Output::Answered(visible)),
-                    Err(error) => self.refuse_076(
-                        peer,
-                        ProjectionFailure::Archive(error).worded("ordinary 0.76"),
-                    ),
+                    Err(error) => self.refuse_076(peer, error.worded("ordinary 0.76")),
                 }
             }
             Self::Ordinary079 | Self::TaggedOrdinary079 => {
-                match rkyv::to_bytes::<Error>(input).and_then(|archive| {
-                    rkyv::from_bytes::<signal_flow_079::VisibleNativeInput, Error>(&archive)
-                }) {
+                match ProjectsToOld::<signal_flow_079::VisibleNativeInput>::to_old(input) {
                     Ok(visible) => {
                         self.write_079(peer, signal_flow_079::Output::Answered(visible))
                     }
-                    Err(error) => self.refuse_079(
-                        peer,
-                        ProjectionFailure::Archive(error).worded("ordinary 0.79"),
-                    ),
+                    Err(error) => self.refuse_079(peer, error.worded("ordinary 0.79")),
                 }
             }
         }
@@ -299,7 +291,18 @@ impl ServesOrdinary076 for Connection {
         let ordinary_076::FromFlowId { flow_id, input } =
             rkyv::from_bytes::<ordinary_076::FromFlowId, Error>(&self.peer.read_frame()?)
                 .map_err(|error| error.to_string())?;
-        match nexus.store.caller_binding(&flow_id) {
+        // The tagged flow id is the frozen flow-ethos's: it is projected to
+        // the current one for the binding lookup, and an unbound one is
+        // answered as the old id it was written.
+        let current_flow_id = match flow_id.to_current() {
+            Ok(current_flow_id) => current_flow_id,
+            Err(error) => {
+                return self
+                    .entrance
+                    .refuse_076(&mut self.peer, error.worded("ordinary 0.76"));
+            }
+        };
+        match nexus.store.caller_binding(&current_flow_id) {
             Ok(Some(caller)) => self.serve_input_076(nexus, input, Some(caller)),
             Ok(None) => self
                 .peer
@@ -354,7 +357,18 @@ impl ServesOrdinary079 for Connection {
         let ordinary_079::FromFlowId { flow_id, input } =
             rkyv::from_bytes::<ordinary_079::FromFlowId, Error>(&self.peer.read_frame()?)
                 .map_err(|error| error.to_string())?;
-        match nexus.store.caller_binding(&flow_id) {
+        // The tagged flow id is the frozen flow-ethos's: it is projected to
+        // the current one for the binding lookup, and an unbound one is
+        // answered as the old id it was written.
+        let current_flow_id = match flow_id.to_current() {
+            Ok(current_flow_id) => current_flow_id,
+            Err(error) => {
+                return self
+                    .entrance
+                    .refuse_079(&mut self.peer, error.worded("ordinary 0.79"));
+            }
+        };
+        match nexus.store.caller_binding(&current_flow_id) {
             Ok(Some(caller)) => self.serve_input_079(nexus, input, Some(caller)),
             Ok(None) => self
                 .peer

@@ -417,17 +417,16 @@ fn retained_entrances_answer_an_old_answer_in_its_own_form() {
 
     macro_rules! answers_as_written {
         ($old:ident) => {{
-            // The kept message restored in the old declaration, which is the
-            // current one's.
-            let archive = rkyv::to_bytes::<Error>(&kept).unwrap();
-            let expected =
-                rkyv::from_bytes::<$old::VisibleNativeInput, Error>(&archive).unwrap();
+            // The kept message projected field by field to the old
+            // declaration, which names the frozen flow-ethos types.
+            let expected: $old::VisibleNativeInput =
+                crate::retained_ordinary::ProjectsToOld::to_old(&kept).unwrap();
             assert_eq!(
                 exchange!(
                     nexus,
                     serve_ordinary,
                     $old::Input,
-                    $old::Input::Answer(request_id.clone()),
+                    $old::Input::Answer($old::RequestId(request_id.0.clone())),
                     $old::Output
                 ),
                 $old::Output::Answered(expected.clone())
@@ -442,7 +441,7 @@ fn retained_entrances_answer_an_old_answer_in_its_own_form() {
                     nexus,
                     serve_ordinary,
                     $old::Input,
-                    $old::Input::Answer(unknown.clone()),
+                    $old::Input::Answer($old::RequestId(unknown.0.clone())),
                     $old::Output
                 ),
                 $old::Output::AnswerRejected($old::AnswerRejection::UnknownRequest)
@@ -473,6 +472,7 @@ fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
         Output::Listed(_)
     ));
     let missing = FlowId("absent".into());
+    let old_missing = signal_flow_076::FlowId("absent".into());
     // ForceAssigned was inserted before this refusal in 0.110.0. A current
     // Output written unconverted is not the incumbent peer's typed answer.
     assert_eq!(
@@ -480,7 +480,7 @@ fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
             nexus,
             serve_meta,
             old::Input,
-            old::Input::ReadEvents(missing.clone()),
+            old::Input::ReadEvents(old_missing),
             old::Output
         ),
         old::Output::ReadEventsRejected(old::ReadEventsRejected_Data::UnknownFlow)
@@ -535,7 +535,9 @@ fn incumbent_meta_stream_starts_with_its_own_configuration_snapshot() {
         );
         // Change only fixture metadata through a separate request, while
         // the original peer keeps its own negotiated stream.
-        let change = old::ConfigurationChange::DefaultMinutes(flow_ethos::Minutes(45));
+        let change = old::ConfigurationChange::DefaultMinutes(
+            flow_ethos_before_integer_delivery_ids::Minutes(45),
+        );
         assert_eq!(
             exchange!(
                 nexus,
@@ -554,7 +556,7 @@ fn incumbent_meta_stream_starts_with_its_own_configuration_snapshot() {
         };
         assert_eq!(
             snapshot.configured_default_minutes.0,
-            flow_ethos::Minutes(45)
+            flow_ethos_before_integer_delivery_ids::Minutes(45)
         );
         assert_eq!(
             observed,
@@ -655,4 +657,65 @@ fn retained_entrances_refuse_the_old_listing() {
     assert_eq!(served, Err("ordinary 0.76 has no Metaflows reply".into()));
 
     assert!(nexus.store.read_send_outcomes().unwrap().is_empty());
+}
+
+/// Every old input the retained entrances refuse is refused before it takes
+/// any effect: nothing is admitted and no outcome is recorded, and the
+/// refusal names the arm.
+#[test]
+fn retained_refused_arms_are_refused_before_effect() {
+    use ::incumbent_meta as incumbent;
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    let before = nexus.store.read_send_outcomes().unwrap().len();
+
+    let (reply, served) = exchange_serving!(
+        nexus,
+        serve_ordinary,
+        signal_flow_076::Input,
+        signal_flow_076::Input::Observe(signal_flow_076::ObserveSelection::Metaflows),
+        signal_flow_076::Output
+    );
+    assert_eq!(
+        reply,
+        signal_flow_076::Output::Refused(signal_flow_076::Refusal::Direct(
+            "ordinary 0.76 has no Observe.Metaflows reply".into()
+        ))
+    );
+    assert_eq!(served, Err("ordinary 0.76 has no Observe.Metaflows reply".into()));
+
+    let (reply, served) = exchange_serving!(
+        nexus,
+        serve_ordinary,
+        signal_flow_079::Input,
+        signal_flow_079::Input::Observe(signal_flow_079::ObserveSelection::Metaflows),
+        signal_flow_079::Output
+    );
+    assert_eq!(
+        reply,
+        signal_flow_079::Output::Refused(signal_flow_079::Refusal::Direct(
+            "ordinary 0.79 has no Observe.Metaflows reply".into()
+        ))
+    );
+    assert_eq!(served, Err("ordinary 0.79 has no Observe.Metaflows reply".into()));
+
+    // An incumbent Withdraw names the old delivery id: refused at the
+    // projection of the request, before any query or effect.
+    use crate::incumbent_meta::ReadsIncumbentRequest;
+    let withdrawn = incumbent::Input::Withdraw(incumbent::Withdraw_Data {
+        address: signal_flow_076::Address {
+            aspect: signal_flow_076::Aspect::Psyche,
+            topic: signal_flow_076::Topic("core".into()),
+            model: signal_flow_076::Model::Opus,
+        },
+        logical_delivery_id: flow_ethos_before_integer_delivery_ids::LogicalDeliveryId(
+            "old-id".into(),
+        ),
+    });
+    let frame = rkyv::to_bytes::<Error>(&withdrawn).unwrap();
+    assert_eq!(
+        frame.as_slice().read_incumbent_request(),
+        Err("incumbent meta contract's Withdraw has no current counterpart".to_owned())
+    );
+    assert_eq!(nexus.store.read_send_outcomes().unwrap().len(), before);
 }

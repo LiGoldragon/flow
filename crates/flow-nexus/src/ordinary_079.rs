@@ -4,11 +4,20 @@
 //! every request keeps the priority it wrote; every other input is the
 //! current Input it projects to, and a successful reply is encoded as the
 //! old type.
+//!
+//! Ordinary 0.79 is built on the frozen flow-ethos, so each old input crosses
+//! to the current one, and each current output to the old one, by the named
+//! projection of its type (`retained_ordinary`, `retained_signal_types`),
+//! field by field. Nothing is shared and no type is archived as another's
+//! bytes except the leaf payloads listed `payload:`, whose whole type tree is
+//! declared identically at both pins and holds no flow-ethos type. The old
+//! delivery id is carried by no arm here.
 
 use crate::retained_ordinary::{
-    Arrival, KeepsAnswer, ProjectionFailure, project_rejections, project_variants,
+    Arrival, KeepsAnswer, ProjectionFailure, ProjectsToCurrent, ProjectsToOld, project_rejections,
+    project_variants,
 };
-use rkyv::rancor::Error;
+use crate::retained_signal_types::{project_ordinary_079_types, project_ordinary_types};
 use signal_flow as current;
 use signal_flow_079 as old;
 
@@ -43,18 +52,16 @@ impl ProjectsInput079 for old::Input {
     fn arrival(&self) -> Result<Arrival, ProjectionFailure> {
         use current::Input as To;
         use old::Input as From;
-        Ok(Arrival::Current(project_variants!(self, From => To;
+        Ok(Arrival::Current(project_variants!(self, From => To via to_current;
             unit: [ClearAll, Queues, Hot];
-            shared: [
-                Refresh, Stop, ResolveCaller, Identify, ArchiveRequest, Release, Current,
-                DeliverAll, Restart, Glance, Read, Cancel, Silence, Clear, CloseRequest,
-                Start, TakeDown,
+            typed: [
+                StartProfile, Refresh, ResolveRecipient, Stop, Replace, ResolveCaller, Report, Lock,
+                Bind, Identify, Deliver, ArchiveRequest, Release, Current, IdentifyThread,
+                ObserveSender, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Restart, Keep, Drop,
+                Glance, Read, Cancel, Silence, Clear, Push, Remind, CloseRequest, Start, TakeDown,
             ];
             payload: [
-                StartProfile, ResolveRecipient, Replace, LaunchStatus, Report, Lock,
-                Bind, Deliver, Acknowledge, IdentifyThread, ObserveSends, ObserveSender,
-                ObserveDeliveries, Launch, Rehearse, BindSeat, Adopt, Keep, Drop, Push, Remind,
-                SnapshotSends,
+                LaunchStatus, Acknowledge, ObserveSends, ObserveDeliveries, SnapshotSends,
             ];
             projected: [Observe.observe];
             kept: [Send.as_written, SendSeveral.as_written, Answer.answer_as_written];
@@ -74,40 +81,42 @@ trait ProjectsObserve079 {
 
 impl ProjectsObserve079 for old::ObserveSelection {
     fn observe(&self) -> Result<current::Input, ProjectionFailure> {
-        if matches!(self, old::ObserveSelection::Metaflows) {
-            return Err(ProjectionFailure::NoOldReply(stringify!(Observe.Metaflows)));
-        }
-        let archive = rkyv::to_bytes::<Error>(self)?;
-        Ok(current::Input::Observe(rkyv::from_bytes::<
-            current::ObserveSelection,
-            Error,
-        >(&archive)?))
+        use current::ObserveSelection as To;
+        use old::ObserveSelection as From;
+        Ok(current::Input::Observe(match self {
+            From::Launch(launch_request_id) => To::Launch(launch_request_id.to_current()?),
+            From::Agent(flow_id) => To::Agent(flow_id.to_current()?),
+            From::Retirement(address) => To::Retirement(address.to_current()?),
+            From::Undecodable => To::Undecodable,
+            From::TurnEnds => To::TurnEnds,
+            From::Metaflows => {
+                return Err(ProjectionFailure::NoOldReply(stringify!(Observe.Metaflows)));
+            }
+        }))
     }
 }
 
 /// An old request kept as written. A SendRequest's declaration is the
-/// current one's, the request the Nexus admits, so it is kept whole.
+/// current one's, the request the Nexus admits; it is projected field by
+/// field and kept whole.
 pub(super) trait KeepsWritten079 {
-    fn as_written(&self) -> Result<Arrival, Error>;
+    fn as_written(&self) -> Result<Arrival, ProjectionFailure>;
 }
 
 trait CarriesWrittenRequests {
-    fn written_requests(&self) -> Result<Vec<current::SendRequest>, Error>;
+    fn written_requests(&self) -> Result<Vec<current::SendRequest>, ProjectionFailure>;
 }
 
 impl CarriesWrittenRequests for old::SendRequest {
-    fn written_requests(&self) -> Result<Vec<current::SendRequest>, Error> {
-        let archive = rkyv::to_bytes::<Error>(self)?;
-        Ok(vec![rkyv::from_bytes::<current::SendRequest, Error>(
-            &archive,
-        )?])
+    fn written_requests(&self) -> Result<Vec<current::SendRequest>, ProjectionFailure> {
+        Ok(vec![self.to_current()?])
     }
 }
 
 /// As the serving 0.79 expanded it: a ToOne as written, a ToSeveral one
 /// request per address with the same message, in the order written.
 impl CarriesWrittenRequests for old::Sending {
-    fn written_requests(&self) -> Result<Vec<current::SendRequest>, Error> {
+    fn written_requests(&self) -> Result<Vec<current::SendRequest>, ProjectionFailure> {
         match self {
             old::Sending::ToOne(send) => send.written_requests(),
             old::Sending::ToSeveral(several) => several
@@ -127,14 +136,14 @@ impl CarriesWrittenRequests for old::Sending {
 }
 
 impl KeepsWritten079 for old::SendRequest {
-    fn as_written(&self) -> Result<Arrival, Error> {
+    fn as_written(&self) -> Result<Arrival, ProjectionFailure> {
         let mut written = self.written_requests()?;
         Ok(Arrival::AsWritten(written.remove(0)))
     }
 }
 
 impl KeepsWritten079 for Vec<old::Sending> {
-    fn as_written(&self) -> Result<Arrival, Error> {
+    fn as_written(&self) -> Result<Arrival, ProjectionFailure> {
         let mut requests = Vec::new();
         for sending in self {
             requests.extend(sending.written_requests()?);
@@ -151,27 +160,25 @@ impl ProjectsOutput079 for current::Output {
     fn output_079(&self) -> Result<old::Output, ProjectionFailure> {
         use current::Output as From;
         use old::Output as To;
-        Ok(project_variants!(self, From => To;
+        Ok(project_variants!(self, From => To via to_old;
             unit: [Reported, Acknowledged, Released, DeliverKeyReused];
-            shared: [
-                Stopped, Locked, Bound, Identified, RequestArchived, ThreadIdentified,
-                SeatBound, Adopted, Restarted, Cancelled, Silenced, Cleared, AllCleared, Pushed,
-                Reminded, RequestClosed, Woken, MetaflowGone,
-                RestartQueued, Down, TakenDown,
+            typed: [
+                Started, Refreshed, RecipientResolved, Stopped, Replaced, LaunchInspected,
+                AgentObserved, CallerResolved, Locked, Bound, Identified, SendAccepted,
+                RequestArchived, Current, ThreadIdentified, Sent, SendsObserved, SendChanged,
+                DeliveriesObserved, Drained, LaunchPending, SeatBound, Adopted, Restarted, Kept,
+                Dropped, Cancelled, Silenced, Cleared, AllCleared, Pushed, Queues, Hot, Reminded,
+                RequestClosed, SendsSnapshotted, StartAmbiguous, StartRejected, RehearseRejected,
+                RefreshRejected, ReplaceRejected, CallerResolutionRejected, RetirementObserved,
+                RetirementChanged, Woken, Refused, SendRefused, Failed, RestartRefused, RefreshQueued,
+                FrameRefused, UndecodableObserved, TurnEndsObserved, TurnEnded, MetaflowGone,
+                RestartQueued, ReapPending, HandoverPending, HandoverSuperseded, Down, TakenDown,
+                StartedDry, SentSeveral,
             ];
             payload: [
-                Started, Refreshed, RecipientResolved, Replaced, LaunchInspected, AgentObserved,
-                CallerResolved, SendAccepted, Current, Sent, SendsObserved, SendChanged,
-                DeliveriesObserved, Drained, LaunchPending, Rehearsed, Kept, Dropped, Glanced,
-                Handover, Queues, Hot, SendsSnapshotted, StartAmbiguous, StartRejected,
-                RehearseRejected, RefreshRejected, RecipientResolutionRejected, StopRejected,
-                ReplaceRejected, LaunchStatusRejected, CallerResolutionRejected, RetirementObserved,
-                RetirementChanged, RetirementObservationFailed, Refused, SendRefused, Failed,
-                RestartRefused, KeepRefused, DropRefused, GlanceRefused, ReadRefused,
-                RefreshQueued, FrameRefused, UndecodableObserved,
-                TurnEndsObserved, TurnEnded, AnswerRejected,
-                ReapPending, HandoverPending, HandoverSuperseded,
-                TakeDownRejected, StartedDry, SentSeveral,
+                Rehearsed, Glanced, Handover, RecipientResolutionRejected, StopRejected,
+                LaunchStatusRejected, RetirementObservationFailed, KeepRefused, DropRefused,
+                GlanceRefused, ReadRefused, AnswerRejected, TakeDownRejected,
             ];
             projected: [
                 ArchiveRejected.archive_rejected, CancelRejected.cancel_rejected,
@@ -186,10 +193,9 @@ impl ProjectsOutput079 for current::Output {
             // MetaflowsWithIds, which have no old form. MetaflowsObserved
             // and MetaflowChanged carry each metaflow's queue, whose entries
             // name their delivery by the current id, which has no old
-            // spelling. Never answered.
+            // spelling. UnknownFaculty has no old variant. Never answered.
             absent: [
-                Answered, UnknownFaculty, Listed, MetaflowsObserved, MetaflowChanged,
-                ListedWithIds,
+                Listed, Answered, MetaflowsObserved, MetaflowChanged, ListedWithIds, UnknownFaculty,
             ];
         ))
     }
@@ -197,20 +203,46 @@ impl ProjectsOutput079 for current::Output {
 
 project_rejections!(old);
 
+// The typed projection of every type the arms above carry that is, or holds,
+// a flow-ethos type, and the Reached of the ordered SendSeveral outcomes.
+project_ordinary_types!(old);
+project_ordinary_079_types!(old);
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flow_ethos_before_integer_delivery_ids as frozen;
 
-    fn address() -> old::Address {
+    fn old_address(topic: &str) -> old::Address {
         old::Address {
             aspect: old::Aspect::Mind,
-            topic: old::Topic("messageForm".into()),
+            topic: old::Topic(topic.into()),
             model: old::Model::Opus,
         }
     }
 
-    fn notice(text: &str) -> old::SendableRequest {
-        old::SendableRequest::Notice(text.into())
+    fn current_address(topic: &str) -> current::Address {
+        current::Address {
+            aspect: current::Aspect::Mind,
+            topic: current::Topic(topic.into()),
+            model: current::Model::Opus,
+        }
+    }
+
+    fn old_lock() -> old::Lock {
+        old::Lock {
+            first_address: old_address("first"),
+            second_address: old_address("second"),
+            until: frozen::Until(900),
+        }
+    }
+
+    fn current_lock() -> current::Lock {
+        current::Lock {
+            first_address: current_address("first"),
+            second_address: current_address("second"),
+            until: flow_ethos::Until(900),
+        }
     }
 
     #[test]
@@ -235,61 +267,6 @@ mod tests {
     }
 
     #[test]
-    fn a_soft_send_is_kept_soft() {
-        let send = old::Input::Send(old::SendRequest {
-            address: address(),
-            sendable_message: old::SendableMessage::Soft(notice("kept")),
-        });
-        match send.arrival().unwrap() {
-            Arrival::AsWritten(request) => assert!(matches!(
-                request.sendable_message,
-                current::SendableMessage::Soft(_)
-            )),
-            other => panic!("not kept as written: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn several_expand_in_written_order_each_at_its_priority() {
-        let mut second = address();
-        second.topic = old::Topic("core".into());
-        let several = old::Input::SendSeveral(vec![
-            old::Sending::ToOne(old::SendRequest {
-                address: address(),
-                sendable_message: old::SendableMessage::HardAbrupt(notice("first")),
-            }),
-            old::Sending::ToSeveral(old::ToSeveral_Data {
-                address_vector: vec![address(), second.clone()],
-                sendable_message: old::SendableMessage::Soft(notice("then")),
-            }),
-        ]);
-        let Arrival::AsWrittenSeveral(requests) = several.arrival().unwrap() else {
-            panic!("not kept as written");
-        };
-        let shape: Vec<_> = requests
-            .iter()
-            .map(|request| {
-                (
-                    request.address.topic.0.clone(),
-                    matches!(
-                        request.sendable_message,
-                        current::SendableMessage::HardAbrupt(_)
-                    ),
-                    matches!(request.sendable_message, current::SendableMessage::Soft(_)),
-                )
-            })
-            .collect();
-        assert_eq!(
-            shape,
-            vec![
-                ("messageForm".into(), true, false),
-                ("messageForm".into(), false, true),
-                ("core".into(), false, true),
-            ]
-        );
-    }
-
-    #[test]
     fn an_old_answer_arrives_as_an_answer_as_written() {
         let id = old::RequestId("ab12".into());
         assert_eq!(
@@ -298,6 +275,169 @@ mod tests {
         );
     }
 
+    /// An old Report crosses field by field: the flow id, the process with
+    /// its pid and start, and the event with its native session.
+    #[test]
+    fn old_and_current_report_payloads_keep_their_identity_and_event() {
+        let session = "019ad2f1-7c3e-7000-8a1b-c2d3e4f5a6b7";
+        let request = old::Input::Report(old::Report_Data {
+            flow_id: old::FlowId("019ad2f1".into()),
+            event: old::Event::Started(Some(old::NativeSessionId(session.into()))),
+            process_option: Some(old::Process {
+                pid: frozen::Pid(41),
+                started: frozen::Started(1_700_000_000),
+            }),
+        });
+        assert_eq!(
+            request.arrival().unwrap(),
+            Arrival::Current(current::Input::Report(current::Report_Data {
+                flow_id: current::FlowId("019ad2f1".into()),
+                event: current::Event::Started(Some(current::NativeSessionId(session.into()))),
+                process_option: Some(current::Process {
+                    pid: flow_ethos::Pid(41),
+                    started: flow_ethos::Started(1_700_000_000),
+                }),
+            }))
+        );
+        assert_eq!(
+            current::Output::Reported.output_079().unwrap(),
+            old::Output::Reported
+        );
+    }
+
+    /// The address-only, lock-carrying, minutes-carrying and task-carrying
+    /// requests, each a family of the typed projections.
+    #[test]
+    fn old_inputs_project_field_by_field_to_the_current_ones() {
+        let arrives = |input: old::Input| match input.arrival().unwrap() {
+            Arrival::Current(input) => input,
+            other => panic!("not a current input: {other:?}"),
+        };
+        assert_eq!(
+            arrives(old::Input::Refresh(old_address("core"))),
+            current::Input::Refresh(current_address("core"))
+        );
+        assert_eq!(
+            arrives(old::Input::Stop(old::FlowId("flow1".into()))),
+            current::Input::Stop(current::FlowId("flow1".into()))
+        );
+        assert_eq!(
+            arrives(old::Input::Release(old_lock())),
+            current::Input::Release(current_lock())
+        );
+        assert_eq!(
+            arrives(old::Input::Remind(old::Remind_Data {
+                address: old_address("core"),
+                minutes: frozen::Minutes(30),
+                string: "check".into(),
+            })),
+            current::Input::Remind(current::Remind_Data {
+                address: current_address("core"),
+                minutes: flow_ethos::Minutes(30),
+                string: "check".into(),
+            })
+        );
+        assert_eq!(
+            arrives(old::Input::Deliver(old::Deliver_Data {
+                lock: old_lock(),
+                deliver_key: old::DeliverKey {
+                    namespace: old::Namespace("space".into()),
+                    counter: old::Counter(3),
+                },
+                sendable_message: old::SendableMessage::HardAbrupt(old::SendableRequest::Task(
+                    old::AnswerableTask {
+                        minutes: frozen::Minutes(15),
+                        string: "do it".into(),
+                    },
+                )),
+            })),
+            current::Input::Deliver(current::Deliver_Data {
+                lock: current_lock(),
+                deliver_key: current::DeliverKey {
+                    namespace: current::Namespace("space".into()),
+                    counter: current::Counter(3),
+                },
+                sendable_message: current::SendableMessage::HardAbrupt(
+                    current::SendableRequest::Task(current::AnswerableTask {
+                        minutes: flow_ethos::Minutes(15),
+                        string: "do it".into(),
+                    })
+                ),
+            })
+        );
+        assert_eq!(
+            arrives(old::Input::ResolveCaller(Some(old::FlowId("flow2".into())))),
+            current::Input::ResolveCaller(Some(current::FlowId("flow2".into())))
+        );
+    }
+
+    /// An old Send, kept as written, keeps its address and the priority it
+    /// wrote, projected field by field.
+    #[test]
+    fn an_old_send_is_kept_as_written_field_by_field() {
+        let send = old::Input::Send(old::SendRequest {
+            address: old_address("core"),
+            sendable_message: old::SendableMessage::HardAbrupt(old::SendableRequest::Living(
+                old::SendableRequest_Living_Data {
+                    context: old::Context("the drain".into()),
+                    verbatim: old::Verbatim("Fix it today.".into()),
+                },
+            )),
+        });
+        assert_eq!(
+            send.arrival().unwrap(),
+            Arrival::AsWritten(current::SendRequest {
+                address: current_address("core"),
+                sendable_message: current::SendableMessage::HardAbrupt(
+                    current::SendableRequest::Living(current::SendableRequest_Living_Data {
+                        context: current::Context("the drain".into()),
+                        verbatim: current::Verbatim("Fix it today.".into()),
+                    })
+                ),
+            })
+        );
+    }
+
+    /// The leaf payloads whose whole type tree is declared identically at
+    /// both pins and holds no flow-ethos type cross as their own bytes.
+    ///   LaunchRequestId, DeliveryCursor, DeliverKey (Namespace, Counter):
+    ///     ordinary-076 ethos/signal.ethos and signal-flow 8844fb6
+    ///     ethos/signal.ethos, the lines `LaunchRequestId.String`,
+    ///     `DeliveryCursor.Integer`, `DeliverKey.{ Namespace Counter }`,
+    ///     `Namespace.String`, `Counter.Integer`: textually equal.
+    #[test]
+    fn identical_leaf_payloads_cross_as_their_own_archive() {
+        assert_eq!(
+            old::Input::LaunchStatus(old::LaunchRequestId("launch".into()))
+                .arrival()
+                .unwrap(),
+            Arrival::Current(current::Input::LaunchStatus(current::LaunchRequestId(
+                "launch".into()
+            )))
+        );
+        assert_eq!(
+            old::Input::ObserveSends(Some(old::DeliveryCursor(12)))
+                .arrival()
+                .unwrap(),
+            Arrival::Current(current::Input::ObserveSends(Some(current::DeliveryCursor(12))))
+        );
+        assert_eq!(
+            old::Input::Acknowledge(vec![old::DeliverKey {
+                namespace: old::Namespace("space".into()),
+                counter: old::Counter(9),
+            }])
+            .arrival()
+            .unwrap(),
+            Arrival::Current(current::Input::Acknowledge(vec![current::DeliverKey {
+                namespace: current::Namespace("space".into()),
+                counter: current::Counter(9),
+            }]))
+        );
+    }
+
+    /// Every old Input arm that is refused is refused at the projection,
+    /// before any effect: the old Metaflows read, and the old Observe of the
+    /// Metaflows selection, whatever else a selection projects.
     #[test]
     fn an_old_metaflows_and_its_observe_are_refused_and_other_selections_project() {
         assert!(matches!(
@@ -316,8 +456,196 @@ mod tests {
                 current::ObserveSelection::TurnEnds
             ))
         );
+        assert_eq!(
+            old::Input::Observe(old::ObserveSelection::Agent(old::FlowId("flow3".into())))
+                .arrival()
+                .unwrap(),
+            Arrival::Current(current::Input::Observe(current::ObserveSelection::Agent(
+                current::FlowId("flow3".into())
+            )))
+        );
+        assert_eq!(
+            old::Input::Observe(old::ObserveSelection::Retirement(old_address("core")))
+                .arrival()
+                .unwrap(),
+            Arrival::Current(current::Input::Observe(
+                current::ObserveSelection::Retirement(current_address("core"))
+            ))
+        );
     }
 
+    /// Outputs project current to old, field by field: a flow id, a lock, a
+    /// request id list, a warmth with its optional minutes, a flow's state.
+    #[test]
+    fn current_outputs_project_field_by_field_to_the_old_ones() {
+        assert_eq!(
+            current::Output::Stopped(current::FlowId("flow1".into()))
+                .output_079()
+                .unwrap(),
+            old::Output::Stopped(old::FlowId("flow1".into()))
+        );
+        assert_eq!(
+            current::Output::Locked(current_lock()).output_079().unwrap(),
+            old::Output::Locked(old_lock())
+        );
+        assert_eq!(
+            current::Output::Cleared(vec![
+                current::RequestId("ab12".into()),
+                current::RequestId("cd34".into())
+            ])
+            .output_079()
+            .unwrap(),
+            old::Output::Cleared(vec![
+                old::RequestId("ab12".into()),
+                old::RequestId("cd34".into())
+            ])
+        );
+        assert_eq!(
+            current::Output::Hot(vec![current::Warmth {
+                address: current_address("core"),
+                minutes_option: Some(flow_ethos::Minutes(4)),
+            }])
+            .output_079()
+            .unwrap(),
+            old::Output::Hot(vec![old::Warmth {
+                address: old_address("core"),
+                minutes_option: Some(frozen::Minutes(4)),
+            }])
+        );
+        assert_eq!(
+            current::Output::Current(current::Current_Data::Awake(current::FlowId("f".into())))
+                .output_079()
+                .unwrap(),
+            old::Output::Current(old::Current_Data::Awake(old::FlowId("f".into())))
+        );
+    }
+
+    /// A send's visible acceptance keeps the old DeliveryCursor and carries
+    /// no delivery id; a failure and a refusal carry their addresses, locks
+    /// and processes through the typed projections.
+    #[test]
+    fn send_replies_project_with_the_old_cursor_and_no_delivery_id() {
+        assert_eq!(
+            current::Output::SendAccepted(current::VisibleSendAcceptance {
+                request_id: current::RequestId("ab12".into()),
+                delivery_cursor: current::DeliveryCursor(7),
+                visible_delivery_state: current::VisibleDeliveryState::Queued,
+            })
+            .output_079()
+            .unwrap(),
+            old::Output::SendAccepted(old::VisibleSendAcceptance {
+                request_id: old::RequestId("ab12".into()),
+                delivery_cursor: old::DeliveryCursor(7),
+                visible_delivery_state: old::VisibleDeliveryState::Queued,
+            })
+        );
+        assert_eq!(
+            current::Output::Failed(current::VisibleSendFailure::Admitted(
+                current::VisibleSendFailure_Admitted_Data {
+                    request_id: current::RequestId("ab12".into()),
+                    visible_send_failure_reason: current::VisibleSendFailureReason::Refused(
+                        current::VisibleRefusal::Held(current_lock())
+                    ),
+                }
+            ))
+            .output_079()
+            .unwrap(),
+            old::Output::Failed(old::VisibleSendFailure::Admitted(
+                old::VisibleSendFailure_Admitted_Data {
+                    request_id: old::RequestId("ab12".into()),
+                    visible_send_failure_reason: old::VisibleSendFailureReason::Refused(
+                        old::VisibleRefusal::Held(old_lock())
+                    ),
+                }
+            ))
+        );
+        assert_eq!(
+            current::Output::Refused(current::Refusal::NotSendServer(current::Process {
+                pid: flow_ethos::Pid(5),
+                started: flow_ethos::Started(6),
+            }))
+            .output_079()
+            .unwrap(),
+            old::Output::Refused(old::Refusal::NotSendServer(old::Process {
+                pid: frozen::Pid(5),
+                started: frozen::Started(6),
+            }))
+        );
+    }
+
+    /// A queue's kept messages: the sender's address, the priority and the
+    /// kept request with its id, minutes and words.
+    #[test]
+    fn a_queue_projects_its_senders_priorities_and_requests() {
+        let current_queue = current::Queue {
+            address: current_address("core"),
+            visible_native_input_vector: vec![current::VisibleNativeInput {
+                visible_sender: current::VisibleSender::Sender(current_address("sender")),
+                delivered_message: current::DeliveredMessage::Soft(
+                    current::DeliveredRequest::Task(current::DeliveredRequest_Task_Data {
+                        request_id: current::RequestId("ab12".into()),
+                        minutes: flow_ethos::Minutes(20),
+                        string: "later".into(),
+                    }),
+                ),
+            }],
+        };
+        let old_queue = old::Queue {
+            address: old_address("core"),
+            visible_native_input_vector: vec![old::VisibleNativeInput {
+                visible_sender: old::VisibleSender::Sender(old_address("sender")),
+                delivered_message: old::DeliveredMessage::Soft(old::DeliveredRequest::Task(
+                    old::Task_Data {
+                        request_id: old::RequestId("ab12".into()),
+                        minutes: frozen::Minutes(20),
+                        string: "later".into(),
+                    },
+                )),
+            }],
+        };
+        assert_eq!(
+            current::Output::Queues(vec![current_queue]).output_079().unwrap(),
+            old::Output::Queues(vec![old_queue])
+        );
+    }
+
+    /// The leaf outputs declared identically at both pins, with no
+    /// flow-ethos type, are archived as their own bytes.
+    ///   Command, Heading, Title, Description: `ordinary-076`
+    ///     ethos/signal.ethos and signal-flow 8844fb6 ethos/signal.ethos hold
+    ///     the same text for each (no hunk of their diff touches them).
+    #[test]
+    fn identical_leaf_outputs_cross_as_their_own_archive() {
+        assert_eq!(
+            current::Output::Rehearsed(current::Command("echo".into()))
+                .output_079()
+                .unwrap(),
+            old::Output::Rehearsed(old::Command("echo".into()))
+        );
+        assert_eq!(
+            current::Output::Glanced(vec![current::Heading {
+                title: current::Title("t".into()),
+                description: current::Description("d".into()),
+            }])
+            .output_079()
+            .unwrap(),
+            old::Output::Glanced(vec![old::Heading {
+                title: old::Title("t".into()),
+                description: old::Description("d".into()),
+            }])
+        );
+        assert_eq!(
+            current::Output::KeepRefused(current::HandoverRefusal::MissingTitle)
+                .output_079()
+                .unwrap(),
+            old::Output::KeepRefused(old::HandoverRefusal::MissingTitle)
+        );
+    }
+
+    /// Every current output with no old reply is refused at the projection,
+    /// and none is written: the old listing, the observed metaflows with the
+    /// queue ids they carry, the Reading an old Answer cannot be answered
+    /// from, and the replies that did not exist.
     #[test]
     fn the_metaflow_records_have_no_old_reply() {
         let faculty = current::Faculty(flow_ethos::Role::Design(flow_ethos::Domain::System));
@@ -342,24 +670,12 @@ mod tests {
             ),
             (current::Output::MetaflowsObserved(vec![metaflow.clone()]), "MetaflowsObserved"),
             (current::Output::MetaflowChanged(metaflow), "MetaflowChanged"),
-        ] {
+                    ] {
             assert!(matches!(
                 output.output_079(),
                 Err(ProjectionFailure::NoOldReply(named)) if named == variant
             ));
         }
-    }
-
-    #[test]
-    fn sent_several_is_answered_and_answered_is_held() {
-        assert!(matches!(
-            current::Output::SentSeveral(Vec::new()).output_079(),
-            Ok(old::Output::SentSeveral(_))
-        ));
-        assert_eq!(
-            current::Output::Reported.output_079().unwrap(),
-            old::Output::Reported
-        );
     }
 
     /// Each current hold, inside a CancelRejected and an ArchiveRejected, is
@@ -415,5 +731,92 @@ mod tests {
                 .unwrap(),
             old::Output::ArchiveRejected(old::ArchiveRejection::StoreRefused)
         );
+    }
+
+    fn notice(text: &str) -> old::SendableRequest {
+        old::SendableRequest::Notice(text.into())
+    }
+
+    fn current_notice(text: &str) -> current::SendableRequest {
+        current::SendableRequest::Notice(text.into())
+    }
+
+    #[test]
+    fn a_soft_send_is_kept_soft() {
+        let send = old::Input::Send(old::SendRequest {
+            address: old_address("messageForm"),
+            sendable_message: old::SendableMessage::Soft(notice("kept")),
+        });
+        assert_eq!(
+            send.arrival().unwrap(),
+            Arrival::AsWritten(current::SendRequest {
+                address: current_address("messageForm"),
+                sendable_message: current::SendableMessage::Soft(current_notice("kept")),
+            })
+        );
+    }
+
+    #[test]
+    fn several_expand_in_written_order_each_at_its_priority() {
+        let several = old::Input::SendSeveral(vec![
+            old::Sending::ToOne(old::SendRequest {
+                address: old_address("messageForm"),
+                sendable_message: old::SendableMessage::HardAbrupt(notice("first")),
+            }),
+            old::Sending::ToSeveral(old::ToSeveral_Data {
+                address_vector: vec![old_address("messageForm"), old_address("core")],
+                sendable_message: old::SendableMessage::Soft(notice("then")),
+            }),
+        ]);
+        let Arrival::AsWrittenSeveral(requests) = several.arrival().unwrap() else {
+            panic!("not kept as written");
+        };
+        assert_eq!(
+            requests,
+            vec![
+                current::SendRequest {
+                    address: current_address("messageForm"),
+                    sendable_message: current::SendableMessage::HardAbrupt(current_notice(
+                        "first"
+                    )),
+                },
+                current::SendRequest {
+                    address: current_address("messageForm"),
+                    sendable_message: current::SendableMessage::Soft(current_notice("then")),
+                },
+                current::SendRequest {
+                    address: current_address("core"),
+                    sendable_message: current::SendableMessage::Soft(current_notice("then")),
+                },
+            ]
+        );
+    }
+
+    /// The ordered SendSeveral outcomes cross field by field, each Reached
+    /// by its own variant.
+    #[test]
+    fn sent_several_is_answered_by_each_reached_and_answered_is_held() {
+        assert_eq!(
+            current::Output::SentSeveral(vec![
+                current::Reached::Sent(current::RequestId("ab12".into())),
+                current::Reached::Down(current_address("gone")),
+                current::Reached::Refused(current::VisibleRefusal::Held(current_lock())),
+            ])
+            .output_079()
+            .unwrap(),
+            old::Output::SentSeveral(vec![
+                old::Reached::Sent(old::RequestId("ab12".into())),
+                old::Reached::Down(old_address("gone")),
+                old::Reached::Refused(old::VisibleRefusal::Held(old_lock())),
+            ])
+        );
+        assert_eq!(
+            current::Output::Reported.output_079().unwrap(),
+            old::Output::Reported
+        );
+        assert!(matches!(
+            current::Output::Listed(Vec::new()).output_079(),
+            Err(ProjectionFailure::NoOldReply("Listed"))
+        ));
     }
 }

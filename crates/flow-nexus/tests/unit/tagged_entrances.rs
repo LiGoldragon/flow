@@ -13,7 +13,10 @@ use rkyv::rancor::Error;
 use signal::Contracted;
 use signal_flow::{FlowId, SentBy};
 
-macro_rules! exchange {
+/// One exchange with the greeting, the request and the reply, and what the
+/// serving connection returned. A request the entrance refuses is answered
+/// and then ends the serving with that refusal.
+macro_rules! exchange_serving {
     ($nexus:expr, $serve:ident, $greet:ty, $request:expr, $reply:ty) => {{
         std::thread::scope(|scope| {
             let (peer, mut client) = UnixStream::pair().unwrap();
@@ -33,9 +36,16 @@ macro_rules! exchange {
                 .write_frame(&rkyv::to_bytes::<Error>(&$request).unwrap())
                 .unwrap();
             let reply = rkyv::from_bytes::<$reply, Error>(&client.read_frame().unwrap()).unwrap();
-            served.join().unwrap().unwrap();
-            reply
+            (reply, served.join().unwrap())
         })
+    }};
+}
+
+macro_rules! exchange {
+    ($nexus:expr, $serve:ident, $greet:ty, $request:expr, $reply:ty) => {{
+        let (reply, served) = exchange_serving!($nexus, $serve, $greet, $request, $reply);
+        served.unwrap();
+        reply
     }};
 }
 
@@ -458,8 +468,8 @@ fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
         meta_signal_flow::Input::contract_digest()
     );
     assert!(matches!(
-        exchange!(nexus, serve_ordinary, Input, Input::Metaflows, Output),
-        Output::Listed(_)
+        exchange!(nexus, serve_ordinary, Input, Input::Faculties, Output),
+        Output::Faculties(_)
     ));
     let missing = FlowId("absent".into());
     // ForceAssigned was inserted before this refusal in 0.110.0. A current
@@ -606,4 +616,42 @@ fn incumbent_meta_is_not_an_ordinary_or_arbitrary_meta_greeting() {
         meta_signal_flow::Input::contract_digest(),
     );
     assert_eq!(fixture.nexus.store.undecodable_frames().unwrap().len(), 3);
+}
+
+#[test]
+fn retained_entrances_refuse_the_old_listing() {
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+
+    let (reply, served) = exchange_serving!(
+        nexus,
+        serve_ordinary,
+        signal_flow_079::Input,
+        signal_flow_079::Input::Metaflows,
+        signal_flow_079::Output
+    );
+    assert_eq!(
+        reply,
+        signal_flow_079::Output::Refused(signal_flow_079::Refusal::Direct(
+            "ordinary 0.79 has no Metaflows reply".into()
+        ))
+    );
+    assert_eq!(served, Err("ordinary 0.79 has no Metaflows reply".into()));
+
+    let (reply, served) = exchange_serving!(
+        nexus,
+        serve_ordinary,
+        signal_flow_076::Input,
+        signal_flow_076::Input::Metaflows,
+        signal_flow_076::Output
+    );
+    assert_eq!(
+        reply,
+        signal_flow_076::Output::Refused(signal_flow_076::Refusal::Direct(
+            "ordinary 0.76 has no Metaflows reply".into()
+        ))
+    );
+    assert_eq!(served, Err("ordinary 0.76 has no Metaflows reply".into()));
+
+    assert!(nexus.store.read_send_outcomes().unwrap().is_empty());
 }

@@ -34,30 +34,52 @@ impl signal::Contracted for FromFlowId {
 }
 
 pub(super) trait ProjectsInput079 {
-    fn arrival(&self) -> Result<Arrival, Error>;
+    fn arrival(&self) -> Result<Arrival, ProjectionFailure>;
 }
 
 impl ProjectsInput079 for old::Input {
-    fn arrival(&self) -> Result<Arrival, Error> {
+    fn arrival(&self) -> Result<Arrival, ProjectionFailure> {
         use current::Input as To;
         use old::Input as From;
         Ok(Arrival::Current(project_variants!(self, From => To;
-            unit: [Metaflows, ClearAll, Queues, Hot];
+            unit: [ClearAll, Queues, Hot];
             shared: [
                 Refresh, Stop, ResolveCaller, Identify, ArchiveRequest, Release, Current,
                 DeliverAll, Restart, Glance, Read, Cancel, Silence, Clear, CloseRequest,
                 Start, TakeDown,
             ];
             payload: [
-                StartProfile, ResolveRecipient, Replace, LaunchStatus, Observe, Report, Lock,
+                StartProfile, ResolveRecipient, Replace, LaunchStatus, Report, Lock,
                 Bind, Deliver, Acknowledge, IdentifyThread, ObserveSends, ObserveSender,
                 ObserveDeliveries, Launch, Rehearse, BindSeat, Adopt, Keep, Drop, Push, Remind,
                 SnapshotSends,
             ];
-            projected: [];
+            projected: [Observe.observe];
             kept: [Send.as_written, SendSeveral.as_written, Answer.answer_as_written];
-            absent: [];
+            // The old Metaflows read, and the old Observe of the Metaflows
+            // selection, are refused: the retained contract has no answer
+            // to give them.
+            absent: [Metaflows];
         )))
+    }
+}
+
+/// An old Observe projects as the current one, except its Metaflows
+/// selection, which is refused.
+trait ProjectsObserve079 {
+    fn observe(&self) -> Result<current::Input, ProjectionFailure>;
+}
+
+impl ProjectsObserve079 for old::ObserveSelection {
+    fn observe(&self) -> Result<current::Input, ProjectionFailure> {
+        if matches!(self, old::ObserveSelection::Metaflows) {
+            return Err(ProjectionFailure::NoOldReply("Observe.Metaflows"));
+        }
+        let archive = rkyv::to_bytes::<Error>(self)?;
+        Ok(current::Input::Observe(rkyv::from_bytes::<
+            current::ObserveSelection,
+            Error,
+        >(&archive)?))
     }
 }
 
@@ -130,7 +152,7 @@ impl ProjectsOutput079 for current::Output {
         Ok(project_variants!(self, From => To;
             unit: [Reported, Acknowledged, Released, DeliverKeyReused];
             shared: [
-                Stopped, Locked, Bound, Identified, RequestArchived, Listed, ThreadIdentified,
+                Stopped, Locked, Bound, Identified, RequestArchived, ThreadIdentified,
                 SeatBound, Adopted, Restarted, Cancelled, Silenced, Cleared, AllCleared, Pushed,
                 Reminded, RequestClosed, Woken, MetaflowsObserved, MetaflowChanged, MetaflowGone,
                 RestartQueued, Down, TakenDown,
@@ -154,7 +176,7 @@ impl ProjectsOutput079 for current::Output {
             // 0.79 answered an Answer with VisibleNativeInput; the Nexus now
             // answers with a Reading, from which that cannot be rebuilt. An
             // old Answer is answered from the kept message, not from this.
-            absent: [Answered, UnknownFaculty];
+            absent: [Answered, UnknownFaculty, Faculties, Flows];
         ))
     }
 }
@@ -258,6 +280,39 @@ mod tests {
             old::Input::Answer(id.clone()).arrival().unwrap(),
             Arrival::AnswerAsWritten(current::RequestId(id.0))
         );
+    }
+
+    #[test]
+    fn an_old_metaflows_and_its_observe_are_refused_and_other_selections_project() {
+        assert!(matches!(
+            old::Input::Metaflows.arrival(),
+            Err(ProjectionFailure::NoOldReply("Metaflows"))
+        ));
+        assert!(matches!(
+            old::Input::Observe(old::ObserveSelection::Metaflows).arrival(),
+            Err(ProjectionFailure::NoOldReply("Observe.Metaflows"))
+        ));
+        assert_eq!(
+            old::Input::Observe(old::ObserveSelection::TurnEnds)
+                .arrival()
+                .unwrap(),
+            Arrival::Current(current::Input::Observe(
+                current::ObserveSelection::TurnEnds
+            ))
+        );
+    }
+
+    #[test]
+    fn the_new_lists_have_no_old_reply() {
+        for output in [
+            current::Output::Faculties(Vec::new()),
+            current::Output::Flows(Vec::new()),
+        ] {
+            assert!(matches!(
+                output.output_079(),
+                Err(ProjectionFailure::NoOldReply(_))
+            ));
+        }
     }
 
     #[test]

@@ -106,6 +106,8 @@ pub(crate) trait ResolvesInDirectory {
     /// The faculty that holds `role`, as its name or a former one.
     fn holder_of(&self, role: &Role) -> Option<&Faculty>;
     fn stored_under(&self, address: &Address) -> Option<&Faculty>;
+    /// The Address of every faculty, in the directory's order.
+    fn addresses(&self) -> Vec<Address>;
 }
 
 impl ResolvesInDirectory for FacultyDirectory {
@@ -124,6 +126,10 @@ impl ResolvesInDirectory for FacultyDirectory {
 
     fn stored_under(&self, address: &Address) -> Option<&Faculty> {
         self.0.iter().find(|faculty| &faculty.address == address)
+    }
+
+    fn addresses(&self) -> Vec<Address> {
+        self.0.iter().map(|faculty| faculty.address.clone()).collect()
     }
 }
 

@@ -319,10 +319,9 @@ impl ServesOrdinary076 for Connection {
     ) -> Result<(), String> {
         match input.arrival() {
             Ok(arrival) => self.serve_arrival(nexus, arrival, caller),
-            Err(error) => self.entrance.refuse_076(
-                &mut self.peer,
-                format!("ordinary 0.76 input projection failed: {error}"),
-            ),
+            Err(error) => self
+                .entrance
+                .refuse_076(&mut self.peer, error.worded("ordinary 0.76")),
         }
     }
 }
@@ -375,10 +374,9 @@ impl ServesOrdinary079 for Connection {
     ) -> Result<(), String> {
         match input.arrival() {
             Ok(arrival) => self.serve_arrival(nexus, arrival, caller),
-            Err(error) => self.entrance.refuse_079(
-                &mut self.peer,
-                format!("ordinary 0.79 input projection failed: {error}"),
-            ),
+            Err(error) => self
+                .entrance
+                .refuse_079(&mut self.peer, error.worded("ordinary 0.79")),
         }
     }
 }

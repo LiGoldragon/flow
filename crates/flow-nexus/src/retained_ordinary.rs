@@ -7,7 +7,9 @@ use signal_flow as current;
 // These are exhaustive matches of the source roots. Only the separately
 // named leaf payloads are archived/restored between pins, and only where
 // their declarations are unchanged. Never restore one root as another. A
-// kept variant returns at once with what its method makes of it.
+// kept variant returns at once with what its method makes of it. An absent
+// variant, whatever its shape, has no old counterpart and fails the
+// projection as NoOldReply.
 macro_rules! project_variants {
     ($value:expr, $from:ident => $to:ident;
         unit: [$($unit:ident),* $(,)?];
@@ -19,14 +21,14 @@ macro_rules! project_variants {
     ) => {
         match $value {
             $($from::$projected(body) => body.$projection()?,)*
-            $($from::$kept(body) => return body.$keep(),)*
+            $($from::$kept(body) => return body.$keep().map_err(Into::into),)*
             $($from::$unit => $to::$unit,)*
             $($from::$shared(body) => $to::$shared(body.clone()),)*
             $($from::$payload(body) => {
                 let archive = rkyv::to_bytes::<rkyv::rancor::Error>(body)?;
                 $to::$payload(rkyv::from_bytes::<_, rkyv::rancor::Error>(&archive)?)
             },)*
-            $($from::$absent(_) => return Err(
+            $($from::$absent { .. } => return Err(
                 $crate::retained_ordinary::ProjectionFailure::NoOldReply(stringify!($absent))
             ),)*
         }
@@ -77,7 +79,7 @@ impl From<rkyv::rancor::Error> for ProjectionFailure {
 }
 
 /// A failure in the words of the contract it happened in, as its peer reads
-/// it: "ordinary 0.76", "ordinary 0.79".
+/// it, whether an input or an output failed to project: "ordinary 0.76", "ordinary 0.79".
 pub(crate) trait WordsProjectionFailure {
     fn worded(&self, contract: &str) -> String;
 }
@@ -85,7 +87,7 @@ pub(crate) trait WordsProjectionFailure {
 impl WordsProjectionFailure for ProjectionFailure {
     fn worded(&self, contract: &str) -> String {
         match self {
-            Self::Archive(error) => format!("{contract} reply projection failed: {error}"),
+            Self::Archive(error) => format!("{contract} projection failed: {error}"),
             Self::NoOldReply(variant) => format!("{contract} has no {variant} reply"),
         }
     }

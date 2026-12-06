@@ -23,10 +23,12 @@ The wire contracts are independent repositories:
   `Observe.TurnEnds` sends the last turn end of each harness, then each
   turn end (a Claude Stop in its own session, a Codex turn completed) with
   the metaflow's Address, the harness and the flow.
-  `Observe.Metaflows` sends the metaflows as `Metaflows` lists them, then,
-  at each commit that changes them, each metaflow that changed as it now
-  stands (`MetaflowChanged`) and the Address of each no longer listed
-  (`MetaflowGone`); `Metaflows` stays the one-shot read.
+  `Observe.Metaflows` sends every metaflow Flow holds, then, at each commit
+  that changes them, each metaflow that changed as it now stands
+  (`MetaflowChanged`) and the Address of each no longer listed
+  (`MetaflowGone`). `Faculties` answers the Address of every faculty and
+  `Flows` each running flow as its Address and its id; a faculty with no
+  flow running is in `Faculties` and not in `Flows`.
   Nothing on the ordinary socket writes into a pane.
   Ordinary `Send` returns `SendAccepted` when the request is durably
   admitted. Keep its request ID and cursor. `ObserveSends.None` opens a
@@ -78,7 +80,8 @@ The ordinary pane operations use the same typed edge:
 
 ```sh
 flow 'Stop.00f95a'
-flow 'Metaflows'
+flow 'Faculties'
+flow 'Flows'
 flow 'Observe.Agent.00f95a'
 flow 'Observe.Undecodable'
 flow 'Observe.TurnEnds'

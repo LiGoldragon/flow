@@ -1,4 +1,4 @@
-//! Observe.Metaflows: the metaflows as `Metaflows` lists them on open, then,
+//! Observe.Metaflows: every metaflow Flow holds, on open, then,
 //! at each commit that changes them, each metaflow no longer as last sent,
 //! as it now stands, and the Address of each no longer listed, until the
 //! observer goes or the Nexus stops.
@@ -55,8 +55,7 @@ impl SendsMetaflowChanges for SentMetaflows {
 }
 
 pub trait ObservesMetaflows {
-    /// Sends `MetaflowsObserved` with the metaflows as `Metaflows` lists
-    /// them, then each change, until the observer goes or the Nexus stops.
+    /// Sends `MetaflowsObserved` with every metaflow Flow holds, then each change, until the observer goes or the Nexus stops.
     fn observe_metaflows(
         &self,
         disconnected: &AtomicBool,

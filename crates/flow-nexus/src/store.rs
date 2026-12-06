@@ -3673,6 +3673,9 @@ pub(crate) trait ManagesMetaflowState: Sized {
     fn bound_process(&self, address: &Address) -> Result<Option<Process>, StoreError>;
     fn current_metaflow(&self, address: &Address) -> Result<Output, StoreError>;
     fn list_metaflows(&self) -> Result<Vec<Metaflow>, StoreError>;
+    /// Each running flow, as the address it runs at and its id: the
+    /// metaflows listed that are Awake, in the listing's order.
+    fn list_flows(&self) -> Result<Vec<signal_flow::RunningFlow>, StoreError>;
     fn identify_process(&self, process: Process) -> Result<Output, StoreError>;
     fn release_metaflow_lock(
         &self,
@@ -3902,6 +3905,20 @@ impl ManagesMetaflowState for FlowStore {
         Ok(metaflows)
     }
 
+    fn list_flows(&self) -> Result<Vec<signal_flow::RunningFlow>, StoreError> {
+        Ok(self
+            .list_metaflows()?
+            .into_iter()
+            .filter_map(|metaflow| match metaflow.state {
+                flow_ethos::State::Awake(flow_id) => Some(signal_flow::RunningFlow {
+                    address: metaflow.address,
+                    flow_id,
+                }),
+                flow_ethos::State::Asleep => None,
+            })
+            .collect())
+    }
+
     fn identify_process(&self, process: Process) -> Result<Output, StoreError> {
         let lineage = FlowStore::process_lineage(&process);
         if lineage.is_empty() {
@@ -4019,7 +4036,12 @@ impl AppliesFlowQuery for FlowStore {
                 )))
             }
             Input::Current(address) => self.current_metaflow(&address),
-            Input::Metaflows => self.list_metaflows().map(Output::Listed),
+            Input::Faculties => {
+                use faculties::{ReadsFaculties, ResolvesInDirectory};
+                self.faculty_directory()
+                    .map(|directory| Output::Faculties(directory.addresses()))
+            }
+            Input::Flows => self.list_flows().map(Output::Flows),
             Input::Replace(_) => Ok(Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
                 StartRejection::LaunchPersistenceRefused,
             ))),
@@ -4058,7 +4080,8 @@ impl ReservesPendingStart for FlowStore {
             | Input::ResolveRecipient(_)
             | Input::Stop(_)
             | Input::Current(_)
-            | Input::Metaflows
+            | Input::Faculties
+            | Input::Flows
             | Input::Replace(_)
             | Input::LaunchStatus(_)
             | Input::Observe(_)

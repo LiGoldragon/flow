@@ -9,7 +9,6 @@
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
 use crate::Dispatches;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
-use crate::message_projection::ProjectsQueueEntry;
 use meta_signal_flow::{
     Content, DeliveryGrade, DeliveryRejection, DeliveryRequest, Input as MetaQuery,
     InterruptWitness, Letter, Message, Output as MetaResponse,
@@ -562,6 +561,7 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
     let text = "{ logical-delivery-00000000000000000001 Owner Soft.Order.same }";
     fixture.interrupt_restores(FixtureComposer::Claude, text);
     fixture.register_under(FixtureComposer::Claude);
+    use crate::message_projection::ProjectsReading as _;
     let message = Message::HardAbrupt(Letter {
         visible_sender: signal_flow::VisibleSender::Notification,
         content: Content::Waking(vec![
@@ -574,11 +574,7 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
                 delivery: flow_ethos::Delivery::Wake,
                 message: signal_flow::Message::HardAbrupt(signal_flow::Request::Order(text.into())),
             }
-            .visible_input(&signal_flow::Address {
-                aspect: signal_flow::Aspect::Psyche,
-                topic: flow_ethos::Topic("flow".into()),
-                model: signal_flow::Model::Opus,
-            }),
+            .reading(&crate::message_projection::NameDirectory(Vec::new())),
         ]),
     });
 

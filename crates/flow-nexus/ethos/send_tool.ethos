@@ -17,8 +17,8 @@
 ; the process journal as a typed SendInvocation with its own ID, call key,
 ; content digest and result; the request body is not journaled.
 ;
-; Priority and the recipient state determine delivery. An Awake seat receives every
-; priority immediately; an Asleep seat retains Soft and wakes for either abrupt priority.
+; The way and the recipient state determine delivery: an Awake seat receives
+; it immediately, an Interrupt breaking in, and an Asleep seat is woken.
 ;
 ; Kinds are the requests a flow may send. The living's words (Psyche,
 ; Psyches) are not among them.
@@ -33,9 +33,11 @@ Library
 [ SendKind.[ Order Question Result.RequestId Notice ]
   Target.Address
   Body.String
-  ; What the model passes the tool, typed.
-  SendPriority.[ HardAbrupt MiddleAbrupt Soft ]
-  SendArguments.{ Target SendPriority SendKind Body }
+  ; What the model passes the tool, typed. Send is plain sending, admitted
+  ; at MiddleAbrupt, and the way a call names when it names none; Interrupt
+  ; is Escape, then sending, admitted at HardAbrupt.
+  SendWay.[ Send Interrupt ]
+  SendArguments.{ Target SendWay SendKind Body }
   ThreadId.String
   TurnId.String
   CallId.String

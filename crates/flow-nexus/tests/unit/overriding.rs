@@ -847,10 +847,7 @@ fn sends_at_all_priorities_are_admitted_but_never_typed_while_permaflow_held() {
     ] {
         let answer = fixture
             .nexus
-            .dispatch(signal_flow::Input::Send(signal_flow::SendRequest {
-                address: at.clone(),
-                sendable_message: message,
-            }));
+            .dispatch(super::send_input(&at, message));
         assert!(
             matches!(answer, signal_flow::Output::SendAccepted(_)),
             "{answer:?}"
@@ -2944,12 +2941,12 @@ fn ordinary_send_replies_before_its_own_barred_herdr_prompt() {
         });
         client.greet_ordinary();
         client
-            .write_query(&signal_flow::Input::Send(signal_flow::SendRequest {
-                address: recipient.clone(),
-                sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
+            .write_query(&super::send_input(
+                &recipient,
+                super::sendable_message(Message::MiddleAbrupt(Request::Order(
                     "reply before own prompt".into(),
                 ))),
-            }))
+            ))
             .unwrap();
         let reached = reaches.appeared_by(Instant::now() + Duration::from_secs(15));
         let reply = if reached {
@@ -3136,7 +3133,7 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
     use super::GreetsOrdinarySocket;
     use crate::{CarriesSignalFrames, Connection, ServesConnection};
     use signal_flow::{
-        Input, Output, Reached, SendRequest, Sending, ToSeveral_Data, VisibleRefusal,
+        Input, Output, Reached, Sending, Target, TargetedRequest, ToSeveral_Data, VisibleRefusal,
     };
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
@@ -3147,8 +3144,7 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
     let down = address(Model::Astra);
     let mut invalid = receiving.clone();
     invalid.topic.0 = "BadTopic".into();
-    let sendable =
-        |text: &str| super::sendable_message(Message::MiddleAbrupt(Request::Order(text.into())));
+    let sendable = |text: &str| signal_flow::SendableRequest::Order(text.into());
     let (peer, mut client) = UnixStream::pair().unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -3162,13 +3158,17 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
         client.greet_ordinary();
         client
             .write_query(&Input::SendSeveral(vec![
-                Sending::ToOne(SendRequest {
-                    address: receiving.clone(),
-                    sendable_message: sendable("first"),
+                Sending::ToOne(TargetedRequest {
+                    target: Target::Addressed(receiving.clone()),
+                    sendable_request: sendable("first"),
                 }),
                 Sending::ToSeveral(ToSeveral_Data {
-                    address_vector: vec![down.clone(), receiving.clone(), invalid.clone()],
-                    sendable_message: sendable("second"),
+                    target_vector: vec![
+                        Target::Addressed(down.clone()),
+                        Target::Addressed(receiving.clone()),
+                        Target::Addressed(invalid.clone()),
+                    ],
+                    sendable_request: sendable("second"),
                 }),
             ]))
             .unwrap();
@@ -3200,7 +3200,7 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
 fn held_socket_admissions_survive_disconnect_and_reopen_with_the_same_receipt_ids() {
     use super::GreetsOrdinarySocket;
     use crate::{CarriesSignalFrames, Connection, ServesConnection};
-    use signal_flow::{Input, Output, SendRequest, VisibleDeliveryState};
+    use signal_flow::{Input, Output, VisibleDeliveryState};
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
 
@@ -3230,10 +3230,7 @@ fn held_socket_admissions_survive_disconnect_and_reopen_with_the_same_receipt_id
             });
             client.greet_ordinary();
             client
-                .write_query(&Input::Send(SendRequest {
-                    address: address.clone(),
-                    sendable_message: super::sendable_message(message),
-                }))
+                .write_query(&super::send_input(&address, super::sendable_message(message)))
                 .unwrap();
             let response = read_reply.then(|| client.read_response().unwrap());
             drop(client);
@@ -3317,7 +3314,7 @@ fn held_socket_admissions_survive_disconnect_and_reopen_with_the_same_receipt_id
 fn socket_admission_stays_accepted_when_herdr_refuses_before_input() {
     use super::GreetsOrdinarySocket;
     use crate::{CarriesSignalFrames, Connection, ServesConnection};
-    use signal_flow::{DeliveryState, Input, Output, SendRequest, VisibleDeliveryState};
+    use signal_flow::{DeliveryState, Output, VisibleDeliveryState};
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
 
@@ -3339,12 +3336,12 @@ fn socket_admission_stays_accepted_when_herdr_refuses_before_input() {
         });
         client.greet_ordinary();
         client
-            .write_query(&Input::Send(SendRequest {
-                address: address(Model::Sol),
-                sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
+            .write_query(&super::send_input(
+                &address(Model::Sol),
+                super::sendable_message(Message::MiddleAbrupt(Request::Order(
                     "do not lose this ID".into(),
                 ))),
-            }))
+            ))
             .unwrap();
         let Output::SendAccepted(accepted) = client.read_response().unwrap() else {
             panic!("expected durable acceptance")

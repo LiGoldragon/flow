@@ -2,11 +2,11 @@
 //! Memory and routing values; a flow receives only typed metaflow identities
 //! and the request it can act on.
 
-use flow_ethos::{DonePayload, Message, Request, ResultPayload, SentBy};
+use flow_ethos::{DonePayload, Message, MessageSender, Request, ResultPayload, SentBy};
 use signal_flow::{
     DeliveredMessage, DeliveredRequest, VisibleDonePayload, VisibleDonePayload_Answered_Data,
-    VisibleNativeInput, VisibleRequest, VisibleResultPayload, VisibleResultPayload_Answered_Data,
-    VisibleSender,
+    Reading, VisibleNativeInput, VisibleRequest, VisibleResultPayload,
+    VisibleResultPayload_Answered_Data, VisibleSender,
 };
 
 pub(crate) trait ProjectsRefusal {
@@ -189,11 +189,11 @@ trait DeliversRequest {
 impl DeliversRequest for Request {
     fn delivered_request(&self, request_id: &flow_ethos::RequestId) -> DeliveredRequest {
         match self {
-            Request::Order(value) => DeliveredRequest::Order(signal_flow::Order_Data {
+            Request::Order(value) => DeliveredRequest::Order(signal_flow::DeliveredRequest_Order_Data {
                 request_id: request_id.clone(),
                 string: value.clone(),
             }),
-            Request::Question(value) => DeliveredRequest::Question(signal_flow::Question_Data {
+            Request::Question(value) => DeliveredRequest::Question(signal_flow::DeliveredRequest_Question_Data {
                 request_id: request_id.clone(),
                 string: value.clone(),
             }),
@@ -213,11 +213,11 @@ impl DeliversRequest for Request {
             Request::Result(ResultPayload::Historical(value)) => {
                 DeliveredRequest::PriorResult(value.clone())
             }
-            Request::Notice(value) => DeliveredRequest::Notice(signal_flow::Notice_Data {
+            Request::Notice(value) => DeliveredRequest::Notice(signal_flow::DeliveredRequest_Notice_Data {
                 request_id: request_id.clone(),
                 string: value.clone(),
             }),
-            Request::Task(value) => DeliveredRequest::Task(signal_flow::Task_Data {
+            Request::Task(value) => DeliveredRequest::Task(signal_flow::DeliveredRequest_Task_Data {
                 request_id: request_id.clone(),
                 minutes: value.minutes,
                 string: value.string.clone(),
@@ -286,6 +286,179 @@ impl ProjectsAdmittedMessage for Message {
                     DeliveredMessage::Soft(request.delivered_request(request_id))
                 }
             },
+        }
+    }
+}
+
+/// Who sent a message, as the thread that reads it is told: a faculty's
+/// current name, read when the message is rendered.
+pub trait NamesSenders {
+    fn addressed_sender(&self, address: &flow_ethos::Address) -> MessageSender;
+}
+
+/// A sender reads as its faculty's current name, and as its Address while
+/// the faculty has none. A directory that cannot be read is reported, and
+/// the sender reads as its Address.
+impl NamesSenders for crate::store::FlowStore {
+    fn addressed_sender(&self, address: &flow_ethos::Address) -> MessageSender {
+        use crate::store::faculties::ReadsFaculties;
+        match self.faculty_name(address) {
+            Ok(Some(role)) => MessageSender::Named(role),
+            Ok(None) => MessageSender::Addressed(address.clone()),
+            Err(error) => {
+                eprintln!("flow-nexus: a sender's name was unreadable: {error}");
+                MessageSender::Addressed(address.clone())
+            }
+        }
+    }
+}
+
+/// A directory of names for tests: each Address it lists reads as its
+/// name, every other as itself.
+#[cfg(test)]
+pub(crate) struct NameDirectory(pub Vec<(flow_ethos::Address, MessageSender)>);
+
+#[cfg(test)]
+impl NamesSenders for NameDirectory {
+    fn addressed_sender(&self, address: &flow_ethos::Address) -> MessageSender {
+        self.0
+            .iter()
+            .find(|(named, _)| named == address)
+            .map(|(_, sender)| sender.clone())
+            .unwrap_or_else(|| MessageSender::Addressed(address.clone()))
+    }
+}
+
+/// A stored sender as its reader sees it.
+pub trait ReadsAsSender {
+    fn message_sender(&self, names: &impl NamesSenders) -> MessageSender;
+}
+
+impl ReadsAsSender for SentBy {
+    fn message_sender(&self, names: &impl NamesSenders) -> MessageSender {
+        match self {
+            SentBy::Sender(address) => names.addressed_sender(address),
+            SentBy::Flow => MessageSender::Flow,
+            SentBy::Unbound => MessageSender::Unbound,
+            SentBy::Unknown => MessageSender::Unknown,
+        }
+    }
+}
+
+impl ReadsAsSender for VisibleSender {
+    fn message_sender(&self, names: &impl NamesSenders) -> MessageSender {
+        match self {
+            VisibleSender::Sender(address) => names.addressed_sender(address),
+            VisibleSender::Notification => MessageSender::Flow,
+            VisibleSender::Unbound => MessageSender::Unbound,
+            VisibleSender::Unknown => MessageSender::Unknown,
+        }
+    }
+}
+
+/// What a recipient reads for one message: the kind first, then who it is
+/// from, then the id, then the body. The priority it arrived at is not shown.
+pub trait ProjectsReading {
+    fn reading(&self, names: &impl NamesSenders) -> Reading;
+}
+
+impl ProjectsReading for flow_ethos::QueueEntry {
+    fn reading(&self, names: &impl NamesSenders) -> Reading {
+        self.message
+            .request()
+            .delivered_request(&self.request_id)
+            .reading(self.sent_by.message_sender(names))
+    }
+}
+
+impl ProjectsReading for VisibleNativeInput {
+    fn reading(&self, names: &impl NamesSenders) -> Reading {
+        let sender = self.visible_sender.message_sender(names);
+        match &self.delivered_message {
+            DeliveredMessage::HardAbrupt(request)
+            | DeliveredMessage::MiddleAbrupt(request)
+            | DeliveredMessage::Soft(request) => request.reading(sender),
+        }
+    }
+}
+
+/// The request a message carries, whatever priority it is under.
+pub trait CarriesRequest {
+    fn request(&self) -> &Request;
+}
+
+impl CarriesRequest for Message {
+    fn request(&self) -> &Request {
+        match self {
+            Message::HardAbrupt(request) | Message::MiddleAbrupt(request) | Message::Soft(request) => {
+                request
+            }
+        }
+    }
+}
+
+/// A delivered request under the sender its reader is told of.
+trait ReadsDelivered {
+    fn reading(&self, sender: MessageSender) -> Reading;
+}
+
+impl ReadsDelivered for DeliveredRequest {
+    fn reading(&self, message_sender: MessageSender) -> Reading {
+        use signal_flow::{
+            PriorDone_Data, PriorResult_Data, Reading_Done_Data, Reading_Living_Data,
+            Reading_Notice_Data, Reading_Order_Data, Reading_Question_Data, Reading_Reminder_Data,
+            Reading_Result_Data, Reading_Task_Data,
+        };
+        match self.clone() {
+            DeliveredRequest::Order(value) => Reading::Order(Reading_Order_Data {
+                message_sender,
+                request_id: value.request_id,
+                string: value.string,
+            }),
+            DeliveredRequest::Question(value) => Reading::Question(Reading_Question_Data {
+                message_sender,
+                request_id: value.request_id,
+                string: value.string,
+            }),
+            DeliveredRequest::Living(value) => Reading::Living(Reading_Living_Data {
+                message_sender,
+                request_id: value.request_id,
+                context: value.context,
+                verbatim: value.verbatim,
+            }),
+            DeliveredRequest::Result(value) => Reading::Result(Reading_Result_Data {
+                message_sender,
+                request_id: value.request_id,
+                string: value.string,
+            }),
+            DeliveredRequest::Notice(value) => Reading::Notice(Reading_Notice_Data {
+                message_sender,
+                request_id: value.request_id,
+                string: value.string,
+            }),
+            DeliveredRequest::Task(value) => Reading::Task(Reading_Task_Data {
+                message_sender,
+                request_id: value.request_id,
+                minutes: value.minutes,
+                string: value.string,
+            }),
+            DeliveredRequest::Done(value) => Reading::Done(Reading_Done_Data {
+                message_sender,
+                request_id: value.request_id,
+                string: value.string,
+            }),
+            DeliveredRequest::Reminder(value) => Reading::Reminder(Reading_Reminder_Data {
+                request_id: value.request_id,
+                string: value.string,
+            }),
+            DeliveredRequest::PriorResult(string) => Reading::PriorResult(PriorResult_Data {
+                message_sender,
+                string,
+            }),
+            DeliveredRequest::PriorDone(string) => Reading::PriorDone(PriorDone_Data {
+                message_sender,
+                string,
+            }),
         }
     }
 }
@@ -618,5 +791,93 @@ mod tests {
             private.visible_delivery_state(),
             VisibleDeliveryState::Delivered
         );
+    }
+
+    /// The form a thread reads, kind first, as design's notion of a
+    /// message writes it, one line per kind.
+    #[test]
+    fn a_message_reads_kind_first_then_its_sender_then_its_id() {
+        use super::{NameDirectory, ProjectsReading};
+        use datom_codec::Datomizable;
+        use flow_ethos::{
+            Address, Aspect, Delivery, LogicalDeliveryId, Message, Model, QueueEntry, Request,
+            RequestId, SentBy, Topic,
+        };
+        use protos::{Compactable, Protosizable};
+        let direction = Address {
+            aspect: Aspect::Psyche,
+            topic: Topic("direction".into()),
+            model: Model::Opus,
+        };
+        let entry = |id: &str, sent_by: SentBy, message: Message| QueueEntry {
+            logical_delivery_id: LogicalDeliveryId(format!("logical-delivery-{id}")),
+            request_id: RequestId(id.into()),
+            sent_by,
+            delivery: Delivery::Queue,
+            message,
+        };
+        let from_direction = SentBy::Sender(direction.clone());
+        let read = |entry: QueueEntry| {
+            entry
+                .reading(&NameDirectory(Vec::new()))
+                .datomize(Vec::new())
+                .protosize()
+                .compact()
+        };
+        for (entry, text) in [
+            (
+                entry("r123", from_direction.clone(), Message::MiddleAbrupt(Request::Notice("It's landed.".into()))),
+                "Notice.{ { Psyche direction Opus } r123 «It's landed.» }",
+            ),
+            (
+                entry("m2x9", from_direction.clone(), Message::Soft(Request::Task(flow_ethos::AnswerableTask {
+                    minutes: flow_ethos::Minutes(30),
+                    string: "Review the fix.".into(),
+                }))),
+                "Task.{ { Psyche direction Opus } m2x9 30 «Review the fix.» }",
+            ),
+            (
+                entry("q4ta", from_direction.clone(), Message::HardAbrupt(Request::Order("Stop the deploy.".into()))),
+                "Order.{ { Psyche direction Opus } q4ta «Stop the deploy.» }",
+            ),
+            (
+                entry("x0x0", from_direction.clone(), Message::MiddleAbrupt(Request::Result(
+                    flow_ethos::ResultPayload::Answered(flow_ethos::ResultPayload_Answered_Data {
+                        logical_delivery_id: LogicalDeliveryId("logical-delivery-czm2".into()),
+                        request_id: RequestId("czm2".into()),
+                        string: "Agreed.".into(),
+                    }),
+                ))),
+                "Result.{ { Psyche direction Opus } czm2 Agreed. }",
+            ),
+            (
+                entry("518l", from_direction.clone(), Message::MiddleAbrupt(Request::Living(flow_ethos::Living_Data {
+                    context: flow_ethos::Context("The form a message has.".into()),
+                    verbatim: flow_ethos::Verbatim("So it should just say result first, dot.".into()),
+                }))),
+                "Living.{ { Psyche direction Opus } 518l «The form a message has.» «So it should just say result first, dot.» }",
+            ),
+            (
+                entry("zom7", SentBy::Flow, Message::Soft(Request::Reminder(flow_ethos::Reminder_Data {
+                    request_id: RequestId("zom7".into()),
+                    string: "No Done after 20 minutes.".into(),
+                }))),
+                "Reminder.{ zom7 «No Done after 20 minutes.» }",
+            ),
+            (
+                entry("h3rt", SentBy::Flow, Message::Soft(Request::Notice("Two threads rest cold.".into()))),
+                "Notice.{ Flow h3rt «Two threads rest cold.» }",
+            ),
+            (
+                entry("sh3l", SentBy::Unbound, Message::MiddleAbrupt(Request::Question("Green?".into()))),
+                "Question.{ Unbound sh3l Green? }",
+            ),
+            (
+                entry("0ld0", SentBy::Unknown, Message::Soft(Request::Notice("kept".into()))),
+                "Notice.{ Unknown 0ld0 kept }",
+            ),
+        ] {
+            assert_eq!(read(entry), text);
+        }
     }
 }

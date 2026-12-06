@@ -139,7 +139,7 @@ impl ProjectsOutput079 for current::Output {
                 Started, Refreshed, RecipientResolved, Replaced, LaunchInspected, AgentObserved,
                 CallerResolved, SendAccepted, Current, Sent, SendsObserved, SendChanged,
                 DeliveriesObserved, Drained, LaunchPending, Rehearsed, Kept, Dropped, Glanced,
-                Handover, Queues, Hot, Answered, SendsSnapshotted, StartAmbiguous, StartRejected,
+                Handover, Queues, Hot, SendsSnapshotted, StartAmbiguous, StartRejected,
                 RehearseRejected, RefreshRejected, RecipientResolutionRejected, StopRejected,
                 ReplaceRejected, LaunchStatusRejected, CallerResolutionRejected, RetirementObserved,
                 RetirementChanged, RetirementObservationFailed, Refused, SendRefused, Failed,
@@ -151,7 +151,10 @@ impl ProjectsOutput079 for current::Output {
             ];
             projected: [];
             kept: [];
-            absent: [];
+            // 0.79 answered an Answer with VisibleNativeInput; the Nexus now
+            // answers with a Reading, from which that cannot be rebuilt.
+            // Held, not passed.
+            absent: [Answered, UnknownFaculty];
         ))
     }
 }
@@ -249,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn sent_several_is_answered() {
+    fn sent_several_is_answered_and_answered_is_held() {
         assert!(matches!(
             current::Output::SentSeveral(Vec::new()).output_079(),
             Ok(old::Output::SentSeveral(_))

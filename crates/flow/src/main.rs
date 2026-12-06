@@ -93,6 +93,8 @@ fn main() {
 mod tests {
     use super::{AnswersVersion, ParsesFlowCommand};
     use flow::Invocation;
+    use flow::written_before::FlowCall;
+    use signal_flow_079 as old;
     use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
     use flow::written_before::FlowCall;
     use std::io::{Read, Write};
@@ -132,29 +134,38 @@ mod tests {
         }
     }
     use signal_flow::{
-        Address, Aspect, Input, Model, ObserveSelection, Output, SendableMessage, SendableRequest,
+        Address, Aspect, Input, Model, ObserveSelection, Output, SendableRequest, Target,
+        TargetedRequest,
     };
 
+    fn mind_core_sol() -> Address {
+        Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("core".into()),
+            model: Model::Sol,
+        }
+    }
+
     #[test]
-    fn send_priority_and_deliver_all_are_typed() {
+    fn send_names_no_priority_and_deliver_all_is_typed() {
         let client = FlowClient;
-        let Input::Send(send) = client
-            .parse_query(["Send.{ { Mind core Sol } Soft.Order.«Review.» }".into()].into_iter())
-            .expect("current Send parses")
-        else {
-            panic!("fixture must remain a Send")
-        };
         assert_eq!(
-            send.address,
-            Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("core".into()),
-                model: Model::Sol,
-            }
+            client
+                .parse_query(["Send.{ { Mind core Sol } Order.«Review.» }".into()].into_iter())
+                .expect("current Send parses"),
+            Input::Send(TargetedRequest {
+                target: Target::Addressed(mind_core_sol()),
+                sendable_request: SendableRequest::Order("Review.".into()),
+            })
         );
         assert_eq!(
-            send.sendable_message,
-            SendableMessage::Soft(SendableRequest::Order("Review.".into()))
+            client
+                .parse_query(["Interrupt.{ { Mind core Sol } Order.«Stop.» }".into()].into_iter())
+                .expect("Interrupt parses"),
+            Input::Interrupt(TargetedRequest {
+                target: Target::Addressed(mind_core_sol()),
+                sendable_request: SendableRequest::Order("Stop.".into()),
+            })
         );
         // A recipient is an Address: no route relative to the sender.
         for relative in [
@@ -178,10 +189,10 @@ mod tests {
     fn send_keeps_message_content_and_validates_positions() {
         let client = FlowClient;
         for message in [
-            "Soft.Result.{ k7ph «Wake Send.{ is content }» }",
-            "MiddleAbrupt.Notice.«Check the source.»",
-            "HardAbrupt.Question.«Which revision?»",
-            "Soft.Living.{ «context» «verbatim» }",
+            "Result.{ k7ph «Wake Send.{ is content }» }",
+            "Notice.«Check the source.»",
+            "Question.«Which revision?»",
+            "Living.{ «context» «verbatim» }",
         ] {
             let explicit = client
                 .parse_query([format!("Send.{{ {{ Psyche core Opus }} {message} }}")].into_iter())
@@ -207,11 +218,59 @@ mod tests {
     }
 
     #[test]
+    fn the_form_written_before_is_read_as_0_79_with_its_priority() {
+        let client = FlowClient;
+        let before = |text: &str| match client
+            .parse_command([text.to_owned()].into_iter(), &FixedPlace)
+            .expect(text)
+        {
+            FlowCall::WrittenBefore(invocation) => invocation.input,
+            FlowCall::Current(_) => panic!("read as current: {text}"),
+        };
+        let old::Input::Send(soft) = before("Send.{ { Mind core Sol } Soft.Result.{ k7ph «Green.» } }")
+        else {
+            panic!("not a Send");
+        };
+        assert!(matches!(soft.sendable_message, old::SendableMessage::Soft(_)));
+        let old::Input::Send(hard) = before("Send.{ { Mind core Sol } HardAbrupt.Order.«Stop the deploy.» }")
+        else {
+            panic!("not a Send");
+        };
+        assert!(matches!(hard.sendable_message, old::SendableMessage::HardAbrupt(_)));
+        let old::Input::SendSeveral(several) = before(
+            "SendSeveral.[ ToOne.{ { Mind core Sol } Soft.Notice.«a» } ToSeveral.{ [ { Mind core Sol } { Psyche core Opus } ] HardAbrupt.Question.«b» } ]",
+        ) else {
+            panic!("not a SendSeveral");
+        };
+        assert!(matches!(
+            &several[..],
+            [
+                old::Sending::ToOne(old::SendRequest {
+                    sendable_message: old::SendableMessage::Soft(_),
+                    ..
+                }),
+                old::Sending::ToSeveral(old::ToSeveral_Data {
+                    sendable_message: old::SendableMessage::HardAbrupt(_),
+                    ..
+                }),
+            ]
+        ));
+        // The current form is read as current.
+        assert!(matches!(
+            client.parse_command(
+                ["Send.{ { Mind core Sol } Notice.«Landed.» }".to_owned()].into_iter(),
+                &FixedPlace
+            ),
+            Ok(FlowCall::Current(_))
+        ));
+    }
+
+    #[test]
     fn cli_parses_result_by_request_id() {
         let client = FlowClient;
         let Input::Send(send) = client
             .parse_query(
-                ["Send.{ { Psyche core Opus } Soft.Result.{ k7ph «Reviewed; green.» } }".into()]
+                ["Send.{ { Psyche core Opus } Result.{ k7ph «Reviewed; green.» } }".into()]
                     .into_iter(),
             )
             .expect("a Result names the request it answers")
@@ -219,13 +278,13 @@ mod tests {
             panic!("fixture must remain a Send")
         };
         assert_eq!(
-            send.sendable_message,
-            SendableMessage::Soft(SendableRequest::Result(
+            send.sendable_request,
+            SendableRequest::Result(
                 signal_flow::SendableRequest_Result_Data {
                     request_id: flow_ethos::RequestId("k7ph".into()),
                     string: "Reviewed; green.".into(),
                 }
-            ))
+            )
         );
     }
 
@@ -458,21 +517,22 @@ mod tests {
         ));
         let Input::Send(send) = client
             .parse_query(
-                ["Send.{ { Mind core Sol } Soft.Task.{ 30 «Check the capsule run.» } }".into()]
+                ["Send.{ { Mind core Sol } Task.{ 30 «Check the capsule run.» } }".into()]
                     .into_iter(),
             )
             .expect("a Task reads")
         else {
             panic!("a Task is sent")
         };
-        let SendableMessage::Soft(SendableRequest::Task(task)) = &send.sendable_message else {
-            panic!("a Soft Task: {:?}", send.sendable_message)
+        let SendableRequest::Task(task) = &send.sendable_request else {
+            panic!("a Task: {:?}", send.sendable_request)
         };
         assert_eq!(task.minutes, flow_ethos::Minutes(30));
         assert_eq!(task.string, "Check the capsule run.");
         for text in [
+            "Send.{ { Mind core Sol } Task.{ soon «Check the capsule run.» } }",
+            "Send.{ { Mind core Sol } Task.{ 9223372036854775808 «Check the capsule run.» } }",
             "Send.{ { Mind core Sol } Soft.Task.{ soon «Check the capsule run.» } }",
-            "Send.{ { Mind core Sol } Soft.Task.{ 9223372036854775808 «Check the capsule run.» } }",
         ] {
             assert!(
                 client.parse_query([text.into()].into_iter()).is_err(),

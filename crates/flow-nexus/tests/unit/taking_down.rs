@@ -103,10 +103,7 @@ fn down_keeps_no_send(fixture: &NexusFixture, at: &Address) {
     ] {
         let answer = fixture
             .nexus
-            .dispatch(Input::Send(signal_flow::SendRequest {
-                address: at.clone(),
-                sendable_message: message,
-            }));
+            .dispatch(super::send_input(at, message));
         assert_eq!(answer, Output::Down(at.clone()));
     }
     assert_eq!(
@@ -1158,12 +1155,12 @@ fn sterile_dry_start_receives_one_private_handover_as_its_first_native_prompt() 
         });
         client.greet_ordinary();
         client
-            .write_query(&Input::Send(signal_flow::SendRequest {
-                address: at.clone(),
-                sendable_message: signal_flow::SendableMessage::Soft(
-                    signal_flow::SendableRequest::Order(handover.into()),
-                ),
-            }))
+            .write_query(&super::send_input(
+                &at,
+                signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Order(
+                    handover.into(),
+                )),
+            ))
             .unwrap();
         let reply = client.read_response().unwrap();
         drop(client);

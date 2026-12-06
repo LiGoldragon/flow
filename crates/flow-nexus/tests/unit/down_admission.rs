@@ -8,7 +8,7 @@ use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::{CarriesSignalFrames, Connection, ServesConnection};
 use flow_ethos::{Aspect, Delivery, Model, Past, Queue, State, Topic};
 use signal_flow::{
-    Address, Deliver_Data, FlowLifecycle, Input, Message, Metaflow, Output, Request, SendRequest,
+    Address, Deliver_Data, FlowLifecycle, Input, Message, Metaflow, Output, Request,
     SendableMessage, SendableRequest, SentBy,
 };
 use std::os::unix::net::UnixStream;
@@ -56,10 +56,7 @@ fn ordinary(fixture: &NexusFixture, input: Input) -> Output {
 }
 
 fn send(address: &Address, message: SendableMessage) -> Input {
-    Input::Send(SendRequest {
-        address: address.clone(),
-        sendable_message: message,
-    })
+    super::send_input(address, message)
 }
 
 fn question() -> SendableMessage {

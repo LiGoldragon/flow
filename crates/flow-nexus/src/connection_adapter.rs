@@ -5,8 +5,8 @@
 use super::*;
 use crate::peer::NamesResolverProcess;
 use crate::sending::{
-    AdmitsOrdinarySend, AdmitsSeveralSends, AttributesMessages, CompletesAdmittedSends,
-    MessageCaller, SendCompletion,
+    AdmitsOrdinarySend, AdmitsSeveralSends, AdmitsTargeted, AnswersUnadmitted,
+    AttributesMessages, CompletesAdmittedSends, MessageCaller, SendCompletion, SendWay,
 };
 use crate::store::metaflow::BoundCaller;
 
@@ -299,24 +299,22 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 return answer.response.reply(completion);
             }
             Input::SendSeveral(written) => {
-                return nexus
-                    .admit_several(written, caller.message())
-                    .admitted_reply();
-            }
-            Input::Send(send) => {
-                let answer = nexus.admit_send_from(send, caller.message());
-                let completion = match answer.pending {
-                    Some(pending) => {
-                        Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(vec![
-                            SendCompletion {
-                                pending,
-                                pending_answer: answer._pending_answer,
-                            },
-                        ]))
-                    }
-                    None => Completion::NoPostReplyWork,
+                return match nexus.admit_several(written, caller.message()) {
+                    Ok(batch) => batch.admitted_reply(),
+                    Err(refused) => refused.reply(Completion::NoPostReplyWork),
                 };
-                return answer.response.reply(completion);
+            }
+            Input::Send(written) => {
+                return match written.admitted(&SendWay::Send, nexus.store.as_ref()) {
+                    Ok(send) => nexus.admit_send_from(send, caller.message()).admitted_reply(),
+                    Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
+                };
+            }
+            Input::Interrupt(written) => {
+                return match written.admitted(&SendWay::Interrupt, nexus.store.as_ref()) {
+                    Ok(send) => nexus.admit_send_from(send, caller.message()).admitted_reply(),
+                    Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
+                };
             }
             Input::DeliverAll(address) => {
                 return nexus

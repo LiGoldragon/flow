@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use signal_flow::{
     Address, Aspect, ComposedLaunch, CompositionRefusal, ContextRefusal, FirstPromptPayload,
     HandoverFault, HarnessKind, LaunchProfile, LeaveOut, LeaveOutRefusal, Model, PromptPart,
-    QueueEntry, SystemPrompt, TargetReceiptRequest,
+    Reading, SystemPrompt, TargetReceiptRequest,
 };
 use std::collections::HashSet;
 use std::path::Path;
@@ -930,7 +930,7 @@ pub trait ComposesInRoot {
         input_0: N,
         input_1: O,
         launch_root: HandoverRoot<'_>,
-        open_requests: &[QueueEntry],
+        open_requests: &[Reading],
     ) -> Result<ComposedLaunch, CompositionError>;
 }
 
@@ -940,7 +940,7 @@ impl ComposesInRoot for LaunchComposer {
         input_0: N,
         input_1: O,
         launch_root: HandoverRoot<'_>,
-        open_requests: &[QueueEntry],
+        open_requests: &[Reading],
     ) -> Result<ComposedLaunch, CompositionError> {
         let harnessed = HarnessedProfile {
             remembered_flows: input_0.remembered_flows(),
@@ -1052,7 +1052,7 @@ pub trait RendersOpenRequests {
     fn successor_text(&self, profile: &LaunchProfile) -> Option<String>;
 }
 
-impl RendersOpenRequests for [QueueEntry] {
+impl RendersOpenRequests for [Reading] {
     fn successor_text(&self, profile: &LaunchProfile) -> Option<String> {
         use crate::handover::FramesOpenRequests;
         let predecessor = profile.flow_id_option.as_ref()?;
@@ -1062,26 +1062,22 @@ impl RendersOpenRequests for [QueueEntry] {
         Some(format!(
             "{}\n{}",
             predecessor.open_requests_line(),
-            self.prompt_text(&profile.address)
+            self.prompt_text()
         ))
     }
 }
 
 /// What a metaflow's queued requests become in a flow's prompt: one vector
-/// datom of their NativeInputs, oldest first.
+/// datom of their Readings, oldest first.
 pub trait RendersQueuedWork {
-    fn prompt_text(&self, recipient: &signal_flow::Address) -> String;
+    fn prompt_text(&self) -> String;
 }
 
-impl RendersQueuedWork for [QueueEntry] {
-    /// A cohort is one vector datom: each request as its NativeInput, its
-    /// logical delivery id, who sent it, and its request under its
-    /// priority, oldest first.
-    fn prompt_text(&self, recipient: &signal_flow::Address) -> String {
-        use crate::message_projection::ProjectsQueueEntry;
-        self.iter()
-            .map(|entry| entry.visible_input(recipient))
-            .collect::<Vec<_>>()
+impl RendersQueuedWork for [Reading] {
+    /// A cohort is one vector datom: each request as its Reading, its kind
+    /// first, then who sent it and its id, oldest first.
+    fn prompt_text(&self) -> String {
+        self.to_vec()
             .datomize(Vec::new())
             .protosize()
             .compact()
@@ -2049,8 +2045,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn native_queue_text_is_one_vector_of_native_input_datoms() {
+    fn native_queue_text_is_one_vector_of_readings() {
         use super::RendersQueuedWork;
+        use crate::message_projection::{NameDirectory, ProjectsReading};
         use signal_flow::{QueueEntry, Request, SentBy};
         let order = QueueEntry {
             logical_delivery_id: flow_ethos::LogicalDeliveryId(
@@ -2062,12 +2059,8 @@ pub(crate) mod tests {
             message: signal_flow::Message::Soft(Request::Order("investigate".into())),
         };
         assert_eq!(
-            [order].prompt_text(&signal_flow::Address {
-                aspect: signal_flow::Aspect::Psyche,
-                topic: flow_ethos::Topic("flow".into()),
-                model: signal_flow::Model::Opus
-            }),
-            "[ { Notification Soft.Order.{ test investigate } } ]"
+            [order.reading(&NameDirectory(Vec::new()))].prompt_text(),
+            "[ Order.{ Flow test investigate } ]"
         );
     }
 
@@ -2346,6 +2339,7 @@ pub(crate) mod tests {
 
     #[test]
     fn both_composers_render_configured_emergency_recovery_with_or_without_path_and_brief() {
+        use crate::message_projection::{NameDirectory, ProjectsReading};
         let open_requests = [signal_flow::QueueEntry {
             logical_delivery_id: flow_ethos::LogicalDeliveryId(
                 "logical-delivery-recovery-open".into(),
@@ -2356,7 +2350,8 @@ pub(crate) mod tests {
             message: signal_flow::Message::Soft(signal_flow::Request::Order(
                 "Continue the open request.".into(),
             )),
-        }];
+        }
+        .reading(&NameDirectory(Vec::new()))];
         for kind in [
             signal_flow::FlowKind::Regular,
             signal_flow::FlowKind::Simplified,

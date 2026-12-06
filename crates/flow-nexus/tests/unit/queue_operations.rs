@@ -722,7 +722,7 @@ fn clear_and_clear_all_empty_queues_that_queues_reads() {
             VisibleNativeInput {
                 visible_sender: VisibleSender::Unbound,
                 delivered_message: DeliveredMessage::Soft(DeliveredRequest::Order(
-                    signal_flow::Order_Data {
+                    signal_flow::DeliveredRequest_Order_Data {
                         request_id: a.request_id.clone(),
                         string: "a".into(),
                     }
@@ -731,7 +731,7 @@ fn clear_and_clear_all_empty_queues_that_queues_reads() {
             VisibleNativeInput {
                 visible_sender: VisibleSender::Sender(at("clearAsker")),
                 delivered_message: DeliveredMessage::Soft(DeliveredRequest::Order(
-                    signal_flow::Order_Data {
+                    signal_flow::DeliveredRequest_Order_Data {
                         request_id: b.request_id.clone(),
                         string: "b".into(),
                     }
@@ -968,6 +968,21 @@ fn answer_to(written: &Address, request_id: &flow_ethos::RequestId) -> SendReque
     }
 }
 
+fn answer_targeted(
+    written: &Address,
+    request_id: &flow_ethos::RequestId,
+) -> signal_flow::TargetedRequest {
+    signal_flow::TargetedRequest {
+        target: signal_flow::Target::Addressed(written.clone()),
+        sendable_request: signal_flow::SendableRequest::Result(
+            signal_flow::SendableRequest_Result_Data {
+                request_id: request_id.clone(),
+                string: "Reviewed; green.".into(),
+            },
+        ),
+    }
+}
+
 /// A Result goes to the sender of the request it names, whatever Address
 /// its Send writes: the Nexus routes it, and the Address named is given
 /// nothing.
@@ -1014,7 +1029,7 @@ fn a_result_goes_to_the_requests_sender_whatever_address_it_names() {
 #[test]
 fn send_several_retains_a_kept_answer_and_groups_by_effective_recipient() {
     use crate::sending::{AdmitsSeveralSends, MessageCaller};
-    use signal_flow::{Reached, SendableMessage, SendableRequest, Sending};
+    use signal_flow::{Reached, SendableRequest, Sending};
 
     let fixture = NexusFixture::new();
     let asker = at("batchAsker");
@@ -1040,17 +1055,16 @@ fn send_several_retains_a_kept_answer_and_groups_by_effective_recipient() {
 
     let batch = fixture.nexus.admit_several(
         vec![
-            Sending::ToOne(answer_to(&written, &routed.request_id)),
-            Sending::ToOne(answer_to(&written, &kept.request_id)),
-            Sending::ToOne(SendRequest {
-                address: asker.clone(),
-                sendable_message: SendableMessage::Soft(SendableRequest::Notice(
-                    "Same recipient".into(),
-                )),
+            Sending::ToOne(answer_targeted(&written, &routed.request_id)),
+            Sending::ToOne(answer_targeted(&written, &kept.request_id)),
+            Sending::ToOne(signal_flow::TargetedRequest {
+                target: signal_flow::Target::Addressed(asker.clone()),
+                sendable_request: SendableRequest::Notice("Same recipient".into()),
             }),
         ],
         MessageCaller::Process(None),
-    );
+    )
+    .expect("every target resolves");
     let reached = batch.reached.expect("all outcomes represented");
     let [
         Reached::Sent(first),
@@ -1081,7 +1095,7 @@ fn send_several_retains_a_kept_answer_and_groups_by_effective_recipient() {
 
 /// A request whose sender is no Address keeps its answer: the Send is
 /// answered Sent with the request's id, nothing is queued anywhere, the
-/// request is closed, and Answer reads the answer with its sender and
+/// request is closed, and Answer reads the answer with its sender;
 /// priority. Before it, Answer says the request is open; an id no request
 /// holds is unknown.
 #[test]
@@ -1117,15 +1131,11 @@ fn an_answer_to_an_unbound_request_is_kept_and_read_by_answer() {
         fixture
             .nexus
             .dispatch(Input::Answer(question.request_id.clone())),
-        Output::Answered(VisibleNativeInput {
-            visible_sender: VisibleSender::Unbound,
-            delivered_message: DeliveredMessage::Soft(DeliveredRequest::Result(
-                signal_flow::DeliveredRequest_Result_Data {
-                    request_id: question.request_id.clone(),
-                    string: "Reviewed; green.".into(),
-                }
-            )),
-        })
+        Output::Answered(signal_flow::Reading::Result(signal_flow::Reading_Result_Data {
+            message_sender: flow_ethos::MessageSender::Unbound,
+            request_id: question.request_id.clone(),
+            string: "Reviewed; green.".into(),
+        }))
     );
     // The request is closed: a second answer resolves nothing.
     assert_eq!(

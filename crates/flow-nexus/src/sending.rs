@@ -34,7 +34,9 @@ use crate::store::metaflow::{SleepsMetaflows, TakesLaunchAddress};
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::store::successor::OwesSuccessors;
-use crate::store::{ExistingSeatAdoption, NamesConfiguredModel, RegistersExistingFlow};
+use crate::store::{
+    ExistingSeatAdoption, NamesConfiguredModel, RegistersExistingFlow, StoreError,
+};
 #[cfg(test)]
 use crate::waking::HoldsSoftForIdle;
 use crate::waking::{HoldsWakingMetaflows, PerformsWakeAndDrain};
@@ -43,12 +45,99 @@ use protos::{Compactable, Protosizable};
 use signal_flow::{
     Address, CallerIdentity, HarnessKind, HerdrRoute, LaunchProfile, LaunchRequest, Message,
     Output, PrivateSendResponse, Process, Refusal, Request, SendPayloadSize, SendRequest,
-    SendableMessage, SentBy, StartRejection, Unknown_Data,
+    SendableMessage, SendableRequest, SentBy, StartRejection, Target, TargetedRequest,
+    Unknown_Data,
 };
 use std::sync::{
     MutexGuard,
     atomic::{AtomicU64, Ordering},
 };
+
+/// How a request was sent: a Send is plain sending, and an Interrupt is
+/// Escape, then sending. The sender never writes a priority.
+pub use crate::generated::send_tool::SendWay;
+
+/// The priority each way of sending is admitted at: a Send at the plain
+/// send priority Configure.PlainSendPriority sets, MiddleAbrupt or Soft, and
+/// an Interrupt at HardAbrupt, which no configuration changes.
+pub trait AdmitsWays {
+    fn sendable_message(
+        &self,
+        way: &SendWay,
+        request: SendableRequest,
+    ) -> Result<SendableMessage, StoreError>;
+}
+
+impl AdmitsWays for crate::store::FlowStore {
+    fn sendable_message(
+        &self,
+        way: &SendWay,
+        request: SendableRequest,
+    ) -> Result<SendableMessage, StoreError> {
+        use crate::store::plain_send_priority::ReadsPlainSendPriority;
+        use meta_signal_flow::PlainPriority;
+        Ok(match way {
+            SendWay::Send => match self.plain_send_priority()? {
+                PlainPriority::MiddleAbrupt => SendableMessage::MiddleAbrupt(request),
+                PlainPriority::Soft => SendableMessage::Soft(request),
+            },
+            SendWay::Interrupt => SendableMessage::HardAbrupt(request),
+        })
+    }
+}
+
+/// Why a written request was not admitted: its Target names no faculty the
+/// directory holds, or the store could not be read.
+pub enum Unadmitted {
+    UnknownFaculty(Target),
+    Store(StoreError),
+}
+
+/// The answer a request that was not admitted is given.
+pub trait AnswersUnadmitted {
+    fn output(self) -> Output;
+}
+
+impl AnswersUnadmitted for Unadmitted {
+    fn output(self) -> Output {
+        match self {
+            Self::UnknownFaculty(target) => Output::UnknownFaculty(target),
+            Self::Store(error) => Output::Refused(Refusal::Store(error.to_string())),
+        }
+    }
+}
+
+/// A request as written to a Target, admitted as the request the Nexus
+/// queues: the Target resolved by the faculty directory, the priority by
+/// the way it was sent.
+pub trait AdmitsTargeted {
+    fn admitted(
+        &self,
+        way: &SendWay,
+        store: &crate::store::FlowStore,
+    ) -> Result<SendRequest, Unadmitted>;
+}
+
+impl AdmitsTargeted for TargetedRequest {
+    fn admitted(
+        &self,
+        way: &SendWay,
+        store: &crate::store::FlowStore,
+    ) -> Result<SendRequest, Unadmitted> {
+        use crate::store::faculties::ReadsFaculties;
+        let address = store
+            .resolve_target(&self.target)
+            .map_err(Unadmitted::Store)?
+            .ok_or_else(|| Unadmitted::UnknownFaculty(self.target.clone()))?;
+        let sendable_message = store
+            .sendable_message(way, self.sendable_request.clone())
+            .map_err(Unadmitted::Store)?;
+        Ok(SendRequest {
+            address,
+            sendable_message,
+        })
+    }
+}
 
 /// Flow's maximum UTF-8 byte length for one rendered native Send prompt.
 pub const MAX_SEND_PAYLOAD_BYTES: usize = 64 * 1024;
@@ -621,7 +710,7 @@ pub(crate) trait AdmitsSeveralSends {
         &self,
         written: Vec<signal_flow::Sending>,
         caller: MessageCaller<'_>,
-    ) -> BatchSend;
+    ) -> Result<BatchSend, Output>;
     /// Requests already under their priorities, one per address in the
     /// order written, admitted in one turn: a SendSeveral written in a form
     /// older than the message that names no priority keeps each item's.
@@ -637,20 +726,28 @@ impl AdmitsSeveralSends for RunningNexus {
         &self,
         written: Vec<signal_flow::Sending>,
         caller: MessageCaller<'_>,
-    ) -> BatchSend {
+    ) -> Result<BatchSend, Output> {
         use signal_flow::Sending;
-        let sends = written.into_iter().flat_map(|sending| match sending {
-            Sending::ToOne(send) => vec![send],
-            Sending::ToSeveral(sending) => sending
-                .address_vector
-                .into_iter()
-                .map(|address| SendRequest {
-                    address,
-                    sendable_message: sending.sendable_message.clone(),
-                })
-                .collect(),
-        });
-        self.admit_several_as_written(sends.collect(), caller)
+        let store = self.store.as_ref();
+        // Every Target is resolved before any is admitted: one that names
+        // no faculty refuses the whole SendSeveral, and nothing is sent.
+        let sends = written
+            .into_iter()
+            .flat_map(|sending| match sending {
+                Sending::ToOne(send) => vec![send],
+                Sending::ToSeveral(sending) => sending
+                    .target_vector
+                    .into_iter()
+                    .map(|target| TargetedRequest {
+                        target,
+                        sendable_request: sending.sendable_request.clone(),
+                    })
+                    .collect(),
+            })
+            .map(|send| send.admitted(&SendWay::Send, store))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(AnswersUnadmitted::output)?;
+        Ok(self.admit_several_as_written(sends, caller))
     }
 
     fn admit_several_as_written(

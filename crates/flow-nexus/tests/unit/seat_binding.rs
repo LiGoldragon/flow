@@ -482,7 +482,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
     use crate::store::sent::NamesCodexAppServers;
     use crate::store::{ReadsFlowRoles, ReadsFlowRows};
     use flow_ethos::State;
-    use signal_flow::{Input, Message, Request, Section, SendRequest};
+    use signal_flow::{Input, Message, Request, Section};
 
     let terra = super::waking::address(Model::Terra);
     let luna = super::waking::address(Model::Luna);
@@ -497,10 +497,10 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
         })
     };
     let send = |address: &Address, text: &str| {
-        Input::Send(SendRequest {
-            address: address.clone(),
-            sendable_message: super::sendable_message(Message::Soft(Request::Notice(text.into()))),
-        })
+        super::send_input(
+            address,
+            super::sendable_message(Message::Soft(Request::Notice(text.into()))),
+        )
     };
 
     // A Codex command of the seat's thread binds the pane it names.

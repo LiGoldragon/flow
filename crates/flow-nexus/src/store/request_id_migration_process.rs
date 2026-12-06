@@ -122,22 +122,18 @@ fn current_socket_client_serves_request_operations() {
             assert_eq!(
                 socket_query(
                     &socket,
-                    signal_flow::Input::Send(signal_flow::SendRequest {
-                        address: migration_unstarted(),
-                        sendable_message: signal_flow::SendableMessage::Soft(
-                            signal_flow::SendableRequest::Question("not admitted".into()),
-                        ),
+                    signal_flow::Input::Send(signal_flow::TargetedRequest {
+                        target: signal_flow::Target::Addressed(migration_unstarted()),
+                        sendable_request: signal_flow::SendableRequest::Question("not admitted".into()),
                     }),
                 ),
                 signal_flow::Output::Down(migration_unstarted())
             );
             let question = socket_query(
                 &socket,
-                signal_flow::Input::Send(signal_flow::SendRequest {
-                    address: migration_recipient(),
-                    sendable_message: signal_flow::SendableMessage::Soft(
-                        signal_flow::SendableRequest::Question("socket question".into()),
-                    ),
+                signal_flow::Input::Send(signal_flow::TargetedRequest {
+                    target: signal_flow::Target::Addressed(migration_recipient()),
+                    sendable_request: signal_flow::SendableRequest::Question("socket question".into()),
                 }),
             );
             let signal_flow::Output::SendAccepted(question) = question else {
@@ -145,14 +141,12 @@ fn current_socket_client_serves_request_operations() {
             };
             let task = socket_query(
                 &socket,
-                signal_flow::Input::Send(signal_flow::SendRequest {
-                    address: migration_recipient(),
-                    sendable_message: signal_flow::SendableMessage::Soft(
-                        signal_flow::SendableRequest::Task(signal_flow::AnswerableTask {
+                signal_flow::Input::Send(signal_flow::TargetedRequest {
+                    target: signal_flow::Target::Addressed(migration_recipient()),
+                    sendable_request: signal_flow::SendableRequest::Task(signal_flow::AnswerableTask {
                             minutes: flow_ethos::Minutes(5),
                             string: "socket task".into(),
                         }),
-                    ),
                 }),
             );
             let signal_flow::Output::SendAccepted(task) = task else {
@@ -161,11 +155,9 @@ fn current_socket_client_serves_request_operations() {
             assert!(matches!(
                 socket_query(
                     &socket,
-                    signal_flow::Input::Send(signal_flow::SendRequest {
-                        address: migration_recipient(),
-                        sendable_message: signal_flow::SendableMessage::Soft(
-                            signal_flow::SendableRequest::Notice("socket notice".into()),
-                        ),
+                    signal_flow::Input::Send(signal_flow::TargetedRequest {
+                        target: signal_flow::Target::Addressed(migration_recipient()),
+                        sendable_request: signal_flow::SendableRequest::Notice("socket notice".into()),
                     }),
                 ),
                 signal_flow::Output::SendAccepted(_)
@@ -181,16 +173,14 @@ fn current_socket_client_serves_request_operations() {
                 flow_ethos::RequestId(std::env::var("FLOW_MIGRATION_TASK").unwrap());
             let result = socket_query(
                 &socket,
-                signal_flow::Input::Send(signal_flow::SendRequest {
-                    address: migration_sender(),
-                    sendable_message: signal_flow::SendableMessage::Soft(
-                        signal_flow::SendableRequest::Result(
+                signal_flow::Input::Send(signal_flow::TargetedRequest {
+                    target: signal_flow::Target::Addressed(migration_sender()),
+                    sendable_request: signal_flow::SendableRequest::Result(
                             signal_flow::SendableRequest_Result_Data {
                                 request_id: question,
                                 string: "socket result".into(),
                             },
                         ),
-                    ),
                 }),
             );
             let signal_flow::Output::SendAccepted(result) = result else {
@@ -198,16 +188,14 @@ fn current_socket_client_serves_request_operations() {
             };
             let done = socket_query(
                 &socket,
-                signal_flow::Input::Send(signal_flow::SendRequest {
-                    address: migration_sender(),
-                    sendable_message: signal_flow::SendableMessage::Soft(
-                        signal_flow::SendableRequest::Done(
+                signal_flow::Input::Send(signal_flow::TargetedRequest {
+                    target: signal_flow::Target::Addressed(migration_sender()),
+                    sendable_request: signal_flow::SendableRequest::Done(
                             signal_flow::SendableRequest_Done_Data {
                                 request_id: task,
                                 string: "socket done".into(),
                             },
                         ),
-                    ),
                 }),
             );
             let signal_flow::Output::SendAccepted(done) = done else {

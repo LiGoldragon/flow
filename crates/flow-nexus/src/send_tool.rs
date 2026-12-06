@@ -28,9 +28,9 @@
 //! commit. A replay is answered from its record and cannot create another
 //! logical delivery. The answer is the typed acceptance as a datom.
 //!
-//! The recipient state and priority determine submission: an Awake seat
-//! receives HardAbrupt and MiddleAbrupt now, and Soft at its next idle event
-//! unless it rests already. A call to an address with no running flow
+//! A call names no priority: `way` is Send, plain sending, unless it is
+//! Interrupt, Escape then sending; an Awake seat receives either now. A
+//! call to an address with no running flow
 //! answers Down without admitting or keeping the message.
 
 use crate::assignment_authority::StewardsAddressAuthority;
@@ -45,7 +45,7 @@ use crate::compacting::{ReadsCodexContextSignal, WatchesCompactions};
 use crate::event_wait::{NameWatch, WatchesName};
 use crate::generated::send_tool::{
     AnswersToolCall, DeclaresSendTool, HandlesSendCall, ParamsCarrying, ReadsSendArguments,
-    ReadsToolCall, SendArguments, SendCall, SendInvocation, SendKind, SendOutcome, SendPriority,
+    ReadsToolCall, SendArguments, SendCall, SendInvocation, SendKind, SendOutcome, SendWay,
     SendRefusal, ToolCall, ToolCallCarrying, ToolCallKey, ToolName,
 };
 use crate::generated::turn_ledger::{LedgerEvent, ThreadStanding};
@@ -84,7 +84,7 @@ impl DeclaresSendTool for SendTool {
         serde_json::json!({
             "type": "function",
             "name": Self::tool_name().0,
-            "description": "Send one request from this flow to the flow at a metaflow Address. Priority determines how a running recipient is interrupted. Down means no flow is running at the address; nothing was kept. An Order takes no answer. Result answers a Question, naming its id in request. The answer is a durable logical-delivery outcome or a typed refusal.",
+            "description": "Send one request from this flow to the flow at a metaflow Address. Down means no flow is running at the address; nothing was kept. An Order takes no answer. Result answers a Question, naming its id in request. The answer is a durable logical-delivery outcome or a typed refusal.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -102,10 +102,10 @@ impl DeclaresSendTool for SendTool {
                         "required": ["aspect", "topic", "model"],
                         "additionalProperties": false
                     },
-                    "priority": {
+                    "way": {
                         "type": "string",
-                        "enum": ["HardAbrupt", "MiddleAbrupt", "Soft"],
-                        "description": "How the admitted message is delivered to the recipient."
+                        "enum": ["Send", "Interrupt"],
+                        "description": "Send, the default, is plain sending. Interrupt is Escape, then sending: only for the one message that must break in."
                     },
                     "kind": {
                         "type": "string",
@@ -119,7 +119,7 @@ impl DeclaresSendTool for SendTool {
                         "description": "The request id answered by a Result. Present exactly for Result."
                     }
                 },
-                "required": ["target", "priority", "kind", "body"],
+                "required": ["target", "kind", "body"],
                 "allOf": [{
                     "if": {
                         "properties": { "kind": { "const": "Result" } },
@@ -219,7 +219,7 @@ impl JournalsSendInvocations for RunningNexus {
 trait ReadsSendFields {
     fn aspect(value: &serde_json::Value) -> Option<Aspect>;
     fn model(value: &serde_json::Value) -> Option<Model>;
-    fn priority(value: &serde_json::Value) -> Option<SendPriority>;
+    fn way(value: Option<&serde_json::Value>) -> Option<SendWay>;
     fn kind(value: &serde_json::Value, request: Option<&serde_json::Value>) -> Option<SendKind>;
     fn only_fields(value: &serde_json::Value, fields: &[&str]) -> bool;
 }
@@ -260,12 +260,13 @@ impl ReadsSendFields for ToolCall {
         }
     }
 
-    fn priority(value: &serde_json::Value) -> Option<SendPriority> {
-        match value.as_str()? {
-            "HardAbrupt" => Some(SendPriority::HardAbrupt),
-            "MiddleAbrupt" => Some(SendPriority::MiddleAbrupt),
-            "Soft" => Some(SendPriority::Soft),
-            _ => None,
+    /// A call that names no way sends plainly.
+    fn way(value: Option<&serde_json::Value>) -> Option<SendWay> {
+        match value.map(|value| value.as_str()) {
+            None => Some(SendWay::Send),
+            Some(Some("Send")) => Some(SendWay::Send),
+            Some(Some("Interrupt")) => Some(SendWay::Interrupt),
+            Some(_) => None,
         }
     }
 
@@ -281,7 +282,7 @@ impl ReadsSendArguments for ToolCall {
         let arguments = serde_json::from_str::<serde_json::Value>(&self.arguments.0).ok()?;
         if !Self::only_fields(
             &arguments,
-            &["target", "priority", "kind", "body", "request"],
+            &["target", "way", "kind", "body", "request"],
         ) {
             return None;
         }
@@ -308,7 +309,7 @@ impl ReadsSendArguments for ToolCall {
                 topic: signal_flow::Topic(topic.to_owned()),
                 model: Self::model(target.get("model")?)?,
             }),
-            send_priority: Self::priority(arguments.get("priority")?)?,
+            send_way: Self::way(arguments.get("way"))?,
             send_kind,
             body: crate::generated::send_tool::Body(body.to_owned()),
         })
@@ -352,17 +353,19 @@ impl BecomesRequest for SendArguments {
 }
 
 trait BecomesMessage {
-    fn message(&self) -> SendableMessage;
+    fn message(
+        &self,
+        ways: &impl crate::sending::AdmitsWays,
+    ) -> Result<SendableMessage, crate::store::StoreError>;
 }
 
+/// The request under the priority its way of sending is admitted at.
 impl BecomesMessage for SendArguments {
-    fn message(&self) -> SendableMessage {
-        let request = self.request();
-        match &self.send_priority {
-            SendPriority::HardAbrupt => SendableMessage::HardAbrupt(request),
-            SendPriority::MiddleAbrupt => SendableMessage::MiddleAbrupt(request),
-            SendPriority::Soft => SendableMessage::Soft(request),
-        }
+    fn message(
+        &self,
+        ways: &impl crate::sending::AdmitsWays,
+    ) -> Result<SendableMessage, crate::store::StoreError> {
+        ways.sendable_message(&self.send_way, self.request())
     }
 }
 
@@ -604,7 +607,11 @@ impl HandlesSendCall for RunningNexus {
             else {
                 return Self::refused(SendRefusal::Store);
             };
-            let message = match self.store.resolve_sendable_message(arguments.message()) {
+            let written = match arguments.message(self.store.as_ref()) {
+                Ok(written) => written,
+                Err(error) => return store_refused(error),
+            };
+            let message = match self.store.resolve_sendable_message(written) {
                 Ok(Ok(message)) => message,
                 Ok(Err(signal_flow::Refusal::Unresolved)) => {
                     return refused_kept(SendRefusal::Unresolved, content_sha256.0);

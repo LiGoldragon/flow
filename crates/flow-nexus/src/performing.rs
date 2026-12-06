@@ -374,8 +374,12 @@ impl ReportsSpawnEvidence for RunningNexus {
                     None => Vec::new(),
                     Some(_) => {
                         use crate::store::logical_delivery::HoldsOpenRequests;
+                        use crate::message_projection::ProjectsReading;
                         match self.store.open_requests(&profile.address) {
-                            Ok(open) => open,
+                            Ok(open) => open
+                                .iter()
+                                .map(|entry| entry.reading(self.store.as_ref()))
+                                .collect::<Vec<_>>(),
                             Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
                         }
                     }

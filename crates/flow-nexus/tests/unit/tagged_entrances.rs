@@ -72,12 +72,10 @@ fn tagged_entrances_are_exact_and_coexist_with_both_legacy_entrances() {
         });
     }
     let ordinary = |text: &str| {
-        Input::Send(signal_flow::SendRequest {
-            address: a.clone(),
-            sendable_message: signal_flow::SendableMessage::Soft(
-                signal_flow::SendableRequest::Notice(text.into()),
-            ),
-        })
+        super::send_input(
+            &a,
+            signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(text.into())),
+        )
     };
     let tagged = |id: FlowId, text| {
         exchange!(

@@ -1401,12 +1401,12 @@ fn delivery_to_a_new_successor_is_never_held_by_a_predecessor_reap() {
         let sent = world
             .fixture
             .nexus
-            .dispatch(Input::Send(signal_flow::SendRequest {
-                address: world.address(),
-                sendable_message: signal_flow::SendableMessage::Soft(
-                    signal_flow::SendableRequest::Notice(format!("at {point}")),
-                ),
-            }));
+            .dispatch(super::send_input(
+                &world.address(),
+                signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(format!(
+                    "at {point}"
+                ))),
+            ));
         assert!(matches!(sent, Output::SendAccepted(_)), "{point}: {sent:?}");
     };
     with_supervisor(&world.fixture, || {

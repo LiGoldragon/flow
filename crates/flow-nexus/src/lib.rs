@@ -1133,16 +1133,28 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     // position; Sent is the one at Send's.
     fn send(
         &self,
-        send_request: &signal_flow::SendRequest,
+        targeted_request: &signal_flow::TargetedRequest,
     ) -> Result<signal_flow::VisibleSendReceipt, Output> {
-        match self
-            .nexus
-            .admit_ordinary_send(send_request.clone(), None)
-            .response
-        {
+        use crate::sending::{AdmitsTargeted, AnswersUnadmitted, SendWay};
+        let send = targeted_request
+            .admitted(&SendWay::Send, self.nexus.store.as_ref())
+            .map_err(AnswersUnadmitted::output)?;
+        match self.nexus.admit_ordinary_send(send, None).response {
             Output::Sent(receipt) => Ok(receipt),
             other => Err(other),
         }
+    }
+
+    // Interrupt is appended last; its answer is Send's, passed through whole.
+    fn interrupt(
+        &self,
+        targeted_request: &signal_flow::TargetedRequest,
+    ) -> Result<signal_flow::RefreshRejection, Output> {
+        use crate::sending::{AdmitsTargeted, AnswersUnadmitted, SendWay};
+        let send = targeted_request
+            .admitted(&SendWay::Interrupt, self.nexus.store.as_ref())
+            .map_err(AnswersUnadmitted::output)?;
+        Err(self.nexus.admit_ordinary_send(send, None).response)
     }
 
     fn send_several(
@@ -1393,7 +1405,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     fn answer(
         &self,
         request_id: &signal_flow::RequestId,
-    ) -> Result<signal_flow::VisibleNativeInput, Output> {
+    ) -> Result<signal_flow::Reading, Output> {
         match OperatesOnRequestsAndQueues::answer(self.nexus, request_id) {
             Output::Answered(answer) => Ok(answer),
             other => Err(other),
@@ -4281,6 +4293,40 @@ mod tests {
         }
     }
 
+    /// The ordinary input a sender writes: it names no priority, so an
+    /// Interrupt is what the test's HardAbrupt message becomes, and a plain
+    /// Send is what every other one becomes.
+    pub(crate) fn send_input(
+        address: &signal_flow::Address,
+        message: signal_flow::SendableMessage,
+    ) -> signal_flow::Input {
+        let targeted = |sendable_request| signal_flow::TargetedRequest {
+            target: signal_flow::Target::Addressed(address.clone()),
+            sendable_request,
+        };
+        match message {
+            signal_flow::SendableMessage::HardAbrupt(request) => {
+                signal_flow::Input::Interrupt(targeted(request))
+            }
+            signal_flow::SendableMessage::MiddleAbrupt(request)
+            | signal_flow::SendableMessage::Soft(request) => {
+                signal_flow::Input::Send(targeted(request))
+            }
+        }
+    }
+
+    /// The text a recipient is typed for these queued requests: their
+    /// readings, one message alone or a vector.
+    pub(crate) fn prompt_of(entries: &[flow_ethos::QueueEntry]) -> String {
+        use crate::composition::RendersQueuedWork;
+        use crate::message_projection::{NameDirectory, ProjectsReading};
+        entries
+            .iter()
+            .map(|entry| entry.reading(&NameDirectory(Vec::new())))
+            .collect::<Vec<_>>()
+            .prompt_text()
+    }
+
     pub(crate) fn deliver_key(counter: i64) -> signal_flow::DeliverKey {
         signal_flow::DeliverKey {
             namespace: signal_flow::Namespace("testMessageMemory".into()),
@@ -5022,20 +5068,21 @@ printf 'cccccc\n'
         let fixture = NexusFixture::new();
         fixture.set_agents(vec![fixture.current_agent()]);
         fixture.register_with(FlowLifecycle::Active);
-        let send = signal_flow::SendRequest {
-            address: signal_flow::Address {
-                aspect: Aspect::Psyche,
-                topic: flow_ethos::Topic("core".into()),
-                model: signal_flow::Model::Opus,
-            },
-            sendable_message: signal_flow::SendableMessage::Soft(
-                signal_flow::SendableRequest::Notice("ledger witness".into()),
-            ),
+        let address = signal_flow::Address {
+            aspect: Aspect::Psyche,
+            topic: flow_ethos::Topic("core".into()),
+            model: signal_flow::Model::Opus,
         };
+        let send = send_input(
+            &address,
+            signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(
+                "ledger witness".into(),
+            )),
+        );
         // Before Start/binding, Down allocates and journals no outcome.
         assert_eq!(
-            fixture.nexus.dispatch(Input::Send(send.clone())),
-            Output::Down(send.address.clone())
+            fixture.nexus.dispatch(send.clone()),
+            Output::Down(address.clone())
         );
         assert!(fixture.nexus.store.read_send_outcomes().unwrap().is_empty());
         // Once the target is live, a Send no process stands behind is
@@ -5043,13 +5090,13 @@ printf 'cccccc\n'
         {
             use crate::store::metaflow::SeedsMetaflow;
             fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
-                address: send.address.clone(),
+                address: address.clone(),
                 state: flow_ethos::State::Awake(fixture.node().flow_id),
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
             });
         }
-        let response = fixture.nexus.dispatch(Input::Send(send));
+        let response = fixture.nexus.dispatch(send);
         assert!(matches!(response, Output::SendAccepted(_)), "{response:?}");
         for response in [
             signal_flow::PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {

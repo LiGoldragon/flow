@@ -11,7 +11,6 @@ use super::waking::{
     codex_seat_in_fresh_world, launched_claude_ended_by, maintain, metaflow, rested_at_stop,
 };
 use crate::Dispatches;
-use crate::composition::RendersQueuedWork;
 use crate::handover::FramesOpenRequests;
 use crate::store::FlowStore;
 use crate::store::RecordsLaunchOutcome as _;
@@ -298,9 +297,9 @@ fn a_successor_is_given_its_predecessors_open_requests_and_answers_them_by_their
         !first.contains("Act once, without a reply."),
         "closed Order is not carried: {first}"
     );
-    let delivered = open.prompt_text(&at);
-    let question_at = delivered.find("Soft.Question.{").expect("the Question");
-    let task_at = delivered.find("Soft.Task.{").expect("the Task");
+    let delivered = super::prompt_of(&open);
+    let question_at = delivered.find("Question.{").expect("the Question");
+    let task_at = delivered.find("Task.{").expect("the Task");
     assert!(question_at < task_at, "oldest first: {delivered}");
     assert!(
         delivered[task_at..].contains(&open_task.request_id.0)
@@ -378,7 +377,7 @@ fn a_closed_request_is_not_carried_to_the_successors_first_prompt() {
         .expect("the successor's first turn");
     let line = FlowId("abc123".into()).open_requests_line();
     assert!(
-        first.ends_with(&format!("{HANDOVER}\n\n{line}\n{}", open.prompt_text(&at))),
+        first.ends_with(&format!("{HANDOVER}\n\n{line}\n{}", super::prompt_of(&open))),
         "the open Question alone follows the handover: {first}"
     );
     assert!(
@@ -507,9 +506,9 @@ fn a_codex_refresh_carries_its_open_requests_to_its_successor() {
         !first.contains("Act once, without a reply."),
         "closed Order is not carried: {first}"
     );
-    let delivered = open.prompt_text(&at);
-    let question_at = delivered.find("Soft.Question.{").expect("the Question");
-    let task_at = delivered.find("Soft.Task.{").expect("the Task");
+    let delivered = super::prompt_of(&open);
+    let question_at = delivered.find("Question.{").expect("the Question");
+    let task_at = delivered.find("Task.{").expect("the Task");
     assert!(question_at < task_at, "oldest first: {delivered}");
     assert!(
         delivered[task_at..].contains(&open_task.request_id.0)

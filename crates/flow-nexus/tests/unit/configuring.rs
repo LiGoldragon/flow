@@ -3219,3 +3219,162 @@ fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
     assert!(!after.contains("WebSearch"), "{after}");
     assert!(!after.contains("AgentsMd"), "{after}");
 }
+
+/// The way a request is sent decides its priority, and a request written to
+/// a Target is admitted at the Address the faculty directory resolves it to:
+/// a Send at the plain send priority Configure.PlainSendPriority sets, an
+/// Interrupt at HardAbrupt always, a Named Target no faculty holds refused
+/// as an unknown faculty, and a sender read by its faculty's name.
+mod send_ways {
+    use super::{amend_world, configures};
+    use crate::message_projection::NamesSenders;
+    use crate::sending::{
+        AdmitsTargeted, AdmitsWays, AnswersUnadmitted, SendWay, Unadmitted,
+    };
+    use flow_ethos::{MessageSender, Role, Target};
+    use meta_signal_flow::{ConfigurationChange, PlainPriority};
+    use signal_flow::{
+        Address, Aspect, Model, Output, SendableMessage, SendableRequest,
+        TargetedRequest,
+    };
+
+    fn order() -> SendableRequest {
+        SendableRequest::Order("Do the work.".into())
+    }
+
+    fn name(text: &str) -> Role {
+        text.parse().expect("a role carrying a domain")
+    }
+
+    fn stray_address() -> Address {
+        Address {
+            aspect: Aspect::Field,
+            topic: flow_ethos::Topic("strayTopic".into()),
+            model: Model::Luna,
+        }
+    }
+
+    fn targeted(target: Target) -> TargetedRequest {
+        TargetedRequest {
+            target,
+            sendable_request: order(),
+        }
+    }
+
+    fn rename(target: Target, role: Role) -> ConfigurationChange {
+        ConfigurationChange::Rename(meta_signal_flow::Rename_Data { target, role })
+    }
+
+    /// The Nexus of the two declared permaflows, the second named
+    /// Design.Trial; its Address is returned with it.
+    fn named_world() -> (super::ConfiguredStore, crate::RunningNexus, Address, Address) {
+        let (fixture, nexus, alpha, beta) = amend_world();
+        configures(
+            &nexus,
+            ConfigurationChange::Domains(vec!["Trial".parse().expect("a variant name")]),
+        );
+        configures(
+            &nexus,
+            rename(Target::Addressed(beta.address.clone()), name("Design.Trial")),
+        );
+        (fixture, nexus, alpha.address, beta.address)
+    }
+
+    #[test]
+    fn a_fresh_store_admits_a_send_at_middle_abrupt_and_an_interrupt_at_hard_abrupt() {
+        let fixture = super::ConfiguredStore::new();
+        let nexus = fixture.open();
+        assert_eq!(
+            nexus.store.sendable_message(&SendWay::Send, order()).unwrap(),
+            SendableMessage::MiddleAbrupt(order())
+        );
+        assert_eq!(
+            nexus
+                .store
+                .sendable_message(&SendWay::Interrupt, order())
+                .unwrap(),
+            SendableMessage::HardAbrupt(order())
+        );
+    }
+
+    #[test]
+    fn a_soft_plain_send_priority_admits_a_send_soft_and_an_interrupt_still_hard_abrupt() {
+        let fixture = super::ConfiguredStore::new();
+        let nexus = fixture.open();
+        configures(
+            &nexus,
+            ConfigurationChange::PlainSendPriority(PlainPriority::Soft),
+        );
+        assert_eq!(
+            nexus.store.sendable_message(&SendWay::Send, order()).unwrap(),
+            SendableMessage::Soft(order())
+        );
+        assert_eq!(
+            nexus
+                .store
+                .sendable_message(&SendWay::Interrupt, order())
+                .unwrap(),
+            SendableMessage::HardAbrupt(order())
+        );
+    }
+
+    #[test]
+    fn a_named_target_the_directory_holds_is_admitted_to_that_faculty_s_address() {
+        let (_fixture, nexus, _alpha, beta) = named_world();
+        let request = targeted(Target::Named(name("Design.Trial")));
+        let Ok(admitted) = request.admitted(&SendWay::Send, nexus.store.as_ref()) else {
+            panic!("a named faculty's target is admitted")
+        };
+        assert_eq!(admitted.address, beta);
+        assert_eq!(
+            admitted.sendable_message,
+            SendableMessage::MiddleAbrupt(order())
+        );
+    }
+
+    #[test]
+    fn a_named_target_no_faculty_holds_is_an_unknown_faculty_answered_as_such() {
+        let (_fixture, nexus, _alpha, _beta) = named_world();
+        let target = Target::Named(name("Audit.Trial"));
+        let request = targeted(target.clone());
+        match request.admitted(&SendWay::Send, nexus.store.as_ref()) {
+            Err(Unadmitted::UnknownFaculty(unknown)) => {
+                assert_eq!(unknown, target);
+                assert_eq!(
+                    Unadmitted::UnknownFaculty(unknown).output(),
+                    Output::UnknownFaculty(target)
+                );
+            }
+            Err(Unadmitted::Store(error)) => panic!("the store was unreadable: {error}"),
+            Ok(_) => panic!("a name no faculty holds is not admitted"),
+        }
+    }
+
+    #[test]
+    fn an_addressed_target_no_faculty_holds_is_admitted_to_that_address() {
+        let (_fixture, nexus, _alpha, _beta) = named_world();
+        let stray = stray_address();
+        let request = targeted(Target::Addressed(stray.clone()));
+        let Ok(admitted) = request.admitted(&SendWay::Interrupt, nexus.store.as_ref()) else {
+            panic!("an Address is admitted as itself")
+        };
+        assert_eq!(admitted.address, stray);
+        assert_eq!(
+            admitted.sendable_message,
+            SendableMessage::HardAbrupt(order())
+        );
+    }
+
+    #[test]
+    fn a_sender_whose_faculty_has_a_name_reads_named_and_an_unnamed_one_addressed() {
+        let (_fixture, nexus, alpha, beta) = named_world();
+        assert_eq!(
+            nexus.store.addressed_sender(&beta),
+            MessageSender::Named(name("Design.Trial"))
+        );
+        assert_eq!(
+            nexus.store.addressed_sender(&alpha),
+            MessageSender::Addressed(alpha.clone())
+        );
+    }
+}

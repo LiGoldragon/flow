@@ -484,7 +484,10 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         use crate::store::kept_answer::RoutesAnswers;
         let refused = |rejection| Output::AnswerRejected(rejection);
         match self.store.kept_answer(request_id) {
-            Ok(Some(kept)) => return Output::Answered(kept.visible_native_input),
+            Ok(Some(kept)) => {
+                use crate::message_projection::ProjectsReading;
+                return Output::Answered(kept.visible_native_input.reading(self.store.as_ref()));
+            }
             Ok(None) => {}
             Err(_) => return refused(AnswerRejection::StoreRefused),
         }

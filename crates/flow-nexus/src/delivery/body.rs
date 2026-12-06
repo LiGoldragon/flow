@@ -124,6 +124,24 @@ impl RendersNativeContent for signal_flow::VisibleRequest {
     }
 }
 
+impl RendersNativeContent for signal_flow::Reading {
+    fn native_content(&self) -> String {
+        use signal_flow::Reading;
+        match self {
+            Reading::Order(value) => value.string.clone(),
+            Reading::Question(value) => value.string.clone(),
+            Reading::Notice(value) => value.string.clone(),
+            Reading::Result(value) => value.string.clone(),
+            Reading::Done(value) => value.string.clone(),
+            Reading::Reminder(value) => value.string.clone(),
+            Reading::Task(value) => format!("Task, {} minutes:\n{}", value.minutes.0, value.string),
+            Reading::Living(value) => LivingWords(&value.context, &value.verbatim).text(),
+            Reading::PriorResult(value) => value.string.clone(),
+            Reading::PriorDone(value) => value.string.clone(),
+        }
+    }
+}
+
 impl RendersNativeContent for signal_flow::DeliveredMessage {
     fn native_content(&self) -> String {
         match self {
@@ -159,12 +177,13 @@ impl RendersPaneText for Message {
     fn pane_text(&self) -> PaneText {
         PaneText {
             text: match &self.letter().content {
-                Content::Waking(inputs) => match inputs.as_slice() {
+                Content::Waking(readings) => match readings.as_slice() {
                     [] => String::new(),
-                    [input] => input.datomize(Vec::new()).protosize().compact(),
-                    _ => inputs.datomize(Vec::new()).protosize().compact(),
+                    [reading] => reading.datomize(Vec::new()).protosize().compact(),
+                    _ => readings.datomize(Vec::new()).protosize().compact(),
                 },
-                _ => self.datomize(Vec::new()).protosize().compact(),
+                // No priority is shown: the head decides only how hard it arrives.
+                _ => self.letter().datomize(Vec::new()).protosize().compact(),
             },
         }
     }
@@ -233,9 +252,9 @@ impl ReadsContent for Content {
     /// when the psyche's own words are.
     fn is_empty(&self) -> bool {
         match self {
-            Content::Waking(inputs) => inputs
+            Content::Waking(readings) => readings
                 .iter()
-                .all(|input| input.delivered_message.native_content().trim().is_empty()),
+                .all(|reading| reading.native_content().trim().is_empty()),
             Content::Text(text) => text.trim().is_empty(),
             Content::Living(living) => living.verbatim.0.trim().is_empty(),
         }
@@ -243,9 +262,9 @@ impl ReadsContent for Content {
 
     fn strings(&self) -> Vec<String> {
         match self {
-            Content::Waking(inputs) => inputs
+            Content::Waking(readings) => readings
                 .iter()
-                .map(|input| input.delivered_message.native_content())
+                .map(|reading| reading.native_content())
                 .collect(),
             Content::Text(text) => vec![text.clone()],
             Content::Living(living) => {
@@ -319,7 +338,7 @@ mod tests {
     use super::{RecognizesLetter, RendersPaneText, VetsBody};
     use crate::composition::RendersQueuedWork;
     use crate::delivery::body::ShowsPaneText;
-    use crate::message_projection::ProjectsQueueEntry;
+    use crate::message_projection::{NameDirectory, ProjectsReading};
     use crate::store::delivery::DefaultsHarnessProfile;
     use meta_signal_flow::{BodyRefusal, Content, Letter, Living_Data, Message};
     use signal_flow::HarnessKind;
@@ -336,12 +355,12 @@ mod tests {
     }
 
     #[test]
-    fn the_pane_text_begins_with_the_priority_head() {
+    fn a_letter_is_typed_without_its_priority() {
         assert_eq!(
             soft("Stage 1 is deployed; run the tier tests.")
                 .pane_text()
                 .as_str(),
-            "Soft.{ Notification Text.«Stage 1 is deployed; run the tier tests.» }"
+            "{ Notification Text.«Stage 1 is deployed; run the tier tests.» }"
         );
         let hard = Message::HardAbrupt(Letter {
             visible_sender: signal_flow::VisibleSender::Notification,
@@ -350,7 +369,7 @@ mod tests {
         assert!(
             hard.pane_text()
                 .as_str()
-                .starts_with("HardAbrupt.{ Notification ")
+                .starts_with("{ Notification Text.«/compact» }")
         );
     }
 
@@ -416,17 +435,17 @@ mod tests {
                     delivery: flow_ethos::Delivery::Wake,
                     message: input.message.clone(),
                 }
-                .visible_input(&signal_flow::Address {
-                    aspect: signal_flow::Aspect::Psyche,
-                    topic: flow_ethos::Topic("flow".into()),
-                    model: signal_flow::Model::Opus,
-                }),
+                .reading(&NameDirectory(Vec::new())),
             ]),
         });
         let typed = message.pane_text();
-        assert!(typed.as_str().starts_with("{ Sender.{ Psyche flow Opus } "));
+        assert!(
+            typed.as_str().starts_with("Task.{ { Psyche flow Opus } test 40 «keep "),
+            "{}",
+            typed.as_str()
+        );
         assert_eq!(
-            Potential::<signal_flow::VisibleNativeInput>::from(typed.as_str().to_owned())
+            Potential::<signal_flow::Reading>::from(typed.as_str().to_owned())
                 .actualize(&mut budget())
                 .unwrap(),
             match &message {
@@ -453,29 +472,18 @@ mod tests {
             delivery: flow_ethos::Delivery::Queue,
             message: input.message,
         });
-        let cohort = entries.prompt_text(&signal_flow::Address {
-            aspect: signal_flow::Aspect::Psyche,
-            topic: flow_ethos::Topic("flow".into()),
-            model: signal_flow::Model::Opus,
-        });
-        assert!(cohort.starts_with("[ { "));
+        let readings = entries
+            .iter()
+            .map(|entry| entry.reading(&NameDirectory(Vec::new())))
+            .collect::<Vec<_>>();
+        let cohort = readings.prompt_text();
+        assert!(cohort.starts_with("[ Task.{ { Psyche flow Opus } test 40 "), "{cohort}");
+        assert!(cohort.ends_with(" Notice.{ Flow test n } ]"), "{cohort}");
         assert_eq!(
-            Potential::<Vec<signal_flow::VisibleNativeInput>>::from(cohort)
+            Potential::<Vec<signal_flow::Reading>>::from(cohort)
                 .actualize(&mut budget())
                 .unwrap(),
-            entries
-                .iter()
-                .map(|entry| {
-                    crate::message_projection::ProjectsQueueEntry::visible_input(
-                        entry,
-                        &signal_flow::Address {
-                            aspect: signal_flow::Aspect::Psyche,
-                            topic: flow_ethos::Topic("flow".into()),
-                            model: signal_flow::Model::Opus,
-                        },
-                    )
-                })
-                .collect::<Vec<_>>()
+            readings
         );
     }
 
@@ -494,11 +502,7 @@ mod tests {
                             text.into(),
                         )),
                     }
-                    .visible_input(&signal_flow::Address {
-                        aspect: signal_flow::Aspect::Psyche,
-                        topic: flow_ethos::Topic("flow".into()),
-                        model: signal_flow::Model::Opus,
-                    }),
+                    .reading(&NameDirectory(Vec::new())),
                 ]),
             })
         };
@@ -559,7 +563,7 @@ mod tests {
 
     #[test]
     fn keys_are_refused_at_their_offset_in_the_pane_text() {
-        let head = "Soft.{ Notification Text.«".len() as i64;
+        let head = "{ Notification Text.«".len() as i64;
         for (text, at) in [
             // Each text holds a space, so it is rendered in guillemets.
             ("a \u{1b}b", 2),

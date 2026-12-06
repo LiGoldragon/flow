@@ -3,7 +3,7 @@
 //! never started by that work.
 
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
-use crate::composition::{ComposesLaunch, RendersQueuedWork};
+use crate::composition::ComposesLaunch;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::operation::{Operation, Outcome};
 use crate::herdr::launch::ChecksComposedLaunch;
@@ -990,18 +990,18 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         depth: 0,
         maximum_depth: 1024,
     };
-    let inputs = Potential::<Vec<signal_flow::VisibleNativeInput>>::from(typed.clone())
+    let inputs = Potential::<Vec<signal_flow::Reading>>::from(typed.clone())
         .actualize(&mut budget)
         .unwrap_or_else(|error| panic!("{typed}: {error:?}"));
-    use crate::message_projection::ProjectsQueueEntry;
+    use crate::message_projection::{NameDirectory, ProjectsReading};
     let expected = cohort
         .iter()
-        .map(|entry| entry.visible_input(&address(Model::Sol)))
+        .map(|entry| entry.reading(&NameDirectory(Vec::new())))
         .collect::<Vec<_>>();
     assert_eq!(inputs, expected, "{typed}");
     assert_eq!(
         typed,
-        cohort.prompt_text(&address(Model::Sol)),
+        super::prompt_of(&cohort),
         "the receipt text is what was typed"
     );
 }
@@ -1093,7 +1093,7 @@ fn a_resting_seat_with_work_queued_is_handed_the_oldest_request_and_stays_awake(
         Request::Result(flow_ethos::ResultPayload::Historical("second".into())),
     ]
     .unsent();
-    let expected_prompt = queued.clone().prompt_text(&address(Model::Sol));
+    let expected_prompt = super::prompt_of(&queued);
     fixture.nexus.store.seed_metaflow(Metaflow {
         address: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),

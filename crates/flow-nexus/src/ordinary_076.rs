@@ -92,7 +92,7 @@ impl ProjectsOldOutput for current::Output {
                 Started, Refreshed, RecipientResolved, Replaced, LaunchInspected, AgentObserved,
                 CallerResolved, SendAccepted, Current, Sent, SendsObserved, SendChanged,
                 DeliveriesObserved, Drained, LaunchPending, Rehearsed, Kept, Dropped, Glanced,
-                Handover, Queues, Hot, Answered, SendsSnapshotted, StartAmbiguous, StartRejected,
+                Handover, Queues, Hot, SendsSnapshotted, StartAmbiguous, StartRejected,
                 RehearseRejected, RefreshRejected, RecipientResolutionRejected, StopRejected,
                 ReplaceRejected, LaunchStatusRejected, CallerResolutionRejected, RetirementObserved,
                 RetirementChanged, RetirementObservationFailed, Refused, SendRefused, Failed,
@@ -104,7 +104,7 @@ impl ProjectsOldOutput for current::Output {
             ];
             projected: [];
             kept: [];
-            absent: [SentSeveral];
+            absent: [SentSeveral, Answered, UnknownFaculty];
         ))
     }
 }

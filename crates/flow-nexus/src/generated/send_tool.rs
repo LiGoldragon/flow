@@ -24,17 +24,16 @@ pub struct Body(pub String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum SendPriority {
-    HardAbrupt,
-    MiddleAbrupt,
-    Soft,
+pub enum SendWay {
+    Send,
+    Interrupt,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct SendArguments {
     pub target: Target,
-    pub send_priority: SendPriority,
+    pub send_way: SendWay,
     pub send_kind: SendKind,
     pub body: Body,
 }

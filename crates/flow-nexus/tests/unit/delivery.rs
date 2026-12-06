@@ -272,13 +272,14 @@ fn ordinary_send_to_working_codex(
         .expect("recipient metaflow");
     let cohort = metaflow.queue.0;
     assert_eq!(cohort.len(), 1);
+    use crate::message_projection::{NameDirectory, ProjectsReading};
     let visible_sender = cohort[0].visible_input(&address).visible_sender;
     let text = meta_signal_flow::Message::MiddleAbrupt(meta_signal_flow::Letter {
         visible_sender,
         content: Content::Waking(
             cohort
                 .iter()
-                .map(|entry| entry.visible_input(&address))
+                .map(|entry| entry.reading(&NameDirectory(Vec::new())))
                 .collect(),
         ),
     })

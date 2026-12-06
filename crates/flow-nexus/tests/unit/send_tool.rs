@@ -121,7 +121,6 @@ fn send_request(
                     "topic": to.topic.0,
                     "model": format!("{:?}", to.model)
                 },
-            "priority": "Soft",
             "kind": kind,
                 "body": body
             }
@@ -140,7 +139,6 @@ pub(super) fn tool_call(thread: &str, call: &str, body: &str) -> ToolCall {
         arguments: crate::generated::send_tool::Arguments(
             serde_json::json!({
                 "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
-                "priority": "Soft",
                 "kind": "Order",
                 "body": body
             })
@@ -981,19 +979,35 @@ fn a_call_key_recorded_with_other_content_is_refused() {
 }
 
 #[test]
-fn dynamic_send_requires_priority() {
-    use crate::generated::send_tool::{ReadsSendArguments, SendPriority};
+fn dynamic_send_way_is_optional_and_a_priority_is_refused() {
+    use crate::generated::send_tool::{ReadsSendArguments, SendWay};
 
-    let explicit = tool_call(THREAD_A, "explicit", "typed admission");
-    let arguments = explicit.send_arguments().expect("priority is valid");
-    assert_eq!(arguments.send_priority, SendPriority::Soft);
+    let plain = tool_call(THREAD_A, "plain", "typed admission");
+    let arguments = plain.send_arguments().expect("a call without a way is valid");
+    assert_eq!(arguments.send_way, SendWay::Send);
 
-    let mut old_shape = explicit;
+    let mut interrupting = plain.clone();
+    interrupting.arguments = crate::generated::send_tool::Arguments(
+        serde_json::json!({
+            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "way": "Interrupt",
+            "kind": "Order",
+            "body": "stop now"
+        })
+        .to_string(),
+    );
+    assert_eq!(
+        interrupting.send_arguments().expect("Interrupt is a way").send_way,
+        SendWay::Interrupt
+    );
+
+    let mut old_shape = plain;
     old_shape.arguments = crate::generated::send_tool::Arguments(
         serde_json::json!({
             "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "priority": "Soft",
             "kind": "Order",
-            "body": "old implicit policy"
+            "body": "old priority"
         })
         .to_string(),
     );
@@ -1017,7 +1031,6 @@ fn the_declared_result_shape_names_and_requires_the_request_id_the_parser_reads(
     result.arguments = crate::generated::send_tool::Arguments(
         serde_json::json!({
             "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
-            "priority": "Soft",
             "kind": "Result",
             "body": "reviewed",
             "request": "a001"
@@ -1035,19 +1048,19 @@ fn the_declared_result_shape_names_and_requires_the_request_id_the_parser_reads(
     for malformed in [
         serde_json::json!({
             "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
-            "priority": "Soft", "kind": "Result", "body": "missing id"
+            "kind": "Result", "body": "missing id"
         }),
         serde_json::json!({
             "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
-            "priority": "Soft", "kind": "Result", "body": "wrong id", "request": 1
+            "kind": "Result", "body": "wrong id", "request": 1
         }),
         serde_json::json!({
             "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
-            "priority": "Soft", "kind": "Order", "body": "extra id", "request": "a001"
+            "kind": "Order", "body": "extra id", "request": "a001"
         }),
         serde_json::json!({
             "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
-            "priority": "Soft", "kind": "Result", "body": "extra field",
+            "kind": "Result", "body": "extra field",
             "request": "a001", "unknown": true
         }),
     ] {
@@ -1056,7 +1069,7 @@ fn the_declared_result_shape_names_and_requires_the_request_id_the_parser_reads(
     }
 }
 
-/// Every priority is Down for a tool call to a seat with no running flow.
+/// Every way is Down for a tool call to a seat with no running flow.
 #[test]
 fn dynamic_send_to_a_down_seat_keeps_nothing() {
     use crate::store::counters::ConfiguresCounters;
@@ -1067,12 +1080,12 @@ fn dynamic_send_to_a_down_seat_keeps_nothing() {
     let store = &fixture.nexus.store;
     let before = store.counters().unwrap();
 
-    for priority in ["HardAbrupt", "MiddleAbrupt", "Soft"] {
-        let mut call = tool_call(THREAD_A, priority, "not retained");
+    for way in ["Send", "Interrupt"] {
+        let mut call = tool_call(THREAD_A, way, "not retained");
         call.arguments = crate::generated::send_tool::Arguments(
             serde_json::json!({
                 "target": { "aspect": "Mind", "topic": "flow", "model": "Sol" },
-                "priority": priority,
+                "way": way,
                 "kind": "Order",
                 "body": "not retained"
             })
@@ -1342,7 +1355,6 @@ fn a_call_to_a_topic_that_is_not_camel_case_is_refused_as_written() {
         call.arguments = crate::generated::send_tool::Arguments(
             serde_json::json!({
                 "target": { "aspect": "Mind", "topic": topic, "model": "Sol" },
-                "priority": "Soft",
                 "kind": "Order",
                 "body": "x"
             })
@@ -1944,7 +1956,6 @@ fn walk(root: &Path) -> Vec<PathBuf> {
 /// the recipient are absent.
 #[test]
 fn a_queued_request_is_rendered_as_its_datom_in_one_vector() {
-    use crate::composition::RendersQueuedWork;
     let queue = [
         queue_entry("render-1", sent(sender_a(), "Carry on.")),
         QueueEntry {
@@ -1955,12 +1966,11 @@ fn a_queued_request_is_rendered_as_its_datom_in_one_vector() {
             message: Message::Soft(Request::Notice("kept".into())),
         },
     ];
-    let prompt = queue.prompt_text(&seat_at());
+    let prompt = super::prompt_of(&queue);
     assert_eq!(
         prompt,
-        "[ { Sender.{ Mind alpha Luna } Soft.Order.{ test «Carry on.» } } { Unknown Soft.Notice.{ test kept } } ]"
+        "[ Order.{ { Mind alpha Luna } test «Carry on.» } Notice.{ Unknown test kept } ]"
     );
-    assert_eq!(prompt.matches("Sender.").count(), 1);
     assert!(!prompt.contains("{ Mind flow Sol }"));
     assert!(!prompt.contains("logical-delivery-"));
 }

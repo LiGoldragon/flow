@@ -432,10 +432,15 @@ fn send_several_round_trips_through_the_cli() {
         let [Sending::ToOne(first), Sending::ToSeveral(rest)] = sending.as_slice() else {
             panic!("wrong sending shapes");
         };
-        assert_eq!(first.address.topic.0, "target");
-        let [down, invalid] = rest.address_vector.as_slice() else {
-            panic!("wrong address count");
+        let addressed = |target: &signal_flow::Target| match target {
+            signal_flow::Target::Addressed(address) => address.clone(),
+            signal_flow::Target::Named(role) => panic!("the CLI wrote a name: {role:?}"),
         };
+        assert_eq!(addressed(&first.target).topic.0, "target");
+        let [down, invalid] = rest.target_vector.as_slice() else {
+            panic!("wrong target count");
+        };
+        let (down, invalid) = (addressed(down), addressed(invalid));
         assert_eq!(down.topic.0, "absent");
         assert_eq!(invalid.topic.0, "BadTopic");
         let reply = Output::SentSeveral(vec![
@@ -452,7 +457,7 @@ fn send_several_round_trips_through_the_cli() {
         &config,
         &root.path().join("unused.sock"),
         &[
-            "SendSeveral.[ ToOne.{ { Mind target Sol } Soft.Notice.«first» } ToSeveral.{ [ { Mind absent Sol } { Mind BadTopic Sol } ] Soft.Notice.«second» } ]",
+            "SendSeveral.[ ToOne.{ { Mind target Sol } Notice.«first» } ToSeveral.{ [ { Mind absent Sol } { Mind BadTopic Sol } ] Notice.«second» } ]",
         ],
     );
     assert!(result.status.success(), "{result:?}");
@@ -526,11 +531,9 @@ fn the_configured_endpoint_is_the_only_place_used() {
         model: signal_flow::Model::Opus,
     };
     let current = Input::Current(address.clone());
-    let send = Input::Send(signal_flow::SendRequest {
-        address: address.clone(),
-        sendable_message: signal_flow::SendableMessage::Soft(
-            signal_flow::SendableRequest::Notice("configured endpoint only".into())
-        ),
+    let send = Input::Send(signal_flow::TargetedRequest {
+        target: signal_flow::Target::Addressed(address.clone()),
+        sendable_request: signal_flow::SendableRequest::Notice("configured endpoint only".into()),
     });
     for (datom, request, local, expected) in [
         (
@@ -549,7 +552,7 @@ fn the_configured_endpoint_is_the_only_place_used() {
             "Current.{ Psyche assistance Opus }", current, None, None,
         ),
         (
-            "Send.{ { Psyche assistance Opus } Soft.Notice.«configured endpoint only» }",
+            "Send.{ { Psyche assistance Opus } Notice.«configured endpoint only» }",
             send,
             Some(Output::Down(address)),
             Some("Down.{ Psyche assistance Opus }"),

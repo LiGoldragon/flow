@@ -2728,13 +2728,14 @@ impl DrainsHeldSeats for RunningNexus {
                     return Outcome::WaitingForTurn(response_input.logical_delivery_id.clone());
                 }
             }
-            // One Waking carries the whole cohort, every input under its own id,
-            // sender and priority. Every priority uses the same pane delivery;
-            // only a cohort containing HardAbrupt interrupts a working seat.
-            use crate::message_projection::ProjectsQueueEntry;
+            // One Waking carries the whole cohort, each a Reading under its own
+            // id and sender, no priority shown. Every priority uses the same
+            // pane delivery; only a cohort containing HardAbrupt interrupts a
+            // working seat.
+            use crate::message_projection::{ProjectsQueueEntry, ProjectsReading};
             let waking = cohort
                 .iter()
-                .map(|entry| entry.visible_input(&address))
+                .map(|entry| entry.reading(self.store.as_ref()))
                 .collect::<Vec<_>>();
             let visible_sender = oldest.visible_input(&address).visible_sender;
             let letter = meta_signal_flow::Letter {

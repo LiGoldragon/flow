@@ -49,7 +49,7 @@ pub struct Order_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Result_Data {
-    pub logical_delivery_id: crate::LogicalDeliveryId,
+    pub delivery_id: crate::DeliveryId,
     pub string: String,
 }
 #[rustfmt::skip]
@@ -74,7 +74,7 @@ pub enum Message {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct NativeInput {
-    pub logical_delivery_id: crate::LogicalDeliveryId,
+    pub delivery_id: crate::DeliveryId,
     pub sender: Sender,
     pub message: Message,
 }
@@ -86,7 +86,7 @@ pub struct Waking(pub std::vec::Vec<NativeInput>);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct QueueEntry {
-    pub logical_delivery_id: crate::LogicalDeliveryId,
+    pub delivery_id: crate::DeliveryId,
     pub sender: Sender,
     pub delivery: crate::Delivery,
     pub message: Message,

@@ -229,7 +229,7 @@ pub enum Outcome {
     Composed(signal_flow::ComposedLaunch),
     Reserved(Reserved_Data),
     Recorded,
-    ContextWarningAdmitted(signal_flow::LogicalDeliveryId),
+    ContextWarningAdmitted(signal_flow::DeliveryId),
     ContextWarningUnchanged,
     Registered(signal_flow::FlowNode),
     Started(signal_flow::Launched),
@@ -242,7 +242,7 @@ pub enum Outcome {
     Released,
     Woken(signal_flow::FlowId),
     Drained(std::vec::Vec<signal_flow::QueueEntry>),
-    AwaitingReceipt(signal_flow::LogicalDeliveryId),
-    WaitingForTurn(signal_flow::LogicalDeliveryId),
+    AwaitingReceipt(signal_flow::DeliveryId),
+    WaitingForTurn(signal_flow::DeliveryId),
     Failed(Failed_Data),
 }

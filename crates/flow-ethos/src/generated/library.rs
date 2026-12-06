@@ -98,7 +98,7 @@ pub struct RequestId(pub String);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ResultPayload_Answered_Data {
-    pub logical_delivery_id: LogicalDeliveryId,
+    pub delivery_id: DeliveryId,
     pub request_id: RequestId,
     pub string: String,
 }
@@ -113,7 +113,7 @@ pub enum ResultPayload {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct DonePayload_Answered_Data {
-    pub logical_delivery_id: LogicalDeliveryId,
+    pub delivery_id: DeliveryId,
     pub request_id: RequestId,
     pub string: String,
 }
@@ -121,7 +121,7 @@ pub struct DonePayload_Answered_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Historical_Data {
-    pub logical_delivery_id: LogicalDeliveryId,
+    pub delivery_id: DeliveryId,
     pub string: String,
 }
 #[rustfmt::skip]
@@ -159,9 +159,9 @@ pub enum Request {
     Reminder(Reminder_Data),
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct LogicalDeliveryId(pub String);
+pub struct DeliveryId(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -186,6 +186,10 @@ pub enum CodexServer {
     Second,
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct Faculty(pub crate::Role);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct FacultyId(pub String);
@@ -196,10 +200,10 @@ pub struct Former(pub std::vec::Vec<crate::Role>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Faculty {
+pub struct FacultyDirectoryEntry {
     pub faculty_id: FacultyId,
     pub address: Address,
-    pub role_option: std::option::Option<crate::Role>,
+    pub role: crate::Role,
     pub former: Former,
     pub model: Model,
     pub codex_server_option: std::option::Option<CodexServer>,
@@ -247,7 +251,7 @@ pub enum SentBy {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct QueueEntry {
-    pub logical_delivery_id: LogicalDeliveryId,
+    pub delivery_id: DeliveryId,
     pub request_id: RequestId,
     pub sent_by: SentBy,
     pub delivery: crate::Delivery,
@@ -257,7 +261,7 @@ pub struct QueueEntry {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct NativeInput {
-    pub logical_delivery_id: LogicalDeliveryId,
+    pub delivery_id: DeliveryId,
     pub sent_by: SentBy,
     pub message: crate::Message,
 }

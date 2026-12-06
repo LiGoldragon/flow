@@ -161,7 +161,7 @@ pub struct WarningStageProgress {
 pub enum WarningStageState {
     Unreached,
     Passed,
-    Admitted(signal_flow::LogicalDeliveryId),
+    Admitted(signal_flow::DeliveryId),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -238,7 +238,7 @@ pub struct StoredHandoverConfiguration {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct StoredMetaflow {
-    pub metaflow: signal_flow::Metaflow,
+    pub metaflow: flow_ethos::Metaflow,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -462,7 +462,7 @@ pub struct StoredHeartbeatStanding {
     pub latest_working_complete: LatestWorkingComplete,
     pub latest_sent: LatestSent,
     pub latest_queue: LatestQueue,
-    pub logical_delivery_id_option: std::option::Option<signal_flow::LogicalDeliveryId>,
+    pub delivery_id_option: std::option::Option<signal_flow::DeliveryId>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -484,7 +484,7 @@ pub enum LeaseStep {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct PaneLease {
-    pub delivery_id: meta_signal_flow::DeliveryId,
+    pub typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey,
     pub flow_id: signal_flow::FlowId,
     pub herdr_pane_id: signal_flow::HerdrPaneId,
     pub lease_step: LeaseStep,
@@ -516,7 +516,7 @@ pub struct DeliverCall {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct LogicalDeliveryPurpose {
-    pub logical_delivery_id: signal_flow::LogicalDeliveryId,
+    pub delivery_id: signal_flow::DeliveryId,
     pub address: signal_flow::Address,
     pub delivery_purpose: DeliveryPurpose,
 }
@@ -557,9 +557,9 @@ pub struct LogicalDeliveryEvent {
     pub delivery_snapshot: signal_flow::DeliverySnapshot,
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct InputDeliveryId(pub String);
+pub struct InputDeliveryId(pub signal_flow::DeliveryId);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -587,14 +587,25 @@ pub struct SimplifiedReplyBinding {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum RequestClosure {
     Open,
-    Answered(signal_flow::LogicalDeliveryId),
+    Answered(signal_flow::DeliveryId),
+    Kept,
+    Cancelled,
+    Closed,
+    Unsent,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum RequestBinding {
+    Delivered(signal_flow::DeliveryId),
+    Scheduled,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct RequestIdBinding {
     pub request_id: signal_flow::RequestId,
-    pub logical_delivery_id: signal_flow::LogicalDeliveryId,
+    pub request_binding: RequestBinding,
     pub request_closure: RequestClosure,
 }
 #[rustfmt::skip]
@@ -748,7 +759,7 @@ pub struct AddressAttempt {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ByLogicalDelivery_Data {
-    pub logical_delivery_id: signal_flow::LogicalDeliveryId,
+    pub delivery_id: signal_flow::DeliveryId,
     pub queue_attempt_id: meta_signal_flow::QueueAttemptId,
 }
 #[rustfmt::skip]
@@ -966,7 +977,7 @@ pub struct OrderedReplacement {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Reminder {
-    pub logical_delivery_id: signal_flow::LogicalDeliveryId,
+    pub delivery_id: signal_flow::DeliveryId,
     pub address: signal_flow::Address,
     pub recipient: Recipient,
     pub minutes: flow_ethos::Minutes,
@@ -1027,7 +1038,7 @@ pub struct UndecodableRecord {
 pub struct AddressHold {
     pub flow_id: signal_flow::FlowId,
     pub address: signal_flow::Address,
-    pub metaflow_option: std::option::Option<signal_flow::Metaflow>,
+    pub metaflow_option: std::option::Option<flow_ethos::Metaflow>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1097,7 +1108,7 @@ pub struct CurrentSeat {
 pub struct FreshLaunchCohort {
     pub address: signal_flow::Address,
     pub launch_request_id: signal_flow::LaunchRequestId,
-    pub logical_delivery_id_vector: std::vec::Vec<signal_flow::LogicalDeliveryId>,
+    pub delivery_id_vector: std::vec::Vec<signal_flow::DeliveryId>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1152,7 +1163,7 @@ pub struct Closer(pub std::option::Option<signal_flow::Process>);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ClosedRequest {
-    pub logical_delivery_id: signal_flow::LogicalDeliveryId,
+    pub request_binding: RequestBinding,
     pub request_id: signal_flow::RequestId,
     pub closer: Closer,
 }

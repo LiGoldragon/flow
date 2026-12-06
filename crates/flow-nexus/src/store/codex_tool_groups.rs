@@ -5,28 +5,24 @@
 //! Amend Add and Remove; each named group's settings become entries of the
 //! thread's config at the app-server and `-c` words of its TUI.
 //!
-//! The six Codex leave-outs of the ordinary contract are retired words:
-//! each is read as the group of its name. On the first open of a store with
-//! these families, those six groups are written once with the settings the
-//! code held before them; from then on they are configuration like any
-//! other, changed or removed by Configure.
-//!
 //! A launch's thread keeps the settings it was first opened with, pinned
 //! under its launch request id: a restart or resume takes them again, and a
 //! Configure reaches a permaflow at its next fresh launch.
 //!
-//! Four additive families, none of them re-keying anything: the groups by
-//! name, the groups each permaflow leaves out by its Address, one row
-//! recording that the retired groups were written, and the pins.
+//! Three additive families, none of them re-keying anything: the groups by
+//! name, the groups each permaflow leaves out by its Address, and the pins.
+//! A fresh store holds no groups: a group exists only as a
+//! Configure.CodexToolGroup writes it, and a launch takes the settings of the
+//! groups its permaflow names alone.
 
 use super::{
     ConfigurationCommit, EngineRecord, FamilyName, FlowStore, MemoryDefinition, MemoryVersion,
     MetaConfigurationTables, QueryPlan, ReadsFlowMemory, RecordKey, SchemaHash, StoreError,
     TableDescriptor, TableName, WritingEngine,
 };
-use flow_ethos::{CodexSetting, CodexSettingKey, CodexSettingValue, CodexToolGroup, CodexToolGroupName};
+use flow_ethos::{CodexSetting, CodexSettingValue, CodexToolGroup, CodexToolGroupName};
 use meta_signal_flow::{CodexToolGroupsLeftOut, ConfigureRefusal};
-use signal_flow::{Address, HarnessKind, LeaveOut, LeaveOuts};
+use signal_flow::{Address, HarnessKind};
 
 pub(super) const TABLE: &str = "flow_nexus_meta_codex_tool_groups";
 pub(super) const FAMILY: &str = "flow-nexus-meta-codex-tool-groups";
@@ -34,9 +30,6 @@ pub(super) const SCHEMA: &str = "flow-nexus-meta-codex-tool-groups-v1";
 pub(super) const LEFT_OUT_TABLE: &str = "flow_nexus_meta_codex_tool_groups_left_out";
 pub(super) const LEFT_OUT_FAMILY: &str = "flow-nexus-meta-codex-tool-groups-left-out";
 pub(super) const LEFT_OUT_SCHEMA: &str = "flow-nexus-meta-codex-tool-groups-left-out-v1";
-pub(super) const RETIRED_TABLE: &str = "flow_nexus_meta_codex_tool_groups_retired";
-pub(super) const RETIRED_FAMILY: &str = "flow-nexus-meta-codex-tool-groups-retired";
-pub(super) const RETIRED_SCHEMA: &str = "flow-nexus-meta-codex-tool-groups-retired-v1";
 pub(super) const PIN_TABLE: &str = "flow_nexus_codex_setting_pins";
 pub(super) const PIN_FAMILY: &str = "flow-nexus-codex-setting-pins";
 pub(super) const PIN_SCHEMA: &str = "flow-nexus-codex-setting-pins-v1";
@@ -82,29 +75,6 @@ impl MemoryDefinition for StoredCodexToolGroupsLeftOut {
 
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(LEFT_OUT_SCHEMA)
-    }
-}
-
-/// The one row whose presence records that the retired groups were
-/// written, so a group removed by Configure is not written again.
-#[derive(Clone, Debug, PartialEq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-pub(crate) struct StoredRetiredGroupsWritten {
-    pub(crate) groups: Vec<CodexToolGroupName>,
-}
-
-impl EngineRecord for StoredRetiredGroupsWritten {
-    fn record_key(&self) -> RecordKey {
-        RecordKey::new(RETIRED_FAMILY)
-    }
-}
-
-impl MemoryDefinition for StoredRetiredGroupsWritten {
-    fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
-    }
-
-    fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label(RETIRED_SCHEMA)
     }
 }
 
@@ -162,85 +132,6 @@ impl DescribesCodexToolGroupTables for StoredCodexSettingsPin {
         )
     }
 }
-
-impl DescribesCodexToolGroupTables for StoredRetiredGroupsWritten {
-    fn descriptor() -> TableDescriptor<Self> {
-        TableDescriptor::new(
-            TableName::new(RETIRED_TABLE),
-            FamilyName::new(RETIRED_FAMILY),
-            Self::schema_hash(),
-        )
-    }
-}
-
-/// A retired Codex leave-out of the ordinary contract, read as the group of
-/// its name. The settings are the ones the code held before the groups were
-/// configuration, written once into the store and never read from here
-/// again.
-pub(crate) trait ReadsRetiredCodexLeaveOut {
-    fn retired_group_name(&self) -> Option<CodexToolGroupName>;
-    fn retired_group(&self) -> Option<CodexToolGroup>;
-}
-
-impl ReadsRetiredCodexLeaveOut for LeaveOut {
-    fn retired_group_name(&self) -> Option<CodexToolGroupName> {
-        self.retired_group().map(|group| group.codex_tool_group_name)
-    }
-
-    fn retired_group(&self) -> Option<CodexToolGroup> {
-        let off = |key: &str| CodexSetting {
-            codex_setting_key: CodexSettingKey(key.into()),
-            codex_setting_value: CodexSettingValue::Boolean(false),
-        };
-        let empty = |key: &str| CodexSetting {
-            codex_setting_key: CodexSettingKey(key.into()),
-            codex_setting_value: CodexSettingValue::Text(String::new()),
-        };
-        let (name, settings) = match self {
-            LeaveOut::CodexSkillListing => ("SkillListing", vec![off("skills.include_instructions")]),
-            LeaveOut::CodexAgentsMd => (
-                "AgentsMd",
-                vec![CodexSetting {
-                    codex_setting_key: CodexSettingKey("project_doc_max_bytes".into()),
-                    codex_setting_value: CodexSettingValue::Integer(0),
-                }],
-            ),
-            LeaveOut::CodexCollaborationMode => (
-                "CollaborationMode",
-                vec![off("include_collaboration_mode_instructions")],
-            ),
-            LeaveOut::CodexEnvironmentContext => {
-                ("EnvironmentContext", vec![off("include_environment_context")])
-            }
-            LeaveOut::CodexPermissions => {
-                ("Permissions", vec![off("include_permissions_instructions")])
-            }
-            LeaveOut::CodexDeveloperInstructions => (
-                "DeveloperInstructions",
-                vec![
-                    empty("developer_instructions"),
-                    empty("features.multi_agent_v2.root_agent_usage_hint_text"),
-                    empty("features.multi_agent_v2.multi_agent_mode_hint_text"),
-                ],
-            ),
-            _ => return None,
-        };
-        Some(CodexToolGroup {
-            codex_tool_group_name: CodexToolGroupName(name.into()),
-            codex_setting_vector: settings,
-        })
-    }
-}
-
-/// Every retired Codex leave-out.
-const RETIRED: [LeaveOut; 6] = [
-    LeaveOut::CodexSkillListing,
-    LeaveOut::CodexAgentsMd,
-    LeaveOut::CodexCollaborationMode,
-    LeaveOut::CodexEnvironmentContext,
-    LeaveOut::CodexPermissions,
-    LeaveOut::CodexDeveloperInstructions,
-];
 
 /// A setting as the harness takes it: a TOML literal in a TUI `-c` word, a
 /// JSON value in the app-server's config map.
@@ -328,15 +219,10 @@ impl ReadsCodexToolGroupRows for FlowStore {
 
 /// What a launch and the meta socket ask of the groups.
 pub(crate) trait ReadsCodexToolGroups {
-    /// The settings a Codex thread at `address` with `leave_outs` takes: the
-    /// group of each retired leave-out, then each group its permaflow names,
-    /// each group once and in that order. A group no configuration holds is
-    /// reported and passed over.
-    fn codex_settings(
-        &self,
-        address: &Address,
-        leave_outs: &LeaveOuts,
-    ) -> Result<Vec<CodexSetting>, StoreError>;
+    /// The settings a Codex thread at `address` takes: each group its
+    /// permaflow names, each group once and in that order. A group no
+    /// configuration holds is reported and passed over.
+    fn codex_settings(&self, address: &Address) -> Result<Vec<CodexSetting>, StoreError>;
     /// The settings a launch's thread runs with: the ones pinned when it was
     /// first opened, or, at its first opening, `codex_settings` as
     /// configured now, pinned under its launch request id.
@@ -351,19 +237,10 @@ pub(crate) trait ReadsCodexToolGroups {
 }
 
 impl ReadsCodexToolGroups for FlowStore {
-    fn codex_settings(
-        &self,
-        address: &Address,
-        leave_outs: &LeaveOuts,
-    ) -> Result<Vec<CodexSetting>, StoreError> {
+    fn codex_settings(&self, address: &Address) -> Result<Vec<CodexSetting>, StoreError> {
         let tables = &self.meta_configuration_tables;
         let mut names: Vec<CodexToolGroupName> = Vec::new();
-        let named = leave_outs
-            .0
-            .iter()
-            .filter_map(ReadsRetiredCodexLeaveOut::retired_group_name)
-            .chain(Self::left_out_at(&self.engine, tables, address)?);
-        for name in named {
+        for name in Self::left_out_at(&self.engine, tables, address)? {
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -398,7 +275,7 @@ impl ReadsCodexToolGroups for FlowStore {
         {
             return Ok(pin.settings.clone());
         }
-        let settings = self.codex_settings(&launch.launch_profile.address, &launch.leave_outs)?;
+        let settings = self.codex_settings(&launch.launch_profile.address)?;
         self.engine.commit_atomic(self.engine.begin_atomic_commit().assert(
             self.codex_setting_pins,
             StoredCodexSettingsPin {
@@ -420,62 +297,15 @@ impl ReadsCodexToolGroups for FlowStore {
     }
 }
 
-/// The retired groups, written once: on the first open of a store that
-/// has never had them, each group a retired leave-out reads as is written
-/// with the settings the code held. One atomic commit.
-pub(crate) trait SeedsRetiredCodexToolGroups {
-    fn seed_retired_codex_tool_groups(&self) -> Result<ConfigurationCommit, StoreError>;
-}
-
-impl SeedsRetiredCodexToolGroups for FlowStore {
-    fn seed_retired_codex_tool_groups(&self) -> Result<ConfigurationCommit, StoreError> {
-        let tables = &self.meta_configuration_tables;
-        if !self
-            .engine
-            .match_records(QueryPlan::all(tables.codex_tool_groups_retired))?
-            .records()
-            .is_empty()
-        {
-            return Ok(ConfigurationCommit::Unchanged);
-        }
-        let held = Self::groups(&self.engine, tables)?;
-        let retired: Vec<CodexToolGroup> = RETIRED
-            .iter()
-            .filter_map(ReadsRetiredCodexLeaveOut::retired_group)
-            .collect();
-        let mut commit = self.engine.begin_atomic_commit().assert(
-            tables.codex_tool_groups_retired,
-            StoredRetiredGroupsWritten {
-                groups: retired
-                    .iter()
-                    .map(|group| group.codex_tool_group_name.clone())
-                    .collect(),
-            },
-        );
-        for group in retired {
-            if held
-                .iter()
-                .any(|known| known.codex_tool_group_name == group.codex_tool_group_name)
-            {
-                continue;
-            }
-            commit = commit.assert(tables.codex_tool_groups, StoredCodexToolGroup { group });
-        }
-        self.engine.commit_atomic(commit)?;
-        Ok(ConfigurationCommit::Written)
-    }
-}
-
 /// The Configures of the groups, each one atomic commit.
-pub(crate) trait ConfiguresCodexToolGroups {
+pub(super) trait ConfiguresCodexToolGroups {
     /// A group, whole, added or replaced.
     fn configure_codex_tool_group(
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         group: CodexToolGroup,
     ) -> Result<ConfigurationCommit, StoreError>;
-    /// A group taken away; refused while a permaflow names it, by name or
-    /// by a retired leave-out read as it.
+    /// A group taken away; refused while a permaflow names it.
     fn remove_codex_tool_group(
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,
@@ -525,13 +355,7 @@ impl ConfiguresCodexToolGroups for FlowStore {
         let named_by_row = Self::left_out_rows(engine, tables)?
             .iter()
             .any(|row| row.codex_tool_group_name_vector.contains(&name));
-        let named_by_retired = engine
-            .match_records(QueryPlan::all(tables.metaflows))?
-            .records()
-            .iter()
-            .flat_map(|stored| stored.configure_metaflow.leave_outs.0.iter())
-            .any(|leave_out| leave_out.retired_group_name().as_ref() == Some(&name));
-        if named_by_row || named_by_retired {
+        if named_by_row {
             return Err(StoreError::ConfigureRefused(ConfigureRefusal::CodexToolGroupNamed(
                 name,
             )));

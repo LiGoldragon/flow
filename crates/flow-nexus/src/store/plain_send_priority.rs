@@ -76,7 +76,7 @@ impl SeedsPlainSendPriority for FlowStore {
     }
 }
 
-pub(crate) trait ConfiguresPlainSendPriority {
+pub(super) trait ConfiguresPlainSendPriority {
     fn configure_plain_send_priority(
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,

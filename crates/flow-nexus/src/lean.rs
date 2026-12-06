@@ -4,13 +4,12 @@
 //! configured default. Each turns into the harness's own switch, as Claude
 //! Code 2.1.294 and codex-next 0.158.0-alpha.9 were measured to take them
 //! (the lean-start catalogue of 2026-10-16): a tool left out is named in
-//! `--disallowedTools`, a block or feature is turned off by its flag or
-//! environment variable. A Codex leave-out is read as a configured Codex
-//! tool group, whose settings the launch adds (store::codex_tool_groups).
-//! A leave-out the flow cannot go without (the user settings, which carry
-//! Herdr's SessionStart hook that Flow's binding relies on), a skill
-//! leave-out with Workflow kept, and a leave-out of the other harness are
-//! refused before anything launches.
+//! `--disallowedTools`, a block or feature is turned off by its flag,
+//! environment variable or setting. A leave-out the flow cannot go without
+//! (the user settings, which carry Herdr's SessionStart hook that Flow's
+//! binding relies on), a skill leave-out with Workflow kept,
+//! and a leave-out of the other harness are refused before anything
+//! launches.
 
 use crate::generated::starter::{LeanStart, RendersLeanStart};
 use signal_flow::{HarnessKind, LeaveOut, LeaveOutRefusal, ToolSet};
@@ -80,6 +79,21 @@ impl RendersLeanStart for LeanStart {
                 LeaveOut::ConfiguredMcpServers => &["--strict-mcp-config"],
                 LeaveOut::SkillTool => &["--disable-slash-commands"],
                 LeaveOut::UserSettings => &["--setting-sources", "project"],
+                LeaveOut::CodexSkillListing => &["-c", "skills.include_instructions=false"],
+                LeaveOut::CodexAgentsMd => &["-c", "project_doc_max_bytes=0"],
+                LeaveOut::CodexCollaborationMode => {
+                    &["-c", "include_collaboration_mode_instructions=false"]
+                }
+                LeaveOut::CodexEnvironmentContext => &["-c", "include_environment_context=false"],
+                LeaveOut::CodexPermissions => &["-c", "include_permissions_instructions=false"],
+                LeaveOut::CodexDeveloperInstructions => &[
+                    "-c",
+                    "developer_instructions=\"\"",
+                    "-c",
+                    "features.multi_agent_v2.root_agent_usage_hint_text=\"\"",
+                    "-c",
+                    "features.multi_agent_v2.multi_agent_mode_hint_text=\"\"",
+                ],
                 _ => &[],
             };
             arguments.extend(switches.iter().map(|switch| (*switch).to_owned()));
@@ -339,17 +353,22 @@ mod tests {
         assert!(lean(HarnessKind::Claude, &[]).environment().is_empty());
     }
 
-    /// A Codex leave-out is a retired word for a configured Codex tool
-    /// group: the launch adds its settings from configuration, so the lean
-    /// start renders none of its own.
     #[test]
-    fn codex_leave_outs_render_no_words_of_their_own() {
+    fn codex_leave_outs_become_its_config_overrides() {
         let start = lean(
             HarnessKind::Codex,
             &[LeaveOut::CodexSkillListing, LeaveOut::CodexAgentsMd],
         );
         assert_eq!(start.refusal(), None);
-        assert!(start.arguments().is_empty());
+        assert_eq!(
+            start.arguments(),
+            [
+                "-c",
+                "skills.include_instructions=false",
+                "-c",
+                "project_doc_max_bytes=0"
+            ]
+        );
         assert!(start.environment().is_empty());
     }
 }

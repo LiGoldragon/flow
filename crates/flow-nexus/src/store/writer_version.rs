@@ -68,6 +68,19 @@ impl VersionsState for FlowStoreState {
     }
 }
 
+/// The Matrix format a Flow version writes is its major and subversion:
+/// a revision leaves the format as it is.
+pub(super) trait NamesMatrixFormat {
+    /// Whether a store this version wrote is of `running`'s format.
+    fn shares_format_with(&self, running: &NexusVersion) -> bool;
+}
+
+impl NamesMatrixFormat for NexusVersion {
+    fn shares_format_with(&self, running: &NexusVersion) -> bool {
+        (self.major.0, self.subversion.0) == (running.major.0, running.subversion.0)
+    }
+}
+
 impl MemoryDefinition for FlowStoreStateV2 {
     fn memory_version() -> MemoryVersion {
         MemoryVersion::new(2)

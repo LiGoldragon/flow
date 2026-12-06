@@ -1661,7 +1661,7 @@ mod failure_tests {
 }
 
 /// The Codex adapter of a launch, leaving out the settings of the Codex tool
-/// groups its leave-outs and its permaflow name, as configured now.
+/// groups its permaflow names, as configured now.
 pub(crate) trait LeavesOutCodexToolGroups {
     fn leaving_out_codex_tool_groups(
         &self,

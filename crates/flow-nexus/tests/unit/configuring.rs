@@ -3092,12 +3092,12 @@ mod faculty_directory {
 }
 
 /// The Codex tool groups are configuration, set and read back as datom
-/// text: a fresh store holds the six groups the retired leave-outs read as,
-/// with the settings the code held; a group is added whole, named by a
-/// permaflow through Amend, refused unknown, kept while named, and taken
-/// away; a launch's settings are those of its retired leave-outs and its
-/// named groups, rendered as `-c` words and config values; and a group
-/// removed stays removed across a reopen.
+/// text: a fresh store holds no groups; a group exists only as a
+/// Configure.CodexToolGroup datom writes it, is named by a permaflow
+/// through Amend, refused unknown, kept while named, and taken away; a
+/// launch's configured settings are its permaflow's named groups alone,
+/// rendered as `-c` words and config values; and a group removed stays
+/// removed across a reopen.
 #[test]
 fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
     use crate::store::codex_tool_groups::{ReadsCodexToolGroups, RendersCodexSetting};
@@ -3120,14 +3120,21 @@ fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
             .compact()
     };
     let (fixture, nexus, alpha, _beta) = amend_world();
-    let seeded = ask(&nexus, "CodexToolGroups");
-    for group in [
-        "{ SkillListing [ { skills.include_instructions Boolean.False } ] }",
-        "{ AgentsMd [ { project_doc_max_bytes Integer.0 } ] }",
-        "{ DeveloperInstructions [ { developer_instructions Text.«» }",
+    let fresh = ask(&nexus, "CodexToolGroups");
+    for name in [
+        "SkillListing",
+        "AgentsMd",
+        "CollaborationMode",
+        "EnvironmentContext",
+        "Permissions",
+        "DeveloperInstructions",
     ] {
-        assert!(seeded.contains(group), "{group} in {seeded}");
+        assert!(!fresh.contains(name), "a fresh store holds no group {name}: {fresh}");
     }
+    assert!(
+        nexus.store.codex_settings(&alpha.address).unwrap().is_empty(),
+        "no group is named, so no setting is configured"
+    );
     let add = "Configure.CodexToolGroup.{ WebSearch [ { web_search Text.disabled } ] }";
     assert_eq!(ask(&nexus, add), add.replacen("Configure.", "Configured.", 1));
     let alpha_address = alpha.address.datomize(vec![]).protosize().compact();
@@ -3145,17 +3152,13 @@ fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
             .contains(&format!("[ {{ {alpha_address} [ WebSearch ] }} ]")),
         "the left-out row reads back"
     );
-    // alpha leaves out the retired CodexAgentsMd and names WebSearch.
-    let settings = nexus
-        .store
-        .codex_settings(&alpha.address, &alpha.leave_outs)
-        .unwrap();
+    // alpha names WebSearch alone; its ordinary leave-outs add no group.
+    let settings = nexus.store.codex_settings(&alpha.address).unwrap();
     assert_eq!(
         settings.iter().map(RendersCodexSetting::tui_word).collect::<Vec<_>>(),
-        ["project_doc_max_bytes=0", "web_search=\"disabled\""]
+        ["web_search=\"disabled\""]
     );
-    assert_eq!(settings[0].json_value(), serde_json::json!(0));
-    assert_eq!(settings[1].json_value(), serde_json::json!("disabled"));
+    assert_eq!(settings[0].json_value(), serde_json::json!("disabled"));
     // A launch keeps the settings its thread was first opened with: a
     // group changed afterwards reaches the next fresh launch alone.
     let launch_of = |request: &str| {
@@ -3188,16 +3191,12 @@ fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
             .iter()
             .map(RendersCodexSetting::tui_word)
             .collect::<Vec<_>>(),
-        ["project_doc_max_bytes=0", "web_search=\"cached\""]
+        ["web_search=\"cached\""]
     );
-    // A named group, by name or by a retired leave-out, is kept.
+    // A group a permaflow names is kept.
     assert_eq!(
         ask(&nexus, "Remove.CodexToolGroup.WebSearch"),
         "ConfigureRefused.CodexToolGroupNamed.WebSearch"
-    );
-    assert_eq!(
-        ask(&nexus, "Remove.CodexToolGroup.AgentsMd"),
-        "ConfigureRefused.CodexToolGroupNamed.AgentsMd"
     );
     let unnamed = format!("Configure.Amend.{{ {alpha_address} Remove.CodexToolGroup.WebSearch }}");
     assert_eq!(ask(&nexus, &unnamed), unnamed.replacen("Configure.", "Configured.", 1));
@@ -3205,13 +3204,9 @@ fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
         ask(&nexus, "Remove.CodexToolGroup.WebSearch"),
         "Removed.CodexToolGroup.WebSearch"
     );
-    assert_eq!(
-        ask(&nexus, "Remove.CodexToolGroup.Permissions"),
-        "Removed.CodexToolGroup.Permissions"
-    );
     drop(nexus);
     let reopened = fixture.open();
     let after = ask(&reopened, "CodexToolGroups");
-    assert!(!after.contains("WebSearch") && !after.contains("Permissions"), "{after}");
-    assert!(after.contains("{ AgentsMd [ { project_doc_max_bytes Integer.0 } ] }"));
+    assert!(!after.contains("WebSearch"), "{after}");
+    assert!(!after.contains("AgentsMd"), "{after}");
 }

@@ -20,20 +20,25 @@ pub trait CallsFlowNexus {
     fn call(&self, invocation: &Invocation, each: &mut dyn FnMut(Output)) -> Result<(), String>;
 }
 
-/// Every ordinary connection greets first: signal-flow's greeting is
+/// Every ordinary connection greets first: its contract's greeting is
 /// written and the receipt read before any Input.
 pub trait GreetsFlowNexus {
     /// Writes signal-flow's greeting and reads the receipt. Ok on Greeted
     /// with this contract's digest; any other receipt is the call's error
     /// and nothing more is written.
     fn greet_flow(&mut self) -> Result<(), String>;
+    /// The same, in the contract `C`.
+    fn greet_as<C: signal_flow::Contracted>(&mut self) -> Result<(), String>;
 }
 
 impl GreetsFlowNexus for UnixStream {
     fn greet_flow(&mut self) -> Result<(), String> {
-        use signal_flow::Contracted;
+        self.greet_as::<Input>()
+    }
+
+    fn greet_as<C: signal_flow::Contracted>(&mut self) -> Result<(), String> {
         let greeting =
-            rkyv::to_bytes::<rkyv::rancor::Error>(&Input::greeting()).map_err(|e| e.to_string())?;
+            rkyv::to_bytes::<rkyv::rancor::Error>(&C::greeting()).map_err(|e| e.to_string())?;
         self.write_all(&(greeting.len() as u32).to_be_bytes())
             .map_err(|e| e.to_string())?;
         self.write_all(&greeting).map_err(|e| e.to_string())?;
@@ -49,9 +54,7 @@ impl GreetsFlowNexus for UnixStream {
             rkyv::from_bytes::<signal_flow::HandshakeReceipt, rkyv::rancor::Error>(&frame)
                 .map_err(|error| format!("ordinary greeting unreadable: {error}"))?;
         match receipt {
-            signal_flow::HandshakeReceipt::Greeted(digest)
-                if digest == Input::contract_digest() =>
-            {
+            signal_flow::HandshakeReceipt::Greeted(digest) if digest == C::contract_digest() => {
                 Ok(())
             }
             receipt => Err(format!("ordinary greeting refused: {receipt:?}")),
@@ -136,6 +139,43 @@ impl CallsGreetedFlow for FlowClient {
                 return Ok(());
             }
         }
+    }
+}
+
+/// A call written before a message named no priority, made in ordinary
+/// 0.79 on the same socket: one request, one 0.79 reply, printed in 0.79's
+/// own datom.
+pub trait CallsWrittenBefore {
+    fn call_written_before(
+        &self,
+        invocation: &crate::written_before::InvocationWrittenBefore,
+    ) -> Result<String, String>;
+}
+
+impl CallsWrittenBefore for FlowClient {
+    fn call_written_before(
+        &self,
+        invocation: &crate::written_before::InvocationWrittenBefore,
+    ) -> Result<String, String> {
+        let mut peer = UnixStream::connect(&invocation.ordinary_socket_path.0)
+            .map_err(|error| error.to_string())?;
+        peer.greet_as::<signal_flow_079::Input>()?;
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&invocation.input)
+            .map_err(|e| e.to_string())?;
+        peer.write_all(&(bytes.len() as u32).to_be_bytes())
+            .map_err(|e| e.to_string())?;
+        peer.write_all(&bytes).map_err(|e| e.to_string())?;
+        let mut length = [0; 4];
+        peer.read_exact(&mut length).map_err(|e| e.to_string())?;
+        let length = u32::from_be_bytes(length) as usize;
+        if length > 1024 * 1024 {
+            return Err("Signal frame exceeds 1 MiB".into());
+        }
+        let mut reply = vec![0; length];
+        peer.read_exact(&mut reply).map_err(|e| e.to_string())?;
+        let response = rkyv::from_bytes::<signal_flow_079::Output, rkyv::rancor::Error>(&reply)
+            .map_err(|e| e.to_string())?;
+        Ok(response.datomize(vec![]).protosize().compact())
     }
 }
 

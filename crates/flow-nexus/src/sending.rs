@@ -622,6 +622,14 @@ pub(crate) trait AdmitsSeveralSends {
         written: Vec<signal_flow::Sending>,
         caller: MessageCaller<'_>,
     ) -> BatchSend;
+    /// Requests already under their priorities, one per address in the
+    /// order written, admitted in one turn: a SendSeveral written in a form
+    /// older than the message that names no priority keeps each item's.
+    fn admit_several_as_written(
+        &self,
+        sends: Vec<SendRequest>,
+        caller: MessageCaller<'_>,
+    ) -> BatchSend;
 }
 
 impl AdmitsSeveralSends for RunningNexus {
@@ -642,6 +650,14 @@ impl AdmitsSeveralSends for RunningNexus {
                 })
                 .collect(),
         });
+        self.admit_several_as_written(sends.collect(), caller)
+    }
+
+    fn admit_several_as_written(
+        &self,
+        sends: Vec<SendRequest>,
+        caller: MessageCaller<'_>,
+    ) -> BatchSend {
         let appended = self.admit_sends_from(sends, caller);
         let mut reached = Some(Vec::with_capacity(appended.len()));
         let mut completion = Vec::new();

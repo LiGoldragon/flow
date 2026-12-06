@@ -1,6 +1,6 @@
-use datom_codec::{Actualizing, Budget, Potential};
-use flow::Invocation;
-use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
+use datom_codec::Budget;
+use flow::client::{CallsFlowNexus, CallsWrittenBefore, FlowClient, TextualizesFlowReply};
+use flow::written_before::{CallsAt, FlowCall, ReadsFlowInput};
 use flow_ethos::place::{NamesPlaceSockets, PlaceSockets};
 use flow_place::{CliEnvironment, ReadsCliEnvironment, ResolvesCliPlace};
 use protos::ReaderBudget;
@@ -17,7 +17,7 @@ trait ParsesFlowCommand {
         &self,
         arguments: impl Iterator<Item = String>,
         place: &dyn ResolvesCliPlace,
-    ) -> Result<Invocation, String>;
+    ) -> Result<FlowCall, String>;
 }
 
 impl ParsesFlowCommand for FlowClient {
@@ -25,7 +25,7 @@ impl ParsesFlowCommand for FlowClient {
         &self,
         mut arguments: impl Iterator<Item = String>,
         place: &dyn ResolvesCliPlace,
-    ) -> Result<Invocation, String> {
+    ) -> Result<FlowCall, String> {
         let usage = || {
             "usage: flow '<one inline Input datom>'; the place is the one $XDG_CONFIG_HOME/nexus/flow-nexus.datom names, read from its place file".to_owned()
         };
@@ -39,17 +39,12 @@ impl ParsesFlowCommand for FlowClient {
             depth: 0,
             maximum_depth: 1_024,
         };
-        let query = Potential::<signal_flow::Input>::from(value)
-            .actualize(&mut budget)
-            .map_err(|error| format!("invalid Flow Input: {error:?}"))?;
-        Ok(Invocation {
-            ordinary_socket_path: flow_ethos::OrdinarySocketPath(
-                PlaceSockets::ordinary_in(&runtime)
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
-            input: query,
-        })
+        let query = value.flow_input(&mut budget)?;
+        Ok(query.call_at(flow_ethos::OrdinarySocketPath(
+            PlaceSockets::ordinary_in(&runtime)
+                .to_string_lossy()
+                .into_owned(),
+        )))
     }
 }
 
@@ -78,10 +73,13 @@ fn main() {
     let client = FlowClient;
     match client
         .parse_command(arguments.into_iter(), &CliEnvironment::of_process())
-        .and_then(|invocation| {
-            client.call(&invocation, &mut |reply| {
+        .and_then(|call| match call {
+            FlowCall::Current(invocation) => client.call(&invocation, &mut |reply| {
                 println!("{}", client.textualize_reply(&reply))
-            })
+            }),
+            FlowCall::WrittenBefore(invocation) => client
+                .call_written_before(&invocation)
+                .map(|reply| println!("{reply}")),
         }) {
         Ok(()) => {}
         Err(error) => {
@@ -96,6 +94,7 @@ mod tests {
     use super::{AnswersVersion, ParsesFlowCommand};
     use flow::Invocation;
     use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
+    use flow::written_before::FlowCall;
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
 
@@ -117,8 +116,10 @@ mod tests {
             if arguments.next().is_some() {
                 return Err("extra fixture".into());
             }
-            self.parse_command([query].into_iter(), &FixedPlace)
-                .map(|Invocation { input, .. }| input)
+            match self.parse_command([query].into_iter(), &FixedPlace)? {
+                FlowCall::Current(Invocation { input, .. }) => Ok(input),
+                FlowCall::WrittenBefore(_) => Err("read in the form written before".into()),
+            }
         }
     }
 

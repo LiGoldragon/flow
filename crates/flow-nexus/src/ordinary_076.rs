@@ -2,10 +2,10 @@
 //! checked old root type. The common adapter only ever receives a current
 //! Input, and a successful old reply has itself been encoded as the old type.
 
+use crate::retained_ordinary::{Arrival, ProjectionFailure, project_variants};
 use rkyv::rancor::Error;
 use signal_flow as current;
 use signal_flow_076 as old;
-use std::fmt;
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub(super) struct FromFlowId {
@@ -28,37 +28,15 @@ impl signal::Contracted for FromFlowId {
     }
 }
 
-// These are exhaustive matches of the source roots. Only the separately
-// named leaf payloads are archived/restored between pins, and only where
-// their declarations are unchanged. Never restore one root as another.
-macro_rules! project_variants {
-    ($value:expr, $from:ident => $to:ident;
-        unit: [$($unit:ident),* $(,)?];
-        shared: [$($shared:ident),* $(,)?];
-        payload: [$($payload:ident),* $(,)?];
-        absent: [$($absent:ident),* $(,)?];
-    ) => {
-        match $value {
-            $($from::$unit => $to::$unit,)*
-            $($from::$shared(body) => $to::$shared(body.clone()),)*
-            $($from::$payload(body) => {
-                let archive = rkyv::to_bytes::<Error>(body)?;
-                $to::$payload(rkyv::from_bytes::<_, Error>(&archive)?)
-            },)*
-            $($from::$absent(_) => return Err(ProjectionFailure::NoOldReply(stringify!($absent))),)*
-        }
-    };
-}
-
 pub(super) trait ProjectsOldInput {
-    fn current_input(&self) -> Result<current::Input, Error>;
+    fn arrival(&self) -> Result<Arrival, Error>;
 }
 
 impl ProjectsOldInput for old::Input {
-    fn current_input(&self) -> Result<current::Input, Error> {
+    fn arrival(&self) -> Result<Arrival, Error> {
         use current::Input as To;
         use old::Input as From;
-        Ok(project_variants!(self, From => To;
+        Ok(Arrival::Current(project_variants!(self, From => To;
             unit: [Metaflows, ClearAll, Queues, Hot];
             shared: [
                 Refresh, Stop, ResolveCaller, Identify, ArchiveRequest, Release, Current,
@@ -67,33 +45,30 @@ impl ProjectsOldInput for old::Input {
             ];
             payload: [
                 StartProfile, ResolveRecipient, Replace, LaunchStatus, Observe, Report, Lock,
-                Bind, Deliver, Acknowledge, IdentifyThread, Send, ObserveSends, ObserveSender,
+                Bind, Deliver, Acknowledge, IdentifyThread, ObserveSends, ObserveSender,
                 ObserveDeliveries, Launch, Rehearse, BindSeat, Adopt, Keep, Drop, Push, Remind,
                 SnapshotSends,
             ];
+            projected: [];
+            kept: [Send.as_written];
             absent: [];
-        ))
+        )))
     }
 }
 
-#[derive(Debug)]
-pub(super) enum ProjectionFailure {
-    Archive(Error),
-    NoOldReply(&'static str),
+/// An old Send wrote its priority. Its declaration is the current
+/// SendRequest's, the request the Nexus admits, so it is kept whole.
+pub(super) trait KeepsOldSend {
+    fn as_written(&self) -> Result<Arrival, Error>;
 }
 
-impl From<Error> for ProjectionFailure {
-    fn from(error: Error) -> Self {
-        Self::Archive(error)
-    }
-}
-
-impl fmt::Display for ProjectionFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Archive(error) => write!(f, "ordinary 0.76 reply projection failed: {error}"),
-            Self::NoOldReply(variant) => write!(f, "ordinary 0.76 has no {variant} reply"),
-        }
+impl KeepsOldSend for old::SendRequest {
+    fn as_written(&self) -> Result<Arrival, Error> {
+        let archive = rkyv::to_bytes::<Error>(self)?;
+        Ok(Arrival::AsWritten(rkyv::from_bytes::<
+            current::SendRequest,
+            Error,
+        >(&archive)?))
     }
 }
 
@@ -127,6 +102,8 @@ impl ProjectsOldOutput for current::Output {
                 CloseRequestRejected, ReapPending, HandoverPending, HandoverSuperseded,
                 TakeDownRejected, StartedDry,
             ];
+            projected: [];
+            kept: [];
             absent: [SentSeveral];
         ))
     }
@@ -161,12 +138,12 @@ mod tests {
             process_option: None,
         });
         assert_eq!(
-            request.current_input().unwrap(),
-            current::Input::Report(current::Report_Data {
+            request.arrival().unwrap(),
+            Arrival::Current(current::Input::Report(current::Report_Data {
                 flow_id: id,
                 event: current::Event::Started(Some(current::NativeSessionId(session.into()))),
                 process_option: None,
-            })
+            }))
         );
         assert_eq!(
             current::Output::Reported.old_output().unwrap(),

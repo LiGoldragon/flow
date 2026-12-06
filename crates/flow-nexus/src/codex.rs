@@ -1088,8 +1088,44 @@ impl OpensBoundCodexSession for CodexAdapter {
     }
 
     fn exclusion_config(&self, launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value> {
-        use crate::store::codex_tool_groups::RendersCodexSetting;
         let mut config = serde_json::Map::new();
+        for leave_out in &launch.leave_outs.0 {
+            let (key, value) = match leave_out {
+                signal_flow::LeaveOut::CodexAgentsMd => {
+                    ("project_doc_max_bytes", serde_json::json!(0))
+                }
+                signal_flow::LeaveOut::CodexSkillListing => {
+                    ("skills.include_instructions", serde_json::json!(false))
+                }
+                signal_flow::LeaveOut::CodexCollaborationMode => (
+                    "include_collaboration_mode_instructions",
+                    serde_json::json!(false),
+                ),
+                signal_flow::LeaveOut::CodexEnvironmentContext => {
+                    ("include_environment_context", serde_json::json!(false))
+                }
+                signal_flow::LeaveOut::CodexPermissions => {
+                    ("include_permissions_instructions", serde_json::json!(false))
+                }
+                signal_flow::LeaveOut::CodexDeveloperInstructions => {
+                    // The multi-agent role and mode developer messages
+                    // codex 0.161.0-alpha.2 sends a v2 multi-agent model
+                    // are its root-agent usage hint and its mode hint; an
+                    // empty hint is no message. A per-thread
+                    // `features.multi_agent` setting does not remove them.
+                    for hint in [
+                        "features.multi_agent_v2.root_agent_usage_hint_text",
+                        "features.multi_agent_v2.multi_agent_mode_hint_text",
+                    ] {
+                        config.insert(hint.into(), serde_json::json!(""));
+                    }
+                    ("developer_instructions", serde_json::json!(""))
+                }
+                _ => continue,
+            };
+            config.insert(key.into(), value);
+        }
+        use crate::store::codex_tool_groups::RendersCodexSetting;
         for setting in &self.codex_settings {
             config.insert(setting.codex_setting_key.0.clone(), setting.json_value());
         }
@@ -3044,23 +3080,11 @@ mod tests {
         }
     }
 
-    /// The adapter a lean launch is opened by: its leave-outs read as the
-    /// retired groups, with the settings those are first written with.
     fn lean_adapter_at(executable: PathBuf, launch: &ComposedLaunch) -> CodexAdapter {
-        use crate::store::codex_tool_groups::ReadsRetiredCodexLeaveOut;
         CodexAdapter {
             model: launch.launch_profile.model_name.clone().0,
             ..adapter_at(executable)
         }
-        .leaving_out(
-            launch
-                .leave_outs
-                .0
-                .iter()
-                .filter_map(ReadsRetiredCodexLeaveOut::retired_group)
-                .flat_map(|group| group.codex_setting_vector)
-                .collect(),
-        )
     }
 
     /// The title a test's opened thread is named with.

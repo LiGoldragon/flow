@@ -5,6 +5,8 @@ use crate::caller::IdentifiesPeer;
 use crate::connection_adapter::AdaptsDecodedConnection;
 use crate::incumbent_meta::EncodesIncumbentReply;
 use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
+use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
+use crate::retained_ordinary::WordsProjectionFailure;
 use crate::store::metaflow::BoundCaller;
 use crate::store::metaflow::ReadsCallerBinding;
 use crate::undecodable::ReadsOrdinaryFrames;
@@ -21,6 +23,8 @@ pub(super) enum SignalEntrance {
     IncumbentMeta,
     Ordinary076,
     TaggedOrdinary076,
+    Ordinary079,
+    TaggedOrdinary079,
 }
 
 pub(super) type ServeRequest = fn(Connection, &RunningNexus) -> Result<(), String>;
@@ -72,7 +76,11 @@ impl CarriesEntranceReplies for SignalEntrance {
             Self::Tagged => peer.write_archive(&ordinary::Reply::Answered(output.clone())),
             Self::Ordinary076 | Self::TaggedOrdinary076 => match output.old_output() {
                 Ok(output) => self.write_076(peer, output),
-                Err(error) => self.refuse_076(peer, error.to_string()),
+                Err(error) => self.refuse_076(peer, error.worded("ordinary 0.76")),
+            },
+            Self::Ordinary079 | Self::TaggedOrdinary079 => match output.output_079() {
+                Ok(output) => self.write_079(peer, output),
+                Err(error) => self.refuse_079(peer, error.worded("ordinary 0.79")),
             },
         }
     }
@@ -88,6 +96,9 @@ impl CarriesEntranceReplies for SignalEntrance {
             Self::Tagged => peer.write_archive(&meta::Reply::Answered(output.clone())),
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
                 Err("meta output on an ordinary 0.76 connection".into())
+            }
+            Self::Ordinary079 | Self::TaggedOrdinary079 => {
+                Err("meta output on an ordinary 0.79 connection".into())
             }
         }
     }
@@ -114,6 +125,35 @@ impl WritesOrdinary076 for SignalEntrance {
         )?;
         // The diagnostic reached the peer, not the requested reply. In
         // particular it cannot admit Report's after-successful-write work.
+        Err(reason)
+    }
+}
+
+trait WritesOrdinary079 {
+    fn write_079(self, peer: &mut UnixStream, output: signal_flow_079::Output)
+    -> Result<(), String>;
+    fn refuse_079(self, peer: &mut UnixStream, reason: String) -> Result<(), String>;
+}
+
+impl WritesOrdinary079 for SignalEntrance {
+    fn write_079(
+        self,
+        peer: &mut UnixStream,
+        output: signal_flow_079::Output,
+    ) -> Result<(), String> {
+        match self {
+            Self::Ordinary079 => peer.write_archive(&output),
+            Self::TaggedOrdinary079 => peer.write_archive(&ordinary_079::Reply::Answered(output)),
+            _ => Err("ordinary 0.79 output on a different contract".into()),
+        }
+    }
+
+    fn refuse_079(self, peer: &mut UnixStream, reason: String) -> Result<(), String> {
+        self.write_079(
+            peer,
+            signal_flow_079::Output::Refused(signal_flow_079::Refusal::Direct(reason.clone())),
+        )?;
+        // The diagnostic reached the peer, not the requested reply.
         Err(reason)
     }
 }
@@ -231,11 +271,67 @@ impl ServesOrdinary076 for Connection {
         input: old::Input,
         caller: Option<BoundCaller>,
     ) -> Result<(), String> {
-        match input.current_input() {
-            Ok(input) => self.serve_decoded_ordinary(nexus, input, caller),
+        match input.arrival() {
+            Ok(arrival) => self.serve_arrival(nexus, arrival, caller),
             Err(error) => self.entrance.refuse_076(
                 &mut self.peer,
                 format!("ordinary 0.76 input projection failed: {error}"),
+            ),
+        }
+    }
+}
+
+pub(super) trait ServesOrdinary079 {
+    fn serve_direct_079(self, nexus: &RunningNexus) -> Result<(), String>;
+    fn serve_tagged_079(self, nexus: &RunningNexus) -> Result<(), String>;
+    fn serve_input_079(
+        self,
+        nexus: &RunningNexus,
+        input: signal_flow_079::Input,
+        caller: Option<BoundCaller>,
+    ) -> Result<(), String>;
+}
+
+impl ServesOrdinary079 for Connection {
+    fn serve_direct_079(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        let frame = self.peer.read_frame()?;
+        match rkyv::from_bytes::<signal_flow_079::Input, Error>(&frame) {
+            Ok(input) => self.serve_input_079(nexus, input, None),
+            Err(error) => {
+                let refusal =
+                    nexus.refused_input(error, self.process.as_ref(), self.peer.peer_process());
+                self.entrance.ordinary_reply(&mut self.peer, &refusal)
+            }
+        }
+    }
+
+    fn serve_tagged_079(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        let ordinary_079::FromFlowId { flow_id, input } =
+            rkyv::from_bytes::<ordinary_079::FromFlowId, Error>(&self.peer.read_frame()?)
+                .map_err(|error| error.to_string())?;
+        match nexus.store.caller_binding(&flow_id) {
+            Ok(Some(caller)) => self.serve_input_079(nexus, input, Some(caller)),
+            Ok(None) => self
+                .peer
+                .write_archive(&ordinary_079::Reply::UnknownFlow(flow_id)),
+            Err(error) => self.entrance.ordinary_reply(
+                &mut self.peer,
+                &signal_flow::Output::Refused(signal_flow::Refusal::Store(error.to_string())),
+            ),
+        }
+    }
+
+    fn serve_input_079(
+        mut self,
+        nexus: &RunningNexus,
+        input: signal_flow_079::Input,
+        caller: Option<BoundCaller>,
+    ) -> Result<(), String> {
+        match input.arrival() {
+            Ok(arrival) => self.serve_arrival(nexus, arrival, caller),
+            Err(error) => self.entrance.refuse_079(
+                &mut self.peer,
+                format!("ordinary 0.79 input projection failed: {error}"),
             ),
         }
     }

@@ -121,6 +121,44 @@ trait YieldsFlowReply {
     fn reply(self, completion: Completion) -> Serving;
 }
 
+/// An admitted Send answers, and its delivery leaves after the reply is
+/// written.
+trait YieldsAdmittedReply {
+    fn admitted_reply(self) -> Serving;
+}
+
+impl YieldsAdmittedReply for crate::sending::BatchSend {
+    fn admitted_reply(self) -> Serving {
+        let output = match self.reached {
+            Some(reached) => ReplyOutput::Ordinary(Box::new(Output::SentSeveral(reached))),
+            None => ReplyOutput::Unwritten(
+                "batch admission returned an observation outside the reply contract".into(),
+            ),
+        };
+        Serving::Reply(Box::new(Reply {
+            output,
+            completion: Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(
+                self.completion,
+            )),
+        }))
+    }
+}
+
+impl YieldsAdmittedReply for crate::sending::SendAnswer {
+    fn admitted_reply(self) -> Serving {
+        let completion = match self.pending {
+            Some(pending) => Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(vec![
+                SendCompletion {
+                    pending,
+                    pending_answer: self._pending_answer,
+                },
+            ])),
+            None => Completion::NoPostReplyWork,
+        };
+        self.response.reply(completion)
+    }
+}
+
 trait CompletesReply {
     /// Returns the original write error even if an always-after-write
     /// operation runs. The caller has already dropped the connection.
@@ -261,19 +299,9 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 return answer.response.reply(completion);
             }
             Input::SendSeveral(written) => {
-                let batch = nexus.admit_several(written, caller.message());
-                let output = match batch.reached {
-                    Some(reached) => ReplyOutput::Ordinary(Box::new(Output::SentSeveral(reached))),
-                    None => ReplyOutput::Unwritten(
-                        "batch admission returned an observation outside the reply contract".into(),
-                    ),
-                };
-                return Serving::Reply(Box::new(Reply {
-                    output,
-                    completion: Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(
-                        batch.completion,
-                    )),
-                }));
+                return nexus
+                    .admit_several(written, caller.message())
+                    .admitted_reply();
             }
             Input::Send(send) => {
                 let answer = nexus.admit_send_from(send, caller.message());
@@ -545,6 +573,16 @@ pub(super) trait AdaptsDecodedConnection {
         input: meta_signal_flow::Input,
         bound: Option<BoundCaller>,
     ) -> Result<(), String>;
+    /// An input in a retained form: the current Input it projects to, or a
+    /// Send or SendSeveral written under priorities, in a form older than
+    /// the message that names none, each request admitted at the priority
+    /// it wrote.
+    fn serve_arrival(
+        self,
+        nexus: &RunningNexus,
+        arrival: crate::retained_ordinary::Arrival,
+        bound: Option<BoundCaller>,
+    ) -> Result<(), String>;
 }
 
 impl AdaptsDecodedConnection for Connection {
@@ -575,6 +613,32 @@ impl AdaptsDecodedConnection for Connection {
             bound,
         };
         let serving = FlowConnectionAdapter { nexus }.meta(MetaEnvelope { input, caller });
+        self.serve_adapted(nexus, serving)
+    }
+
+    fn serve_arrival(
+        self,
+        nexus: &RunningNexus,
+        arrival: crate::retained_ordinary::Arrival,
+        bound: Option<BoundCaller>,
+    ) -> Result<(), String> {
+        use crate::retained_ordinary::Arrival;
+        let caller = ConnectionCaller {
+            process: self.process.clone(),
+            peer: self.peer.peer_process(),
+            bound,
+        };
+        let serving = match arrival {
+            Arrival::Current(input) => {
+                FlowConnectionAdapter { nexus }.ordinary(OrdinaryEnvelope { input, caller })
+            }
+            Arrival::AsWritten(send) => nexus
+                .admit_send_from(send, caller.message())
+                .admitted_reply(),
+            Arrival::AsWrittenSeveral(sends) => nexus
+                .admit_several_as_written(sends, caller.message())
+                .admitted_reply(),
+        };
         self.serve_adapted(nexus, serving)
     }
 }

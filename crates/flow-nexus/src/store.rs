@@ -95,7 +95,9 @@ pub(crate) mod sent;
 mod startup_validation;
 pub(crate) use startup_validation::ChecksStartup;
 mod writer_version;
-use writer_version::{CURRENT_STATE, OLD_STATE, StampsWrites, VersionsState, WritingEngine};
+use writer_version::{
+    CURRENT_STATE, NamesMatrixFormat, OLD_STATE, StampsWrites, VersionsState, WritingEngine,
+};
 mod staged_open;
 pub(crate) mod successor;
 pub(crate) mod successor_upgrade;
@@ -322,7 +324,6 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     faculties::SETTINGS_TABLE,
     codex_tool_groups::TABLE,
     codex_tool_groups::LEFT_OUT_TABLE,
-    codex_tool_groups::RETIRED_TABLE,
     plain_send_priority::TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
 ];
@@ -390,7 +391,6 @@ const RUNNING_TABLES: &[&str] = &[
     faculties::SETTINGS_TABLE,
     codex_tool_groups::TABLE,
     codex_tool_groups::LEFT_OUT_TABLE,
-    codex_tool_groups::RETIRED_TABLE,
     plain_send_priority::TABLE,
     OPTIONAL_KEPT_ANSWER_TABLE,
     OPTIONAL_SCHEDULED_REMINDER_TABLE,
@@ -1784,6 +1784,14 @@ pub enum StoreError {
     /// opens no earlier store, and leaves it as it is.
     #[error("store {path} is an earlier Flow's Memory v{version}; this Flow opens Memory v3 alone")]
     EarlierMemory { path: String, version: u64 },
+    /// The store is of another Matrix format than this Flow's: written by
+    /// the Flow `writer` names, or, with none, by one whose state names no
+    /// version. This Flow converts no such store and leaves it as it is.
+    #[error("store {path} was written by Flow {writer:?}, of another Matrix format; this Flow opens its own format alone")]
+    OtherMatrixFormat {
+        path: String,
+        writer: Option<crate::generated::memory::NexusVersion>,
+    },
 }
 
 pub(crate) struct MetaConfigurationTables {
@@ -1807,7 +1815,6 @@ pub(crate) struct MetaConfigurationTables {
     faculty_settings: TableReference<faculties::StoredFacultySettings>,
     codex_tool_groups: TableReference<codex_tool_groups::StoredCodexToolGroup>,
     codex_tool_groups_left_out: TableReference<codex_tool_groups::StoredCodexToolGroupsLeftOut>,
-    codex_tool_groups_retired: TableReference<codex_tool_groups::StoredRetiredGroupsWritten>,
     plain_send_priority: TableReference<plain_send_priority::StoredPlainSendPriority>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
 }
@@ -1846,7 +1853,6 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             faculty_settings: engine.register_table(<faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor())?,
             codex_tool_groups: engine.register_table(<codex_tool_groups::StoredCodexToolGroup as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
             codex_tool_groups_left_out: engine.register_table(<codex_tool_groups::StoredCodexToolGroupsLeftOut as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
-            codex_tool_groups_retired: engine.register_table(<codex_tool_groups::StoredRetiredGroupsWritten as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
             plain_send_priority: engine.register_table(<plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor())?,
             turn_retention: engine
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
@@ -2236,7 +2242,6 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let faculty_settings_descriptor = <faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor();
         let codex_tool_groups_descriptor = <codex_tool_groups::StoredCodexToolGroup as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
         let codex_tool_groups_left_out_descriptor = <codex_tool_groups::StoredCodexToolGroupsLeftOut as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
-        let codex_tool_groups_retired_descriptor = <codex_tool_groups::StoredRetiredGroupsWritten as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
         let plain_send_priority_descriptor = <plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor();
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
@@ -2266,7 +2271,6 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&faculty_settings_descriptor)
                 .with_family(&codex_tool_groups_descriptor)
                 .with_family(&codex_tool_groups_left_out_descriptor)
-                .with_family(&codex_tool_groups_retired_descriptor)
                 .with_family(&plain_send_priority_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_metaflows_descriptor)
@@ -2315,7 +2319,6 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             faculty_settings: engine.register_table(faculty_settings_descriptor)?,
             codex_tool_groups: engine.register_table(codex_tool_groups_descriptor)?,
             codex_tool_groups_left_out: engine.register_table(codex_tool_groups_left_out_descriptor)?,
-            codex_tool_groups_retired: engine.register_table(codex_tool_groups_retired_descriptor)?,
             plain_send_priority: engine.register_table(plain_send_priority_descriptor)?,
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
@@ -3200,7 +3203,6 @@ impl OpensFlowStore for FlowStore {
         store.validate_startup()?;
         store.seed_request_policy()?;
         faculties::SeedsFaculties::seed_faculties(&store)?;
-        codex_tool_groups::SeedsRetiredCodexToolGroups::seed_retired_codex_tool_groups(&store)?;
         plain_send_priority::SeedsPlainSendPriority::seed_plain_send_priority(&store)?;
         attempt_membership::KeepsAttemptMemberships::build_attempt_memberships(&store)?;
         store.archive_legacy_queue()?;
@@ -3490,7 +3492,6 @@ impl OpensFlowStore for FlowStore {
         };
         store.seed_request_policy()?;
         faculties::SeedsFaculties::seed_faculties(&store)?;
-        codex_tool_groups::SeedsRetiredCodexToolGroups::seed_retired_codex_tool_groups(&store)?;
         plain_send_priority::SeedsPlainSendPriority::seed_plain_send_priority(&store)?;
         attempt_membership::KeepsAttemptMemberships::build_attempt_memberships(&store)?;
         store.archive_legacy_queue()?;
@@ -6474,9 +6475,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             codex_tool_groups::LEFT_OUT_TABLE => {
                 (codex_tool_groups::LEFT_OUT_FAMILY, codex_tool_groups::LEFT_OUT_SCHEMA)
             }
-            codex_tool_groups::RETIRED_TABLE => {
-                (codex_tool_groups::RETIRED_FAMILY, codex_tool_groups::RETIRED_SCHEMA)
-            }
             plain_send_priority::TABLE => (plain_send_priority::FAMILY, plain_send_priority::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             codex_tool_groups::PIN_TABLE => (codex_tool_groups::PIN_FAMILY, codex_tool_groups::PIN_SCHEMA),
@@ -6909,7 +6907,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == faculties::SETTINGS_TABLE
                     || *name == codex_tool_groups::TABLE
                     || *name == codex_tool_groups::LEFT_OUT_TABLE
-                    || *name == codex_tool_groups::RETIRED_TABLE
                     || *name == plain_send_priority::TABLE
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == fresh_launch::TABLE
@@ -6977,20 +6974,26 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             path: path.display().to_string(),
             version,
         };
+        let other_format =
+            |writer: Option<crate::generated::memory::NexusVersion>| StoreError::OtherMatrixFormat {
+                path: path.display().to_string(),
+                writer,
+            };
         // ReadOnlyDatabase refuses an active writer and never runs redb recovery.
         // In particular, do not use Database::open here: Sema's normal writer open
         // can stamp schema/layout metadata before a caller discovers this is an
         // old or foreign occupant.
         match redb::ReadOnlyDatabase::open(path) {
             Ok(database) => {
-                FlowStore::recognize_open_memory(&database, &reject, &earlier).map(Some)
+                FlowStore::recognize_open_memory(&database, &reject, &earlier, &other_format)
+                    .map(Some)
             }
             // A writer that did not close cleanly leaves redb's recovery flag,
             // and a read-only open refuses to repair. The flagged store is
             // recognized through a repaired copy, so the original is written
             // only by the writer open that follows recognition.
             Err(redb::DatabaseError::RepairAborted) => {
-                FlowStore::recognize_repaired_copy(path, &reject, &earlier)
+                FlowStore::recognize_repaired_copy(path, &reject, &earlier, &other_format)
             }
             Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(StoreError::StoreHeld {
                 path: path.display().to_string(),
@@ -7003,6 +7006,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         path: &Path,
         reject: &dyn Fn(String) -> StoreError,
         earlier: &dyn Fn(u64) -> StoreError,
+        other_format: &dyn Fn(Option<crate::generated::memory::NexusVersion>) -> StoreError,
     ) -> Result<Option<FlowMemoryEra>, StoreError> {
         /// The repaired copy is removed however recognition ends.
         struct RecognitionCopy(std::path::PathBuf);
@@ -7033,7 +7037,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             .map_err(|error| reject(format!("flagged store copy cannot be repaired: {error}")))?;
         let database = redb::ReadOnlyDatabase::open(&copy.0)
             .map_err(|error| reject(format!("repaired store copy: {error}")))?;
-        let recognized = FlowStore::recognize_open_memory(&database, reject, earlier).map(Some);
+        let recognized =
+            FlowStore::recognize_open_memory(&database, reject, earlier, other_format).map(Some);
         drop(database);
         recognized
     }
@@ -7042,6 +7047,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         database: &redb::ReadOnlyDatabase,
         reject: &dyn Fn(String) -> StoreError,
         earlier: &dyn Fn(u64) -> StoreError,
+        other_format: &dyn Fn(Option<crate::generated::memory::NexusVersion>) -> StoreError,
     ) -> Result<FlowMemoryEra, StoreError> {
         use redb::{
             ReadableDatabase as _, ReadableTable as _, ReadableTableMetadata as _, TableHandle as _,
@@ -7177,7 +7183,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             (era, old_state)
         };
 
-        let state_is_recognized = {
+        let (state_is_recognized, writer) = {
             let table = read
                 .open_table(FLOW_STATE_RAW_TABLE)
                 .map_err(|error| reject(error.to_string()))?;
@@ -7196,17 +7202,29 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 .map_err(|error| {
                     reject(format!("old Flow state identity cannot be read: {error}"))
                 })?;
-                state.next_flow_number.0 > 0
+                (state.next_flow_number.0 > 0, None)
             } else {
                 let state = rkyv::from_bytes::<FlowStoreState, rkyv::rancor::Error>(bytes.value())
                     .map_err(|error| {
                         reject(format!("Flow state identity cannot be read: {error}"))
                     })?;
-                state.next_flow_number.0 > 0 && state.valid_writer()
+                (
+                    state.next_flow_number.0 > 0 && state.valid_writer(),
+                    Some(state.nexus_version),
+                )
             }
         };
         if !state_is_recognized {
             return Err(reject("Flow state identity is invalid".into()));
+        }
+        // A store of another Matrix format is refused here, read-only and
+        // before any open writes, and left as it is: this Flow converts no
+        // earlier store. A store of its own format, any revision, reopens.
+        if !writer
+            .as_ref()
+            .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
+        {
+            return Err(other_format(writer));
         }
         // Recognition is read-only and precedes both running and
         // configuration-only opens, including staged registration. Refuse
@@ -11807,6 +11825,83 @@ mod tests {
         earlier(FlowStore::open_configured(&path).err().expect("refused"));
         assert_eq!(std::fs::read(&path).expect("earlier store rereads"), before);
         assert_eq!(directory_entries(&path), entries, "no copy is left");
+    }
+
+    /// Rewrites the Flow version a store's state names as its last writer.
+    fn stamp_writer_version(
+        path: &std::path::Path,
+        stamp: impl FnOnce(&mut crate::generated::memory::NexusVersion),
+    ) {
+        use redb::ReadableTable as _;
+        let database = redb::Database::open(path).expect("store opens directly");
+        let write = database.begin_write().expect("state transaction starts");
+        {
+            let mut table = write
+                .open_table(super::FLOW_STATE_RAW_TABLE)
+                .expect("state table opens");
+            let mut state = rkyv::from_bytes::<super::FlowStoreState, rkyv::rancor::Error>(
+                table
+                    .get(super::STATE_KEY.to_owned())
+                    .expect("state reads")
+                    .expect("state is present")
+                    .value(),
+            )
+            .expect("state decodes");
+            stamp(&mut state.nexus_version);
+            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).expect("state encodes");
+            table
+                .insert(super::STATE_KEY.to_owned(), bytes.as_slice())
+                .expect("state writes");
+        }
+        write.commit().expect("state commits");
+    }
+
+    /// A store the serving Flow 0.72.6 wrote is of another Matrix format:
+    /// each open refuses it typed, naming its writer, before any write, and
+    /// leaves it byte for byte, with no copy beside it.
+    #[test]
+    fn a_store_of_an_earlier_format_is_refused_and_left_byte_for_byte() {
+        use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        let serving = NexusVersion {
+            major: Major(0),
+            subversion: Subversion(72),
+            revision: Revision(6),
+        };
+        let stamped = serving.clone();
+        stamp_writer_version(&fixture.path(), move |version| *version = stamped);
+        let path = fixture.path();
+        let before = std::fs::read(&path).expect("earlier store reads");
+        let entries = directory_entries(&path);
+        let other_format = |error: super::StoreError| match error {
+            super::StoreError::OtherMatrixFormat {
+                path: refused,
+                writer,
+            } => {
+                assert_eq!(refused, path.display().to_string());
+                assert_eq!(writer, Some(serving.clone()));
+            }
+            other => panic!("an earlier format is refused as one: {other:?}"),
+        };
+        other_format(ConfigurationOnlyStore::open(&path).err().expect("refused"));
+        other_format(FlowStore::open_configured(&path).err().expect("refused"));
+        assert_eq!(std::fs::read(&path).expect("earlier store rereads"), before);
+        assert_eq!(directory_entries(&path), entries, "no copy is left");
+    }
+
+    /// A revision leaves the Matrix format as it is: a store another
+    /// revision of this Flow's subversion wrote reopens.
+    #[test]
+    fn a_store_of_this_format_reopens_whatever_its_revision() {
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        stamp_writer_version(&fixture.path(), |version| {
+            version.revision.0 += 7;
+        });
+        FlowStore::open_configured(&fixture.path()).expect("its own format reopens");
     }
 
     /// A Memory v3 store holding a family under the identity an earlier

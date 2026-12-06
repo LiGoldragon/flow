@@ -321,7 +321,7 @@ impl NamesFacultyChange for ConfigurationChange {
 
 /// One Configure of the directory, in one atomic commit. Configures are
 /// taken one at a time, so the directory read here is the one written over.
-pub(crate) trait ConfiguresFaculties {
+pub(super) trait ConfiguresFaculties {
     fn configure_faculty(
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,

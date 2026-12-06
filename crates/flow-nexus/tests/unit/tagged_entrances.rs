@@ -536,7 +536,7 @@ fn incumbent_meta_stream_starts_with_its_own_configuration_snapshot() {
         // Change only fixture metadata through a separate request, while
         // the original peer keeps its own negotiated stream.
         let change = old::ConfigurationChange::DefaultMinutes(
-            flow_ethos_before_integer_delivery_ids::Minutes(45),
+            retained_flow_ethos::Minutes(45),
         );
         assert_eq!(
             exchange!(
@@ -556,7 +556,7 @@ fn incumbent_meta_stream_starts_with_its_own_configuration_snapshot() {
         };
         assert_eq!(
             snapshot.configured_default_minutes.0,
-            flow_ethos_before_integer_delivery_ids::Minutes(45)
+            retained_flow_ethos::Minutes(45)
         );
         assert_eq!(
             observed,
@@ -708,7 +708,7 @@ fn retained_refused_arms_are_refused_before_effect() {
             topic: signal_flow_076::Topic("core".into()),
             model: signal_flow_076::Model::Opus,
         },
-        logical_delivery_id: flow_ethos_before_integer_delivery_ids::LogicalDeliveryId(
+        logical_delivery_id: retained_flow_ethos::LogicalDeliveryId(
             "old-id".into(),
         ),
     });

@@ -211,7 +211,7 @@ project_ordinary_079_types!(old);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flow_ethos_before_integer_delivery_ids as frozen;
+    use retained_flow_ethos as frozen;
 
     fn old_address(topic: &str) -> old::Address {
         old::Address {

@@ -15,7 +15,7 @@
 //! The old delivery id has no projection at all: no arm that carries it is
 //! projected, and no id is parsed, formatted or imported.
 
-use flow_ethos_before_integer_delivery_ids as frozen;
+use retained_flow_ethos as frozen;
 use signal_flow as current;
 
 // These are exhaustive matches of the source roots. A typed arm projects its

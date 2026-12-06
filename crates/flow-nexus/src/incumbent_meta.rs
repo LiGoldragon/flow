@@ -71,18 +71,20 @@ impl ReadsIncumbentRequest for [u8] {
             );
         }
         // Withdraw names the delivery it withdraws by the old delivery id,
-        // which has no current spelling and is never parsed or converted:
-        // refused before any effect.
+        // and every positive answer to Debug and DebugDelivery (Debugged,
+        // DeliveryDebugged) carries it; the old id has no current spelling
+        // and is never parsed or converted: all three are refused before any
+        // effect.
         Ok(translate_variants!(&input, From => To via to_current;
             empty: [Configuration, ReadSendOutcomes, ObserveLegacyArchive, ObserveConfiguration, Hold, Resume];
             typed: [
                 InspectModelEffort, Configure, RegisterFlow, MetaBindExisting, Restart, TypeMessage,
-                Vet, Command, ReadEvents, ReadQueueDeliveries, Debug, Inspect, DebugDelivery, Rebind,
+                Vet, Command, ReadEvents, ReadQueueDeliveries, Inspect, Rebind,
                 Remove, SetState, CrystallizeNow, Renew, Close, Deliver, Unlock, Forget,
                 HoldPermaflow, ReleasePermaflow, ReleaseParkedLaunches,
             ];
             payload: [ConsumeReset, ResolvePeer, ResolveQueueDelivery, AbandonQueueDelivery];
-            absent: [Withdraw];
+            absent: [Withdraw, Debug, DebugDelivery];
         ))
     }
 }
@@ -292,7 +294,7 @@ project_type!(inputs; newtype incumbent::WorkingDirectory => current::WorkingDir
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flow_ethos_before_integer_delivery_ids as frozen;
+    use retained_flow_ethos as frozen;
 
     fn old_address(topic: &str) -> frozen::Address {
         frozen::Address {

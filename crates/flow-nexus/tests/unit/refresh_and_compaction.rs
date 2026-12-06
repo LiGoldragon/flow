@@ -370,7 +370,7 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
         tool.arguments = Arguments(
             serde_json::json!({
                 "target": {"aspect":"Mind", "topic":"flow", "model":"Sol"},
-                "priority":"Soft", "kind":"Question", "body":"tool across staged Ack",
+                "kind":"Question", "body":"tool across staged Ack",
             })
             .to_string(),
         );
@@ -826,7 +826,6 @@ fn a_busy_maintained_flow_is_warned_once_and_kept_until_a_successor_confirms() {
     );
     let typed = fixture.typed().expect("the warning reached the pane");
     let notice = format!("{WORDS}\nflows/{CLAUDE_SEAT}/handover.md\nRefresh.{{ Mind flow Sol }}");
-    assert!(typed.contains("MiddleAbrupt"), "{typed}");
     assert!(typed.contains(&notice), "{typed}");
     assert!(!typed.contains("flow-nexus"), "{typed}");
     assert!(!typed.contains("Keep"), "{typed}");

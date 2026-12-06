@@ -995,9 +995,10 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         .map(|entry| entry.reading(&names))
         .collect::<Vec<_>>();
     assert_eq!(inputs, expected, "{typed}");
+    use crate::composition::RendersQueuedWork;
     assert_eq!(
         typed,
-        super::prompt_of(&cohort),
+        expected.prompt_text(),
         "the receipt text is what was typed"
     );
 }
@@ -4321,7 +4322,6 @@ impl SetsUpFirstTurnSend for NexusFixture {
                         "topic": recipient.topic.0,
                         "model": format!("{:?}", recipient.model)
                     },
-                    "priority": "MiddleAbrupt",
                     "kind": "Order",
                     "body": FIRST_CALL_BODY
                 }
@@ -7238,7 +7238,6 @@ fn every_call_replayed_before_the_resume_barrier_is_answered_once() {
                     "topic": setup.recipient.topic.0,
                     "model": format!("{:?}", setup.recipient.model)
                 },
-                "priority": "Soft",
                 "kind": "Order",
                 "body": "a second call"
             }
@@ -7737,7 +7736,6 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
                 "topic": recipient.topic.0,
             "model": format!("{:?}", recipient.model)
             },
-            "priority": "MiddleAbrupt",
             "kind": "Order",
             "body": FIRST_CALL_BODY
         }

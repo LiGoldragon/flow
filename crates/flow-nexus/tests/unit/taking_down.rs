@@ -930,7 +930,7 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
         call.arguments = Arguments(
             serde_json::json!({
                 "target": {"aspect":"Mind", "topic":at.topic.0, "model":"Sol"},
-                "priority":"Soft", "kind":"Question", "body":"while A is closing",
+                "kind":"Question", "body":"while A is closing",
             })
             .to_string(),
         );

@@ -499,80 +499,53 @@ fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
     );
 }
 
+/// The incumbent has no spelling for a Configuration, which holds every
+/// declaration with its faculty's name, so Configuration and
+/// ObserveConfiguration are refused when the request is read, as Withdraw
+/// is: the connection closes after the request frame, with no reply frame,
+/// nothing is dispatched and no watcher is opened.
 #[test]
-fn incumbent_meta_stream_starts_with_its_own_configuration_snapshot() {
+fn incumbent_configuration_requests_are_refused_by_closing_after_the_request_frame() {
+    use crate::incumbent_meta::ReadsIncumbentRequest;
     use ::incumbent_meta as old;
     let fixture = NexusFixture::new();
     let nexus = &fixture.nexus;
-    let expected = exchange!(
-        nexus,
-        serve_meta,
-        old::Input,
-        old::Input::Configuration,
-        old::Output
-    );
-    assert!(matches!(expected, old::Output::Configuration(_)));
-    std::thread::scope(|scope| {
-        let (peer, mut client) = UnixStream::pair().unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
-        let served = scope.spawn(|| Connection::accepted(peer).unwrap().serve_meta(nexus));
-        client
-            .write_frame(&rkyv::to_bytes::<Error>(&old::Input::greeting()).unwrap())
-            .unwrap();
+    let before = nexus.store.read_send_outcomes().unwrap().len();
+    for (request, arm) in [
+        (old::Input::Configuration, "Configuration"),
+        (old::Input::ObserveConfiguration, "ObserveConfiguration"),
+    ] {
+        let frame = rkyv::to_bytes::<Error>(&request).unwrap();
         assert_eq!(
-            rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
-                .unwrap(),
-            signal::HandshakeReceipt::Greeted(old::Input::contract_digest())
+            frame.as_slice().read_incumbent_request(),
+            Err(format!(
+                "incumbent meta contract's {arm} has no current counterpart"
+            ))
         );
-        client
-            .write_frame(&rkyv::to_bytes::<Error>(&old::Input::ObserveConfiguration).unwrap())
-            .unwrap();
-        assert_eq!(
-            rkyv::from_bytes::<old::Output, Error>(&client.read_frame().unwrap()).unwrap(),
-            expected
-        );
-        // Change only fixture metadata through a separate request, while
-        // the original peer keeps its own negotiated stream.
-        let change = old::ConfigurationChange::DefaultMinutes(
-            retained_flow_ethos::Minutes(45),
-        );
-        assert_eq!(
-            exchange!(
-                nexus,
-                serve_meta,
-                old::Input,
-                old::Input::Configure(change.clone()),
-                old::Output
-            ),
-            old::Output::Configured(change)
-        );
-        let observed =
-            rkyv::from_bytes::<old::Output, Error>(&client.read_frame().unwrap()).unwrap();
-        assert_ne!(observed, expected);
-        let old::Output::Configuration(ref snapshot) = observed else {
-            panic!("expected a changed incumbent Configuration");
-        };
-        assert_eq!(
-            snapshot.configured_default_minutes.0,
-            retained_flow_ethos::Minutes(45)
-        );
-        assert_eq!(
-            observed,
-            exchange!(
-                nexus,
-                serve_meta,
-                old::Input,
-                old::Input::Configuration,
-                old::Output
-            )
-        );
-        // The client is local to the scope body: a failed read/assertion
-        // drops it on unwind before scope joins the server's EOF watcher.
-        drop(client);
-        assert!(served.join().unwrap().is_err());
-    });
+        std::thread::scope(|scope| {
+            let (peer, mut client) = UnixStream::pair().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let served = scope.spawn(|| Connection::accepted(peer).unwrap().serve_meta(nexus));
+            client
+                .write_frame(&rkyv::to_bytes::<Error>(&old::Input::greeting()).unwrap())
+                .unwrap();
+            assert_eq!(
+                rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                    .unwrap(),
+                signal::HandshakeReceipt::Greeted(old::Input::contract_digest())
+            );
+            client.write_frame(&frame).unwrap();
+            // No reply frame: the peer reads the close after its request.
+            assert!(client.read_frame().is_err(), "{arm} is answered by no frame");
+            // The client is local to the scope body: a failed assertion
+            // drops it on unwind before scope joins the serving thread.
+            drop(client);
+            assert!(served.join().unwrap().is_err(), "{arm} ends the serving");
+        });
+    }
+    assert_eq!(nexus.store.read_send_outcomes().unwrap().len(), before);
 }
 
 #[test]

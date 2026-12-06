@@ -406,6 +406,98 @@ fn accepted_text(text: &str) {
     );
 }
 
+/// The launch that opened `thread` as flow `flow_id`, driven through the
+/// store as Start drives it: reserved, its native intent and binding
+/// recorded, its registration acknowledged (which takes `at`), the thread it
+/// opened recorded. This is the authority a Codex seat answers its dynamic
+/// tool calls by (`may_resume_codex_at`); a seat that is only registered has
+/// none. The launch names a model no Codex server of the store lists, so it
+/// is left unpinned and the seat's own model places it, as the fixture's
+/// live endpoints say.
+fn launched_as(
+    fixture: &NexusFixture,
+    flow_id: &str,
+    thread: &str,
+    at: &Address,
+    route: &HerdrRoute,
+) {
+    use crate::composition::ComposesLaunch;
+    use crate::composition::tests::{fixture_composer, fixture_profile};
+    use crate::herdr::launch::ChecksComposedLaunch;
+    use crate::store::opened_thread::RecordsOpenedThreads;
+    use crate::store::{
+        RecordsNativeLaunchBinding, RecordsNativeLaunchIntent, RecordsRegistrationAcknowledgement,
+        ReservesLaunchAttempt,
+    };
+    let mut profile = fixture_profile();
+    profile.address = at.clone();
+    profile.launch_request_id = signal_flow::LaunchRequestId(format!("seat-launch-{flow_id}"));
+    profile.model_name = flow_ethos::ModelName("gpt-sol".into());
+    profile.flow_id_option = None;
+    let composed = fixture_composer()
+        .compose(
+            crate::composition::HarnessedProfile {
+                remembered_flows: crate::generated::starter::RememberedFlows(Vec::new()),
+                harness_kind: signal_flow::HarnessKind::Codex,
+                launch_profile: profile.clone(),
+            },
+            vec![signal_flow::LeaveOut::CodexAgentsMd],
+        )
+        .expect("the seat's launch composes");
+    let store = &fixture.nexus.store;
+    store
+        .reserve_launch_attempt(&composed, signal_flow::Origin::Unbound)
+        .expect("the seat's launch is reserved");
+    assert!(
+        store
+            .record_native_launch_intent(signal_flow::NativeLaunchIntent {
+                launch_request_id: profile.launch_request_id.clone(),
+                prompt_sha256: composed.first_prompt_payload.prompt_sha256.clone(),
+                harness_kind: signal_flow::HarnessKind::Codex,
+                model_name: profile.model_name.clone(),
+                effort: profile.effort.clone(),
+                system_prompt_sha256: composed.system_prompt.system_prompt_sha256.clone(),
+                prompt_sha256_vector: composed.part_hashes(),
+            })
+            .unwrap()
+    );
+    let pane = signal_flow::HerdrPaneBinding {
+        launch_request_id: profile.launch_request_id.clone(),
+        herdr_session_name: route.herdr_session_name.clone(),
+        herdr_agent_name: route.herdr_agent_name.clone(),
+        herdr_workspace_id: signal_flow::HerdrWorkspaceId("w1".into()),
+        herdr_pane_id: route.herdr_pane_id.clone(),
+        herdr_terminal_id: route.herdr_terminal_id.clone(),
+    };
+    let native_session_id = signal_flow::NativeSessionId(thread.into());
+    assert!(
+        store
+            .record_native_launch_binding(signal_flow::NativeLaunchBinding {
+                launch_request_id: profile.launch_request_id.clone(),
+                flow_id: flow_ethos::FlowId(flow_id.into()),
+                native_session_id: native_session_id.clone(),
+                harness_kind: signal_flow::HarnessKind::Codex,
+                herdr_pane_binding: pane.clone(),
+            })
+            .unwrap()
+    );
+    assert!(
+        store
+            .record_registration_acknowledgement(signal_flow::RegistrationAcknowledgement {
+                launch_request_id: profile.launch_request_id.clone(),
+                flow_id: flow_ethos::FlowId(flow_id.into()),
+                native_session_id,
+                herdr_pane_binding: pane,
+            })
+            .unwrap()
+    );
+    assert!(
+        store
+            .record_opened_thread(&profile.launch_request_id.0, thread)
+            .unwrap()
+    );
+}
+
 trait SeatsCodexFlows {
     /// A live Codex flow `flow_id` on `thread`, in pane `pane`, launched
     /// for `model`, its metaflow at `at` Awake as it.
@@ -422,12 +514,13 @@ impl SeatsCodexFlows for NexusFixture {
         let mut node: FlowNode = self.node();
         node.flow_id = flow_ethos::FlowId(flow_id.into());
         node.session_id = signal_flow::SessionId(thread.into());
-        node.herdr_route_selection = HerdrRouteSelection::Available(HerdrRoute {
+        let route = HerdrRoute {
             herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
             herdr_agent_name: signal_flow::HerdrAgentName(format!("agent-{flow_id}")),
             herdr_pane_id: signal_flow::HerdrPaneId(pane.into()),
             herdr_terminal_id: signal_flow::HerdrTerminalId(format!("terminal-{flow_id}")),
-        });
+        };
+        node.herdr_route_selection = HerdrRouteSelection::Available(route.clone());
         self.nexus
             .store
             .register_flow_in_role(
@@ -439,6 +532,7 @@ impl SeatsCodexFlows for NexusFixture {
                 },
             )
             .expect("Codex seat registered");
+        launched_as(self, flow_id, thread, &at, &route);
         use crate::generated::memory::{SeatActivity, SeatStanding};
         use crate::store::current_seat::RecordsCurrentSeats;
         self.nexus
@@ -1379,11 +1473,13 @@ fn an_oversized_dynamic_send_is_typed_durable_and_not_queued() {
     let fixture = NexusFixture::new();
     fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
     fixture.awake_target();
-    let overhead = Request::Order("x".into()).native_prompt_bytes(&sender_a()) - 1;
+    // A call with no `way` is a plain Send, admitted at the configured plain
+    // priority, MiddleAbrupt as seeded: that message is the one measured.
+    let admitted = |request| Message::MiddleAbrupt(request);
+    let overhead = admitted(Request::Order("x".into())).native_prompt_bytes(&sender_a()) - 1;
     let body = "x".repeat(MAX_SEND_PAYLOAD_BYTES - overhead + 1);
-    let request = Request::Order(body.clone());
     assert_eq!(
-        request.native_prompt_bytes(&sender_a()),
+        admitted(Request::Order(body.clone())).native_prompt_bytes(&sender_a()),
         MAX_SEND_PAYLOAD_BYTES + 1
     );
     let call = tool_call(THREAD_A, "call-oversized", &body);
@@ -2449,6 +2545,10 @@ impl SeatsAwakeCodexSeat for NexusFixture {
         self.accept_pane_operations(vec![self.settled_agent()], PromptFixture::Prompted("w1:p3"));
         let node = self.node();
         assert_eq!(node.flow_lifecycle, signal_flow::FlowLifecycle::Active);
+        let (seat_flow, seat_thread) = (node.flow_id.clone(), node.session_id.clone());
+        let HerdrRouteSelection::Available(seat_route) = node.herdr_route_selection.clone() else {
+            panic!("the fixture seat has a pane route")
+        };
         assert!(matches!(
             self.nexus.store.register_flow_in_role(
                 node,
@@ -2460,6 +2560,7 @@ impl SeatsAwakeCodexSeat for NexusFixture {
             ),
             Ok(crate::store::FlowRegistration::Registered(_))
         ));
+        launched_as(self, &seat_flow.0, &seat_thread.0, &seat_at(), &seat_route);
         use crate::generated::memory::{SeatActivity, SeatStanding};
         use crate::store::current_seat::RecordsCurrentSeats;
         self.nexus

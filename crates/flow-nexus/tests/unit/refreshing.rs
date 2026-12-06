@@ -50,7 +50,7 @@ fn gap_tool_call(
                 "topic": address.topic.0,
                 "model": format!("{:?}", address.model),
             },
-            "priority": "Soft", "kind": "Question", "body": prompt
+            "kind": "Question", "body": prompt
         })
         .to_string(),
     );

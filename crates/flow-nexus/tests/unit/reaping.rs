@@ -553,7 +553,7 @@ impl StagesReap for ReapWorld {
             .nexus
             .dispatch_meta(meta_signal_flow::Input::Vet(
                 meta_signal_flow::DeliveryRequest {
-                    delivery_id: meta_signal_flow::DeliveryId("vet".into()),
+                    typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("vet".into()),
                     flow_id: signal_flow::FlowId(flow_id.into()),
                     message: super::middle_abrupt("vetted"),
                 },

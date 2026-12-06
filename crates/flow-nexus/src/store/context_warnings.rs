@@ -280,7 +280,7 @@ pub(crate) trait PreparesContextWarningAdmission {
     fn commit_context_warning(
         &self,
         prepared: PreparedContextWarning,
-        delivery_id: signal_flow::LogicalDeliveryId,
+        delivery_id: signal_flow::DeliveryId,
         commit: sema_engine::AtomicCommit,
     ) -> sema_engine::AtomicCommit;
 }
@@ -372,7 +372,7 @@ impl PreparesContextWarningAdmission for FlowStore {
     fn commit_context_warning(
         &self,
         prepared: PreparedContextWarning,
-        delivery_id: signal_flow::LogicalDeliveryId,
+        delivery_id: signal_flow::DeliveryId,
         commit: sema_engine::AtomicCommit,
     ) -> sema_engine::AtomicCommit {
         use crate::context_warnings::TracksContextWarnings;

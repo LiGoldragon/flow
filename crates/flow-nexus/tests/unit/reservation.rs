@@ -666,7 +666,7 @@ fn implicit_pre_intent_claude_held_crash_retains_exact_start_and_queue() {
     };
     let queue = store.metaflow(&at).unwrap().unwrap().queue;
     assert_eq!(queue.0.len(), 1);
-    assert_eq!(queue.0[0].logical_delivery_id, accepted.logical_delivery_id);
+    assert_eq!(queue.0[0].delivery_id, accepted.delivery_id);
 
     let crash = CrashPoint::AfterFreshReservation;
     store.faults.crash_at(crash);
@@ -726,7 +726,7 @@ fn implicit_pre_intent_claude_held_crash_retains_exact_start_and_queue() {
     assert!(root.join(alias).is_dir());
     assert_eq!(store.metaflow(&at).unwrap().unwrap().queue, queue);
     let delivery = store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .logical_delivery_snapshot(&accepted.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(delivery.sent_by, sender);

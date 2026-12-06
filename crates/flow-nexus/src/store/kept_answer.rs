@@ -4,7 +4,8 @@
 //! to: its answer is kept with it, the request closed in the same commit,
 //! and `Answer` reads it by the request's id.
 
-use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
+use super::delivery_record_key::KeysDeliveryRecord;
+use super::logical_delivery::{MintsRequestIds, NamesDelivery, RequestClosure, RequestIdBinding};
 use super::queue_delivery::AccountsQueueDelivery;
 use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, StoreError};
@@ -60,18 +61,6 @@ pub(crate) enum AnswerRoute {
     Kept(RequestIdBinding),
 }
 
-/// The marker a kept answer closes its request with, in place of the
-/// logical delivery an answer delivered elsewhere has.
-pub(crate) trait MarksKeptAnswer {
-    fn kept_marker(&self) -> signal_flow::LogicalDeliveryId;
-}
-
-impl MarksKeptAnswer for RequestId {
-    fn kept_marker(&self) -> signal_flow::LogicalDeliveryId {
-        signal_flow::LogicalDeliveryId(format!("kept:{}", self.0))
-    }
-}
-
 pub(crate) trait RoutesAnswers {
     /// Where `message` goes when it answers a request: the sender of that
     /// request, or kept with it. The binding is the request's as it stands.
@@ -107,7 +96,7 @@ impl RoutesAnswers for FlowStore {
         let sender = self
             .retained_logical_requests()?
             .into_iter()
-            .find(|retained| retained.entry.logical_delivery_id == binding.logical_delivery_id)
+            .find(|retained| binding.delivered() == Some(&retained.entry.delivery_id))
             .map(|retained| retained.entry.sent_by);
         Ok(match sender {
             Some(SentBy::Sender(address)) => AnswerRoute::To(address),
@@ -133,22 +122,27 @@ impl RoutesAnswers for FlowStore {
             request_id: request_id.clone(),
             visible_native_input: answer.admitted_input(&request_id, answerer),
         };
-        binding.request_closure = RequestClosure::Answered(request_id.kept_marker());
-        let reminder_key = RecordKey::new(binding.logical_delivery_id.0.clone());
-        let task_reminder = !self
-            .engine
-            .match_records(QueryPlan::key(self.reminders, reminder_key.clone()))?
-            .records()
-            .is_empty();
+        binding.request_closure = RequestClosure::Kept;
+        // A request bound to no delivery has no Task reminder.
+        let reminder_key = binding
+            .delivered()
+            .map(|delivery_id| RecordKey::new(delivery_id.record_key()));
+        let task_reminder = match &reminder_key {
+            Some(reminder_key) => !self
+                .engine
+                .match_records(QueryPlan::key(self.reminders, reminder_key.clone()))?
+                .records()
+                .is_empty(),
+            None => false,
+        };
         let commit = self
             .engine
             .begin_atomic_commit()
             .mutate(self.logical_deliveries.request_ids, binding)
             .assert(self.kept_answers, kept);
-        let commit = if task_reminder {
-            commit.retract(self.reminders, reminder_key)
-        } else {
-            commit
+        let commit = match reminder_key {
+            Some(reminder_key) if task_reminder => commit.retract(self.reminders, reminder_key),
+            _ => commit,
         };
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();

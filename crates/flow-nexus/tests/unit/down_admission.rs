@@ -274,7 +274,7 @@ fn a_reply_routed_to_a_down_sender_keeps_the_original_question_open() {
     };
     store
         .transition_logical_delivery(
-            &question.logical_delivery_id,
+            &question.delivery_id,
             signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                 harness_kind: signal_flow::HarnessKind::Codex,
                 native_session_id: signal_flow::NativeSessionId("fixture-session".into()),

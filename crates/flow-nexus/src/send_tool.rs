@@ -510,7 +510,7 @@ impl HandlesSendCallAnswers for RunningNexus {
             SendOutcome::Accepted(mut accepted) => {
                 if let Ok(Some(snapshot)) = self
                     .store
-                    .logical_delivery_snapshot(&accepted.send_acceptance.logical_delivery_id)
+                    .logical_delivery_snapshot(&accepted.send_acceptance.delivery_id)
                     && snapshot.delivery_state != accepted.send_acceptance.delivery_state
                 {
                     accepted.send_acceptance.delivery_state = snapshot.delivery_state;

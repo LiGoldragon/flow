@@ -7,6 +7,7 @@
 //! a retired seat's settlement and an archive.
 
 use super::attempt_membership::{KeepsAttemptMemberships, MembershipOwner};
+use super::delivery_record_key::KeysDeliveryRecord;
 use super::logical_delivery::{DeliveryRecipient, RecordsLogicalDeliveries};
 use super::writer_version::StampsWrites as _;
 use super::*;
@@ -22,7 +23,7 @@ use meta_signal_flow::{
     WithdrawRejected_Data,
 };
 use sema_engine::AtomicCommit;
-use signal_flow::{Address, DeliveryState, NativeReceipt, RetryCause};
+use signal_flow::{Address, DeliveryId, DeliveryState, NativeReceipt, RetryCause};
 
 trait CommitsAttemptState {
     fn commit_attempt_state(
@@ -42,7 +43,7 @@ impl CommitsAttemptState for FlowStore {
     ) -> Result<(), StoreError> {
         if let QueueEvidence::Logical(entry) = evidence {
             self.commit_logical_transition(
-                &entry.logical_delivery_id,
+                &entry.delivery_id,
                 state,
                 crate::generated::transitions::ReceiptTurn::Running,
                 commit,
@@ -240,7 +241,7 @@ pub trait AccountsQueueDelivery {
 
     fn delivery_attempts_for(
         &self,
-        logical_delivery_id: &str,
+        delivery_id: &DeliveryId,
     ) -> Result<Vec<QueueDeliveryAttempt>, StoreError>;
     /// Every admission whose complete typed logical request is retained.
     /// Legacy evidence is intentionally absent: it has no authoritative
@@ -289,8 +290,8 @@ pub trait AccountsQueueDelivery {
     /// once; another Address's row is written here.
     fn read_uncertain_delivery(
         &self,
-        logical_delivery_id: &str,
-        answer_logical_delivery_id: &str,
+        delivery_id: &DeliveryId,
+        answer_delivery_id: &DeliveryId,
         held: &mut StoredMetaflow,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError>;
@@ -361,7 +362,7 @@ pub trait AccountsQueueDelivery {
     fn withdraw_queued(
         &self,
         address: &Address,
-        id: &str,
+        id: &DeliveryId,
     ) -> Result<Result<(), WithdrawRejected_Data>, StoreError>;
 }
 
@@ -418,7 +419,7 @@ impl AccountsQueueDelivery for FlowStore {
         state: RequestState,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError> {
-        let id = &entry.logical_delivery_id.0;
+        let id = &entry.delivery_id.record_key();
         let rows = self.engine.match_records(QueryPlan::key(
             self.queue_delivery.requests,
             RecordKey::new(id.clone()),
@@ -436,7 +437,7 @@ impl AccountsQueueDelivery for FlowStore {
             [request]
                 if request.address == *address
                     && matches!(&request.queue_evidence, QueueEvidence::Logical(held)
-                    if held.logical_delivery_id == entry.logical_delivery_id) =>
+                    if held.delivery_id == entry.delivery_id) =>
             {
                 let mut request = request.clone();
                 request.request_state = state;
@@ -467,9 +468,9 @@ impl AccountsQueueDelivery for FlowStore {
 
     fn delivery_attempts_for(
         &self,
-        logical_delivery_id: &str,
+        delivery_id: &DeliveryId,
     ) -> Result<Vec<QueueDeliveryAttempt>, StoreError> {
-        self.member_attempts(MembershipOwner::LogicalDelivery(logical_delivery_id))
+        self.member_attempts(MembershipOwner::LogicalDelivery(delivery_id))
     }
     fn retained_logical_requests(&self) -> Result<Vec<RetainedLogicalRequest>, StoreError> {
         Ok(self
@@ -497,7 +498,7 @@ impl AccountsQueueDelivery for FlowStore {
             self.queue_delivery.requests,
             StoredDeliveryRequest {
                 queue_request_id: meta_signal_flow::QueueRequestId(
-                    entry.logical_delivery_id.clone().0,
+                    entry.delivery_id.record_key(),
                 ),
                 address: address.clone(),
                 queue_evidence: QueueEvidence::Logical(entry),
@@ -513,7 +514,7 @@ impl AccountsQueueDelivery for FlowStore {
             for entry in &metaflow.queue.0 {
                 let rows = self.engine.match_records(QueryPlan::key(
                     self.queue_delivery.requests,
-                    RecordKey::new(entry.logical_delivery_id.clone().0),
+                    RecordKey::new(entry.delivery_id.record_key()),
                 ))?;
                 let [request] = rows.records() else {
                     continue;
@@ -533,7 +534,7 @@ impl AccountsQueueDelivery for FlowStore {
                     request.request_state,
                     RequestState::Queued | RequestState::Unsent
                 ) || self
-                    .delivery_attempts_for(&entry.logical_delivery_id.0)?
+                    .delivery_attempts_for(&entry.delivery_id)?
                     .iter()
                     .any(|attempt| !attempt.queue_delivery_phase.is_finished())
                 {
@@ -571,75 +572,6 @@ impl AccountsQueueDelivery for FlowStore {
                 let mut archived = request.clone();
                 archived.request_state = RequestState::Parked;
                 commit = commit.mutate(self.queue_delivery.requests, archived);
-                changed = true;
-            }
-        }
-        for metaflow in self.list_metaflows()? {
-            let mut stored = self
-                .stored_metaflow(&metaflow.address)?
-                .ok_or(StoreError::StateInvariant)?;
-            let mut kept = Vec::new();
-            let mut removed = false;
-            for entry in metaflow.queue.0 {
-                // This namespace is assigned only by the pre-logical-ID
-                // metaflow migration, never by ordinary send admission.
-                if !entry.logical_delivery_id.0.starts_with("legacy:") {
-                    kept.push(entry);
-                    continue;
-                }
-                let id = entry.logical_delivery_id.clone();
-                let request_id = entry.request_id.clone();
-                let evidence = QueueEvidence::Logical(entry);
-                match requests
-                    .iter()
-                    .find(|request| request.queue_request_id.0 == id.0)
-                {
-                    Some(request)
-                        if request.address == metaflow.address
-                            && request.queue_evidence == evidence =>
-                    {
-                        let mut archived = request.clone();
-                        archived.request_state = RequestState::Parked;
-                        commit = commit.mutate(self.queue_delivery.requests, archived);
-                    }
-                    Some(_) => return Err(StoreError::StateInvariant),
-                    None => {
-                        commit = commit.assert(
-                            self.queue_delivery.requests,
-                            StoredDeliveryRequest {
-                                queue_request_id: meta_signal_flow::QueueRequestId(id.clone().0),
-                                address: metaflow.address.clone(),
-                                queue_evidence: evidence,
-                                request_state: RequestState::Parked,
-                            },
-                        );
-                    }
-                }
-                if self.logical_delivery_snapshot(&id)?.is_some() {
-                    commit = commit
-                        .retract(
-                            self.logical_deliveries.current,
-                            RecordKey::new(id.clone().0),
-                        )
-                        .retract(
-                            self.logical_deliveries.request_ids,
-                            RecordKey::new(request_id.0),
-                        );
-                    for event in self
-                        .engine
-                        .match_records(QueryPlan::all(self.logical_deliveries.events))?
-                        .records()
-                        .iter()
-                        .filter(|event| event.delivery_snapshot.logical_delivery_id == id)
-                    {
-                        commit = commit.retract(self.logical_deliveries.events, event.record_key());
-                    }
-                }
-                removed = true;
-            }
-            if removed {
-                stored.metaflow.queue = flow_ethos::Queue(kept);
-                commit = commit.mutate(self.metaflows, stored);
                 changed = true;
             }
         }
@@ -683,16 +615,16 @@ impl AccountsQueueDelivery for FlowStore {
 
     fn read_uncertain_delivery(
         &self,
-        logical_delivery_id: &str,
-        answer_logical_delivery_id: &str,
+        delivery_id: &DeliveryId,
+        answer_delivery_id: &DeliveryId,
         held: &mut StoredMetaflow,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError> {
-        if self.request_state(logical_delivery_id)? == Some(RequestState::Settled) {
+        if self.request_state(&delivery_id.record_key())? == Some(RequestState::Settled) {
             return Ok(commit);
         }
         let mut unfinished = self
-            .delivery_attempts_for(logical_delivery_id)?
+            .delivery_attempts_for(&delivery_id)?
             .into_iter()
             .filter(|attempt| !attempt.queue_delivery_phase.is_finished());
         // A hand-over recorded Uncertain from its pane writer's result holds
@@ -754,7 +686,7 @@ impl AccountsQueueDelivery for FlowStore {
         }
         request.request_state = RequestState::Settled;
         attempt.queue_delivery_phase = QueueDeliveryPhase::Read(Read_Data {
-            answer: Answer(answer_logical_delivery_id.to_owned()),
+            answer: Answer(answer_delivery_id.record_key()),
             late_receipt: LateReceipt(None),
         });
         let commit = match elsewhere {
@@ -791,12 +723,7 @@ impl AccountsQueueDelivery for FlowStore {
         let QueueEvidence::Logical(logical_entry) = &attempt.queue_evidence else {
             return Ok(false);
         };
-        if logical_entry.logical_delivery_id.0.starts_with("legacy:") {
-            // A late receipt is retained on its original attempt, but the
-            // kept legacy archive never becomes a delivered lifecycle.
-            return Ok(false);
-        }
-        let logical_id = logical_entry.logical_delivery_id.clone();
+        let logical_id = logical_entry.delivery_id.clone();
         let native_receipt = NativeReceipt {
             harness_kind: attempt.harness_kind.clone(),
             native_session_id: signal_flow::NativeSessionId(attempt.thread_id.0.clone()),
@@ -1054,7 +981,7 @@ impl AccountsQueueDelivery for FlowStore {
         record: AbandonmentRecord,
         mut commit: AtomicCommit,
     ) -> Result<(AtomicCommit, Option<DeliveryState>), StoreError> {
-        let logical_id = &retained.entry.logical_delivery_id;
+        let logical_id = &retained.entry.delivery_id;
         let mut terminal = None;
         if let Some(mut stored) = self.stored_metaflow(&retained.address)?
             && let Some(index) = stored
@@ -1062,14 +989,14 @@ impl AccountsQueueDelivery for FlowStore {
                 .queue
                 .0
                 .iter()
-                .position(|entry| entry.logical_delivery_id == *logical_id)
+                .position(|entry| entry.delivery_id == *logical_id)
         {
             if stored.metaflow.queue.0.remove(index) != retained.entry {
                 return Err(StoreError::StateInvariant);
             }
             let rows = self.engine.match_records(QueryPlan::key(
                 self.queue_delivery.requests,
-                RecordKey::new(logical_id.0.clone()),
+                RecordKey::new(logical_id.record_key()),
             ))?;
             let [request] = rows.records() else {
                 return Err(StoreError::StateInvariant);
@@ -1147,9 +1074,7 @@ impl AccountsQueueDelivery for FlowStore {
         }
         attempt.queue_delivery_phase = QueueDeliveryPhase::Abandoned(record);
         let commit = self.commit_attempt(commit, attempt)?;
-        if let QueueEvidence::Logical(entry) = &evidence
-            && !entry.logical_delivery_id.0.starts_with("legacy:")
-        {
+        if let QueueEvidence::Logical(_) = &evidence {
             self.commit_attempt_state(&evidence, DeliveryState::Abandoned, commit)?;
         } else {
             self.engine.commit_atomic(commit)?;
@@ -1160,7 +1085,7 @@ impl AccountsQueueDelivery for FlowStore {
     fn withdraw_queued(
         &self,
         address: &Address,
-        id: &str,
+        id: &DeliveryId,
     ) -> Result<Result<(), WithdrawRejected_Data>, StoreError> {
         let Some(mut stored) = self.stored_metaflow(address)? else {
             return Ok(Err(WithdrawRejected_Data::UnknownAddress));
@@ -1170,16 +1095,16 @@ impl AccountsQueueDelivery for FlowStore {
             .queue
             .0
             .iter()
-            .position(|entry| entry.logical_delivery_id.0 == id)
+            .position(|entry| entry.delivery_id == *id)
         else {
             return Ok(Err(WithdrawRejected_Data::NotQueued));
         };
-        if self.request_state(id)? == Some(RequestState::InFlight) {
+        if self.request_state(&id.record_key())? == Some(RequestState::InFlight) {
             return Ok(Err(WithdrawRejected_Data::NotQueued));
         }
         if let Some(attempt) = self.outstanding_for(address)?
             && matches!(&attempt.queue_evidence,
-                QueueEvidence::Logical(entry) if entry.logical_delivery_id.0 == id)
+                QueueEvidence::Logical(entry) if entry.delivery_id == *id)
         {
             let closed = match attempt.queue_delivery_phase {
                 QueueDeliveryPhase::ReceiptRecorded(_) => self.settle_recorded_delivery(
@@ -1205,7 +1130,7 @@ impl AccountsQueueDelivery for FlowStore {
         let evidence = QueueEvidence::Logical(entry);
         let rows = self.engine.match_records(QueryPlan::key(
             self.queue_delivery.requests,
-            RecordKey::new(id.to_owned()),
+            RecordKey::new(id.record_key()),
         ))?;
         let commit = self
             .engine
@@ -1220,10 +1145,9 @@ impl AccountsQueueDelivery for FlowStore {
             }
             _ => return Err(StoreError::StateInvariant),
         };
-        let logical_id = flow_ethos::LogicalDeliveryId(id.to_owned());
-        if self.logical_delivery_snapshot(&logical_id)?.is_some() {
+        if self.logical_delivery_snapshot(id)?.is_some() {
             self.commit_logical_transition(
-                &logical_id,
+                id,
                 DeliveryState::Withdrawn,
                 crate::generated::transitions::ReceiptTurn::Running,
                 commit,
@@ -1330,233 +1254,5 @@ impl SeedsStockQueueAttempts for FlowStore {
             .commit_attempt(self.engine.begin_atomic_commit(), attempt)
             .unwrap();
         self.engine.commit_atomic(commit).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::store::metaflow::SeedsMetaflow;
-    use crate::store::metaflow::SleepsMetaflows;
-    use flow_defaults::DefaultConfiguration;
-    use flow_ethos::{Aspect, Metaflow, Model, QueueEntry, Request, SentBy, State};
-    use std::path::{Path, PathBuf};
-
-    fn address() -> Address {
-        Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("delivery-accounting".into()),
-            model: Model::Sol,
-        }
-    }
-
-    fn queued(body: &str) -> QueueEntry {
-        let value = body.bytes().fold(2166136261_u32, |hash, byte| {
-            hash.wrapping_mul(16777619) ^ u32::from(byte)
-        });
-        QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId(format!("logical-{body}")),
-            request_id: flow_ethos::RequestId(format!("{:04x}", value & 0xffff)),
-            sent_by: SentBy::Sender(Address {
-                aspect: Aspect::Psyche,
-                topic: flow_ethos::Topic("core".into()),
-                model: Model::Opus,
-            }),
-            delivery: flow_ethos::Delivery::Queue,
-            message: flow_ethos::Message::Soft(Request::Order(body.into())),
-        }
-    }
-
-    fn defaults(directory: &Path) -> DefaultConfiguration {
-        DefaultConfiguration {
-            home: directory.join("home"),
-            runtime_directory: directory.join("runtime"),
-        }
-    }
-
-    fn seeded(path: &Path, defaults: &DefaultConfiguration) -> FlowStore {
-        let store = FlowStore::open_seeded(path, defaults).expect("store opens");
-        store.seed_metaflow(Metaflow {
-            address: address(),
-            state: State::Awake(flow_ethos::FlowId("flow-delivery".into())),
-            past: flow_ethos::Past(vec![]),
-            queue: flow_ethos::Queue(vec![queued("first"), queued("second")]),
-        });
-        store
-    }
-
-    struct Fixture {
-        _directory: tempfile::TempDir,
-        path: PathBuf,
-        defaults: DefaultConfiguration,
-    }
-
-    impl Fixture {
-        fn new() -> (Self, FlowStore) {
-            let directory = tempfile::tempdir().expect("private fixture");
-            let path = directory.path().join("flow.sema");
-            let defaults = defaults(directory.path());
-            let store = seeded(&path, &defaults);
-            (
-                Self {
-                    _directory: directory,
-                    path,
-                    defaults,
-                },
-                store,
-            )
-        }
-
-        fn reopen(&self) -> FlowStore {
-            FlowStore::open_seeded(&self.path, &self.defaults).expect("store reopens")
-        }
-    }
-
-    #[test]
-    fn kept_legacy_archive_is_not_a_pending_sender_snapshot_or_cursor_replay() {
-        use super::super::logical_delivery::RecordsLogicalDeliveries;
-        let (fixture, store) = Fixture::new();
-        let mut legacy = queued("legacy-body-kept-whole");
-        legacy.logical_delivery_id = flow_ethos::LogicalDeliveryId("legacy:address:0".into());
-        let mut metaflow = store.metaflow(&address()).unwrap().unwrap();
-        metaflow.queue.0.insert(0, legacy.clone());
-        store.seed_metaflow(metaflow);
-        let SentBy::Sender(sender) = legacy.sent_by.clone() else {
-            unreachable!()
-        };
-        let before = store
-            .read_logical_delivery_snapshots(&sender, None)
-            .unwrap();
-        assert!(
-            before
-                .delivery_snapshot_vector
-                .iter()
-                .any(|snapshot| snapshot.logical_delivery_id == legacy.logical_delivery_id)
-        );
-        store.archive_legacy_queue().unwrap();
-        let after = store
-            .read_logical_delivery_snapshots(&sender, None)
-            .unwrap();
-        assert_eq!(after.delivery_cursor, before.delivery_cursor);
-        assert_eq!(after.delivery_snapshot_vector.len(), 2);
-        assert!(
-            after
-                .delivery_snapshot_vector
-                .iter()
-                .all(|snapshot| !snapshot.logical_delivery_id.0.starts_with("legacy:"))
-        );
-        assert_eq!(
-            store
-                .read_logical_delivery_snapshots(&sender, Some(0))
-                .unwrap(),
-            after
-        );
-        let archive = store.observe_legacy_archive().unwrap();
-        assert_eq!(archive.len(), 1);
-        assert_eq!(archive[0].queue_evidence, QueueEvidence::Logical(legacy));
-        drop(store);
-        let reopened = fixture.reopen();
-        assert_eq!(reopened.observe_legacy_archive().unwrap(), archive);
-        assert_eq!(
-            reopened
-                .read_logical_delivery_snapshots(&sender.clone(), None)
-                .unwrap(),
-            after
-        );
-    }
-
-    #[test]
-    fn legacy_archive_keeps_every_queue_slot_across_addresses_and_restart() {
-        let (fixture, store) = Fixture::new();
-        let mut expected = Vec::new();
-        for topic in ["delivery-accounting", "other"] {
-            let mut metaflow = store.metaflow(&address()).unwrap().unwrap();
-            metaflow.address.topic = flow_ethos::Topic(topic.into());
-            metaflow.queue = flow_ethos::Queue(
-                (0..3)
-                    .map(|index| {
-                        let mut entry = queued("same body");
-                        entry.logical_delivery_id =
-                            flow_ethos::LogicalDeliveryId(format!("legacy:{topic}:{index}"));
-                        entry
-                    })
-                    .collect(),
-            );
-            expected.extend(
-                metaflow
-                    .queue
-                    .0
-                    .iter()
-                    .cloned()
-                    .map(|entry| (metaflow.address.clone(), entry)),
-            );
-            let stored = super::super::StoredMetaflow { metaflow };
-            if topic == "delivery-accounting" {
-                store
-                    .engine
-                    .mutate_keyed(KeyedMutation::new(
-                        store.metaflows,
-                        stored.record_key(),
-                        stored,
-                    ))
-                    .unwrap();
-            } else {
-                store
-                    .engine
-                    .assert(Assertion::new(store.metaflows, stored))
-                    .unwrap();
-            }
-        }
-        store.archive_legacy_queue().unwrap();
-        let archive = store.observe_legacy_archive().unwrap();
-        assert_eq!(archive.len(), expected.len());
-        // The read-only wire shape carries the full archive, not a body
-        // digest or a projection from which the original cannot be read.
-        {
-            use datom_codec::{Actualizing, Budget, Datomizable, Path, Potential};
-            use protos::{Compactable, Protosizable, ReaderBudget};
-            let response = meta_signal_flow::Output::LegacyArchiveObserved(
-                archive
-                    .iter()
-                    .map(crate::message_projection::ProjectsLegacyArchiveEntry::visible_legacy_archive_entry)
-                    .collect(),
-            );
-            let text = response.datomize(Path::new()).protosize().compact();
-            let mut budget = Budget {
-                remaining: 65536,
-                reader: ReaderBudget::try_from(65536).expect("a constant reader budget"),
-                depth: 0,
-                maximum_depth: 1024,
-            };
-            assert_eq!(
-                Potential::<meta_signal_flow::Output>::from(text)
-                    .actualize(&mut budget)
-                    .unwrap(),
-                response
-            );
-            assert_eq!(
-                Potential::<meta_signal_flow::Input>::from("ObserveLegacyArchive")
-                    .actualize(&mut budget)
-                    .unwrap(),
-                meta_signal_flow::Input::ObserveLegacyArchive
-            );
-        }
-        for (address, entry) in &expected {
-            assert!(store.metaflow(address).unwrap().unwrap().queue.0.is_empty());
-            assert!(archive.iter().any(|record| record.address == *address
-                && record.queue_evidence == QueueEvidence::Logical(entry.clone())));
-        }
-        drop(store);
-        let reopened = fixture.reopen();
-        assert_eq!(reopened.observe_legacy_archive().unwrap(), archive);
-        reopened.archive_legacy_queue().unwrap();
-        assert_eq!(reopened.observe_legacy_archive().unwrap(), archive);
-        assert!(
-            reopened
-                .recover_outstanding_deliveries()
-                .unwrap()
-                .is_empty()
-        );
     }
 }

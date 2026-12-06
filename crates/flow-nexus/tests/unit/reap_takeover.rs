@@ -830,7 +830,7 @@ fn a_refused_successor_end_commit_leaves_the_prior_state_for_the_next_end() {
                         .nexus
                         .dispatch_meta(meta_signal_flow::Input::TypeMessage(
                             meta_signal_flow::DeliveryRequest {
-                                delivery_id: meta_signal_flow::DeliveryId(
+                                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
                                     "to-the-gone-pane".into(),
                                 ),
                                 flow_id: FlowId(SUCCESSOR.into()),
@@ -939,7 +939,7 @@ fn every_end_of_the_successor_reassigns_what_it_owed() {
                     .nexus
                     .dispatch_meta(meta_signal_flow::Input::TypeMessage(
                         meta_signal_flow::DeliveryRequest {
-                            delivery_id: meta_signal_flow::DeliveryId("to-the-gone-pane".into()),
+                            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("to-the-gone-pane".into()),
                             flow_id: FlowId(SUCCESSOR.into()),
                             message: super::middle_abrupt("are you there"),
                         },

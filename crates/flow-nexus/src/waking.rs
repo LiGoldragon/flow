@@ -12,6 +12,7 @@
 //! its own effects after interruption; this is not permission to create a
 //! new seat from a queued request or an ended predecessor.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::RunningNexus;
 use crate::assignment_authority::{
     EffectAuthority, OrdersAssignmentEffects, StewardsAddressAuthority,
@@ -61,8 +62,8 @@ use crate::store::successor::{OwesSuccessors, ReadsContinuity, SuccessionCause, 
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use meta_signal_flow::Continuity;
 use signal_flow::{
-    Address, FlowId, FlowNode, HarnessKind, HerdrRouteSelection, LaunchProfile, Metaflow,
-    NativePrompt, Origin, Output, QueueEntry,
+    Address, DeliveryId, FlowId, FlowNode, HarnessKind, HerdrRouteSelection, LaunchProfile,
+    Metaflow, NativePrompt, Origin, Output, QueueEntry,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
@@ -818,15 +819,15 @@ pub(crate) enum SimplifiedAnswer {
     /// The seat owes no answer.
     NoneOwed,
     /// The answer to `input` was queued to `recipient`, its binding complete.
-    Queued { input: String, recipient: Address },
+    Queued { input: DeliveryId, recipient: Address },
     /// The bound input is not yet Delivered.
-    InputUnreceived { input: String },
+    InputUnreceived { input: DeliveryId },
     /// The bound input is Delivered, and the turn it opened shows no ended
     /// answer in the seat's transcript yet.
-    TurnUnanswered { input: String },
+    TurnUnanswered { input: DeliveryId },
     /// The store took no answer: its recipient is unknown or the receipt
     /// no longer matches.
-    Undelivered { input: String },
+    Undelivered { input: DeliveryId },
     /// The store could not be read or written.
     StoreRefused,
 }
@@ -2605,7 +2606,7 @@ impl ReadsReportedPrompt for RunningNexus {
 impl DrainsHeldSeats for RunningNexus {
     fn drain_held(&self, address: Address, lease: &WakingLease) -> Outcome {
         use crate::store::down::RecordsDown;
-        let (flow_id, node, cohort, delivery_id, digest, request) = {
+        let (flow_id, node, cohort, typing_idempotency_key, digest, request) = {
             let _turn = self
                 .dispatch_gate
                 .lock()
@@ -2664,11 +2665,11 @@ impl DrainsHeldSeats for RunningNexus {
             if self.store.pane_input_waits_for_reply(&oldest.request_id)
                 || matches!(
                     self.store
-                        .queue_request_state(&oldest.logical_delivery_id.0),
+                        .queue_request_state(&oldest.delivery_id.record_key()),
                     Ok(Some(RequestState::InFlight))
                 )
             {
-                return Outcome::WaitingForTurn(oldest.logical_delivery_id);
+                return Outcome::WaitingForTurn(oldest.delivery_id);
             }
             let simplified = self
                 .last_launch_profile(&flow_id.0)
@@ -2718,14 +2719,14 @@ impl DrainsHeldSeats for RunningNexus {
                 let binding = SimplifiedReplyBinding {
                     flow_id: flow_id.clone(),
                     input_delivery_id: crate::generated::memory::InputDeliveryId(
-                        response_input.logical_delivery_id.clone().0,
+                        response_input.delivery_id.clone(),
                     ),
                     source: crate::generated::memory::Source(address.clone()),
                     recipient: crate::generated::memory::Recipient(recipient.clone()),
                     completed: crate::generated::memory::Completed(false),
                 };
                 if self.store.bind_simplified_reply(binding).is_err() {
-                    return Outcome::WaitingForTurn(response_input.logical_delivery_id.clone());
+                    return Outcome::WaitingForTurn(response_input.delivery_id.clone());
                 }
             }
             // One Waking carries the whole cohort, each a Reading under its own
@@ -2769,14 +2770,14 @@ impl DrainsHeldSeats for RunningNexus {
             // A Dry batch is one native first-input write named by the
             // request that asks; older Notices keep their own logical ids
             // inside the ordered cohort. Other writes retain the oldest id.
-            let delivery_id = if dry {
+            let typing_idempotency_key = if dry {
                 cohort
                     .iter()
                     .find(|entry| entry.wakes_sleeping_permaflow())
-                    .map(|entry| entry.logical_delivery_id.0.clone())
-                    .unwrap_or_else(|| oldest.logical_delivery_id.0.clone())
+                    .map(|entry| entry.delivery_id.record_key())
+                    .unwrap_or_else(|| oldest.delivery_id.record_key())
             } else {
-                oldest.logical_delivery_id.0.clone()
+                oldest.delivery_id.record_key()
             };
             let digest = {
                 use crate::delivery::body::{RendersPaneText, ShowsPaneText};
@@ -2784,7 +2785,9 @@ impl DrainsHeldSeats for RunningNexus {
                 message.pane_text().as_str().prompt_sha256()
             };
             let request = meta_signal_flow::DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId(delivery_id.clone()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    typing_idempotency_key.clone(),
+                ),
                 flow_id: flow_id.clone(),
                 message,
             };
@@ -2794,7 +2797,7 @@ impl DrainsHeldSeats for RunningNexus {
             ) {
                 return Outcome::Failed(Failed_Data::StoreRefused);
             }
-            (flow_id, node, cohort, delivery_id, digest, request)
+            (flow_id, node, cohort, typing_idempotency_key, digest, request)
         };
         let state = match self.deliver_while_waking(request, lease) {
             meta_signal_flow::Output::MessageTyped(delivery) => {
@@ -2806,12 +2809,12 @@ impl DrainsHeldSeats for RunningNexus {
                     }
                     _ => None,
                 }
-                .unwrap_or(delivery_id);
+                .unwrap_or(typing_idempotency_key);
                 Some(delivery.handed_over_state(&node, prompt))
             }
             refused => {
                 eprintln!(
-                    "flow-nexus: HerdrRefused flow={} delivery={delivery_id} outcome={refused:?}; it stays queued",
+                    "flow-nexus: HerdrRefused flow={} delivery={typing_idempotency_key} outcome={refused:?}; it stays queued",
                     flow_id.0
                 );
                 None

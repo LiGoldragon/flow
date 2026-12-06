@@ -7,7 +7,7 @@ use protos::{Compactable, Protosizable, ReaderBudget};
 // The waking of the ruled contract (bie3-1 2.5): four inputs, oldest first,
 // one top-level vector; the same Address under two FlowIds, the living, and
 // Flow itself.
-const WAKING: &str = "[ { logical-delivery-7 Flow.{ { Psyche vision Fable } f94581 } Soft.Order.{ 30 «Draft the proposal.» } } { logical-delivery-8 Living Soft.Psyche.[ { «a context» «the living said { braces }» } ] } { logical-delivery-9 Flow.{ { Psyche vision Fable } e3a1b2 } MiddleAbrupt.Result.{ logical-delivery-7 Done. } } { logical-delivery-10 Notification HardAbrupt.Notice.«a datom inside: { x }» } ]";
+const WAKING: &str = "[ { 7 Flow.{ { Psyche vision Fable } f94581 } Soft.Order.{ 30 «Draft the proposal.» } } { 8 Living Soft.Psyche.[ { «a context» «the living said { braces }» } ] } { 9 Flow.{ { Psyche vision Fable } e3a1b2 } MiddleAbrupt.Result.{ 7 Done. } } { 10 Notification HardAbrupt.Notice.«a datom inside: { x }» } ]";
 
 fn budget() -> Budget {
     Budget {
@@ -53,7 +53,7 @@ fn an_order_carries_its_minutes_and_a_result_names_its_order() {
     let Message::MiddleAbrupt(Request::Result(result)) = &inputs.0[2].message else {
         panic!("the third input is a MiddleAbrupt Result");
     };
-    assert_eq!(result.logical_delivery_id, inputs.0[0].logical_delivery_id);
+    assert_eq!(result.delivery_id, inputs.0[0].delivery_id);
 }
 
 #[test]

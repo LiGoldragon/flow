@@ -7,13 +7,14 @@
 //! Each operation's name lives in the contract and in its one dispatch arm;
 //! the methods here are named for what they do.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::RunningNexus;
 use crate::caller::ResolvesEndedCaller;
 use crate::store::closed_request::{
-    Closer, MarksEndedReminder, RecordsClosedRequests, RequestEnding,
+    ClosesReminders, Closer, RecordsClosedRequests, RequestBinding, RequestEnding,
 };
 use crate::store::logical_delivery::{
-    MintsRequestIds, RecordsLogicalDeliveries, RequestClosure, TakesAnswer,
+    MintsRequestIds, NamesDelivery, RecordsLogicalDeliveries, RequestClosure, TakesAnswer,
 };
 use crate::store::metaflow::{SleepsMetaflows, TakesLaunchAddress};
 use crate::store::queue_delivery::AccountsQueueDelivery;
@@ -86,7 +87,7 @@ impl EmptiesQueues for RunningNexus {
         for entry in metaflow.queue.0 {
             if let Ok(()) = self
                 .store
-                .withdraw_queued(address, &entry.logical_delivery_id.0)?
+                .withdraw_queued(address, &entry.delivery_id)?
             {
                 withdrawn.push(entry.request_id);
             }
@@ -146,19 +147,15 @@ impl EndsRequests for RunningNexus {
         request_id: &RequestId,
         ending: &RequestEnding,
     ) -> Result<Option<Address>, RequestRejection> {
-        use crate::store::scheduled_reminder::{MarksScheduledReminder, SchedulesReminders};
+        use crate::store::scheduled_reminder::SchedulesReminders;
         // A reminder not yet sent is ended where it waits.
         match self.store.scheduled_reminder(request_id) {
             Ok(Some(reminder)) => {
                 let commit =
                     self.store
-                        .ending_commit(ending, &request_id.scheduled_marker(), request_id);
+                        .ending_commit(ending, &RequestBinding::Scheduled, request_id);
                 self.store
-                    .commit_retire_scheduled_reminder(
-                        &reminder,
-                        ending.reminder_marker(request_id),
-                        commit,
-                    )
+                    .commit_retire_scheduled_reminder(&reminder, ending.reminder_closure(), commit)
                     .map_err(|_| RequestRejection::StoreRefused)?;
                 return Ok(None);
             }
@@ -173,10 +170,14 @@ impl EndsRequests for RunningNexus {
         if binding.request_closure != RequestClosure::Open {
             return Err(RequestRejection::Closed);
         }
+        // A scheduled reminder still open here has no delivery to find.
+        let Some(delivery_id) = binding.delivered() else {
+            return Err(RequestRejection::UnknownRequest);
+        };
         let retained = match self.store.retained_logical_requests() {
             Ok(retained) => retained
                 .into_iter()
-                .find(|request| request.entry.logical_delivery_id == binding.logical_delivery_id),
+                .find(|request| request.entry.delivery_id == *delivery_id),
             Err(_) => return Err(RequestRejection::StoreRefused),
         };
         let Some(retained) = retained else {
@@ -184,7 +185,7 @@ impl EndsRequests for RunningNexus {
         };
         let reached = self
             .store
-            .logical_delivery_snapshot(&binding.logical_delivery_id)
+            .logical_delivery_snapshot(delivery_id)
             .map_err(|_| RequestRejection::StoreRefused)?
             .is_some_and(|snapshot| {
                 matches!(
@@ -202,7 +203,7 @@ impl EndsRequests for RunningNexus {
         }
         let commit = self
             .store
-            .ending_commit(ending, &binding.logical_delivery_id, request_id);
+            .ending_commit(ending, &binding.request_binding, request_id);
         match self
             .store
             .commit_archive_request(&request_id.0, commit, Some(ending))
@@ -278,7 +279,7 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         }
         let task = match self.store.retained_logical_requests() {
             Ok(retained) => retained.into_iter().any(|request| {
-                request.entry.logical_delivery_id == binding.logical_delivery_id
+                binding.delivered() == Some(&request.entry.delivery_id)
                     && matches!(
                         &request.entry.message,
                         Message::HardAbrupt(Request::Task(_))
@@ -291,7 +292,10 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         if !task {
             return refused(RequestRejection::NotTask);
         }
-        match self.store.close_reminder(&binding.logical_delivery_id.0) {
+        let Some(delivery_id) = binding.delivered() else {
+            return refused(RequestRejection::NotTask);
+        };
+        match self.store.close_reminder(&delivery_id.record_key()) {
             Ok(_) => Output::Silenced(request_id.clone()),
             Err(_) => refused(RequestRejection::StoreRefused),
         }

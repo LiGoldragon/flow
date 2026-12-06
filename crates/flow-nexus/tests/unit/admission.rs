@@ -51,9 +51,7 @@ fn every_other_admission_names_its_kind_and_time() {
         (Request::Notice("Noted.".into()), "Notice"),
         (
             Request::Done(DonePayload::Historical(Historical_Data {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                    "logical-delivery-00000000000000000042".into(),
-                ),
+                delivery_id: flow_ethos::DeliveryId(42),
                 string: "Done.".into(),
             })),
             "Done",

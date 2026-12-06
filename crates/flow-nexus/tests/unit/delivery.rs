@@ -25,14 +25,14 @@ fn letter(text: &str) -> Letter {
 }
 
 impl NexusFixture {
-    fn deliver(&self, delivery_id: &str, message: Message) -> MetaResponse {
-        self.deliver_to("908786", delivery_id, message)
+    fn deliver(&self, typing_idempotency_key: &str, message: Message) -> MetaResponse {
+        self.deliver_to("908786", typing_idempotency_key, message)
     }
 
-    fn deliver_to(&self, flow_id: &str, delivery_id: &str, message: Message) -> MetaResponse {
+    fn deliver_to(&self, flow_id: &str, typing_idempotency_key: &str, message: Message) -> MetaResponse {
         self.nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId(delivery_id.into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(typing_idempotency_key.into()),
                 flow_id: flow_ethos::FlowId(flow_id.into()),
                 message,
             }))
@@ -711,7 +711,7 @@ fn bodies_carrying_commands_or_keys_are_refused_and_nothing_is_typed() {
         );
         assert_eq!(
             fixture.nexus.dispatch_meta(MetaQuery::Vet(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("vet".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("vet".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: middle_abrupt(text),
             })),
@@ -734,7 +734,7 @@ fn a_path_and_a_later_command_line_are_ordinary_text() {
         fixture.native_activity("908786", crate::generated::memory::SeatActivity::Resting);
         assert_eq!(
             fixture.nexus.dispatch_meta(MetaQuery::Vet(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("vet".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("vet".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: middle_abrupt(text),
             })),
@@ -803,7 +803,7 @@ fn a_delivery_a_crash_left_under_its_lease_settles_uncertain_and_is_never_retrie
         let store = FlowStore::open(&path).expect("store");
         store
             .record_lease_step(PaneLease {
-                delivery_id: meta_signal_flow::DeliveryId("crashed".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("crashed".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 herdr_pane_id: signal_flow::HerdrPaneId("w1:p3".into()),
                 lease_step: LeaseStep::Placed,
@@ -814,7 +814,7 @@ fn a_delivery_a_crash_left_under_its_lease_settles_uncertain_and_is_never_retrie
     assert_eq!(
         store.delivery("crashed").expect("delivery read"),
         Some(Delivery {
-            delivery_id: meta_signal_flow::DeliveryId("crashed".into()),
+            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("crashed".into()),
             flow_id: flow_ethos::FlowId("908786".into()),
             interrupt_witness: InterruptWitness::Unobserved,
             delivery_grade: DeliveryGrade::Uncertain,
@@ -1132,7 +1132,7 @@ fn a_deliver_into_a_flow_past_its_threshold_reaches_the_pane() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(meta_signal_flow::DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("delivery-past".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("delivery-past".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: middle_abrupt("one more thing"),
             })),
@@ -1143,7 +1143,7 @@ fn a_deliver_into_a_flow_past_its_threshold_reaches_the_pane() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(meta_signal_flow::DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("warning-past".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("warning-past".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: Message::HardAbrupt(letter("warning")),
             })),
@@ -1334,7 +1334,7 @@ fn public_direct_delivery_finishes_before_a_concurrent_existing_bind() {
             let delivering = scope.spawn(move || {
                 let response = delivery_fixture.nexus.dispatch_meta_serially(
                     MetaQuery::TypeMessage(DeliveryRequest {
-                        delivery_id: meta_signal_flow::DeliveryId("public-serial-delivery".into()),
+                        typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("public-serial-delivery".into()),
                         flow_id: flow_ethos::FlowId("908786".into()),
                         message: middle_abrupt("serialized delivery"),
                     }),

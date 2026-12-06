@@ -20,8 +20,8 @@
 Memory
 [ signal_flow:[ LaunchRequestId StartRejection ReplaceRejection FlowId HerdrRoute Process NativeSessionId TranscriptPath BackgroundWork NativePrompt Address ReapStanding HandoverCloseRefusal HandoverOwner Successor ]
   flow_nexus:[ LaunchedRecord ReplacedRecord ]
-  signal_flow:[ LogicalDeliveryId Metaflow Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy VisibleNativeInput Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
-  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken DeliveryId HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
+  signal_flow:[ DeliveryId Metaflow Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy VisibleNativeInput Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
+  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
   :meta_signal_flow:generated:signal:[ Path State ]
   :std:boxed:[ Box ]
   flow_ethos:[ Minutes SourceRoot CodexEndpoint ] ]
@@ -83,7 +83,7 @@ Memory
   ; A flow crosses each fixed stage once; admission names its real delivery.
   ContextWarningProgress.{ FlowId Vector<WarningStageProgress> }
   WarningStageProgress.{ WarningStage WarningStageState }
-  WarningStageState.[ Unreached Passed Admitted.LogicalDeliveryId ]
+  WarningStageState.[ Unreached Passed Admitted.DeliveryId ]
   StoredMetaSendServerConfiguration.{ ConfigureSendServer }
   StoredMetaMetaflowConfiguration.{ ConfigureMetaflow }
   ; The Address of the Investigation seat, one row.
@@ -175,21 +175,21 @@ Memory
                             LatestWorkingComplete.Boolean
                             LatestSent.Integer
                             LatestQueue.Integer
-                            Option<LogicalDeliveryId> }
+                            Option<DeliveryId> }
   ; Why a logical delivery was admitted: an ordinary send or the heartbeat.
   DeliveryPurpose.[ Ordinary Heartbeat ]
   ; How far a leased key sequence went: held with nothing sent yet, the
   ; interrupt keys sent, the text accepted by Herdr, the submit keys sent.
   LeaseStep.[ Acquired Interrupted Placed Submitted ]
   ; The lease one delivery holds on a pane, keyed by the delivery.
-  PaneLease.{ DeliveryId FlowId HerdrPaneId LeaseStep }
+  PaneLease.{ TypingIdempotencyKey FlowId HerdrPaneId LeaseStep }
   ; The delivery half of the meta Configuration, one row.
   DeliveryConfiguration.{ Vector<HarnessProfile> MetaAspects Option<MessageNexusPath> }
   ; A Deliver call answered, keyed by its DeliverKey: its sender, the digest
   ; of what it asked, and the answer a repeat gets.
   DeliverCall.{ DeliverKey Sender.Address RequestDigest SendAcceptance }
   ; Why one logical delivery was admitted, keyed by its id.
-  LogicalDeliveryPurpose.{ LogicalDeliveryId Address DeliveryPurpose }
+  LogicalDeliveryPurpose.{ DeliveryId Address DeliveryPurpose }
   ; The logical delivery counter: the cursor the next event takes.
   LogicalDeliveryCounter.{ NextCursor.Integer }
   ; How a logical delivery was admitted.
@@ -201,11 +201,17 @@ Memory
   LogicalDeliveryEvent.{ DeliverySnapshot }
   ; A simplified flow's reply binding, keyed by its FlowId: the delivery it
   ; answers, who sent it, whom the reply goes to, and whether it is done.
-  SimplifiedReplyBinding.{ FlowId InputDeliveryId.String Source.Address Recipient.Address Completed.Boolean }
-  ; Whether a request is still open, or answered by a logical delivery.
-  RequestClosure.[ Open Answered.LogicalDeliveryId ]
-  ; A request id bound to its logical delivery, keyed by the request id.
-  RequestIdBinding.{ RequestId LogicalDeliveryId RequestClosure }
+  SimplifiedReplyBinding.{ FlowId InputDeliveryId.DeliveryId Source.Address Recipient.Address Completed.Boolean }
+  ; Whether a request is still open; answered by a logical delivery; its
+  ; answer kept with it, its sender being no Address; or its reminder ended
+  ; before it was sent: cancelled, closed, or refused when due.
+  RequestClosure.[ Open Answered.DeliveryId Kept Cancelled Closed Unsent ]
+  ; What a request id is bound to: its logical delivery, or the reminder
+  ; that will carry it, not sent yet.
+  RequestBinding.[ Delivered.DeliveryId Scheduled ]
+  ; A request id, what it is bound to, and its closure, keyed by the
+  ; request id.
+  RequestIdBinding.{ RequestId RequestBinding RequestClosure }
   ; The queue delivery counters: the next request and attempt numbers.
   DeliveryCounter.{ NextRequest.Integer NextAttempt.Integer }
   ; Where a queued request stands. Unsent: its attempt was proved never to
@@ -264,7 +270,7 @@ Memory
   ; attempt at an Address. Unsettled: an Address's attempt in any phase but
   ; Settled and Read. Unfinished: an Address's attempt Prepared,
   ; ReceiptRecorded or Uncertain.
-  AttemptMembership.[ ByLogicalDelivery.{ LogicalDeliveryId QueueAttemptId }
+  AttemptMembership.[ ByLogicalDelivery.{ DeliveryId QueueAttemptId }
                       ByAddress.AddressAttempt
                       Unsettled.AddressAttempt
                       Unfinished.AddressAttempt ]
@@ -342,12 +348,12 @@ Memory
   ReplacementOrder.[ Refresh.RefreshCaller Launch.Box<OrderedLaunch> Restart ]
   ; A replacement ordered at an Address, keyed by the Address.
   OrderedReplacement.{ Address Predecessor ReplacementOrder }
-  ; One open Task's reminders, keyed by the task's LogicalDeliveryId: the
+  ; One open Task's reminders, keyed by the task's DeliveryId: the
   ; metaflow reminded (its sender), the metaflow it was sent to, its Minutes
   ; (its first deadline and every interval after), when the next reminder
   ; is due in Unix seconds (None once it has had all its reminders, or set
   ; none, its sender unknown), and how many were sent.
-  Reminder.{ LogicalDeliveryId Address Recipient Minutes Option<Due> Sent }
+  Reminder.{ DeliveryId Address Recipient Minutes Option<Due> Sent }
   ; Why a successor is owed: its flow passed its refresh threshold and
   ; rested; it ended without Flow or an owner ending it, its pane gone; a
   ; Refresh ordered from outside ended it, by the caller recorded here; or
@@ -394,7 +400,7 @@ Memory
   CurrentSeat.{ FlowId Option<SeatStanding> StateRevision BackgroundWork }
   ; One unfinished fresh launch per Address. The attempt owns its native
   ; progress; this record owns only the exact durable request membership.
-  FreshLaunchCohort.{ Address LaunchRequestId Vector<LogicalDeliveryId> }
+  FreshLaunchCohort.{ Address LaunchRequestId Vector<DeliveryId> }
   ; One transition: the state entered, its cause and its moment.
   Transition.{ State Cause Moment }
   ; A flow's transitions, oldest first, keyed by its FlowId, with the
@@ -409,9 +415,10 @@ Memory
   HeldLaunchPosition.Integer
   StoredHeldLaunch.{ LaunchRequestId HeldLaunchPosition }
   StoredLaunchStartPermit.{ LaunchRequestId }
-  ; A request closed by CloseRequest, with no answer, keyed by the logical
-  ; delivery it was bound to, since its id is drawn again once it is
-  ; archived: the id it had, and the process that closed it as the Nexus
+  ; A request closed by CloseRequest, with no answer, keyed by what it was
+  ; bound to (a delivery by its id, a scheduled reminder by its request
+  ; id), since a request id is drawn again once it is archived: what it was
+  ; bound to, the id it had, and the process that closed it as the Nexus
   ; read it off the caller's connection, None when the connection showed
   ; none.
-  ClosedRequest.{ LogicalDeliveryId RequestId Closer.Option<Process> } ]
+  ClosedRequest.{ RequestBinding RequestId Closer.Option<Process> } ]

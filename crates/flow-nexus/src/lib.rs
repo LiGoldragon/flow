@@ -4429,16 +4429,13 @@ mod tests {
             ],
         );
         let assigned_addresses = [&target, &thread_owner, &pane_owner];
-        for address in assigned_addresses {
+        for (index, address) in assigned_addresses.into_iter().enumerate() {
             fixture.nexus.store.seed_metaflow(signal_flow::Metaflow {
                 address: address.clone(),
                 state: flow_ethos::State::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![signal_flow::QueueEntry {
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId(format!(
-                        "logical-{}",
-                        address.topic.0
-                    )),
+                    delivery_id: flow_ethos::DeliveryId(index as i64 + 1),
                     request_id: flow_ethos::RequestId("test".into()),
                     sent_by: signal_flow::SentBy::Sender(unrelated.clone()),
                     delivery: flow_ethos::Delivery::Queue,
@@ -5051,13 +5048,13 @@ printf 'cccccc\n'
         assert!(matches!(response, Output::SendAccepted(_)), "{response:?}");
         for response in [
             signal_flow::PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-delivery-1".into()),
+                delivery_id: flow_ethos::DeliveryId(1),
                 request_id: flow_ethos::RequestId("req1".into()),
                 delivery_cursor: signal_flow::DeliveryCursor(1),
                 delivery_state: signal_flow::DeliveryState::Queued,
             }),
             signal_flow::PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-delivery-2".into()),
+                delivery_id: flow_ethos::DeliveryId(2),
                 request_id: flow_ethos::RequestId("req2".into()),
                 delivery_cursor: signal_flow::DeliveryCursor(2),
                 delivery_state: signal_flow::DeliveryState::Attempting,
@@ -6398,7 +6395,7 @@ printf 'cccccc\n'
                 .nexus
                 .dispatch_meta(meta_signal_flow::Input::TypeMessage(
                     meta_signal_flow::DeliveryRequest {
-                        delivery_id: meta_signal_flow::DeliveryId(format!(
+                        typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(format!(
                             "delivery-{flow_id}-{text}"
                         )),
                         flow_id: flow_ethos::FlowId(flow_id.into()),
@@ -7178,7 +7175,7 @@ printf 'cccccc\n'
             state: flow_ethos::State::Awake(flow_ethos::FlowId("historical-owner".into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![signal_flow::QueueEntry {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("retained-logical-id".into()),
+                delivery_id: flow_ethos::DeliveryId(101),
                 request_id: flow_ethos::RequestId("test".into()),
                 sent_by: signal_flow::SentBy::Sender(signal_flow::Address {
                     aspect: Aspect::Field,
@@ -7245,7 +7242,7 @@ printf 'cccccc\n'
             model: Model::Sol,
         };
         let original_queue = vec![signal_flow::QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("retained-logical-id".into()),
+            delivery_id: flow_ethos::DeliveryId(101),
             request_id: flow_ethos::RequestId("test".into()),
             sent_by: signal_flow::SentBy::Sender(signal_flow::Address {
                 aspect: Aspect::Field,
@@ -7896,8 +7893,8 @@ printf 'cccccc\n'
         assert_eq!(resumed.delivery_cursor, accepted.delivery_cursor);
         assert_eq!(resumed.delivery_snapshot_vector.len(), 1);
         assert_eq!(
-            resumed.delivery_snapshot_vector[0].logical_delivery_id,
-            accepted.logical_delivery_id
+            resumed.delivery_snapshot_vector[0].delivery_id,
+            accepted.delivery_id
         );
         assert_eq!(
             resumed.delivery_snapshot_vector[0].delivery_state,
@@ -7956,7 +7953,7 @@ printf 'cccccc\n'
             .nexus
             .store
             .transition_logical_delivery(
-                &archived.logical_delivery_id,
+                &archived.delivery_id,
                 signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                     harness_kind: flow_ethos::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId("recipient-session".into()),
@@ -8015,7 +8012,7 @@ printf 'cccccc\n'
             history
                 .delivery_snapshot_vector
                 .iter()
-                .all(|snapshot| snapshot.logical_delivery_id == archived.logical_delivery_id)
+                .all(|snapshot| snapshot.delivery_id == archived.delivery_id)
         );
 
         let other_opening = fixture
@@ -8027,14 +8024,14 @@ printf 'cccccc\n'
         assert_eq!(other_opening.delivery_cursor, history.delivery_cursor);
         assert_eq!(other_opening.delivery_snapshot_vector.len(), 1);
         assert_eq!(
-            other_opening.delivery_snapshot_vector[0].logical_delivery_id,
-            other.logical_delivery_id
+            other_opening.delivery_snapshot_vector[0].delivery_id,
+            other.delivery_id
         );
         assert!(
             history
                 .delivery_snapshot_vector
                 .iter()
-                .all(|snapshot| snapshot.logical_delivery_id != other.logical_delivery_id)
+                .all(|snapshot| snapshot.delivery_id != other.delivery_id)
         );
         assert!(
             fixture
@@ -9874,7 +9871,7 @@ printf 'cccccc\n'
                 sibling.clone(),
                 Request::Result(flow_ethos::ResultPayload::Answered(
                     flow_ethos::ResultPayload_Answered_Data {
-                        logical_delivery_id: flow_ethos::LogicalDeliveryId(String::new()),
+                        delivery_id: flow_ethos::DeliveryId(0),
                         request_id: flow_ethos::RequestId("none".into()),
                         string: "done".into(),
                     },
@@ -9894,8 +9891,8 @@ printf 'cccccc\n'
             panic!("one request is queued: {queue:?}")
         };
         assert_eq!(
-            queued.logical_delivery_id,
-            flow_ethos::LogicalDeliveryId("logical-delivery-00000000000000000001".into())
+            queued.delivery_id,
+            flow_ethos::DeliveryId(1)
         );
         assert_eq!(queued.request_id.0.len(), 4);
         assert!(
@@ -9977,7 +9974,7 @@ printf 'cccccc\n'
             .nexus
             .store
             .transition_logical_delivery(
-                &accepted.logical_delivery_id,
+                &accepted.delivery_id,
                 signal_flow::DeliveryState::Uncertain,
             )
             .expect("question reaches an answerable state");
@@ -10052,7 +10049,7 @@ printf 'cccccc\n'
             .nexus
             .store
             .transition_logical_delivery(
-                &question.logical_delivery_id,
+                &question.delivery_id,
                 signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId(
@@ -10105,7 +10102,7 @@ printf 'cccccc\n'
             .nexus
             .store
             .transition_logical_delivery(
-                &answer.logical_delivery_id,
+                &answer.delivery_id,
                 signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId(
@@ -10184,7 +10181,7 @@ printf 'cccccc\n'
             .nexus
             .store
             .transition_logical_delivery(
-                &accepted.logical_delivery_id,
+                &accepted.delivery_id,
                 signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId(

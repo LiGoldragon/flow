@@ -276,7 +276,7 @@ fn a_delivered_request_arrives_at_its_flow() {
         .nexus
         .store
         .transition_logical_delivery(
-            &accepted.logical_delivery_id,
+            &accepted.delivery_id,
             signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                 harness_kind: signal_flow::HarnessKind::Claude,
                 native_session_id: signal_flow::NativeSessionId(CLAUDE_SESSION.into()),

@@ -123,6 +123,7 @@ impl RecordsSendOutcomes for FlowStore {
             }
             PrivateSendResponse::Refused(refusal) => OrdinarySendOutcome::Refused(refusal),
             PrivateSendResponse::Sent(receipt) => OrdinarySendOutcome::Sent(receipt),
+            PrivateSendResponse::Kept(request_id) => OrdinarySendOutcome::Kept(request_id),
             PrivateSendResponse::Failed(failure) => OrdinarySendOutcome::Failed(failure),
             PrivateSendResponse::Down(_) => return Err(StoreError::StateInvariant),
         };
@@ -273,9 +274,7 @@ mod tests {
             address_option: None,
             request_digest: meta_signal_flow::RequestDigest("abc".into()),
             ordinary_send_outcome: OrdinarySendOutcome::Accepted(signal_flow::SendAcceptance {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                    "logical-delivery-0000000000000001".into(),
-                ),
+                delivery_id: flow_ethos::DeliveryId(1),
                 request_id: flow_ethos::RequestId("test".into()),
                 delivery_cursor: signal_flow::DeliveryCursor(1),
                 delivery_state: signal_flow::DeliveryState::Queued,

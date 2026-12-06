@@ -7,6 +7,7 @@
 //! `Reminder.{ RequestId String }` naming the task by its id with one short
 //! line. A Done naming the task closes it.
 
+use super::delivery_record_key::KeysDeliveryRecord;
 use super::AnnouncesLaunchChanges;
 use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
@@ -55,7 +56,7 @@ impl RulesMinutes for i64 {
 
 impl EngineRecord for Reminder {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(self.logical_delivery_id.0.clone())
+        RecordKey::new(self.delivery_id.record_key())
     }
 }
 
@@ -169,8 +170,8 @@ pub trait RecordsReminders {
 
 impl RecordsReminders for FlowStore {
     fn hold_reminder(&self, reminder: Reminder) -> Result<(), StoreError> {
-        if self.reminder(&reminder.logical_delivery_id.0)?.is_some() {
-            let key = RecordKey::new(reminder.logical_delivery_id.0.clone());
+        if self.reminder(&reminder.delivery_id.record_key())?.is_some() {
+            let key = RecordKey::new(reminder.delivery_id.record_key());
             self.engine
                 .mutate_keyed(KeyedMutation::new(self.reminders, key, reminder))?;
         } else {
@@ -245,7 +246,7 @@ mod tests {
     #[test]
     fn a_task_is_reminded_once_and_told_no_failure() {
         let reminder = Reminder {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-delivery-1".into()),
+            delivery_id: flow_ethos::DeliveryId(1),
             address: address(Model::Sonnet),
             recipient: crate::generated::memory::Recipient(Address {
                 aspect: Aspect::Field,
@@ -271,7 +272,11 @@ mod tests {
             },
             "the reminder names the task by its id, not by its text"
         );
-        assert!(!due.reminder.string.contains("logical-delivery-1"));
+        assert!(
+            !due.reminder
+                .string
+                .contains(&flow_ethos::DeliveryId(1).record_key())
+        );
     }
 
     /// A reminder held from a release that sent more, already past its
@@ -279,7 +284,7 @@ mod tests {
     #[test]
     fn a_reminder_past_its_count_is_spent_without_a_notice() {
         let reminder = Reminder {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-delivery-1".into()),
+            delivery_id: flow_ethos::DeliveryId(1),
             address: address(Model::Sonnet),
             recipient: crate::generated::memory::Recipient(address(Model::Sol)),
             minutes: flow_ethos::Minutes(10),
@@ -302,7 +307,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("flow.sema");
         let reminder = Reminder {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-delivery-1".into()),
+            delivery_id: flow_ethos::DeliveryId(1),
             address: address(Model::Opus),
             recipient: crate::generated::memory::Recipient(address(Model::Sonnet)),
             minutes: flow_ethos::Minutes(10),
@@ -316,8 +321,8 @@ mod tests {
         }
         let store = FlowStore::open(&path).unwrap();
         assert_eq!(store.due_reminders(5).unwrap(), vec![reminder]);
-        assert!(store.close_reminder("logical-delivery-1").unwrap());
-        assert!(!store.close_reminder("logical-delivery-1").unwrap());
+        assert!(store.close_reminder(&flow_ethos::DeliveryId(1).record_key()).unwrap());
+        assert!(!store.close_reminder(&flow_ethos::DeliveryId(1).record_key()).unwrap());
         assert!(store.due_reminders(9).unwrap().is_empty());
     }
 }

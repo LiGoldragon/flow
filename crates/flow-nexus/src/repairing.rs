@@ -134,13 +134,13 @@ impl RepairsFromMeta for RunningNexus {
     fn withdraw(&self, withdraw: Withdraw_Data) -> Output {
         let Withdraw_Data {
             address,
-            logical_delivery_id,
+            delivery_id,
         } = withdraw;
-        match self.store.withdraw_queued(&address, &logical_delivery_id.0) {
+        match self.store.withdraw_queued(&address, &delivery_id) {
             Ok(Ok(())) => {
                 eprintln!(
-                    "flow-nexus: queued request {logical_delivery_id} withdrawn by the owner",
-                    logical_delivery_id = logical_delivery_id.0
+                    "flow-nexus: queued request {delivery_id} withdrawn by the owner",
+                    delivery_id = delivery_id.0
                 );
                 Output::Withdrawn
             }

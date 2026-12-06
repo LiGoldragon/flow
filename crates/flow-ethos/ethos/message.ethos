@@ -5,7 +5,7 @@
 ; memory versions; the store migration retires those and this file becomes
 ; the only message vocabulary.
 Library
-[ crate:[ FlowId Address LogicalDeliveryId Delivery ] ] ; imports, old form: the installed ethos-zero refuses the colon form :flow:ethos:[ ... ]
+[ crate:[ FlowId Address DeliveryId Delivery ] ] ; imports, old form: the installed ethos-zero refuses the colon form :flow:ethos:[ ... ]
 [ ; Minutes is a whole number of minutes; the wire carries a bare Integer.
   ; The Nexus owns the rule at admission: above zero, and a deadline that
   ; fits the clock, else it answers MinutesRefused. Ethos has no syntax for
@@ -29,7 +29,7 @@ Library
   Request.[ Order.{ Minutes String }
             Question.String
             Psyche.Vector<Said>
-            Result.{ LogicalDeliveryId String }
+            Result.{ DeliveryId String }
             Notice.String ]
   ; A message is a request under a priority head: HardAbrupt interrupts,
   ; MiddleAbrupt arrives at the next tool boundary, Soft waits.
@@ -38,12 +38,12 @@ Library
             Soft.Request ]
   ; What the recipient reads for one message: its identity, its sender and
   ; the message. Policy and delivery-attempt data stay in the queue.
-  NativeInput.{ LogicalDeliveryId Sender Message }
+  NativeInput.{ DeliveryId Sender Message }
   ; One wake is one vector of NativeInput, oldest first, one top-level
   ; vector; the pane text is its canonical datom and nothing else.
   Waking.Vector<NativeInput>
   ; The durable queue entry: the NativeInput's three parts plus the policy.
-  QueueEntry.{ LogicalDeliveryId Sender Delivery Message }
+  QueueEntry.{ DeliveryId Sender Delivery Message }
   ; The identity of a held record: its family and the key the record had in
   ; its own table, so an id is made for a family that carried none.
   HeldId.String

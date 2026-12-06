@@ -5,6 +5,7 @@
 //! own result in the commit that takes it from the queue, and nothing is
 //! typed twice.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::waking::{
     CLAUDE_SEAT, CLAUDE_SESSION, address, append_main_rows, claude_agent, claude_seat, claude_stop,
     end_turn, stored, working_claude_agent,
@@ -33,7 +34,8 @@ use signal_flow::{
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TestRequest {
-    logical_delivery_id: String,
+    delivery_id: flow_ethos::DeliveryId,
+    request_id: String,
     sent_by: SentBy,
     request: Request,
     delivery: Delivery,
@@ -41,8 +43,12 @@ struct TestRequest {
 
 fn from_core(body: &str) -> TestRequest {
     use sha2::Digest;
+    let digest = sha2::Sha256::digest(body.as_bytes());
     TestRequest {
-        logical_delivery_id: format!("test-{:x}", sha2::Sha256::digest(body.as_bytes())),
+        delivery_id: flow_ethos::DeliveryId(i64::from(u32::from_be_bytes([
+            digest[0], digest[1], digest[2], digest[3],
+        ]))),
+        request_id: format!("{digest:x}")[..4].to_owned(),
         sent_by: SentBy::Sender(Address {
             aspect: Aspect::Psyche,
             topic: flow_ethos::Topic("core".into()),
@@ -55,8 +61,8 @@ fn from_core(body: &str) -> TestRequest {
 
 fn queue_entry(request: &TestRequest) -> QueueEntry {
     QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(request.logical_delivery_id.clone()),
-        request_id: flow_ethos::RequestId(request.logical_delivery_id[5..9].into()),
+        delivery_id: request.delivery_id.clone(),
+        request_id: flow_ethos::RequestId(request.request_id.clone()),
         sent_by: request.sent_by.clone(),
         delivery: request.delivery.clone(),
         message: Message::Soft(request.request.clone()),
@@ -74,8 +80,8 @@ fn seat(fixture: &NexusFixture, queue: Vec<TestRequest>) {
             queue
                 .into_iter()
                 .map(|request| QueueEntry {
-                    request_id: flow_ethos::RequestId(request.logical_delivery_id[5..9].into()),
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId(request.logical_delivery_id),
+                    request_id: flow_ethos::RequestId(request.request_id),
+                    delivery_id: request.delivery_id,
                     sent_by: request.sent_by,
                     delivery: request.delivery,
                     message: Message::Soft(request.request),
@@ -118,7 +124,8 @@ fn queue(fixture: &NexusFixture) -> Vec<TestRequest> {
         .0
         .into_iter()
         .map(|entry| TestRequest {
-            logical_delivery_id: entry.logical_delivery_id.0,
+            delivery_id: entry.delivery_id,
+            request_id: entry.request_id.0,
             sent_by: entry.sent_by,
             delivery: entry.delivery,
             request: match entry.message {
@@ -173,7 +180,7 @@ fn logical_delivery_snapshots_are_sender_filtered_replayable_and_idempotent() {
         .nexus
         .store
         .transition_logical_delivery(
-            &accepted.logical_delivery_id,
+            &accepted.delivery_id,
             signal_flow::DeliveryState::Attempting,
         )
         .unwrap();
@@ -181,7 +188,7 @@ fn logical_delivery_snapshots_are_sender_filtered_replayable_and_idempotent() {
         .nexus
         .store
         .transition_logical_delivery(
-            &accepted.logical_delivery_id,
+            &accepted.delivery_id,
             signal_flow::DeliveryState::Attempting,
         )
         .unwrap();
@@ -404,7 +411,7 @@ fn a_hung_queue_pane_write_leaves_admission_hooks_and_meta_running() {
                 fixture
                     .nexus
                     .store
-                    .queue_request_state(&first.logical_delivery_id),
+                    .queue_request_state(&first.delivery_id.record_key()),
                 Ok(Some(RequestState::InFlight))
             );
         let (sent, received) = std::sync::mpsc::channel();
@@ -550,7 +557,7 @@ fn restart_settles_an_in_flight_request_uncertain_without_typing_it() {
     mark(&fixture, &request);
 
     reopen(&mut fixture);
-    let id = flow_ethos::LogicalDeliveryId(request.logical_delivery_id);
+    let id = request.delivery_id;
     let snapshot = fixture
         .nexus
         .store
@@ -594,7 +601,7 @@ fn restart_settles_a_queued_stock_attempt_without_typing_it() {
         .nexus
         .store
         .seed_stock_queue_attempt(QueueDeliveryAttempt {
-            queue_request_id: meta_signal_flow::QueueRequestId(old.logical_delivery_id.clone()),
+            queue_request_id: meta_signal_flow::QueueRequestId(old.delivery_id.record_key()),
             queue_attempt_id: attempt_id.clone(),
             native_request_id: NativeRequestId(3),
             flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
@@ -626,7 +633,7 @@ fn restart_settles_a_queued_stock_attempt_without_typing_it() {
         fixture
             .nexus
             .store
-            .logical_delivery_snapshot(&flow_ethos::LogicalDeliveryId(old.logical_delivery_id))
+            .logical_delivery_snapshot(&old.delivery_id)
             .unwrap()
             .unwrap()
             .delivery_state,
@@ -700,7 +707,7 @@ fn a_hand_over_is_recorded_from_the_pane_writers_own_result() {
         .unwrap();
     for request in [&first, &second] {
         assert!(recorded.delivery_snapshot_vector.iter().any(|snapshot| {
-            snapshot.logical_delivery_id.0 == request.logical_delivery_id
+            snapshot.delivery_id == request.delivery_id
                 && matches!(
                     &snapshot.delivery_state,
                     signal_flow::DeliveryState::Delivered(receipt)
@@ -718,11 +725,13 @@ fn a_hand_over_is_recorded_from_the_pane_writers_own_result() {
 #[test]
 fn waiting_prompt_shape_at_pane_submission() {
     let first = TestRequest {
-        logical_delivery_id: "test-aa01".into(),
+        delivery_id: flow_ethos::DeliveryId(101),
+        request_id: "aa01".into(),
         ..from_core("Keep {this} text.")
     };
     let second = TestRequest {
-        logical_delivery_id: "test-bb02".into(),
+        delivery_id: flow_ethos::DeliveryId(102),
+        request_id: "bb02".into(),
         sent_by: SentBy::Sender(Address {
             aspect: Aspect::Field,
             topic: flow_ethos::Topic("other".into()),

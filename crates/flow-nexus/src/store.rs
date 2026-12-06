@@ -52,6 +52,7 @@ use effort_configuration::{
 };
 pub(crate) mod current_seat;
 mod delivery_attempt_upgrade;
+pub(crate) mod delivery_record_key;
 pub mod delivery_retirement;
 pub(crate) mod fresh_launch;
 pub(crate) mod living_upgrade;
@@ -8121,6 +8122,7 @@ impl ReadsFlowMemory for FlowStore {}
 #[cfg(test)]
 mod tests {
     use super::current_seat::RecordsCurrentSeats;
+    use super::delivery_record_key::KeysDeliveryRecord;
     use super::{ReadsCreatedLaunchPane, RecordsCreatedLaunchPane};
     use crate::store::logical_delivery::{RecordsLogicalDeliveries, SimplifiedReplyBinding};
     use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
@@ -8255,7 +8257,7 @@ mod tests {
         assert_eq!(store.metaflow(&address).unwrap().unwrap().queue.0, queue);
         assert_eq!(
             store
-                .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                .logical_delivery_snapshot(&accepted.delivery_id)
                 .unwrap()
                 .unwrap()
                 .delivery_state,
@@ -8271,7 +8273,7 @@ mod tests {
             FlowLifecycle::Stopped
         );
         let snapshot = store
-            .logical_delivery_snapshot(&accepted.logical_delivery_id)
+            .logical_delivery_snapshot(&accepted.delivery_id)
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -8331,7 +8333,7 @@ mod tests {
                 latest_working_complete: crate::generated::memory::LatestWorkingComplete(true),
                 latest_sent: crate::generated::memory::LatestSent(6),
                 latest_queue: crate::generated::memory::LatestQueue(7),
-                logical_delivery_id_option: None,
+                delivery_id_option: None,
             }])
             .expect("standing persists");
         let signal_flow::PrivateSendResponse::SendAccepted(ordinary) = store
@@ -8377,23 +8379,23 @@ mod tests {
             crate::generated::memory::BaselineQueue(7)
         );
         assert_eq!(
-            standing.logical_delivery_id_option,
-            Some(accepted.logical_delivery_id.clone())
+            standing.delivery_id_option,
+            Some(accepted.delivery_id.clone())
         );
         assert!(store.delivery_purposes().unwrap().iter().any(|row| {
-            row.logical_delivery_id == accepted.logical_delivery_id
+            row.delivery_id == accepted.delivery_id
                 && row.delivery_purpose == DeliveryPurpose::Heartbeat
         }));
         assert!(store.delivery_purposes().unwrap().iter().any(|row| {
-            row.logical_delivery_id == ordinary.logical_delivery_id
+            row.delivery_id == ordinary.delivery_id
                 && row.delivery_purpose == DeliveryPurpose::Ordinary
         }));
         drop(store);
         let reopened = fixture.store();
         let standing = reopened.heartbeat_standings().unwrap().pop().unwrap();
         assert_eq!(
-            standing.logical_delivery_id_option,
-            Some(accepted.logical_delivery_id)
+            standing.delivery_id_option,
+            Some(accepted.delivery_id)
         );
     }
 
@@ -8439,7 +8441,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified",
-                    &input.logical_delivery_id.0,
+                    &input.delivery_id,
                     "claude-session",
                     "prompt-1",
                     "unsolicited startup Stop"
@@ -8452,7 +8454,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "regular-flow",
-                    &input.logical_delivery_id.0,
+                    &input.delivery_id,
                     "claude-session",
                     "prompt-1",
                     "ordinary final message"
@@ -8465,7 +8467,7 @@ mod tests {
             .bind_simplified_reply(SimplifiedReplyBinding {
                 flow_id: flow_ethos::FlowId("simplified".into()),
                 input_delivery_id: crate::generated::memory::InputDeliveryId(
-                    input.logical_delivery_id.clone().0,
+                    input.delivery_id.clone(),
                 ),
                 source: crate::generated::memory::Source(source.clone()),
                 recipient: crate::generated::memory::Recipient(recipient.clone()),
@@ -8476,7 +8478,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified",
-                    &input.logical_delivery_id.0,
+                    &input.delivery_id,
                     "claude-session",
                     "prompt-1",
                     "answer"
@@ -8487,7 +8489,7 @@ mod tests {
         );
         store
             .transition_logical_delivery(
-                &input.logical_delivery_id,
+                &input.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: flow_ethos::HarnessKind::Claude,
                     native_session_id: signal_flow::NativeSessionId("claude-session".into()),
@@ -8499,7 +8501,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified",
-                    &input.logical_delivery_id.0,
+                    &input.delivery_id,
                     "claude-session",
                     "prompt-1",
                     "answer"
@@ -8511,7 +8513,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified",
-                    &input.logical_delivery_id.0,
+                    &input.delivery_id,
                     "claude-session",
                     "prompt-1",
                     "answer"
@@ -8561,7 +8563,7 @@ mod tests {
             .bind_simplified_reply(SimplifiedReplyBinding {
                 flow_id: flow_ethos::FlowId("simplified".into()),
                 input_delivery_id: crate::generated::memory::InputDeliveryId(
-                    second_input.logical_delivery_id.clone().0,
+                    second_input.delivery_id.clone(),
                 ),
                 source: crate::generated::memory::Source(second_sender.clone()),
                 recipient: crate::generated::memory::Recipient(recipient.clone()),
@@ -8570,7 +8572,7 @@ mod tests {
             .unwrap();
         store
             .transition_logical_delivery(
-                &second_input.logical_delivery_id,
+                &second_input.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: flow_ethos::HarnessKind::Claude,
                     native_session_id: signal_flow::NativeSessionId("claude-session".into()),
@@ -8582,7 +8584,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified",
-                    &second_input.logical_delivery_id.0,
+                    &second_input.delivery_id,
                     "claude-session",
                     "prompt-2",
                     "second answer"
@@ -8594,7 +8596,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified",
-                    &second_input.logical_delivery_id.0,
+                    &second_input.delivery_id,
                     "claude-session",
                     "prompt-2",
                     "second answer"
@@ -8661,7 +8663,7 @@ mod tests {
             .bind_simplified_reply(SimplifiedReplyBinding {
                 flow_id: flow_ethos::FlowId("simplified-core-primary".into()),
                 input_delivery_id: crate::generated::memory::InputDeliveryId(
-                    input.logical_delivery_id.clone().0,
+                    input.delivery_id.clone(),
                 ),
                 source: crate::generated::memory::Source(source.clone()),
                 recipient: crate::generated::memory::Recipient(sender.clone()),
@@ -8670,7 +8672,7 @@ mod tests {
             .unwrap();
         store
             .transition_logical_delivery(
-                &input.logical_delivery_id,
+                &input.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: flow_ethos::HarnessKind::Claude,
                     native_session_id: signal_flow::NativeSessionId("claude-core-primary".into()),
@@ -8682,7 +8684,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified-core-primary",
-                    &input.logical_delivery_id.0,
+                    &input.delivery_id,
                     "claude-core-primary",
                     "prompt-core",
                     "verbatim presentation body",
@@ -8694,7 +8696,7 @@ mod tests {
             store
                 .deliver_simplified_reply(
                     "simplified-core-primary",
-                    &input.logical_delivery_id.0,
+                    &input.delivery_id,
                     "claude-core-primary",
                     "prompt-core",
                     "verbatim presentation body",
@@ -9267,7 +9269,7 @@ mod tests {
         );
         assert_eq!(
             reopened
-                .logical_delivery_snapshot(&admitted.logical_delivery_id)
+                .logical_delivery_snapshot(&admitted.delivery_id)
                 .unwrap()
                 .unwrap()
                 .delivery_state,
@@ -10470,7 +10472,9 @@ mod tests {
         let store = FlowStore::open_configured(&path).expect("configured Memory opens");
         store
             .record_lease_step(PaneLease {
-                delivery_id: meta_signal_flow::DeliveryId("interrupted-delivery".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "interrupted-delivery".into(),
+                ),
                 flow_id: flow_ethos::FlowId("flow-1".into()),
                 herdr_pane_id: signal_flow::HerdrPaneId("pane-1".into()),
                 lease_step: LeaseStep::Placed,
@@ -10497,8 +10501,8 @@ mod tests {
             .to_vec();
         assert_eq!(leases.len(), 1, "either open did not settle the lease");
         assert_eq!(
-            leases[0].delivery_id,
-            meta_signal_flow::DeliveryId("interrupted-delivery".into())
+            leases[0].typing_idempotency_key,
+            meta_signal_flow::TypingIdempotencyKey("interrupted-delivery".into())
         );
     }
 
@@ -11995,7 +11999,9 @@ mod tests {
 
     #[test]
     fn request_id_collision_redraws_and_stays_four_characters() {
-        use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
+        use super::logical_delivery::{
+            MintsRequestIds, RequestBinding, RequestClosure, RequestIdBinding,
+        };
         use sema_engine::Assertion;
 
         let fixture = StoreFixture::new();
@@ -12006,7 +12012,7 @@ mod tests {
                 store.logical_deliveries.request_ids,
                 RequestIdBinding {
                     request_id: flow_ethos::RequestId("held".into()),
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId("delivery-held".into()),
+                    request_binding: RequestBinding::Delivered(flow_ethos::DeliveryId(101)),
                     request_closure: RequestClosure::Open,
                 },
             ))
@@ -12023,7 +12029,7 @@ mod tests {
     }
 
     #[test]
-    fn request_id_is_drawn_independently_of_the_logical_delivery_id() {
+    fn request_id_is_drawn_independently_of_the_delivery_id() {
         use super::logical_delivery::RecordsLogicalDeliveries;
         use super::metaflow::SeedsMetaflow;
         use flow_ethos::{Delivery, Message, Request, SentBy};
@@ -12070,14 +12076,16 @@ mod tests {
         let second = admit("second");
         assert_eq!(first.request_id, flow_ethos::RequestId("r001".into()));
         assert_eq!(second.request_id, flow_ethos::RequestId("r002".into()));
-        assert_ne!(first.logical_delivery_id.0, first.request_id.0);
-        assert_ne!(second.logical_delivery_id.0, second.request_id.0);
-        assert_ne!(first.logical_delivery_id, second.logical_delivery_id);
+        assert_ne!(first.delivery_id.record_key(), first.request_id.0);
+        assert_ne!(second.delivery_id.record_key(), second.request_id.0);
+        assert_ne!(first.delivery_id, second.delivery_id);
     }
 
     #[test]
     fn request_id_draws_collided_refuses_unadmitted_and_writes_nothing() {
-        use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
+        use super::logical_delivery::{
+            MintsRequestIds, RequestBinding, RequestClosure, RequestIdBinding,
+        };
         use sema_engine::{Assertion, QueryPlan};
 
         let fixture = StoreFixture::new();
@@ -12088,7 +12096,7 @@ mod tests {
                 store.logical_deliveries.request_ids,
                 RequestIdBinding {
                     request_id: flow_ethos::RequestId("held".into()),
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId("delivery-held".into()),
+                    request_binding: RequestBinding::Delivered(flow_ethos::DeliveryId(101)),
                     request_closure: RequestClosure::Open,
                 },
             ))
@@ -12186,7 +12194,9 @@ mod tests {
 
     #[test]
     fn archived_request_id_is_drawn_again_only_after_its_binding_is_retracted() {
-        use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
+        use super::logical_delivery::{
+            MintsRequestIds, RequestBinding, RequestClosure, RequestIdBinding,
+        };
         use sema_engine::{Assertion, RecordKey, Retraction};
 
         let fixture = StoreFixture::new();
@@ -12197,7 +12207,7 @@ mod tests {
                 store.logical_deliveries.request_ids,
                 RequestIdBinding {
                     request_id: flow_ethos::RequestId("same".into()),
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId("old-delivery".into()),
+                    request_binding: RequestBinding::Delivered(flow_ethos::DeliveryId(102)),
                     request_closure: RequestClosure::Open,
                 },
             ))
@@ -12339,7 +12349,7 @@ mod tests {
         );
         store
             .transition_logical_delivery(
-                &question.logical_delivery_id,
+                &question.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId(
@@ -12357,7 +12367,7 @@ mod tests {
         let Message::Soft(Request::Result(ResultPayload::Answered(answered))) = &resolved else {
             panic!("resolved Result keeps its typed answered payload")
         };
-        assert_eq!(answered.logical_delivery_id, question.logical_delivery_id);
+        assert_eq!(answered.delivery_id, question.delivery_id);
         assert_eq!(answered.request_id, question.request_id);
         let PrivateSendResponse::SendAccepted(answer) = store
             .accept_logical_delivery(
@@ -12378,7 +12388,7 @@ mod tests {
                 .expect("Question binding reads")
                 .expect("Question binding remains")
                 .request_closure,
-            RequestClosure::Answered(answer.logical_delivery_id.clone())
+            RequestClosure::Answered(answer.delivery_id.clone())
         );
         let debugged = store
             .debug_delivery(&question.request_id)
@@ -12391,7 +12401,7 @@ mod tests {
         );
         assert_eq!(
             debugged.read_by,
-            meta_signal_flow::ReadBy(Some(answer.logical_delivery_id.clone())),
+            meta_signal_flow::ReadBy(Some(answer.delivery_id.clone())),
             "the answer is referenced by its logical id, never its reusable request id"
         );
         assert_eq!(
@@ -12416,16 +12426,16 @@ mod tests {
                 .expect("reopened Question binding reads")
                 .expect("reopened Question binding remains")
                 .request_closure,
-            RequestClosure::Answered(answer.logical_delivery_id.clone())
+            RequestClosure::Answered(answer.delivery_id.clone())
         );
         let reopened_answer = store
-            .logical_delivery_snapshot(&answer.logical_delivery_id)
+            .logical_delivery_snapshot(&answer.delivery_id)
             .expect("reopened answer snapshot reads")
             .expect("reopened answer remains");
         assert_eq!(reopened_answer.request_id, answer.request_id);
         store
             .transition_logical_delivery(
-                &answer.logical_delivery_id,
+                &answer.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId("first-answer-session".into()),
@@ -12470,11 +12480,11 @@ mod tests {
             panic!("reused-id Question accepted")
         };
         assert_eq!(reused.request_id, question.request_id);
-        assert_ne!(reused.logical_delivery_id, question.logical_delivery_id);
+        assert_ne!(reused.delivery_id, question.delivery_id);
         assert!(reused.delivery_cursor > answer.delivery_cursor);
         store
             .transition_logical_delivery(
-                &reused.logical_delivery_id,
+                &reused.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId(
@@ -12509,8 +12519,8 @@ mod tests {
             MintsRequestIds::request_binding(&store, &reused.request_id)
                 .expect("reused binding reads")
                 .expect("reused binding remains")
-                .logical_delivery_id,
-            reused.logical_delivery_id
+                .request_binding,
+            crate::generated::memory::RequestBinding::Delivered(reused.delivery_id.clone())
         );
 
         let first_replay = store
@@ -12531,11 +12541,11 @@ mod tests {
                 .all(|pair| pair[0].delivery_cursor < pair[1].delivery_cursor)
         );
         assert!(same_id.iter().any(|snapshot| {
-            snapshot.logical_delivery_id == question.logical_delivery_id
+            snapshot.delivery_id == question.delivery_id
                 && snapshot.delivery_state == DeliveryState::Archived
         }));
         assert!(same_id.iter().any(|snapshot| {
-            snapshot.logical_delivery_id == reused.logical_delivery_id
+            snapshot.delivery_id == reused.delivery_id
                 && snapshot.delivery_state
                     == DeliveryState::Delivered(NativeReceipt {
                         harness_kind: signal_flow::HarnessKind::Codex,
@@ -12644,7 +12654,9 @@ mod tests {
 
     #[test]
     fn terminal_and_archived_logical_deliveries_never_transition_again() {
-        use super::logical_delivery::{RecordsLogicalDeliveries, RequestClosure, RequestIdBinding};
+        use super::logical_delivery::{
+            RecordsLogicalDeliveries, RequestBinding, RequestClosure, RequestIdBinding,
+        };
         use super::metaflow::SeedsMetaflow;
         use flow_ethos::{Delivery, Message, Request, SentBy};
         use signal_flow::{DeliveryState, NativeReceipt, PrivateSendResponse};
@@ -12694,7 +12706,7 @@ mod tests {
             let accepted = admit(&format!("unfinished {index}"));
             if let Some(state) = state {
                 store
-                    .transition_logical_delivery(&accepted.logical_delivery_id, state)
+                    .transition_logical_delivery(&accepted.delivery_id, state)
                     .expect("delivery remains unfinished");
             }
             assert_eq!(
@@ -12719,18 +12731,18 @@ mod tests {
         for (index, state) in terminal.into_iter().enumerate() {
             let accepted = admit(&format!("terminal {index}"));
             let ended = store
-                .transition_logical_delivery(&accepted.logical_delivery_id, state)
+                .transition_logical_delivery(&accepted.delivery_id, state)
                 .expect("delivery ends");
             assert!(matches!(
                 store.transition_logical_delivery(
-                    &accepted.logical_delivery_id,
+                    &accepted.delivery_id,
                     DeliveryState::Retryable(signal_flow::RetryCause::HistoryAbsent)
                 ),
                 Err(super::StoreError::StateInvariant)
             ));
             assert_eq!(
                 store
-                    .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                    .logical_delivery_snapshot(&accepted.delivery_id)
                     .expect("terminal snapshot reads")
                     .expect("terminal snapshot remains"),
                 ended
@@ -12746,7 +12758,7 @@ mod tests {
         let archived = admit("archived");
         store
             .transition_logical_delivery(
-                &archived.logical_delivery_id,
+                &archived.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: flow_ethos::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId("archived-session".into()),
@@ -12762,7 +12774,7 @@ mod tests {
         );
         assert!(matches!(
             store.transition_logical_delivery(
-                &archived.logical_delivery_id,
+                &archived.delivery_id,
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: flow_ethos::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId("later-session".into()),
@@ -12777,7 +12789,7 @@ mod tests {
                 store.logical_deliveries.request_ids,
                 RequestIdBinding {
                     request_id: archived.request_id.clone(),
-                    logical_delivery_id: archived.logical_delivery_id,
+                    request_binding: RequestBinding::Delivered(archived.delivery_id),
                     request_closure: RequestClosure::Open,
                 },
             ))
@@ -12835,7 +12847,7 @@ mod tests {
             };
             store
                 .transition_logical_delivery(
-                    &accepted.logical_delivery_id,
+                    &accepted.delivery_id,
                     DeliveryState::Delivered(NativeReceipt {
                         harness_kind: flow_ethos::HarnessKind::Codex,
                         native_session_id: signal_flow::NativeSessionId(format!(
@@ -12847,23 +12859,23 @@ mod tests {
                     }),
                 )
                 .expect("internal request ends");
-            held.push((accepted.request_id, accepted.logical_delivery_id));
+            held.push((accepted.request_id, accepted.delivery_id));
         }
         drop(store);
 
         let reopened = fixture.store();
-        for (request_id, logical_delivery_id) in held {
+        for (request_id, delivery_id) in held {
             assert_eq!(
                 reopened
                     .request_binding(&request_id)
                     .expect("binding reopens")
                     .expect("internal request remains held")
-                    .logical_delivery_id,
-                logical_delivery_id
+                    .request_binding,
+                crate::generated::memory::RequestBinding::Delivered(delivery_id.clone())
             );
             assert!(matches!(
                 reopened
-                    .logical_delivery_snapshot(&logical_delivery_id)
+                    .logical_delivery_snapshot(&delivery_id)
                     .expect("snapshot reopens")
                     .expect("snapshot remains")
                     .delivery_state,
@@ -12874,7 +12886,9 @@ mod tests {
 
     #[test]
     fn request_id_binding_survives_restart_and_archived_id_is_drawable_again() {
-        use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
+        use super::logical_delivery::{
+            MintsRequestIds, RequestBinding, RequestClosure, RequestIdBinding,
+        };
         use sema_engine::{Assertion, RecordKey, Retraction};
 
         let fixture = StoreFixture::new();
@@ -12885,9 +12899,7 @@ mod tests {
                 store.logical_deliveries.request_ids,
                 RequestIdBinding {
                     request_id: flow_ethos::RequestId("same".into()),
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                        "logical-before-restart".into(),
-                    ),
+                    request_binding: RequestBinding::Delivered(flow_ethos::DeliveryId(103)),
                     request_closure: RequestClosure::Open,
                 },
             ))
@@ -13031,11 +13043,11 @@ mod tests {
             opening
                 .delivery_snapshot_vector
                 .iter()
-                .map(|snapshot| snapshot.logical_delivery_id.clone())
+                .map(|snapshot| snapshot.delivery_id.clone())
                 .collect::<Vec<_>>(),
             vec![
-                first.logical_delivery_id.clone(),
-                second.logical_delivery_id.clone(),
+                first.delivery_id.clone(),
+                second.delivery_id.clone(),
             ],
             "one stream spans senders and excludes ordinary admission"
         );
@@ -13048,7 +13060,7 @@ mod tests {
             .expect("Message calls acknowledge");
         store
             .transition_logical_delivery(
-                &first.logical_delivery_id,
+                &first.delivery_id,
                 DeliveryState::Delivered(signal_flow::NativeReceipt {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     native_session_id: signal_flow::NativeSessionId("message-session".into()),
@@ -13070,8 +13082,8 @@ mod tests {
             .expect("Message opening survives restart");
         assert_eq!(held.delivery_snapshot_vector.len(), 1);
         assert_eq!(
-            held.delivery_snapshot_vector[0].logical_delivery_id,
-            second.logical_delivery_id
+            held.delivery_snapshot_vector[0].delivery_id,
+            second.delivery_id
         );
         let history = reopened
             .read_message_delivery_snapshots(Some(0))
@@ -13085,14 +13097,14 @@ mod tests {
                 .all(|pair| pair[0].delivery_cursor < pair[1].delivery_cursor)
         );
         assert!(history.delivery_snapshot_vector.iter().any(
-            |snapshot| snapshot.logical_delivery_id == first.logical_delivery_id
+            |snapshot| snapshot.delivery_id == first.delivery_id
                 && snapshot.delivery_state == DeliveryState::Archived
         ));
         assert!(
             history
                 .delivery_snapshot_vector
                 .iter()
-                .all(|snapshot| snapshot.logical_delivery_id != ordinary.logical_delivery_id)
+                .all(|snapshot| snapshot.delivery_id != ordinary.delivery_id)
         );
         assert!(
             reopened

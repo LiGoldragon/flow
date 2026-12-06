@@ -154,7 +154,7 @@ impl RunsHeartbeat for crate::RunningNexus {
                     .iter()
                     .filter(|entry| {
                         !purposes.iter().any(|row| {
-                            row.logical_delivery_id == entry.logical_delivery_id
+                            row.delivery_id == entry.delivery_id
                                 && row.delivery_purpose == DeliveryPurpose::Heartbeat
                         })
                     })
@@ -219,7 +219,7 @@ impl RunsHeartbeat for crate::RunningNexus {
                     latest_working_complete: LatestWorkingComplete(complete),
                     latest_sent: LatestSent(own.ordinary_messages_sent as i64),
                     latest_queue: LatestQueue(own.ordinary_queue_length as i64),
-                    logical_delivery_id_option: None,
+                    delivery_id_option: None,
                 });
             }
         }
@@ -252,7 +252,7 @@ impl RunsHeartbeat for crate::RunningNexus {
                 LatestWorkingComplete(matches!(evidence.shared.working_panes, Observed::Known(_)));
             standing.latest_sent = LatestSent(own.ordinary_messages_sent as i64);
             standing.latest_queue = LatestQueue(own.ordinary_queue_length as i64);
-            if let Some(outstanding) = standing.logical_delivery_id_option.as_ref()
+            if let Some(outstanding) = standing.delivery_id_option.as_ref()
                 && self
                     .store
                     .logical_delivery_snapshot(outstanding)
@@ -267,9 +267,9 @@ impl RunsHeartbeat for crate::RunningNexus {
                         )
                     })
             {
-                standing.logical_delivery_id_option = None;
+                standing.delivery_id_option = None;
             }
-            if standing.changed() && standing.logical_delivery_id_option.is_none() {
+            if standing.changed() && standing.delivery_id_option.is_none() {
                 deliveries.push(HeartbeatDelivery {
                     recipient: address.clone(),
                     body: HeartbeatDelivery::reminder(

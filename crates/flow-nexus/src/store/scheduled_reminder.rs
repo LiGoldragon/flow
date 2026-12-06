@@ -4,7 +4,7 @@
 //! Memory until its minutes lapse, so a restart of the Nexus keeps it. When
 //! they lapse the Address it names is sent `Reminder.{ RequestId String }`.
 
-use super::logical_delivery::{MintsRequestIds, RequestClosure, RequestIdBinding};
+use super::logical_delivery::{MintsRequestIds, RequestBinding, RequestClosure, RequestIdBinding};
 use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, StoreError};
 pub(crate) use crate::generated::memory::ScheduledReminder;
@@ -49,18 +49,6 @@ impl DescribesScheduledReminderTable for ScheduledReminder {
     }
 }
 
-/// The logical delivery a reminder's request is bound to until it is sent:
-/// none exists yet, so its binding names the reminder itself.
-pub(crate) trait MarksScheduledReminder {
-    fn scheduled_marker(&self) -> signal_flow::LogicalDeliveryId;
-}
-
-impl MarksScheduledReminder for RequestId {
-    fn scheduled_marker(&self) -> signal_flow::LogicalDeliveryId {
-        signal_flow::LogicalDeliveryId(format!("reminder:{}", self.0))
-    }
-}
-
 pub(crate) trait SchedulesReminders {
     /// Mints the reminder's request id and keeps it, due at `due`, its
     /// request bound open, in one commit; the refusal when no id can be
@@ -81,20 +69,20 @@ pub(crate) trait SchedulesReminders {
     fn due_scheduled_reminders(&self, now: i64) -> Result<Vec<ScheduledReminder>, StoreError>;
     /// The earliest time after `now` a reminder falls due.
     fn next_scheduled_reminder_due(&self, now: i64) -> Result<Option<i64>, StoreError>;
-    /// Takes the reminder away and closes its request, as answered by
-    /// `closed_by`: the logical delivery that carried it, or the marker of a
-    /// cancellation.
+    /// Takes the reminder away and closes its request as `closed_by` says:
+    /// answered by the logical delivery that carried it, or cancelled,
+    /// closed or refused before it was sent.
     fn retire_scheduled_reminder(
         &self,
         reminder: &ScheduledReminder,
-        closed_by: signal_flow::LogicalDeliveryId,
+        closed_by: RequestClosure,
     ) -> Result<(), StoreError>;
     /// Retires the reminder as `retire_scheduled_reminder` does, within
     /// `commit`, which carries whatever else the retirement records.
     fn commit_retire_scheduled_reminder(
         &self,
         reminder: &ScheduledReminder,
-        closed_by: signal_flow::LogicalDeliveryId,
+        closed_by: RequestClosure,
         commit: AtomicCommit,
     ) -> Result<(), StoreError>;
     /// Moves a kept reminder's due time, as its minutes lapsing would.
@@ -127,7 +115,7 @@ impl SchedulesReminders for FlowStore {
                 self.logical_deliveries.request_ids,
                 RequestIdBinding {
                     request_id: request_id.clone(),
-                    logical_delivery_id: request_id.scheduled_marker(),
+                    request_binding: RequestBinding::Scheduled,
                     request_closure: RequestClosure::Open,
                 },
             )
@@ -186,7 +174,7 @@ impl SchedulesReminders for FlowStore {
     fn retire_scheduled_reminder(
         &self,
         reminder: &ScheduledReminder,
-        closed_by: signal_flow::LogicalDeliveryId,
+        closed_by: RequestClosure,
     ) -> Result<(), StoreError> {
         self.commit_retire_scheduled_reminder(
             reminder,
@@ -198,7 +186,7 @@ impl SchedulesReminders for FlowStore {
     fn commit_retire_scheduled_reminder(
         &self,
         reminder: &ScheduledReminder,
-        closed_by: signal_flow::LogicalDeliveryId,
+        closed_by: RequestClosure,
         commit: AtomicCommit,
     ) -> Result<(), StoreError> {
         let _guard = self
@@ -212,7 +200,7 @@ impl SchedulesReminders for FlowStore {
         );
         let commit = match self.request_binding(&reminder.request_id)? {
             Some(mut binding) => {
-                binding.request_closure = RequestClosure::Answered(closed_by);
+                binding.request_closure = closed_by;
                 commit.mutate(self.logical_deliveries.request_ids, binding)
             }
             None => commit,

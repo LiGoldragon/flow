@@ -189,13 +189,13 @@ fn implicit_start_without_attempt_reopens_fenced_with_admitted_queue() {
     assert_eq!(stored.state, State::Asleep);
     assert_eq!(stored.queue.0.len(), 1);
     assert_eq!(
-        stored.queue.0[0].logical_delivery_id,
-        accepted.logical_delivery_id
+        stored.queue.0[0].delivery_id,
+        accepted.delivery_id
     );
     let delivery = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .logical_delivery_snapshot(&accepted.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(delivery.sent_by, SentBy::Sender(sender));
@@ -282,7 +282,7 @@ fn implicit_start_refusal_releases_marker_and_projects_admitted_queue() {
     let delivery = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .logical_delivery_snapshot(&accepted.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(delivery.sent_by, SentBy::Sender(sender));
@@ -377,7 +377,7 @@ fn implicit_start_success_delivers_the_original_admitted_queue() {
     let delivery = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .logical_delivery_snapshot(&accepted.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(delivery.request_id, accepted.request_id);
@@ -1061,12 +1061,12 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
         panic!("unrelated tool Send: {b_tool:?}");
     };
     assert_ne!(
-        ordinary.logical_delivery_id,
-        tool.send_acceptance.logical_delivery_id
+        ordinary.delivery_id,
+        tool.send_acceptance.delivery_id
     );
     for id in [
-        ordinary.logical_delivery_id,
-        tool.send_acceptance.logical_delivery_id,
+        ordinary.delivery_id,
+        tool.send_acceptance.delivery_id,
     ] {
         let delivery = store
             .logical_delivery_snapshot(&id)

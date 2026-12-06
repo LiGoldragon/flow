@@ -19,10 +19,11 @@ use crate::store::{
 };
 use flow_ethos::{Delivery, State};
 use signal_flow::{
-    Address, DeliveryState, HarnessKind, HerdrAgentName, HerdrPaneBinding, HerdrPaneId,
-    HerdrTerminalId, HerdrWorkspaceId, Input, InstructionPrompt, LaunchAttemptReservation,
-    LaunchRequest, LaunchRequestId, LogicalDeliveryId, Message, Model, NativeLaunchIntent, Origin,
-    Output, PrivateSendResponse, Remembering, RememberingDepth, Request, SentBy,
+    Address, DeliveryId, DeliveryState, HarnessKind, HerdrAgentName, HerdrPaneBinding,
+    HerdrPaneId, HerdrTerminalId, HerdrWorkspaceId, Input, InstructionPrompt,
+    LaunchAttemptReservation, LaunchRequest, LaunchRequestId, Message, Model,
+    NativeLaunchIntent, Origin, Output, PrivateSendResponse, Remembering, RememberingDepth,
+    Request, SentBy,
 };
 use std::fs;
 
@@ -38,7 +39,7 @@ struct CrashFoundStart {
     world: FreshWorld,
     address: Address,
     request: LaunchRequestId,
-    queued: LogicalDeliveryId,
+    queued: DeliveryId,
     pane: HerdrPaneBinding,
 }
 
@@ -180,7 +181,7 @@ impl CrashFoundStart {
             world,
             address,
             request,
-            queued: delivery.logical_delivery_id,
+            queued: delivery.delivery_id,
             pane,
         };
         crash.assert_fenced();
@@ -199,7 +200,7 @@ impl CrashFoundStart {
             DownPhase::Starting(self.request.clone())
         );
         assert_eq!(
-            store.metaflow(&self.address).unwrap().unwrap().queue.0[0].logical_delivery_id,
+            store.metaflow(&self.address).unwrap().unwrap().queue.0[0].delivery_id,
             self.queued
         );
         assert_eq!(

@@ -2050,9 +2050,7 @@ pub(crate) mod tests {
         use crate::message_projection::{NameDirectory, ProjectsReading};
         use signal_flow::{QueueEntry, Request, SentBy};
         let order = QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                "logical-delivery-0000000000000001".into(),
-            ),
+            delivery_id: flow_ethos::DeliveryId(1),
             request_id: flow_ethos::RequestId("test".into()),
             sent_by: SentBy::Flow,
             delivery: flow_ethos::Delivery::Queue,
@@ -2341,9 +2339,7 @@ pub(crate) mod tests {
     fn both_composers_render_configured_emergency_recovery_with_or_without_path_and_brief() {
         use crate::message_projection::{NameDirectory, ProjectsReading};
         let open_requests = [signal_flow::QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                "logical-delivery-recovery-open".into(),
-            ),
+            delivery_id: flow_ethos::DeliveryId(101),
             request_id: flow_ethos::RequestId("open".into()),
             sent_by: signal_flow::SentBy::Flow,
             delivery: flow_ethos::Delivery::Queue,

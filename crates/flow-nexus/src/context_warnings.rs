@@ -32,7 +32,7 @@ pub(crate) trait TracksContextWarnings {
     fn admitted(
         self,
         crossing: WarningCrossing,
-        delivery_id: signal_flow::LogicalDeliveryId,
+        delivery_id: signal_flow::DeliveryId,
     ) -> Self;
 }
 
@@ -187,7 +187,7 @@ impl TracksContextWarnings for ContextWarningProgress {
     fn admitted(
         mut self,
         crossing: WarningCrossing,
-        delivery_id: signal_flow::LogicalDeliveryId,
+        delivery_id: signal_flow::DeliveryId,
     ) -> Self {
         for progress in &mut self.warning_stage_progress_vector {
             if progress.warning_stage == crossing.selected {
@@ -363,7 +363,7 @@ pub(crate) mod tests {
             crossing.passed,
             vec![WarningStage::Early, WarningStage::Middle]
         );
-        let next = progress.admitted(crossing, signal_flow::LogicalDeliveryId("notice-1".into()));
+        let next = progress.admitted(crossing, signal_flow::DeliveryId(1));
         assert!(policy.crossing(&next, 190_000).is_none());
         assert!(
             next.warning_stage_progress_vector
@@ -399,10 +399,7 @@ pub(crate) mod tests {
             let StageCase { tokens, stage } = case;
             let crossing = policy.crossing(&progress, tokens).unwrap();
             assert_eq!(crossing.selected, stage);
-            progress = progress.admitted(
-                crossing,
-                signal_flow::LogicalDeliveryId(format!("notice-{tokens}")),
-            );
+            progress = progress.admitted(crossing, signal_flow::DeliveryId(tokens));
             assert!(policy.crossing(&progress, tokens).is_none());
         }
     }

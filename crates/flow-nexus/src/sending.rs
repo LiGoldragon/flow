@@ -13,6 +13,7 @@
 //! under, as the metaflow's flow; a Codex seat Herdr reports no session for
 //! runs the thread its pane resumes in its foreground.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::RunningNexus;
 use crate::binding::{ReadsProcessIdentity, VerifiesAdoptedSeat};
 use crate::caller::{AuthenticatesProcessAuthority, ProcessAuthority};
@@ -366,7 +367,7 @@ impl AnswersCompletedDirectSend for signal_flow::DeliveryState {
             signal_flow::DeliveryState::Delivered(_) | signal_flow::DeliveryState::Read
         ) {
             Some(PrivateSendResponse::Sent(signal_flow::SendReceipt {
-                logical_delivery_id: acceptance.logical_delivery_id.clone(),
+                delivery_id: acceptance.delivery_id.clone(),
                 request_id: acceptance.request_id.clone(),
             }))
         } else {
@@ -791,6 +792,7 @@ impl ProjectsBatchAdmission for PrivateSendResponse {
         Some(match self {
             Self::SendAccepted(accepted) => Reached::Sent(accepted.request_id.clone()),
             Self::Sent(kept) => Reached::Sent(kept.request_id.clone()),
+            Self::Kept(request_id) => Reached::Sent(request_id.clone()),
             Self::Down(address) => Reached::Down(address.clone()),
             Self::Refused(refusal)
             | Self::Failed(SendFailure::Unadmitted(SendFailureReason::Refused(refusal))) => {
@@ -924,7 +926,7 @@ impl AnswersSend for RunningNexus {
             // effective recipient. An unaddressed caller still has its
             // answer kept with the request.
             let recipient = {
-                use crate::store::kept_answer::{AnswerRoute, MarksKeptAnswer, RoutesAnswers};
+                use crate::store::kept_answer::{AnswerRoute, RoutesAnswers};
                 match self.store.answer_route(&message) {
                     Ok(AnswerRoute::Unanswering) => send.address.clone(),
                     Ok(AnswerRoute::To(address)) => {
@@ -935,11 +937,7 @@ impl AnswersSend for RunningNexus {
                         recipient = None;
                         let request_id = binding.request_id.clone();
                         return match self.store.keep_answer(binding, &sender, &message) {
-                            Ok(()) => PrivateSendResponse::Sent(signal_flow::SendReceipt {
-                                logical_delivery_id: request_id.kept_marker(),
-                                request_id,
-                            })
-                            .into(),
+                            Ok(()) => PrivateSendResponse::Kept(request_id).into(),
                             Err(error) => {
                                 PrivateSendResponse::Refused(Refusal::Store(error.to_string()))
                                     .into()
@@ -1016,7 +1014,7 @@ impl AnswersSend for RunningNexus {
                 | Message::MiddleAbrupt(request)
                 | Message::Soft(request)) = &message;
                 let deadline = matches!(request, Request::Task(_))
-                    .then(|| self.store.reminder(&acceptance.logical_delivery_id.0))
+                    .then(|| self.store.reminder(&acceptance.delivery_id.record_key()))
                     .and_then(Result::ok)
                     .flatten()
                     .and_then(|reminder| reminder.due_option.map(|due| due.0));
@@ -1946,7 +1944,7 @@ impl CompletesDirectSends for RunningNexus {
         lease: &crate::waking::WakingLease,
     ) -> SendAnswer {
         use signal_flow::{DeliveryState, SendFailure, SendFailureReason};
-        let logical_id = acceptance.logical_delivery_id.clone();
+        let logical_id = acceptance.delivery_id.clone();
         let outcome = crate::waking::DrainsHeldSeats::drain_all_held(self, address.clone(), lease);
         let state = match self.store.logical_delivery_snapshot(&logical_id) {
             Ok(Some(snapshot)) => snapshot.delivery_state,
@@ -1966,7 +1964,7 @@ impl CompletesDirectSends for RunningNexus {
         let failed = |send_failure_reason| -> SendAnswer {
             PrivateSendResponse::Failed(SendFailure::Admitted(
                 signal_flow::SendFailure_Admitted_Data {
-                    logical_delivery_id: logical_id.clone(),
+                    delivery_id: logical_id.clone(),
                     request_id: acceptance.request_id.clone(),
                     send_failure_reason,
                 },

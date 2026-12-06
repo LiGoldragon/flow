@@ -30,7 +30,7 @@ impl HeartbeatFixture for NexusFixture {
         });
     }
 
-    fn ordinary(&self, address: &Address, body: &str) -> String {
+    fn ordinary(&self, address: &Address, body: &str) -> flow_ethos::DeliveryId {
         let signal_flow::PrivateSendResponse::SendAccepted(accepted) = self
             .nexus
             .store
@@ -45,7 +45,7 @@ impl HeartbeatFixture for NexusFixture {
         else {
             panic!("ordinary delivery accepted")
         };
-        accepted.logical_delivery_id.0
+        accepted.delivery_id
     }
 
     fn standing(&self, address: &Address) -> StoredHeartbeatStanding {
@@ -120,9 +120,8 @@ fn durable_worker_path_is_quiet_coalesces_and_excludes_its_own_traffic() {
     );
     let first_heartbeat = fixture
         .standing(&awake)
-        .logical_delivery_id_option
-        .unwrap()
-        .0;
+        .delivery_id_option
+        .unwrap();
     let after_generated = fixture
         .nexus
         .heartbeat_evidence(std::slice::from_ref(&awake))
@@ -136,11 +135,8 @@ fn durable_worker_path_is_quiet_coalesces_and_excludes_its_own_traffic() {
     fixture.nexus.heartbeat_tick(std::slice::from_ref(&awake));
     let coalesced = fixture.standing(&awake);
     assert_eq!(
-        coalesced
-            .logical_delivery_id_option
-            .as_ref()
-            .map(|id| id.0.as_str()),
-        Some(first_heartbeat.as_str())
+        coalesced.delivery_id_option.as_ref(),
+        Some(&first_heartbeat)
     );
     assert_eq!(
         coalesced.latest_sent,
@@ -152,16 +148,15 @@ fn durable_worker_path_is_quiet_coalesces_and_excludes_its_own_traffic() {
         .nexus
         .store
         .transition_logical_delivery(
-            &flow_ethos::LogicalDeliveryId(first_heartbeat.to_owned()),
+            &first_heartbeat,
             DeliveryState::Failed(signal_flow::Refusal::Direct("terminal fixture".into())),
         )
         .unwrap();
     fixture.nexus.heartbeat_tick(std::slice::from_ref(&awake));
     let followup = fixture
         .standing(&awake)
-        .logical_delivery_id_option
-        .unwrap()
-        .0;
+        .delivery_id_option
+        .unwrap();
     assert_ne!(followup, first_heartbeat);
     assert_eq!(fixture.nexus.store.delivery_purposes().unwrap().len(), 4);
 
@@ -169,7 +164,7 @@ fn durable_worker_path_is_quiet_coalesces_and_excludes_its_own_traffic() {
         .nexus
         .store
         .transition_logical_delivery(
-            &flow_ethos::LogicalDeliveryId(followup.to_owned()),
+            &followup,
             DeliveryState::Failed(signal_flow::Refusal::Direct("terminal fixture".into())),
         )
         .unwrap();
@@ -177,8 +172,8 @@ fn durable_worker_path_is_quiet_coalesces_and_excludes_its_own_traffic() {
     assert_eq!(fixture.nexus.store.delivery_purposes().unwrap().len(), 4);
 
     let mut unknown_receipt = fixture.standing(&awake);
-    unknown_receipt.logical_delivery_id_option =
-        Some(flow_ethos::LogicalDeliveryId("unknown-heartbeat".into()));
+    unknown_receipt.delivery_id_option =
+        Some(flow_ethos::DeliveryId(101));
     fixture
         .nexus
         .store
@@ -188,10 +183,8 @@ fn durable_worker_path_is_quiet_coalesces_and_excludes_its_own_traffic() {
     fixture.nexus.heartbeat_tick(std::slice::from_ref(&awake));
     let held = fixture.standing(&awake);
     assert_eq!(
-        held.logical_delivery_id_option
-            .as_ref()
-            .map(|id| id.0.as_str()),
-        Some("unknown-heartbeat")
+        held.delivery_id_option,
+        Some(flow_ethos::DeliveryId(101))
     );
     assert_eq!(held.latest_sent, crate::generated::memory::LatestSent(3));
     assert_eq!(fixture.nexus.store.delivery_purposes().unwrap().len(), 5);
@@ -213,7 +206,7 @@ fn refused_heartbeat_admission_retains_its_durable_baseline() {
         latest_working_complete: crate::generated::memory::LatestWorkingComplete(false),
         latest_sent: crate::generated::memory::LatestSent(5),
         latest_queue: crate::generated::memory::LatestQueue(6),
-        logical_delivery_id_option: None,
+        delivery_id_option: None,
     };
     fixture
         .nexus
@@ -244,8 +237,8 @@ fn configuration_churn_preserves_an_unknown_outstanding_delivery() {
     );
     fixture.nexus.sync_heartbeat(std::slice::from_ref(&awake));
     let mut standing = fixture.standing(&awake);
-    standing.logical_delivery_id_option =
-        Some(flow_ethos::LogicalDeliveryId("unknown-heartbeat".into()));
+    standing.delivery_id_option =
+        Some(flow_ethos::DeliveryId(101));
     fixture
         .nexus
         .store

@@ -5,6 +5,7 @@
 //! after one line naming the predecessor, and the same Result or Done
 //! answers it. A Task's minutes keep running across the refresh.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::NexusFixture;
 use super::waking::{
     FreshWorld, ReadsFreshWorld, WORKING_CODEX_THREAD, WakesFreshClaude, address,
@@ -148,7 +149,7 @@ fn done(request_id: &str) -> SendableMessage {
 /// The queue entry a Soft request from `sender` was admitted as.
 fn entry(accepted: &SendAcceptance, sender: &Address, request: Request) -> QueueEntry {
     QueueEntry {
-        logical_delivery_id: accepted.logical_delivery_id.clone(),
+        delivery_id: accepted.delivery_id.clone(),
         request_id: accepted.request_id.clone(),
         sent_by: SentBy::Sender(sender.clone()),
         delivery: flow_ethos::Delivery::Queue,
@@ -262,7 +263,7 @@ fn a_successor_is_given_its_predecessors_open_requests_and_answers_them_by_their
     ];
     assert_eq!(store.open_requests(&at).unwrap(), open);
     let deadline = store
-        .reminder(&open_task.logical_delivery_id.0)
+        .reminder(&open_task.delivery_id.record_key())
         .unwrap()
         .expect("the Task's reminder is held");
     assert!(deadline.due_option.is_some(), "{deadline:?}");
@@ -320,7 +321,7 @@ fn a_successor_is_given_its_predecessors_open_requests_and_answers_them_by_their
     // The deadline is the Task's: the refresh neither restarted nor
     // extended it.
     assert_eq!(
-        store.reminder(&open_task.logical_delivery_id.0).unwrap(),
+        store.reminder(&open_task.delivery_id.record_key()).unwrap(),
         Some(deadline)
     );
     // The successor answers by the same id; whatever Address the Send
@@ -334,7 +335,7 @@ fn a_successor_is_given_its_predecessors_open_requests_and_answers_them_by_their
         "a second Done finds the Task closed"
     );
     assert_eq!(
-        store.reminder(&open_task.logical_delivery_id.0).unwrap(),
+        store.reminder(&open_task.delivery_id.record_key()).unwrap(),
         None,
         "the Done closed the Task's reminders"
     );
@@ -460,7 +461,7 @@ fn a_codex_refresh_carries_its_open_requests_to_its_successor() {
     ];
     assert_eq!(store.open_requests(&at).unwrap(), open);
     let deadline = store
-        .reminder(&open_task.logical_delivery_id.0)
+        .reminder(&open_task.delivery_id.record_key())
         .unwrap()
         .expect("the Task's reminder is held");
 
@@ -527,7 +528,7 @@ fn a_codex_refresh_carries_its_open_requests_to_its_successor() {
         "an answered request is not carried: {first}"
     );
     assert_eq!(
-        store.reminder(&open_task.logical_delivery_id.0).unwrap(),
+        store.reminder(&open_task.delivery_id.record_key()).unwrap(),
         Some(deadline),
         "the refresh neither restarted nor extended the Task's deadline"
     );
@@ -616,14 +617,14 @@ fn a_flow_s_result_to_its_own_question_writes_its_metaflow_once() {
         queue
             .0
             .iter()
-            .map(|entry| entry.logical_delivery_id.clone())
+            .map(|entry| entry.delivery_id.clone())
             .collect::<Vec<_>>(),
-        vec![answer.logical_delivery_id.clone()],
+        vec![answer.delivery_id.clone()],
         "the Question left the queue and the Result is queued"
     );
     assert_eq!(
         store
-            .logical_delivery_snapshot(&question.logical_delivery_id)
+            .logical_delivery_snapshot(&question.delivery_id)
             .unwrap()
             .expect("the Question's delivery")
             .delivery_state,
@@ -666,11 +667,11 @@ fn only_questions_and_tasks_owe_replies_across_delivery_states() {
                 _ => {}
             }
             let before = store
-                .logical_delivery_snapshot(&admitted.logical_delivery_id)
+                .logical_delivery_snapshot(&admitted.delivery_id)
                 .unwrap();
             let binding = store.request_binding(&admitted.request_id).unwrap();
             let queue = store.metaflow(&at).unwrap();
-            let reminder = store.reminder(&admitted.logical_delivery_id.0).unwrap();
+            let reminder = store.reminder(&admitted.delivery_id.record_key()).unwrap();
             let open = store.open_requests(&at).unwrap();
             let owes =
                 state != "queued" && matches!(request, Request::Question(_) | Request::Task(_));
@@ -697,7 +698,7 @@ fn only_questions_and_tasks_owe_replies_across_delivery_states() {
             }
             assert_eq!(
                 store
-                    .logical_delivery_snapshot(&admitted.logical_delivery_id)
+                    .logical_delivery_snapshot(&admitted.delivery_id)
                     .unwrap(),
                 before
             );
@@ -707,7 +708,7 @@ fn only_questions_and_tasks_owe_replies_across_delivery_states() {
             );
             assert_eq!(store.metaflow(&at).unwrap(), queue);
             assert_eq!(
-                store.reminder(&admitted.logical_delivery_id.0).unwrap(),
+                store.reminder(&admitted.delivery_id.record_key()).unwrap(),
                 reminder
             );
         }

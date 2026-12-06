@@ -382,16 +382,10 @@ mod tests {
     }
 
     #[test]
-    fn recognizes_the_actual_durable_logical_identity_shape() {
-        assert!(
-            !"{ logical-delivery-00000000000000000001 Owner Soft.Order.work }".opens_a_letter()
-        );
-        assert!(
-            !"{ logical-delivery-0000000000000000000x Owner Soft.Order.work }".opens_a_letter()
-        );
-        assert!(
-            !"{ logical-delivery-000000000000000000010 Owner Soft.Order.work }".opens_a_letter()
-        );
+    fn recognizes_the_actual_durable_delivery_identity_shape() {
+        assert!(!"{ 1 Owner Soft.Order.work }".opens_a_letter());
+        assert!(!"{ 1x Owner Soft.Order.work }".opens_a_letter());
+        assert!(!"{ 10 Owner Soft.Order.work }".opens_a_letter());
     }
 
     fn budget() -> datom_codec::Budget {
@@ -410,9 +404,7 @@ mod tests {
         use datom_codec::{Actualizing, Potential};
         let text = "keep «quotes» and { braces }\nand preserve the second line";
         let input = signal_flow::NativeInput {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                "logical-delivery-00000000000000000001".into(),
-            ),
+            delivery_id: flow_ethos::DeliveryId(1),
             sent_by: signal_flow::SentBy::Sender(signal_flow::Address {
                 aspect: signal_flow::Aspect::Psyche,
                 topic: flow_ethos::Topic("flow".into()),
@@ -429,7 +421,7 @@ mod tests {
             visible_sender: signal_flow::VisibleSender::Notification,
             content: Content::Waking(vec![
                 signal_flow::QueueEntry {
-                    logical_delivery_id: input.logical_delivery_id.clone(),
+                    delivery_id: input.delivery_id.clone(),
                     request_id: flow_ethos::RequestId("test".into()),
                     sent_by: input.sent_by.clone(),
                     delivery: flow_ethos::Delivery::Wake,
@@ -459,14 +451,12 @@ mod tests {
         assert_eq!(refusal(&message, HarnessKind::Codex), None);
         assert!(!typed.as_str().opens_a_letter());
         let second = signal_flow::NativeInput {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                "logical-delivery-00000000000000000002".into(),
-            ),
+            delivery_id: flow_ethos::DeliveryId(2),
             sent_by: signal_flow::SentBy::Flow,
             message: signal_flow::Message::Soft(signal_flow::Request::Notice("n".into())),
         };
         let entries = [input.clone(), second.clone()].map(|input| signal_flow::QueueEntry {
-            logical_delivery_id: input.logical_delivery_id,
+            delivery_id: input.delivery_id,
             request_id: flow_ethos::RequestId("test".into()),
             sent_by: input.sent_by,
             delivery: flow_ethos::Delivery::Queue,
@@ -494,7 +484,7 @@ mod tests {
                 visible_sender: signal_flow::VisibleSender::Notification,
                 content: Content::Waking(vec![
                     signal_flow::QueueEntry {
-                        logical_delivery_id: flow_ethos::LogicalDeliveryId("native-content".into()),
+                        delivery_id: flow_ethos::DeliveryId(101),
                         request_id: flow_ethos::RequestId("test".into()),
                         sent_by: signal_flow::SentBy::Flow,
                         delivery: flow_ethos::Delivery::Wake,

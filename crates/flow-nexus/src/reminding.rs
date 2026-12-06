@@ -9,6 +9,7 @@
 //! whoever asked, marked Wake: it wakes a sleeping Address as the request
 //! its asker would have sent.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::HoldsStopRequest;
 use crate::RunningNexus;
 use crate::handover_archive::AccessesExistingGitHandoverArchive;
@@ -75,7 +76,7 @@ impl RemindsCallers for RunningNexus {
             };
             for reminder in due {
                 let Some(task) = retained.iter().find_map(|request| {
-                    if request.entry.logical_delivery_id != reminder.logical_delivery_id {
+                    if request.entry.delivery_id != reminder.delivery_id {
                         return None;
                     }
                     let (Message::HardAbrupt(kind)
@@ -111,7 +112,7 @@ impl RemindsCallers for RunningNexus {
                     Some(next) => self.store.hold_reminder(next),
                     None => self
                         .store
-                        .close_reminder(&reminder.logical_delivery_id.0)
+                        .close_reminder(&reminder.delivery_id.record_key())
                         .map(|_| ()),
                 };
                 if let Err(error) = kept {
@@ -120,6 +121,7 @@ impl RemindsCallers for RunningNexus {
             }
             // A reminder asked for reaches the Address it names at
             // MiddleAbrupt, from whoever asked, and its request closes.
+            use crate::store::logical_delivery::RequestClosure;
             use crate::store::scheduled_reminder::SchedulesReminders;
             let asked = match self.store.due_scheduled_reminders(now) {
                 Ok(asked) => asked,
@@ -134,7 +136,7 @@ impl RemindsCallers for RunningNexus {
                     request_id: reminder.request_id.clone(),
                     string: reminder.text.0.clone(),
                 }));
-                let closed_by = match self.store.accept_logical_delivery(
+                let closure = match self.store.accept_logical_delivery(
                     &address,
                     reminder.sent_by.clone(),
                     flow_ethos::Delivery::Wake,
@@ -145,17 +147,17 @@ impl RemindsCallers for RunningNexus {
                         if !reminded.contains(&address) {
                             reminded.push(address);
                         }
-                        acceptance.logical_delivery_id
+                        RequestClosure::Answered(acceptance.delivery_id)
                     }
                     answer => {
                         eprintln!(
                             "flow-nexus: reminder {} was not queued for {address:?}: {answer:?}",
                             reminder.request_id.0
                         );
-                        signal_flow::LogicalDeliveryId(format!("unsent:{}", reminder.request_id.0))
+                        RequestClosure::Unsent
                     }
                 };
-                if let Err(error) = self.store.retire_scheduled_reminder(&reminder, closed_by) {
+                if let Err(error) = self.store.retire_scheduled_reminder(&reminder, closure) {
                     eprintln!("flow-nexus: an asked reminder was not retired: {error}");
                 }
             }

@@ -46,9 +46,9 @@ struct TestRequest {
     request: Request,
 }
 
-fn queue_entry(id: impl Into<String>, queued: TestRequest) -> QueueEntry {
+fn queue_entry(id: i64, queued: TestRequest) -> QueueEntry {
     QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(id.into()),
+        delivery_id: flow_ethos::DeliveryId(id),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: queued.sent_by,
         delivery: flow_ethos::Delivery::Wake,
@@ -403,10 +403,6 @@ fn accepted_text(text: &str) {
     assert!(
         text.starts_with("Accepted."),
         "unexpected tool response: {text}"
-    );
-    assert!(
-        !text.contains("logical-delivery-"),
-        "a tool answer exposed its private delivery id: {text}"
     );
 }
 
@@ -865,7 +861,7 @@ fn an_admitted_send_tool_call_holds_archive_until_its_answer_object_is_released(
         fixture
             .nexus
             .store
-            .withdraw_queued(&target(), &accepted.send_acceptance.logical_delivery_id.0)
+            .withdraw_queued(&target(), &accepted.send_acceptance.delivery_id)
             .unwrap(),
         Ok(())
     );
@@ -889,8 +885,8 @@ fn an_admitted_send_tool_call_holds_archive_until_its_answer_object_is_released(
         panic!("the recorded accepted call replays as accepted")
     };
     assert_eq!(
-        replayed.send_acceptance.logical_delivery_id,
-        accepted.send_acceptance.logical_delivery_id
+        replayed.send_acceptance.delivery_id,
+        accepted.send_acceptance.delivery_id
     );
     assert_eq!(
         replayed.send_acceptance.request_id,
@@ -1957,9 +1953,9 @@ fn walk(root: &Path) -> Vec<PathBuf> {
 #[test]
 fn a_queued_request_is_rendered_as_its_datom_in_one_vector() {
     let queue = [
-        queue_entry("render-1", sent(sender_a(), "Carry on.")),
+        queue_entry(1, sent(sender_a(), "Carry on.")),
         QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("render-2".into()),
+            delivery_id: flow_ethos::DeliveryId(101),
             request_id: flow_ethos::RequestId("test".into()),
             sent_by: SentBy::Unknown,
             delivery: flow_ethos::Delivery::Queue,
@@ -1972,7 +1968,6 @@ fn a_queued_request_is_rendered_as_its_datom_in_one_vector() {
         "[ Order.{ { Mind alpha Luna } test «Carry on.» } Notice.{ Unknown test kept } ]"
     );
     assert!(!prompt.contains("{ Mind flow Sol }"));
-    assert!(!prompt.contains("logical-delivery-"));
 }
 
 /// The fixture's Codex seat 908786: its thread, and the Address its
@@ -2094,7 +2089,7 @@ fn tool_replay_after_archive_answers_archived_without_the_old_id() {
         .nexus
         .store
         .transition_logical_delivery(
-            &accepted.send_acceptance.logical_delivery_id,
+            &accepted.send_acceptance.delivery_id,
             signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                 harness_kind: flow_ethos::HarnessKind::Codex,
                 native_session_id: signal_flow::NativeSessionId("recipient-session".into()),
@@ -2188,7 +2183,7 @@ fn archive_serializes_with_logical_delivery_admission_and_commits_after_the_gate
         .nexus
         .store
         .transition_logical_delivery(
-            &accepted.send_acceptance.logical_delivery_id,
+            &accepted.send_acceptance.delivery_id,
             signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                 harness_kind: flow_ethos::HarnessKind::Codex,
                 native_session_id: signal_flow::NativeSessionId("archive-gate-session".into()),
@@ -2259,7 +2254,7 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
         panic!("tool Send accepted")
     };
     let request_id = accepted.send_acceptance.request_id.clone();
-    let logical_id = accepted.send_acceptance.logical_delivery_id.clone();
+    let logical_id = accepted.send_acceptance.delivery_id.clone();
     assert_eq!(
         fixture
             .nexus
@@ -2296,8 +2291,8 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
             .request_binding(&request_id)
             .expect("binding reads")
             .expect("request stays held")
-            .logical_delivery_id,
-        logical_id
+            .request_binding,
+        crate::generated::memory::RequestBinding::Delivered(logical_id.clone())
     );
 
     fixture
@@ -2327,8 +2322,8 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
             .request_binding(&request_id)
             .expect("binding reads after failed archive")
             .expect("failed archive keeps the binding")
-            .logical_delivery_id,
-        logical_id
+            .request_binding,
+        crate::generated::memory::RequestBinding::Delivered(logical_id.clone())
     );
     assert!(
         fixture
@@ -2376,7 +2371,7 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
         opening
             .delivery_snapshot_vector
             .iter()
-            .all(|snapshot| snapshot.logical_delivery_id != logical_id),
+            .all(|snapshot| snapshot.delivery_id != logical_id),
         "cursorless opening lists held requests only"
     );
     let history = fixture
@@ -2388,7 +2383,7 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
         .delivery_snapshot_vector
         .iter()
         .filter(|snapshot| {
-            snapshot.logical_delivery_id == logical_id
+            snapshot.delivery_id == logical_id
                 && snapshot.delivery_state == signal_flow::DeliveryState::Archived
         })
         .count();
@@ -2479,7 +2474,7 @@ impl SeatsAwakeCodexSeat for NexusFixture {
                 queue
                     .into_iter()
                     .enumerate()
-                    .map(|(index, queued)| queue_entry(format!("seat-{index}"), queued))
+                    .map(|(index, queued)| queue_entry(200 + index as i64, queued))
                     .collect(),
             ),
         });
@@ -2883,7 +2878,7 @@ fn a_request_to_an_idle_awake_codex_flow_is_delivered_into_its_pane() {
         state: State::Awake(flow_ethos::FlowId("908786".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-delivery-test".into()),
+            delivery_id: flow_ethos::DeliveryId(102),
             request_id: flow_ethos::RequestId("test".into()),
             sent_by: order.sent_by,
             delivery: flow_ethos::Delivery::Wake,
@@ -2940,7 +2935,7 @@ fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
                 .nexus
                 .store
                 .transition_logical_delivery(
-                    &admitted.logical_delivery_id,
+                    &admitted.delivery_id,
                     signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
                         harness_kind: signal_flow::HarnessKind::Codex,
                         native_session_id: signal_flow::NativeSessionId("reply-session".into()),

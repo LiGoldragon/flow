@@ -365,8 +365,8 @@ mod tests {
             panic!("TypeMessage datom must stay a TypeMessage query")
         };
         assert_eq!(
-            request.delivery_id,
-            meta_signal_flow::DeliveryId("m-7f3a2c:7d41e0:0".into())
+            request.typing_idempotency_key,
+            meta_signal_flow::TypingIdempotencyKey("m-7f3a2c:7d41e0:0".into())
         );
         assert_eq!(request.flow_id, flow_ethos::FlowId("7d41e0".into()));
         assert!(matches!(

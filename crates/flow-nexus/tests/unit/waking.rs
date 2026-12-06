@@ -2,6 +2,7 @@
 //! work stays durable until native history receipts it; a down address is
 //! never started by that work.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
 use crate::composition::ComposesLaunch;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
@@ -70,13 +71,12 @@ impl Unsent for Request {
     type Queued = QueueEntry;
     fn unsent(self) -> QueueEntry {
         use sha2::Digest;
-        let logical_delivery_id = format!(
-            "test-{:x}",
-            sha2::Sha256::digest(format!("{self:?}").as_bytes())
-        );
+        let digest = sha2::Sha256::digest(format!("{self:?}").as_bytes());
         QueueEntry {
-            request_id: flow_ethos::RequestId(logical_delivery_id[5..9].into()),
-            logical_delivery_id: flow_ethos::LogicalDeliveryId(logical_delivery_id),
+            request_id: flow_ethos::RequestId(format!("{digest:x}")[..4].into()),
+            delivery_id: flow_ethos::DeliveryId(i64::from(u32::from_be_bytes([
+                digest[0], digest[1], digest[2], digest[3],
+            ]))),
             sent_by: SentBy::Unknown,
             delivery: flow_ethos::Delivery::Wake,
             message: Message::MiddleAbrupt(self),
@@ -92,14 +92,14 @@ impl Unsent for Vec<Request> {
             .enumerate()
             .map(|(index, request)| {
                 let mut entry = request.unsent();
-                if !ids.insert(entry.logical_delivery_id.clone()) {
-                    entry.logical_delivery_id.0.push_str(&format!("-{index}"));
-                    ids.insert(entry.logical_delivery_id.clone());
+                if !ids.insert(entry.delivery_id.clone()) {
+                    entry.delivery_id.0 += (index as i64 + 1) << 32;
+                    ids.insert(entry.delivery_id.clone());
                     use sha2::Digest;
                     entry.request_id = flow_ethos::RequestId(
                         format!(
                             "{:x}",
-                            sha2::Sha256::digest(entry.logical_delivery_id.0.as_bytes())
+                            sha2::Sha256::digest(entry.delivery_id.0.to_be_bytes())
                         )[..4]
                             .into(),
                     );
@@ -938,9 +938,7 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         })
     };
     let task = QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(
-            "logical-delivery-00000000000000000001".into(),
-        ),
+        delivery_id: flow_ethos::DeliveryId(1),
         request_id: flow_ethos::RequestId("t001".into()),
         sent_by: from(Aspect::Psyche, Model::Astra),
         delivery: flow_ethos::Delivery::Wake,
@@ -950,9 +948,7 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         })),
     };
     let reminder = QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(
-            "logical-delivery-00000000000000000002".into(),
-        ),
+        delivery_id: flow_ethos::DeliveryId(2),
         request_id: flow_ethos::RequestId("t002".into()),
         sent_by: SentBy::Flow,
         delivery: flow_ethos::Delivery::Wake,
@@ -962,17 +958,13 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         })),
     };
     let done = QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(
-            "logical-delivery-00000000000000000003".into(),
-        ),
+        delivery_id: flow_ethos::DeliveryId(3),
         request_id: flow_ethos::RequestId("t003".into()),
         sent_by: from(Aspect::Mind, Model::Sol),
         delivery: flow_ethos::Delivery::Wake,
         message: Message::Soft(Request::Done(flow_ethos::DonePayload::Historical(
             flow_ethos::Historical_Data {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                    "logical-delivery-00000000000000000000".into(),
-                ),
+                delivery_id: flow_ethos::DeliveryId(0),
                 string: "Proposal drafted.".into(),
             },
         ))),
@@ -1325,7 +1317,7 @@ fn the_store_sleeps_and_awakens_removing_only_the_confirmed_startup_batch() {
     for entry in startup {
         assert!(matches!(
             store
-                .logical_delivery_snapshot(&entry.logical_delivery_id)
+                .logical_delivery_snapshot(&entry.delivery_id)
                 .unwrap()
                 .unwrap()
                 .delivery_state,
@@ -1408,7 +1400,7 @@ fn a_hand_over_takes_its_logical_prefix_atomically_and_preserves_the_suffix() {
     for entry in &startup {
         assert!(matches!(
             store
-                .logical_delivery_snapshot(&entry.logical_delivery_id)
+                .logical_delivery_snapshot(&entry.delivery_id)
                 .unwrap()
                 .unwrap()
                 .delivery_state,
@@ -1417,7 +1409,7 @@ fn a_hand_over_takes_its_logical_prefix_atomically_and_preserves_the_suffix() {
     }
     assert!(matches!(
         store
-            .logical_delivery_snapshot(&later.logical_delivery_id)
+            .logical_delivery_snapshot(&later.delivery_id)
             .unwrap()
             .unwrap()
             .delivery_state,
@@ -1436,7 +1428,7 @@ fn a_hand_over_takes_its_logical_prefix_atomically_and_preserves_the_suffix() {
     for entry in startup {
         assert!(matches!(
             reopened
-                .logical_delivery_snapshot(&entry.logical_delivery_id)
+                .logical_delivery_snapshot(&entry.delivery_id)
                 .unwrap()
                 .unwrap()
                 .delivery_state,
@@ -2079,7 +2071,7 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
     };
     assert_eq!(
         binding.input_delivery_id,
-        crate::generated::memory::InputDeliveryId(accepted.logical_delivery_id.0.clone())
+        crate::generated::memory::InputDeliveryId(accepted.delivery_id.clone())
     );
     assert_eq!(receipt.native_session_id.0, world.session());
     assert!(
@@ -2093,7 +2085,7 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
     let notice_snapshot = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&notice.logical_delivery_id)
+        .logical_delivery_snapshot(&notice.delivery_id)
         .unwrap()
         .expect("the Notice remains durable");
     assert!(matches!(
@@ -2103,7 +2095,7 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
     let snapshot = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .logical_delivery_snapshot(&accepted.delivery_id)
         .unwrap()
         .expect("the delivery remains durable");
     assert!(
@@ -2165,7 +2157,7 @@ fn positive_native_activity_irrevocably_ends_dry_authority() {
     use crate::delivery::FindsDeliveryTarget;
     let selected = fixture
         .nexus
-        .delivery_target(&started.flow_id.0, Some(&accepted.logical_delivery_id.0))
+        .delivery_target(&started.flow_id.0, Some(&accepted.delivery_id.record_key()))
         .expect("selection observes the exact claimed Dry batch");
     fixture
         .nexus
@@ -2181,8 +2173,8 @@ fn positive_native_activity_irrevocably_ends_dry_authority() {
             .store
             .acquire_dry_lease(
                 PaneLease {
-                    delivery_id: meta_signal_flow::DeliveryId(
-                        accepted.logical_delivery_id.0.clone()
+                    typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                        accepted.delivery_id.record_key()
                     ),
                     flow_id: started.flow_id.clone(),
                     herdr_pane_id: selected.route.herdr_pane_id.clone(),
@@ -2276,7 +2268,7 @@ fn a_crash_after_the_exact_pane_lease_is_uncertain_and_never_retypes_the_dry_bat
         .nexus
         .store
         .record_lease_step(PaneLease {
-            delivery_id: meta_signal_flow::DeliveryId(accepted.logical_delivery_id.0.clone()),
+            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(accepted.delivery_id.record_key()),
             flow_id: started.flow_id.clone(),
             herdr_pane_id: route.herdr_pane_id,
             lease_step: LeaseStep::Acquired,
@@ -2290,7 +2282,7 @@ fn a_crash_after_the_exact_pane_lease_is_uncertain_and_never_retypes_the_dry_bat
     let snapshot = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .logical_delivery_snapshot(&accepted.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(
@@ -2344,7 +2336,7 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
         .store
         .bind_simplified_reply(SimplifiedReplyBinding {
             flow_id: flow_ethos::FlowId("abc123".into()),
-            input_delivery_id: crate::generated::memory::InputDeliveryId("already-in-turn".into()),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(flow_ethos::DeliveryId(101)),
             source: crate::generated::memory::Source(at.clone()),
             recipient: crate::generated::memory::Recipient(Address {
                 aspect: Aspect::Mind,
@@ -2380,12 +2372,12 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
         let snapshot = fixture
             .nexus
             .store
-            .logical_delivery_snapshot(&acceptance.logical_delivery_id)
+            .logical_delivery_snapshot(&acceptance.delivery_id)
             .unwrap()
             .unwrap();
         assert_eq!(snapshot.delivery_cursor, acceptance.delivery_cursor);
         assert_eq!(snapshot.delivery_state, DeliveryState::Queued);
-        acceptance.logical_delivery_id
+        acceptance.delivery_id
     });
     assert_ne!(accepted[0], accepted[1]);
     let queued = fixture.nexus.store.metaflow(&at).unwrap().unwrap().queue;
@@ -2393,9 +2385,9 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
         queued
             .0
             .iter()
-            .map(|entry| entry.logical_delivery_id.0.as_str())
+            .map(|entry| entry.delivery_id.clone())
             .collect::<Vec<_>>(),
-        accepted.iter().map(|id| id.0.as_str()).collect::<Vec<_>>()
+        accepted
     );
     assert!(
         fixture.typed().unwrap_or_default().is_empty(),
@@ -3359,7 +3351,7 @@ fn a_launched_seat_sends_an_order_from_its_first_tool_call_before_any_answer() {
     let [entry] = metaflow.queue.0.as_slice() else {
         panic!("one logical entry is retained")
     };
-    assert_eq!(entry.logical_delivery_id, accepted.logical_delivery_id);
+    assert_eq!(entry.delivery_id, accepted.delivery_id);
     assert_eq!(entry.sent_by, SentBy::Sender(sender_address));
     assert_eq!(entry.delivery, flow_ethos::Delivery::Wake);
     assert_eq!(entry.message, Message::Soft(order));
@@ -7761,7 +7753,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
         accepted.sent_by,
         signal_flow::SentBy::Sender(setup.sender.address.clone())
     );
-    let logical_delivery_id = accepted.send_acceptance.logical_delivery_id.clone();
+    let delivery_id = accepted.send_acceptance.delivery_id.clone();
     assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
 
     // The Nexus exits: the store as it lies on disk opens in a new one.
@@ -7806,7 +7798,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
         SentBy::Sender(setup.sender.address.clone()),
         "its sender is kept"
     );
-    assert_eq!(target.queue.0[0].logical_delivery_id, logical_delivery_id);
+    assert_eq!(target.queue.0[0].delivery_id, delivery_id);
     assert_eq!(
         target.queue.0[0].message,
         Message::MiddleAbrupt(Request::Order(FIRST_CALL_BODY.into()))
@@ -8653,7 +8645,7 @@ fn a_simplified_answer_uses_bound_transcript_b_and_never_hook_a() {
         .bind_simplified_reply(SimplifiedReplyBinding {
             flow_id: flow_ethos::FlowId("abc123".into()),
             input_delivery_id: crate::generated::memory::InputDeliveryId(
-                input.logical_delivery_id.0.clone(),
+                input.delivery_id.clone(),
             ),
             source: crate::generated::memory::Source(at.clone()),
             recipient: crate::generated::memory::Recipient(sender.clone()),
@@ -9128,15 +9120,15 @@ fn a_warned_codex_seat_attempts_refresh_at_its_next_rest_without_closing_early()
 fn a_resting_codex_seat_with_work_queued_is_handed_the_oldest_request() {
     use crate::store::SeedsRole;
     let mut fixture = NexusFixture::new();
-    let queued = |id: &str, text: &str| signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(format!("codex-rest-{id}")),
-        request_id: flow_ethos::RequestId(format!("cr{id}")),
+    let queued = |id: i64, text: &str| signal_flow::QueueEntry {
+        delivery_id: flow_ethos::DeliveryId(100 + id),
+        request_id: flow_ethos::RequestId(format!("cr{id:02}")),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Queue,
         message: signal_flow::Message::Soft(signal_flow::Request::Order(text.into())),
     };
-    let oldest = queued("00", "Oldest.");
-    let newer = queued("01", "Newer.");
+    let oldest = queued(0, "Oldest.");
+    let newer = queued(1, "Newer.");
     let thread = codex_rest_seat(&fixture, None, vec![oldest.clone(), newer.clone()]);
     maintain(&fixture, address(Model::Sol));
     // The seat's model selects the endpoint whose app-server anchors the
@@ -9351,7 +9343,7 @@ fn the_request_kind_alone_decides_whether_a_sleeping_permaflow_wakes() {
         }),
         Request::Done(flow_ethos::DonePayload::Historical(
             flow_ethos::Historical_Data {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-done".into()),
+                delivery_id: flow_ethos::DeliveryId(102),
                 string: "done".into(),
             },
         )),
@@ -9394,7 +9386,7 @@ fn the_request_kind_alone_decides_whether_a_sleeping_permaflow_wakes() {
         );
         for (delivery, wakes) in [(Delivery::Wake, true), (Delivery::Queue, false)] {
             let entry = QueueEntry {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-reminder".into()),
+                delivery_id: flow_ethos::DeliveryId(103),
                 request_id: flow_ethos::RequestId("r3m2".into()),
                 sent_by: SentBy::Flow,
                 delivery,
@@ -9555,7 +9547,7 @@ fn check_fresh_receipt(late: bool) {
         else {
             panic!("admitted")
         };
-        accepted.logical_delivery_id
+        accepted.delivery_id
     };
     let first = admit(&fixture.nexus.store, "fixed prefix");
     let prefix = fixture.nexus.store.metaflow(&at).unwrap().unwrap().queue.0;
@@ -9627,7 +9619,7 @@ fn check_fresh_receipt(late: bool) {
             .queue
             .0
             .iter()
-            .map(|q| &q.logical_delivery_id)
+            .map(|q| &q.delivery_id)
             .collect::<Vec<_>>(),
         vec![&tail]
     );
@@ -10357,7 +10349,7 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
             },
             vec![Request::Order("owed pending work".into())],
         );
-        let queued = before.queue.0[0].logical_delivery_id.clone();
+        let queued = before.queue.0[0].delivery_id.clone();
         fixture.nexus.store.seed_metaflow(before.clone());
         let mut profile = seat.profile;
         profile.launch_request_id = signal_flow::LaunchRequestId("owed-ended-order".into());
@@ -10475,7 +10467,7 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
             assert_eq!(after.state, State::Asleep);
             assert!(after.queue.0.is_empty(), "owed queue was not rejected");
             assert_eq!(
-                fixture.nexus.store.queue_request_state(&queued.0).unwrap(),
+                fixture.nexus.store.queue_request_state(&queued.record_key()).unwrap(),
                 Some(crate::generated::memory::RequestState::Parked)
             );
             assert!(
@@ -10680,7 +10672,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         &second_sender,
         "second never reached the predecessor's pane",
     );
-    assert_ne!(first.logical_delivery_id, second.logical_delivery_id);
+    assert_ne!(first.delivery_id, second.delivery_id);
     if boot {
         if !in_flight {
             fixture
@@ -10711,9 +10703,9 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
     assert_eq!(
         queued
             .iter()
-            .map(|q| &q.logical_delivery_id)
+            .map(|q| &q.delivery_id)
             .collect::<Vec<_>>(),
-        [&first.logical_delivery_id, &second.logical_delivery_id]
+        [&first.delivery_id, &second.delivery_id]
     );
     if in_flight {
         // Crash-open itself already accounts for pre-open InFlight writes.
@@ -10726,13 +10718,13 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         );
         assert_eq!(
             store
-                .queue_request_state(&first.logical_delivery_id.0)
+                .queue_request_state(&first.delivery_id.record_key())
                 .unwrap(),
             Some(RequestState::InFlight)
         );
     }
     let first_before = store
-        .logical_delivery_snapshot(&first.logical_delivery_id)
+        .logical_delivery_snapshot(&first.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(first_before.delivery_state, DeliveryState::Queued);
@@ -10780,7 +10772,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         ))
     );
     let second_after = store
-        .logical_delivery_snapshot(&second.logical_delivery_id)
+        .logical_delivery_snapshot(&second.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(second_after.request_id, second.request_id);
@@ -10791,7 +10783,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
     );
     assert_eq!(
         store
-            .queue_request_state(&second.logical_delivery_id.0)
+            .queue_request_state(&second.delivery_id.record_key())
             .unwrap(),
         Some(RequestState::Parked)
     );
@@ -10838,13 +10830,13 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         assert_eq!(&after.queue.0, &queued[..1]);
         assert_eq!(
             store
-                .queue_request_state(&first.logical_delivery_id.0)
+                .queue_request_state(&first.delivery_id.record_key())
                 .unwrap(),
             Some(RequestState::InFlight)
         );
         assert_eq!(
             store
-                .logical_delivery_snapshot(&first.logical_delivery_id)
+                .logical_delivery_snapshot(&first.delivery_id)
                 .unwrap(),
             Some(first_before)
         );
@@ -10883,7 +10875,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         assert!(matches!(fixture.nexus.take_up_owed(intent), AtStop::Idle));
         assert_eq!(
             store
-                .logical_delivery_snapshot(&first.logical_delivery_id)
+                .logical_delivery_snapshot(&first.delivery_id)
                 .unwrap()
                 .unwrap()
                 .delivery_state,
@@ -10893,7 +10885,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         assert!(after.queue.0.is_empty());
         assert_eq!(
             store
-                .logical_delivery_snapshot(&first.logical_delivery_id)
+                .logical_delivery_snapshot(&first.delivery_id)
                 .unwrap()
                 .unwrap()
                 .delivery_state,

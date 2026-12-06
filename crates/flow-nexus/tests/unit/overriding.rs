@@ -3,6 +3,7 @@
 //! Nexus's clocks, deliveries and launches while every query still answers,
 //! and Resume takes up what is owed.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::refreshing::refreshable_with_successor;
 use super::waking::{
     CLAUDE_SEAT, ReadsFreshWorld, WORKING_CODEX_THREAD, WakesFreshClaude, address,
@@ -625,7 +626,7 @@ fn hold_stands_the_clocks_and_resume_lets_them_run() {
     let mut reminder = fixture
         .nexus
         .store
-        .reminder(&acceptance.logical_delivery_id.0)
+        .reminder(&acceptance.delivery_id.record_key())
         .unwrap()
         .expect("the task holds its reminder");
     reminder.due_option = Some(crate::generated::memory::Due(0));
@@ -2331,7 +2332,7 @@ fn held_task_sender_keeps_due_task_reminder_queued_until_its_next_hand_over() {
     let mut reminder = fixture
         .nexus
         .store
-        .reminder(&accepted.logical_delivery_id.0)
+        .reminder(&accepted.delivery_id.record_key())
         .unwrap()
         .unwrap();
     reminder.due_option = Some(crate::generated::memory::Due(0));
@@ -3359,7 +3360,7 @@ fn socket_admission_stays_accepted_when_herdr_refuses_before_input() {
     let state = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&queued[0].logical_delivery_id)
+        .logical_delivery_snapshot(&queued[0].delivery_id)
         .unwrap()
         .unwrap();
     // A write refused before any key leaves the request queued as it was

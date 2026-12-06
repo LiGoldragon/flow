@@ -3,6 +3,7 @@
 //! answers every caller gets alike: the owner at a terminal and a caller in
 //! no flow are served as a flow is.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::waking::SpawnedProcess;
 use super::{ControlsHerdrSnapshot, NexusFixture};
 use crate::Dispatches;
@@ -100,7 +101,7 @@ pub(super) fn delivered(fixture: &NexusFixture, recipient: &Address, accepted: &
         .nexus
         .store
         .transition_logical_delivery(
-            &accepted.logical_delivery_id,
+            &accepted.delivery_id,
             DeliveryState::Delivered(NativeReceipt {
                 harness_kind: HarnessKind::Codex,
                 native_session_id: signal_flow::NativeSessionId("operations-session".into()),
@@ -110,7 +111,7 @@ pub(super) fn delivered(fixture: &NexusFixture, recipient: &Address, accepted: &
         .expect("delivered");
     let entry = queued(fixture, recipient)
         .into_iter()
-        .find(|entry| entry.logical_delivery_id == accepted.logical_delivery_id)
+        .find(|entry| entry.delivery_id == accepted.delivery_id)
         .expect("the request is queued");
     assert!(
         fixture
@@ -338,7 +339,7 @@ fn a_notice_that_reached_its_recipient_is_closed_to_cancel_and_close_request() {
         .nexus
         .store
         .transition_logical_delivery(
-            &uncertain_notice.logical_delivery_id,
+            &uncertain_notice.delivery_id,
             DeliveryState::Uncertain,
         )
         .expect("the Notice is placed without its receipt");
@@ -370,7 +371,10 @@ fn a_notice_that_reached_its_recipient_is_closed_to_cancel_and_close_request() {
                 .unwrap(),
             binding
         );
-        assert_eq!(closed_record(&fixture, &notice.logical_delivery_id), None);
+        assert_eq!(
+            closed_record(&fixture, &notice.delivery_id, &notice.request_id),
+            None
+        );
     }
     assert!(queued(&fixture, &sender).is_empty());
     assert_eq!(queued(&fixture, &recipient), recipient_queue);
@@ -418,7 +422,10 @@ fn assert_closed_to_cancel_and_close_request_once_delivered(request: Request) {
             .unwrap(),
         binding
     );
-    assert_eq!(closed_record(&fixture, &reached.logical_delivery_id), None);
+    assert_eq!(
+        closed_record(&fixture, &reached.delivery_id, &reached.request_id),
+        None
+    );
     assert!(queued(&fixture, &sender).is_empty());
     assert!(queued(&fixture, &recipient).is_empty());
 }
@@ -464,7 +471,7 @@ fn only_a_question_and_a_task_take_an_answer() {
         Request::Notice("The revision is ready.".into()),
         Request::Done(flow_ethos::DonePayload::Historical(
             flow_ethos::Historical_Data {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-task".into()),
+                delivery_id: flow_ethos::DeliveryId(101),
                 string: "done".into(),
             },
         )),
@@ -533,7 +540,7 @@ fn cancel_takes_a_queued_task_out_with_its_reminder() {
         fixture
             .nexus
             .store
-            .reminder(&task.logical_delivery_id.0)
+            .reminder(&task.delivery_id.record_key())
             .unwrap()
             .is_some()
     );
@@ -546,7 +553,7 @@ fn cancel_takes_a_queued_task_out_with_its_reminder() {
         fixture
             .nexus
             .store
-            .reminder(&task.logical_delivery_id.0)
+            .reminder(&task.delivery_id.record_key())
             .unwrap(),
         None,
         "its reminder went with it"
@@ -610,7 +617,7 @@ fn cancel_of_abandoned_work_is_silent() {
     let entry = queued(&fixture, &recipient).remove(0);
     assert!(store.remove_oldest_queued(&recipient, &entry).unwrap());
     store
-        .transition_logical_delivery(&work.logical_delivery_id, DeliveryState::Abandoned)
+        .transition_logical_delivery(&work.delivery_id, DeliveryState::Abandoned)
         .unwrap();
     assert_eq!(
         fixture.nexus.cancel(&work.request_id, &Origin::Unbound),
@@ -655,7 +662,7 @@ fn silence_stops_a_tasks_reminders_and_leaves_it_open() {
         fixture
             .nexus
             .store
-            .reminder(&task.logical_delivery_id.0)
+            .reminder(&task.delivery_id.record_key())
             .unwrap(),
         None
     );
@@ -1264,17 +1271,32 @@ fn cancel_ends_a_reminder_and_remind_refuses_what_a_task_refuses() {
     );
 }
 
-/// The record CloseRequest left for the request bound to
-/// `logical_delivery_id`.
+/// The record CloseRequest left for the request `request_id`, bound to
+/// the delivery `delivery_id`.
 fn closed_record(
     fixture: &NexusFixture,
-    logical_delivery_id: &signal_flow::LogicalDeliveryId,
+    delivery_id: &signal_flow::DeliveryId,
+    request_id: &signal_flow::RequestId,
+) -> Option<crate::store::closed_request::ClosedRequest> {
+    closed_record_of(
+        fixture,
+        &crate::store::closed_request::RequestBinding::Delivered(delivery_id.clone()),
+        request_id,
+    )
+}
+
+/// The record CloseRequest left for the request `request_id`, bound as
+/// `request_binding`.
+fn closed_record_of(
+    fixture: &NexusFixture,
+    request_binding: &crate::store::closed_request::RequestBinding,
+    request_id: &signal_flow::RequestId,
 ) -> Option<crate::store::closed_request::ClosedRequest> {
     use crate::store::closed_request::RecordsClosedRequests;
     fixture
         .nexus
         .store
-        .closed_request(logical_delivery_id)
+        .closed_request(request_binding, request_id)
         .expect("the closed requests read")
 }
 
@@ -1324,9 +1346,11 @@ fn close_request_closes_a_delivered_question_and_tells_no_one() {
         "the recipient is told nothing"
     );
     assert_eq!(
-        closed_record(&fixture, &order.logical_delivery_id),
+        closed_record(&fixture, &order.delivery_id, &order.request_id),
         Some(crate::store::closed_request::ClosedRequest {
-            logical_delivery_id: order.logical_delivery_id.clone(),
+            request_binding: crate::store::closed_request::RequestBinding::Delivered(
+                order.delivery_id.clone()
+            ),
             request_id: order.request_id.clone(),
             closer: crate::store::closed_request::Closer(None),
         }),
@@ -1372,7 +1396,7 @@ fn close_request_closes_a_delivered_task_with_its_reminder() {
         fixture
             .nexus
             .store
-            .reminder(&task.logical_delivery_id.0)
+            .reminder(&task.delivery_id.record_key())
             .unwrap()
             .is_some()
     );
@@ -1384,7 +1408,7 @@ fn close_request_closes_a_delivered_task_with_its_reminder() {
         fixture
             .nexus
             .store
-            .reminder(&task.logical_delivery_id.0)
+            .reminder(&task.delivery_id.record_key())
             .unwrap(),
         None,
         "its reminder went with it"
@@ -1435,7 +1459,7 @@ fn close_request_takes_a_queued_task_out_and_tells_no_one() {
         fixture
             .nexus
             .store
-            .reminder(&task.logical_delivery_id.0)
+            .reminder(&task.delivery_id.record_key())
             .unwrap(),
         None
     );
@@ -1517,7 +1541,7 @@ fn close_request_is_refused_as_cancel_is() {
             .unwrap()
             .is_none()
     );
-    assert!(closed_record(&fixture, &unsettled.logical_delivery_id).is_some());
+    assert!(closed_record(&fixture, &unsettled.delivery_id, &unsettled.request_id).is_some());
     assert!(queued(&fixture, &seat).is_empty());
 }
 
@@ -1525,7 +1549,7 @@ fn close_request_is_refused_as_cancel_is() {
 /// its asker is told nothing, and its closer is recorded.
 #[test]
 fn close_request_ends_a_reminder_and_tells_its_asker_nothing() {
-    use crate::store::scheduled_reminder::{MarksScheduledReminder, SchedulesReminders};
+    use crate::store::scheduled_reminder::SchedulesReminders;
     let fixture = NexusFixture::new();
     let reminded = at("closedReminder");
     let asker = at("closingAsker");
@@ -1556,7 +1580,14 @@ fn close_request_ends_a_reminder_and_tells_its_asker_nothing() {
         "its asker is told nothing"
     );
     assert!(queued(&fixture, &reminded).is_empty());
-    assert!(closed_record(&fixture, &request_id.scheduled_marker()).is_some());
+    assert!(
+        closed_record_of(
+            &fixture,
+            &crate::store::closed_request::RequestBinding::Scheduled,
+            &request_id
+        )
+        .is_some()
+    );
     assert_eq!(
         fixture
             .nexus
@@ -1609,7 +1640,7 @@ fn close_request_records_the_process_its_connection_showed() {
     let this_process =
         FlowStore::process_identity_for_pid(std::process::id()).expect("this process is read");
     assert_eq!(
-        closed_record(&fixture, &order.logical_delivery_id).map(|record| record.closer),
+        closed_record(&fixture, &order.delivery_id, &order.request_id).map(|record| record.closer),
         Some(crate::store::closed_request::Closer(Some(this_process)))
     );
     assert!(queued(&fixture, &sender).is_empty());

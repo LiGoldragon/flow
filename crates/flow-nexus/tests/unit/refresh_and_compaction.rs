@@ -112,9 +112,7 @@ fn seat_metaflow_with(queue: Vec<Request>) -> Metaflow {
                 .into_iter()
                 .enumerate()
                 .map(|(index, request)| signal_flow::QueueEntry {
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId(format!(
-                        "refresh-test-{index}"
-                    )),
+                    delivery_id: flow_ethos::DeliveryId(100 + index as i64),
                     request_id: flow_ethos::RequestId("test".into()),
                     sent_by: SentBy::Unknown,
                     delivery: flow_ethos::Delivery::Queue,
@@ -436,12 +434,12 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
             assert!(
                 queue.0.iter().any(|entry| {
                     entry.request_id == accepted.request_id
-                        && entry.logical_delivery_id == accepted.logical_delivery_id
+                        && entry.delivery_id == accepted.delivery_id
                 }),
                 "accepted ID missing from durable queue: {accepted:?}"
             );
             let logical = store
-                .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                .logical_delivery_snapshot(&accepted.delivery_id)
                 .unwrap()
                 .unwrap();
             assert_eq!(logical.request_id, accepted.request_id);
@@ -460,7 +458,7 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
         );
         for accepted in [&ordinary, &tool] {
             let logical = store
-                .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                .logical_delivery_snapshot(&accepted.delivery_id)
                 .unwrap()
                 .unwrap();
             assert_eq!(logical.request_id, accepted.request_id);
@@ -470,7 +468,7 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
                     final_queue
                         .0
                         .iter()
-                        .any(|entry| entry.logical_delivery_id == accepted.logical_delivery_id)
+                        .any(|entry| entry.delivery_id == accepted.delivery_id)
                 );
             } else {
                 assert!(

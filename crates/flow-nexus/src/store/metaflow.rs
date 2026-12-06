@@ -748,6 +748,7 @@ pub(crate) trait SeedsMetaflow {
 #[cfg(test)]
 impl SeedsMetaflow for FlowStore {
     fn seed_metaflow(&self, mut metaflow: Metaflow) {
+        use super::logical_delivery::NamesDelivery;
         // Hand-authored fixtures historically used `test` for every queued
         // request.  Request ids are store-wide now, so retain the first value
         // and give later colliding fixture rows stable four-character ids.
@@ -761,7 +762,7 @@ impl SeedsMetaflow for FlowStore {
             .map(|binding| {
                 (
                     binding.request_id.clone(),
-                    binding.logical_delivery_id.clone(),
+                    binding.delivered().cloned(),
                 )
             })
             .collect::<std::collections::HashMap<_, _>>();
@@ -772,13 +773,13 @@ impl SeedsMetaflow for FlowStore {
         for entry in &mut metaflow.queue.0 {
             if existing
                 .get(&entry.request_id)
-                .is_some_and(|logical_id| logical_id == &entry.logical_delivery_id)
+                .is_some_and(|logical_id| logical_id.as_ref() == Some(&entry.delivery_id))
                 || seen.insert(entry.request_id.clone())
             {
                 continue;
             }
             use sha2::Digest;
-            let digest = sha2::Sha256::digest(entry.logical_delivery_id.0.as_bytes());
+            let digest = sha2::Sha256::digest(entry.delivery_id.0.to_be_bytes());
             let mut candidate = String::with_capacity(4);
             for byte in digest {
                 candidate

@@ -152,35 +152,6 @@ mod frozen {
     }
 
     #[derive(Archive, Serialize, Deserialize)]
-    pub(super) struct StoredHeartbeatStanding {
-        pub(super) address: Address,
-        pub(super) baseline_awake: i64,
-        pub(super) baseline_working: Option<i64>,
-        pub(super) baseline_working_complete: bool,
-        pub(super) baseline_sent: i64,
-        pub(super) baseline_queue: i64,
-        pub(super) latest_awake: i64,
-        pub(super) latest_working: Option<i64>,
-        pub(super) latest_working_complete: bool,
-        pub(super) latest_sent: i64,
-        pub(super) latest_queue: i64,
-        pub(super) outstanding: Option<String>,
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
-    pub(super) enum DeliveryPurpose {
-        Ordinary,
-        Heartbeat,
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
-    pub(super) struct LogicalDeliveryPurpose {
-        pub(super) logical_delivery_id: String,
-        pub(super) address: Address,
-        pub(super) purpose: DeliveryPurpose,
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
     pub(super) enum LeaseStep {
         Acquired,
         Interrupted,
@@ -188,9 +159,14 @@ mod frozen {
         Submitted,
     }
 
+    /// `meta_signal_flow::DeliveryId` as it stood, a String; Ethos now names
+    /// it `TypingIdempotencyKey`, the same archived bytes.
+    #[derive(Archive, Serialize, Deserialize)]
+    pub(super) struct DeliveryId(pub(super) String);
+
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct PaneLease {
-        pub(super) delivery_id: meta_signal_flow::DeliveryId,
+        pub(super) delivery_id: DeliveryId,
         pub(super) flow_id: String,
         pub(super) herdr_pane_id: String,
         pub(super) lease_step: LeaseStep,
@@ -199,28 +175,6 @@ mod frozen {
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct LogicalDeliveryCounter {
         pub(super) next_cursor: i64,
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
-    pub(super) struct SimplifiedReplyBinding {
-        pub(super) flow_id: String,
-        pub(super) input_delivery_id: String,
-        pub(super) source: Address,
-        pub(super) recipient: Address,
-        pub(super) completed: bool,
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
-    pub(super) enum RequestClosure {
-        Open,
-        Answered(flow_ethos::LogicalDeliveryId),
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
-    pub(super) struct RequestIdBinding {
-        pub(super) request_id: flow_ethos::RequestId,
-        pub(super) logical_delivery_id: flow_ethos::LogicalDeliveryId,
-        pub(super) closure: RequestClosure,
     }
 
     #[derive(Archive, Serialize, Deserialize)]
@@ -397,16 +351,6 @@ mod frozen {
         pub(super) address: Address,
         pub(super) predecessor: String,
         pub(super) order: ReplacementOrder,
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
-    pub(super) struct Reminder {
-        pub(super) key: String,
-        pub(super) address: Address,
-        pub(super) recipient: Address,
-        pub(super) minutes: i64,
-        pub(super) due: Option<i64>,
-        pub(super) sent: i64,
     }
 
     #[derive(Archive, Serialize, Deserialize)]
@@ -649,60 +593,11 @@ mod tests {
             stable_codex: generated::StableCodex(endpoint("stable")),
             next_codex: generated::NextCodex(endpoint("next")),
         });
-        frozen::StoredHeartbeatStanding {
-            address: Address::sample("heartbeat"),
-            baseline_awake: 1,
-            baseline_working: Some(2),
-            baseline_working_complete: true,
-            baseline_sent: 3,
-            baseline_queue: 4,
-            latest_awake: 5,
-            latest_working: None,
-            latest_working_complete: false,
-            latest_sent: 6,
-            latest_queue: 7,
-            outstanding: Some("logical-9".into()),
-        }
-        .archives_alike(&generated::StoredHeartbeatStanding {
-            address: Address::sample("heartbeat"),
-            baseline_awake: generated::BaselineAwake(1),
-            baseline_working: generated::BaselineWorking(Some(2)),
-            baseline_working_complete: generated::BaselineWorkingComplete(true),
-            baseline_sent: generated::BaselineSent(3),
-            baseline_queue: generated::BaselineQueue(4),
-            latest_awake: generated::LatestAwake(5),
-            latest_working: generated::LatestWorking(None),
-            latest_working_complete: generated::LatestWorkingComplete(false),
-            latest_sent: generated::LatestSent(6),
-            latest_queue: generated::LatestQueue(7),
-            logical_delivery_id_option: Some(signal_flow::LogicalDeliveryId("logical-9".into())),
-        });
     }
 
     #[test]
     fn delivery_records_archive_as_they_did() {
         use crate::generated::memory as generated;
-        for (frozen_purpose, purpose) in [
-            (
-                frozen::DeliveryPurpose::Ordinary,
-                generated::DeliveryPurpose::Ordinary,
-            ),
-            (
-                frozen::DeliveryPurpose::Heartbeat,
-                generated::DeliveryPurpose::Heartbeat,
-            ),
-        ] {
-            frozen::LogicalDeliveryPurpose {
-                logical_delivery_id: "logical-1".into(),
-                address: Address::sample("purpose"),
-                purpose: frozen_purpose,
-            }
-            .archives_alike(&generated::LogicalDeliveryPurpose {
-                logical_delivery_id: signal_flow::LogicalDeliveryId("logical-1".into()),
-                address: Address::sample("purpose"),
-                delivery_purpose: purpose,
-            });
-        }
         for (frozen_step, step) in [
             (frozen::LeaseStep::Acquired, generated::LeaseStep::Acquired),
             (
@@ -716,13 +611,15 @@ mod tests {
             ),
         ] {
             frozen::PaneLease {
-                delivery_id: meta_signal_flow::DeliveryId("delivery-1".into()),
+                delivery_id: frozen::DeliveryId("delivery-1".into()),
                 flow_id: "flow-1".into(),
                 herdr_pane_id: "pane-7".into(),
                 lease_step: frozen_step,
             }
             .archives_alike(&generated::PaneLease {
-                delivery_id: meta_signal_flow::DeliveryId("delivery-1".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "delivery-1".into(),
+                ),
                 flow_id: signal_flow::FlowId("flow-1".into()),
                 herdr_pane_id: signal_flow::HerdrPaneId("pane-7".into()),
                 lease_step: step,
@@ -746,41 +643,6 @@ mod tests {
                 next_id: generated::NextId(3_979),
             },
         );
-        frozen::SimplifiedReplyBinding {
-            flow_id: "flow-s".into(),
-            input_delivery_id: "logical-input".into(),
-            source: Address::sample("source"),
-            recipient: Address::sample("recipient"),
-            completed: true,
-        }
-        .archives_alike(&generated::SimplifiedReplyBinding {
-            flow_id: signal_flow::FlowId("flow-s".into()),
-            input_delivery_id: generated::InputDeliveryId("logical-input".into()),
-            source: generated::Source(Address::sample("source")),
-            recipient: generated::Recipient(Address::sample("recipient")),
-            completed: generated::Completed(true),
-        });
-        for (frozen_closure, closure) in [
-            (
-                frozen::RequestClosure::Open,
-                generated::RequestClosure::Open,
-            ),
-            (
-                frozen::RequestClosure::Answered(flow_ethos::LogicalDeliveryId("answer".into())),
-                generated::RequestClosure::Answered(flow_ethos::LogicalDeliveryId("answer".into())),
-            ),
-        ] {
-            frozen::RequestIdBinding {
-                request_id: flow_ethos::RequestId("k7ph".into()),
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-2".into()),
-                closure: frozen_closure,
-            }
-            .archives_alike(&generated::RequestIdBinding {
-                request_id: flow_ethos::RequestId("k7ph".into()),
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-2".into()),
-                request_closure: closure,
-            });
-        }
     }
 
     /// A queued entry the queue samples share.
@@ -791,7 +653,7 @@ mod tests {
     impl SamplesQueueEvidence for meta_signal_flow::QueueEvidence {
         fn sample() -> Self {
             meta_signal_flow::QueueEvidence::Logical(flow_ethos::QueueEntry {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId("logical-q".into()),
+                delivery_id: flow_ethos::DeliveryId(1),
                 request_id: flow_ethos::RequestId("m2x9".into()),
                 sent_by: signal_flow::SentBy::Sender(Address::sample("sender")),
                 delivery: flow_ethos::Delivery::Wake,
@@ -1076,27 +938,6 @@ mod tests {
             every_minutes: meta_signal_flow::EveryMinutes(10),
             reminder_text: meta_signal_flow::ReminderText("hand over".into()),
         });
-        for (due, generated_due) in [
-            (Some(1_700_000_900), Some(generated::Due(1_700_000_900))),
-            (None, None),
-        ] {
-            frozen::Reminder {
-                key: "logical-task".into(),
-                address: Address::sample("sender"),
-                recipient: Address::sample("recipient"),
-                minutes: 15,
-                due,
-                sent: 2,
-            }
-            .archives_alike(&generated::Reminder {
-                logical_delivery_id: signal_flow::LogicalDeliveryId("logical-task".into()),
-                address: Address::sample("sender"),
-                recipient: generated::Recipient(Address::sample("recipient")),
-                minutes: flow_ethos::Minutes(15),
-                due_option: generated_due,
-                sent: generated::Sent(2),
-            });
-        }
     }
 
     #[test]

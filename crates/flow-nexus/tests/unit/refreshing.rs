@@ -185,8 +185,8 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
                 .unwrap(),
             None
         );
-        let ordinary_before = delivery(&accepted.logical_delivery_id);
-        let tool_before = delivery(&tool_accepted.logical_delivery_id);
+        let ordinary_before = delivery(&accepted.delivery_id);
+        let tool_before = delivery(&tool_accepted.delivery_id);
         assert_eq!(ordinary_before.delivery_state, DeliveryState::Queued);
         assert_eq!(tool_before.delivery_state, DeliveryState::Queued);
 
@@ -199,8 +199,8 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
             PermaflowReleased(target.clone())
         );
         assert_eq!(nexus.store.successor_intent(&target).unwrap(), Some(intent));
-        assert_eq!(delivery(&accepted.logical_delivery_id), ordinary_before);
-        assert_eq!(delivery(&tool_accepted.logical_delivery_id), tool_before);
+        assert_eq!(delivery(&accepted.delivery_id), ordinary_before);
+        assert_eq!(delivery(&tool_accepted.delivery_id), tool_before);
         assert_eq!(stored(&fixture).queue.0.len(), 2);
 
         finish.send(()).unwrap();
@@ -210,7 +210,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     let delivery = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&accepted.logical_delivery_id)
+        .logical_delivery_snapshot(&accepted.delivery_id)
         .unwrap()
         .unwrap();
     assert_eq!(delivery.request_id, accepted.request_id);
@@ -221,7 +221,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     let tool_delivery = fixture
         .nexus
         .store
-        .logical_delivery_snapshot(&tool_acceptance.logical_delivery_id)
+        .logical_delivery_snapshot(&tool_acceptance.delivery_id)
         .unwrap()
         .expect("tool Send delivery remains addressable by its original ID");
     assert_eq!(
@@ -393,7 +393,7 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
         let deliveries = [&ordinary, &tool];
         let read = |acceptance: &signal_flow::SendAcceptance| {
             store
-                .logical_delivery_snapshot(&acceptance.logical_delivery_id)
+                .logical_delivery_snapshot(&acceptance.delivery_id)
                 .unwrap()
                 .unwrap()
         };
@@ -634,7 +634,7 @@ exit 1
         };
         let read = |acceptance: &signal_flow::SendAcceptance| {
             store
-                .logical_delivery_snapshot(&acceptance.logical_delivery_id)
+                .logical_delivery_snapshot(&acceptance.delivery_id)
                 .unwrap()
                 .unwrap()
         };
@@ -807,7 +807,7 @@ fn failed_refresh_without_opened_thread_requires_exact_no_pane_proof() {
         };
         let read = |acceptance: &signal_flow::SendAcceptance| {
             store
-                .logical_delivery_snapshot(&acceptance.logical_delivery_id)
+                .logical_delivery_snapshot(&acceptance.delivery_id)
                 .unwrap()
                 .unwrap()
         };
@@ -1014,13 +1014,13 @@ fn claude_post_ack_refusal_handback_serializes_competing_admission() {
                         .iter()
                         .filter(|entry| {
                             entry.request_id == accepted.request_id
-                                && entry.logical_delivery_id.0 == accepted.logical_delivery_id.0
+                                && entry.delivery_id == accepted.delivery_id
                         })
                         .count(),
                     1,
                 );
                 let durable = store
-                    .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                    .logical_delivery_snapshot(&accepted.delivery_id)
                     .unwrap()
                     .unwrap();
                 assert_eq!(durable.request_id, accepted.request_id);
@@ -1155,13 +1155,13 @@ fn claude_failed_close_hands_back_before_its_live_replacement_lease_ends() {
                     .iter()
                     .filter(|entry| {
                         entry.request_id == accepted.request_id
-                            && entry.logical_delivery_id.0 == accepted.logical_delivery_id.0
+                            && entry.delivery_id == accepted.delivery_id
                     })
                     .count(),
                 1
             );
             let durable = store
-                .logical_delivery_snapshot(&accepted.logical_delivery_id)
+                .logical_delivery_snapshot(&accepted.delivery_id)
                 .unwrap()
                 .unwrap();
             assert_eq!(durable.request_id, accepted.request_id);
@@ -1477,9 +1477,7 @@ fn awake_seat(fixture: &NexusFixture, queue: Vec<Request>) {
                 .into_iter()
                 .enumerate()
                 .map(|(index, request)| signal_flow::QueueEntry {
-                    logical_delivery_id: flow_ethos::LogicalDeliveryId(format!(
-                        "refreshing-test-{index}"
-                    )),
+                    delivery_id: flow_ethos::DeliveryId(100 + index as i64),
                     request_id: flow_ethos::RequestId("test".into()),
                     sent_by: SentBy::Unknown,
                     delivery: flow_ethos::Delivery::Queue,
@@ -1538,12 +1536,12 @@ fn requests(metaflow: &Metaflow) -> Vec<Request> {
 /// flow.
 #[test]
 fn an_explicit_refresh_starts_an_on_demand_successor_for_notices() {
-    let notice_id = flow_ethos::LogicalDeliveryId("refresh-notice-kept".into());
+    let notice_id = flow_ethos::DeliveryId(101);
     let notice_request = flow_ethos::RequestId("n0t1".into());
     let (fixture, _) = refreshable_with_queue(
         Continuity::OneShot,
         vec![signal_flow::QueueEntry {
-            logical_delivery_id: notice_id.clone(),
+            delivery_id: notice_id.clone(),
             request_id: notice_request.clone(),
             sent_by: SentBy::Unknown,
             delivery: Delivery::Queue,
@@ -1587,7 +1585,7 @@ fn an_explicit_refresh_starts_an_on_demand_successor_for_notices() {
         flow_ethos::Past(vec![flow_ethos::FlowId(CLAUDE_SEAT.to_owned())])
     );
     assert_eq!(metaflow.queue.0.len(), 1);
-    assert_eq!(metaflow.queue.0[0].logical_delivery_id, notice_id);
+    assert_eq!(metaflow.queue.0[0].delivery_id, notice_id);
     assert_eq!(metaflow.queue.0[0].request_id, notice_request);
     assert_eq!(
         requests(&metaflow),
@@ -1840,7 +1838,7 @@ fn refreshable_with_staged_successor(
     refreshable_with_queue_and_order(
         continuity,
         vec![signal_flow::QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("refreshing-successor-0".into()),
+            delivery_id: flow_ethos::DeliveryId(102),
             request_id: flow_ethos::RequestId("test".into()),
             sent_by: SentBy::Unknown,
             delivery: delivery.clone(),
@@ -2165,16 +2163,11 @@ fn an_abrupt_wake_send_to_a_busy_seat_is_queued_never_refused() {
                     let typed = fixture.typed().expect("post-threshold cohort reached pane");
                     assert!(typed.contains("Already waiting."), "{typed}");
                     assert!(typed.contains("Arrived while busy."), "{typed}");
-                    for logical_id in [
-                        "refreshing-test-0".to_owned(),
-                        receipt.logical_delivery_id.clone().0,
-                    ] {
+                    for delivery_id in [flow_ethos::DeliveryId(100), receipt.delivery_id.clone()] {
                         let snapshot = fixture
                             .nexus
                             .store
-                            .logical_delivery_snapshot(&flow_ethos::LogicalDeliveryId(
-                                logical_id.to_owned(),
-                            ))
+                            .logical_delivery_snapshot(&delivery_id)
                             .unwrap()
                             .unwrap();
                         assert!(matches!(

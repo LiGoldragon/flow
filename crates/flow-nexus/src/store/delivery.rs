@@ -1,5 +1,5 @@
 //! What Flow keeps of the panes it writes: each settled Delivery by its
-//! DeliveryId, the lease row a delivery holds while it types, and the
+//! TypingIdempotencyKey, the lease row a delivery holds while it types, and the
 //! delivery half of the configuration (harness profiles, the aspects the
 //! meta socket admits, the Message Nexus path).
 //!
@@ -28,13 +28,13 @@ pub(super) const DELIVERY_CONFIGURATION_KEY: &str = "delivery";
 
 impl EngineRecord for StoredDelivery {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(self.delivery.delivery_id.clone().0)
+        RecordKey::new(self.delivery.typing_idempotency_key.clone().0)
     }
 }
 
 impl EngineRecord for PaneLease {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(self.delivery_id.clone().0)
+        RecordKey::new(self.typing_idempotency_key.clone().0)
     }
 }
 
@@ -46,7 +46,7 @@ trait SettlesInterruptedLease {
 impl SettlesInterruptedLease for PaneLease {
     fn uncertain(&self) -> Delivery {
         Delivery {
-            delivery_id: self.delivery_id.clone(),
+            typing_idempotency_key: self.typing_idempotency_key.clone(),
             flow_id: self.flow_id.clone(),
             interrupt_witness: match self.lease_step {
                 LeaseStep::Acquired => InterruptWitness::NotRequested,
@@ -176,15 +176,15 @@ impl RegistersDeliveryTables for DeliveryTables {
 
 /// Reads and writes what Flow keeps of its pane writes.
 pub trait RecordsDeliveries {
-    fn delivery(&self, delivery_id: &str) -> Result<Option<Delivery>, StoreError>;
-    fn pane_lease(&self, delivery_id: &str) -> Result<Option<PaneLease>, StoreError>;
+    fn delivery(&self, typing_idempotency_key: &str) -> Result<Option<Delivery>, StoreError>;
+    fn pane_lease(&self, typing_idempotency_key: &str) -> Result<Option<PaneLease>, StoreError>;
     /// Writes or advances the lease row of a delivery that is typing.
     fn record_lease_step(&self, lease: PaneLease) -> Result<(), StoreError>;
     /// Settles a delivery: its outcome is kept and its lease row removed,
     /// in one commit.
     fn settle_delivery(&self, delivery: Delivery) -> Result<(), StoreError>;
     /// Removes the lease row of a delivery that typed nothing.
-    fn release_lease(&self, delivery_id: &str) -> Result<(), StoreError>;
+    fn release_lease(&self, typing_idempotency_key: &str) -> Result<(), StoreError>;
     /// Settles every lease row a crash left behind as Uncertain.
     fn settle_interrupted_deliveries(&self) -> Result<Vec<Delivery>, StoreError>;
     fn delivery_configuration(&self) -> Result<DeliveryConfiguration, StoreError>;
@@ -197,10 +197,10 @@ pub trait RecordsDeliveries {
 }
 
 impl RecordsDeliveries for FlowStore {
-    fn pane_lease(&self, delivery_id: &str) -> Result<Option<PaneLease>, StoreError> {
+    fn pane_lease(&self, typing_idempotency_key: &str) -> Result<Option<PaneLease>, StoreError> {
         let rows = self.engine.match_records(QueryPlan::key(
             self.delivery_tables.pane_leases,
-            RecordKey::new(delivery_id),
+            RecordKey::new(typing_idempotency_key),
         ))?;
         match rows.records() {
             [] => Ok(None),
@@ -208,12 +208,12 @@ impl RecordsDeliveries for FlowStore {
             _ => Err(StoreError::StateInvariant),
         }
     }
-    fn delivery(&self, delivery_id: &str) -> Result<Option<Delivery>, StoreError> {
+    fn delivery(&self, typing_idempotency_key: &str) -> Result<Option<Delivery>, StoreError> {
         let records = self
             .engine
             .match_records(QueryPlan::key(
                 self.delivery_tables.deliveries,
-                RecordKey::new(delivery_id),
+                RecordKey::new(typing_idempotency_key),
             ))?
             .records()
             .to_vec();
@@ -247,7 +247,7 @@ impl RecordsDeliveries for FlowStore {
     }
 
     fn settle_delivery(&self, delivery: Delivery) -> Result<(), StoreError> {
-        let key = RecordKey::new(delivery.delivery_id.clone().0);
+        let key = RecordKey::new(delivery.typing_idempotency_key.clone().0);
         let leased = !self
             .engine
             .match_records(QueryPlan::key(
@@ -267,8 +267,8 @@ impl RecordsDeliveries for FlowStore {
         Ok(())
     }
 
-    fn release_lease(&self, delivery_id: &str) -> Result<(), StoreError> {
-        let key = RecordKey::new(delivery_id);
+    fn release_lease(&self, typing_idempotency_key: &str) -> Result<(), StoreError> {
+        let key = RecordKey::new(typing_idempotency_key);
         if !self
             .engine
             .match_records(QueryPlan::key(

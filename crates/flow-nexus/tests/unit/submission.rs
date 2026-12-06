@@ -84,10 +84,10 @@ impl FixtureComposer {
 }
 
 impl NexusFixture {
-    fn deliver_soft(&self, delivery_id: &str, text: &str) -> MetaResponse {
+    fn deliver_soft(&self, typing_idempotency_key: &str, text: &str) -> MetaResponse {
         self.nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId(delivery_id.into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(typing_idempotency_key.into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: Message::Soft(Letter {
                     visible_sender: signal_flow::VisibleSender::Notification,
@@ -249,7 +249,7 @@ impl NexusFixture {
     }
 }
 
-fn delivered(_delivery_id: &str, delivery_grade: DeliveryGrade) -> MetaResponse {
+fn delivered(_typing_idempotency_key: &str, delivery_grade: DeliveryGrade) -> MetaResponse {
     MetaResponse::MessageTyped(meta_signal_flow::VisibleDelivery {
         interrupt_witness: InterruptWitness::NotRequested,
         delivery_grade,
@@ -286,7 +286,7 @@ fn a_letter_that_will_not_submit_is_taken_back_and_parked() {
     );
     assert_eq!(fixture.composer_holds(), None, "the pane is free again");
     // Nothing of a taken-back letter is kept: Message may deliver it again
-    // under the same DeliveryId, and this time it submits.
+    // under the same TypingIdempotencyKey, and this time it submits.
     fixture.accept_pane_operations(
         vec![fixture.settled_agent()],
         PromptFixture::Prompted("w1:p3"),
@@ -377,7 +377,7 @@ fn a_letter_an_interrupt_put_back_is_taken_out_and_the_hard_abrupt_lands() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("hard-restored".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("hard-restored".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -418,7 +418,7 @@ fn a_letter_claudes_interrupt_put_back_is_taken_out_by_one_ctrl_c() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("claude-restored".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-restored".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -460,7 +460,7 @@ fn a_prompt_claudes_interrupt_put_back_is_submitted_again_and_the_hard_abrupt_fo
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("claude-cancelled".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-cancelled".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -500,7 +500,7 @@ fn a_cancelled_prompt_that_will_not_submit_is_left_in_place() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("claude-stuck".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-stuck".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -534,7 +534,7 @@ fn a_draft_already_in_claudes_composer_refuses_a_hard_abrupt_before_any_key() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("claude-draft".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-draft".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -558,7 +558,7 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
         vec![fixture.working_agent(FixtureComposer::Claude)],
         PromptFixture::Prompted("w1:p3"),
     );
-    let text = "{ logical-delivery-00000000000000000001 Owner Soft.Order.same }";
+    let text = "{ 1 Owner Soft.Order.same }";
     fixture.interrupt_restores(FixtureComposer::Claude, text);
     fixture.register_under(FixtureComposer::Claude);
     use crate::message_projection::ProjectsReading as _;
@@ -566,9 +566,7 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
         visible_sender: signal_flow::VisibleSender::Notification,
         content: Content::Waking(vec![
             signal_flow::QueueEntry {
-                logical_delivery_id: flow_ethos::LogicalDeliveryId(
-                    "logical-delivery-00000000000000000002".into(),
-                ),
+                delivery_id: flow_ethos::DeliveryId(2),
                 request_id: flow_ethos::RequestId("test".into()),
                 sent_by: signal_flow::SentBy::Flow,
                 delivery: flow_ethos::Delivery::Wake,
@@ -582,7 +580,7 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("native-letter-shaped-prompt".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("native-letter-shaped-prompt".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message,
             })),
@@ -606,7 +604,7 @@ fn a_prompt_codexs_interrupt_put_back_is_submitted_again() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                delivery_id: meta_signal_flow::DeliveryId("hard-cancelled".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("hard-cancelled".into()),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),

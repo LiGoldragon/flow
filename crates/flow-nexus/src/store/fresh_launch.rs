@@ -174,14 +174,14 @@ impl SelectsClaimedPrefix for FreshLaunchCohort {
         if stored.metaflow.address != self.address
             || !queue
                 .iter()
-                .take(self.logical_delivery_id_vector.len())
-                .map(|q| &q.logical_delivery_id)
-                .eq(self.logical_delivery_id_vector.iter())
+                .take(self.delivery_id_vector.len())
+                .map(|q| &q.delivery_id)
+                .eq(self.delivery_id_vector.iter())
         {
             return Err(StoreError::StateInvariant);
         }
         Ok(queue
-            .drain(..self.logical_delivery_id_vector.len())
+            .drain(..self.delivery_id_vector.len())
             .collect())
     }
 }
@@ -226,9 +226,9 @@ impl TracksFreshLaunches for FlowStore {
         let claim = FreshLaunchCohort {
             address: address.clone(),
             launch_request_id: request.clone(),
-            logical_delivery_id_vector: prefix
+            delivery_id_vector: prefix
                 .iter()
-                .map(|q| q.logical_delivery_id.clone())
+                .map(|q| q.delivery_id.clone())
                 .collect(),
         };
         self.engine.commit_atomic(
@@ -357,7 +357,7 @@ impl TracksFreshLaunches for FlowStore {
         // possibly submitted requests have become final Uncertain. Keep its
         // launch identity until that same attempt confirms; later arrivals
         // must not launch a duplicate session.
-        if claim.logical_delivery_id_vector.is_empty() {
+        if claim.delivery_id_vector.is_empty() {
             return Ok(());
         }
         let mut stored = self
@@ -372,7 +372,7 @@ impl TracksFreshLaunches for FlowStore {
             Some(&RequestState::Settled),
         )?;
         let mut guarded = claim.clone();
-        guarded.logical_delivery_id_vector.clear();
+        guarded.delivery_id_vector.clear();
         self.engine.commit_atomic(
             commit
                 .mutate(self.metaflows, stored)
@@ -448,7 +448,7 @@ impl TracksFreshLaunches for FlowStore {
         {
             let reply = SimplifiedReplyBinding {
                 flow_id: binding.flow_id.clone(),
-                input_delivery_id: InputDeliveryId(entry.logical_delivery_id.0.clone()),
+                input_delivery_id: InputDeliveryId(entry.delivery_id.clone()),
                 source: Source(claim.address),
                 recipient: Recipient(to.clone()),
                 completed: Completed(false),

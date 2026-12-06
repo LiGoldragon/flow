@@ -1,3 +1,4 @@
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::*;
 use crate::generated::memory::{
     NativeHistoryAnchor, NativeRequestId, QueueDeliveryAttempt, QueueDeliveryPhase, ThreadId,
@@ -154,7 +155,7 @@ fn tagged_entrances_are_exact_and_coexist_with_both_legacy_entrances() {
         let attempt_id = format!("{index:016x}");
         let entry = nexus.store.metaflow(&a).unwrap().unwrap().queue.0.remove(0);
         nexus.store.seed_stock_queue_attempt(QueueDeliveryAttempt {
-            queue_request_id: meta_signal_flow::QueueRequestId(entry.logical_delivery_id.0.clone()),
+            queue_request_id: meta_signal_flow::QueueRequestId(entry.delivery_id.record_key()),
             queue_attempt_id: meta_signal_flow::QueueAttemptId(attempt_id.clone()),
             native_request_id: NativeRequestId(index as i64),
             flow_id: fixture.node().flow_id,

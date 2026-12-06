@@ -767,7 +767,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                     tokens: signal_flow::Tokens(observation.tokens.0),
                 }) {
                     Ok(Some(signal_flow::PrivateSendResponse::SendAccepted(accepted))) => {
-                        Outcome::ContextWarningAdmitted(accepted.logical_delivery_id)
+                        Outcome::ContextWarningAdmitted(accepted.delivery_id)
                     }
                     Ok(None)
                     | Ok(Some(signal_flow::PrivateSendResponse::Refused(

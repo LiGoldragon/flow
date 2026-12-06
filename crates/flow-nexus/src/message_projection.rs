@@ -133,6 +133,9 @@ impl ProjectsSendResponse for signal_flow::PrivateSendResponse {
             }
             PrivateSendResponse::Failed(value) => Output::Failed(value.visible_send_failure()),
             PrivateSendResponse::Down(address) => Output::Down(address.clone()),
+            PrivateSendResponse::Kept(request_id) => {
+                Output::Sent(signal_flow::VisibleSendReceipt(request_id.clone()))
+            }
         }
     }
 }
@@ -764,6 +767,9 @@ impl ProjectsSendOutcomeRecord for meta_signal_flow::SendOutcomeRecord {
                 Visible::Sent(signal_flow::VisibleSendReceipt(value.request_id.clone()))
             }
             Private::Failed(value) => Visible::Failed(value.visible_send_failure()),
+            Private::Kept(request_id) => {
+                Visible::Sent(signal_flow::VisibleSendReceipt(request_id.clone()))
+            }
         };
         meta_signal_flow::VisibleSendOutcomeRecord {
             process_option: value.process_option.clone(),
@@ -800,7 +806,7 @@ mod tests {
         use super::{NameDirectory, ProjectsReading};
         use datom_codec::Datomizable;
         use flow_ethos::{
-            Address, Aspect, Delivery, LogicalDeliveryId, Message, Model, QueueEntry, Request,
+            Address, Aspect, Delivery, DeliveryId, Message, Model, QueueEntry, Request,
             RequestId, SentBy, Topic,
         };
         use protos::{Compactable, Protosizable};
@@ -809,12 +815,16 @@ mod tests {
             topic: Topic("direction".into()),
             model: Model::Opus,
         };
-        let entry = |id: &str, sent_by: SentBy, message: Message| QueueEntry {
-            logical_delivery_id: LogicalDeliveryId(format!("logical-delivery-{id}")),
-            request_id: RequestId(id.into()),
-            sent_by,
-            delivery: Delivery::Queue,
-            message,
+        let minted = std::cell::Cell::new(0_i64);
+        let entry = |id: &str, sent_by: SentBy, message: Message| {
+            minted.set(minted.get() + 1);
+            QueueEntry {
+                delivery_id: DeliveryId(minted.get()),
+                request_id: RequestId(id.into()),
+                sent_by,
+                delivery: Delivery::Queue,
+                message,
+            }
         };
         let from_direction = SentBy::Sender(direction.clone());
         let read = |entry: QueueEntry| {
@@ -843,7 +853,7 @@ mod tests {
             (
                 entry("x0x0", from_direction.clone(), Message::MiddleAbrupt(Request::Result(
                     flow_ethos::ResultPayload::Answered(flow_ethos::ResultPayload_Answered_Data {
-                        logical_delivery_id: LogicalDeliveryId("logical-delivery-czm2".into()),
+                        delivery_id: DeliveryId(101),
                         request_id: RequestId("czm2".into()),
                         string: "Agreed.".into(),
                     }),

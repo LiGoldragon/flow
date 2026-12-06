@@ -3,17 +3,19 @@
 //! in 0.60.0: a store written before holds none and is opened with it
 //! registered empty.
 
+use super::delivery_record_key::KeysClosedRequest;
 use super::FlowStore;
 #[cfg(test)]
 use super::StoreError;
-pub(crate) use crate::generated::memory::{ClosedRequest, Closer};
+pub(crate) use crate::generated::memory::{ClosedRequest, Closer, RequestBinding};
 #[cfg(test)]
 use sema_engine::QueryPlan;
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, RecordKey, SchemaHash,
     TableDescriptor, TableName,
 };
-use signal_flow::{LogicalDeliveryId, RequestId};
+use super::logical_delivery::RequestClosure;
+use signal_flow::RequestId;
 
 pub(super) const CLOSED_REQUEST_TABLE: &str = "flow_nexus_closed_requests";
 pub(super) const CLOSED_REQUEST_FAMILY: &str = "flow-nexus-closed-request";
@@ -21,7 +23,7 @@ pub(super) const CLOSED_REQUEST_SCHEMA: &str = "flow-nexus-closed-request-v1";
 
 impl EngineRecord for ClosedRequest {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(self.logical_delivery_id.0.clone())
+        RecordKey::new(self.request_binding.closed_request_key(&self.request_id))
     }
 }
 
@@ -58,37 +60,37 @@ pub(crate) enum RequestEnding {
     Closed(Closer),
 }
 
-pub(crate) trait MarksEndedReminder {
-    /// The marker a reminder not yet sent is closed by, in place of the
-    /// logical delivery that would have carried it.
-    fn reminder_marker(&self, request_id: &RequestId) -> LogicalDeliveryId;
+pub(crate) trait ClosesReminders {
+    /// How a reminder not yet sent is closed when this ending ends it.
+    fn reminder_closure(&self) -> RequestClosure;
 }
 
-impl MarksEndedReminder for RequestEnding {
-    fn reminder_marker(&self, request_id: &RequestId) -> LogicalDeliveryId {
+impl ClosesReminders for RequestEnding {
+    fn reminder_closure(&self) -> RequestClosure {
         match self {
-            RequestEnding::Cancelled => LogicalDeliveryId(format!("cancelled:{}", request_id.0)),
-            RequestEnding::Closed(_) => LogicalDeliveryId(format!("closed:{}", request_id.0)),
+            RequestEnding::Cancelled => RequestClosure::Cancelled,
+            RequestEnding::Closed(_) => RequestClosure::Closed,
         }
     }
 }
 
 pub(crate) trait RecordsClosedRequests {
-    /// The commit an ending of the request bound to `logical_delivery_id`
+    /// The commit an ending of the request bound to `request_binding`
     /// begins with: a closed request's record of who closed it, nothing
     /// for a cancelled one.
     fn ending_commit(
         &self,
         ending: &RequestEnding,
-        logical_delivery_id: &LogicalDeliveryId,
+        request_binding: &RequestBinding,
         request_id: &RequestId,
     ) -> AtomicCommit;
-    /// The record of the request bound to `logical_delivery_id`, when
+    /// The record of the request bound to `request_binding`, when
     /// CloseRequest closed it.
     #[cfg(test)]
     fn closed_request(
         &self,
-        logical_delivery_id: &LogicalDeliveryId,
+        request_binding: &RequestBinding,
+        request_id: &RequestId,
     ) -> Result<Option<ClosedRequest>, StoreError>;
 }
 
@@ -96,7 +98,7 @@ impl RecordsClosedRequests for FlowStore {
     fn ending_commit(
         &self,
         ending: &RequestEnding,
-        logical_delivery_id: &LogicalDeliveryId,
+        request_binding: &RequestBinding,
         request_id: &RequestId,
     ) -> AtomicCommit {
         let commit = self.engine.begin_atomic_commit();
@@ -105,7 +107,7 @@ impl RecordsClosedRequests for FlowStore {
             RequestEnding::Closed(closer) => commit.assert(
                 self.closed_requests,
                 ClosedRequest {
-                    logical_delivery_id: logical_delivery_id.clone(),
+                    request_binding: request_binding.clone(),
                     request_id: request_id.clone(),
                     closer: closer.clone(),
                 },
@@ -116,13 +118,14 @@ impl RecordsClosedRequests for FlowStore {
     #[cfg(test)]
     fn closed_request(
         &self,
-        logical_delivery_id: &LogicalDeliveryId,
+        request_binding: &RequestBinding,
+        request_id: &RequestId,
     ) -> Result<Option<ClosedRequest>, StoreError> {
         Ok(self
             .engine
             .match_records(QueryPlan::key(
                 self.closed_requests,
-                RecordKey::new(logical_delivery_id.0.clone()),
+                RecordKey::new(request_binding.closed_request_key(request_id)),
             ))?
             .records()
             .first()

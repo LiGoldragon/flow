@@ -1307,7 +1307,7 @@ fn restart_resumed_hooks_report_to_live_nexus() {
     assert!(world.resumes()[0].contains("/fixture/run/flow-next/flow/flow.sock"));
     let mut queued = stored(&fixture, Model::Sol);
     queued.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId("after-restart".into()),
+        delivery_id: flow_ethos::DeliveryId(101),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Wake,
@@ -1376,7 +1376,7 @@ fn restart_resume_refused_custody_kept() {
     let world = fixture.restart_world(true);
     let mut queued = stored(&fixture, Model::Sol);
     queued.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId("kept-through-refusal".into()),
+        delivery_id: flow_ethos::DeliveryId(102),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Wake,
@@ -1995,7 +1995,7 @@ fn restart_failed_settles_send_admitted_in_native_gap() {
         };
         let entries = stored(&fixture, Model::Sol).queue.0;
         assert_eq!(entries.len(), 1);
-        let delivery_id = entries[0].logical_delivery_id.clone();
+        let delivery_id = entries[0].delivery_id.clone();
         fs::remove_file(world.fresh.state.join("hold-start")).unwrap();
         release_start.release();
         assert_eq!(starting.join().unwrap(), resume_refused("SpawnRefused"));
@@ -2074,7 +2074,7 @@ fn restart_crash_around_bind_commit_delivers_once() {
         let pane = next_pane("restart-agent");
         let mut queued = stored(&fixture, Model::Sol);
         queued.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-            logical_delivery_id: flow_ethos::LogicalDeliveryId("around-the-commit".into()),
+            delivery_id: flow_ethos::DeliveryId(103),
             request_id: flow_ethos::RequestId("test".into()),
             sent_by: signal_flow::SentBy::Unknown,
             delivery: flow_ethos::Delivery::Wake,
@@ -2692,7 +2692,7 @@ fn never_two_live(world: &RestartWorld) {
 fn queued_for_seat(fixture: &NexusFixture, body: &str) {
     let mut queued = stored(fixture, Model::Sol);
     queued.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(body.into()),
+        delivery_id: flow_ethos::DeliveryId(108),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Wake,
@@ -3734,7 +3734,7 @@ fn restart_cutover_two_nexus() {
     // hands the new seat what was queued for it there.
     let mut queued = new.store.metaflow(&address(Model::Sol)).unwrap().unwrap();
     queued.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId("cutover-queued".into()),
+        delivery_id: flow_ethos::DeliveryId(104),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Wake,
@@ -3754,7 +3754,7 @@ fn restart_cutover_two_nexus() {
     // cutover.
     let mut held = stored(&fixture, Model::Sol);
     held.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId("held-by-the-old-nexus".into()),
+        delivery_id: flow_ethos::DeliveryId(105),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Wake,
@@ -4357,7 +4357,7 @@ fn restart_not_composed_refused_then_recovered() {
     assert!(before.model.is_some() && before.transcript.is_some());
     let mut queued = new_metaflow(&new);
     queued.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId("held-through-not-composed".into()),
+        delivery_id: flow_ethos::DeliveryId(106),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Wake,
@@ -4498,7 +4498,7 @@ fn restart_not_composed_owner_stop() {
     let old = world.old_harness();
     let mut queued = new_metaflow(&new);
     queued.queue = flow_ethos::Queue(vec![signal_flow::QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId("kept-through-stop".into()),
+        delivery_id: flow_ethos::DeliveryId(107),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: signal_flow::SentBy::Unknown,
         delivery: flow_ethos::Delivery::Wake,

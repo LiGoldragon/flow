@@ -9,6 +9,7 @@
 //! in one finite pass, before anything reads them, and the pass is recorded
 //! as built in the same commit, so every later open skips it.
 
+use super::delivery_record_key::KeysDeliveryRecord;
 use super::queue_delivery::{EndsQueueDeliveryPhase, QueueDeliveryAttempt, QueueDeliveryPhase};
 use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowMemory, StoreError};
@@ -21,7 +22,7 @@ use sema_engine::{
     AtomicCommit, Engine, EngineRecord, FamilyName, KeyRange, KeyRangeLimit, MemoryDefinition,
     MemoryVersion, QueryPlan, RecordKey, SchemaHash, TableDescriptor, TableName, TableReference,
 };
-use signal_flow::Address;
+use signal_flow::{Address, DeliveryId};
 use std::collections::BTreeSet;
 
 pub(super) const ATTEMPT_MEMBERSHIP_TABLE: &str = "flow_nexus_queue_attempt_memberships";
@@ -40,7 +41,7 @@ const RANGE_END: char = '\u{10FFFF}';
 
 /// The owner whose attempts one membership range holds.
 pub(crate) enum MembershipOwner<'owner> {
-    LogicalDelivery(&'owner str),
+    LogicalDelivery(&'owner DeliveryId),
     Address(&'owner Address),
     UnsettledAt(&'owner Address),
     UnfinishedAt(&'owner Address),
@@ -58,7 +59,10 @@ impl Ranges for MembershipOwner<'_> {
     fn prefix(&self) -> String {
         let at = |address: &Address| <FlowStore as ReadsFlowMemory>::address_record_key(address);
         match self {
-            Self::LogicalDelivery(id) => format!("logical:{}:{}:", id.len(), id),
+            Self::LogicalDelivery(id) => {
+                let key = id.record_key();
+                format!("logical:{}:{}:", key.len(), key)
+            }
             Self::Address(address) => format!("address:{}:", at(address)),
             Self::UnsettledAt(address) => format!("unsettled:{}:", at(address)),
             Self::UnfinishedAt(address) => format!("unfinished:{}:", at(address)),
@@ -94,7 +98,7 @@ impl NamesItsAttempt for AttemptMembership {
     fn owner(&self) -> MembershipOwner<'_> {
         match self {
             Self::ByLogicalDelivery(member) => {
-                MembershipOwner::LogicalDelivery(&member.logical_delivery_id.0)
+                MembershipOwner::LogicalDelivery(&member.delivery_id)
             }
             Self::ByAddress(member) => MembershipOwner::Address(&member.address),
             Self::Unsettled(member) => MembershipOwner::UnsettledAt(&member.address),
@@ -151,7 +155,7 @@ impl BelongsToOwners for QueueDeliveryAttempt {
         if let QueueEvidence::Logical(entry) = &self.queue_evidence {
             memberships.push(AttemptMembership::ByLogicalDelivery(
                 ByLogicalDelivery_Data {
-                    logical_delivery_id: entry.logical_delivery_id.clone(),
+                    delivery_id: entry.delivery_id.clone(),
                     queue_attempt_id: self.queue_attempt_id.clone(),
                 },
             ));
@@ -368,7 +372,7 @@ impl FlowStore {
             .filter(|attempt| match owner {
                 MembershipOwner::LogicalDelivery(id) => matches!(
                     &attempt.queue_evidence,
-                    QueueEvidence::Logical(entry) if entry.logical_delivery_id.0 == *id
+                    QueueEvidence::Logical(entry) if entry.delivery_id == **id
                 ),
                 MembershipOwner::Address(address) => attempt.address == **address,
                 MembershipOwner::UnsettledAt(address) => {

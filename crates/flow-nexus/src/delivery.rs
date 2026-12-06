@@ -107,8 +107,8 @@ pub struct DeliveryTarget {
     pub node: FlowNode,
     pub route: HerdrRoute,
     pub profile: HarnessProfile,
-    /// The only DeliveryId allowed to write a Dry seat with no current-seat row.
-    pub dry_delivery_id_option: Option<meta_signal_flow::DeliveryId>,
+    /// The only TypingIdempotencyKey allowed to write a Dry seat with no current-seat row.
+    pub dry_typing_idempotency_key_option: Option<meta_signal_flow::TypingIdempotencyKey>,
 }
 
 /// Finds the live, routable flow a write is for.
@@ -116,7 +116,7 @@ pub trait FindsDeliveryTarget {
     fn delivery_target(
         &self,
         flow_id: &str,
-        delivery_id: Option<&str>,
+        typing_idempotency_key: Option<&str>,
     ) -> Result<DeliveryTarget, TargetRefusal>;
 }
 
@@ -124,7 +124,7 @@ impl FindsDeliveryTarget for RunningNexus {
     fn delivery_target(
         &self,
         flow_id: &str,
-        delivery_id: Option<&str>,
+        typing_idempotency_key: Option<&str>,
     ) -> Result<DeliveryTarget, TargetRefusal> {
         let node = match self.store.flow_node(flow_id) {
             Ok(Some(node)) => node,
@@ -144,8 +144,8 @@ impl FindsDeliveryTarget for RunningNexus {
                 });
             }
             Ok(SeatDecision::NoRecord)
-                if delivery_id
-                    .is_some_and(|id| matches!(self.store.dry_claims(flow_id, id), Ok(true))) => {}
+                if typing_idempotency_key
+                    .is_some_and(|key| matches!(self.store.dry_claims(flow_id, key), Ok(true))) => {}
             Ok(SeatDecision::NoRecord) => return Err(TargetRefusal::Unconfirmed),
             Err(_) => return Err(TargetRefusal::PersistenceRefused),
         }
@@ -166,14 +166,14 @@ impl FindsDeliveryTarget for RunningNexus {
         let HerdrRouteSelection::Available(route) = node.herdr_route_selection.clone() else {
             return Err(TargetRefusal::RouteUnavailable);
         };
-        let dry_delivery_id_option = delivery_id
-            .filter(|id| matches!(self.store.dry_claims(flow_id, id), Ok(true)))
-            .map(|id| meta_signal_flow::DeliveryId(id.to_owned()));
+        let dry_typing_idempotency_key_option = typing_idempotency_key
+            .filter(|key| matches!(self.store.dry_claims(flow_id, key), Ok(true)))
+            .map(|key| meta_signal_flow::TypingIdempotencyKey(key.to_owned()));
         Ok(DeliveryTarget {
             node,
             route,
             profile,
-            dry_delivery_id_option,
+            dry_typing_idempotency_key_option,
         })
     }
 }
@@ -237,7 +237,7 @@ impl ReadsLeasedPane for RunningNexus {
             Ok(SeatDecision::Observed(SeatStanding::Alive(SeatActivity::Resting))) => {
                 Ok(AgentState::Idle)
             }
-            Ok(SeatDecision::NoRecord) if target.dry_delivery_id_option.is_some() => {
+            Ok(SeatDecision::NoRecord) if target.dry_typing_idempotency_key_option.is_some() => {
                 Ok(AgentState::Unknown)
             }
             _ => Err(PaneRefusal::RouteUnavailable),
@@ -269,7 +269,7 @@ pub trait DeliversMessages {
 
 impl DeliversMessages for RunningNexus {
     fn deliver(&self, request: DeliveryRequest) -> Output {
-        match self.store.delivery(&request.delivery_id.0) {
+        match self.store.delivery(&request.typing_idempotency_key.0) {
             Ok(Some(delivery)) => {
                 return Output::MessageTyped(
                     crate::message_projection::ProjectsDelivery::visible_delivery(&delivery),
@@ -299,7 +299,9 @@ impl DeliversMessages for RunningNexus {
     }
 
     fn vet(&self, request: &DeliveryRequest) -> Output {
-        let target = match self.delivery_target(&request.flow_id.0, Some(&request.delivery_id.0)) {
+        let target = match self
+            .delivery_target(&request.flow_id.0, Some(&request.typing_idempotency_key.0))
+        {
             Ok(target) => target,
             Err(refusal) => return Output::DeliveryRejected(refusal.into()),
         };
@@ -420,7 +422,7 @@ pub(crate) trait DeliversUnderLease {
 
 impl DeliversUnderLease for RunningNexus {
     fn deliver_inner(&self, request: DeliveryRequest, lease: Option<&WakingLease>) -> Output {
-        match self.store.delivery(&request.delivery_id.0) {
+        match self.store.delivery(&request.typing_idempotency_key.0) {
             Ok(Some(delivery)) => {
                 return Output::MessageTyped(
                     crate::message_projection::ProjectsDelivery::visible_delivery(&delivery),
@@ -443,7 +445,9 @@ impl DeliversUnderLease for RunningNexus {
                 return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
             }
         }
-        let target = match self.delivery_target(&request.flow_id.0, Some(&request.delivery_id.0)) {
+        let target = match self
+            .delivery_target(&request.flow_id.0, Some(&request.typing_idempotency_key.0))
+        {
             Ok(target) => target,
             Err(refusal) => return Output::DeliveryRejected(refusal.into()),
         };
@@ -530,7 +534,7 @@ trait RunsLeasedDelivery<'run> {
     ) -> Self;
     fn step(&self, lease_step: LeaseStep) -> Result<(), DeliveryRejection>;
     /// Nothing reached the pane's composer: the lease row goes, and nothing
-    /// is kept, so the same DeliveryId may be delivered again.
+    /// is kept, so the same TypingIdempotencyKey may be delivered again.
     fn refuse(&self, rejection: DeliveryRejection) -> Result<Delivery, DeliveryRejection>;
     fn settle(
         &self,
@@ -583,7 +587,7 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         self.nexus
             .store
             .record_lease_step(PaneLease {
-                delivery_id: self.request.delivery_id.clone(),
+                typing_idempotency_key: self.request.typing_idempotency_key.clone(),
                 flow_id: self.target.node.flow_id.clone(),
                 herdr_pane_id: self.target.route.herdr_pane_id.clone(),
                 lease_step,
@@ -617,7 +621,7 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
     }
 
     fn refuse(&self, rejection: DeliveryRejection) -> Result<Delivery, DeliveryRejection> {
-        let _ = self.nexus.store.release_lease(&self.request.delivery_id.0);
+        let _ = self.nexus.store.release_lease(&self.request.typing_idempotency_key.0);
         Err(rejection)
     }
 
@@ -627,7 +631,7 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         delivery_grade: DeliveryGrade,
     ) -> Result<Delivery, DeliveryRejection> {
         let delivery = Delivery {
-            delivery_id: self.request.delivery_id.clone(),
+            typing_idempotency_key: self.request.typing_idempotency_key.clone(),
             flow_id: self.target.node.flow_id.clone(),
             interrupt_witness,
             delivery_grade,
@@ -749,8 +753,8 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
     }
 
     fn run(&self) -> Result<Delivery, DeliveryRejection> {
-        if let Some(dry_id) = &self.target.dry_delivery_id_option
-            && dry_id != &self.request.delivery_id
+        if let Some(dry_id) = &self.target.dry_typing_idempotency_key_option
+            && dry_id != &self.request.typing_idempotency_key
         {
             return Err(DeliveryRejection::NotDelivered);
         }
@@ -779,12 +783,12 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
             self.nexus.writable_state(self.target)?
         };
         let acquired = PaneLease {
-            delivery_id: self.request.delivery_id.clone(),
+            typing_idempotency_key: self.request.typing_idempotency_key.clone(),
             flow_id: self.target.node.flow_id.clone(),
             herdr_pane_id: self.target.route.herdr_pane_id.clone(),
             lease_step: LeaseStep::Acquired,
         };
-        if self.target.dry_delivery_id_option.is_some() {
+        if self.target.dry_typing_idempotency_key_option.is_some() {
             match self
                 .nexus
                 .store

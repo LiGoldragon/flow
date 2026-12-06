@@ -156,7 +156,7 @@ fn an_admitted_send_holds_archive_until_its_answer_object_is_released() {
         fixture
             .nexus
             .store
-            .withdraw_queued(&target, &accepted.logical_delivery_id.0)
+            .withdraw_queued(&target, &accepted.delivery_id)
             .unwrap(),
         Ok(())
     );
@@ -239,7 +239,7 @@ fn direct_send_lease_never_materializes_a_down_address() {
 #[test]
 fn a_direct_send_read_by_its_answer_returns_sent_without_a_native_receipt() {
     let acceptance = signal_flow::SendAcceptance {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId("read-direct".into()),
+        delivery_id: flow_ethos::DeliveryId(101),
         request_id: flow_ethos::RequestId("r3ad".into()),
         delivery_cursor: signal_flow::DeliveryCursor(7),
         delivery_state: signal_flow::DeliveryState::Uncertain,
@@ -251,7 +251,7 @@ fn a_direct_send_read_by_its_answer_returns_sent_without_a_native_receipt() {
         ),
         Some(signal_flow::PrivateSendResponse::Sent(
             signal_flow::SendReceipt {
-                logical_delivery_id: acceptance.logical_delivery_id,
+                delivery_id: acceptance.delivery_id,
                 request_id: acceptance.request_id,
             },
         )),

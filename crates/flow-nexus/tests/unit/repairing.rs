@@ -36,9 +36,9 @@ fn elsewhere() -> Address {
     }
 }
 
-fn entry(id: &str) -> QueueEntry {
+fn entry(id: &str, delivery_id: i64) -> QueueEntry {
     QueueEntry {
-        logical_delivery_id: flow_ethos::LogicalDeliveryId(id.into()),
+        delivery_id: flow_ethos::DeliveryId(delivery_id),
         request_id: flow_ethos::RequestId("test".into()),
         sent_by: SentBy::Unknown,
         delivery: flow_ethos::Delivery::Queue,
@@ -90,7 +90,7 @@ fn herdr_closed_anything(fixture: &NexusFixture) -> bool {
 #[test]
 fn inspect_answers_the_metaflow_whole() {
     let fixture = NexusFixture::new();
-    awake_seat(&fixture, vec![entry("inspect-1"), entry("inspect-2")]);
+    awake_seat(&fixture, vec![entry("inspect-1", 101), entry("inspect-2", 102)]);
     let sender = Address {
         aspect: Aspect::Psyche,
         topic: flow_ethos::Topic("core".into()),
@@ -339,7 +339,7 @@ fn rebind_pane_moves_the_current_flow_to_its_new_pane() {
 #[test]
 fn rebind_flow_makes_another_flow_current() {
     let fixture = NexusFixture::new();
-    awake_seat(&fixture, vec![entry("rebind-1")]);
+    awake_seat(&fixture, vec![entry("rebind-1", 103)]);
     fixture
         .nexus
         .store
@@ -393,7 +393,7 @@ fn rebind_flow_makes_another_flow_current() {
         metaflow.past,
         flow_ethos::Past(vec![flow_ethos::FlowId(CLAUDE_SEAT.to_owned())])
     );
-    assert_eq!(metaflow.queue, flow_ethos::Queue(vec![entry("rebind-1")]));
+    assert_eq!(metaflow.queue, flow_ethos::Queue(vec![entry("rebind-1", 103)]));
     assert!(!herdr_closed_anything(&fixture));
     assert!(fixture.typed().is_none());
 
@@ -413,7 +413,7 @@ fn rebind_flow_makes_another_flow_current() {
 #[test]
 fn withdraw_takes_one_request_out_and_leaves_the_rest() {
     let fixture = NexusFixture::new();
-    awake_seat(&fixture, vec![entry("withdraw-1")]);
+    awake_seat(&fixture, vec![entry("withdraw-1", 104)]);
     let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
         .nexus
         .store
@@ -428,12 +428,12 @@ fn withdraw_takes_one_request_out_and_leaves_the_rest() {
     else {
         panic!("the request is queued")
     };
-    let never = accepted.logical_delivery_id;
-    let withdraw = |id: &str, at: Address| {
+    let never = accepted.delivery_id;
+    let withdraw = |id: &flow_ethos::DeliveryId, at: Address| {
         fixture.nexus.dispatch_meta_serially(
             MetaQuery::Withdraw(Withdraw_Data {
                 address: at,
-                logical_delivery_id: flow_ethos::LogicalDeliveryId(id.into()),
+                delivery_id: id.clone(),
             }),
             None,
         )
@@ -445,10 +445,10 @@ fn withdraw_takes_one_request_out_and_leaves_the_rest() {
         .hold(&seat_address())
         .expect("withdrawal test holds background delivery");
 
-    assert_eq!(withdraw(&never.0, seat_address()), MetaResponse::Withdrawn);
+    assert_eq!(withdraw(&never, seat_address()), MetaResponse::Withdrawn);
     assert_eq!(
         stored(&fixture).queue,
-        flow_ethos::Queue(vec![entry("withdraw-1")])
+        flow_ethos::Queue(vec![entry("withdraw-1", 104)])
     );
     assert_eq!(
         fixture
@@ -462,7 +462,7 @@ fn withdraw_takes_one_request_out_and_leaves_the_rest() {
     );
 
     assert_eq!(
-        withdraw("withdraw-1", seat_address()),
+        withdraw(&flow_ethos::DeliveryId(104), seat_address()),
         MetaResponse::Withdrawn
     );
     assert_eq!(stored(&fixture).queue, flow_ethos::Queue(vec![]));
@@ -473,11 +473,11 @@ fn withdraw_takes_one_request_out_and_leaves_the_rest() {
     assert!(fixture.typed().is_none(), "nothing is handed over");
 
     assert_eq!(
-        withdraw("withdraw-1", seat_address()),
+        withdraw(&flow_ethos::DeliveryId(104), seat_address()),
         MetaResponse::WithdrawRejected(WithdrawRejected_Data::NotQueued)
     );
     assert_eq!(
-        withdraw("withdraw-1", elsewhere()),
+        withdraw(&flow_ethos::DeliveryId(104), elsewhere()),
         MetaResponse::WithdrawRejected(WithdrawRejected_Data::UnknownAddress)
     );
 }

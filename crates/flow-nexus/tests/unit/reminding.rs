@@ -2,6 +2,7 @@
 //! task, and to no one else. No model is chosen by rank, and nothing a
 //! reminder queues is a task of its own: no reminder follows a reminder.
 
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::NexusFixture;
 use crate::reminding::RemindsCallers;
 use crate::store::ManagesMetaflowState;
@@ -72,11 +73,11 @@ fn a_tasks_last_reminder_goes_alone_to_the_tasks_own_sender() {
     else {
         panic!("the task is admitted")
     };
-    let key = acceptance.logical_delivery_id.clone();
+    let key = acceptance.delivery_id.clone();
     let mut reminder = fixture
         .nexus
         .store
-        .reminder(&key.0)
+        .reminder(&key.record_key())
         .unwrap()
         .expect("the task holds its reminder");
     assert_eq!(reminder.address, sender, "the sender Flow recorded");
@@ -135,7 +136,7 @@ fn a_tasks_last_reminder_goes_alone_to_the_tasks_own_sender() {
     let spent = fixture
         .nexus
         .store
-        .reminder(&key.0)
+        .reminder(&key.record_key())
         .unwrap()
         .expect("the task stays open");
     assert_eq!((spent.sent.0, spent.due_option), (TASK_REMINDERS, None));
@@ -144,7 +145,7 @@ fn a_tasks_last_reminder_goes_alone_to_the_tasks_own_sender() {
             fixture
                 .nexus
                 .store
-                .reminder(&entry.logical_delivery_id.0)
+                .reminder(&entry.delivery_id.record_key())
                 .unwrap(),
             None,
             "a reminder holds no reminder of its own"
@@ -158,7 +159,7 @@ fn a_tasks_last_reminder_goes_alone_to_the_tasks_own_sender() {
         .unwrap()
         .queue;
     assert_eq!(work.0.len(), 1, "the recipient keeps only the task");
-    assert_eq!(work.0[0].logical_delivery_id, key);
+    assert_eq!(work.0[0].delivery_id, key);
     let held = fixture
         .nexus
         .store
@@ -224,11 +225,11 @@ fn a_task_is_reminded_once_when_its_minutes_pass() {
     else {
         panic!("the task is admitted")
     };
-    let key = acceptance.logical_delivery_id.clone();
+    let key = acceptance.delivery_id.clone();
     let mut reminder = fixture
         .nexus
         .store
-        .reminder(&key.0)
+        .reminder(&key.record_key())
         .unwrap()
         .expect("the task holds its reminder");
     assert_eq!(reminder.sent.0, 0, "no reminder is sent yet");
@@ -259,7 +260,7 @@ fn a_task_is_reminded_once_when_its_minutes_pass() {
     let spent = fixture
         .nexus
         .store
-        .reminder(&key.0)
+        .reminder(&key.record_key())
         .unwrap()
         .expect("the task stays open");
     assert_eq!(
@@ -301,7 +302,7 @@ fn archiving_an_ended_task_retracts_its_reminder_atomically() {
         fixture
             .nexus
             .store
-            .reminder(&acceptance.logical_delivery_id.0)
+            .reminder(&acceptance.delivery_id.record_key())
             .unwrap()
             .is_some(),
         "an open Task holds its reminder"
@@ -310,7 +311,7 @@ fn archiving_an_ended_task_retracts_its_reminder_atomically() {
         fixture
             .nexus
             .store
-            .withdraw_queued(&recipient, &acceptance.logical_delivery_id.0)
+            .withdraw_queued(&recipient, &acceptance.delivery_id)
             .unwrap(),
         Ok(())
     );
@@ -326,7 +327,7 @@ fn archiving_an_ended_task_retracts_its_reminder_atomically() {
         fixture
             .nexus
             .store
-            .reminder(&acceptance.logical_delivery_id.0)
+            .reminder(&acceptance.delivery_id.record_key())
             .unwrap()
             .is_none(),
         "the same archive commit retracts the Task reminder"
@@ -363,8 +364,8 @@ fn a_task_a_seat_sent_itself_is_reminded_once_with_no_loop() {
     else {
         panic!("the task is admitted")
     };
-    let key = acceptance.logical_delivery_id;
-    let mut reminder = fixture.nexus.store.reminder(&key.0).unwrap().unwrap();
+    let key = acceptance.delivery_id;
+    let mut reminder = fixture.nexus.store.reminder(&key.record_key()).unwrap().unwrap();
     reminder.sent = crate::generated::memory::Sent(TASK_REMINDERS - 1);
     reminder.due_option = Some(crate::generated::memory::Due(0));
     fixture.nexus.store.hold_reminder(reminder).unwrap();
@@ -374,7 +375,7 @@ fn a_task_a_seat_sent_itself_is_reminded_once_with_no_loop() {
 
     let queue = fixture.nexus.store.metaflow(&seat).unwrap().unwrap().queue;
     assert_eq!(queue.0.len(), 2, "the task and its one reminder");
-    assert_eq!(queue.0[0].logical_delivery_id, key);
+    assert_eq!(queue.0[0].delivery_id, key);
     assert_eq!(
         reminders(&queue.0[1..]),
         vec![(
@@ -390,7 +391,7 @@ fn a_task_a_seat_sent_itself_is_reminded_once_with_no_loop() {
         fixture
             .nexus
             .store
-            .reminder(&key.0)
+            .reminder(&key.record_key())
             .unwrap()
             .map(|spent| spent.due_option),
         Some(None),

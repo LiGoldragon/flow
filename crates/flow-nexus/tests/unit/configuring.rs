@@ -1815,7 +1815,7 @@ fn warning_admission_binds_actual_delivery_and_survives_reopen_and_policy_remova
         .queue
         .0;
     assert_eq!(queue.len(), 1);
-    assert_eq!(queue[0].logical_delivery_id, notice);
+    assert_eq!(queue[0].delivery_id, notice);
     assert_eq!(
         queue[0].message,
         flow_ethos::Message::HardAbrupt(flow_ethos::Request::Notice(
@@ -2013,7 +2013,7 @@ fn dispatch_orders_rebind_and_transport_free_warning_admission_both_ways() {
             .iter()
             .any(|row| row.warning_stage_state
                 == crate::generated::memory::WarningStageState::Admitted(
-                    queue[0].logical_delivery_id.clone()
+                    queue[0].delivery_id.clone()
                 ))
     );
     assert_eq!(

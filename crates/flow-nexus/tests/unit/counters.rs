@@ -211,7 +211,7 @@ fn declared_counters_name_the_next_ids_and_a_record_ends_the_empty_store() {
         queue: flow_ethos::Queue(vec![]),
     });
     let signal_flow::PrivateSendResponse::SendAccepted(SendAcceptance {
-        logical_delivery_id,
+        delivery_id,
         ..
     }) = fixture
         .nexus
@@ -228,8 +228,8 @@ fn declared_counters_name_the_next_ids_and_a_record_ends_the_empty_store() {
         panic!("the request is queued")
     };
     assert_eq!(
-        logical_delivery_id,
-        flow_ethos::LogicalDeliveryId("logical-delivery-00000000000000000130".into())
+        delivery_id,
+        flow_ethos::DeliveryId(130)
     );
 
     // The logical delivery counter is the delivery cursor every lifecycle

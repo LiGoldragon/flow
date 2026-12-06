@@ -30,10 +30,10 @@ Library
   Minutes.Integer
   AnswerableTask.{ Minutes String }
   RequestId.String
-  ResultPayload.[ Answered.{ LogicalDeliveryId RequestId String }
+  ResultPayload.[ Answered.{ DeliveryId RequestId String }
                   Historical.String ]
-  DonePayload.[ Answered.{ LogicalDeliveryId RequestId String }
-                Historical.{ LogicalDeliveryId String } ]
+  DonePayload.[ Answered.{ DeliveryId RequestId String }
+                Historical.{ DeliveryId String } ]
   Request.[ Order.String
             Question.String
             Living.{ Context Verbatim }
@@ -44,7 +44,7 @@ Library
             Reminder.{ RequestId String } ]
   ; A logical delivery keeps one identity across queue retries and native
   ; submission; the id names the living's request, not a delivery attempt.
-  LogicalDeliveryId.String
+  DeliveryId.Integer
   ; The selected request kind and routing policy are common to every
   ; consumer of Flow messages.
   Aspect.[ Psyche Mind Field ]
@@ -85,10 +85,10 @@ Library
   ; flow, the living at a shell among them.
   SentBy.[ Sender.Address Unknown Flow Unbound ]
   ; The durable queue entry is the identity-bearing logical request.
-  QueueEntry.{ LogicalDeliveryId RequestId SentBy Delivery Message }
+  QueueEntry.{ DeliveryId RequestId SentBy Delivery Message }
   ; What the native surface receives after selection: identity and origin
   ; remain observable, but policy and delivery-attempt metadata do not.
-  NativeInput.{ LogicalDeliveryId SentBy Message }
+  NativeInput.{ DeliveryId SentBy Message }
   ; A metaflow is Awake as its current flow or Asleep: a topic never dies,
   ; it goes idle, its flows turned off.
   Metaflow.{ Address

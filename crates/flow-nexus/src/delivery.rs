@@ -29,19 +29,18 @@ pub mod lease;
 
 use crate::RunningNexus;
 use crate::codex::{
-    CodexUserItemSubscription, SelectsCodexEndpoint, SubscribesCodexUserItems,
+    CodexUserItemSubscription, SubscribesCodexUserItems,
     WaitsForCodexUserItem,
 };
 use crate::compacting::WatchesCompactions;
 use crate::generated::operation::{Operation, Record_Data};
 use crate::herdr::pane::{Interruption, NamesKeys, PaneAgent, Placement, Submission, WritesPane};
-use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::store::context::JudgesCompaction;
 use crate::store::delivery::{LeaseStep, PaneLease, RecordsDeliveries, SelectsHarnessProfile};
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
-use crate::store::metaflow::{ReadsSuccession, SleepsMetaflows, Succession};
-use crate::store::{NamesConfiguredModel, ReadsFlowRows};
+use crate::store::metaflow::{ReadsSuccession, Succession};
+use crate::store::{ReadsFlowRoles, ReadsFlowRows};
 use crate::submission::{SeatSubmission, WitnessesSubmissions};
 use crate::waking::{HoldsWakingMetaflows, IdentifiesWakingLease, WakingLease};
 use body::{RecognizesLetter, RendersPaneText, VetsBody};
@@ -598,19 +597,20 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         {
             return None;
         }
-        let address = self
+        // The seat's own model and server, whatever its next thread is to
+        // run on.
+        let model = self
             .nexus
             .store
-            .metaflow_awake_as(&self.target.node.flow_id.0)
+            .role(&self.target.node.flow_id.0)
             .ok()??
-            .address;
-        let model = self.nexus.store.configured_model(&address).ok()??;
-        let adapter = self
-            .nexus
-            .codex_endpoints
-            .current()
-            .adapter_for(&model)
-            .ok()?;
+            .model_name;
+        let adapter = crate::codex::PlacesCodexThreads::flow_codex_adapter(
+            self.nexus,
+            &self.target.node.flow_id.0,
+            &model.0,
+        )
+        .ok()?;
         adapter
             .subscribe_user_items(&self.target.node.session_id.0)
             .ok()

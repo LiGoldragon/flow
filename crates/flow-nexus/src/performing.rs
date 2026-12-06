@@ -7,7 +7,7 @@
 use crate::RunningNexus;
 use crate::assignment_authority::{EffectAuthority, StewardsAddressAuthority};
 use crate::codex::{
-    OpensCodexThread, SelectsCodexEndpoint, SubmitsBoundCodexPart, ThreadOpenProgress,
+    OpensCodexThread, SubmitsBoundCodexPart, ThreadOpenProgress,
 };
 use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::generated::operation::{
@@ -460,10 +460,11 @@ impl ReportsSpawnEvidence for RunningNexus {
                 };
                 let mut progress = ThreadOpenProgress::NoThread;
                 let opened = match composed_launch.harness_kind {
-                    HarnessKind::Codex => match self
-                        .codex_endpoints
-                        .current()
-                        .adapter_for(&composed_launch.launch_profile.model_name.0)
+                    HarnessKind::Codex => match crate::codex::PlacesCodexThreads::launch_codex_adapter(
+                        self,
+                        &composed_launch.launch_profile.launch_request_id.0,
+                        &composed_launch.launch_profile.model_name.0,
+                    )
                         .and_then(|adapter| self.leaving_out_codex_tool_groups(adapter, &composed_launch))
                         .and_then(|adapter| {
                             let refused = |error: std::io::Error|
@@ -652,12 +653,14 @@ impl ReportsSpawnEvidence for RunningNexus {
                         .serving_launch_calls(
                             &composed_launch.launch_profile.launch_request_id.0,
                             || {
-                                self.codex_endpoints
-                                    .current()
-                                    .adapter_for(&composed_launch.launch_profile.model_name.0)
-                                    .and_then(|adapter| {
-                                        self.leaving_out_codex_tool_groups(adapter, &composed_launch)
-                                    })
+                                crate::codex::PlacesCodexThreads::launch_codex_adapter(
+                                    self,
+                                    &composed_launch.launch_profile.launch_request_id.0,
+                                    &composed_launch.launch_profile.model_name.0,
+                                )
+                                .and_then(|adapter| {
+                                    self.leaving_out_codex_tool_groups(adapter, &composed_launch)
+                                })
                                     .map_err(|_| Failed_Data::CodexRefused)
                                     .and_then(|adapter| {
                                         adapter

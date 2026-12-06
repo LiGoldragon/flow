@@ -6,6 +6,7 @@ use crate::assignment_authority::StewardsAddressAuthority;
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
+use flow_ethos::CodexServer;
 use crate::submission::{NotesAppServerMessage, NothingNoted};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_core::de::{DeserializeSeed, MapAccess, Visitor};
@@ -182,7 +183,7 @@ impl CodexAdapter {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodexEndpoint {
     pub client_path: PathBuf,
     pub home: PathBuf,
@@ -200,38 +201,157 @@ pub struct CodexEndpoints {
     pub nonces: Arc<dyn ProducesNonce>,
 }
 
+/// Where a thread runs on Codex: on the endpoint its launch was pinned to,
+/// or, for a launch made before pins, on the one server its model selects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CodexPlacement {
+    Pinned(PinnedCodexEndpoint),
+    ByModel,
+}
+
+/// The endpoint a launch was pinned to, as its server slot held it then: the
+/// slot, the app-server's binary, its home and its control socket. A thread
+/// is reached there or not at all: a slot whose endpoint has changed since
+/// never carries the thread to another app-server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PinnedCodexEndpoint {
+    pub server: CodexServer,
+    pub client_path: PathBuf,
+    pub home: PathBuf,
+    pub socket: String,
+}
+
+impl PinnedCodexEndpoint {
+    /// Whether the slot's endpoint now is the one pinned. Its model list is
+    /// not part of it: a model added or removed moves no thread.
+    pub fn holds(&self, endpoint: &CodexEndpoint) -> bool {
+        self.client_path == endpoint.client_path
+            && self.home == endpoint.home
+            && self.socket == endpoint.socket
+    }
+}
+
+/// Why a fresh launch has no Codex server to run on.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum CodexServerUnserved {
+    #[error("the {0:?} Codex server does not list the model {1}")]
+    Unlisted(CodexServer, String),
+    #[error("the model {0} is listed by both Codex servers and no server is chosen")]
+    Ambiguous(String),
+    #[error("no Codex server lists the model {0}")]
+    Unknown(String),
+}
+
+/// Why a thread or a launch is not placed on a Codex endpoint.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum CodexUnplaced {
+    #[error(transparent)]
+    Unserved(#[from] CodexServerUnserved),
+    #[error("the {0:?} Codex server's endpoint is no longer the one the thread was pinned to")]
+    Moved(CodexServer),
+}
+
 pub trait SelectsCodexEndpoint {
     const APP_SERVER_TIMEOUT: Duration = Duration::from_secs(10);
-    /// Models selected by both endpoints select neither.
-    fn overlapping_models(&self) -> BTreeSet<String>;
-    fn endpoint_for(&self, model: &str) -> Result<&CodexEndpoint, CodexAdapterUnavailable>;
-    fn adapter_for(&self, model: &str) -> Result<CodexAdapter, CodexAdapterUnavailable>;
+    fn endpoint_at(&self, server: &CodexServer) -> &CodexEndpoint;
+    /// Whether either server lists the model.
+    fn serves(&self, model: &str) -> bool;
+    /// The one server that lists the model.
+    fn server_by_model(&self, model: &str) -> Result<CodexServer, CodexServerUnserved>;
+    /// The server a fresh launch takes: the one wanted, which must list the
+    /// model, else the one server that lists it.
+    fn server_for_launch(
+        &self,
+        wanted: Option<&CodexServer>,
+        model: &str,
+    ) -> Result<CodexServer, CodexServerUnserved>;
+    fn endpoint_for(
+        &self,
+        placement: &CodexPlacement,
+        model: &str,
+    ) -> Result<&CodexEndpoint, CodexAdapterUnavailable>;
+    fn adapter_for(
+        &self,
+        placement: &CodexPlacement,
+        model: &str,
+    ) -> Result<CodexAdapter, CodexAdapterUnavailable>;
+    /// The adapter of one endpoint, for a model.
+    fn adapter_of(&self, endpoint: &CodexEndpoint, model: &str) -> CodexAdapter;
 }
 
 impl SelectsCodexEndpoint for CodexEndpoints {
-    fn overlapping_models(&self) -> BTreeSet<String> {
-        self.stable
-            .model_names
-            .intersection(&self.next.model_names)
-            .cloned()
-            .collect()
-    }
-
-    fn endpoint_for(&self, model: &str) -> Result<&CodexEndpoint, CodexAdapterUnavailable> {
-        let stable = self.stable.model_names.contains(model);
-        let next = self.next.model_names.contains(model);
-        match (stable, next) {
-            (true, false) => Ok(&self.stable),
-            (false, true) => Ok(&self.next),
-            _ => Err(CodexAdapterUnavailable::Protocol(
-                "Codex model does not select exactly one configured endpoint".into(),
-            )),
+    fn endpoint_at(&self, server: &CodexServer) -> &CodexEndpoint {
+        match server {
+            CodexServer::First => &self.stable,
+            CodexServer::Second => &self.next,
         }
     }
 
-    fn adapter_for(&self, model: &str) -> Result<CodexAdapter, CodexAdapterUnavailable> {
-        let endpoint = self.endpoint_for(model)?;
-        Ok(CodexAdapter {
+    fn serves(&self, model: &str) -> bool {
+        self.stable.model_names.contains(model) || self.next.model_names.contains(model)
+    }
+
+    fn server_by_model(&self, model: &str) -> Result<CodexServer, CodexServerUnserved> {
+        let first = self.stable.model_names.contains(model);
+        let second = self.next.model_names.contains(model);
+        match (first, second) {
+            (true, false) => Ok(CodexServer::First),
+            (false, true) => Ok(CodexServer::Second),
+            (true, true) => Err(CodexServerUnserved::Ambiguous(model.to_owned())),
+            (false, false) => Err(CodexServerUnserved::Unknown(model.to_owned())),
+        }
+    }
+
+    fn server_for_launch(
+        &self,
+        wanted: Option<&CodexServer>,
+        model: &str,
+    ) -> Result<CodexServer, CodexServerUnserved> {
+        match wanted {
+            Some(server) if self.endpoint_at(server).model_names.contains(model) => {
+                Ok(server.clone())
+            }
+            Some(server) => Err(CodexServerUnserved::Unlisted(
+                server.clone(),
+                model.to_owned(),
+            )),
+            None => self.server_by_model(model),
+        }
+    }
+
+    fn endpoint_for(
+        &self,
+        placement: &CodexPlacement,
+        model: &str,
+    ) -> Result<&CodexEndpoint, CodexAdapterUnavailable> {
+        match placement {
+            CodexPlacement::Pinned(pinned) => {
+                let endpoint = self.endpoint_at(&pinned.server);
+                match pinned.holds(endpoint) {
+                    true => Ok(endpoint),
+                    false => Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
+                        pinned.server.clone(),
+                    ))),
+                }
+            }
+            CodexPlacement::ByModel => self
+                .server_by_model(model)
+                .map(|server| self.endpoint_at(&server))
+                .map_err(|unserved| CodexAdapterUnavailable::Unplaced(unserved.into())),
+        }
+    }
+
+    fn adapter_for(
+        &self,
+        placement: &CodexPlacement,
+        model: &str,
+    ) -> Result<CodexAdapter, CodexAdapterUnavailable> {
+        let endpoint = self.endpoint_for(placement, model)?;
+        Ok(self.adapter_of(endpoint, model))
+    }
+
+    fn adapter_of(&self, endpoint: &CodexEndpoint, model: &str) -> CodexAdapter {
+        CodexAdapter {
             executable: endpoint.client_path.clone(),
             socket: endpoint.socket.clone(),
             model: model.to_owned(),
@@ -239,7 +359,88 @@ impl SelectsCodexEndpoint for CodexEndpoints {
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
             codex_settings: Vec::new(),
-        })
+        }
+    }
+}
+
+/// Whatever holds the configured Codex endpoints and can read where each
+/// launch was placed finds the server of a launch, or of a thread.
+pub(crate) trait PlacesCodexThreads {
+    fn codex_endpoints_now(&self) -> Arc<CodexEndpoints>;
+    fn codex_placements(&self) -> &dyn crate::store::codex_server_pin::ReadsCodexPlacement;
+
+    fn launch_codex_endpoint(
+        &self,
+        launch_request_id: &str,
+        model: &str,
+    ) -> Result<CodexEndpoint, CodexAdapterUnavailable> {
+        let placement = self
+            .codex_placements()
+            .codex_placement_of_launch(launch_request_id)
+            .map_err(|error| CodexAdapterUnavailable::Protocol(error.to_string()))?;
+        self.codex_endpoints_now()
+            .endpoint_for(&placement, model)
+            .cloned()
+    }
+
+    fn launch_codex_adapter(
+        &self,
+        launch_request_id: &str,
+        model: &str,
+    ) -> Result<CodexAdapter, CodexAdapterUnavailable> {
+        let placement = self
+            .codex_placements()
+            .codex_placement_of_launch(launch_request_id)
+            .map_err(|error| CodexAdapterUnavailable::Protocol(error.to_string()))?;
+        self.codex_endpoints_now().adapter_for(&placement, model)
+    }
+
+    fn flow_codex_endpoint(
+        &self,
+        flow_id: &str,
+        model: &str,
+    ) -> Result<CodexEndpoint, CodexAdapterUnavailable> {
+        let placement = self
+            .codex_placements()
+            .codex_placement_of_flow(flow_id)
+            .map_err(|error| CodexAdapterUnavailable::Protocol(error.to_string()))?;
+        self.codex_endpoints_now()
+            .endpoint_for(&placement, model)
+            .cloned()
+    }
+
+    fn flow_codex_adapter(
+        &self,
+        flow_id: &str,
+        model: &str,
+    ) -> Result<CodexAdapter, CodexAdapterUnavailable> {
+        let placement = self
+            .codex_placements()
+            .codex_placement_of_flow(flow_id)
+            .map_err(|error| CodexAdapterUnavailable::Protocol(error.to_string()))?;
+        self.codex_endpoints_now().adapter_for(&placement, model)
+    }
+}
+
+impl PlacesCodexThreads for crate::RunningNexus {
+    fn codex_endpoints_now(&self) -> Arc<CodexEndpoints> {
+        use crate::live::HoldsLiveValue;
+        self.codex_endpoints.current()
+    }
+
+    fn codex_placements(&self) -> &dyn crate::store::codex_server_pin::ReadsCodexPlacement {
+        &*self.store
+    }
+}
+
+impl PlacesCodexThreads for crate::herdr::HerdrCli {
+    fn codex_endpoints_now(&self) -> Arc<CodexEndpoints> {
+        use crate::live::HoldsLiveValue;
+        self.codex_endpoints.current()
+    }
+
+    fn codex_placements(&self) -> &dyn crate::store::codex_server_pin::ReadsCodexPlacement {
+        &*self.codex_placements
     }
 }
 
@@ -257,9 +458,9 @@ impl SelectsCodexEndpoint for CodexEndpoints {
 /// never launched.
 impl crate::generated::starter::DerivesHarness for CodexEndpoints {
     fn harness_for<N: crate::generated::starter::Textual>(&self, input: N) -> HarnessKind {
-        match self.adapter_for(&input.text()) {
-            Ok(_) => HarnessKind::Codex,
-            Err(_) => HarnessKind::Claude,
+        match self.serves(&input.text()) {
+            true => HarnessKind::Codex,
+            false => HarnessKind::Claude,
         }
     }
 
@@ -308,6 +509,8 @@ impl From<&RuntimeConfiguration> for CodexEndpoints {
 
 #[derive(Debug, Error)]
 pub enum CodexAdapterUnavailable {
+    #[error(transparent)]
+    Unplaced(CodexUnplaced),
     #[error("Codex proxy could not start: {0}")]
     Proxy(String),
     #[error("Codex proxy did not upgrade to WebSocket: {0}")]
@@ -2637,26 +2840,121 @@ mod tests {
     fn exact_models_select_one_immutable_codex_endpoint() {
         let endpoints = endpoints();
         assert_eq!(
-            endpoints.endpoint_for("gpt-6-sol").unwrap().client_path,
+            endpoints
+                .endpoint_for(&CodexPlacement::ByModel, "gpt-6-sol")
+                .unwrap()
+                .client_path,
             PathBuf::from("/profile/bin/codex-next")
         );
         assert_eq!(
-            endpoints.endpoint_for("gpt-5.6-sol").unwrap().client_path,
+            endpoints
+                .endpoint_for(&CodexPlacement::ByModel, "gpt-5.6-sol")
+                .unwrap()
+                .client_path,
             PathBuf::from("/profile/bin/codex")
         );
-        assert!(endpoints.endpoint_for("gpt-6-invented").is_err());
+        assert!(
+            endpoints
+                .endpoint_for(&CodexPlacement::ByModel, "gpt-6-invented")
+                .is_err()
+        );
     }
 
     #[test]
-    fn overlapping_model_routes_fail_closed() {
+    fn a_model_both_servers_list_is_placed_only_by_a_chosen_server() {
         let mut endpoints = endpoints();
-        endpoints.stable.model_names.insert("gpt-6-sol".into());
-        assert!(endpoints.endpoint_for("gpt-6-sol").is_err());
+        endpoints.stable.model_names.insert("gpt-6-luna".into());
+        // An unpinned thread of that model, as every thread before pins,
+        // is refused rather than guessed onto either server.
+        assert!(matches!(
+            endpoints.endpoint_for(&CodexPlacement::ByModel, "gpt-6-luna"),
+            Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Unserved(
+                CodexServerUnserved::Ambiguous(_)
+            )))
+        ));
+        assert_eq!(
+            endpoints.server_for_launch(None, "gpt-6-luna"),
+            Err(CodexServerUnserved::Ambiguous("gpt-6-luna".into()))
+        );
+        assert_eq!(
+            endpoints.server_for_launch(Some(&CodexServer::First), "gpt-6-luna"),
+            Ok(CodexServer::First)
+        );
+        assert_eq!(
+            endpoints.server_for_launch(Some(&CodexServer::Second), "gpt-6-luna"),
+            Ok(CodexServer::Second)
+        );
+        assert_eq!(
+            crate::generated::starter::DerivesHarness::harness_for(&endpoints, "gpt-6-luna"),
+            HarnessKind::Codex
+        );
+    }
+
+    #[test]
+    fn a_chosen_server_must_list_the_model() {
+        assert_eq!(
+            endpoints().server_for_launch(Some(&CodexServer::First), "gpt-6-luna"),
+            Err(CodexServerUnserved::Unlisted(
+                CodexServer::First,
+                "gpt-6-luna".into()
+            ))
+        );
+    }
+
+    fn pinned_to(endpoints: &CodexEndpoints, server: CodexServer) -> CodexPlacement {
+        let endpoint = endpoints.endpoint_at(&server);
+        CodexPlacement::Pinned(PinnedCodexEndpoint {
+            server,
+            client_path: endpoint.client_path.clone(),
+            home: endpoint.home.clone(),
+            socket: endpoint.socket.clone(),
+        })
+    }
+
+    #[test]
+    fn a_pinned_thread_stays_on_its_server_whatever_the_model_lists_say() {
+        let mut endpoints = endpoints();
+        let pinned = pinned_to(&endpoints, CodexServer::Second);
+        endpoints.next.model_names.clear();
+        let endpoint = endpoints.endpoint_for(&pinned, "gpt-6-luna").unwrap();
+        assert_eq!(endpoint.client_path, PathBuf::from("/profile/bin/codex-next"));
+    }
+
+    /// The slot a thread was pinned to now names another app-server: the
+    /// thread is refused, never carried to the new one.
+    #[test]
+    fn a_pinned_thread_is_refused_when_its_slot_names_another_endpoint() {
+        let moves: [fn(&mut CodexEndpoint); 3] = [
+            |endpoint: &mut CodexEndpoint| endpoint.socket = "/run/other-codex.sock".into(),
+            |endpoint: &mut CodexEndpoint| endpoint.home = PathBuf::from("/other/codex-home"),
+            |endpoint: &mut CodexEndpoint| {
+                endpoint.client_path = PathBuf::from("/profile/bin/other-codex")
+            },
+        ];
+        for moved in moves {
+            let mut endpoints = endpoints();
+            let pinned = pinned_to(&endpoints, CodexServer::Second);
+            moved(&mut endpoints.next);
+            assert!(matches!(
+                endpoints.endpoint_for(&pinned, "gpt-6-luna"),
+                Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
+                    CodexServer::Second
+                )))
+            ));
+            assert!(matches!(
+                endpoints.adapter_for(&pinned, "gpt-6-luna"),
+                Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
+                    CodexServer::Second
+                )))
+            ));
+        }
     }
 
     #[test]
     fn adapter_uses_the_configured_wrapper_without_path_resolution() {
-        let adapter = endpoints().adapter_for("gpt-6-astra").unwrap();
+        let adapter = endpoints()
+            .adapter_for(&CodexPlacement::ByModel, "gpt-6-astra")
+            .unwrap();
         assert_eq!(adapter.executable, PathBuf::from("/profile/bin/codex-next"));
         assert!(matches!(
             adapter.open_proxy(),
@@ -3328,7 +3626,7 @@ mod tests {
         codex_endpoints.timeout = Duration::from_secs(5);
         codex_endpoints.workspace_root = std::env::current_dir().unwrap();
         let opened = codex_endpoints
-            .adapter_for(&launch.launch_profile.model_name.0)
+            .adapter_for(&CodexPlacement::ByModel, &launch.launch_profile.model_name.0)
             .unwrap()
             .open_thread(&launch, &mut |_| Ok(OPENED_TITLE.into()))
             .map(|(thread, _)| thread)

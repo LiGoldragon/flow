@@ -1325,12 +1325,13 @@ impl RestartsInSteps for RunningNexus {
             }
             // A Codex TUI attaches to the thread its app-server keeps.
             HarnessKind::Codex => {
-                use crate::codex::SelectsCodexEndpoint;
-                use crate::live::HoldsLiveValue;
-                let endpoints = self.codex_endpoints.current();
-                let endpoint = endpoints
-                    .endpoint_for(&launch.launch_profile.model_name.0)
-                    .map_err(|_| refused("CodexEndpointAbsent".into()))?;
+                // A restarted thread stays on the server it runs on.
+                let endpoint = crate::codex::PlacesCodexThreads::flow_codex_endpoint(
+                    self,
+                    &record.flow_id.0,
+                    &launch.launch_profile.model_name.0,
+                )
+                .map_err(|_| refused("CodexEndpointAbsent".into()))?;
                 HarnessCommandResources {
                     herdr_session: launch.launch_profile.herdr_session_name.clone().0,
                     agent: launch.launch_agent_name(),

@@ -5,9 +5,7 @@ use crate::{
     RunningNexus,
     binding::{ReadsProcessIdentity, VerifiesAdoptedSeat},
     caller::KnowsHerdrServers,
-    codex::SelectsCodexEndpoint,
     herdr::{FindsExistingClaim, ReadsHerdrPanes},
-    live::HoldsLiveValue,
     sending::{ReadsClaudeSeat, RoutesAgent},
     socket_link::{ExistingSocketLink, ObservesSocketLinks, RetargetsExistingLink},
     store::{NamesConfiguredModel, socket_links::ConfiguresSocketLinks},
@@ -157,10 +155,9 @@ impl ObservesRegistration for RunningNexus {
                 if matching.next().is_some() {
                     return Err("more than one foreground process resumes the exact thread".into());
                 }
-                let endpoints = self.codex_endpoints.current();
-                let configured = endpoints
-                    .endpoint_for(&model)
-                    .map_err(|error| error.to_string())?;
+                let configured =
+                    crate::codex::PlacesCodexThreads::flow_codex_endpoint(self, &flow_id.0, &model)
+                        .map_err(|error| error.to_string())?;
                 let remote = format!("unix://{}", configured.socket);
                 let mut selected = process
                     .arguments

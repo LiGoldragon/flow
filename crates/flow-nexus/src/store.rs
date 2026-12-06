@@ -11,8 +11,10 @@ use crate::store::force_assign::{DescribesAssignmentTable, PlacesForcedSeats};
 use crate::test_faults;
 pub(crate) mod address_hold;
 pub(crate) mod codex_bindings;
+pub(crate) mod codex_server_pin;
 pub(crate) mod responder_authority;
 use codex_bindings::PublishesCodexBindings;
+use codex_server_pin::{CodexServerPin, DescribesCodexServerPin};
 use responder_authority::{
     DescribesResponderAuthority, ResponderAuthority, StagesResponderAuthority,
 };
@@ -350,6 +352,7 @@ const RUNNING_TABLES: &[&str] = &[
     "flow_nexus_flow_events",
     "flow_nexus_native_owner_proofs",
     responder_authority::TABLE,
+    codex_server_pin::TABLE,
     "flow_nexus_flow_context_sizes",
     "flow_nexus_address_holds",
     "flow_nexus_launch_opened_threads",
@@ -1748,6 +1751,8 @@ pub enum StoreError {
     NotConfigured,
     #[error("a Codex model names both the stable and the next endpoint")]
     CodexModelsOverlap,
+    #[error("{0}")]
+    CodexServerUnserved(crate::codex::CodexServerUnserved),
     #[error("the leave-out {0:?} is not a feature of the harness its permaflow runs on")]
     UnknownFeature(signal_flow::LeaveOut),
     #[error("no permaflow is declared at {0:?}")]
@@ -1878,6 +1883,7 @@ pub struct FlowStore {
     flows: TableReference<FlowRecord>,
     native_owner_proofs: TableReference<NativeOwnerProofRecord>,
     codex_responder_authority: TableReference<ResponderAuthority>,
+    codex_server_pins: TableReference<CodexServerPin>,
     state: TableReference<FlowStoreState>,
     metaflows: TableReference<StoredMetaflow>,
     down_permaflows: TableReference<down::DownRecord>,
@@ -2749,6 +2755,7 @@ impl OpensFlowStore for FlowStore {
         );
         let native_owner_proofs_descriptor = NativeOwnerProofRecord::descriptor();
         let responder_authority_descriptor = ResponderAuthority::descriptor();
+        let codex_server_pin_descriptor = CodexServerPin::descriptor();
         let state_descriptor = FlowStoreState::descriptor();
         let metaflows_descriptor = <FlowStore as DescribesMetaflowTable>::metaflow_descriptor();
         let metaflow_processes_descriptor = TableDescriptor::<StoredMetaflowProcess>::new(
@@ -2858,6 +2865,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&flows_descriptor)
                 .with_family(&native_owner_proofs_descriptor)
                 .with_family(&responder_authority_descriptor)
+                .with_family(&codex_server_pin_descriptor)
                 .with_family(&metaflows_descriptor)
                 .with_family(&metaflow_processes_descriptor)
                 .with_family(&metaflow_locks_descriptor)
@@ -3008,6 +3016,7 @@ impl OpensFlowStore for FlowStore {
         let flows = engine.register_table(flows_descriptor)?;
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
         let codex_responder_authority = engine.register_table(responder_authority_descriptor)?;
+        let codex_server_pins = engine.register_table(codex_server_pin_descriptor)?;
         FlowStoreState::upgrade(&mut engine)?;
         let state = engine.register_table(state_descriptor)?;
         let metaflows = engine.register_table(metaflows_descriptor)?;
@@ -3114,6 +3123,7 @@ impl OpensFlowStore for FlowStore {
             flows,
             native_owner_proofs,
             codex_responder_authority,
+            codex_server_pins,
             state,
             metaflows,
             down_permaflows,
@@ -3229,6 +3239,7 @@ impl OpensFlowStore for FlowStore {
         ))?;
         let native_owner_proofs = engine.register_table(NativeOwnerProofRecord::descriptor())?;
         let codex_responder_authority = engine.register_table(ResponderAuthority::descriptor())?;
+        let codex_server_pins = engine.register_table(CodexServerPin::descriptor())?;
         let state = engine.register_table(TableDescriptor::new(
             FLOW_STATE_TABLE_NAME,
             FamilyName::new("flow-nexus-state"),
@@ -3410,6 +3421,7 @@ impl OpensFlowStore for FlowStore {
             flows,
             native_owner_proofs,
             codex_responder_authority,
+            codex_server_pins,
             state,
             metaflows,
             down_permaflows,
@@ -4762,6 +4774,12 @@ impl ReservesLaunchAttempt for FlowStore {
             origin,
         }
         .attempt();
+        // The server is chosen once, before the attempt exists: a pin with
+        // no attempt is never read, an attempt is never without its pin.
+        {
+            use codex_server_pin::PinsCodexLaunches;
+            self.pin_codex_launch(launch)?;
+        }
         self.engine.assert(Assertion::new(
             self.launch_attempts,
             StoredLaunchAttempt {
@@ -6646,6 +6664,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             responder_authority::TABLE => {
                 (responder_authority::FAMILY, responder_authority::SCHEMA)
             }
+            codex_server_pin::TABLE => (codex_server_pin::FAMILY, codex_server_pin::SCHEMA),
             "flow_nexus_native_owner_proofs" => (
                 "flow-nexus-native-owner-proof",
                 "flow-nexus-native-owner-proof-v1",
@@ -6920,6 +6939,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == unbegun_launch::TABLE
                     || *name == current_seat::TABLE
                     || *name == responder_authority::TABLE
+                    || *name == codex_server_pin::TABLE
                     || *name == force_assign::TABLE
                     || *name == force_assign::REVOKED_TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE
@@ -7983,19 +8003,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 use crate::herdr::DeclaresHerdr;
                 if crate::herdr::NamedHerdr::from_nexus(&nexus).is_none() {
                     return Err(StoreError::HerdrPlacementRefused);
-                }
-                if nexus
-                    .first_codex_endpoint
-                    .model_name_vector
-                    .iter()
-                    .any(|model| {
-                        nexus
-                            .second_codex_endpoint
-                            .model_name_vector
-                            .contains(model)
-                    })
-                {
-                    return Err(StoreError::CodexModelsOverlap);
                 }
                 FlowStore::replace_configuration_family(
                     engine,
@@ -13992,5 +13999,180 @@ mod tests {
                 .delivery_snapshot_vector
                 .is_empty()
         );
+    }
+
+    /// Sets the Codex server a next launch takes: the Nexus's default, which
+    /// a faculty with no server of its own follows.
+    fn want_codex_server(
+        store: &FlowStore,
+        _address: &signal_flow::Address,
+        server: Option<flow_ethos::CodexServer>,
+    ) {
+        store
+            .configure_change(meta_signal_flow::ConfigurationChange::DefaultCodexServer(
+                server,
+            ))
+            .expect("the default Codex server configured");
+    }
+
+    #[test]
+    fn a_codex_launch_is_pinned_to_its_server_and_a_thread_keeps_it_across_a_change() {
+        use super::codex_server_pin::{PinsCodexLaunches, ReadsCodexPlacement};
+        use crate::codex::CodexPlacement;
+        use flow_ethos::CodexServer;
+        let fixture = StoreFixture::new();
+        let store = fixture.store();
+        // Both servers list the model, so only a chosen server places it.
+        let mut runtime = store.runtime_configuration().unwrap();
+        for endpoint in [&mut runtime.stable_codex.0, &mut runtime.next_codex.0] {
+            endpoint
+                .model_name_vector
+                .push(flow_ethos::ModelName("gpt-6-luna".into()));
+        }
+        store.configure_runtime(runtime).unwrap();
+        let bound = |request: &str, flow: &str, server: Option<CodexServer>| {
+            let mut launch = fixture.composed_launch(request, &"2".repeat(64));
+            launch.launch_profile.model_name = flow_ethos::ModelName("gpt-6-luna".into());
+            want_codex_server(&store, &launch.launch_profile.address, server);
+            assert!(matches!(
+                store.reserve_launch_attempt(&launch, fixture.origin()).unwrap(),
+                LaunchAttemptReservation::Reserved(_)
+            ));
+            store
+                .record_native_launch_intent(NativeLaunchIntent {
+                    launch_request_id: launch.launch_profile.launch_request_id.clone(),
+                    prompt_sha256: launch.first_prompt_payload.prompt_sha256.clone(),
+                    harness_kind: HarnessKind::Codex,
+                    model_name: launch.launch_profile.model_name.clone(),
+                    effort: launch.launch_profile.effort.clone(),
+                    system_prompt_sha256: launch.system_prompt.system_prompt_sha256.clone(),
+                    prompt_sha256_vector: vec![launch.first_prompt_payload.prompt_sha256.clone()],
+                })
+                .unwrap();
+            assert!(
+                store
+                    .record_native_launch_binding(NativeLaunchBinding {
+                        launch_request_id: launch.launch_profile.launch_request_id.clone(),
+                        flow_id: flow_ethos::FlowId(flow.into()),
+                        native_session_id: signal_flow::NativeSessionId(format!("{flow}-thread")),
+                        harness_kind: HarnessKind::Codex,
+                        herdr_pane_binding: fixture.pane(request),
+                    })
+                    .unwrap()
+            );
+            launch
+        };
+        let server = |placement: CodexPlacement| match placement {
+            CodexPlacement::Pinned(pinned) => Some(pinned.server),
+            CodexPlacement::ByModel => None,
+        };
+        // Across: the thread launched with Second runs on Second.
+        let across = bound("codex-across", "a1c055", Some(CodexServer::Second));
+        assert_eq!(
+            server(store.codex_placement_of_launch("codex-across").unwrap()),
+            Some(CodexServer::Second)
+        );
+        // Back: the faculty's server is changed and its successor launched;
+        // the successor runs on First, the predecessor still on Second.
+        bound("codex-back", "ba0c4e", Some(CodexServer::First));
+        assert_eq!(
+            server(store.codex_placement_of_flow("ba0c4e").unwrap()),
+            Some(CodexServer::First)
+        );
+        assert_eq!(
+            server(store.codex_placement_of_flow("a1c055").unwrap()),
+            Some(CodexServer::Second)
+        );
+        // A launch already pinned keeps its pin, whatever is chosen since.
+        store.pin_codex_launch(&across).unwrap();
+        assert_eq!(
+            server(store.codex_placement_of_launch("codex-across").unwrap()),
+            Some(CodexServer::Second)
+        );
+        // A thread no pin names, as every thread before pins, is placed by
+        // its model.
+        assert_eq!(
+            store.codex_placement_of_flow("0ld5ea").unwrap(),
+            CodexPlacement::ByModel
+        );
+        // With no server chosen, a model both list is refused before
+        // anything is reserved, never guessed onto either server.
+        let mut unchosen = fixture.composed_launch("codex-unchosen", &"3".repeat(64));
+        unchosen.launch_profile.model_name = flow_ethos::ModelName("gpt-6-luna".into());
+        want_codex_server(&store, &unchosen.launch_profile.address, None);
+        assert!(matches!(
+            store.reserve_launch_attempt(&unchosen, fixture.origin()),
+            Err(super::StoreError::CodexServerUnserved(
+                crate::codex::CodexServerUnserved::Ambiguous(_)
+            ))
+        ));
+        assert!(store.launch_attempt("codex-unchosen").unwrap().is_none());
+    }
+
+    /// A thread pinned to Second, whose slot is then declared with another
+    /// app-server: the pin keeps the endpoint it was made with, and the
+    /// thread is refused there rather than carried to the new one.
+    #[test]
+    fn a_pinned_thread_is_refused_after_its_slot_is_declared_with_another_endpoint() {
+        use super::codex_server_pin::{PinsCodexLaunches, ReadsCodexPlacement};
+        use crate::codex::{
+            CodexAdapterUnavailable, CodexEndpoints, CodexPlacement, CodexUnplaced,
+            SelectsCodexEndpoint,
+        };
+        use flow_ethos::CodexServer;
+        let fixture = StoreFixture::new();
+        let store = fixture.store();
+        let mut launch = fixture.composed_launch("codex-moved", &"5".repeat(64));
+        // gpt-6-astra is listed by the second server alone.
+        launch.launch_profile.model_name = flow_ethos::ModelName("gpt-6-astra".into());
+        launch.harness_kind = HarnessKind::Codex;
+        want_codex_server(&store, &launch.launch_profile.address, Some(CodexServer::Second));
+        store.pin_codex_launch(&launch).unwrap();
+        let CodexPlacement::Pinned(pinned) = store.codex_placement_of_launch("codex-moved").unwrap()
+        else {
+            panic!("the launch is pinned")
+        };
+        let before = CodexEndpoints::from(&store.runtime_configuration().unwrap());
+        assert!(
+            before
+                .endpoint_for(&CodexPlacement::Pinned(pinned.clone()), "gpt-6-astra")
+                .is_ok()
+        );
+        let mut runtime = store.runtime_configuration().unwrap();
+        runtime.next_codex.0.control_socket_path =
+            flow_ethos::ControlSocketPath("/run/another-codex.sock".into());
+        store.configure_runtime(runtime).unwrap();
+        let after = CodexEndpoints::from(&store.runtime_configuration().unwrap());
+        assert_eq!(
+            store.codex_placement_of_launch("codex-moved").unwrap(),
+            CodexPlacement::Pinned(pinned.clone())
+        );
+        assert!(matches!(
+            after.endpoint_for(&CodexPlacement::Pinned(pinned), "gpt-6-astra"),
+            Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
+                CodexServer::Second
+            )))
+        ));
+        want_codex_server(&store, &launch.launch_profile.address, None);
+    }
+
+    #[test]
+    fn a_chosen_codex_server_that_does_not_list_the_model_refuses_the_reservation() {
+        use flow_ethos::CodexServer;
+        let fixture = StoreFixture::new();
+        let store = fixture.store();
+        let mut launch = fixture.composed_launch("codex-unlisted", &"4".repeat(64));
+        // gpt-6-astra is listed by the second server alone.
+        launch.launch_profile.model_name = flow_ethos::ModelName("gpt-6-astra".into());
+        want_codex_server(&store, &launch.launch_profile.address, Some(CodexServer::First));
+        let refused = store.reserve_launch_attempt(&launch, fixture.origin());
+        want_codex_server(&store, &launch.launch_profile.address, None);
+        assert!(matches!(
+            refused,
+            Err(super::StoreError::CodexServerUnserved(
+                crate::codex::CodexServerUnserved::Unlisted(CodexServer::First, _)
+            ))
+        ));
+        assert!(store.launch_attempt("codex-unlisted").unwrap().is_none());
     }
 }

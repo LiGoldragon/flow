@@ -2,12 +2,11 @@
 //! observed thread in a native responder.
 use crate::codex::{
     CodexAdapter, OpensCodexStatusConnection, ReadsThreadStanding, ReceivesCodexStatusCues,
-    ResponderSignal, SelectsCodexEndpoint, SubscriptionEnd,
+    ResponderSignal, SubscriptionEnd,
 };
 use crate::codex_authority::ReadsCodexAuthority;
 use crate::event_wait::{AnnouncesOnce, AwaitsDescriptors, NameWatch, WatchesName};
 use crate::generated::memory::SeatStanding;
-use crate::live::HoldsLiveValue;
 use crate::send_tool::AwaitsAppServerSocket;
 use crate::socket_link::{ObservesSocketLinks, RetargetsExistingLink};
 use crate::store::metaflow::SleepsMetaflows;
@@ -186,11 +185,12 @@ impl PlansCodexObservations for RunningNexus {
             return None;
         };
         let role = self.store.role(&node.flow_id.0).ok()??;
-        let adapter = self
-            .codex_endpoints
-            .current()
-            .adapter_for(&role.model_name.0)
-            .ok()?;
+        let adapter = crate::codex::PlacesCodexThreads::flow_codex_adapter(
+            self,
+            &node.flow_id.0,
+            &role.model_name.0,
+        )
+        .ok()?;
         (observed.endpoint_path.0 == adapter.socket).then_some(adapter)
     }
 

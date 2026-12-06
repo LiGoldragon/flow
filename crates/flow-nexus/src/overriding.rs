@@ -23,7 +23,6 @@
 //! and then its harness is closed.
 
 use crate::RunningNexus;
-use crate::codex::SelectsCodexEndpoint;
 use crate::delivery::lease::LeasesPanes;
 use crate::generated::memory::{Cause, Moment, Transition};
 use crate::generated::operation::{Operation, Outcome, Record_Data};
@@ -32,7 +31,6 @@ use crate::generated::overriding::{
     InterruptsRunningTurns, RemembersOverrides, Seat, Subject, Transitioned, TurnInterruption,
 };
 use crate::herdr::pane::{Interruption, NamesKeys, PaneAgent, WritesPane};
-use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::reminding::CountsUnixSeconds;
 use crate::store::delivery::{RecordsDeliveries, SelectsHarnessProfile};
@@ -173,9 +171,11 @@ impl InterruptsRunningTurns for RunningNexus {
                     Ok(None) => return TurnInterruption::Rested,
                     Err(error) => return TurnInterruption::StoreRefused(error.to_string()),
                 };
-                self.codex_endpoints
-                    .current()
-                    .adapter_for(&model.0)
+                crate::codex::PlacesCodexThreads::flow_codex_adapter(
+                    self,
+                    &seat.flow_id.0,
+                    &model.0,
+                )
                     .and_then(|adapter| {
                         adapter.interrupt_thread(CodexThread(node.session_id.0.clone()))
                     })

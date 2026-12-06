@@ -1,8 +1,6 @@
 //! Native responder authority and read-only observation are independent.
 use crate::{
     RunningNexus,
-    codex::SelectsCodexEndpoint,
-    live::HoldsLiveValue,
     socket_link::{ObservesSocketLinks, RetargetsExistingLink},
     store::{
         ReadsFlowRoles, StoreError, responder_authority::KnowsCodexResponderAuthority,
@@ -38,9 +36,7 @@ impl ReadsCodexAuthority for RunningNexus {
         {
             return None;
         }
-        self.codex_endpoints
-            .current()
-            .adapter_for(model)
+        crate::codex::PlacesCodexThreads::flow_codex_adapter(self, &node.flow_id.0, model)
             .ok()
             .map(|adapter| EndpointPath(adapter.socket))
     }
@@ -52,11 +48,11 @@ impl ReadsCodexAuthority for RunningNexus {
         let Some(role) = self.store.role(&node.flow_id.0)? else {
             return Ok(false);
         };
-        let Ok(adapter) = self
-            .codex_endpoints
-            .current()
-            .adapter_for(&role.model_name.0)
-        else {
+        let Ok(adapter) = crate::codex::PlacesCodexThreads::flow_codex_adapter(
+            self,
+            &node.flow_id.0,
+            &role.model_name.0,
+        ) else {
             return Ok(false);
         };
         self.store
@@ -67,11 +63,12 @@ impl ReadsCodexAuthority for RunningNexus {
         let Some(role) = self.store.role(&node.flow_id.0)? else {
             return Ok(false);
         };
-        if !self
-            .codex_endpoints
-            .current()
-            .adapter_for(&role.model_name.0)
-            .is_ok_and(|adapter| adapter.socket == socket)
+        if !crate::codex::PlacesCodexThreads::flow_codex_adapter(
+            self,
+            &node.flow_id.0,
+            &role.model_name.0,
+        )
+        .is_ok_and(|adapter| adapter.socket == socket)
         {
             return Ok(false);
         }

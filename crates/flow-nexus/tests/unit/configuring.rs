@@ -502,21 +502,30 @@ fn a_subscription_sees_the_configuration_as_it_changes() {
     });
 }
 
+/// A model both Codex servers list is served by either: the thread's chosen
+/// server places it.
 #[test]
-fn a_refused_declaration_changes_nothing() {
+fn one_model_on_both_codex_servers_is_configured() {
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
-    let before = snapshot(&nexus);
-    let rows = other_rows(&nexus);
     let mut overlapping = ConfiguredStore::nexus(&fixture.defaults, &[SOL, LUNA], 45);
     overlapping
         .second_codex_endpoint
         .model_name_vector
         .push(flow_ethos::ModelName(LUNA.to_owned()));
     assert_eq!(
-        configure(&nexus, ConfigurationChange::Nexus(overlapping)),
-        MetaResponse::ConfigureRefused(ConfigureRefusal::CodexModelsOverlap)
+        configure(&nexus, ConfigurationChange::Nexus(overlapping.clone())),
+        MetaResponse::Configured(ConfigurationChange::Nexus(overlapping.clone()))
     );
+    assert_eq!(snapshot(&nexus).configured_nexus.0, overlapping);
+}
+
+#[test]
+fn a_refused_declaration_changes_nothing() {
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let before = snapshot(&nexus);
+    let rows = other_rows(&nexus);
     // One key named twice is not a family.
     let model = |native: &str| ConfigureModel {
         model: Model::Sol,

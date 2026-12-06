@@ -317,7 +317,11 @@ impl VerifiesExistingBinding for crate::herdr::HerdrCli {
             }
             (None, HarnessKind::Codex) => {
                 let proven = self
-                    .native_transcript_root(&HarnessKind::Codex, &binding.model_name.0)
+                    .native_transcript_root(
+                        &HarnessKind::Codex,
+                        &binding.flow_id.0,
+                        &binding.model_name.0,
+                    )
                     .ok()
                     .and_then(|root| root.canonicalize().ok())
                     .is_some_and(|root| {

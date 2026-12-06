@@ -36,8 +36,7 @@
 use crate::assignment_authority::StewardsAddressAuthority;
 use crate::caller::NamesRootThread;
 use crate::codex::{
-    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SelectsCodexEndpoint,
-    SubscribesThread, SubscriptionEnd, ThreadConnection, ThreadSubscription,
+    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread, SubscriptionEnd, ThreadConnection, ThreadSubscription,
 };
 use crate::codex_turns::{
     ReadsLedgerEvents, ReadsThreadCut, SettlesRestingCodexSeats, TracksCodexTurns,
@@ -1617,11 +1616,12 @@ impl KeepsSendToolResponders for SendToolResponders {
                 .ok()
                 .flatten()
                 .and_then(|role| {
-                    nexus
-                        .codex_endpoints
-                        .current()
-                        .adapter_for(&role.model_name.0)
-                        .ok()
+                    crate::codex::PlacesCodexThreads::flow_codex_adapter(
+                        nexus,
+                        &node.flow_id.0,
+                        &role.model_name.0,
+                    )
+                    .ok()
                 });
             match adapter {
                 Some(adapter) => {

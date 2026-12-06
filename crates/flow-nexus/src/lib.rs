@@ -1542,12 +1542,11 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .model_names
             .first()
             .ok_or(())
-            .and_then(|model| {
-                nexus
-                    .codex_endpoints
-                    .current()
-                    .adapter_for(model)
-                    .map_err(|_| ())
+            .map(|model| {
+                // The reset is redeemed on the second server, as before the
+                // switch (direction zfta: a reset is to name its own server).
+                let endpoints = nexus.codex_endpoints.current();
+                endpoints.adapter_of(endpoints.endpoint_at(&flow_ethos::CodexServer::Second), model)
             })
             .and_then(|adapter| adapter.consume_reset_credit(reset_request).map_err(|_| ()))
             .map_err(|()| {
@@ -2784,6 +2783,7 @@ impl OpensPlacedNexus for RunningNexus {
         let herdr = herdr::HerdrCli::default()
             .with_source_root(&configured.source_root)
             .with_codex_endpoints(configured.codex_endpoints.clone())
+            .with_codex_placements(store.clone())
             .with_harness_hook(&harness_hook)
             .with_harness_hook_events(harness_hook_events)
             .with_ordinary_socket(&ordinary_socket);
@@ -2883,12 +2883,6 @@ impl From<&meta_signal_flow::ConfigurationSnapshot> for ConfiguredRunner {
         use herdr::DeclaresHerdr;
         let runtime = store::RuntimeConfiguration::from(&snapshot.configured_nexus.0);
         let codex_endpoints = CodexEndpoints::from(&runtime);
-        let overlap = codex_endpoints.overlapping_models();
-        if !overlap.is_empty() {
-            eprintln!(
-                "flow-nexus: models selected by both Codex endpoints are unavailable: {overlap:?}"
-            );
-        }
         Self {
             codex_endpoints,
             source_root: PathBuf::from(&runtime.source_root.0),

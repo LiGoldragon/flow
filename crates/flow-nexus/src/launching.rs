@@ -2811,7 +2811,7 @@ impl CleansOpenedCodexLaunches for RunningNexus {
         model: &str,
         replay: bool,
     ) -> Option<signal_flow::OpenedThread> {
-        use crate::codex::{AccountsOpenedThread, SelectsCodexEndpoint};
+        use crate::codex::AccountsOpenedThread;
         use crate::send_tool::RefusesInterruptedCalls;
         let request = &cleanup.launch_request_id.0;
         let thread = &cleanup.native_session_id.0;
@@ -2823,7 +2823,8 @@ impl CleansOpenedCodexLaunches for RunningNexus {
         }
         let mut account = None;
         if cleanup.step(CleanupPart::Thread) == CleanupStep::Pending
-            && let Ok(adapter) = self.codex_endpoints.current().adapter_for(model)
+            && let Ok(adapter) =
+                crate::codex::PlacesCodexThreads::launch_codex_adapter(self, request, model)
         {
             if replay {
                 let answered = self.refuse_interrupted_calls(thread, &adapter);

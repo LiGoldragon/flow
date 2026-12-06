@@ -9,7 +9,6 @@
 
 use super::{DecodesFlowClaim, FlowClaim, HerdrCli, claude_paste};
 use crate::codex::NamesBoundCodexThread;
-use crate::codex::SelectsCodexEndpoint;
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply, SpeaksHarness};
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeCommandLine, ClaudeEnvironment, ClaudeSessionStart,
@@ -178,10 +177,11 @@ impl ResumesHarness for HerdrCli {
                 None,
                 harness_arguments,
             ),
+            // The resumed thread stays on the server it was pinned to.
             HarnessKind::Codex => self.spawn_native_harness(
                 launch,
                 pane,
-                None,
+                Some(flow_id),
                 ClaudeSession::Attached(native_session_id.to_owned()),
                 None,
                 harness_arguments,
@@ -875,19 +875,20 @@ impl CapturesTranscripts for HerdrCli {
         model_name: Option<&str>,
     ) -> Result<(PathBuf, Metadata, Vec<PathBuf>), TranscriptRefusal> {
         self.verify_native_target(pane, native_session_id, harness)?;
-        let codex_endpoints = self.codex_endpoints.current();
-        let root =
-            match harness {
-                HarnessKind::Codex => {
-                    &codex_endpoints
-                        .endpoint_for(model_name.ok_or_else(|| {
-                            "Codex transcript selection requires a model".to_owned()
-                        })?)
-                        .map_err(|error| error.to_string())?
-                        .transcript_root
-                }
-                HarnessKind::Claude => &self.claude_transcript_root,
-            };
+        let root = match harness {
+            HarnessKind::Codex => {
+                use crate::codex::PlacesCodexThreads;
+                self.launch_codex_endpoint(
+                    &pane.launch_request_id.0,
+                    model_name.ok_or_else(|| {
+                        "Codex transcript selection requires a model".to_owned()
+                    })?,
+                )
+                .map_err(|error| error.to_string())?
+                .transcript_root
+            }
+            HarnessKind::Claude => self.claude_transcript_root.clone(),
+        };
         let canonical_root = root.canonicalize().map_err(|error| {
             format!("configured native transcript root is unavailable: {error}")
         })?;
@@ -1811,10 +1812,11 @@ impl TitlesNativeFlow for HerdrCli {
         let title = launch.launch_profile.native_title(&binding.flow_id.0)?;
         match binding.harness_kind {
             HarnessKind::Claude => self.title_claude_session(binding, &title)?,
-            HarnessKind::Codex => self
-                .codex_endpoints
-                .current()
-                .adapter_for(&launch.launch_profile.model_name.0)
+            HarnessKind::Codex => crate::codex::PlacesCodexThreads::launch_codex_adapter(
+                self,
+                    &launch.launch_profile.launch_request_id.0,
+                    &launch.launch_profile.model_name.0,
+                )
                 .and_then(|adapter| {
                     adapter.name_bound_thread(&binding.native_session_id.0, title.as_str())
                 })
@@ -2141,11 +2143,16 @@ impl SpawnsNativeHarness for HerdrCli {
         // The program Herdr types first: Herdr's own name for the kind, or
         // the configured Codex client.
         let mut program = launch.harness_kind.expected_harness().to_owned();
-        let codex_endpoints = self.codex_endpoints.current();
+        // A fresh Codex launch runs on the server its reservation pinned; a
+        // resumed thread, named by its FlowId, on the server it runs on.
         let codex_endpoint = if launch.harness_kind == HarnessKind::Codex {
-            let endpoint = codex_endpoints
-                .endpoint_for(&launch.launch_profile.model_name.0)
-                .map_err(|error| error.to_string())?;
+            use crate::codex::PlacesCodexThreads;
+            let model = &launch.launch_profile.model_name.0;
+            let endpoint = match reserved {
+                Some(flow_id) => self.flow_codex_endpoint(flow_id, model),
+                None => self.launch_codex_endpoint(&launch.launch_profile.launch_request_id.0, model),
+            }
+            .map_err(|error| error.to_string())?;
             if !endpoint.client_path.is_absolute() || !Path::new(&endpoint.socket).is_absolute() {
                 return Err("configured Codex client and socket must be absolute"
                     .to_owned()
@@ -3453,6 +3460,68 @@ printf '%s\n' "$alias"
             .lines()
             .map(|line| serde_json::from_str(line).expect("a JSON request line"))
             .collect()
+    }
+
+    /// A placement reader that pins every launch and thread to one endpoint.
+    struct PinnedEverywhere(crate::codex::CodexPlacement);
+
+    impl crate::store::codex_server_pin::ReadsCodexPlacement for PinnedEverywhere {
+        fn codex_placement_of_launch(
+            &self,
+            _: &str,
+        ) -> Result<crate::codex::CodexPlacement, crate::store::StoreError> {
+            Ok(self.0.clone())
+        }
+
+        fn codex_placement_of_flow(
+            &self,
+            _: &str,
+        ) -> Result<crate::codex::CodexPlacement, crate::store::StoreError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn a_pinned_codex_launch_attaches_its_tui_to_the_pinned_server_whatever_lists_the_model() {
+        use crate::herdr::ConfiguresHerdrCli;
+        let launch = launch(HarnessKind::Codex);
+        let agent_name = launch.launch_agent_name();
+        let (root, adapter) = fixture_herdr(
+            "codex",
+            "12345678-1234-4abc-8def-123456789abc",
+            "1234567812344abc8def123456789abc",
+            &agent_name,
+        );
+        // model-current is listed by the first server alone.
+        let next = {
+            use crate::live::HoldsLiveValue;
+            adapter.codex_endpoints.current().next.clone()
+        };
+        let pinned = crate::codex::CodexPlacement::Pinned(crate::codex::PinnedCodexEndpoint {
+            server: flow_ethos::CodexServer::Second,
+            client_path: next.client_path,
+            home: next.home,
+            socket: next.socket,
+        });
+        let adapter =
+            adapter.with_codex_placements(std::sync::Arc::new(PinnedEverywhere(pinned)));
+        let workspace = tempfile::tempdir().expect("metaflow workspace");
+        let pane = adapter
+            .create_launch_pane_in(&launch, workspace.path())
+            .expect("created pane in metaflow workspace");
+        adapter
+            .start_native_harness(&launch, &pane, None)
+            .expect("started the pinned Codex client");
+        let calls = fs::read_to_string(root.path().join("calls")).expect("launch calls");
+        let start = calls
+            .lines()
+            .find(|line| line.contains("agent start"))
+            .expect("agent start call");
+        assert!(start.contains("--executable /fixture/codex-next"), "{start}");
+        assert!(
+            start.contains("-- --remote unix:///tmp/next-codex.sock --model model-current"),
+            "{start}"
+        );
     }
 
     #[test]

@@ -4508,6 +4508,300 @@ fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_noth
     setup.shows_thread_start_then_agent_start_then_turn_start(started.join().unwrap());
 }
 
+/// Sets the Codex server the next launch takes, through
+/// Configure.DefaultCodexServer: the address has no faculty server of its
+/// own, so it follows the default.
+fn choose_codex_server(fixture: &NexusFixture, server: Option<flow_ethos::CodexServer>) {
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::DefaultCodexServer(
+            server,
+        ))
+        .expect("the default Codex server configured");
+}
+
+/// Everything TakeDown weighs before it fences a live seat, read as it
+/// stands: the address's competing effects, the seat's hold, row, birth and
+/// bound process, and what Herdr shows of its pane and harness process.
+fn take_down_custody(fixture: &NexusFixture, at: &Address, flow: &str) -> String {
+    use crate::herdr::ReadsHerdrPanes;
+    use crate::restarting::{FindsSeatProcesses, ReadsRestartCustody};
+    use crate::store::address_hold::HoldsLaunchAddress;
+    use crate::store::down::RecordsDown;
+    use crate::store::fresh_launch::TracksFreshLaunches;
+    use crate::store::restart::RecordsRestarts;
+    use crate::waking::HoldsWakingMetaflows;
+    let nexus = &fixture.nexus;
+    let store = &nexus.store;
+    let node = store.flow_node(flow).ok().flatten();
+    let route = node.as_ref().and_then(|node| match &node.herdr_route_selection {
+        HerdrRouteSelection::Available(route) => Some(route.clone()),
+        _ => None,
+    });
+    let shown = match (&node, &route) {
+        (Some(node), Some(route)) => Some(nexus.herdr.harness_process(route, &node.session_id.0)),
+        _ => None,
+    };
+    let foreground = route
+        .as_ref()
+        .map(|route| format!("{:?}", nexus.herdr.foreground_processes(route)));
+    format!(
+        "restarting={} refreshing={} unresolved_restart={:?} fresh_cohort={:?} \
+         competing_launch={:?} address_hold={:?} down={:?} metaflow={:?} \
+         node_session={:?} lifecycle={:?} route={route:?} birth={:?} bound={:?} \
+         shown={shown:?} foreground={foreground:?} presence={:?}",
+        nexus.restarting.is_waking(at),
+        nexus.refreshing.is_waking(at),
+        nexus.unresolved_restart_at(at).ok(),
+        store.fresh_cohort(at).ok().map(|cohort| cohort.is_some()),
+        store.down_has_competing_launch(at).ok(),
+        store.address_hold(flow).ok().map(|hold| hold.is_some()),
+        store.down(at).ok().map(|down| down.is_some()),
+        store.metaflow(at).ok().flatten().map(|metaflow| metaflow.state),
+        node.as_ref().map(|node| node.session_id.0.clone()),
+        node.as_ref().map(|node| node.flow_lifecycle.clone()),
+        store.seat_birth(flow).ok().flatten().map(|birth| birth.process),
+        store.bound_process(at).ok().flatten(),
+        node.as_ref().map(|node| nexus.herdr.pane_presence(node)),
+    )
+}
+
+/// Declares the two Codex servers as the fixture's live endpoints hold
+/// them, so the store that pins a launch sees the servers the launch uses.
+fn declare_live_codex_servers(fixture: &NexusFixture) {
+    use crate::store::SeedsConfiguration;
+    let endpoints = fixture.nexus.codex_endpoints.current();
+    let declared = |endpoint: &crate::codex::CodexEndpoint| flow_ethos::CodexEndpoint {
+        client_path: flow_ethos::ClientPath(endpoint.client_path.to_string_lossy().into_owned()),
+        home: flow_ethos::Home(endpoint.home.to_string_lossy().into_owned()),
+        control_socket_path: flow_ethos::ControlSocketPath(endpoint.socket.clone()),
+        model_name_vector: endpoint
+            .model_names
+            .iter()
+            .cloned()
+            .map(flow_ethos::ModelName)
+            .collect(),
+    };
+    let settings = crate::store::DefaultConfiguration {
+        home: fixture.directory.path().join("home"),
+        runtime_directory: fixture.directory.path().join("runtime"),
+    }
+    .configuration();
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::Nexus(
+            meta_signal_flow::ConfigureNexus {
+                source_root: flow_ethos::SourceRoot(
+                    fixture.directory.path().to_string_lossy().into_owned(),
+                ),
+                first_codex_endpoint: declared(&endpoints.stable),
+                second_codex_endpoint: declared(&endpoints.next),
+                harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
+                meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
+                    settings.message_nexus_path.clone(),
+                )),
+                message_nexus_binary_option: Some(flow_ethos::MessageNexusBinary(
+                    "/fixture/message-nexus".into(),
+                )),
+                curriculum_nexus_path: meta_signal_flow::CurriculumNexusPath(
+                    "/fixture/curriculum.sock".into(),
+                ),
+                lease: flow_ethos::Lease(30),
+                presentation_prompt_option: None,
+                herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
+                herdr_config_root: meta_signal_flow::HerdrConfigRoot(
+                    fixture
+                        .directory
+                        .path()
+                        .join("herdr-config")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+            },
+        ))
+        .expect("both Codex servers declared");
+}
+
+/// One thread moved across the two Codex servers and back. Both servers
+/// list its model, so only the chosen server decides where it goes. Its
+/// first flow is launched on the second server: that app-server alone
+/// opens and starts the thread, and the TUI attaches to its socket. Taken
+/// down and started again with the first server chosen, the successor
+/// opens on the first app-server and its TUI attaches there, while the
+/// first flow stays pinned to the second.
+#[test]
+fn a_codex_thread_moves_to_the_second_server_and_back() {
+    use super::send_tool::ReadsClientFrames;
+    use crate::Dispatches;
+    use crate::herdr::ConfiguresHerdrCli;
+    use crate::store::codex_server_pin::ReadsCodexPlacement;
+    use crate::codex::CodexPlacement;
+    use flow_ethos::CodexServer;
+    use signal_flow::{Input, Output};
+    let mut fixture = NexusFixture::new();
+    ended_claude(&fixture);
+    let recipient = address(Model::Sol);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let setup = fixture.first_turn_send(recipient);
+    // Herdr as it is: its snapshot lists the panes, and a pane closed is
+    // gone with the TUI that ran in it. Without that, TakeDown cannot prove
+    // the across flow's pane closed and its harness ended, and refuses.
+    fs::write(setup.world.state.join("restart-world"), "").unwrap();
+    fs::remove_file(setup.world.state.join("first-call")).unwrap();
+    let at = setup.sender.address.clone();
+    // The way back is Start of the address, which launches what the
+    // address declares: the permaflow is declared, as a living one is.
+    maintain_without_prompt(&fixture, at.clone());
+    let root = fixture.directory.path().to_path_buf();
+    let first_state = setup.world.state.clone();
+
+    // The second server: the same app-server, keeping its own state.
+    let second_state = root.join("second-world");
+    fs::create_dir_all(&second_state).unwrap();
+    let second_app_server = root.join("second-codex");
+    FixtureExecutable {
+        path: second_app_server.clone(),
+    }
+    .install(
+        &fs::read_to_string(root.join("fresh-codex")).unwrap().replace(
+            &first_state.display().to_string(),
+            &second_state.display().to_string(),
+        ),
+    );
+    let second_socket = root.join("second-codex.sock").to_string_lossy().into_owned();
+    {
+        let endpoints = fixture.nexus.codex_endpoints.edit();
+        endpoints.next.client_path = second_app_server;
+        endpoints.next.socket = second_socket.clone();
+        endpoints.next.model_names = endpoints.stable.model_names.clone();
+    }
+    let first_socket = fixture.nexus.codex_endpoints.current().stable.socket.clone();
+    let endpoints = (*fixture.nexus.codex_endpoints.current()).clone();
+    let herdr = std::mem::replace(
+        &mut fixture.nexus.herdr,
+        crate::herdr::HerdrCli::at(fixture.snapshot_program.clone(), root.join("flows")),
+    );
+    fixture.nexus.herdr = herdr
+        .with_codex_endpoints(endpoints)
+        .with_codex_placements(fixture.nexus.store.clone());
+    declare_live_codex_servers(&fixture);
+    // Each server keeps its own transcripts: the across thread's rollout is
+    // under the second server's root, where its app-server writes it.
+    let second_transcripts = fixture
+        .nexus
+        .codex_endpoints
+        .current()
+        .next
+        .transcript_root
+        .clone();
+    fs::create_dir_all(&second_transcripts).unwrap();
+    let rollout = format!("rollout-{FRESH_THREAD}.jsonl");
+    fs::rename(
+        root.join("native-transcripts/codex").join(&rollout),
+        second_transcripts.join(&rollout),
+    )
+    .unwrap();
+    let methods = |state: &std::path::Path| {
+        fs::read_dir(state)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with("record-"))
+            .flat_map(|entry| entry.path().client_messages())
+            .filter_map(|frame| frame.get("method")?.as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    let attaches = |socket: &str| {
+        setup
+            .world
+            .calls()
+            .lines()
+            .filter(|line| {
+                line.contains("agent start") && line.contains(&format!("--remote unix://{socket}"))
+            })
+            .count()
+    };
+
+    // Across: the first flow on the second server.
+    choose_codex_server(&fixture, Some(CodexServer::Second));
+    let across = fixture
+        .nexus
+        .dispatch(Input::StartProfile(setup.sender.clone()));
+    let Output::Started(across) = &across else {
+        panic!("across: {across:?}; Herdr calls: {}", setup.world.calls());
+    };
+    assert_eq!(across.flow_id.0, FRESH_CODEX_FLOW);
+    let second_methods = methods(&second_state);
+    assert!(
+        second_methods.iter().any(|method| method == "thread/start")
+            && second_methods.iter().any(|method| method == "turn/start"),
+        "{second_methods:?}"
+    );
+    assert_eq!(methods(&first_state), Vec::<String>::new());
+    assert_eq!(attaches(&second_socket), 1, "{}", setup.world.calls());
+    assert_eq!(attaches(&first_socket), 0, "{}", setup.world.calls());
+
+    // Back: down, then a fresh flow on the first server.
+    let custody = take_down_custody(&fixture, &at, FRESH_CODEX_FLOW);
+    let taken = fixture.nexus.dispatch(Input::TakeDown(at.clone()));
+    assert_eq!(
+        taken,
+        Output::TakenDown(at.clone()),
+        "custody before TakeDown: {custody}; Herdr calls: {}",
+        setup.world.calls()
+    );
+    choose_codex_server(&fixture, Some(CodexServer::First));
+    // The first app-server has not been met yet.
+    assert!(!first_state.join("codex-invocations").exists());
+    fs::write(first_state.join("codex-invocations"), "0").unwrap();
+    install_codex_refusal_proof_controls(&fixture);
+    script_another_codex_thread(&fixture, &setup);
+    let back = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::StartedDry(back) = back else {
+        panic!("back: {back:?}; Herdr calls: {}", setup.world.calls());
+    };
+    assert_eq!(back.flow_id.0, NEXT_REFUSAL_FLOW);
+    assert!(
+        methods(&first_state)
+            .iter()
+            .any(|method| method == "thread/start"),
+        "{:?}",
+        methods(&first_state)
+    );
+    assert_eq!(attaches(&first_socket), 1, "{}", setup.world.calls());
+    assert_eq!(attaches(&second_socket), 1, "{}", setup.world.calls());
+    let live = fixture.nexus.codex_endpoints.current();
+    let pinned = |server: CodexServer, endpoint: &crate::codex::CodexEndpoint| {
+        CodexPlacement::Pinned(crate::codex::PinnedCodexEndpoint {
+            server,
+            client_path: endpoint.client_path.clone(),
+            home: endpoint.home.clone(),
+            socket: endpoint.socket.clone(),
+        })
+    };
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .codex_placement_of_flow(FRESH_CODEX_FLOW)
+            .unwrap(),
+        pinned(CodexServer::Second, &live.next)
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .codex_placement_of_flow(NEXT_REFUSAL_FLOW)
+            .unwrap(),
+        pinned(CodexServer::First, &live.stable)
+    );
+}
+
 /// A durable opened thread is not a crash while its exact owner is in
 /// Herdr attach. Meta.Resume may inspect other work, but cannot archive,
 /// close or settle that thread out from under the active launch.

@@ -1,7 +1,6 @@
 //! Herdr roster validation for durable Flow routes.
 
 use crate::claude::{ProjectsClaudeReadiness, ReadsClaudeSessions};
-use crate::codex::SelectsCodexEndpoint;
 mod bare_inventory;
 pub(crate) mod claude_paste;
 pub(crate) mod events;
@@ -145,9 +144,12 @@ pub trait OperatesHerdrPane {
 
 /// Names the directory a harness writes its native transcripts under.
 pub trait LocatesNativeTranscripts {
+    /// A Codex thread's transcripts are under the home of the server it
+    /// runs on, found by its FlowId and model.
     fn native_transcript_root(
         &self,
         harness: &HarnessKind,
+        flow_id: &str,
         model_name: &str,
     ) -> Result<PathBuf, String>;
 }
@@ -156,14 +158,14 @@ impl LocatesNativeTranscripts for HerdrCli {
     fn native_transcript_root(
         &self,
         harness: &HarnessKind,
+        flow_id: &str,
         model_name: &str,
     ) -> Result<PathBuf, String> {
+        use crate::codex::PlacesCodexThreads;
         match harness {
             HarnessKind::Codex => self
-                .codex_endpoints
-                .current()
-                .endpoint_for(model_name)
-                .map(|endpoint| endpoint.transcript_root.clone())
+                .flow_codex_endpoint(flow_id, model_name)
+                .map(|endpoint| endpoint.transcript_root)
                 .map_err(|error| error.to_string()),
             HarnessKind::Claude => Ok(self.claude_transcript_root.clone()),
         }
@@ -248,6 +250,9 @@ pub struct HerdrCli {
     /// The flows directory under the configured source root.
     pub(crate) flows_root: crate::live::Live<PathBuf>,
     pub(crate) codex_endpoints: crate::live::Live<CodexEndpoints>,
+    /// Where each Codex launch was placed: the Nexus's store.
+    pub(crate) codex_placements:
+        std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
     claude_transcript_root: PathBuf,
     /// The Claude daemon's records, read for a daemon-owned session's
     /// readiness.
@@ -330,6 +335,9 @@ impl Default for HerdrCli {
                 workspace_root: workspace_root.clone(),
                 nonces: std::sync::Arc::new(crate::codex::RandomNonce),
             }),
+            codex_placements: std::sync::Arc::new(
+                crate::store::codex_server_pin::UnpinnedCodexLaunches,
+            ),
             claude_transcript_root: claude_home.join("projects"),
             claude_daemon: crate::claude::ClaudeDaemon::under(&claude_home),
             claude_sessions: crate::claude::ClaudeSessions::under(&claude_home),
@@ -563,6 +571,10 @@ impl ReadsPromptReply for ProcessReply {
 
 pub trait ConfiguresHerdrCli {
     fn with_codex_endpoints(self, codex_endpoints: CodexEndpoints) -> Self;
+    fn with_codex_placements(
+        self,
+        codex_placements: std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
+    ) -> Self;
     /// The hook command the configuration names, or the `flow-hook` beside
     /// this executable (`HookChoice`).
     fn with_harness_hook(self, configured: &meta_signal_flow::HarnessHookConfiguration) -> Self;
@@ -597,6 +609,14 @@ impl ConfiguresHerdrCli for HerdrCli {
 
     fn with_codex_endpoints(mut self, codex_endpoints: CodexEndpoints) -> Self {
         self.codex_endpoints = Live::holding(codex_endpoints);
+        self
+    }
+
+    fn with_codex_placements(
+        mut self,
+        codex_placements: std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
+    ) -> Self {
+        self.codex_placements = codex_placements;
         self
     }
 
@@ -664,6 +684,9 @@ impl ConfiguresHerdrCli for HerdrCli {
                     .to_path_buf(),
                 nonces: std::sync::Arc::new(crate::codex::SampleNonce),
             }),
+            codex_placements: std::sync::Arc::new(
+                crate::store::codex_server_pin::UnpinnedCodexLaunches,
+            ),
             claude_transcript_root: fixture_root.join("claude"),
             claude_daemon: crate::claude::ClaudeDaemon::under(&fixture_root.join("claude-home")),
             claude_sessions: crate::claude::ClaudeSessions::under(

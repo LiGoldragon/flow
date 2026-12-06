@@ -521,7 +521,7 @@ impl SeatsCodexFlows for NexusFixture {
             endpoints.next.client_path = fake.executable.clone();
         }
         endpoints
-            .adapter_for(model)
+            .adapter_for(&crate::codex::CodexPlacement::ByModel, model)
             .expect("model selects an endpoint")
     }
 }
@@ -1473,7 +1473,7 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
         .nexus
         .codex_endpoints
         .current()
-        .adapter_for("gpt-6-luna")
+        .adapter_for(&crate::codex::CodexPlacement::ByModel, "gpt-6-luna")
         .expect("gpt-6-luna selects the next endpoint");
 
     let mut profile = fixture_profile();
@@ -1631,7 +1631,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
         .nexus
         .codex_endpoints
         .current()
-        .adapter_for("gpt-6-luna")
+        .adapter_for(&crate::codex::CodexPlacement::ByModel, "gpt-6-luna")
         .expect("gpt-6-luna selects the next endpoint");
     let mut profile = fixture_profile();
     profile.model_name = flow_ethos::ModelName("gpt-6-luna".into());
@@ -1766,7 +1766,7 @@ fn witness_interrupted_launch_first_half_exits_with_its_call_pending() {
         .nexus
         .codex_endpoints
         .current()
-        .adapter_for("gpt-6-luna")
+        .adapter_for(&crate::codex::CodexPlacement::ByModel, "gpt-6-luna")
         .expect("gpt-6-luna selects the next endpoint");
     let mut profile = fixture_profile();
     profile.model_name = flow_ethos::ModelName("gpt-6-luna".into());

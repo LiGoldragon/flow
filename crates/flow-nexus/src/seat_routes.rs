@@ -143,7 +143,7 @@ impl ServesBoundRoutes for RunningNexus {
         };
         let projects = self
             .herdr
-            .native_transcript_root(&signal_flow::HarnessKind::Claude, "")
+            .native_transcript_root(&signal_flow::HarnessKind::Claude, "", "")
             .ok();
         let registry = self.herdr.claude_sessions.directory.clone();
         let roots_changed = Arc::new(AtomicBool::new(true));

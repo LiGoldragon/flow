@@ -2,10 +2,9 @@
 //! source-availability announcement retries only a seat without a record.
 use crate::RunningNexus;
 use crate::claude::{ReadsClaudeSessions, ReadsClaudeTurns};
-use crate::codex::{ReadsThreadStanding, SelectsCodexEndpoint};
+use crate::codex::ReadsThreadStanding;
 use crate::codex_observation::SelectsPassiveCodexSeats;
 use crate::generated::memory::SeatStanding;
-use crate::live::HoldsLiveValue;
 use crate::store::current_seat::CurrentSeatRead;
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::{ManagesMetaflowState, ReadsFlowRoles, ReadsFlowRows};
@@ -154,9 +153,11 @@ impl ReadsNativeStanding for RunningNexus {
         match node.harness_kind {
             HarnessKind::Codex => {
                 let role = self.store.role(&node.flow_id.0).ok()??;
-                self.codex_endpoints
-                    .current()
-                    .adapter_for(&role.model_name.0)
+                crate::codex::PlacesCodexThreads::flow_codex_adapter(
+                    self,
+                    &node.flow_id.0,
+                    &role.model_name.0,
+                )
                     .ok()?
                     .thread_standing(&node.session_id.0)
                     .ok()

@@ -806,7 +806,7 @@ pub(crate) trait ReadsClaudeDelivery {
 impl ReadsClaudeDelivery for RunningNexus {
     fn claude_transcript(&self, node: &FlowNode) -> Option<std::path::PathBuf> {
         self.herdr
-            .native_transcript_root(&HarnessKind::Claude, "")
+            .native_transcript_root(&HarnessKind::Claude, &node.flow_id.0, "")
             .ok()?
             .session_transcript(&node.session_id.0)
     }

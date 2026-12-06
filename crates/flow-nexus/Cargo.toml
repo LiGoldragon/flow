@@ -23,6 +23,10 @@ base64 = "0.22"
 # That one exception is why the Nexus compiles its meta contract with datom.
 meta-signal-flow = { workspace = true, features = ["datom"] }
 incumbent-meta.workspace = true
+# The flow-ethos the retained contracts take: the typed projections of 0.76, 0.79 and 0.109 name its
+# leaves, and the 60 and 77 refusal tests build their values from it. Its library is named flow_ethos,
+# as the current one is, so Flow imports it under its own alias.
+retained-flow-ethos = { package = "flow-ethos-before-integer-delivery-ids", path = "../flow-ethos-before-integer-delivery-ids", default-features = false }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526" }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598" }
 notify = "8"
@@ -61,6 +65,3 @@ ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "f23eacf
 signal-flow-60 = { package = "signal-flow", path = "../../../signal-flow-60", features = ["datom"] }
 # The published meta-signal-flow 77, whose peers the meta greeting refuses.
 meta-signal-flow-77 = { package = "meta-signal-flow", path = "../../../meta-signal-flow-77", features = ["datom"] }
-# The flow-ethos the retained contracts take: the 60 and 77 refusal tests build their values from it.
-# Its library is named flow_ethos, as the current one is, so Flow imports it under its own alias.
-retained-flow-ethos = { package = "flow-ethos-before-integer-delivery-ids", path = "../flow-ethos-before-integer-delivery-ids", default-features = false }

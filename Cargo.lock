@@ -282,7 +282,7 @@ version = "0.72.6"
 
 [[package]]
 name = "flow-ethos"
-version = "0.57.1"
+version = "0.57.2"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",

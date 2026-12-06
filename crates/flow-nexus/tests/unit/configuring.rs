@@ -2781,23 +2781,99 @@ mod faculty_directory {
         assert_eq!(faculties(&nexus), before);
     }
 
-    /// A declaration that names a declared faculty anew renames it; the
-    /// name it leaves stays its own.
+    /// The refusal a declaration of `declared` under `name` meets while the
+    /// faculty at its Address holds `held`.
+    fn differs(declared: &Address, name: Role, held: Role) -> ConfigureRefusal {
+        ConfigureRefusal::NameDiffers(meta_signal_flow::DeclaredNameDiffers {
+            address: declared.clone(),
+            declared_name: meta_signal_flow::DeclaredName(name),
+            held_name: meta_signal_flow::HeldName(held),
+        })
+    }
+
+    /// A declaration that gives a declared faculty a name other than the one
+    /// it holds is refused before anything is written, alone or in a batch
+    /// whose other rows would be taken: only Rename changes a name.
     #[test]
-    fn a_declaration_naming_a_faculty_anew_renames_it() {
+    fn a_declaration_giving_a_declared_faculty_another_name_is_refused_and_writes_nothing() {
+        use crate::store::faculty_fixture::RegistersFixtureNames;
+        use meta_signal_flow::ConfigureMetaflow;
+        let (fixture, nexus, alpha, beta) = amend_world();
+        let gamma = trial("mixedTrialGamma");
+        configures(&nexus, [gamma.clone()].fixture_domains());
+        let before = (super::store_bytes(&fixture), faculties(&nexus), super::snapshot(&nexus));
+        let renaming = ConfigureMetaflow {
+            role: name("Audit.System"),
+            ..beta.clone()
+        };
+        refused(
+            &nexus,
+            ConfigurationChange::Permaflow(renaming.clone()),
+            differs(&beta.address, name("Audit.System"), beta.role.clone()),
+        );
+        refused(
+            &nexus,
+            ConfigurationChange::Metaflows(vec![alpha.clone(), renaming, gamma.clone()]),
+            differs(&beta.address, name("Audit.System"), beta.role.clone()),
+        );
+        assert!(
+            super::store_bytes(&fixture) == before.0,
+            "the store is byte-identical"
+        );
+        assert_eq!(faculties(&nexus), before.1);
+        assert_eq!(super::snapshot(&nexus), before.2);
+        assert!(
+            faculties(&nexus).iter().all(|entry| entry.address != gamma.address),
+            "the batch's new row made no faculty"
+        );
+    }
+
+    /// Rename changes the faculty's name in the directory and in its
+    /// declaration together, the name it leaves kept in Former.
+    #[test]
+    fn rename_changes_the_declaration_and_the_directory_together() {
         let (_fixture, nexus, _alpha, beta) = amend_world();
-        let id = faculty_at(&nexus, &beta.address).faculty_id;
+        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
         configures(
             &nexus,
-            ConfigurationChange::Permaflow(meta_signal_flow::ConfigureMetaflow {
-                role: name("Audit.System"),
-                ..beta.clone()
-            }),
+            rename(Target::Addressed(beta.address.clone()), name("Design.Trial")),
         );
-        let renamed = faculty_at(&nexus, &beta.address);
-        assert_eq!(renamed.faculty_id, id);
-        assert_eq!(renamed.role, name("Audit.System"));
-        assert_eq!(renamed.former.0, vec![beta.role.clone()]);
+        let entry = faculty_at(&nexus, &beta.address);
+        assert_eq!(entry.role, name("Design.Trial"));
+        assert_eq!(entry.former.0, vec![beta.role.clone()]);
+        let declared = super::snapshot(&nexus)
+            .configured_metaflows
+            .0
+            .into_iter()
+            .find(|row| row.address == beta.address)
+            .expect("beta stays declared");
+        assert_eq!(
+            declared,
+            meta_signal_flow::ConfigureMetaflow {
+                role: name("Design.Trial"),
+                ..beta
+            }
+        );
+    }
+
+    /// The table read back after a Rename replays unchanged: every
+    /// declaration names its faculty as it is, so the replay is taken and
+    /// leaves the directory and the configuration as they were.
+    #[test]
+    fn the_read_back_table_replays_unchanged_after_a_rename() {
+        let (_fixture, nexus, _alpha, beta) = amend_world();
+        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(
+            &nexus,
+            rename(Target::Addressed(beta.address.clone()), name("Design.Trial")),
+        );
+        let before = (faculties(&nexus), super::snapshot(&nexus));
+        configures(
+            &nexus,
+            ConfigurationChange::Metaflows(before.1.configured_metaflows.0.clone()),
+        );
+        assert_eq!(faculties(&nexus), before.0);
+        assert_eq!(super::snapshot(&nexus), before.1);
     }
 
     /// Both listings show every declared faculty by its name, in the names'

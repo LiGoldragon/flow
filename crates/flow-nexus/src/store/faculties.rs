@@ -3,7 +3,9 @@
 //! the default Codex server. Every faculty is named by its declaration: a
 //! permaflow declared at a new Address becomes a faculty under the name its
 //! declaration gives, and no faculty is made without one. The names a
-//! Configure declares are checked whole before anything is written.
+//! Configure declares are checked whole before anything is written, and a
+//! declaration that gives a declared faculty another name is refused: Rename
+//! alone changes a name.
 //!
 //! The Address a faculty was stored under stays its storage key: every
 //! other family keeps reading and writing it as before. A Target, a name or
@@ -128,9 +130,8 @@ impl ResolvesInDirectory for FacultyDirectory {
     }
 }
 
-/// A faculty given `name`: the name it leaves is kept in Former, and a
-/// former name taken back leaves Former. Rename and a declaration that names
-/// a declared faculty anew both change a name this way.
+/// A faculty given `name` by Rename: the name it leaves is kept in Former,
+/// and a former name taken back leaves Former.
 trait TakesName {
     fn named(&self, name: Role) -> FacultyDirectoryEntry;
 }
@@ -309,9 +310,10 @@ impl ListsFaculties for FlowStore {
 /// The directory follows the declarations. A permaflow declared at an
 /// Address no faculty is stored under becomes a faculty under the name its
 /// declaration gives: a fresh id, the Address's model and no server of its
-/// own. A faculty whose declaration names it anew takes that name. A running
-/// metaflow with no declaration is no faculty. One atomic commit; nothing is
-/// written when every faculty stands as declared.
+/// own. A declared faculty is left as it is: its declaration was checked to
+/// give the name it holds. A running metaflow with no declaration is no
+/// faculty. One atomic commit; nothing is written when every declared
+/// Address has its faculty.
 pub(crate) trait SeedsFaculties {
     fn seed_faculties(&self) -> Result<ConfigurationCommit, StoreError>;
 }
@@ -330,47 +332,33 @@ impl SeedsFaculties for FlowStore {
         let mut commit = self.engine.begin_atomic_commit();
         let mut seeded = false;
         for declaration in declarations {
-            match held
+            if held
                 .iter()
-                .position(|entry| entry.address == declaration.address)
+                .any(|entry| entry.address == declaration.address)
             {
-                Some(index) => {
-                    let renamed = held[index].named(declaration.role);
-                    if renamed == held[index] {
-                        continue;
-                    }
-                    commit = commit.mutate(
-                        tables.faculties,
-                        StoredFaculty {
-                            entry: renamed.clone(),
-                        },
-                    );
-                    held[index] = renamed;
-                }
-                None => {
-                    let faculty_id = loop {
-                        let drawn = FacultyId(self.request_id_drawer.draw_request_id()?.0);
-                        if !held.iter().any(|entry| entry.faculty_id == drawn) {
-                            break drawn;
-                        }
-                    };
-                    let entry = FacultyDirectoryEntry {
-                        faculty_id,
-                        model: declaration.address.model.clone(),
-                        address: declaration.address,
-                        role: declaration.role,
-                        former: Former(Vec::new()),
-                        codex_server_option: None,
-                    };
-                    commit = commit.assert(
-                        tables.faculties,
-                        StoredFaculty {
-                            entry: entry.clone(),
-                        },
-                    );
-                    held.push(entry);
-                }
+                continue;
             }
+            let faculty_id = loop {
+                let drawn = FacultyId(self.request_id_drawer.draw_request_id()?.0);
+                if !held.iter().any(|entry| entry.faculty_id == drawn) {
+                    break drawn;
+                }
+            };
+            let entry = FacultyDirectoryEntry {
+                faculty_id,
+                model: declaration.address.model.clone(),
+                address: declaration.address,
+                role: declaration.role,
+                former: Former(Vec::new()),
+                codex_server_option: None,
+            };
+            commit = commit.assert(
+                tables.faculties,
+                StoredFaculty {
+                    entry: entry.clone(),
+                },
+            );
+            held.push(entry);
             seeded = true;
         }
         if !seeded {
@@ -429,8 +417,9 @@ impl AdmitsName for FacultyDirectory {
 }
 
 /// The names a Configure declares, checked whole before anything is
-/// written: each is admitted for its Address, and no two declarations of
-/// the Configure give one name.
+/// written: a declared faculty is declared under the name it holds, each
+/// new name is admitted for its Address, and no two declarations of the
+/// Configure give one name.
 pub(super) trait ChecksDeclaredNames {
     fn check_declared_names(
         engine: &WritingEngine,
@@ -448,6 +437,21 @@ impl ChecksDeclaredNames for FlowStore {
         let directory = FacultyDirectory(Self::faculty_rows(engine, tables)?);
         let registry = Self::faculty_settings(engine, tables)?.registry;
         for (index, declaration) in declarations.iter().enumerate() {
+            // Only Rename changes the name a declared faculty holds.
+            if let Some(entry) = directory.stored_under(&declaration.address) {
+                if entry.role != declaration.role {
+                    return Err(ConfigureRefusal::NameDiffers(
+                        meta_signal_flow::DeclaredNameDiffers {
+                            address: declaration.address.clone(),
+                            declared_name: meta_signal_flow::DeclaredName(
+                                declaration.role.clone(),
+                            ),
+                            held_name: meta_signal_flow::HeldName(entry.role.clone()),
+                        },
+                    )
+                    .refused());
+                }
+            }
             directory.admits_name(&registry, &declaration.role, &declaration.address)?;
             if declarations[..index].iter().any(|earlier| {
                 earlier.role == declaration.role && earlier.address != declaration.address

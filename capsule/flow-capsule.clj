@@ -1984,23 +1984,16 @@
 (def codex-secondary "{ Mind test Sol }")
 (def asleep-primary "{ Psyche test Fable }")
 
-(defn faculty-name
-  "The name a row carries after its Address: the role of its aspect
-  (Psyche Design, Mind Code, Field Operation), its domain the topic with its
-  first letter capitalised, characters that cannot stand in a word dropped
-  and the next letter capitalised, then the Model word. { Mind test Sol }
-  is Code.TestSol."
-  [address]
-  (let [[aspect topic model] (rest (re-matches #"\{ (\w+) (\S+) (\w+) \}" address))
-        role ({"Psyche" "Design" "Mind" "Code" "Field" "Operation"} aspect)
-        words (remove str/blank? (str/split topic #"[^A-Za-z0-9]+"))
-        domain (str (apply str (map #(str (str/upper-case (subs % 0 1)) (subs % 1)) words)) model)]
-    (str role "." domain)))
+;; The names the takeover's two added rows are declared under: fixture data,
+;; written as the declaration table writes names, never spelled from the
+;; Address.
+(def codex-secondary-name "Code.TestSol")
+(def asleep-primary-name "Design.TestFable")
 
-(defn faculty-domain
-  "The domain word of an Address's name: { Mind test Sol } is TestSol."
-  [address]
-  (second (str/split (faculty-name address) #"\.")))
+(defn name-domain
+  "The domain word of a name: Code.TestSol is TestSol."
+  [faculty-name]
+  (second (str/split faculty-name #"\.")))
 
 ;; The margin ruled for the counters: the old maximum plus this.
 (def counter-margin 10000)
@@ -2059,13 +2052,13 @@
   (let [codex-model (some #(second (re-find #"\{ Terra (\S+) \}" %)) lines)
         terra-leave-outs (or (some #(second (re-find #"\{ \{ Mind test Terra \} \S+ None (\[[^\]]*\])" %)) lines)
                              "[]")
-        added-domains (str "Configure.Domains.[ " (faculty-domain codex-secondary) " "
-                           (faculty-domain asleep-primary) " ]")
+        added-domains (str "Configure.Domains.[ " (name-domain codex-secondary-name) " "
+                           (name-domain asleep-primary-name) " ]")
         line-of (fn [line]
                   (cond
                     (str/starts-with? line "Configure.Metaflows.")
                     (append-entries (str/replace line " OneShot Automatic «" " Maintained Automatic «")
-                                    [(str "{ " codex-secondary " " (faculty-name codex-secondary) " None " terra-leave-outs " [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }")
+                                    [(str "{ " codex-secondary " " codex-secondary-name " None " terra-leave-outs " [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }")
                                      (str "{ " asleep-primary " " (faculty-name asleep-primary) " None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }")])
                     (and codex-model (str/starts-with? line "Configure.Models."))
                     (append-entries line [(str "{ Sol " codex-model " }")])

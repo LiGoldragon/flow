@@ -161,10 +161,10 @@
   (check "the replay registers the added names' domains just before the Metaflows, and the old Nexus is not given them"
          (and (= "Configure.Domains.[ TestSol TestFable ]" (nth replay 3))
               (not-any? #(clojure.string/starts-with? % "Configure.Domains.") old)))
-  (check "a row's name is the aspect's role and the topic's capitalised words with the Model"
-         (= ["Design.TestOpus" "Code.CodexSecondaryTerra" "Operation.AsleepPrimaryFable"]
-            (map flow-capsule/faculty-name
-                 ["{ Psyche test Opus }" "{ Mind codexSecondary Terra }" "{ Field asleep-primary Fable }"])))
+  (check "the added rows carry the names their fixture data gives"
+         (let [new (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))]
+           (and (clojure.string/includes? new (str "{ " flow-capsule/codex-secondary " " flow-capsule/codex-secondary-name " None "))
+                (clojure.string/includes? new (str "{ " flow-capsule/asleep-primary " " flow-capsule/asleep-primary-name " None ")))))
   (check "the old profile retains its historical continuity name"
          (= 1 (count (re-seq #"OnDemand" metaflows))))
   (check "the asleep Fable is declared OnDemand only to the predecessor"

@@ -6223,8 +6223,8 @@ printf 'cccccc\n'
         let bind = signal_flow_60::Query::Bind(signal_flow_60::Bind_Data {
             address: address.clone(),
             process: Process {
-                pid: flow_ethos_before_integer_delivery_ids::Pid(1),
-                started: flow_ethos_before_integer_delivery_ids::Started(1),
+                pid: retained_flow_ethos::Pid(1),
+                started: retained_flow_ethos::Started(1),
             },
         });
         let frames: Vec<Vec<u8>> = vec![
@@ -10747,7 +10747,7 @@ printf 'cccccc\n'
         client
             .write_frame(
                 &rkyv::to_bytes::<rkyv::rancor::Error>(&meta_signal_flow_77::Query::Retire(
-                    flow_ethos_before_integer_delivery_ids::FlowId("a001".into()),
+                    retained_flow_ethos::FlowId("a001".into()),
                 ))
                 .unwrap(),
             )

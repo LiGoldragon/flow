@@ -62,4 +62,5 @@ signal-flow-60 = { package = "signal-flow", path = "../../../signal-flow-60", fe
 # The published meta-signal-flow 77, whose peers the meta greeting refuses.
 meta-signal-flow-77 = { package = "meta-signal-flow", path = "../../../meta-signal-flow-77", features = ["datom"] }
 # The flow-ethos the retained contracts take: the 60 and 77 refusal tests build their values from it.
-flow-ethos-before-integer-delivery-ids = { path = "../flow-ethos-before-integer-delivery-ids", default-features = false }
+# Its library is named flow_ethos, as the current one is, so Flow imports it under its own alias.
+retained-flow-ethos = { package = "flow-ethos-before-integer-delivery-ids", path = "../flow-ethos-before-integer-delivery-ids", default-features = false }

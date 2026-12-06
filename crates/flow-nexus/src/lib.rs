@@ -6207,24 +6207,24 @@ printf 'cccccc\n'
         use crate::store::ManagesMetaflowState;
         use crate::store::undecodable_frame::RecordsUndecodableFrames;
         use signal::Contracted;
-        use signal_flow::Process;
+        use signal_flow_60::Process;
         let fixture = NexusFixture::new();
         let marker = "REFUSED-FRAME-BODY-MARKER";
         let report = signal_flow_60::Query::Report(signal_flow_60::Report_Data {
-            flow_id: flow_ethos::FlowId("abcdef".into()),
+            flow_id: signal_flow_60::FlowId("abcdef".into()),
             process_option: None,
             event: signal_flow_60::Event::ToolUsed(marker.into()),
         });
-        let address = signal_flow::Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("bindRefused".into()),
-            model: signal_flow::Model::Sol,
+        let address = signal_flow_60::Address {
+            aspect: signal_flow_60::Aspect::Field,
+            topic: signal_flow_60::Topic("bindRefused".into()),
+            model: signal_flow_60::Model::Sol,
         };
         let bind = signal_flow_60::Query::Bind(signal_flow_60::Bind_Data {
             address: address.clone(),
             process: Process {
-                pid: flow_ethos::generated::library::Pid(1),
-                started: flow_ethos::generated::library::Started(1),
+                pid: flow_ethos_before_integer_delivery_ids::Pid(1),
+                started: flow_ethos_before_integer_delivery_ids::Started(1),
             },
         });
         let frames: Vec<Vec<u8>> = vec![
@@ -10747,7 +10747,7 @@ printf 'cccccc\n'
         client
             .write_frame(
                 &rkyv::to_bytes::<rkyv::rancor::Error>(&meta_signal_flow_77::Query::Retire(
-                    flow_ethos::FlowId("a001".into()),
+                    flow_ethos_before_integer_delivery_ids::FlowId("a001".into()),
                 ))
                 .unwrap(),
             )

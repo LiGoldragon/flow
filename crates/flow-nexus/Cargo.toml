@@ -58,6 +58,8 @@ ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "f23eacf
 [dev-dependencies]
 # The published signal-flow 60, whose peers the ordinary greeting refuses and
 # whose launch outcomes the 0.54.7 Memory step upgrades from.
-signal-flow-60 = { package = "signal-flow", git = "https://www.github.com/LiGoldragon/signal-flow", rev = "04a72fd", features = ["datom"] }
+signal-flow-60 = { package = "signal-flow", path = "../../../signal-flow-60", features = ["datom"] }
 # The published meta-signal-flow 77, whose peers the meta greeting refuses.
-meta-signal-flow-77 = { package = "meta-signal-flow", git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "e72f5552816477e1acfaab6cd7515bc5f807edff", features = ["datom"] }
+meta-signal-flow-77 = { package = "meta-signal-flow", path = "../../../meta-signal-flow-77", features = ["datom"] }
+# The flow-ethos the retained contracts take: the 60 and 77 refusal tests build their values from it.
+flow-ethos-before-integer-delivery-ids = { path = "../flow-ethos-before-integer-delivery-ids", default-features = false }

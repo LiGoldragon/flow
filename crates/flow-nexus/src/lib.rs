@@ -6474,7 +6474,7 @@ printf 'cccccc\n'
 
     /// The pane text of a MiddleAbrupt from the Nexus, written out by hand.
     fn rendered(text: &str) -> String {
-        format!("MiddleAbrupt.{{ Notification Text.«{text}» }}")
+        format!("{{ Notification Text.«{text}» }}")
     }
 
     fn prompts(operation_log: &std::path::Path) -> Vec<String> {
@@ -6486,7 +6486,7 @@ printf 'cccccc\n'
             .collect()
     }
 
-    const OBSERVED_PROMPT: &str = "--session messaging-build agent prompt w1:p3 MiddleAbrupt.{ Notification Text.«bare prompt» } --wait --until working --until idle --until done --until blocked --timeout 10000";
+    const OBSERVED_PROMPT: &str = "--session messaging-build agent prompt w1:p3 { Notification Text.«bare prompt» } --wait --until working --until idle --until done --until blocked --timeout 10000";
 
     #[test]
     fn observed_send_promotes_a_pending_flow_and_types_only_the_bare_input() {

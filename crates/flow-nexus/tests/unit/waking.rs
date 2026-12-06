@@ -984,9 +984,15 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         .actualize(&mut budget)
         .unwrap_or_else(|error| panic!("{typed}: {error:?}"));
     use crate::message_projection::{NameDirectory, ProjectsReading};
+    use crate::store::faculty_fixture::NamesFixtureFaculty;
+    let sol = address(Model::Sol);
+    let names = NameDirectory(vec![(
+        sol.clone(),
+        flow_ethos::MessageSender::Named(sol.fixture_role()),
+    )]);
     let expected = cohort
         .iter()
-        .map(|entry| entry.reading(&NameDirectory(Vec::new())))
+        .map(|entry| entry.reading(&names))
         .collect::<Vec<_>>();
     assert_eq!(inputs, expected, "{typed}");
     assert_eq!(
@@ -9287,7 +9293,7 @@ fn a_retained_investigator_receives_one_order_through_its_existing_drain() {
         1,
         "{typed}"
     );
-    assert!(typed.contains("Soft.Order"), "{typed}");
+    assert!(typed.contains("Order.{"), "{typed}");
     assert!(!typed.contains("Notice"), "{typed}");
     assert!(stored(&fixture, Model::Sol).queue.0.is_empty());
     assert_eq!(

@@ -601,6 +601,10 @@ fn each_family_is_its_last_declaration() {
             vec![signal_flow::LeaveOut::ClaudeMd],
         ),
     ];
+    {
+        use crate::store::faculty_fixture::RegistersFixtureNames;
+        configures(&nexus, first.fixture_domains());
+    }
     configures(&nexus, ConfigurationChange::Metaflows(first));
     let second = vec![permaflow(
         quaternary_field(),
@@ -719,6 +723,13 @@ fn a_launch_after_a_replaced_declaration_takes_the_new_defaults() {
             Outcome::Composed(launch) => launch.leave_outs.0,
             outcome => panic!("launch not composed: {outcome:?}"),
         };
+    {
+        use crate::store::faculty_fixture::NamesFixtureFaculty;
+        configures(
+            &nexus,
+            ConfigurationChange::Domains(vec![quaternary_field().fixture_domain()]),
+        );
+    }
     configures(
         &nexus,
         ConfigurationChange::Permaflow(permaflow(
@@ -835,6 +846,16 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
         topic: flow_ethos::Topic("codexSeat".into()),
         model: Model::Sol,
     };
+    {
+        use crate::store::faculty_fixture::NamesFixtureFaculty;
+        configures(
+            &nexus,
+            ConfigurationChange::Domains(vec![
+                codex.fixture_domain(),
+                quaternary_field().fixture_domain(),
+            ]),
+        );
+    }
     configures(
         &nexus,
         ConfigurationChange::Permaflow(permaflow(
@@ -917,6 +938,13 @@ fn a_start_takes_its_permaflow_s_leave_outs_and_another_harness_refuses_them() {
     let fixture = ConfiguredStore::new();
     let mut nexus = fixture.open();
     *nexus.composer.edit() = crate::composition::tests::fixture_composer();
+    {
+        use crate::store::faculty_fixture::NamesFixtureFaculty;
+        configures(
+            &nexus,
+            ConfigurationChange::Domains(vec![quaternary_field().fixture_domain()]),
+        );
+    }
     configures(
         &nexus,
         ConfigurationChange::Permaflow(permaflow(
@@ -3282,7 +3310,8 @@ mod send_ways {
     }
 
     #[test]
-    fn a_sender_whose_faculty_has_a_name_reads_named_and_an_unnamed_one_addressed() {
+    fn a_sender_whose_faculty_is_declared_reads_named_and_one_with_no_faculty_addressed() {
+        use crate::store::faculty_fixture::NamesFixtureFaculty;
         let (_fixture, nexus, alpha, beta) = named_world();
         assert_eq!(
             nexus.store.addressed_sender(&beta),
@@ -3290,7 +3319,12 @@ mod send_ways {
         );
         assert_eq!(
             nexus.store.addressed_sender(&alpha),
-            MessageSender::Addressed(alpha.clone())
+            MessageSender::Named(alpha.fixture_role())
+        );
+        let stray = stray_address();
+        assert_eq!(
+            nexus.store.addressed_sender(&stray),
+            MessageSender::Addressed(stray.clone())
         );
     }
 }

@@ -599,7 +599,7 @@ fn hard_abrupt_interrupts_a_working_recipient_before_typing() {
         vec![
             "--session messaging-build pane send-keys w1:p3 esc".to_owned(),
             "--session messaging-build agent wait w1:p3 --until idle --until done --until blocked --timeout 3000".to_owned(),
-            "--session messaging-build agent prompt w1:p3 HardAbrupt.{ Notification Text.«stop the build» }".to_owned(),
+            "--session messaging-build agent prompt w1:p3 { Notification Text.«stop the build» }".to_owned(),
         ]
     );
 }
@@ -631,7 +631,7 @@ fn hard_abrupt_presses_the_interrupt_again_while_the_recipient_still_works() {
             wait,
             press,
             wait,
-            "--session messaging-build agent prompt w1:p3 HardAbrupt.{ Notification Text.«stop now» }",
+            "--session messaging-build agent prompt w1:p3 { Notification Text.«stop now» }",
         ]
     );
 }
@@ -688,13 +688,13 @@ fn bodies_carrying_commands_or_keys_are_refused_and_nothing_is_typed() {
         (
             "end \u{1b}[201~ of paste",
             BodyRefusal::ControlCharacter(meta_signal_flow::ByteOffset(
-                "MiddleAbrupt.{ Notification Text.«end ".len() as i64,
+                "{ Notification Text.«end ".len() as i64,
             )),
         ),
         (
             "one\rtwo",
             BodyRefusal::ControlCharacter(meta_signal_flow::ByteOffset(
-                "MiddleAbrupt.{ Notification Text.«one".len() as i64,
+                "{ Notification Text.«one".len() as i64,
             )),
         ),
         ("   ", BodyRefusal::EmptyBody),
@@ -1263,7 +1263,7 @@ fn direct_delivery_custody_blocks_refresh_until_pane_input_finishes() {
     );
     assert_eq!(
         fixture.typed(),
-        Some("MiddleAbrupt.{ Notification Text.«custody race» }".into())
+        Some("{ Notification Text.«custody race» }".into())
     );
     let after = fixture
         .nexus
@@ -1392,6 +1392,6 @@ fn public_direct_delivery_finishes_before_a_concurrent_existing_bind() {
     );
     assert_eq!(
         fixture.typed(),
-        Some("MiddleAbrupt.{ Notification Text.«serialized delivery» }".into())
+        Some("{ Notification Text.«serialized delivery» }".into())
     );
 }

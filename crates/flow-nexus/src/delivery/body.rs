@@ -4,9 +4,9 @@
 //! Three layers. Two make a harness command impossible by construction; the
 //! third reports intent.
 //! 1. A Waking renders its sole delivered Datom bare, or several as one
-//!    vector, oldest first. Each carries its sender and request under its
-//!    own priority. The private delivery identity and the recipient already
-//!    holding the prompt are not repeated in that text.
+//!    vector, oldest first. Each is a Reading, carrying its sender and
+//!    request; no priority is shown. The private delivery identity and the
+//!    recipient already holding the prompt are not repeated in that text.
 //! 2. No keys in the text: no C0 control but LF and TAB, no DEL, no C1. That
 //!    excludes CR (a submit), ESC (an interrupt, or the `ESC[201~` that ends
 //!    a bracketed paste), Ctrl-C and Ctrl-D. Herdr 0.8.2 `agent prompt` was
@@ -369,7 +369,7 @@ mod tests {
         assert!(
             hard.pane_text()
                 .as_str()
-                .starts_with("{ Notification Text.«/compact» }")
+                .starts_with("{ Notification Text./compact }")
         );
     }
 

@@ -11605,6 +11605,14 @@ mod tests {
                 .remove(super::OPTIONAL_HANDOVER_RUNTIME_TABLE)
                 .expect("runtime family removes");
             drop(catalog);
+            for table in [
+                super::OPTIONAL_HANDOVER_TABLE,
+                super::OPTIONAL_HANDOVER_RUNTIME_TABLE,
+            ] {
+                write
+                    .delete_table(redb::TableDefinition::<String, &[u8]>::new(table))
+                    .expect("family table drops");
+            }
             write.commit().expect("legacy catalog commits");
         }
         let read = database.begin_read().expect("legacy catalog reads");

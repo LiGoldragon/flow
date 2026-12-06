@@ -2701,7 +2701,7 @@ fn a_codex_native_event_delivers_the_oldest_cohort_through_its_pane() {
             && typed.find("Your brief.") < typed.find("Then report."),
         "the whole Codex cohort is placed oldest first: {typed}"
     );
-    assert!(typed.contains("Sender.{ Psyche core Opus }"));
+    assert!(typed.contains("{ Psyche core Opus }"));
     assert_eq!(fixture.seat_queue(), vec![]);
 }
 

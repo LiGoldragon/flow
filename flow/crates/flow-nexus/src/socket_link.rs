@@ -1,0 +1,406 @@
+//! A new launch publishes the stable path. Register alone can retarget an
+//! existing link, and neither operation changes the running harness.
+use crate::generated::emission::FixedMcpPair;
+use flow_ethos::{FlowId, socket_link::NamesSocketLink};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, Write},
+    os::unix::{fs::symlink, net::SocketAddr},
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LaunchSockets {
+    pub(crate) directory: Option<PathBuf>,
+    pub(crate) mcp: Option<PathBuf>,
+    pub(crate) fixed_mcp: Option<FixedMcpPair>,
+}
+
+#[derive(Clone)]
+enum McpSocket {
+    Fixed(PathBuf),
+    Links(PathBuf),
+}
+
+struct McpServers {
+    executable: PathBuf,
+    entries: Vec<(String, McpSocket)>,
+}
+
+#[derive(Default)]
+pub(crate) struct CodexMcpServers(pub(crate) BTreeMap<String, serde_json::Value>);
+
+trait NamesMcpServers {
+    fn mcp_servers(&self, legacy: McpSocket) -> io::Result<Option<McpServers>>;
+}
+
+impl NamesMcpServers for LaunchSockets {
+    fn mcp_servers(&self, legacy: McpSocket) -> io::Result<Option<McpServers>> {
+        let Some(executable) = &self.mcp else {
+            return if self.fixed_mcp.is_some() {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "fixed MCP servers need the Flow MCP executable",
+                ))
+            } else {
+                Ok(None)
+            };
+        };
+        let entries = match &self.fixed_mcp {
+            Some(pair) => [&pair.current.0, &pair.next.0]
+                .into_iter()
+                .map(|entry| {
+                    (
+                        entry.mcp_server_name.0.clone(),
+                        McpSocket::Fixed(entry.mcp_socket_path.0.as_str().into()),
+                    )
+                })
+                .collect(),
+            None => vec![("flow".into(), legacy)],
+        };
+        Ok(Some(McpServers {
+            executable: executable.clone(),
+            entries,
+        }))
+    }
+}
+
+trait DescribesMcpServers {
+    fn stdio_configs(&self) -> io::Result<BTreeMap<String, serde_json::Value>>;
+}
+
+impl DescribesMcpServers for McpServers {
+    fn stdio_configs(&self) -> io::Result<BTreeMap<String, serde_json::Value>> {
+        let text = |path: &Path| {
+            path.to_str()
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "Flow MCP paths must be UTF-8")
+                })
+                .map(str::to_owned)
+        };
+        let command = text(&self.executable)?;
+        self.entries
+            .iter()
+            .map(|(name, socket)| {
+                let args = match socket {
+                    McpSocket::Fixed(path) => vec![text(path)?],
+                    McpSocket::Links(directory) => vec!["--socket-links".into(), text(directory)?],
+                };
+                Ok((
+                    name.clone(),
+                    serde_json::json!({ "command": command, "args": args }),
+                ))
+            })
+            .collect()
+    }
+}
+
+pub(crate) trait DeclaresClaudeMcpServers {
+    fn claude_mcp_config(&self, legacy_socket: &Path) -> io::Result<Option<serde_json::Value>>;
+}
+
+impl DeclaresClaudeMcpServers for LaunchSockets {
+    fn claude_mcp_config(&self, legacy_socket: &Path) -> io::Result<Option<serde_json::Value>> {
+        let Some(servers) = self.mcp_servers(McpSocket::Fixed(legacy_socket.to_owned()))? else {
+            return Ok(None);
+        };
+        let mut entries = servers.stdio_configs()?;
+        for entry in entries.values_mut() {
+            entry["type"] = "stdio".into();
+        }
+        Ok(Some(serde_json::json!({ "mcpServers": entries })))
+    }
+}
+
+pub(crate) trait LinksOrdinarySocket {
+    fn publish_link(&self, flow_id: &FlowId, target: &Path) -> io::Result<PathBuf>;
+    fn prepare_codex_binding(&self) -> io::Result<Option<CodexSocketBinding>>;
+}
+
+impl LinksOrdinarySocket for LaunchSockets {
+    fn publish_link(&self, flow_id: &FlowId, target: &Path) -> io::Result<PathBuf> {
+        let Some(directory) = &self.directory else {
+            return Ok(target.to_owned());
+        };
+        let path = flow_id.socket_link_in(directory).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid FlowId or link directory",
+            )
+        })?;
+        if !target.is_absolute() || target == path {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the ordinary socket must name a different absolute path",
+            ));
+        }
+        // Reject an unusable client address before exposing it to a harness.
+        SocketAddr::from_pathname(&path)?;
+        match symlink(target, &path) {
+            Ok(()) => Ok(path),
+            Err(error)
+                if error.kind() == io::ErrorKind::AlreadyExists
+                    && fs::read_link(&path).is_ok_and(|existing| existing == target) =>
+            {
+                Ok(path)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    fn prepare_codex_binding(&self) -> io::Result<Option<CodexSocketBinding>> {
+        if self.mcp.is_none() && self.fixed_mcp.is_none() {
+            return Ok(None);
+        }
+        let directory = self.directory.as_ref().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Flow MCP requires a socket link directory",
+            )
+        })?;
+        self.mcp_servers(McpSocket::Links(directory.clone()))?
+            .map(|servers| {
+                Ok(CodexSocketBinding {
+                    servers,
+                    view: tempfile::NamedTempFile::new_in(directory)?,
+                })
+            })
+            .transpose()
+    }
+}
+
+/// The observed stable path and its target. This is a snapshot, not an
+/// interprocess lease: a different Nexus may still have effects in flight.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ExistingSocketLink {
+    path: PathBuf,
+    target: PathBuf,
+}
+
+pub(crate) trait ObservesSocketLinks {
+    fn existing_link(&self, flow_id: &FlowId) -> io::Result<ExistingSocketLink>;
+}
+
+impl ObservesSocketLinks for LaunchSockets {
+    fn existing_link(&self, flow_id: &FlowId) -> io::Result<ExistingSocketLink> {
+        let path = self
+            .directory
+            .as_deref()
+            .and_then(|directory| flow_id.socket_link_in(directory))
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "no configured link path")
+            })?;
+        SocketAddr::from_pathname(&path)?;
+        let target = fs::read_link(&path)?;
+        if !target.is_absolute() || target == path {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the existing link does not name a different absolute path",
+            ));
+        }
+        Ok(ExistingSocketLink { path, target })
+    }
+}
+
+pub(crate) trait RetargetsExistingLink {
+    fn target(&self) -> &Path;
+    fn retarget(self, receiving_socket: &Path) -> io::Result<()>;
+}
+
+impl RetargetsExistingLink for ExistingSocketLink {
+    fn target(&self) -> &Path {
+        &self.target
+    }
+
+    fn retarget(self, receiving_socket: &Path) -> io::Result<()> {
+        use std::os::unix::fs::FileTypeExt;
+        if !receiving_socket.is_absolute()
+            || receiving_socket == self.path
+            || !fs::symlink_metadata(receiving_socket)?
+                .file_type()
+                .is_socket()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the receiving path is not an absolute ordinary socket",
+            ));
+        }
+        SocketAddr::from_pathname(receiving_socket)?;
+        let parent = self.path.parent().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "link has no parent directory")
+        })?;
+        let staging = tempfile::tempdir_in(parent)?;
+        // The temporary object is on the same filesystem as the link. It
+        // never names a third-party path for cleanup.
+        let replacement =
+            staging.path().join(self.path.file_name().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "link has no filename")
+            })?);
+        symlink(receiving_socket, &replacement)?;
+        if fs::read_link(&self.path)? != self.target {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "the observed socket link changed before retargeting",
+            ));
+        }
+        if self.target == receiving_socket {
+            return Ok(());
+        }
+        fs::rename(replacement, self.path)
+    }
+}
+
+/// The app-server needs its MCP config before it allocates a thread ID.
+/// Keep one private file for that launch, then give it the one exact
+/// native binding before any turn starts. It is independent of either
+/// place's live Codex binding view and of either Nexus process.
+pub(crate) struct CodexSocketBinding {
+    servers: McpServers,
+    view: tempfile::NamedTempFile,
+}
+
+pub(crate) trait DeclaresCodexSocketBinding {
+    fn server_configs(&self) -> io::Result<CodexMcpServers>;
+    fn bind(self, native: &str, flow_id: &FlowId) -> io::Result<()>;
+}
+
+impl DeclaresCodexSocketBinding for CodexSocketBinding {
+    fn server_configs(&self) -> io::Result<CodexMcpServers> {
+        let view = self.view.path().to_str().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "Flow MCP paths must be UTF-8")
+        })?;
+        let entries = self
+            .servers
+            .stdio_configs()?
+            .into_iter()
+            .map(|(name, mut entry)| {
+                entry["env"] = serde_json::json!({ "FLOW_MCP_CODEX_BINDINGS": view });
+                (format!("mcp_servers.{name}"), entry)
+            })
+            .collect();
+        Ok(CodexMcpServers(entries))
+    }
+
+    fn bind(mut self, native: &str, flow_id: &FlowId) -> io::Result<()> {
+        serde_json::to_writer(&mut self.view, &[(native, flow_id.0.as_str())])?;
+        self.view.flush()?;
+        self.view.keep().map_err(|error| error.error)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+pub(crate) trait NamesFixtureFixedMcpPair {
+    fn fixed_mcp_fixture(&self) -> FixedMcpPair;
+}
+
+#[cfg(test)]
+impl NamesFixtureFixedMcpPair for Path {
+    fn fixed_mcp_fixture(&self) -> FixedMcpPair {
+        use crate::generated::emission::{Current, McpServerName, McpSocketPath, NamedMcpSocket, Next};
+        let at = |name: &str, socket: &str| NamedMcpSocket {
+            mcp_server_name: McpServerName(name.into()),
+            mcp_socket_path: McpSocketPath(self.join(socket).to_str().unwrap().into()),
+        };
+        FixedMcpPair {
+            current: Current(at("flow", "current.sock")),
+            next: Next(at("flow-next", "next.sock")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn a_launch_creates_one_stable_link_without_stealing_an_existing_one() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("a.sock");
+        let socket = UnixListener::bind(&target).unwrap();
+        let id = FlowId("831cdf1".into());
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            ..LaunchSockets::default()
+        };
+        let path = links.publish_link(&id, &target).unwrap();
+        assert_eq!(path, root.path().join("831cdf1.sock"));
+        assert_eq!(fs::read_link(&path).unwrap(), target);
+        let _peer = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        socket.accept().unwrap();
+        assert_eq!(links.publish_link(&id, &target).unwrap(), path);
+        let other = root.path().join("b.sock");
+        assert!(links.publish_link(&id, &other).is_err());
+        assert_eq!(fs::read_link(&path).unwrap(), target);
+        assert!(
+            links
+                .publish_link(&FlowId("../831cdf1".into()), &target)
+                .is_err()
+        );
+        let second = FlowId("831cdf2".into());
+        let regular = second.socket_link_in(root.path()).unwrap();
+        fs::write(&regular, b"not a link").unwrap();
+        assert!(links.publish_link(&second, &target).is_err());
+        assert_eq!(fs::read(&regular).unwrap(), b"not a link");
+    }
+
+    #[test]
+    fn handoff_retargets_an_existing_path_and_leaves_connections_open() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("old.sock");
+        let new = root.path().join("new.sock");
+        let first = UnixListener::bind(&old).unwrap();
+        let second = UnixListener::bind(&new).unwrap();
+        let id = FlowId("831cdf1".into());
+        let missing = FlowId("831cdf2".into());
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            ..LaunchSockets::default()
+        };
+        assert!(links.existing_link(&missing).is_err());
+        let path = links.publish_link(&id, &old).unwrap();
+        let mut client = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let (mut old_peer, _) = first.accept().unwrap();
+        let observed = links.existing_link(&id).unwrap();
+        let stale = links.existing_link(&id).unwrap();
+        assert_eq!(observed.target(), old);
+        observed.retarget(&new).unwrap();
+        assert!(stale.retarget(&old).is_err());
+        assert_eq!(fs::read_link(&path).unwrap(), new);
+        let _new_client = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        second.accept().unwrap();
+        client.write_all(b"still connected").unwrap();
+        let mut received = [0; 15];
+        std::io::Read::read_exact(&mut old_peer, &mut received).unwrap();
+        assert_eq!(&received, b"still connected");
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, b"not a link").unwrap();
+        assert!(links.existing_link(&id).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"not a link");
+    }
+
+    #[test]
+    fn a_codex_launch_declares_a_private_binding_then_names_one_exact_thread() {
+        let root = tempfile::tempdir().unwrap();
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            mcp: Some(root.path().join("flow-mcp")),
+            fixed_mcp: None,
+        };
+        let binding = links.prepare_codex_binding().unwrap().unwrap();
+        let configs = binding.server_configs().unwrap();
+        let config = &configs.0["mcp_servers.flow"];
+        let view = PathBuf::from(config["env"]["FLOW_MCP_CODEX_BINDINGS"].as_str().unwrap());
+        assert_eq!(config["args"][0], "--socket-links");
+        assert_eq!(view.parent(), Some(root.path()));
+        assert!(fs::read(&view).unwrap().is_empty());
+        let native = "019ad2f1-7c3e-7000-8a1b-c2d3e4f5a6b7";
+        binding.bind(native, &FlowId("019ad2f".into())).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&view).unwrap()).unwrap(),
+            serde_json::json!([[native, "019ad2f"]])
+        );
+    }
+}

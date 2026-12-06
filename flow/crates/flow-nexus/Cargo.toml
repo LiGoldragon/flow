@@ -1,0 +1,75 @@
+[package]
+name = "flow-nexus"
+version = "0.81.0"
+build = "build.rs"
+edition.workspace = true
+[[bin]]
+name = "flow-nexus-daemon"
+path = "src/main.rs"
+[features]
+default = ["datom"]
+datom = []
+[dependencies]
+flow = { path = "../flow" }
+flow-defaults = { path = "../flow-defaults" }
+flow-native = { path = "../flow-native" }
+flow-ethos.workspace = true
+flow-place = { path = "../flow-place" }
+flow-mcp-signal = { path = "../flow-mcp-signal" }
+signal-flow-before-request-ids = { path = "../signal-flow-before-request-ids", features = ["datom"] }
+base64 = "0.22"
+# The Nexus renders one typed value as text, the Message it types into a
+# pane (F6: Flow textualizes the letter so its Priority head comes first).
+# That one exception is why the Nexus compiles its meta contract with datom.
+meta-signal-flow = { workspace = true, features = ["datom"] }
+incumbent-meta.workspace = true
+# The flow-ethos the retained contracts take: the typed projections of 0.76, 0.79 and 0.109 name its
+# leaves, and the 60 and 77 refusal tests build their values from it. Its library is named flow_ethos,
+# as the current one is, so Flow imports it under its own alias.
+retained-flow-ethos = { package = "flow-ethos-before-integer-delivery-ids", path = "../flow-ethos-before-integer-delivery-ids", default-features = false }
+# The flow-ethos of Flow 0.79 that meta 0.118 and signal-flow 0.81 are built on: the Codex tool groups
+# a 0.118 peer declares, which only it names, and the Codex tool group families a store 0.78 or 0.79
+# wrote, which the 0.80 open reads once and converts.
+retained-flow-ethos-harness-features = { package = "flow-ethos-before-harness-features", path = "../flow-ethos-before-harness-features", default-features = false }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526" }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598" }
+notify = "8"
+# The shared Place every Nexus starts in, and its place file, read before
+# any socket opens (translator 0.6.0); text and unix are the edges the build
+# base's feature set gives it.
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "6892a15b11653a2ef8932a4390b34f5e81583744", features = ["text", "unix"] }
+libc = "0.2"
+rustix = { version = "1", features = ["fs", "net", "time"] }
+rkyv.workspace = true
+redb = "4"
+# The Sema kernel 0.1.2 at 712a4a9: its repository was renamed memory, and
+# github.com/LiGoldragon/sema now holds another project.
+sema = { git = "https://github.com/LiGoldragon/memory", rev = "712a4a9177e71dc2b397cf4e5a5c65b4fa3c0ec8" }
+sema-engine = { git = "https://github.com/LiGoldragon/memory-engine", rev = "3120626a0b63c94df713041bbaa230d49e07952d" }
+serde_core = { version = "1", default-features = false }
+serde_json.workspace = true
+sha1 = "0.10"
+sha2 = "0.10"
+signal-flow.workspace = true
+signal-flow-076 = { package = "signal-flow", git = "https://github.com/LiGoldragon/signal-flow", rev = "4fe484804abe275911b6cf42f795680708d6c368" }
+# Ordinary 0.79, the form written before a message named no priority: signal-flow 5bb4953c at this path.
+signal-flow-079 = { package = "signal-flow", git = "https://github.com/LiGoldragon/signal-flow", rev = "f0882886387be00b692a4e3c902335cd130672f4", features = ["datom"] }
+# Meta 0.118, the meta contract Flow 0.78 spoke, and ordinary 0.81, the signal-flow it was built on
+# (meta-signal-flow 4530588a and signal-flow 5141bf4c at these paths): the retained meta 0.118 entrance.
+retained-meta-118 = { package = "meta-signal-flow", git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "55e68d5491e18479f811a0c3c0705377030e4c6e", default-features = false }
+signal-flow-081 = { package = "signal-flow", git = "https://github.com/LiGoldragon/signal-flow", rev = "f25ea95d05f10dd43a01923ae7b27b3da721a385" }
+# Curriculum's wire: the frames Flow asks the Curriculum Nexus for a launch's context.
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "0712f352d8e31ea0f8b009fff07a7f62e2d88db9", features = ["datom"] }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "6d4eb74", default-features = false }
+tempfile = "3"
+getrandom = "0.3"
+thiserror.workspace = true
+tungstenite = "0.28"
+[build-dependencies]
+ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "f23eacf" }
+[dev-dependencies]
+# The published signal-flow 60, whose peers the ordinary greeting refuses and
+# whose launch outcomes the 0.54.7 Memory step upgrades from.
+signal-flow-60 = { package = "signal-flow", git = "https://github.com/LiGoldragon/signal-flow", rev = "57dc99c8a29ae91e134a8396485d0be85fcd2a3c", features = ["datom"] }
+# The published meta-signal-flow 77, whose peers the meta greeting refuses.
+meta-signal-flow-77 = { package = "meta-signal-flow", git = "https://github.com/LiGoldragon/meta-signal-flow", rev = "6c53a4ff0413ace9afb46129c26d4dd8c4b67072", features = ["datom"] }

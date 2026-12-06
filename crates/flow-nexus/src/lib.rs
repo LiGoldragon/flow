@@ -95,6 +95,7 @@ pub mod observe_metaflows;
 pub mod observe_sends;
 mod ordinary_076;
 mod ordinary_079;
+mod ordinary_081;
 mod retained_ordinary;
 mod retained_signal_types;
 pub mod overriding;
@@ -3297,7 +3298,7 @@ impl ServesConnection for Connection {
     }
 
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::{ServesOrdinary076, ServesOrdinary079};
+        use crate::tagged_entrance::{ServesOrdinary076, ServesOrdinary079, ServesOrdinary081};
         use crate::undecodable::ReadsOrdinaryFrames;
         // The greeting selects the exact request and reply types on this
         // connection, never another socket or a second decoder.
@@ -3312,6 +3313,10 @@ impl ServesConnection for Connection {
                 .offer::<signal_flow_079::Input>(Self::serve_direct_079),
             SignalEntrance::TaggedOrdinary079
                 .offer::<ordinary_079::FromFlowId>(Self::serve_tagged_079),
+            SignalEntrance::Ordinary081
+                .offer::<signal_flow_081::Input>(Self::serve_direct_081),
+            SignalEntrance::TaggedOrdinary081
+                .offer::<ordinary_081::FromFlowId>(Self::serve_tagged_081),
         ];
         match self.greet::<Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),

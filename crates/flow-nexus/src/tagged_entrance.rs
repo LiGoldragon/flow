@@ -7,6 +7,7 @@ use crate::incumbent_meta::EncodesIncumbentReply;
 use crate::retained_meta_118::EncodesMeta118Reply;
 use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
 use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
+use crate::ordinary_081::{self, ProjectsOutput081, ReadsInput081};
 use crate::retained_ordinary::{
     ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure,
 };
@@ -29,6 +30,8 @@ pub(super) enum SignalEntrance {
     TaggedOrdinary076,
     Ordinary079,
     TaggedOrdinary079,
+    Ordinary081,
+    TaggedOrdinary081,
 }
 
 pub(super) type ServeRequest = fn(Connection, &RunningNexus) -> Result<(), String>;
@@ -95,6 +98,10 @@ impl CarriesEntranceReplies for SignalEntrance {
                 Ok(output) => self.write_079(peer, output),
                 Err(error) => self.refuse_079(peer, error.worded("ordinary 0.79")),
             },
+            Self::Ordinary081 | Self::TaggedOrdinary081 => match output.output_081() {
+                Ok(output) => self.write_081(peer, output),
+                Err(reason) => self.refuse_081(peer, reason),
+            },
         }
     }
 
@@ -114,6 +121,9 @@ impl CarriesEntranceReplies for SignalEntrance {
             Self::Ordinary079 | Self::TaggedOrdinary079 => {
                 Err("meta output on an ordinary 0.79 connection".into())
             }
+            Self::Ordinary081 | Self::TaggedOrdinary081 => {
+                Err("meta output on an ordinary 0.81 connection".into())
+            }
         }
     }
 
@@ -126,7 +136,14 @@ impl CarriesEntranceReplies for SignalEntrance {
         // ones the old contracts name: it is projected field by field to the
         // old VisibleNativeInput, never restored from its archive bytes.
         match self {
-            Self::Direct | Self::Tagged | Self::IncumbentMeta | Self::Meta118 => {
+            // Ordinary 0.81 has no kept old Answer: its Answer arrives as the
+            // current Input it is, and its reply is projected.
+            Self::Direct
+            | Self::Tagged
+            | Self::IncumbentMeta
+            | Self::Meta118
+            | Self::Ordinary081
+            | Self::TaggedOrdinary081 => {
                 Err("an old answer on a contract that has none".into())
             }
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
@@ -195,6 +212,35 @@ impl WritesOrdinary079 for SignalEntrance {
         self.write_079(
             peer,
             signal_flow_079::Output::Refused(signal_flow_079::Refusal::Direct(reason.clone())),
+        )?;
+        // The diagnostic reached the peer, not the requested reply.
+        Err(reason)
+    }
+}
+
+trait WritesOrdinary081 {
+    fn write_081(self, peer: &mut UnixStream, output: signal_flow_081::Output)
+    -> Result<(), String>;
+    fn refuse_081(self, peer: &mut UnixStream, reason: String) -> Result<(), String>;
+}
+
+impl WritesOrdinary081 for SignalEntrance {
+    fn write_081(
+        self,
+        peer: &mut UnixStream,
+        output: signal_flow_081::Output,
+    ) -> Result<(), String> {
+        match self {
+            Self::Ordinary081 => peer.write_archive(&output),
+            Self::TaggedOrdinary081 => peer.write_archive(&ordinary_081::Reply::Answered(output)),
+            _ => Err("ordinary 0.81 output on a different contract".into()),
+        }
+    }
+
+    fn refuse_081(self, peer: &mut UnixStream, reason: String) -> Result<(), String> {
+        self.write_081(
+            peer,
+            signal_flow_081::Output::Refused(signal_flow_081::Refusal::Direct(reason.clone())),
         )?;
         // The diagnostic reached the peer, not the requested reply.
         Err(reason)
@@ -396,6 +442,61 @@ impl ServesOrdinary079 for Connection {
             Err(error) => self
                 .entrance
                 .refuse_079(&mut self.peer, error.worded("ordinary 0.79")),
+        }
+    }
+}
+
+pub(super) trait ServesOrdinary081 {
+    fn serve_direct_081(self, nexus: &RunningNexus) -> Result<(), String>;
+    fn serve_tagged_081(self, nexus: &RunningNexus) -> Result<(), String>;
+    fn serve_input_081(
+        self,
+        nexus: &RunningNexus,
+        input: signal_flow_081::Input,
+        caller: Option<BoundCaller>,
+    ) -> Result<(), String>;
+}
+
+impl ServesOrdinary081 for Connection {
+    fn serve_direct_081(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        let frame = self.peer.read_frame()?;
+        match rkyv::from_bytes::<signal_flow_081::Input, Error>(&frame) {
+            Ok(input) => self.serve_input_081(nexus, input, None),
+            Err(error) => {
+                let refusal =
+                    nexus.refused_input(error, self.process.as_ref(), self.peer.peer_process());
+                self.entrance.ordinary_reply(&mut self.peer, &refusal)
+            }
+        }
+    }
+
+    fn serve_tagged_081(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        // The tagged flow id is this Nexus's flow-ethos FlowId: it is looked
+        // up as it was written.
+        let ordinary_081::FromFlowId { flow_id, input } =
+            rkyv::from_bytes::<ordinary_081::FromFlowId, Error>(&self.peer.read_frame()?)
+                .map_err(|error| error.to_string())?;
+        match nexus.store.caller_binding(&flow_id) {
+            Ok(Some(caller)) => self.serve_input_081(nexus, input, Some(caller)),
+            Ok(None) => self
+                .peer
+                .write_archive(&ordinary_081::Reply::UnknownFlow(flow_id)),
+            Err(error) => self.entrance.ordinary_reply(
+                &mut self.peer,
+                &signal_flow::Output::Refused(signal_flow::Refusal::Store(error.to_string())),
+            ),
+        }
+    }
+
+    fn serve_input_081(
+        mut self,
+        nexus: &RunningNexus,
+        input: signal_flow_081::Input,
+        caller: Option<BoundCaller>,
+    ) -> Result<(), String> {
+        match input.current_input() {
+            Ok(input) => self.serve_decoded_ordinary(nexus, input, caller),
+            Err(reason) => self.entrance.refuse_081(&mut self.peer, reason),
         }
     }
 }

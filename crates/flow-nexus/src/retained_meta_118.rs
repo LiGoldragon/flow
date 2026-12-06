@@ -10,11 +10,13 @@
 //! SendOutcomesRead carries a payload whose whole type tree is declared
 //! identically at both pins, and that payload crosses by its archive.
 //! SendOutcomesRead is projected record by record, and an accepted outcome's
-//! cursor is its delivery id, the cursor its admission always had. The test
-//! `the_meta_0_118_entrance_differs_only_by_the_acceptance` pins both texts,
+//! cursor is its delivery id, the cursor its admission always had, by the
+//! acceptance projection of ordinary 0.81. The test
+//! `the_retained_0_118_and_0_81_entrances_differ_only_by_the_acceptance` pins both texts,
 //! so a later change to either is seen before any payload is misread.
 
 use crate::incumbent_meta::translate_variants;
+use crate::ordinary_081::ProjectsAcceptance081;
 use crate::retained_ordinary::{ProjectionFailure, WordsProjectionFailure};
 use ::retained_meta_118 as old;
 use meta_signal_flow as current;
@@ -127,25 +129,11 @@ impl ProjectsTo118 for current::VisibleOrdinarySendOutcome {
         use current::VisibleOrdinarySendOutcome as From;
         use old::VisibleOrdinarySendOutcome as To;
         Ok(match self {
-            From::Accepted(acceptance) => To::Accepted(acceptance.to_118()?),
+            From::Accepted(acceptance) => To::Accepted(acceptance.to_081()?),
             From::Refused(refusal) => To::Refused(cross!(refusal)),
             From::PriorAdmission(prior) => To::PriorAdmission(cross!(prior)),
             From::Sent(receipt) => To::Sent(cross!(receipt)),
             From::Failed(failure) => To::Failed(cross!(failure)),
-        })
-    }
-}
-
-/// The old acceptance answered with the cursor of the delivery's admission,
-/// and the delivery id is that cursor: meta 0.118's cursor is the current
-/// delivery id, as it always was.
-impl ProjectsTo118 for signal_flow::VisibleSendAcceptance {
-    type Old = signal_flow_081::VisibleSendAcceptance;
-    fn to_118(&self) -> Result<Self::Old, ProjectionFailure> {
-        Ok(signal_flow_081::VisibleSendAcceptance {
-            request_id: self.request_id.clone(),
-            delivery_cursor: signal_flow_081::DeliveryCursor(self.delivery_id.0),
-            visible_delivery_state: cross!(&self.visible_delivery_state),
         })
     }
 }

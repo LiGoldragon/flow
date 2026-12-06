@@ -816,7 +816,7 @@ fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
 /// Its greeting is still the digest of its own text, and differs from the
 /// current meta greeting and the current tagged meta greeting.
 #[test]
-fn the_meta_0_118_entrance_differs_only_by_the_acceptance() {
+fn the_retained_0_118_and_0_81_entrances_differ_only_by_the_acceptance() {
     use ::retained_meta_118 as old;
     assert_eq!(old::ETHOS, meta_signal_flow::ETHOS);
     let before: Vec<&str> = signal_flow_081::ETHOS.lines().collect();
@@ -965,4 +965,212 @@ fn a_meta_0_118_peer_is_answered_as_the_current_meta_peer() {
         ),
         old::Output::ReadEventsRejected(old::ReadEventsRejected_Data::UnknownFlow)
     );
+}
+
+/// A value the real Flow 0.78.4 build gave, read from the pins it printed.
+fn pinned_0784(name: &str) -> &'static str {
+    include_str!("../fixtures/flow-0.78.4-pins.txt")
+        .lines()
+        .filter(|line| !line.starts_with(';'))
+        .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+        .unwrap_or_else(|| panic!("no 0.78.4 pin {name}"))
+}
+
+fn pinned_0784_bytes(name: &str) -> Vec<u8> {
+    let hex = pinned_0784(name);
+    (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+/// The retained 0.81 and 0.118 entrances greet with the digests the real
+/// Flow 0.78.4 build greeted with, and the tagged 0.81 frames archive as its
+/// flow-mcp-signal 0.2.1 archived them. The tagged meta a 0.78.4 flow MCP
+/// greets with has no retained entrance: it is neither the current tagged
+/// meta nor any other.
+#[test]
+fn the_retained_0_81_and_0_118_entrances_greet_and_frame_as_flow_0_78_4() {
+    use crate::ordinary_081::{FromFlowId, Reply};
+    use signal_flow_081 as old;
+    let digest = |name: &str| pinned_0784(name).parse::<i64>().unwrap();
+    assert_eq!(old::Input::contract_digest().0, digest("direct_ordinary_digest"));
+    assert_eq!(FromFlowId::contract_digest().0, digest("tagged_ordinary_digest"));
+    assert_eq!(
+        ::retained_meta_118::Input::contract_digest().0,
+        digest("direct_meta_digest")
+    );
+    let old_tagged_meta = digest("tagged_meta_digest");
+    assert_ne!(meta::FromFlowId::contract_digest().0, old_tagged_meta);
+    for current in [
+        Input::contract_digest(),
+        ordinary::FromFlowId::contract_digest(),
+        meta_signal_flow::Input::contract_digest(),
+    ] {
+        assert_ne!(current.0, digest("direct_ordinary_digest"));
+        assert_ne!(current.0, digest("tagged_ordinary_digest"));
+        assert_ne!(current.0, old_tagged_meta);
+    }
+
+    let accepted = old::Output::SendAccepted(old::VisibleSendAcceptance {
+        request_id: flow_ethos::RequestId("k7ph".into()),
+        delivery_cursor: old::DeliveryCursor(9584),
+        visible_delivery_state: old::VisibleDeliveryState::Queued,
+    });
+    let archived = |value: &[u8]| value.to_vec();
+    assert_eq!(
+        archived(
+            &rkyv::to_bytes::<Error>(&FromFlowId {
+                flow_id: FlowId("aaaaaa".into()),
+                input: old::Input::Metaflows,
+            })
+            .unwrap()
+        ),
+        pinned_0784_bytes("tagged_request")
+    );
+    assert_eq!(
+        archived(&rkyv::to_bytes::<Error>(&accepted).unwrap()),
+        pinned_0784_bytes("direct_accepted")
+    );
+    assert_eq!(
+        archived(&rkyv::to_bytes::<Error>(&Reply::Answered(accepted)).unwrap()),
+        pinned_0784_bytes("tagged_accepted")
+    );
+    assert_eq!(
+        archived(&rkyv::to_bytes::<Error>(&Reply::UnknownFlow(FlowId("absent".into()))).unwrap()),
+        pinned_0784_bytes("tagged_unknown")
+    );
+}
+
+/// Ordinary 0.81 peers, direct and tagged, send as Flow 0.78's CLI and MCP
+/// did and read their acceptance in their own bytes, its cursor the
+/// delivery id the Nexus queued it under. The expected bytes are archived by
+/// the 0.81 crate from the queued facts; the pins above prove that crate and
+/// the retained tagged frame archive as the real 0.78.4 build did.
+#[test]
+fn ordinary_0_81_peers_read_the_delivery_id_as_the_acceptance_cursor() {
+    use crate::ordinary_081::{FromFlowId, Reply};
+    use crate::store::logical_delivery::RecordsLogicalDeliveries;
+    use signal_flow_081 as old;
+    let fixture = NexusFixture::new();
+    fixture.set_agents(vec![fixture.current_agent()]);
+    fixture.register_with(FlowLifecycle::Active);
+    let nexus = &fixture.nexus;
+    let short = fixture.node();
+    let a = signal_flow::Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("core".into()),
+        model: Model::Opus,
+    };
+    nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        address: a.clone(),
+        state: flow_ethos::State::Awake(short.flow_id.clone()),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let send = |text: &str| {
+        old::Input::Send(old::TargetedRequest {
+            target: flow_ethos::Target::Addressed(a.clone()),
+            sendable_request: old::SendableRequest::Notice(text.into()),
+        })
+    };
+    let queued_id = |request_id: &flow_ethos::RequestId| {
+        nexus
+            .store
+            .metaflow(&a)
+            .unwrap()
+            .unwrap()
+            .queue
+            .0
+            .into_iter()
+            .find(|entry| &entry.request_id == request_id)
+            .unwrap_or_else(|| panic!("request {request_id:?} is not queued at a"))
+            .delivery_id
+    };
+    let expected = |request_id: &flow_ethos::RequestId| {
+        old::Output::SendAccepted(old::VisibleSendAcceptance {
+            request_id: request_id.clone(),
+            delivery_cursor: old::DeliveryCursor(queued_id(request_id).0),
+            visible_delivery_state: old::VisibleDeliveryState::Queued,
+        })
+    };
+    // One exchange: the greeting the 0.81 peer sends, its request, and the
+    // reply frame as it arrives.
+    let exchange_raw = |greeting: signal::Handshake, request: Vec<u8>| {
+        std::thread::scope(|scope| {
+            let (peer, mut client) = UnixStream::pair().unwrap();
+            let served = scope.spawn(|| Connection::accepted(peer).unwrap().serve_ordinary(nexus));
+            client
+                .write_frame(&rkyv::to_bytes::<Error>(&greeting).unwrap())
+                .unwrap();
+            assert_eq!(
+                rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                    .unwrap(),
+                signal::HandshakeReceipt::Greeted(greeting.contract_digest)
+            );
+            client.write_frame(&request).unwrap();
+            let reply = client.read_frame().unwrap();
+            served.join().unwrap().unwrap();
+            reply
+        })
+    };
+
+    // Direct, as the 0.78 flow CLI and hooks greet.
+    let reply = exchange_raw(
+        old::Input::greeting(),
+        rkyv::to_bytes::<Error>(&send("direct 0.81")).unwrap().to_vec(),
+    );
+    let old::Output::SendAccepted(direct) = rkyv::from_bytes::<old::Output, Error>(&reply).unwrap()
+    else {
+        panic!("a direct 0.81 Send is accepted");
+    };
+    assert_eq!(
+        reply,
+        rkyv::to_bytes::<Error>(&expected(&direct.request_id)).unwrap().to_vec()
+    );
+
+    // Tagged, as the 0.78 flow MCP beside a thread greets.
+    let reply = exchange_raw(
+        FromFlowId::greeting(),
+        rkyv::to_bytes::<Error>(&FromFlowId {
+            flow_id: short.flow_id.clone(),
+            input: send("tagged 0.81"),
+        })
+        .unwrap()
+        .to_vec(),
+    );
+    let Reply::Answered(old::Output::SendAccepted(tagged)) =
+        rkyv::from_bytes::<Reply, Error>(&reply).unwrap()
+    else {
+        panic!("a tagged 0.81 Send is accepted");
+    };
+    assert_eq!(
+        reply,
+        rkyv::to_bytes::<Error>(&Reply::Answered(expected(&tagged.request_id)))
+            .unwrap()
+            .to_vec()
+    );
+    assert_ne!(queued_id(&direct.request_id), queued_id(&tagged.request_id));
+
+    // A tagged flow id no flow is bound to is answered UnknownFlow.
+    let reply = exchange_raw(
+        FromFlowId::greeting(),
+        rkyv::to_bytes::<Error>(&FromFlowId {
+            flow_id: FlowId("absent".into()),
+            input: old::Input::Metaflows,
+        })
+        .unwrap()
+        .to_vec(),
+    );
+    assert_eq!(reply, pinned_0784_bytes("tagged_unknown"));
+
+    // A later event takes a cursor of its own, past every acceptance.
+    let moved = nexus
+        .store
+        .transition_logical_delivery(
+            &queued_id(&direct.request_id),
+            signal_flow::DeliveryState::Attempting,
+        )
+        .unwrap();
+    assert!(moved.delivery_cursor.0 > tagged.delivery_cursor.0);
 }

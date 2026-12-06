@@ -292,6 +292,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "flow-ethos-before-harness-features"
+version = "0.57.2"
+dependencies = [
+ "datom-codec",
+ "ethos-zero 29.0.0",
+ "protos",
+ "rkyv",
+]
+
+[[package]]
 name = "flow-ethos-before-integer-delivery-ids"
 version = "0.54.3"
 dependencies = [
@@ -357,6 +367,7 @@ dependencies = [
  "flow",
  "flow-defaults",
  "flow-ethos",
+ "flow-ethos-before-harness-features",
  "flow-ethos-before-integer-delivery-ids",
  "flow-mcp-signal",
  "flow-native",
@@ -598,7 +609,7 @@ name = "meta-signal-flow"
 version = "0.118.0"
 dependencies = [
  "ethos-zero 29.0.0",
- "flow-ethos",
+ "flow-ethos-before-harness-features",
  "rkyv",
  "signal",
  "signal-flow 0.81.0",
@@ -1043,7 +1054,7 @@ name = "signal-flow"
 version = "0.81.0"
 dependencies = [
  "ethos-zero 27.0.0",
- "flow-ethos",
+ "flow-ethos-before-harness-features",
  "rkyv",
  "signal",
 ]

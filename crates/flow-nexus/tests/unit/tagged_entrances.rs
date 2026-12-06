@@ -810,35 +810,145 @@ fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
     reads_the_id_as_the_cursor!(signal_flow_079);
 }
 
-/// Meta 0.118 crosses every payload but SendOutcomesRead by its archive, on
-/// two premises this test pins: its Ethos text is meta 0.119's word for word,
-/// and signal-flow 0.81's text is 0.82's but for the two acceptance lines.
-/// Its greeting is still the digest of its own text, and differs from the
-/// current meta greeting and the current tagged meta greeting.
+/// Meta 0.118 crosses a payload whose whole type tree is declared identically
+/// at both pins by its archive, and projects the rest, on a premise this test
+/// pins: its Ethos text is meta 0.119's but for the declarations that name a
+/// leave-out, a Codex tool group or a harness, and signal-flow 0.81's text is
+/// the current one's but for the leave-out, its refusal, and the send
+/// acceptance. Each side's declarations, one per line and comments dropped,
+/// differ by exactly the lines below: a later change to either text is seen
+/// here before any payload is misread. Its greeting is still the digest of
+/// its own text, and differs from the current meta greeting and the current
+/// tagged meta greeting.
 #[test]
-fn the_retained_0_118_and_0_81_entrances_differ_only_by_the_acceptance() {
+fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
     use ::retained_meta_118 as old;
-    assert_eq!(old::ETHOS, meta_signal_flow::ETHOS);
-    let before: Vec<&str> = signal_flow_081::ETHOS.lines().collect();
-    let after: Vec<&str> = signal_flow::ETHOS.lines().collect();
-    assert_eq!(before.len(), after.len());
-    let changed: Vec<(&str, &str)> = before
-        .iter()
-        .zip(&after)
-        .filter(|(before, after)| before != after)
-        .map(|(before, after)| (before.trim(), after.trim()))
-        .collect();
+    use std::collections::BTreeMap;
+
+    /// The declarations of an Ethos text, one per line with its comment
+    /// dropped, each as many times as it is written.
+    fn declarations(text: &str) -> BTreeMap<String, usize> {
+        let mut lines = BTreeMap::new();
+        for line in text.lines() {
+            let declaration = line.split(';').next().unwrap_or_default().trim();
+            if !declaration.is_empty() {
+                *lines.entry(declaration.to_owned()).or_insert(0) += 1;
+            }
+        }
+        lines
+    }
+    /// The declarations `text` writes more often than `other` does, sorted.
+    fn written_beyond(text: &str, other: &str) -> Vec<String> {
+        let other = declarations(other);
+        let mut beyond = Vec::new();
+        for (declaration, count) in declarations(text) {
+            let known = other.get(&declaration).copied().unwrap_or(0);
+            for _ in known..count {
+                beyond.push(declaration.clone());
+            }
+        }
+        beyond
+    }
+
     assert_eq!(
-        changed,
+        written_beyond(old::ETHOS, meta_signal_flow::ETHOS),
         [
-            (
-                "SendAcceptance.{ DeliveryId RequestId DeliveryCursor DeliveryState }",
-                "SendAcceptance.{ DeliveryId RequestId DeliveryState }",
-            ),
-            (
-                "VisibleSendAcceptance.{ RequestId DeliveryCursor VisibleDeliveryState }",
-                "VisibleSendAcceptance.{ RequestId DeliveryId VisibleDeliveryState }",
-            ),
+            "CodexToolGroup",
+            "CodexToolGroup.CodexToolGroupName ]",
+            "CodexToolGroup.CodexToolGroupName ]",
+            "CodexToolGroupConfiguration ]",
+            "CodexToolGroupConfiguration.{ Groups.Vector<CodexToolGroup>",
+            "CodexToolGroups ]",
+            "CodexToolGroupsLeftOut.{ Address Vector<CodexToolGroupName> }",
+            "ConfigureRefusal.[ \
+                ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal \
+                HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused \
+                DuplicateEntry CodexModelsOverlap TopicRefused.Topic \
+                MinutesRefused.MinutesRefusal CountersRefused.CountersRefusal \
+                RequestIdDrawsRefused AnnouncementTriesRefused UnknownPermaflow.Address \
+                UnknownFeature.LeaveOut UnknownModule.ModuleIdentity CurriculumUnavailable \
+                EndedTurnRetentionRefused EffortModelMismatch.Model \
+                UndeclaredModelRange.ConfigureModel UnknownFaculty.Target NameTaken.Role \
+                NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers \
+                VariantFixed.VariantName UnknownCodexToolGroup.CodexToolGroupName \
+                CodexToolGroupNamed.CodexToolGroupName \
+                CodexToolGroupNotForHarness.CodexToolGroupName ]",
+            "Harness.HarnessKind",
+            "Harness.HarnessProfile",
+            "LeaveOut",
+            "LeftOut.Vector<CodexToolGroupsLeftOut> }",
+            "flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath \
+                MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint \
+                KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles \
+                MetaAspects MessageNexusPath MessageNexusBinary Lease Subaspect Topic Model \
+                Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes Role \
+                VariantName Target CodexServer FacultyId FacultyDirectoryEntry \
+                CodexToolGroupName CodexToolGroup ] ]",
+        ]
+    );
+    assert_eq!(
+        written_beyond(meta_signal_flow::ETHOS, old::ETHOS),
+        [
+            "ConfigureRefusal.[ \
+                ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal \
+                HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused \
+                DuplicateEntry CodexModelsOverlap TopicRefused.Topic \
+                MinutesRefused.MinutesRefusal CountersRefused.CountersRefusal \
+                RequestIdDrawsRefused AnnouncementTriesRefused UnknownPermaflow.Address \
+                UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable \
+                EndedTurnRetentionRefused EffortModelMismatch.Model \
+                UndeclaredModelRange.ConfigureModel UnknownFaculty.Target NameTaken.Role \
+                NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers \
+                VariantFixed.VariantName ]",
+            "Harness.HarnessFeatures",
+            "Harness.HarnessName ]",
+            "HarnessDeclarations ]",
+            "HarnessDeclarations.Vector<HarnessFeatures>",
+            "HarnessProfile.HarnessKind",
+            "HarnessProfile.HarnessProfile",
+            "Harnesses ]",
+            "LeaveOut ]",
+            "flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath \
+                MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint \
+                KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles \
+                MetaAspects MessageNexusPath MessageNexusBinary Lease Subaspect Topic Model \
+                Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes Role \
+                VariantName Target CodexServer FacultyId FacultyDirectoryEntry FeatureName \
+                HarnessName HarnessFeatures ] ]",
+        ]
+    );
+    assert_eq!(
+        written_beyond(signal_flow_081::ETHOS, signal_flow::ETHOS),
+        [
+            "LeaveOut.[ ClaudeAiConnectors ConfiguredMcpServers AgentTool ExplorePlanAgents \
+                FileTools WorkflowTool ScheduleWakeupTool ReportFindingsTool ListAgentsTool \
+                CronTools WebTools DeferredTools SkillTool BundledSkills ClaudeMd \
+                GitInstructions AttributionReminder UserSettings ToolSearch BashTool \
+                CodexSkillListing CodexAgentsMd CodexCollaborationMode CodexEnvironmentContext \
+                CodexPermissions CodexDeveloperInstructions ]",
+            "LeaveOutRefusal.[ Indispensable.LeaveOut NeedsWorkflowLeftOut.LeaveOut \
+                NotForHarness.LeaveOut ]",
+            "SendAcceptance.{ DeliveryId RequestId DeliveryCursor DeliveryState }",
+            "VisibleSendAcceptance.{ RequestId DeliveryCursor VisibleDeliveryState }",
+            "flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry \
+                NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty \
+                Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName \
+                HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender \
+                Target ] ]",
+        ]
+    );
+    assert_eq!(
+        written_beyond(signal_flow::ETHOS, signal_flow_081::ETHOS),
+        [
+            "LeaveOut.FeatureName",
+            "LeaveOutRefusal.[ UnknownFeature.LeaveOut ]",
+            "SendAcceptance.{ DeliveryId RequestId DeliveryState }",
+            "VisibleSendAcceptance.{ RequestId DeliveryId VisibleDeliveryState }",
+            "flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry \
+                NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty \
+                Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName \
+                HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender \
+                Target FeatureName ] ]",
         ]
     );
     assert_eq!(
@@ -890,12 +1000,12 @@ fn a_meta_0_118_peer_reads_its_send_outcomes_in_its_own_bytes() {
     let expected = rkyv::to_bytes::<Error>(&old::Output::SendOutcomesRead(vec![
         old::VisibleSendOutcomeRecord {
             process_option: None,
-            sent_by: SentBy::Unknown,
+            sent_by: signal_flow_081::SentBy::Unknown,
             address_option: None,
             request_digest: old::RequestDigest("digest".into()),
             visible_ordinary_send_outcome: old::VisibleOrdinarySendOutcome::Accepted(
                 signal_flow_081::VisibleSendAcceptance {
-                    request_id: flow_ethos::RequestId("k7ph".into()),
+                    request_id: signal_flow_081::RequestId("k7ph".into()),
                     delivery_cursor: signal_flow_081::DeliveryCursor(9584),
                     visible_delivery_state: signal_flow_081::VisibleDeliveryState::Queued,
                 },
@@ -903,11 +1013,11 @@ fn a_meta_0_118_peer_reads_its_send_outcomes_in_its_own_bytes() {
         },
         old::VisibleSendOutcomeRecord {
             process_option: None,
-            sent_by: SentBy::Unknown,
+            sent_by: signal_flow_081::SentBy::Unknown,
             address_option: None,
             request_digest: old::RequestDigest("digest".into()),
             visible_ordinary_send_outcome: old::VisibleOrdinarySendOutcome::Sent(
-                signal_flow_081::VisibleSendReceipt(flow_ethos::RequestId("m2qa".into())),
+                signal_flow_081::VisibleSendReceipt(signal_flow_081::RequestId("m2qa".into())),
             ),
         },
     ]))
@@ -960,10 +1070,334 @@ fn a_meta_0_118_peer_is_answered_as_the_current_meta_peer() {
             nexus,
             serve_meta,
             old::Input,
-            old::Input::ReadEvents(FlowId("absent".into())),
+            old::Input::ReadEvents(signal_flow_081::FlowId("absent".into())),
             old::Output
         ),
         old::Output::ReadEventsRejected(old::ReadEventsRejected_Data::UnknownFlow)
+    );
+}
+
+/// A value of the other pin's type of the same declaration, restored from
+/// the archive of this one: the way a test names a 0.118 value whose type
+/// tree is declared identically at both pins.
+macro_rules! restored {
+    ($value:expr) => {
+        rkyv::from_bytes::<_, Error>(&rkyv::to_bytes::<Error>($value).unwrap()).unwrap()
+    };
+}
+
+/// A permaflow of a Model with no native model configured: its harness is
+/// not yet known, so a leave-out of either harness is taken as declared.
+fn a_permaflow_address_of_no_known_harness() -> signal_flow::Address {
+    signal_flow::Address {
+        aspect: signal_flow::Aspect::Field,
+        topic: flow_ethos::Topic("flow".into()),
+        model: signal_flow::Model::Terra,
+    }
+}
+
+/// The 0.118 spelling of a permaflow declaration, its leave-outs the closed
+/// variants of its enum.
+fn old_permaflow(
+    address: &signal_flow::Address,
+    leave_outs: Vec<signal_flow_081::LeaveOut>,
+) -> ::retained_meta_118::ConfigureMetaflow {
+    use super::configuring::permaflow;
+    let entry = permaflow(address.clone(), vec![]);
+    ::retained_meta_118::ConfigureMetaflow {
+        address: restored!(&entry.address),
+        role: restored!(&entry.role),
+        root_option: restored!(&entry.root_option),
+        leave_outs: signal_flow_081::LeaveOuts(leave_outs),
+        system_modules: restored!(&entry.system_modules),
+        prompt_modules: restored!(&entry.prompt_modules),
+        flow_kind: restored!(&entry.flow_kind),
+        tool_set: restored!(&entry.tool_set),
+        continuity: restored!(&entry.continuity),
+        refresh_mode: restored!(&entry.refresh_mode),
+        purpose: restored!(&entry.purpose),
+        records: restored!(&entry.records),
+        effort: restored!(&entry.effort),
+    }
+}
+
+/// The configured Configuration as the current meta peer reads it.
+fn current_configuration(nexus: &RunningNexus) -> meta_signal_flow::ConfigurationSnapshot {
+    use crate::Dispatches;
+    let meta_signal_flow::Output::Configuration(snapshot) =
+        nexus.dispatch_meta(meta_signal_flow::Input::Configuration)
+    else {
+        panic!("the configured Nexus answers a Configuration");
+    };
+    snapshot
+}
+
+/// A 0.118 Configure.Permaflow names its leave-outs by the closed variants of
+/// its enum, a Claude one and a Codex one, and is configured with the names
+/// the Nexus reads them by: the variant's own name, the six Codex leave-outs
+/// without their `Codex` prefix. Read back over 0.118, the Configuration
+/// holds the same closed variants, and the Configure answers with them.
+#[test]
+fn a_meta_0_118_permaflow_is_configured_with_names_and_read_back_closed() {
+    use super::configuring::ConfiguredStore;
+    use crate::Dispatches;
+    use crate::store::faculty_fixture::NamesFixtureFaculty;
+    use ::retained_meta_118 as old;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let address = a_permaflow_address_of_no_known_harness();
+    assert_eq!(
+        nexus.dispatch_meta(meta_signal_flow::Input::Configure(
+            meta_signal_flow::ConfigurationChange::Domains(vec![address.fixture_domain()])
+        )),
+        meta_signal_flow::Output::Configured(meta_signal_flow::ConfigurationChange::Domains(
+            vec![address.fixture_domain()]
+        ))
+    );
+
+    let declared = old_permaflow(
+        &address,
+        vec![
+            signal_flow_081::LeaveOut::ClaudeMd,
+            signal_flow_081::LeaveOut::CodexAgentsMd,
+        ],
+    );
+    assert_eq!(
+        exchange!(
+            &nexus,
+            serve_meta,
+            old::Input,
+            old::Input::Configure(old::ConfigurationChange::Permaflow(declared.clone())),
+            old::Output
+        ),
+        old::Output::Configured(old::ConfigurationChange::Permaflow(declared.clone()))
+    );
+
+    // The Nexus holds the names, the Codex one without its prefix.
+    let configured = current_configuration(&nexus)
+        .configured_metaflows
+        .0
+        .into_iter()
+        .find(|entry| entry.address == address)
+        .expect("the permaflow is configured");
+    assert_eq!(
+        configured.leave_outs,
+        signal_flow::LeaveOuts(vec![
+            signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".into())),
+            signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".into())),
+        ])
+    );
+
+    // A 0.118 peer reads the closed variants back.
+    let old::Output::Configuration(snapshot) = exchange!(
+        &nexus,
+        serve_meta,
+        old::Input,
+        old::Input::Configuration,
+        old::Output
+    ) else {
+        panic!("a 0.118 peer reads the Configuration");
+    };
+    let old_address: signal_flow_081::Address = restored!(&address);
+    let read = snapshot
+        .configured_metaflows
+        .0
+        .into_iter()
+        .find(|entry| entry.address == old_address)
+        .expect("the permaflow is read back");
+    assert_eq!(read, declared);
+}
+
+/// A Codex tool group is a 0.118 declaration the current contract has no
+/// word for: declared, removed, or added to or removed from a permaflow as
+/// an element, it is refused before any effect, as is the read of every
+/// group. The request is read as nothing, the connection ends with no reply
+/// frame, and the configuration stays as it was.
+#[test]
+fn a_meta_0_118_codex_tool_group_is_refused_before_effect() {
+    use super::configuring::ConfiguredStore;
+    use crate::retained_meta_118::ReadsMeta118Request;
+    use ::retained_meta_118 as old;
+    use retained_flow_ethos_harness_features as frozen;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let before = current_configuration(&nexus);
+    let sends_before = nexus.store.read_send_outcomes().unwrap().len();
+    let address = a_permaflow_address_of_no_known_harness();
+    let name = || frozen::CodexToolGroupName("Plan".into());
+    for (request, refusal) in [
+        (
+            old::Input::Configure(old::ConfigurationChange::CodexToolGroup(
+                frozen::CodexToolGroup {
+                    codex_tool_group_name: name(),
+                    codex_setting_vector: vec![],
+                },
+            )),
+            "meta 0.118 has no ConfigurationChange.CodexToolGroup reply",
+        ),
+        (
+            old::Input::Configure(old::ConfigurationChange::Amend(old::Amend_Data {
+                address: restored!(&address),
+                change: old::Change::Add(old::Element::CodexToolGroup(name())),
+            })),
+            "meta 0.118 has no Element.CodexToolGroup reply",
+        ),
+        (
+            old::Input::Configure(old::ConfigurationChange::Amend(old::Amend_Data {
+                address: restored!(&address),
+                change: old::Change::Remove(old::Element::CodexToolGroup(name())),
+            })),
+            "meta 0.118 has no Element.CodexToolGroup reply",
+        ),
+        (
+            old::Input::Remove(old::Removal::CodexToolGroup(name())),
+            "meta 0.118 has no Removal.CodexToolGroup reply",
+        ),
+        (
+            old::Input::CodexToolGroups,
+            "meta 0.118 contract's CodexToolGroups has no current counterpart",
+        ),
+    ] {
+        let frame = rkyv::to_bytes::<Error>(&request).unwrap();
+        assert_eq!(
+            frame.as_slice().read_meta_118_request(),
+            Err(refusal.to_owned())
+        );
+        std::thread::scope(|scope| {
+            let (peer, mut client) = UnixStream::pair().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let served = scope.spawn(|| Connection::accepted(peer).unwrap().serve_meta(&nexus));
+            client
+                .write_frame(&rkyv::to_bytes::<Error>(&old::Input::greeting()).unwrap())
+                .unwrap();
+            assert_eq!(
+                rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                    .unwrap(),
+                signal::HandshakeReceipt::Greeted(old::Input::contract_digest())
+            );
+            client.write_frame(&frame).unwrap();
+            assert!(client.read_frame().is_err(), "{refusal} is answered by no frame");
+            drop(client);
+            assert_eq!(served.join().unwrap(), Err(refusal.to_owned()));
+        });
+    }
+    assert_eq!(current_configuration(&nexus), before);
+    assert_eq!(nexus.store.read_send_outcomes().unwrap().len(), sends_before);
+}
+
+/// What 0.118 calls a Harness is a HarnessProfile now, declared or removed.
+#[test]
+fn a_meta_0_118_harness_is_read_as_a_harness_profile() {
+    use crate::retained_meta_118::ReadsMeta118Request;
+    use ::retained_meta_118 as old;
+    let profile = flow_ethos::HarnessProfile {
+        harness_kind: flow_ethos::HarnessKind::Codex,
+        command_sigil_vector: vec![flow_ethos::CommandSigil("/".into())],
+        interrupt_keys: flow_ethos::InterruptKeys(vec![flow_ethos::KeyName("C-c".into())]),
+        submit_keys: flow_ethos::SubmitKeys(vec![flow_ethos::KeyName("Enter".into())]),
+    };
+    let read = |request: old::Input| {
+        rkyv::to_bytes::<Error>(&request)
+            .unwrap()
+            .as_slice()
+            .read_meta_118_request()
+    };
+    assert_eq!(
+        read(old::Input::Configure(old::ConfigurationChange::Harness(restored!(&profile)))),
+        Ok(meta_signal_flow::Input::Configure(
+            meta_signal_flow::ConfigurationChange::HarnessProfile(profile)
+        ))
+    );
+    assert_eq!(
+        read(old::Input::Remove(old::Removal::Harness(
+            signal_flow_081::HarnessKind::Claude
+        ))),
+        Ok(meta_signal_flow::Input::Remove(
+            meta_signal_flow::Removal::HarnessProfile(signal_flow::HarnessKind::Claude)
+        ))
+    );
+    // An unchanged request still crosses by its archive.
+    assert_eq!(
+        read(old::Input::Remove(old::Removal::Refresh(signal_flow_081::ModelName(
+            "claude-fable-5-2".into()
+        )))),
+        Ok(meta_signal_flow::Input::Remove(meta_signal_flow::Removal::Refresh(
+            signal_flow::ModelName("claude-fable-5-2".into())
+        )))
+    );
+}
+
+/// A feature name no 0.118 leave-out is written for has no 0.118 spelling:
+/// the Configuration that holds it is a typed projection failure, in the
+/// words of the contract, and nothing is written for the peer, not a
+/// misread. A reply that holds no such name is still written, and the
+/// current peer reads the name as it was configured.
+#[test]
+fn a_feature_name_with_no_0_118_variant_fails_the_0_118_configuration_reply() {
+    use super::configuring::{ConfiguredStore, permaflow};
+    use crate::Dispatches;
+    use crate::retained_meta_118::EncodesMeta118Reply;
+    use crate::store::faculty_fixture::NamesFixtureFaculty;
+    use meta_signal_flow::ConfigurationChange;
+    use ::retained_meta_118 as old;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let address = a_permaflow_address_of_no_known_harness();
+    let configured = |change: ConfigurationChange| {
+        assert_eq!(
+            nexus.dispatch_meta(meta_signal_flow::Input::Configure(change.clone())),
+            meta_signal_flow::Output::Configured(change)
+        );
+    };
+    configured(ConfigurationChange::Domains(vec![address.fixture_domain()]));
+    let unlisted = || signal_flow::LeaveOut(flow_ethos::FeatureName("PlanMode".into()));
+    let entry = permaflow(address.clone(), vec![unlisted()]);
+    configured(ConfigurationChange::Permaflow(entry));
+
+    let configuration = nexus.dispatch_meta(meta_signal_flow::Input::Configuration);
+    assert!(matches!(&configuration, meta_signal_flow::Output::Configuration(_)));
+    assert_eq!(
+        configuration.meta_118_reply(),
+        Err("meta 0.118 has no LeaveOut.UndeclaredInOldWire reply".to_owned())
+    );
+    // Echoing the same Configure back, and a refusal of it, are no better.
+    let echoed = nexus.dispatch_meta(meta_signal_flow::Input::Configure(
+        ConfigurationChange::Permaflow(permaflow(address.clone(), vec![unlisted()])),
+    ));
+    assert_eq!(
+        echoed.meta_118_reply(),
+        Err("meta 0.118 has no LeaveOut.UndeclaredInOldWire reply".to_owned())
+    );
+    assert_eq!(
+        meta_signal_flow::Output::ConfigureRefused(
+            meta_signal_flow::ConfigureRefusal::UnknownFeature(flow_ethos::FeatureName(
+                "PlanMode".into()
+            ))
+        )
+        .meta_118_reply(),
+        Err("meta 0.118 has no LeaveOut.UndeclaredInOldWire reply".to_owned())
+    );
+    // A name the old enum spells is refused as the old enum spells it.
+    let named = meta_signal_flow::Output::ConfigureRefused(
+        meta_signal_flow::ConfigureRefusal::UnknownFeature(flow_ethos::FeatureName(
+            "SkillListing".into(),
+        )),
+    );
+    assert_eq!(
+        rkyv::from_bytes::<old::Output, Error>(&named.meta_118_reply().unwrap()).unwrap(),
+        old::Output::ConfigureRefused(old::ConfigureRefusal::UnknownFeature(
+            signal_flow_081::LeaveOut::CodexSkillListing
+        ))
+    );
+    // The declarations of a harness have no 0.118 spelling.
+    assert_eq!(
+        meta_signal_flow::Output::HarnessDeclarations(meta_signal_flow::HarnessDeclarations(
+            vec![]
+        ))
+        .meta_118_reply(),
+        Err("meta 0.118 contract's HarnessDeclarations has no current counterpart".to_owned())
     );
 }
 

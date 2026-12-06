@@ -64,6 +64,9 @@ tungstenite = "0.28"
 [build-dependencies]
 ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "f23eacf" }
 [dev-dependencies]
+# The flow-ethos of Flow 0.79 that meta 0.118 and signal-flow 0.81 are built on: the 0.118 entrance
+# tests build the Codex tool groups a 0.118 peer declares, which only it names.
+retained-flow-ethos-harness-features = { package = "flow-ethos-before-harness-features", path = "../flow-ethos-before-harness-features", default-features = false }
 # The published signal-flow 60, whose peers the ordinary greeting refuses and
 # whose launch outcomes the 0.54.7 Memory step upgrades from.
 signal-flow-60 = { package = "signal-flow", path = "../../../signal-flow-60", features = ["datom"] }

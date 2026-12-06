@@ -302,7 +302,7 @@ impl ConfiguredStore {
         }
     }
 
-    fn open(&self) -> RunningNexus {
+    pub(crate) fn open(&self) -> RunningNexus {
         RunningNexus::open(&self.place).expect("configured Nexus opens")
     }
 }
@@ -1838,7 +1838,7 @@ fn warning_admission_binds_actual_delivery_and_survives_reopen_and_policy_remova
         assert_eq!(
             row.warning_stage_state,
             if row.warning_stage == WarningStage::Emergency {
-                WarningStageState::Admitted(notice.clone())
+                WarningStageState::Admitted(notice)
             } else {
                 WarningStageState::Passed
             }
@@ -2050,7 +2050,7 @@ fn dispatch_orders_rebind_and_transport_free_warning_admission_both_ways() {
             .iter()
             .any(|row| row.warning_stage_state
                 == crate::generated::memory::WarningStageState::Admitted(
-                    queue[0].delivery_id.clone()
+                    queue[0].delivery_id
                 ))
     );
     assert_eq!(

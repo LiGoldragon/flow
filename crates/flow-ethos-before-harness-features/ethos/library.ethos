@@ -1,0 +1,152 @@
+; Flow's shared types live in this leaf package. Signal and Meta-Signal
+; import them here and re-export their original Rust paths. Aspect is one
+; nominal type shared by addresses, launch profiles and meta configuration.
+
+Library
+[ crate:[ Delivery Message Role ] ]
+[ FlowId.String
+  ; ethos-zero 16 cannot express Topic:Name yet; check camelCase at input.
+  Topic.String
+  ; The design type is Blake3.Bytes<32>; 16.0 uses a 64-hex-character string.
+  Blake3.String
+  ; An address names its model; any model stands in any aspect.
+  Model.[ Fable Opus Sonnet Haiku Astra Sol Luna Terra ]
+  Subaspect.[ Vision Intent Knowledge Operation Trial Compensation ]
+  ; Define the component types once. Source refers to these declarations;
+  ; inlining Path.String inside Source would redeclare Path globally.
+  Repository.String
+  Hash.Blake3
+  Path.String
+  Reason.String
+  Source.{ Repository Hash Path }
+  Key.{ Subaspect Topic }
+  ; What the living's words were about, and his words whole.
+  Context.String
+  Verbatim.String
+  ; An answer names the complete typed request it answers. New Results
+  ; carry that Order. Historical preserves a pre-0.42 Result's words when
+  ; its archived row has no answerable request to name; it never resolves
+  ; or closes an Order.
+  Minutes.Integer
+  AnswerableTask.{ Minutes String }
+  RequestId.String
+  ResultPayload.[ Answered.{ DeliveryId RequestId String }
+                  Historical.String ]
+  DonePayload.[ Answered.{ DeliveryId RequestId String }
+                Historical.{ DeliveryId String } ]
+  Request.[ Order.String
+            Question.String
+            Living.{ Context Verbatim }
+            Result.ResultPayload
+            Notice.String
+            Task.AnswerableTask
+            Done.DonePayload
+            Reminder.{ RequestId String } ]
+  ; A logical delivery keeps one identity across queue retries and native
+  ; submission; the id names the living's request, not a delivery attempt.
+  DeliveryId.Integer
+  ; The selected request kind and routing policy are common to every
+  ; consumer of Flow messages.
+  Aspect.[ Psyche Mind Field ]
+  Address.{ Aspect Topic Model }
+  ; A Codex server is one of the two endpoints the Nexus configuration
+  ; holds: First its first CodexEndpoint, Second its second.
+  CodexServer.[ First Second ]
+  ; A faculty is one continuing thread of work, reached by its name: its
+  ; Role carrying its Domain, as Design.System, the role first.
+  Faculty.Role
+  ; One faculty as the directory holds it. Its id is forged once and never
+  ; changes; the Address it was declared under stays its storage key. Its
+  ; name is the one its declaration gives it, changed by Rename alone; every
+  ; name it has had stays its own, in Former. Its model and its Codex server
+  ; are its next fresh thread's: the thread running now keeps what it was
+  ; launched with.
+  FacultyId.String
+  FacultyDirectoryEntry.{ FacultyId
+                          Address
+                          Role
+                          Former.Vector<Role>
+                          Model
+                          Option<CodexServer> }
+  ; A Codex tool group is a feature of the Codex harness held as
+  ; configuration: its name, and the Codex settings that leave it out, each
+  ; a key and its typed value. A permaflow names the groups it leaves out;
+  ; each setting becomes one entry of the thread's config and one `-c`
+  ; word of its TUI.
+  CodexToolGroupName.String
+  CodexSettingKey.String
+  CodexSettingValue.[ Boolean.Boolean
+                      Text.String
+                      Integer.Integer ]
+  CodexSetting.{ CodexSettingKey CodexSettingValue }
+  CodexToolGroup.{ CodexToolGroupName Vector<CodexSetting> }
+  ; Who a queued request is from: the Address Flow resolved for its sender
+  ; (the sender Address of a Deliver's Lock, the thread's metaflow of a
+  ; send-tool call), Unknown for a request queued before Flow kept
+  ; senders, Flow for one Flow raised itself (a landing's orders, a
+  ; compaction's investigation), or Unbound for one from a caller in no
+  ; flow, the living at a shell among them.
+  SentBy.[ Sender.Address Unknown Flow Unbound ]
+  ; The durable queue entry is the identity-bearing logical request.
+  QueueEntry.{ DeliveryId RequestId SentBy Delivery Message }
+  ; What the native surface receives after selection: identity and origin
+  ; remain observable, but policy and delivery-attempt metadata do not.
+  NativeInput.{ DeliveryId SentBy Message }
+  ; A metaflow is Awake as its current flow or Asleep: a topic never dies,
+  ; it goes idle, its flows turned off.
+  Metaflow.{ Address
+             State.[ Awake.FlowId Asleep ]
+             Past.Vector<FlowId>
+             Queue.Vector<QueueEntry> }
+  ; A lock: the sender's Address, then the Address it holds, until when.
+  Lock.{ Address Address Until.Integer }
+  Process.{ Pid.Integer Started.Integer }
+  OrdinarySocketPath.String
+  MetaSocketPath.String
+  StorePath.String
+  ; The context repository whose main commits are landings, and the
+  ; executable that deploys a landed commit to the modules flows load.
+  ContextRepository.String
+  DeployBinary.String
+  LandingWatch.{ ContextRepository DeployBinary }
+  Start.{ OrdinarySocketPath MetaSocketPath StorePath Option<LandingWatch> }
+  ; The startup refusal, distinct from the ordinary/meta socket Refusal.Store.String.
+  StoreRefusal.{ Path Reason }
+  ; What a Flow CLI knows besides its datom, one datom at
+  ; $XDG_CONFIG_HOME/nexus/flow-nexus.datom: the place first, more as the CLI
+  ; gains options. A CLI that cannot read it reaches no Nexus.
+  PlaceName.String
+  CliConfiguration.{ PlaceName }
+  ConfigurationFault.{ Path Reason }
+  ConfigurationRefusal.[ Unlocated.Reason
+                         Missing.Path
+                         Unreadable.ConfigurationFault
+                         Invalid.ConfigurationFault ]
+  SourceRoot.String
+  ClientPath.String
+  Home.String
+  ControlSocketPath.String
+  ModelName.String
+  CodexEndpoint.{ ClientPath Home ControlSocketPath Vector<ModelName> }
+  HarnessKind.[ Codex Claude ]
+  KeyName.String
+  CommandSigil.String
+  InterruptKeys.Vector<KeyName>
+  SubmitKeys.Vector<KeyName>
+  HarnessProfile.{ HarnessKind Vector<CommandSigil> InterruptKeys SubmitKeys }
+  HarnessProfiles.Vector<HarnessProfile>
+  MetaAspects.Vector<Aspect>
+  MessageNexusPath.String
+  MessageNexusBinary.String
+  ; The Nexus configuration: its two Codex endpoints are the stable one,
+  ; then the next one.
+  Nexus.{ SourceRoot
+          CodexEndpoint
+          CodexEndpoint
+          HarnessProfiles
+          MetaAspects
+          Option<MessageNexusPath>
+          Option<MessageNexusBinary>
+          Lease.Integer } ] ; Lease seconds; 60 before any Nexus payload.
+[]
+[]

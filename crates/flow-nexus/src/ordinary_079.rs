@@ -73,7 +73,7 @@ trait ProjectsObserve079 {
 impl ProjectsObserve079 for old::ObserveSelection {
     fn observe(&self) -> Result<current::Input, ProjectionFailure> {
         if matches!(self, old::ObserveSelection::Metaflows) {
-            return Err(ProjectionFailure::NoOldReply("Observe.Metaflows"));
+            return Err(ProjectionFailure::NoOldReply(stringify!(Observe.Metaflows)));
         }
         let archive = rkyv::to_bytes::<Error>(self)?;
         Ok(current::Input::Observe(rkyv::from_bytes::<
@@ -152,9 +152,9 @@ impl ProjectsOutput079 for current::Output {
         Ok(project_variants!(self, From => To;
             unit: [Reported, Acknowledged, Released, DeliverKeyReused];
             shared: [
-                Stopped, Locked, Bound, Identified, RequestArchived, Listed, ThreadIdentified,
+                Stopped, Locked, Bound, Identified, RequestArchived, ThreadIdentified,
                 SeatBound, Adopted, Restarted, Cancelled, Silenced, Cleared, AllCleared, Pushed,
-                Reminded, RequestClosed, Woken, MetaflowsObserved, MetaflowChanged, MetaflowGone,
+                Reminded, RequestClosed, Woken, MetaflowGone,
                 RestartQueued, Down, TakenDown,
             ];
             payload: [
@@ -176,7 +176,12 @@ impl ProjectsOutput079 for current::Output {
             // 0.79 answered an Answer with VisibleNativeInput; the Nexus now
             // answers with a Reading, from which that cannot be rebuilt. An
             // old Answer is answered from the kept message, not from this.
-            absent: [Answered, UnknownFaculty];
+            // Listed, MetaflowsObserved and MetaflowChanged carry each
+            // metaflow's queue, whose entries name their delivery by the
+            // current id, which has no old spelling. Never answered.
+            absent: [
+                Answered, UnknownFaculty, Listed, MetaflowsObserved, MetaflowChanged,
+            ];
         ))
     }
 }
@@ -300,6 +305,30 @@ mod tests {
                 current::ObserveSelection::TurnEnds
             ))
         );
+    }
+
+    #[test]
+    fn the_metaflow_records_have_no_old_reply() {
+        let metaflow = current::Metaflow {
+            address: current::Address {
+                aspect: current::Aspect::Psyche,
+                topic: current::Topic("messageForm".into()),
+                model: current::Model::Opus,
+            },
+            state: flow_ethos::State::Asleep,
+            past: flow_ethos::Past(Vec::new()),
+            queue: flow_ethos::Queue(Vec::new()),
+        };
+        for (output, variant) in [
+            (current::Output::Listed(vec![metaflow.clone()]), "Listed"),
+            (current::Output::MetaflowsObserved(vec![metaflow.clone()]), "MetaflowsObserved"),
+            (current::Output::MetaflowChanged(metaflow), "MetaflowChanged"),
+        ] {
+            assert!(matches!(
+                output.output_079(),
+                Err(ProjectionFailure::NoOldReply(named)) if named == variant
+            ));
+        }
     }
 
     #[test]

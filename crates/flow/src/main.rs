@@ -96,7 +96,6 @@ mod tests {
     use flow::written_before::FlowCall;
     use signal_flow_079 as old;
     use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
-    use flow::written_before::FlowCall;
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
 

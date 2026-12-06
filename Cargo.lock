@@ -347,7 +347,6 @@ dependencies = [
  "flow",
  "flow-defaults",
  "flow-ethos",
- "flow-ethos-before-request-ids",
  "flow-mcp-signal",
  "flow-native",
  "flow-place",
@@ -356,7 +355,6 @@ dependencies = [
  "meta-signal-flow 0.109.0",
  "meta-signal-flow 0.118.0",
  "meta-signal-flow 77.0.0",
- "meta-signal-flow-before-request-ids",
  "notify",
  "protos",
  "redb",
@@ -608,17 +606,6 @@ dependencies = [
  "rkyv",
  "signal",
  "signal-flow 61.0.0",
-]
-
-[[package]]
-name = "meta-signal-flow-before-request-ids"
-version = "66.0.0"
-dependencies = [
- "datom-codec",
- "flow-ethos-before-request-ids",
- "rkyv",
- "signal",
- "signal-flow-before-request-ids",
 ]
 
 [[package]]

@@ -150,7 +150,6 @@ EOF
           untested = [
             "flow-ethos-before-request-ids"
             "signal-flow-before-request-ids"
-            "meta-signal-flow-before-request-ids"
           ];
           # flow-ethos is tested in its datom form, the one its dependents
           # build and the one its tests are written for, over the datom

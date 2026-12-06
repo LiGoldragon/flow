@@ -55,8 +55,15 @@ pub trait OperatesOnRequestsAndQueues {
     /// `sent_by` when its minutes lapse; answers the request id it is
     /// named by.
     fn remind(&self, remind: Remind_Data, sent_by: SentBy) -> Output;
-    /// The answer kept with the request `request_id`.
+    /// The answer kept with the request `request_id`, read as it would land
+    /// in a prompt.
     fn answer(&self, request_id: &RequestId) -> Output;
+    /// The message kept as the answer of the request `request_id`, as it was
+    /// kept; else the AnswerRejected refusal `answer` gives.
+    fn kept_answer_input(
+        &self,
+        request_id: &RequestId,
+    ) -> Result<signal_flow::VisibleNativeInput, Output>;
 }
 
 /// The steps the operations share.
@@ -481,23 +488,31 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
     }
 
     fn answer(&self, request_id: &RequestId) -> Output {
+        use crate::message_projection::ProjectsReading;
+        match self.kept_answer_input(request_id) {
+            Ok(input) => Output::Answered(input.reading(self.store.as_ref())),
+            Err(refusal) => refusal,
+        }
+    }
+
+    fn kept_answer_input(
+        &self,
+        request_id: &RequestId,
+    ) -> Result<signal_flow::VisibleNativeInput, Output> {
         use crate::store::kept_answer::RoutesAnswers;
         let refused = |rejection| Output::AnswerRejected(rejection);
         match self.store.kept_answer(request_id) {
-            Ok(Some(kept)) => {
-                use crate::message_projection::ProjectsReading;
-                return Output::Answered(kept.visible_native_input.reading(self.store.as_ref()));
-            }
+            Ok(Some(kept)) => return Ok(kept.visible_native_input),
             Ok(None) => {}
-            Err(_) => return refused(AnswerRejection::StoreRefused),
+            Err(_) => return Err(refused(AnswerRejection::StoreRefused)),
         }
         match self.store.request_binding(request_id) {
             Ok(Some(binding)) if binding.request_closure == RequestClosure::Open => {
-                refused(AnswerRejection::Open)
+                Err(refused(AnswerRejection::Open))
             }
-            Ok(Some(_)) => refused(AnswerRejection::Routed),
-            Ok(None) => refused(AnswerRejection::UnknownRequest),
-            Err(_) => refused(AnswerRejection::StoreRefused),
+            Ok(Some(_)) => Err(refused(AnswerRejection::Routed)),
+            Ok(None) => Err(refused(AnswerRejection::UnknownRequest)),
+            Err(_) => Err(refused(AnswerRejection::StoreRefused)),
         }
     }
 }

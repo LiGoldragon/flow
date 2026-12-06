@@ -44,6 +44,24 @@ pub(crate) enum Arrival {
     AsWritten(current::SendRequest),
     /// One request per address, in the order written.
     AsWrittenSeveral(Vec<current::SendRequest>),
+    /// An old Answer, answered with the kept message in the form written
+    /// before.
+    AnswerAsWritten(current::RequestId),
+}
+
+/// An old Answer names the request whose kept answer it reads. The old
+/// replies carry the kept message itself, so the current Answered, which
+/// carries a Reading, is never projected to the old one.
+pub(crate) trait KeepsAnswer {
+    fn answer_as_written(&self) -> Result<Arrival, rkyv::rancor::Error>;
+}
+
+/// The old and the current RequestId are one type, flow_ethos's, shared by
+/// every contract through the workspace patch.
+impl KeepsAnswer for current::RequestId {
+    fn answer_as_written(&self) -> Result<Arrival, rkyv::rancor::Error> {
+        Ok(Arrival::AnswerAsWritten(self.clone()))
+    }
 }
 
 #[derive(Debug)]

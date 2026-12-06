@@ -2,7 +2,7 @@
 //! checked old root type. The common adapter only ever receives a current
 //! Input, and a successful old reply has itself been encoded as the old type.
 
-use crate::retained_ordinary::{Arrival, ProjectionFailure, project_variants};
+use crate::retained_ordinary::{Arrival, KeepsAnswer, ProjectionFailure, project_variants};
 use rkyv::rancor::Error;
 use signal_flow as current;
 use signal_flow_076 as old;
@@ -40,7 +40,7 @@ impl ProjectsOldInput for old::Input {
             unit: [Metaflows, ClearAll, Queues, Hot];
             shared: [
                 Refresh, Stop, ResolveCaller, Identify, ArchiveRequest, Release, Current,
-                DeliverAll, Restart, Glance, Read, Cancel, Silence, Clear, Answer, CloseRequest,
+                DeliverAll, Restart, Glance, Read, Cancel, Silence, Clear, CloseRequest,
                 Start, TakeDown,
             ];
             payload: [
@@ -50,7 +50,7 @@ impl ProjectsOldInput for old::Input {
                 SnapshotSends,
             ];
             projected: [];
-            kept: [Send.as_written];
+            kept: [Send.as_written, Answer.answer_as_written];
             absent: [];
         )))
     }
@@ -125,6 +125,15 @@ mod tests {
         assert_ne!(
             FromFlowId::contract_digest(),
             flow_mcp_signal::ordinary::FromFlowId::contract_digest(),
+        );
+    }
+
+    #[test]
+    fn an_old_answer_arrives_as_an_answer_as_written() {
+        let id = old::RequestId("ab12".into());
+        assert_eq!(
+            old::Input::Answer(id.clone()).arrival().unwrap(),
+            Arrival::AnswerAsWritten(current::RequestId(id.0))
         );
     }
 

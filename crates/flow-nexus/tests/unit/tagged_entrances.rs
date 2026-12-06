@@ -368,6 +368,86 @@ fn retained_0_79_entrances_keep_caller_priority_and_reply() {
     );
 }
 
+/// An old Answer is answered with the kept message in the old contract's own
+/// Answered, over the direct 0.79 and the direct 0.76 entrances; an id no
+/// request holds is answered the old AnswerRejected.
+#[test]
+fn retained_entrances_answer_an_old_answer_in_its_own_form() {
+    use super::queue_operations::{admitted, answer_to, asleep, at, delivered, running};
+    use crate::sending::SendsRequests;
+    use crate::store::kept_answer::RoutesAnswers;
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    let answerer = at("keptAnswerer");
+    let elsewhere = at("keptElsewhere");
+    asleep(&fixture, &answerer);
+    running(&fixture, &elsewhere);
+    let question = admitted(
+        &fixture,
+        &answerer,
+        SentBy::Unbound,
+        flow_ethos::Request::Question("Which revision?".into()),
+    );
+    delivered(&fixture, &answerer, &question);
+    assert_eq!(
+        nexus
+            .send_request(answer_to(&elsewhere, &question.request_id), None)
+            .response,
+        Output::Sent(signal_flow::VisibleSendReceipt(question.request_id.clone()))
+    );
+    let kept = nexus
+        .store
+        .kept_answer(&question.request_id)
+        .unwrap()
+        .expect("the answer is kept")
+        .visible_native_input;
+    let request_id = question.request_id.clone();
+    let unknown = flow_ethos::RequestId("zzzz".into());
+
+    macro_rules! answers_as_written {
+        ($old:ident) => {{
+            // The kept message restored in the old declaration, which is the
+            // current one's.
+            let archive = rkyv::to_bytes::<Error>(&kept).unwrap();
+            let expected =
+                rkyv::from_bytes::<$old::VisibleNativeInput, Error>(&archive).unwrap();
+            assert_eq!(
+                exchange!(
+                    nexus,
+                    serve_ordinary,
+                    $old::Input,
+                    $old::Input::Answer(request_id.clone()),
+                    $old::Output
+                ),
+                $old::Output::Answered(expected.clone())
+            );
+            assert_eq!(expected.visible_sender, $old::VisibleSender::Unbound);
+            assert!(matches!(
+                expected.delivered_message,
+                $old::DeliveredMessage::Soft($old::DeliveredRequest::Result(_))
+            ));
+            assert_eq!(
+                exchange!(
+                    nexus,
+                    serve_ordinary,
+                    $old::Input,
+                    $old::Input::Answer(unknown.clone()),
+                    $old::Output
+                ),
+                $old::Output::AnswerRejected($old::AnswerRejection::UnknownRequest)
+            );
+        }};
+    }
+    {
+        use signal_flow_079 as old;
+        answers_as_written!(old);
+    }
+    {
+        use signal_flow_076 as old;
+        answers_as_written!(old);
+    }
+}
+
 #[test]
 fn incumbent_meta_preserves_direct_contracts_and_shifted_refusals() {
     use ::incumbent_meta as old;

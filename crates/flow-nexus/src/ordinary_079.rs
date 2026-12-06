@@ -5,7 +5,7 @@
 //! current Input it projects to, and a successful reply is encoded as the
 //! old type.
 
-use crate::retained_ordinary::{Arrival, ProjectionFailure, project_variants};
+use crate::retained_ordinary::{Arrival, KeepsAnswer, ProjectionFailure, project_variants};
 use rkyv::rancor::Error;
 use signal_flow as current;
 use signal_flow_079 as old;
@@ -45,7 +45,7 @@ impl ProjectsInput079 for old::Input {
             unit: [Metaflows, ClearAll, Queues, Hot];
             shared: [
                 Refresh, Stop, ResolveCaller, Identify, ArchiveRequest, Release, Current,
-                DeliverAll, Restart, Glance, Read, Cancel, Silence, Clear, Answer, CloseRequest,
+                DeliverAll, Restart, Glance, Read, Cancel, Silence, Clear, CloseRequest,
                 Start, TakeDown,
             ];
             payload: [
@@ -55,7 +55,7 @@ impl ProjectsInput079 for old::Input {
                 SnapshotSends,
             ];
             projected: [];
-            kept: [Send.as_written, SendSeveral.as_written];
+            kept: [Send.as_written, SendSeveral.as_written, Answer.answer_as_written];
             absent: [];
         )))
     }
@@ -152,8 +152,8 @@ impl ProjectsOutput079 for current::Output {
             projected: [];
             kept: [];
             // 0.79 answered an Answer with VisibleNativeInput; the Nexus now
-            // answers with a Reading, from which that cannot be rebuilt.
-            // Held, not passed.
+            // answers with a Reading, from which that cannot be rebuilt. An
+            // old Answer is answered from the kept message, not from this.
             absent: [Answered, UnknownFaculty];
         ))
     }
@@ -248,6 +248,15 @@ mod tests {
                 ("messageForm".into(), false, true),
                 ("core".into(), false, true),
             ]
+        );
+    }
+
+    #[test]
+    fn an_old_answer_arrives_as_an_answer_as_written() {
+        let id = old::RequestId("ab12".into());
+        assert_eq!(
+            old::Input::Answer(id.clone()).arrival().unwrap(),
+            Arrival::AnswerAsWritten(current::RequestId(id.0))
         );
     }
 

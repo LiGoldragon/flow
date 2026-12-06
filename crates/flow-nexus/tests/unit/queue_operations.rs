@@ -21,7 +21,7 @@ use signal_flow::{
     VisibleSender,
 };
 
-fn at(topic: &str) -> Address {
+pub(super) fn at(topic: &str) -> Address {
     Address {
         aspect: Aspect::Mind,
         topic: flow_ethos::Topic(topic.into()),
@@ -29,7 +29,7 @@ fn at(topic: &str) -> Address {
     }
 }
 
-fn asleep(fixture: &NexusFixture, address: &Address) {
+pub(super) fn asleep(fixture: &NexusFixture, address: &Address) {
     fixture.nexus.store.seed_metaflow(Metaflow {
         address: address.clone(),
         state: State::Asleep,
@@ -49,7 +49,7 @@ fn awake_as(fixture: &NexusFixture, address: &Address, flow_id: &flow_ethos::Flo
 
 // The queue's receiving state has a confirmed Flow row; test deliveries
 // remain queued until a simulated native receipt explicitly takes them.
-fn running(fixture: &NexusFixture, address: &Address) {
+pub(super) fn running(fixture: &NexusFixture, address: &Address) {
     use crate::store::{FlowRegistration, RegistersFlowIdentity};
     let mut node = fixture.node();
     node.flow_id = flow_ethos::FlowId(address.topic.0.clone());
@@ -70,7 +70,7 @@ fn origin_of(flow_id: flow_ethos::FlowId) -> Origin {
 }
 
 /// Admits `request` for `recipient` from `sender`, queued.
-fn admitted(
+pub(super) fn admitted(
     fixture: &NexusFixture,
     recipient: &Address,
     sender: SentBy,
@@ -95,7 +95,7 @@ fn admitted(
 
 /// Marks `accepted` delivered and takes it out of its queue, as its seat's
 /// receipt would.
-fn delivered(fixture: &NexusFixture, recipient: &Address, accepted: &SendAcceptance) {
+pub(super) fn delivered(fixture: &NexusFixture, recipient: &Address, accepted: &SendAcceptance) {
     fixture
         .nexus
         .store
@@ -956,7 +956,7 @@ fn the_owner_and_an_unbound_caller_are_served_as_a_flow_is() {
 }
 
 /// The Send of a Result, naming `request_id`, written to `written`.
-fn answer_to(written: &Address, request_id: &flow_ethos::RequestId) -> SendRequest {
+pub(super) fn answer_to(written: &Address, request_id: &flow_ethos::RequestId) -> SendRequest {
     SendRequest {
         address: written.clone(),
         sendable_message: signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Result(

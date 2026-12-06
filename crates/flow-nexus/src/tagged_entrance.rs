@@ -6,7 +6,7 @@ use crate::connection_adapter::AdaptsDecodedConnection;
 use crate::incumbent_meta::EncodesIncumbentReply;
 use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
 use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
-use crate::retained_ordinary::WordsProjectionFailure;
+use crate::retained_ordinary::{ProjectionFailure, WordsProjectionFailure};
 use crate::store::metaflow::BoundCaller;
 use crate::store::metaflow::ReadsCallerBinding;
 use crate::undecodable::ReadsOrdinaryFrames;
@@ -62,6 +62,13 @@ pub(super) trait CarriesEntranceReplies {
         peer: &mut UnixStream,
         output: &meta_signal_flow::Output,
     ) -> Result<(), String>;
+    /// The kept message of an old Answer, written as the Answered of the
+    /// old contract that asked.
+    fn answered_reply(
+        self,
+        peer: &mut UnixStream,
+        input: &signal_flow::VisibleNativeInput,
+    ) -> Result<(), String>;
 }
 
 impl CarriesEntranceReplies for SignalEntrance {
@@ -99,6 +106,45 @@ impl CarriesEntranceReplies for SignalEntrance {
             }
             Self::Ordinary079 | Self::TaggedOrdinary079 => {
                 Err("meta output on an ordinary 0.79 connection".into())
+            }
+        }
+    }
+
+    fn answered_reply(
+        self,
+        peer: &mut UnixStream,
+        input: &signal_flow::VisibleNativeInput,
+    ) -> Result<(), String> {
+        // The VisibleNativeInput declaration is the same in the current
+        // contract and in 0.76 and 0.79, so the kept message is restored by
+        // archive, as the payload variants are.
+        match self {
+            Self::Direct | Self::Tagged | Self::IncumbentMeta => {
+                Err("an old answer on a contract that has none".into())
+            }
+            Self::Ordinary076 | Self::TaggedOrdinary076 => {
+                match rkyv::to_bytes::<Error>(input).and_then(|archive| {
+                    rkyv::from_bytes::<old::VisibleNativeInput, Error>(&archive)
+                }) {
+                    Ok(visible) => self.write_076(peer, old::Output::Answered(visible)),
+                    Err(error) => self.refuse_076(
+                        peer,
+                        ProjectionFailure::Archive(error).worded("ordinary 0.76"),
+                    ),
+                }
+            }
+            Self::Ordinary079 | Self::TaggedOrdinary079 => {
+                match rkyv::to_bytes::<Error>(input).and_then(|archive| {
+                    rkyv::from_bytes::<signal_flow_079::VisibleNativeInput, Error>(&archive)
+                }) {
+                    Ok(visible) => {
+                        self.write_079(peer, signal_flow_079::Output::Answered(visible))
+                    }
+                    Err(error) => self.refuse_079(
+                        peer,
+                        ProjectionFailure::Archive(error).worded("ordinary 0.79"),
+                    ),
+                }
             }
         }
     }

@@ -68,6 +68,8 @@ struct FlowConnectionAdapter<'a> {
 enum ReplyOutput {
     Ordinary(Box<Output>),
     Meta(Box<meta_signal_flow::Output>),
+    /// An old Answer's kept message, written as the old contract's Answered.
+    AnsweredAsWritten(signal_flow::VisibleNativeInput),
     Unwritten(String),
 }
 
@@ -574,7 +576,8 @@ pub(super) trait AdaptsDecodedConnection {
     /// An input in a retained form: the current Input it projects to, or a
     /// Send or SendSeveral written under priorities, in a form older than
     /// the message that names none, each request admitted at the priority
-    /// it wrote.
+    /// it wrote, or an Answer, answered with the kept message in the form
+    /// written before.
     fn serve_arrival(
         self,
         nexus: &RunningNexus,
@@ -636,6 +639,16 @@ impl AdaptsDecodedConnection for Connection {
             Arrival::AsWrittenSeveral(sends) => nexus
                 .admit_several_as_written(sends, caller.message())
                 .admitted_reply(),
+            Arrival::AnswerAsWritten(request_id) => {
+                use crate::queue_operations::OperatesOnRequestsAndQueues;
+                match nexus.kept_answer_input(&request_id) {
+                    Ok(input) => Serving::Reply(Box::new(Reply {
+                        output: ReplyOutput::AnsweredAsWritten(input),
+                        completion: Completion::NoPostReplyWork,
+                    })),
+                    Err(output) => output.reply(Completion::NoPostReplyWork),
+                }
+            }
         };
         self.serve_adapted(nexus, serving)
     }
@@ -655,6 +668,9 @@ impl WritesAdaptedReply for Connection {
             ReplyOutput::Meta(output) => connection
                 .entrance
                 .meta_reply(&mut connection.peer, &output),
+            ReplyOutput::AnsweredAsWritten(input) => connection
+                .entrance
+                .answered_reply(&mut connection.peer, &input),
             ReplyOutput::Unwritten(error) => Err(error),
         };
         drop(connection);

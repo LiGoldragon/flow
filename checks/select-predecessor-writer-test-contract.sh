@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Offline contract for the migration test-binary selector.
+# Offline contract for the predecessor-writer test-binary selector.
 set -euo pipefail
 selector=${1:?selector script required}
 [[ -r "$selector" ]] || { echo "selector is not readable: $selector" >&2; exit 64; }
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-expected='store::request_id_migration_process::actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without_writing'
+expected='store::tests::a_store_the_real_predecessor_wrote_is_refused_and_left_byte_for_byte'
 write_candidate() {
   local path=$1 listing=$2 status=${3:-0} error=${4:-}
   cat >"$path" <<SCRIPT
@@ -50,6 +50,21 @@ assert_empty "$out"; grep -Fq 'ambiguous' "$err"
 write_candidate "$root/second" "$expected: test"
 if run_selector "$out" "$err" "$root/exact" "$root/second"; then echo 'ambiguous binaries accepted' >&2; exit 1; fi
 assert_empty "$out"; grep -Fq 'ambiguous' "$err"
+
+# A test name with no test binary at all is a usage failure, not an empty search.
+out=$root/nobinary.out; err=$root/nobinary.err
+if "$BASH" "$selector" "$expected" >"$out" 2>"$err"; then echo 'no binary accepted' >&2; exit 1; fi
+assert_empty "$out"; grep -Fq 'usage:' "$err"
+# A binary that does not exist (a glob that matched nothing stays literal) fails loudly.
+out=$root/absent.out; err=$root/absent.err
+if run_selector "$out" "$err" "$root/does-not-exist"; then echo 'absent binary accepted' >&2; exit 1; fi
+assert_empty "$out"; grep -Fq 'listing failed' "$err"
+# The name listed as an ordinary test, not an ignored one, is not what the selector finds:
+# libtest lists only ignored tests under --list --ignored, so the stand-in lists nothing.
+write_candidate "$root/empty" ''
+out=$root/empty.out; err=$root/empty.err
+if run_selector "$out" "$err" "$root/empty"; then echo 'empty listing accepted' >&2; exit 1; fi
+assert_empty "$out"; grep -Fq "no test binary lists $expected" "$err"
 
 printf 'PASS: selector contract
 '

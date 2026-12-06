@@ -10689,6 +10689,84 @@ mod tests {
         }
     }
 
+    /// Every entry of a store's directory, the store and any sidecar beside
+    /// it, by name, with its length.
+    fn directory_inventory(path: &std::path::Path) -> Vec<(std::ffi::OsString, u64)> {
+        let mut entries = std::fs::read_dir(path.parent().expect("store directory"))
+            .expect("store directory lists")
+            .map(|entry| {
+                let entry = entry.expect("directory entry");
+                let length = entry.metadata().expect("entry metadata").len();
+                (entry.file_name(), length)
+            })
+            .collect::<Vec<_>>();
+        entries.sort();
+        entries
+    }
+
+    /// The store the real accepted 0.53.2 Flow, revision f7d2336, wrote:
+    /// its own process created it and its own FlowStore filled it. Each
+    /// open, on a writable private copy of its own, refuses it as a store
+    /// of another Matrix format naming no writer, and the copy's bytes and
+    /// its directory, sidecars included, are unchanged right after that
+    /// refusal. A different outcome fails the test with what it was. The
+    /// predecessor-writer check supplies the store and the revision;
+    /// without either the test fails, never skips.
+    #[test]
+    #[ignore = "the predecessor-writer check supplies the real 0.53.2 Flow's store"]
+    fn a_store_the_real_predecessor_wrote_is_refused_and_left_byte_for_byte() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let revision = std::env::var("FLOW_PREDECESSOR_WITNESS_REV")
+            .expect("FLOW_PREDECESSOR_WITNESS_REV names the predecessor's revision");
+        assert_eq!(
+            revision, "f7d2336a7380206728cbd5aef2ebb3656d0cfd87",
+            "the witness is the pinned predecessor"
+        );
+        let witness = std::path::PathBuf::from(
+            std::env::var("FLOW_PREDECESSOR_WITNESS_STORE")
+                .expect("FLOW_PREDECESSOR_WITNESS_STORE names the predecessor's store directory"),
+        )
+        .join("flow.sema");
+        let written = std::fs::read(&witness).expect("the predecessor's store reads");
+        assert!(!written.is_empty(), "the predecessor's store is not empty");
+        let openers: [(&str, fn(&std::path::Path) -> Option<super::StoreError>); 2] = [
+            ("the configuration open", |path| {
+                ConfigurationOnlyStore::open(path).err()
+            }),
+            ("the running open", |path| FlowStore::open_configured(path).err()),
+        ];
+        for (opener, open) in openers {
+            let directory = tempfile::tempdir().expect("temporary store directory");
+            let path = directory.path().join("flow.sema");
+            std::fs::write(&path, &written).expect("the private copy writes");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                .expect("the copy is writable, so a write would show as a change");
+            let inventory = directory_inventory(&path);
+            match open(&path).unwrap_or_else(|| panic!("{opener} refuses the predecessor's store")) {
+                super::StoreError::OtherMatrixFormat {
+                    path: refused,
+                    writer,
+                } => {
+                    assert_eq!(refused, path.display().to_string(), "{opener}");
+                    assert_eq!(writer, None, "{opener}: the predecessor names no writer");
+                }
+                other => panic!(
+                    "{opener} refuses the predecessor's store as another format, not as {other:?}"
+                ),
+            }
+            assert_eq!(
+                std::fs::read(&path).expect("the private copy rereads"),
+                written,
+                "{opener} wrote nothing"
+            );
+            assert_eq!(
+                directory_inventory(&path),
+                inventory,
+                "{opener} left no copy or sidecar"
+            );
+        }
+    }
+
     /// Rewrites the Flow version a store's state names as its last writer.
     fn stamp_writer_version(
         path: &std::path::Path,

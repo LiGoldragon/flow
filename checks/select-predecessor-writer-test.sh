@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# == 0 )); then
-  echo 'usage: select-migration-test.sh TEST_NAME [TEST_BINARY ...]' >&2
+# The test name and at least one test binary: a glob that matched nothing, or
+# a build that produced no test binary, is a loud failure, never an empty
+# search that selects nothing.
+if (( $# < 2 )); then
+  echo 'usage: select-predecessor-writer-test.sh TEST_NAME TEST_BINARY [TEST_BINARY ...]' >&2
   exit 2
 fi
 test_name=$1

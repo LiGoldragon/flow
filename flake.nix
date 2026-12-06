@@ -26,8 +26,9 @@
       inputs.base.follows = "base";
     };
     # The accepted 0.53.2 Flow, built by its own flake, whose Memory the
-    # request-id migration check evolves. The lock holds its commit, f7d2336,
-    # and the flake refuses any other (predecessorRevision below).
+    # predecessor-writer check opens with this Flow and must see refused. The
+    # lock holds its commit, f7d2336, and the flake refuses any other
+    # (predecessorRevision below).
     migration-predecessor.url = "github:LiGoldragon/flow";
   };
 
@@ -54,8 +55,8 @@
       # test at run time: the committed revision, or the dirty one a working
       # tree has. No build reads it, so a commit rebuilds only what it changed.
       sourceRevision = self.rev or self.dirtyRev or "unpublished";
-      # The accepted 0.53.2 revision the migration check names; a lock that
-      # moved migration-predecessor elsewhere fails evaluation.
+      # The accepted 0.53.2 revision the predecessor-writer check names; a
+      # lock that moved migration-predecessor elsewhere fails evaluation.
       predecessorRevision =
         assert lib.assertMsg (migration-predecessor.rev == "f7d2336a7380206728cbd5aef2ebb3656d0cfd87")
           "migration-predecessor must stay locked at the accepted 0.53.2, f7d2336a7380206728cbd5aef2ebb3656d0cfd87";
@@ -341,8 +342,11 @@ EOF
               || (type == "regular" && lib.hasSuffix ".sh" path);
           };
           # The accepted 0.53.2 Flow, built by its own flake, whose Memory
-          # the request-id migration evolves.
+          # the predecessor-writer check opens with this Flow. The pinned
+          # package writes the store; this Flow converts none.
           migrationRoot = "/tmp/flow-request-id-migration-intermediate";
+          # The one ignored test the predecessor-writer check selects and runs.
+          predecessorWitnessTest = "store::tests::a_store_the_real_predecessor_wrote_is_refused_and_left_byte_for_byte";
           migrationPredecessorPackage =
             (migrationPredecessorOutputs.lib.${system}.mkFlowPackage {
               defaultConfiguration = {
@@ -427,7 +431,6 @@ EOF
               runHook postCheck
             '';
           });
-          flowNexus = "${members.flow-nexus}/bin/flow-nexus-daemon";
           # The checks beyond each member's, which join checks.default.
           extraChecks = {
             hermes-adapter = pkgs.runCommand "flow-hermes-adapter-contract" {
@@ -487,28 +490,60 @@ EOF
             no-inherent-methods = pkgs.runCommand "flow-no-inherent-methods" { src = lawSource; } (
               builtins.readFile ./checks/no-inherent-methods.sh
             );
-            # The accepted 0.53.2's real Memory, evolved and served by this
-            # Flow Nexus, which refuses a malformed policy without writing.
-            request-id-migration-process =
+            # A store the real accepted 0.53.2 Flow wrote (its own process
+            # created it, its own production FlowStore filled it) is opened
+            # by this Flow and refused as another Matrix format, before any
+            # write: the store's bytes and its directory are unchanged. This
+            # Flow converts no earlier store; the check witnesses the refusal
+            # alone and claims no compatibility.
+            predecessor-writer-refused =
               processCheckWith
                 (testName: ''
-                  binary=$(${pkgs.runtimeShell} ${./checks/select-migration-test.sh} \
+                  binary=$(${pkgs.runtimeShell} ${./checks/select-predecessor-writer-test.sh} \
                     ${lib.escapeShellArg testName} ${testBuilds.flow-nexus}/tests/*) || exit 1
                 '')
-                "request-id-migration-process"
-                "store::request_id_migration_process::actual_predecessor_memory_evolves_serves_and_refuses_malformed_policy_without_writing"
+                "predecessor-writer-refused"
+                predecessorWitnessTest
                 ''
-                  export FLOW_MIGRATION_PREDECESSOR_BIN="${migrationPredecessorPackage}/bin/flow-nexus"
-                  export FLOW_MIGRATION_PREDECESSOR_STORE="${migrationPredecessorFixture}/share/request-id-predecessor"
-                  export FLOW_MIGRATION_CURRENT_BIN="${flowNexus}"
-                  export FLOW_MIGRATION_PREDECESSOR_REV="${predecessorRevision}"
-                  export FLOW_MIGRATION_CURRENT_REV="${sourceRevision}"
-                  export FLOW_MIGRATION_SOURCE_REV="${sourceRevision}"
-                  sha256sum "$FLOW_MIGRATION_PREDECESSOR_BIN" "$FLOW_MIGRATION_CURRENT_BIN"
+                  export FLOW_PREDECESSOR_WITNESS_STORE="${migrationPredecessorFixture}/share/request-id-predecessor"
+                  export FLOW_PREDECESSOR_WITNESS_REV="${predecessorRevision}"
+                  sha256sum "$FLOW_PREDECESSOR_WITNESS_STORE/flow.sema"
                 '';
-            request-id-migration-selector = pkgs.runCommand "flow-request-id-migration-selector" { } ''
-              ${pkgs.runtimeShell} ${./checks/select-migration-test-contract.sh} \
-                ${./checks/select-migration-test.sh} > "$out"
+            predecessor-writer-selector = pkgs.runCommand "flow-predecessor-writer-selector" { } ''
+              ${pkgs.runtimeShell} ${./checks/select-predecessor-writer-test-contract.sh} \
+                ${./checks/select-predecessor-writer-test.sh} > "$out"
+            '';
+            # The controls of the predecessor-writer check, on the real test
+            # binaries: a wrong test name selects nothing and fails, and the
+            # witness run without its revision, or without its store, fails
+            # on the missing input and never passes as skipped.
+            predecessor-writer-controls = pkgs.runCommand "flow-predecessor-writer-controls" { } ''
+              set -o pipefail
+              select=${./checks/select-predecessor-writer-test.sh}
+              if ${pkgs.runtimeShell} "$select" ${lib.escapeShellArg "${predecessorWitnessTest}_absent"} \
+                ${testBuilds.flow-nexus}/tests/* 2>"$NIX_BUILD_TOP/wrong-name.err"; then
+                echo 'a wrong test name was selected' >&2
+                exit 1
+              fi
+              grep -F 'no test binary lists' "$NIX_BUILD_TOP/wrong-name.err"
+              binary=$(${pkgs.runtimeShell} "$select" ${lib.escapeShellArg predecessorWitnessTest} \
+                ${testBuilds.flow-nexus}/tests/*) || exit 1
+              cd "$NIX_BUILD_TOP"
+              unset FLOW_PREDECESSOR_WITNESS_STORE FLOW_PREDECESSOR_WITNESS_REV
+              if "$binary" --exact ${predecessorWitnessTest} --ignored >no-input.log 2>&1; then
+                echo 'the witness passed with no input' >&2
+                exit 1
+              fi
+              grep -F 'test ${predecessorWitnessTest} ... FAILED' no-input.log
+              grep -F 'FLOW_PREDECESSOR_WITNESS_REV names' no-input.log
+              if FLOW_PREDECESSOR_WITNESS_REV="${predecessorRevision}" \
+                "$binary" --exact ${predecessorWitnessTest} --ignored >no-store.log 2>&1; then
+                echo 'the witness passed with no store' >&2
+                exit 1
+              fi
+              grep -F 'test ${predecessorWitnessTest} ... FAILED' no-store.log
+              grep -F 'FLOW_PREDECESSOR_WITNESS_STORE names' no-store.log
+              cat no-input.log no-store.log > "$out"
             '';
             # The translator Flow's flake builds nexus-configure from is the
             # one Cargo.lock locks for the Nexus.

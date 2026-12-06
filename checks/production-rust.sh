@@ -3,9 +3,8 @@
 # flow keeps production Rust in its four workspace members' `src/`. `tests/`
 # is not production source, and neither are the `#[cfg(test)]` items inside
 # production files nor the files that only a `#[cfg(test)]` module declares
-# (`flow-nexus/src/fixture_executable.rs`,
-# `flow-nexus/src/test_faults.rs` and
-# `flow-nexus/src/store/request_id_migration_process.rs`), nor the fixture the
+# (`flow-nexus/src/fixture_executable.rs` and
+# `flow-nexus/src/test_faults.rs`), nor the fixture the
 # predecessor's build declares (`flow-nexus/src/store/
 # request_id_predecessor_fixture.rs`), so the
 # scan reads each production file with its `#[cfg(test)]` items removed and
@@ -53,6 +52,5 @@ production_rust_files() {
   find $(production_sources) -name '*.rs' -type f \
     -not -path '*/flow-nexus/src/fixture_executable.rs' \
     -not -path '*/flow-nexus/src/test_faults.rs' \
-    -not -path '*/flow-nexus/src/store/request_id_migration_process.rs' \
     -not -path '*/flow-nexus/src/store/request_id_predecessor_fixture.rs' | sort
 }

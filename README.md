@@ -592,8 +592,13 @@ with tests has one check, `checks.<system>.<member>`, which runs the test
 binaries its test build compiled and compiles nothing, and fails when no test
 ran; `checks.<system>.default` is every member's check, beside `cargo-nix`,
 `clippy`, `fmt`, `capsule-witnesses`, the trait-law checks, the
-`request-id-migration-process` process check and the immutable contract
-pins. After editing a `Cargo.toml` or `Cargo.lock`,
+`predecessor-writer-refused` process check with its `predecessor-writer-selector`
+and `predecessor-writer-controls`, and the immutable contract pins. The
+predecessor-writer check opens a store the real accepted 0.53.2 Flow wrote
+and must see each open refuse it as another Matrix format before any write;
+this Flow converts no earlier store. The six stores the historical
+archive-producer helpers wrote are a separate grade, an ordinary test of
+their own. After editing a `Cargo.toml` or `Cargo.lock`,
 regenerate `Cargo.nix` with
 `nix run github:LiGoldragon/build-base#crate2nix -- generate`.
 

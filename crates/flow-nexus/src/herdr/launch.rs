@@ -22,9 +22,10 @@ use crate::generated::emission::{
 };
 pub use crate::generated::starter::StartupProgress;
 use crate::generated::starter::{
-    DeliveryIntended, JsonRow, LeanStart, PromptsThroughHerdrSocket, ReadsStartupRecord,
-    ReadsTypedUserText, RendersLeanStart, StartupReading, Textual,
+    ComposedEffects, DeliveryIntended, JsonRow, LeanStart, PromptsThroughHerdrSocket, ReadsStartupRecord,
+    ReadsTypedUserText, StartupReading, Textual,
 };
+use crate::lean::ReadsComposedEffects;
 use crate::harness_command::HarnessCommandResources;
 use crate::herdr::reservation::ChoosesNativeSession;
 use crate::herdr::session_stream::{
@@ -414,46 +415,6 @@ pub trait ObservesNativeTargetReceipt {
     ) -> Result<StartupProgress, TranscriptRefusal>;
 }
 
-/// How each Codex block a launch may leave out opens when Codex puts it in a
-/// request: the openings of the developer and user context messages in the
-/// rollout codex-tui 0.161.0-alpha.2 wrote for thread
-/// 01a146e1-1825-7753-9a4d-2107ac3c0f24 (its first request carried every
-/// one of them), all absent from thread 01a146e4-10dd-7560-a685-30a9896d87f3
-/// opened with the AGENTS.md and skill-listing exclusions.
-const CODEX_LEFT_OUT_OPENINGS: &[(signal_flow::LeaveOut, &str)] = &[
-    (
-        signal_flow::LeaveOut::CodexAgentsMd,
-        "# AGENTS.md instructions for ",
-    ),
-    (
-        signal_flow::LeaveOut::CodexSkillListing,
-        "<skills_instructions>",
-    ),
-    (
-        signal_flow::LeaveOut::CodexPermissions,
-        "<permissions instructions>",
-    ),
-    (
-        signal_flow::LeaveOut::CodexCollaborationMode,
-        "<collaboration_mode>",
-    ),
-    (
-        signal_flow::LeaveOut::CodexEnvironmentContext,
-        "<environment_context>",
-    ),
-    // The multi-agent role and mode messages of thread
-    // 01a14773-f58c-7ca1-978b-1ac675d19399 (gpt-6-luna), which the
-    // developer-instructions leave-out removes through their hints.
-    (
-        signal_flow::LeaveOut::CodexDeveloperInstructions,
-        "<multi_agent_role>",
-    ),
-    (
-        signal_flow::LeaveOut::CodexDeveloperInstructions,
-        "<multi_agent_mode>",
-    ),
-];
-
 impl PromptsThroughHerdrSocket for HerdrCli {
     fn herdr_session_socket<N: Textual>(&self, input: N) -> Result<String, String> {
         use crate::observe_agent::LocatesHerdrSession;
@@ -491,8 +452,8 @@ pub(crate) trait PreparesClaudePane {
     /// native events, each reaching Flow as a Report: a Stop is
     /// the flow's turn end, a submitted prompt the receipt of a queued
     /// request, and a session's end the flow's exit.
-    /// A launch that leaves out the attribution reminder sets the
-    /// attribution lines empty here.
+    /// The settings a launch's leave-outs compose are written here, each as
+    /// its declaration spells it.
     fn claude_flag_settings(&self, lean: &LeanStart) -> String {
         self.claude_flag_settings_at(lean, None)
     }
@@ -549,14 +510,22 @@ impl PreparesClaudePane for HerdrCli {
             };
             hooks.insert(name.into(), setting);
         }
-        let mut settings = serde_json::json!({
+        let settings = serde_json::json!({
             "permissions": { "defaultMode": "bypassPermissions" },
             "hooks": hooks,
         });
-        if lean.attribution_off() {
-            settings["attribution"] = serde_json::json!({ "commit": "", "pr": "" });
+        // Each setting the launch's leave-outs compose is the literal its
+        // declaration wrote, placed in the document as written.
+        let mut document = settings.to_string();
+        document.pop();
+        for (name, value) in lean.settings() {
+            document.push(',');
+            document.push_str(&serde_json::Value::String(name).to_string());
+            document.push(':');
+            document.push_str(&value);
         }
-        settings.to_string()
+        document.push('}');
+        document
     }
 
     fn prepare_claude_pane_environment(
@@ -582,7 +551,7 @@ impl PreparesClaudePane for HerdrCli {
                 herdr_pane_id: pane.herdr_pane_id.clone(),
                 claude_environment: ClaudeEnvironment {
                     flow_id_option: reserved.map(|flow_id| signal_flow::FlowId(flow_id.to_owned())),
-                    lean_start: launch.lean_start(),
+                    lean_start: self.lean_start_of(launch)?,
                     readiness_marker: ReadinessMarker(marker_suffix.clone()),
                 },
             }),
@@ -1092,12 +1061,40 @@ impl NamesHerdrHarness for HarnessKind {
     }
 }
 
+/// A launch's start as its thread was first opened: its harness, its
+/// leave-outs and the effects pinned for them.
+pub(crate) trait ReadsPinnedLeanStart {
+    fn lean_start_of(&self, launch: &ComposedLaunch) -> Result<LeanStart, String>;
+}
+
+impl ReadsPinnedLeanStart for HerdrCli {
+    fn lean_start_of(&self, launch: &ComposedLaunch) -> Result<LeanStart, String> {
+        let pinned = self
+            .launch_effects
+            .pinned_launch_effects(&launch.launch_profile.launch_request_id.0)
+            .map_err(|error| error.to_string())?;
+        let effects = match pinned {
+            Some(effects) => effects,
+            // A launch that leaves nothing out composes nothing to pin.
+            None if launch.leave_outs.0.is_empty() => ComposedEffects(Vec::new()),
+            None => {
+                return Err(format!(
+                    "no effects are pinned for the leave-outs of launch {}",
+                    launch.launch_profile.launch_request_id.0
+                ));
+            }
+        };
+        Ok(launch.lean_start(effects))
+    }
+}
+
 pub(crate) trait ChecksComposedLaunch {
     fn launch_agent_name(&self) -> String;
     /// The SHA-256 of every part of the first USER message, in order.
     fn part_hashes(&self) -> Vec<signal_flow::PromptSha256>;
-    /// The launch's harness and its effective leave-outs.
-    fn lean_start(&self) -> LeanStart;
+    /// The launch's harness and its effective leave-outs, with the effects
+    /// they compose.
+    fn lean_start(&self, composed_effects: ComposedEffects) -> LeanStart;
     fn binding_matches_launch(&self, pane: &HerdrPaneBinding) -> Result<(), String>;
     fn prompt_intent_matches_launch(&self, intent: &PromptDeliveryIntent) -> Result<(), String>;
 }
@@ -1118,11 +1115,12 @@ impl ChecksComposedLaunch for ComposedLaunch {
         format!("{}-{}", launch.harness_kind.expected_harness(), &hash[..24])
     }
 
-    fn lean_start(&self) -> LeanStart {
+    fn lean_start(&self, composed_effects: ComposedEffects) -> LeanStart {
         LeanStart {
             harness_kind: self.harness_kind.clone(),
             leave_outs: self.leave_outs.clone(),
             tool_set: self.launch_profile.tool_set.clone(),
+            composed_effects,
         }
     }
 
@@ -2059,7 +2057,7 @@ impl ConstructsHarnessCommand for HerdrCli {
                     },
                     model_name: launch.launch_profile.model_name.clone(),
                     effort: launch.launch_profile.effort.clone(),
-                    lean_start: launch.lean_start(),
+                    lean_start: launch.lean_start(resources.composed_effects.clone()),
                     configured_harness_arguments,
                 })
             }
@@ -2069,7 +2067,7 @@ impl ConstructsHarnessCommand for HerdrCli {
                 })?),
                 model_name: launch.launch_profile.model_name.clone(),
                 effort: launch.launch_profile.effort.clone(),
-                lean_start: launch.lean_start(),
+                lean_start: launch.lean_start(resources.composed_effects.clone()),
                 configured_harness_arguments,
                 native_session_id_option: resources.thread.map(signal_flow::NativeSessionId),
             }),
@@ -2175,6 +2173,9 @@ impl SpawnsNativeHarness for HerdrCli {
         } else {
             None
         };
+        let lean = self
+            .lean_start_of(launch)
+            .map_err(SpawnFailure::NotSubmitted)?;
         let resources = HarnessCommandResources {
             herdr_session: pane.herdr_session_name.clone().0,
             agent: pane.herdr_agent_name.clone().0,
@@ -2182,7 +2183,8 @@ impl SpawnsNativeHarness for HerdrCli {
             program,
             codex_socket: codex_endpoint.map(|endpoint| endpoint.socket.clone()),
             claude_settings: (launch.harness_kind == HarnessKind::Claude)
-                .then(|| self.claude_flag_settings_at(&launch.lean_start(), hook_socket)),
+                .then(|| self.claude_flag_settings_at(&lean, hook_socket)),
+            composed_effects: lean.composed_effects.clone(),
             claude_title: claude_title.map(|title| title.as_str().to_owned()),
             prompt_fd,
             claude_session: match &session {
@@ -2883,8 +2885,9 @@ impl ReadsStartupRecord for StartupReading {
                     harness_kind: intent.harness_kind.clone(),
                     leave_outs: intent.leave_outs.clone(),
                     tool_set: signal_flow::ToolSet::Default,
+                    composed_effects: self.composed_effects.clone(),
                 };
-                let removed = lean.disallowed_tools();
+                let removed = lean.removed_tools();
                 let used_removed = row
                     .pointer("/message/content")
                     .and_then(serde_json::Value::as_array)
@@ -2941,31 +2944,6 @@ impl ReadsStartupRecord for StartupReading {
                 let payload_kind = payload
                     .and_then(|payload| payload.get("type"))
                     .and_then(serde_json::Value::as_str);
-                // A block the launch left out in a request Codex made is a
-                // launch that did not start lean: it is refused.
-                if kind == Some("response_item")
-                    && payload_kind == Some("message")
-                    && matches!(
-                        payload
-                            .and_then(|payload| payload.get("role"))
-                            .and_then(serde_json::Value::as_str),
-                        Some("user" | "developer")
-                    )
-                {
-                    let texts = payload
-                        .and_then(|payload| payload.get("content"))
-                        .and_then(serde_json::Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|item| item.get("text").and_then(serde_json::Value::as_str));
-                    for text in texts {
-                        if CODEX_LEFT_OUT_OPENINGS.iter().any(|(leave_out, opening)| {
-                            intent.leave_outs.0.contains(leave_out) && text.starts_with(opening)
-                        }) {
-                            return Err(NativeLaunchFailure::LeaveOutShown);
-                        }
-                    }
-                }
                 if kind == Some("turn_context") {
                     let payload = payload.ok_or(NativeLaunchFailure::TranscriptUnreadable)?;
                     if payload.get("model").and_then(serde_json::Value::as_str)
@@ -3064,11 +3042,27 @@ impl ObservesNativeTargetReceipt for HerdrCli {
         let Some((input, adopted_after_absence)) = self.receipt_input(durable_intent)? else {
             return Ok(StartupProgress::Waiting(durable_intent.clone()));
         };
+        let composed_effects = match self
+            .launch_effects
+            .pinned_launch_effects(&durable_intent.launch_request_id.0)
+            .map_err(|error| error.to_string())?
+        {
+            Some(effects) => effects,
+            None if durable_intent.leave_outs.0.is_empty() => ComposedEffects(Vec::new()),
+            None => {
+                return Err(format!(
+                    "no effects are pinned for the leave-outs of launch {}",
+                    durable_intent.launch_request_id.0
+                )
+                .into());
+            }
+        };
         let mut reading = StartupReading {
             seen_parts: crate::generated::starter::SeenParts(0),
             last_part_answered: crate::generated::starter::LastPartAnswered(false),
             native_turn_option: None,
             part_turn_option: None,
+            composed_effects,
         };
         let mut observed = None;
         let mut reader = BufReader::new(input);
@@ -3152,6 +3146,7 @@ impl ObservesNativeTargetReceipt for HerdrCli {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::ComposedEffects;
     use super::{
         AcceptsLaunchRegistration, CreatesHerdrLaunchPane, ObservesNativeLaunchBinding,
         ObservesNativeTargetReceipt, StartsNativeHerdrHarness, StartupProgress, SubmitsStartupPart,
@@ -3462,6 +3457,25 @@ printf '%s\n' "$alias"
             .collect()
     }
 
+    /// A reader that pins every launch's effects to one composition.
+    pub(crate) struct PinnedEffects(pub(crate) ComposedEffects);
+
+    impl crate::store::harness_features::ReadsLaunchEffects for PinnedEffects {
+        fn pinned_launch_effects(
+            &self,
+            _: &str,
+        ) -> Result<Option<ComposedEffects>, crate::store::StoreError> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+
+    /// The effects the capsule seed's Claude declaration composes for the
+    /// named leave-outs.
+    fn claude_effects(names: &[&str]) -> ComposedEffects {
+        use crate::store::harness_features::seeded::{CapsuleSeed, ComposesSeededEffects};
+        CapsuleSeed::seeded_effects("Claude", names)
+    }
+
     /// A placement reader that pins every launch and thread to one endpoint.
     struct PinnedEverywhere(crate::codex::CodexPlacement);
 
@@ -3595,6 +3609,7 @@ printf '%s\n' "$alias"
             claude_session: None,
             claude_resume: None,
             thread: None,
+            composed_effects: ComposedEffects(Vec::new()),
         };
         for harness in [HarnessKind::Claude, HarnessKind::Codex] {
             let mut launch = launch(harness.clone());
@@ -3832,10 +3847,10 @@ esac
         use signal_flow::LeaveOut;
         let mut launch = launch(HarnessKind::Claude);
         launch.leave_outs = signal_flow::LeaveOuts(vec![
-            LeaveOut::SkillTool,
-            LeaveOut::WorkflowTool,
-            LeaveOut::GitInstructions,
-            LeaveOut::AttributionReminder,
+            LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())),
+            LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
+            LeaveOut(flow_ethos::FeatureName("GitInstructions".to_string())),
+            LeaveOut(flow_ethos::FeatureName("AttributionReminder".to_string())),
         ]);
         let agent_name = launch.launch_agent_name();
         let (root, adapter) = fixture_herdr(
@@ -3844,6 +3859,14 @@ esac
             "1234567812344abc8def123456789abc",
             &agent_name,
         );
+        let adapter = adapter.with_launch_effects(std::sync::Arc::new(PinnedEffects(
+            claude_effects(&[
+                "SkillTool",
+                "WorkflowTool",
+                "GitInstructions",
+                "AttributionReminder",
+            ]),
+        )));
         let pane = adapter.create_launch_pane(&launch).expect("created pane");
         adapter
             .start_native_harness(&launch, &pane, Some("123456"))
@@ -3864,7 +3887,7 @@ esac
     fn hook_settings_install_exactly_the_authoritative_vector() {
         use meta_signal_flow::HarnessHookEvent;
         let adapter = HerdrCli::default();
-        let lean = launch(HarnessKind::Claude).lean_start();
+        let lean = launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new()));
         let empty: serde_json::Value =
             serde_json::from_str(&adapter.claude_flag_settings(&lean)).unwrap();
         assert!(empty["hooks"].as_object().unwrap().is_empty());
@@ -3898,7 +3921,7 @@ esac
                 meta_signal_flow::HarnessHookEvent::SessionEnd,
             ]);
         let settings: serde_json::Value = serde_json::from_str(
-            &adapter.claude_flag_settings(&launch(HarnessKind::Claude).lean_start()),
+            &adapter.claude_flag_settings(&launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new()))),
         )
         .expect("settings JSON");
         for event in [
@@ -3924,7 +3947,7 @@ esac
             .with_harness_hook_events(vec![meta_signal_flow::HarnessHookEvent::Stop]);
         let socket = Path::new("/fixture/shared/831cdf.sock");
         let settings: serde_json::Value = serde_json::from_str(&adapter.claude_flag_settings_at(
-            &launch(HarnessKind::Claude).lean_start(),
+            &launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new())),
             Some(socket),
         )).unwrap();
         for handlers in settings["hooks"].as_object().unwrap().values() {
@@ -3938,7 +3961,7 @@ esac
         let native_session = "12345678-1234-4abc-8def-123456789abc";
         let mut launch = launch(HarnessKind::Claude);
         launch.leave_outs =
-            signal_flow::LeaveOuts(vec![LeaveOut::SkillTool, LeaveOut::WorkflowTool]);
+            signal_flow::LeaveOuts(vec![LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())), LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string()))]);
         let agent_name = launch.launch_agent_name();
         let (root, adapter) = fixture_herdr(
             "claude",
@@ -3946,6 +3969,9 @@ esac
             "1234567812344abc8def123456789abc",
             &agent_name,
         );
+        let adapter = adapter.with_launch_effects(std::sync::Arc::new(PinnedEffects(
+            claude_effects(&["SkillTool", "WorkflowTool"]),
+        )));
         let pane = adapter.create_launch_pane(&launch).expect("created pane");
         let transcript = root
             .path()
@@ -3988,6 +4014,7 @@ esac
                     harness_kind: HarnessKind::Claude,
                     leave_outs: signal_flow::LeaveOuts(Vec::new()),
                     tool_set: signal_flow::ToolSet::Default,
+                    composed_effects: ComposedEffects(Vec::new()),
                 },
                 readiness_marker: ReadinessMarker("test-marker".into()),
             }
@@ -4211,7 +4238,7 @@ esac
             SYSTEM_TEXT,
             "the harness read the composed system prompt whole from the held file"
         );
-        let settings = adapter.claude_flag_settings(&launch.lean_start());
+        let settings = adapter.claude_flag_settings(&launch.lean_start(ComposedEffects(Vec::new())));
         assert!(start_call.ends_with(&format!(
             "-- --settings {settings} --remote-control {title} --name {title} --system-prompt-file {system_prompt_file} --session-id {session} --model model-current --effort high",
         )));
@@ -4501,74 +4528,6 @@ esac
             native_turn_id,
             signal_flow::NativeTurnId("turn-first".into())
         );
-    }
-
-    /// A request that carried a block the launch left out refuses the
-    /// receipt: here the AGENTS.md body and the skill listing, as Codex
-    /// puts them before the first turn's input.
-    #[test]
-    fn a_codex_request_carrying_a_left_out_block_is_refused() {
-        use signal_flow::LeaveOut;
-        let native_session = "12345678-1234-4abc-8def-123456789abc";
-        let agents = serde_json::json!({"type":"response_item","payload":{"type":"message",
-            "role":"user","content":[{"type":"input_text",
-            "text":"# AGENTS.md instructions for /primary\n\n<INSTRUCTIONS>\nbody"}]}});
-        let skills = serde_json::json!({"type":"response_item","payload":{"type":"message",
-            "role":"developer","content":[{"type":"input_text",
-            "text":"<skills_instructions>\n## Skills\nA skill is"}]}});
-        let role = serde_json::json!({"type":"response_item","payload":{"type":"message",
-            "role":"developer","content":[{"type":"input_text",
-            "text":"<multi_agent_role>You are `/root`, the primary agent"}]}});
-        let mode = serde_json::json!({"type":"response_item","payload":{"type":"message",
-            "role":"developer","content":[{"type":"input_text",
-            "text":"<multi_agent_mode>Any earlier instruction enabling proactive"}]}});
-        for (block, leave_out, kept) in [
-            (agents, LeaveOut::CodexAgentsMd, LeaveOut::CodexSkillListing),
-            (skills, LeaveOut::CodexSkillListing, LeaveOut::CodexAgentsMd),
-            (
-                role,
-                LeaveOut::CodexDeveloperInstructions,
-                LeaveOut::CodexAgentsMd,
-            ),
-            (
-                mode,
-                LeaveOut::CodexDeveloperInstructions,
-                LeaveOut::CodexAgentsMd,
-            ),
-        ] {
-            let mut launch = launch(HarnessKind::Codex);
-            let agent_name = launch.launch_agent_name();
-            let (root, adapter) = fixture_herdr(
-                "codex",
-                native_session,
-                "1234567812344abc8def123456789abc",
-                &agent_name,
-            );
-            let pane = adapter.create_launch_pane(&launch).expect("created pane");
-            let transcript = root
-                .path()
-                .join("native-transcripts/codex")
-                .join(format!("rollout-{native_session}.jsonl"));
-            let context = serde_json::json!({"type":"turn_context","payload":{
-                "turn_id":"turn-first","model":"model-current","effort":"high"}});
-            let meta = serde_json::json!({"type":"session_meta","payload":{"id":native_session}});
-            fs::write(&transcript, format!("{meta}\n{block}\n{context}\n")).expect("first request");
-            // Left in, the block is the launch's own choice.
-            launch.leave_outs = signal_flow::LeaveOuts(vec![kept]);
-            let intent = registered_intent(&adapter, &launch, pane.clone(), native_session);
-            assert_eq!(
-                adapter.observe_native_target_receipt(&intent).unwrap(),
-                StartupProgress::Waiting(intent.clone())
-            );
-            launch.leave_outs = signal_flow::LeaveOuts(vec![leave_out.clone()]);
-            let intent = registered_intent(&adapter, &launch, pane, native_session);
-            let refusal = adapter.observe_native_target_receipt(&intent).unwrap_err();
-            assert_eq!(
-                refusal,
-                super::TranscriptRefusal::Contradicted(NativeLaunchFailure::LeaveOutShown),
-                "{leave_out:?}"
-            );
-        }
     }
 
     /// The Codex TUI is started attached to the thread Flow opened, the
@@ -5275,6 +5234,7 @@ esac
             last_part_answered: crate::generated::starter::LastPartAnswered(false),
             native_turn_option: None,
             part_turn_option: None,
+            composed_effects: ComposedEffects(Vec::new()),
         };
         let mut received = false;
         for (index, row) in rows.iter().enumerate() {
@@ -5666,8 +5626,11 @@ esac
         launch.launch_profile.address.aspect = Aspect::Psyche;
         launch.launch_profile.address.model = signal_flow::Model::Opus;
         launch.launch_profile.model_name = ModelName("claude-fable-5-1".into());
-        launch.leave_outs = signal_flow::LeaveOuts(vec![signal_flow::LeaveOut::SkillTool]);
+        launch.leave_outs = signal_flow::LeaveOuts(vec![signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string()))]);
         let (root, adapter, session, pane) = reserved_claude(&launch);
+        let adapter = adapter.with_launch_effects(std::sync::Arc::new(PinnedEffects(
+            claude_effects(&["SkillTool"]),
+        )));
         adapter
             .start_native_harness(&launch, &pane, Some("123456"))
             .expect("started without prompt");

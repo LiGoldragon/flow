@@ -2023,18 +2023,25 @@
   its workspace, then the leave-out vector 0.55.0 places after it."
   #"(\{ \{ ((?:Psyche|Mind|Field) [^}]+) \} \S+ (?:None|Some\.\S+) )\[([^\]]*)\] ")
 
+(def codex-leave-out-names
+  "The names the Codex harness declares for its leave-outs; the Nexus before
+  this declaration spelled each with the prefix Codex."
+  #{"AgentsMd" "SkillListing" "CollaborationMode" "EnvironmentContext" "Permissions" "DeveloperInstructions"})
+
 (defn split-leave-outs
   "A Metaflows line as a Nexus before 0.55.0 reads it: each entry's
   leave-outs taken out into a LeaveOuts line of their own, under the
-  harness they are of (Codex for a Codex leave-out, Claude otherwise).
-  Answers the LeaveOuts line, then the Metaflows line without them."
+  harness they are of (Codex for a Codex leave-out, which it spells with the
+  prefix Codex, Claude otherwise). Answers the LeaveOuts line, then the Metaflows line without them."
   [line]
   (let [entries (for [[_ _ address names] (re-seq permaflow-leave-outs line)
                       :let [names (str/trim names)]
                       :when (seq names)]
-                  (str "{ { " address " } "
-                       (if (str/starts-with? names "Codex") "Codex" "Claude")
-                       " [ " names " ] }"))]
+                  (if (codex-leave-out-names (first (str/split names #"\s+")))
+                    (str "{ { " address " } Codex [ "
+                         (str/join " " (map #(str "Codex" %) (str/split names #"\s+")))
+                         " ] }")
+                    (str "{ { " address " } Claude [ " names " ] }")))]
     [(str "Configure.LeaveOuts.[ " (apply str (map #(str % " ") entries)) "]")
      (str/replace line permaflow-leave-outs "$1")]))
 
@@ -2044,8 +2051,8 @@
   Haiku's model, leaving out what the Codex Terra does, and a OneShot
   Fable that stays down are added, each with its name, whose domain words
   a Configure.Domains line registers just before the Metaflows line. :old
-  omits DefaultMinutes, Domains and the names, which the old Nexus does not
-  know, omits HerdrConfigRoot from its Nexus declaration, and gives it the
+  omits DefaultMinutes, Domains, the harness feature declarations and the
+  names, which the old Nexus does not know, omits HerdrConfigRoot from its Nexus declaration, and gives it the
   leave-outs as a LeaveOuts family of their own; :replay is every line, in
   the file's order."
   [lines]
@@ -2059,7 +2066,7 @@
                     (str/starts-with? line "Configure.Metaflows.")
                     (append-entries (str/replace line " OneShot Automatic «" " Maintained Automatic «")
                                     [(str "{ " codex-secondary " " codex-secondary-name " None " terra-leave-outs " [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }")
-                                     (str "{ " asleep-primary " " (faculty-name asleep-primary) " None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }")])
+                                     (str "{ " asleep-primary " " asleep-primary-name " None [] [ spirit:knowing:0 intent:work:0 ] [] Regular Default OneShot Automatic «» [] Default }")])
                     (and codex-model (str/starts-with? line "Configure.Models."))
                     (append-entries line [(str "{ Sol " codex-model " }")])
                     :else line))
@@ -2069,6 +2076,7 @@
                             lines))]
     {:old (->> replay
                (remove #(or (str/starts-with? % "Configure.DefaultMinutes.")
+                            (str/starts-with? % "Configure.Harness.")
                             (str/starts-with? % "Configure.Domains.")))
                (mapcat #(if (str/starts-with? % "Configure.Metaflows.")
                           (let [[leave-outs metaflows] (split-leave-outs %)]

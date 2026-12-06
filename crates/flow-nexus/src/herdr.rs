@@ -253,6 +253,10 @@ pub struct HerdrCli {
     /// Where each Codex launch was placed: the Nexus's store.
     pub(crate) codex_placements:
         std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
+    /// The effects each launch's thread was first opened with: the Nexus's
+    /// store.
+    pub(crate) launch_effects:
+        std::sync::Arc<dyn crate::store::harness_features::ReadsLaunchEffects>,
     claude_transcript_root: PathBuf,
     /// The Claude daemon's records, read for a daemon-owned session's
     /// readiness.
@@ -337,6 +341,9 @@ impl Default for HerdrCli {
             }),
             codex_placements: std::sync::Arc::new(
                 crate::store::codex_server_pin::UnpinnedCodexLaunches,
+            ),
+            launch_effects: std::sync::Arc::new(
+                crate::store::harness_features::UnpinnedLaunchEffects,
             ),
             claude_transcript_root: claude_home.join("projects"),
             claude_daemon: crate::claude::ClaudeDaemon::under(&claude_home),
@@ -575,6 +582,10 @@ pub trait ConfiguresHerdrCli {
         self,
         codex_placements: std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
     ) -> Self;
+    fn with_launch_effects(
+        self,
+        launch_effects: std::sync::Arc<dyn crate::store::harness_features::ReadsLaunchEffects>,
+    ) -> Self;
     /// The hook command the configuration names, or the `flow-hook` beside
     /// this executable (`HookChoice`).
     fn with_harness_hook(self, configured: &meta_signal_flow::HarnessHookConfiguration) -> Self;
@@ -617,6 +628,14 @@ impl ConfiguresHerdrCli for HerdrCli {
         codex_placements: std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
     ) -> Self {
         self.codex_placements = codex_placements;
+        self
+    }
+
+    fn with_launch_effects(
+        mut self,
+        launch_effects: std::sync::Arc<dyn crate::store::harness_features::ReadsLaunchEffects>,
+    ) -> Self {
+        self.launch_effects = launch_effects;
         self
     }
 
@@ -686,6 +705,9 @@ impl ConfiguresHerdrCli for HerdrCli {
             }),
             codex_placements: std::sync::Arc::new(
                 crate::store::codex_server_pin::UnpinnedCodexLaunches,
+            ),
+            launch_effects: std::sync::Arc::new(
+                crate::store::harness_features::UnpinnedLaunchEffects,
             ),
             claude_transcript_root: fixture_root.join("claude"),
             claude_daemon: crate::claude::ClaudeDaemon::under(&fixture_root.join("claude-home")),

@@ -22,11 +22,12 @@ Library
                  PromptDeliveryIntent NativeTargetReceipt FlowId
                  SessionId Origin SystemModules PromptModules
                  HerdrSessionName LeaveOuts FlowKind ToolSet
-                 LeaveOutRefusal ComposedLaunch
+                 ComposedLaunch
                  ContextRefusal SystemPrompt
                  PromptDeliveryResult Output Launched
                  NativeLaunchFailure ]
   flow_nexus:[ StartupSelection StartupComposition ContextProvenance CompositionError VerifiedContext OperationOutcome CallerProcess ]
+  flow_ethos:[ Effect ]
   serde_json:JsonValue.Value ]
 [ ; The flows a launch remembers, as Flow resolved its Remembering: their
   ; raw vision and notion records are composed into its first message.
@@ -55,9 +56,14 @@ Library
   LastPartAnswered.Boolean
   NativeTurn.String
   PartTurn.String
-  StartupReading.{ SeenParts LastPartAnswered Option<NativeTurn> Option<PartTurn> }
-  ; A harness start and the parts it leaves out.
-  LeanStart.{ HarnessKind LeaveOuts ToolSet } ]
+  ; The effects a launch's leave-outs compose from its harness's declaration:
+  ; the flags merged by word, each environment variable and each setting
+  ; once, in the order the leave-outs name them. A launch pins them under its
+  ; launch request id when its thread is first opened.
+  ComposedEffects.Vector<Effect>
+  StartupReading.{ SeenParts LastPartAnswered Option<NativeTurn> Option<PartTurn> ComposedEffects }
+  ; A harness start and the parts it leaves out, with the effects they compose.
+  LeanStart.{ HarnessKind LeaveOuts ToolSet ComposedEffects } ]
 [ ; The values capabilities read, each through the trait that yields it.
   Textual.[ text.[ String ] ]
   Profiled.[ profile.[ LaunchProfile ]
@@ -109,12 +115,8 @@ Library
   ReadsStartupRecord.[ read_record!{ [ JsonRow DeliveryIntended ] [ Result<Option<String> NativeLaunchFailure> ] }
                        read_part!{ [ Textual DeliveryIntended ] [ Result<Integer NativeLaunchFailure> ] } ]
   ReadsTypedUserText.[ claude_typed_text.[ Option<String> ] ]
-  RendersLeanStart.[ refusal.[ Option<LeaveOutRefusal> ]
-                     arguments.[ Vector<String> ]
-                     environment.[ Vector<String> ]
-                     disallowed_tools.[ Vector<String> ]
-                     attribution_off.[ Boolean ]
-                     skill_listing_off.[ Boolean ] ]
+  RendersLeanStart.[ arguments.[ Vector<String> ]
+                     environment.[ Vector<String> ] ]
   SettlesStartupProgress.[ settle_progress.{ [ Profiled DeliveryIntended Progressing ] [ Output ] }
                            advance_startup.{ [ Profiled DeliveryIntended ] [ Output ] }
                            stops_reported.{ [ Textual ] [ Integer ] }

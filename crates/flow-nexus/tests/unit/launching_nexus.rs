@@ -81,7 +81,7 @@ fn hook_commands(nexus: &RunningNexus) -> Vec<String> {
     let settings: serde_json::Value = serde_json::from_str(
         &nexus
             .herdr
-            .claude_flag_settings(&launch(HarnessKind::Claude).lean_start()),
+            .claude_flag_settings(&launch(HarnessKind::Claude).lean_start(crate::generated::starter::ComposedEffects(Vec::new()))),
     )
     .expect("settings JSON");
     [

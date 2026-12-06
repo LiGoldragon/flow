@@ -63,8 +63,8 @@ fn old_rows() -> Vec<StoredLaunchOutcome> {
         S::ContextRefused(wire::ContextRefusal::ComposerRejected(
             "retained rejection text".into(),
         )),
-        S::LeaveOutRefused(wire::LeaveOutRefusal::Indispensable(
-            wire::LeaveOut::FileTools,
+        S::LeaveOutRefused(wire::LeaveOutRefusal::UnknownFeature(
+            wire::LeaveOut(flow_ethos::FeatureName("FileTools".to_string())),
         )),
         S::HarnessSpawnRefused(wire::HarnessSpawnRefusal {
             spawn_refusal_cause: wire::SpawnRefusalCause::CommandTooLong,
@@ -79,16 +79,22 @@ fn old_rows() -> Vec<StoredLaunchOutcome> {
         v.push(LaunchOutcome::StartRejected(r.clone()));
         v.push(LaunchOutcome::ReplaceRejected(R::LaunchRefused(r)));
     }
-    v.into_iter()
-        .enumerate()
-        .map(|(n, launch_outcome)| StoredLaunchOutcome {
+    // The frozen rows were written when a leave-out was one of a closed
+    // list, which is another layout than a feature name: the two rows that
+    // held a LeaveOutRefused (numbered 31 and 32) are not among them, and
+    // the rows after keep their numbers.
+    let mut rows = Vec::new();
+    for (n, launch_outcome) in v.into_iter().enumerate() {
+        rows.push(StoredLaunchOutcome {
             launch_request_id: wire::LaunchRequestId(format!("launch-for-archive-{n}")),
             launch_outcome,
-        })
-        .collect()
+        });
+    }
+    rows.drain(31..33);
+    rows
 }
 
-// The 41 frozen rows were produced with Flow 0c0238f6's stored record
+// The 41 frozen rows (39 are read, see old_rows) were produced with Flow 0c0238f6's stored record
 // declarations and signal-flow da01bb0533 (0.69.0), not with this reader.
 // Every prior launch and rejection tag has a witness, including nested
 // LaunchRefused, the widest composition failure, and out-of-line strings.

@@ -565,6 +565,7 @@ trait RestartsInSteps {
         &self,
         record: &RestartRecord,
         launch: &signal_flow::ComposedLaunch,
+        effects: &crate::generated::starter::ComposedEffects,
         harness_arguments: &[String],
     ) -> Result<(), RestartFailure>;
     /// Off the gate: the pane holds the same FlowId, session and Model,
@@ -1273,13 +1274,13 @@ impl RestartsInSteps for RunningNexus {
         let harness_arguments = self
             .harness_arguments(&record.address)
             .map_err(|_| refused("MalformedHarnessFlags"))?;
-        let harness_arguments = crate::launching::AddsCodexToolGroupWords::with_codex_tool_groups(
-            self,
-            &composed_launch,
-            harness_arguments,
-        )
-        .map_err(|_| refused("StoreRefused"))?;
-        self.rehearsed(record, &composed_launch, &harness_arguments)
+        let effects = {
+            use crate::store::harness_features::ReadsHarnessFeatures;
+            self.store
+                .launch_effects(&composed_launch)
+                .map_err(|_| refused("StoreRefused"))?
+        };
+        self.rehearsed(record, &composed_launch, &effects, &harness_arguments)
             .map_err(ResumeLaunchRefusal::Restart)?;
         Ok(ResumeLaunch {
             composed_launch,
@@ -1292,6 +1293,7 @@ impl RestartsInSteps for RunningNexus {
         &self,
         record: &RestartRecord,
         launch: &signal_flow::ComposedLaunch,
+        effects: &crate::generated::starter::ComposedEffects,
         harness_arguments: &[String],
     ) -> Result<(), RestartFailure> {
         use crate::harness_command::HarnessCommandResources;
@@ -1314,13 +1316,17 @@ impl RestartsInSteps for RunningNexus {
                     pane: "<pane>".into(),
                     program: launch.harness_kind.expected_harness().to_owned(),
                     codex_socket: None,
-                    claude_settings: Some(self.herdr.claude_flag_settings(&launch.lean_start())),
+                    claude_settings: Some(
+                        self.herdr
+                            .claude_flag_settings(&launch.lean_start(effects.clone())),
+                    ),
                     claude_title: Some(title.as_str().to_owned()),
                     // The longest path a held system prompt is read by.
                     prompt_fd: Some(format!("/proc/{}/fd/{}", std::process::id(), i32::MAX)),
                     claude_session: None,
                     claude_resume: Some(record.native_session_id.clone().0),
                     thread: None,
+                    composed_effects: effects.clone(),
                 }
             }
             // A Codex TUI attaches to the thread its app-server keeps.
@@ -1344,6 +1350,7 @@ impl RestartsInSteps for RunningNexus {
                     claude_session: None,
                     claude_resume: None,
                     thread: Some(record.native_session_id.clone().0),
+                    composed_effects: effects.clone(),
                 }
             }
         };

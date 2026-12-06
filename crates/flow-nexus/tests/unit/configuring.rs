@@ -23,6 +23,7 @@ use signal_flow::{
     Address, Aspect, Bind_Data, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin,
     HarnessKind, HerdrRoute, HerdrRouteSelection, Lock_Data, Model, Origin, Output, Process,
 };
+use crate::store::harness_features::seeded::{CapsuleSeed, ReadsSeededHarnesses};
 use std::collections::BTreeSet;
 
 /// This test process as Flow identifies a peer: its pid and its start time
@@ -178,7 +179,13 @@ impl ConfiguredStore {
                 model_name: flow_ethos::ModelName("claude-fable-5-2".into()),
                 refresh_threshold: meta_signal_flow::RefreshThreshold(200_000),
             }]),
-        ] {
+        ]
+        .into_iter()
+        .chain(
+            CapsuleSeed::seeded_harnesses()
+                .into_iter()
+                .map(ConfigurationChange::Harness),
+        ) {
             configuration
                 .configure_change(change)
                 .expect("configuration commits");
@@ -595,10 +602,10 @@ fn each_family_is_its_last_declaration() {
     // again replaces each permaflow whole, and one it leaves out is gone
     // with its leave-outs.
     let first = vec![
-        permaflow(quaternary_field(), vec![signal_flow::LeaveOut::SkillTool]),
+        permaflow(quaternary_field(), vec![signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string()))]),
         permaflow(
             ConfiguredStore::message(),
-            vec![signal_flow::LeaveOut::ClaudeMd],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string()))],
         ),
     ];
     {
@@ -609,8 +616,8 @@ fn each_family_is_its_last_declaration() {
     let second = vec![permaflow(
         quaternary_field(),
         vec![
-            signal_flow::LeaveOut::SkillTool,
-            signal_flow::LeaveOut::WorkflowTool,
+            signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())),
+            signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
         ],
     )];
     configures(&nexus, ConfigurationChange::Metaflows(second.clone()));
@@ -734,17 +741,17 @@ fn a_launch_after_a_replaced_declaration_takes_the_new_defaults() {
         &nexus,
         ConfigurationChange::Permaflow(permaflow(
             quaternary_field(),
-            vec![signal_flow::LeaveOut::WorkflowTool],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string()))],
         )),
     );
     assert_eq!(
         composed_leave_outs(&nexus),
-        [signal_flow::LeaveOut::WorkflowTool]
+        [signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string()))]
     );
     // The leave-outs an Amend adds are the ones the next launch takes.
     for leave_out in [
-        signal_flow::LeaveOut::SkillTool,
-        signal_flow::LeaveOut::ClaudeMd,
+        signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())),
+        signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
     ] {
         configures(
             &nexus,
@@ -759,9 +766,9 @@ fn a_launch_after_a_replaced_declaration_takes_the_new_defaults() {
     assert_eq!(
         composed_leave_outs(&nexus),
         [
-            signal_flow::LeaveOut::WorkflowTool,
-            signal_flow::LeaveOut::SkillTool,
-            signal_flow::LeaveOut::ClaudeMd
+            signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
+            signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())),
+            signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string()))
         ]
     );
 }
@@ -860,7 +867,7 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
         &nexus,
         ConfigurationChange::Permaflow(permaflow(
             codex.clone(),
-            vec![signal_flow::LeaveOut::CodexAgentsMd],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
         )),
     );
     let before = snapshot(&nexus);
@@ -869,26 +876,24 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
         ConfigurationChange::Permaflow(permaflow(
             codex.clone(),
             vec![
-                signal_flow::LeaveOut::CodexAgentsMd,
-                signal_flow::LeaveOut::ClaudeMd,
+                signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string())),
+                signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
             ],
         )),
         ConfigurationChange::Metaflows(vec![
-            permaflow(quaternary_field(), vec![signal_flow::LeaveOut::SkillTool]),
-            permaflow(codex.clone(), vec![signal_flow::LeaveOut::ClaudeMd]),
+            permaflow(quaternary_field(), vec![signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string()))]),
+            permaflow(codex.clone(), vec![signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string()))]),
         ]),
         ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
             address: codex.clone(),
             change: meta_signal_flow::Change::Add(meta_signal_flow::Element::LeaveOut(
-                signal_flow::LeaveOut::ClaudeMd,
+                signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
             )),
         }),
     ] {
         assert_eq!(
             configure(&nexus, refused),
-            MetaResponse::ConfigureRefused(ConfigureRefusal::UnknownFeature(
-                signal_flow::LeaveOut::ClaudeMd
-            ))
+            MetaResponse::ConfigureRefused(ConfigureRefusal::UnknownFeature(flow_ethos::FeatureName("ClaudeMd".to_string())))
         );
         assert_eq!(snapshot(&nexus), before);
         assert_eq!(other_rows(&nexus), rows);
@@ -898,7 +903,7 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
         &nexus,
         ConfigurationChange::Permaflow(permaflow(
             quaternary_field(),
-            vec![signal_flow::LeaveOut::ClaudeMd],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string()))],
         )),
     );
     // The configuration-only listener refuses the same entry the same way.
@@ -913,11 +918,9 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
     assert!(matches!(
         configuration.configure_change(ConfigurationChange::Permaflow(permaflow(
             codex.clone(),
-            vec![signal_flow::LeaveOut::SkillTool]
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string()))]
         ))),
-        Err(crate::store::StoreError::UnknownFeature(
-            signal_flow::LeaveOut::SkillTool
-        ))
+        Err(crate::store::StoreError::UnknownFeature(name)) if name.0 == "SkillTool"
     ));
     assert_eq!(
         configuration
@@ -950,8 +953,8 @@ fn a_start_takes_its_permaflow_s_leave_outs_and_another_harness_refuses_them() {
         ConfigurationChange::Permaflow(permaflow(
             quaternary_field(),
             vec![
-                signal_flow::LeaveOut::WorkflowTool,
-                signal_flow::LeaveOut::ClaudeMd,
+                signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
+                signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
             ],
         )),
     );
@@ -965,17 +968,17 @@ fn a_start_takes_its_permaflow_s_leave_outs_and_another_harness_refuses_them() {
     assert_eq!(
         nexus.perform(Operation::Compose(profile.clone())),
         Outcome::Failed(crate::generated::operation::Failed_Data::LeaveOutRefused(
-            signal_flow::LeaveOutRefusal::NotForHarness(signal_flow::LeaveOut::WorkflowTool)
+            signal_flow::LeaveOutRefusal::UnknownFeature(signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())))
         ))
     );
     let mut own = profile.clone();
     own.leave_outs_option = Some(signal_flow::LeaveOuts(vec![
-        signal_flow::LeaveOut::CodexAgentsMd,
+        signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string())),
     ]));
     match nexus.perform(Operation::Compose(own)) {
         Outcome::Composed(launch) => {
             assert_eq!(launch.harness_kind, HarnessKind::Codex);
-            assert_eq!(launch.leave_outs.0, [signal_flow::LeaveOut::CodexAgentsMd]);
+            assert_eq!(launch.leave_outs.0, [signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))]);
         }
         outcome => panic!("Codex launch not composed: {outcome:?}"),
     }
@@ -984,8 +987,8 @@ fn a_start_takes_its_permaflow_s_leave_outs_and_another_harness_refuses_them() {
         Outcome::Composed(launch) => assert_eq!(
             launch.leave_outs.0,
             [
-                signal_flow::LeaveOut::WorkflowTool,
-                signal_flow::LeaveOut::ClaudeMd
+                signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
+                signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string()))
             ]
         ),
         outcome => panic!("Claude launch not composed: {outcome:?}"),
@@ -1337,7 +1340,7 @@ fn amend_world() -> (
             topic: flow_ethos::Topic("atomicTrialAlpha".into()),
             model: Model::Sol,
         },
-        vec![signal_flow::LeaveOut::CodexAgentsMd],
+        vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
     );
     alpha.purpose = meta_signal_flow::Purpose("Alpha before".into());
     alpha.prompt_modules =
@@ -1348,7 +1351,7 @@ fn amend_world() -> (
             topic: flow_ethos::Topic("atomicTrialBeta".into()),
             model: Model::Opus,
         },
-        vec![signal_flow::LeaveOut::ClaudeMd],
+        vec![signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string()))],
     );
     beta.purpose = meta_signal_flow::Purpose("Beta fixed".into());
     {
@@ -1446,11 +1449,11 @@ fn each_amend_changes_exactly_its_one_value_and_nothing_else() {
             }),
         ),
         (
-            Change::Add(Element::LeaveOut(signal_flow::LeaveOut::CodexSkillListing)),
+            Change::Add(Element::LeaveOut(signal_flow::LeaveOut(flow_ethos::FeatureName("SkillListing".to_string())))),
             Box::new(|row: &mut ConfigureMetaflow| {
                 row.leave_outs
                     .0
-                    .push(signal_flow::LeaveOut::CodexSkillListing)
+                    .push(signal_flow::LeaveOut(flow_ethos::FeatureName("SkillListing".to_string())))
             }),
         ),
         (
@@ -1474,11 +1477,11 @@ fn each_amend_changes_exactly_its_one_value_and_nothing_else() {
             }),
         ),
         (
-            Change::Remove(Element::LeaveOut(signal_flow::LeaveOut::CodexAgentsMd)),
+            Change::Remove(Element::LeaveOut(signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string())))),
             Box::new(|row: &mut ConfigureMetaflow| {
                 row.leave_outs
                     .0
-                    .retain(|held| held != &signal_flow::LeaveOut::CodexAgentsMd)
+                    .retain(|held| held != &signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string())))
             }),
         ),
         (
@@ -1551,14 +1554,14 @@ fn an_amend_that_changes_nothing_answers_its_echo_and_writes_nothing() {
         Change::Add(Element::PromptModule(signal_flow::ModuleIdentity(
             "knowledge:flow:0".into(),
         ))),
-        Change::Add(Element::LeaveOut(signal_flow::LeaveOut::CodexAgentsMd)),
+        Change::Add(Element::LeaveOut(signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string())))),
         Change::Remove(Element::SystemModule(signal_flow::ModuleIdentity(
             "vision:absent:0".into(),
         ))),
         Change::Remove(Element::PromptModule(signal_flow::ModuleIdentity(
             "vision:absent:0".into(),
         ))),
-        Change::Remove(Element::LeaveOut(signal_flow::LeaveOut::CodexPermissions)),
+        Change::Remove(Element::LeaveOut(signal_flow::LeaveOut(flow_ethos::FeatureName("Permissions".to_string())))),
     ] {
         let amended = amend(&alpha.address, change.clone());
         let stored = store_bytes(&fixture);
@@ -1618,9 +1621,9 @@ fn each_amend_refusal_changes_nothing() {
             (
                 amend(
                     &alpha.address,
-                    Change::Add(Element::LeaveOut(signal_flow::LeaveOut::GitInstructions)),
+                    Change::Add(Element::LeaveOut(signal_flow::LeaveOut(flow_ethos::FeatureName("GitInstructions".to_string())))),
                 ),
-                ConfigureRefusal::UnknownFeature(signal_flow::LeaveOut::GitInstructions),
+                ConfigureRefusal::UnknownFeature(flow_ethos::FeatureName("GitInstructions".to_string())),
             ),
             (
                 amend(
@@ -3044,16 +3047,16 @@ mod faculty_directory {
     }
 }
 
-/// The Codex tool groups are configuration, set and read back as datom
-/// text: a fresh store holds no groups; a group exists only as a
-/// Configure.CodexToolGroup datom writes it, is named by a permaflow
-/// through Amend, refused unknown, kept while named, and taken away; a
-/// launch's configured settings are its permaflow's named groups alone,
-/// rendered as `-c` words and config values; and a group removed stays
-/// removed across a reopen.
+/// A harness's features are configuration, set and read back as datom text:
+/// a declaration holds a harness's features whole, replaced as written and
+/// read back; a permaflow naming a feature no declaration holds is refused,
+/// naming it; a launch's effects are its permaflow's named features alone,
+/// composed from the declaration, merged by flag word, and pinned with the
+/// launch, so a declaration changed afterwards reaches the next fresh
+/// launch alone; and a declaration removed stays removed across a reopen.
 #[test]
-fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
-    use crate::store::codex_tool_groups::{ReadsCodexToolGroups, RendersCodexSetting};
+fn harness_features_are_configured_as_datom_and_read_at_launch() {
+    use crate::store::harness_features::ReadsHarnessFeatures;
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
     use protos::{Compactable, Protosizable, ReaderBudget};
     let ask = |nexus: &RunningNexus, text: &str| -> String {
@@ -3073,47 +3076,26 @@ fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
             .compact()
     };
     let (fixture, nexus, alpha, _beta) = amend_world();
-    let fresh = ask(&nexus, "CodexToolGroups");
-    for name in [
-        "SkillListing",
-        "AgentsMd",
-        "CollaborationMode",
-        "EnvironmentContext",
-        "Permissions",
-        "DeveloperInstructions",
-    ] {
-        assert!(!fresh.contains(name), "a fresh store holds no group {name}: {fresh}");
+    let declared = ask(&nexus, "Harnesses");
+    for name in ["Claude", "Codex", "AgentsMd", "SkillListing", "SkillTool", "DeferredTools"] {
+        assert!(declared.contains(name), "the declarations read back {name}: {declared}");
     }
-    assert!(
-        nexus.store.codex_settings(&alpha.address).unwrap().is_empty(),
-        "no group is named, so no setting is configured"
-    );
-    let add = "Configure.CodexToolGroup.{ WebSearch [ { web_search Text.disabled } ] }";
-    assert_eq!(ask(&nexus, add), add.replacen("Configure.", "Configured.", 1));
     let alpha_address = alpha.address.datomize(vec![]).protosize().compact();
     assert_eq!(
         ask(
             &nexus,
-            &format!("Configure.Amend.{{ {alpha_address} Add.CodexToolGroup.Absent }}")
+            &format!("Configure.Amend.{{ {alpha_address} Add.LeaveOut.Absent }}")
         ),
-        "ConfigureRefused.UnknownCodexToolGroup.Absent"
+        "ConfigureRefused.UnknownFeature.Absent"
     );
-    let named = format!("Configure.Amend.{{ {alpha_address} Add.CodexToolGroup.WebSearch }}");
+    // The Codex declaration is replaced whole; the Claude one is not touched.
+    let add = "Configure.Harness.{ Codex [ { AgentsMd [ Setting.{ project_doc_max_bytes 0 } ] } { Search [ Setting.{ web_search disabled } ] } ] }";
+    assert_eq!(ask(&nexus, add), add.replacen("Configure.", "Configured.", 1));
+    let read = ask(&nexus, "Harnesses");
+    assert!(read.contains("Search") && !read.contains("SkillListing"), "{read}");
+    assert!(read.contains("SkillTool"), "{read}");
+    let named = format!("Configure.Amend.{{ {alpha_address} Add.LeaveOut.Search }}");
     assert_eq!(ask(&nexus, &named), named.replacen("Configure.", "Configured.", 1));
-    assert!(
-        ask(&nexus, "CodexToolGroups")
-            .contains(&format!("[ {{ {alpha_address} [ WebSearch ] }} ]")),
-        "the left-out row reads back"
-    );
-    // alpha names WebSearch alone; its ordinary leave-outs add no group.
-    let settings = nexus.store.codex_settings(&alpha.address).unwrap();
-    assert_eq!(
-        settings.iter().map(RendersCodexSetting::tui_word).collect::<Vec<_>>(),
-        ["web_search=\"disabled\""]
-    );
-    assert_eq!(settings[0].json_value(), serde_json::json!("disabled"));
-    // A launch keeps the settings its thread was first opened with: a
-    // group changed afterwards reaches the next fresh launch alone.
     let launch_of = |request: &str| {
         use crate::composition::tests::{fixture_composer, fixture_profile};
         use crate::generated::starter::ComposesLaunch;
@@ -3127,41 +3109,54 @@ fn codex_tool_groups_are_configured_as_datom_and_read_at_launch() {
                     harness_kind: HarnessKind::Codex,
                     launch_profile: profile,
                 },
-                alpha.leave_outs.0.clone(),
+                nexus
+                    .store
+                    .declared_leave_outs(&alpha.address)
+                    .expect("the permaflow's leave-outs read"),
             )
             .expect("a Codex launch composes")
     };
     let first = launch_of("launch-first");
-    assert_eq!(nexus.store.launch_codex_settings(&first).unwrap(), settings);
-    let changed = "Configure.CodexToolGroup.{ WebSearch [ { web_search Text.cached } ] }";
+    let settings = |effects: crate::generated::starter::ComposedEffects| {
+        effects
+            .0
+            .into_iter()
+            .filter_map(|effect| match effect {
+                flow_ethos::Effect::Setting(setting) => {
+                    Some((setting.setting_name.0, setting.setting_value.0))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let pinned = settings(nexus.store.launch_effects(&first).unwrap());
+    assert_eq!(
+        pinned,
+        [
+            ("project_doc_max_bytes".to_owned(), "0".to_owned()),
+            ("web_search".to_owned(), "disabled".to_owned())
+        ]
+    );
+    let changed = "Configure.Harness.{ Codex [ { AgentsMd [ Setting.{ project_doc_max_bytes 0 } ] } { Search [ Setting.{ web_search cached } ] } ] }";
     assert_eq!(ask(&nexus, changed), changed.replacen("Configure.", "Configured.", 1));
-    assert_eq!(nexus.store.launch_codex_settings(&first).unwrap(), settings, "pinned");
     assert_eq!(
-        nexus
-            .store
-            .launch_codex_settings(&launch_of("launch-next"))
-            .unwrap()
-            .iter()
-            .map(RendersCodexSetting::tui_word)
-            .collect::<Vec<_>>(),
-        ["web_search=\"cached\""]
+        settings(nexus.store.launch_effects(&first).unwrap()),
+        pinned,
+        "pinned"
     );
-    // A group a permaflow names is kept.
     assert_eq!(
-        ask(&nexus, "Remove.CodexToolGroup.WebSearch"),
-        "ConfigureRefused.CodexToolGroupNamed.WebSearch"
+        settings(nexus.store.launch_effects(&launch_of("launch-next")).unwrap())[1],
+        ("web_search".to_owned(), "cached".to_owned())
     );
-    let unnamed = format!("Configure.Amend.{{ {alpha_address} Remove.CodexToolGroup.WebSearch }}");
-    assert_eq!(ask(&nexus, &unnamed), unnamed.replacen("Configure.", "Configured.", 1));
     assert_eq!(
-        ask(&nexus, "Remove.CodexToolGroup.WebSearch"),
-        "Removed.CodexToolGroup.WebSearch"
+        ask(&nexus, "Remove.Harness.Codex"),
+        "Removed.Harness.Codex"
     );
     drop(nexus);
     let reopened = fixture.open();
-    let after = ask(&reopened, "CodexToolGroups");
-    assert!(!after.contains("WebSearch"), "{after}");
-    assert!(!after.contains("AgentsMd"), "{after}");
+    let after = ask(&reopened, "Harnesses");
+    assert!(!after.contains("web_search"), "{after}");
+    assert!(after.contains("SkillTool"), "{after}");
 }
 
 /// The way a request is sent decides its priority, and a request written to

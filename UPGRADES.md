@@ -1,3 +1,15 @@
+# Flow 0.78.5 step 2 candidate: leave-outs as declared harness features
+
+Leave-outs are names of features a harness declares (`Configure.Harness`),
+no longer a closed list the Nexus holds. The Matrix format of five
+families changes, since `LeaveOut` is stored in them (permaflow
+declaration, launch attempts, launch outcomes, ordered replacements and
+unbegun launches), and their labels move: a store written before is
+refused, and no upgrade is written here. One additive family holds the
+harness declarations and one the effects pinned for each launch; the three
+Codex tool-group families are retired and admitted as retired. The seed
+declares Claude's 20 features and Codex's 6, which drop the prefix `Codex`.
+
 # Flow 0.72.0 private joined cohort
 
 The configured daemon, ordinary and meta clients, hook, and Flow MCP 0.2.6

@@ -685,26 +685,18 @@ impl RendersBrief for HarnessedProfile {
 }
 
 /// The leave-outs a launch takes: its own, else the default its metaflow
-/// configures, checked against its harness.
+/// configures. Whether its harness declares each is checked where the
+/// declaration is read, before the launch composes.
 impl ResolvesLeaveOuts for HarnessedProfile {
     fn effective_leave_outs<N: LeaveOutListing>(
         &self,
         input: N,
     ) -> std::result::Result<signal_flow::LeaveOuts, CompositionError> {
-        let leave_outs = self
+        Ok(self
             .launch_profile
             .leave_outs_option
             .clone()
-            .unwrap_or_else(|| input.leave_outs());
-        let lean = LeanStart {
-            harness_kind: self.harness_kind.clone(),
-            leave_outs: leave_outs.clone(),
-            tool_set: self.launch_profile.tool_set.clone(),
-        };
-        match lean.refusal() {
-            Some(refusal) => Err(CompositionError::LeaveOut(refusal)),
-            None => Ok(leave_outs),
-        }
+            .unwrap_or_else(|| input.leave_outs()))
     }
 }
 
@@ -2229,7 +2221,7 @@ pub(crate) mod tests {
         let composer = fixture_composer();
         let mut profile = fixture_profile();
         let harness = HarnessKind::Claude;
-        let default = vec![LeaveOut::SkillTool, LeaveOut::WorkflowTool];
+        let default = vec![LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())), LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string()))];
         // None takes the default.
         let composed = composer
             .compose(
@@ -2243,7 +2235,7 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(composed.leave_outs.0, default);
         // A Start's own vector replaces it, even an empty one.
-        profile.leave_outs_option = Some(signal_flow::LeaveOuts(vec![LeaveOut::GitInstructions]));
+        profile.leave_outs_option = Some(signal_flow::LeaveOuts(vec![LeaveOut(flow_ethos::FeatureName("GitInstructions".to_string()))]));
         let composed = composer
             .compose(
                 crate::composition::HarnessedProfile {
@@ -2254,7 +2246,7 @@ pub(crate) mod tests {
                 default.clone(),
             )
             .unwrap();
-        assert_eq!(composed.leave_outs.0, [LeaveOut::GitInstructions]);
+        assert_eq!(composed.leave_outs.0, [LeaveOut(flow_ethos::FeatureName("GitInstructions".to_string()))]);
         profile.leave_outs_option = Some(signal_flow::LeaveOuts(Vec::new()));
         assert!(
             composer
@@ -2272,7 +2264,7 @@ pub(crate) mod tests {
                 .is_empty()
         );
         // A Start may leave out ToolSearch while other tools remain.
-        profile.leave_outs_option = Some(signal_flow::LeaveOuts(vec![LeaveOut::ToolSearch]));
+        profile.leave_outs_option = Some(signal_flow::LeaveOuts(vec![LeaveOut(flow_ethos::FeatureName("ToolSearch".to_string()))]));
         assert!(
             composer
                 .compose(

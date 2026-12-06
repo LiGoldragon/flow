@@ -86,6 +86,7 @@ impl RehearsalFixture for Fixture {
             claude_session: (harness == &HarnessKind::Claude).then(|| "claude-session".into()),
             claude_resume: None,
             thread: (harness == &HarnessKind::Codex).then(|| "codex-thread".into()),
+            composed_effects: crate::generated::starter::ComposedEffects(Vec::new()),
         }
     }
 

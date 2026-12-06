@@ -382,8 +382,8 @@ mod tests {
         assert_eq!(
             request.leave_outs_option,
             Some(vec![
-                signal_flow::LeaveOut::SkillTool,
-                signal_flow::LeaveOut::WorkflowTool
+                signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())),
+                signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string()))
             ])
             .map(signal_flow::LeaveOuts)
         );

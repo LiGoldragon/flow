@@ -436,19 +436,27 @@ records it (`claude-haiku-5-5`); a launch naming an alias (`haiku`) or a
 suffixed name (`claude-opus-5-5[1m]`) is `StartRejected.CompositionRefused`.
 A permaflow is one definition: its declaration (`Configure.Permaflow`, or
 an entry of `Metaflows`) carries, after its Address, its name, then its
-workspace, then the leave-outs its flows start without, of the harness its
-Model runs on, then its
+workspace, then the leave-outs its flows start without, each the name of a
+feature the harness its Model runs on declares, then its
 `SystemModules`, composed into the system prompt, and its `PromptModules`,
 composed into the first prompt,
 `{ { Psyche flow Opus } Design.FlowOpus None [ SkillTool WorkflowTool ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }`;
 the row's second field, `Design.FlowOpus`, is the faculty's name, a Role
 carrying a Domain, and its domain word is registered with
 `Configure.Domains.[ FlowOpus ]` before the Configure that declares it;
-one naming a leave-out of the other harness is refused
-`UnknownFeature.<leave-out>` while that harness is known (the Model's
-native model configured, a Nexus declared). A Start takes its own
-leave-outs, otherwise its permaflow's; a Start on another harness than
-those are of is refused `LeaveOutRefused.NotForHarness`.
+one naming a feature its harness does not declare is refused
+`UnknownFeature.<name>` while that harness is known (the Model's native
+model configured, a Nexus declared). A harness declares its features with
+`Configure.Harness.{ <Harness> [ { <FeatureName> [ <Effect> ... ] } ... ] }`,
+the declaration replaced whole; an Effect is `Flag.«--flag value»`,
+`Environment.{ NAME value }` or `Setting.{ name value }`, the setting's
+value written as the harness spells it. `Harnesses` reads the declarations
+and `Remove.Harness.<Harness>` takes one away. A launch composes the
+effects of the features its leave-outs name, flags of one word merged with
+their values comma-joined once each, and pins them with the launch, so a
+changed declaration reaches the next fresh launch alone. A Start takes its
+own leave-outs, otherwise its permaflow's; a Start naming a feature its
+harness does not declare is refused `LeaveOutRefused.UnknownFeature.<name>`.
 `Configure.Amend.{ <Address> <Change> }` changes one value of one
 permaflow alone: `Workspace`, `Purpose`, `Kind` or `Continuity` replaced, or
 one `SystemModule`, `PromptModule` or `LeaveOut` added with `Add` or taken

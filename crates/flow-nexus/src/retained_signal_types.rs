@@ -10,6 +10,90 @@
 //! it: `inputs` for what an old peer sends, `outputs` for what the Nexus
 //! answers it, `both` where both carry it.
 
+/// A leave-out as the old wire writes it, a closed enum, and as the current
+/// contract does, a feature name. The old variant's own name is the feature
+/// name, except that the six Codex features the old wire spells with the
+/// prefix `Codex` are the declared names without it. A current name no old
+/// variant is written for has no old counterpart.
+macro_rules! project_leave_out {
+    ($old:ident; [$($variant:ident),* $(,)?]) => {
+        impl $crate::retained_ordinary::ProjectsToCurrent for $old::LeaveOut {
+            type Current = current::LeaveOut;
+            fn to_current(
+                &self,
+            ) -> Result<current::LeaveOut, $crate::retained_ordinary::ProjectionFailure> {
+                let written = format!("{self:?}");
+                let name = written
+                    .strip_prefix($crate::retained_signal_types::OLD_CODEX_FEATURE_PREFIX)
+                    .unwrap_or(&written);
+                Ok(current::LeaveOut(flow_ethos::FeatureName(name.to_owned())))
+            }
+        }
+        impl $crate::retained_ordinary::ProjectsToOld<$old::LeaveOut> for current::LeaveOut {
+            fn to_old(
+                &self,
+            ) -> Result<$old::LeaveOut, $crate::retained_ordinary::ProjectionFailure> {
+                let name = self.0.0.as_str();
+                let prefixed = format!("{}{name}", $crate::retained_signal_types::OLD_CODEX_FEATURE_PREFIX);
+                $(
+                    if stringify!($variant) == name {
+                        return Ok($old::LeaveOut::$variant);
+                    }
+                )*
+                $(
+                    if stringify!($variant) == prefixed {
+                        return Ok($old::LeaveOut::$variant);
+                    }
+                )*
+                Err($crate::retained_ordinary::ProjectionFailure::NoOldReply(
+                    "LeaveOut.UndeclaredInOldWire",
+                ))
+            }
+        }
+    };
+}
+pub(crate) use project_leave_out;
+
+/// A feature name that stands where the old wire names a leave-out.
+macro_rules! project_feature_name {
+    ($old:ident) => {
+        impl $crate::retained_ordinary::ProjectsToOld<$old::LeaveOut> for flow_ethos::FeatureName {
+            fn to_old(
+                &self,
+            ) -> Result<$old::LeaveOut, $crate::retained_ordinary::ProjectionFailure> {
+                $crate::retained_ordinary::ProjectsToOld::to_old(&current::LeaveOut(self.clone()))
+            }
+        }
+    };
+}
+pub(crate) use project_feature_name;
+
+/// The refusal of a leave-out the harness does not declare is the old wire's
+/// refusal of a leave-out of the other harness.
+macro_rules! project_leave_out_refusal {
+    ($old:ident) => {
+        impl $crate::retained_ordinary::ProjectsToOld<$old::LeaveOutRefusal>
+            for current::LeaveOutRefusal
+        {
+            fn to_old(
+                &self,
+            ) -> Result<$old::LeaveOutRefusal, $crate::retained_ordinary::ProjectionFailure> {
+                Ok(match self {
+                    current::LeaveOutRefusal::UnknownFeature(leave_out) => {
+                        $old::LeaveOutRefusal::NotForHarness(
+                            $crate::retained_ordinary::ProjectsToOld::to_old(leave_out)?,
+                        )
+                    }
+                })
+            }
+        }
+    };
+}
+pub(crate) use project_leave_out_refusal;
+
+/// The prefix the old wire's six Codex leave-outs are spelled with.
+pub(crate) const OLD_CODEX_FEATURE_PREFIX: &str = "Codex";
+
 /// The types ordinary 0.76 and ordinary 0.79 both carry, by the name of the
 /// retained crate they are invoked with.
 macro_rules! project_ordinary_types {
@@ -99,8 +183,9 @@ macro_rules! project_ordinary_types {
         $crate::retained_ordinary::project_type!(both; newtype $old::LaunchRequestId => current::LaunchRequestId);
         $crate::retained_ordinary::project_type!(outputs; enum $old::LaunchStatusOutcome => current::LaunchStatusOutcome { unit: []; tuple: [Started, Replaced, StartRejected, ReplaceRejected, ReapPending, HandoverPending, HandoverSuperseded]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::Launched => current::Launched { flow_id, session_id, herdr_route_selection, origin });
-        $crate::retained_ordinary::project_type!(both; enum $old::LeaveOut => current::LeaveOut { unit: [ClaudeAiConnectors, ConfiguredMcpServers, AgentTool, ExplorePlanAgents, FileTools, WorkflowTool, ScheduleWakeupTool, ReportFindingsTool, ListAgentsTool, CronTools, WebTools, DeferredTools, SkillTool, BundledSkills, ClaudeMd, GitInstructions, AttributionReminder, UserSettings, ToolSearch, BashTool, CodexSkillListing, CodexAgentsMd, CodexCollaborationMode, CodexEnvironmentContext, CodexPermissions, CodexDeveloperInstructions]; tuple: []; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(outputs; enum $old::LeaveOutRefusal => current::LeaveOutRefusal { unit: []; tuple: [Indispensable, NeedsWorkflowLeftOut, NotForHarness]; old_only: []; cur_only: []; refused: []; });
+        $crate::retained_signal_types::project_leave_out!($old; [ClaudeAiConnectors, ConfiguredMcpServers, AgentTool, ExplorePlanAgents, FileTools, WorkflowTool, ScheduleWakeupTool, ReportFindingsTool, ListAgentsTool, CronTools, WebTools, DeferredTools, SkillTool, BundledSkills, ClaudeMd, GitInstructions, AttributionReminder, UserSettings, ToolSearch, BashTool, CodexSkillListing, CodexAgentsMd, CodexCollaborationMode, CodexEnvironmentContext, CodexPermissions, CodexDeveloperInstructions]);
+        $crate::retained_signal_types::project_leave_out_refusal!($old);
+        $crate::retained_signal_types::project_feature_name!($old);
         $crate::retained_ordinary::project_type!(both; newtype $old::LeaveOuts => current::LeaveOuts);
         $crate::retained_ordinary::project_type!(inputs; struct $old::Lock_Data => current::Lock_Data { first_address, second_address });
         $crate::retained_ordinary::project_type!(outputs; newtype $old::MaximumBytes => current::MaximumBytes);

@@ -1237,7 +1237,26 @@ impl RehearsesDeclared for RunningNexus {
                 return Output::RehearseRejected(StartRejection::LaunchPersistenceRefused);
             }
         };
-        let resources = HarnessCommandResources::rehearsal(&composed.harness_kind);
+        let mut resources = HarnessCommandResources::rehearsal(&composed.harness_kind);
+        // A rehearsal pins nothing: it shows the effects as the declaration
+        // stands now.
+        resources.composed_effects = {
+            use crate::store::harness_features::ReadsHarnessFeatures;
+            match self
+                .store
+                .composed_launch_effects(&composed.harness_kind, &composed.leave_outs.0)
+            {
+                Ok(effects) => effects,
+                Err(crate::store::StoreError::UnknownFeature(name)) => {
+                    return Output::RehearseRejected(StartRejection::LeaveOutRefused(
+                        signal_flow::LeaveOutRefusal::UnknownFeature(signal_flow::LeaveOut(name)),
+                    ));
+                }
+                Err(_) => {
+                    return Output::RehearseRejected(StartRejection::LaunchPersistenceRefused);
+                }
+            }
+        };
         match self
             .herdr
             .harness_command(&composed, resources, &harness_arguments)

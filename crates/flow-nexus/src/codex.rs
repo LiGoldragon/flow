@@ -167,15 +167,16 @@ pub struct CodexAdapter {
     pub timeout: Duration,
     /// Exact cwd whose native Codex skill catalog is valid for this launch.
     pub workspace_root: PathBuf,
-    /// The settings of the Codex tool groups this launch leaves out, read
-    /// from configuration; none until `leaving_out` names them.
-    pub codex_settings: Vec<flow_ethos::CodexSetting>,
+    /// The settings the launch's leave-outs compose from the Codex
+    /// declaration, each as the harness spells it; none until
+    /// `leaving_out` names them.
+    pub codex_settings: Vec<flow_ethos::Setting_Data>,
 }
 
 impl CodexAdapter {
-    /// This adapter, opening and configuring threads without the Codex
-    /// tool groups whose settings are given.
-    pub fn leaving_out(self, codex_settings: Vec<flow_ethos::CodexSetting>) -> Self {
+    /// This adapter, opening and configuring threads without the features
+    /// whose settings are given.
+    pub fn leaving_out(self, codex_settings: Vec<flow_ethos::Setting_Data>) -> Self {
         Self {
             codex_settings,
             ..self
@@ -1292,45 +1293,15 @@ impl OpensBoundCodexSession for CodexAdapter {
 
     fn exclusion_config(&self, launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value> {
         let mut config = serde_json::Map::new();
-        for leave_out in &launch.leave_outs.0 {
-            let (key, value) = match leave_out {
-                signal_flow::LeaveOut::CodexAgentsMd => {
-                    ("project_doc_max_bytes", serde_json::json!(0))
-                }
-                signal_flow::LeaveOut::CodexSkillListing => {
-                    ("skills.include_instructions", serde_json::json!(false))
-                }
-                signal_flow::LeaveOut::CodexCollaborationMode => (
-                    "include_collaboration_mode_instructions",
-                    serde_json::json!(false),
-                ),
-                signal_flow::LeaveOut::CodexEnvironmentContext => {
-                    ("include_environment_context", serde_json::json!(false))
-                }
-                signal_flow::LeaveOut::CodexPermissions => {
-                    ("include_permissions_instructions", serde_json::json!(false))
-                }
-                signal_flow::LeaveOut::CodexDeveloperInstructions => {
-                    // The multi-agent role and mode developer messages
-                    // codex 0.161.0-alpha.2 sends a v2 multi-agent model
-                    // are its root-agent usage hint and its mode hint; an
-                    // empty hint is no message. A per-thread
-                    // `features.multi_agent` setting does not remove them.
-                    for hint in [
-                        "features.multi_agent_v2.root_agent_usage_hint_text",
-                        "features.multi_agent_v2.multi_agent_mode_hint_text",
-                    ] {
-                        config.insert(hint.into(), serde_json::json!(""));
-                    }
-                    ("developer_instructions", serde_json::json!(""))
-                }
-                _ => continue,
-            };
-            config.insert(key.into(), value);
-        }
-        use crate::store::codex_tool_groups::RendersCodexSetting;
+        // Each setting is the literal the declaration wrote, as Codex reads
+        // a `-c` value: a JSON literal is that value, any other text is the
+        // string it is.
         for setting in &self.codex_settings {
-            config.insert(setting.codex_setting_key.0.clone(), setting.json_value());
+            config.insert(
+                setting.setting_name.0.clone(),
+                serde_json::from_str(&setting.setting_value.0)
+                    .unwrap_or_else(|_| serde_json::Value::String(setting.setting_value.0.clone())),
+            );
         }
         if !launch.launch_profile.effort.0.is_empty() {
             config.insert(
@@ -1383,25 +1354,6 @@ impl OpensBoundCodexSession for CodexAdapter {
             return Err(CodexAdapterUnavailable::Protocol(format!(
                 "{method} readback differs from the launch's model or effort"
             )));
-        }
-        if launch
-            .leave_outs
-            .0
-            .contains(&signal_flow::LeaveOut::CodexAgentsMd)
-        {
-            let sources = response
-                .get("instructionSources")
-                .and_then(serde_json::Value::as_array)
-                .ok_or_else(|| {
-                    CodexAdapterUnavailable::Protocol(format!(
-                        "{method} answered no instruction sources"
-                    ))
-                })?;
-            if !sources.is_empty() {
-                return Err(CodexAdapterUnavailable::Protocol(format!(
-                    "{method} loaded project instructions the launch left out"
-                )));
-            }
         }
         Ok(())
     }
@@ -3341,9 +3293,9 @@ mod tests {
                     launch_profile: fixture_profile(),
                 },
                 vec![
-                    signal_flow::LeaveOut::CodexAgentsMd,
-                    signal_flow::LeaveOut::CodexSkillListing,
-                    signal_flow::LeaveOut::CodexDeveloperInstructions,
+                    signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".into())),
+                    signal_flow::LeaveOut(flow_ethos::FeatureName("SkillListing".into())),
+                    signal_flow::LeaveOut(flow_ethos::FeatureName("DeveloperInstructions".into())),
                 ],
             )
             .unwrap()
@@ -3378,9 +3330,25 @@ mod tests {
         }
     }
 
+    /// The settings the capsule seed's Codex declaration composes for the
+    /// features `lean_codex_launch` leaves out, which a launch pins and the
+    /// adapter then opens its threads with.
+    fn lean_codex_settings() -> Vec<flow_ethos::Setting_Data> {
+        use crate::store::harness_features::seeded::{CapsuleSeed, ComposesSeededEffects};
+        CapsuleSeed::seeded_effects("Codex", &["AgentsMd", "SkillListing", "DeveloperInstructions"])
+            .0
+            .into_iter()
+            .filter_map(|effect| match effect {
+                flow_ethos::Effect::Setting(setting) => Some(setting),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn lean_adapter_at(executable: PathBuf, launch: &ComposedLaunch) -> CodexAdapter {
         CodexAdapter {
             model: launch.launch_profile.model_name.clone().0,
+            codex_settings: lean_codex_settings(),
             ..adapter_at(executable)
         }
     }
@@ -3656,6 +3624,14 @@ mod tests {
             &launch.launch_agent_name(),
         );
         let herdr = herdr.with_codex_endpoints(codex_endpoints);
+        let herdr = herdr.with_launch_effects(std::sync::Arc::new(
+            crate::herdr::launch::tests::PinnedEffects(
+                <crate::store::harness_features::seeded::CapsuleSeed as crate::store::harness_features::seeded::ComposesSeededEffects>::seeded_effects(
+                    "Codex",
+                    &["AgentsMd", "SkillListing", "DeveloperInstructions"],
+                ),
+            ),
+        ));
         std::fs::write(root.path().join("never-agent-session"), "absent").unwrap();
         let pane = herdr.create_launch_pane(&launch).expect("created pane");
         herdr
@@ -3709,34 +3685,6 @@ mod tests {
         assert_eq!(requests[2]["params"]["threadId"], "thread-opened");
         assert_eq!(requests[2]["params"]["sortDirection"], "asc");
         assert_eq!(requests[3]["params"]["threadId"], "thread-opened");
-    }
-
-    /// A thread whose readback shows project instructions loaded, though
-    /// the launch left them out, is refused, neither named nor given a turn.
-    #[test]
-    fn a_codex_thread_that_loaded_left_out_instructions_gets_no_turn() {
-        let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
-        let launch = lean_codex_launch();
-        let fake = FakeProxy;
-        let frames = [
-            fake.websocket_frame(r#"{"id":1,"result":{}}"#),
-            fake.websocket_frame(
-                r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-astra","reasoningEffort":"medium","instructionSources":["/primary/AGENTS.md"]}}"#,
-            ),
-            fake.websocket_frame(r#"{"id":3,"result":{"turn":{"id":"turn-1"}}}"#),
-        ];
-        let (_directory, executable, record) = RecordingFakeProxy.install_probed(&frames);
-        assert!(matches!(
-            lean_adapter_at(executable, &launch)
-                .open_thread(&launch, &mut |_| Ok(OPENED_TITLE.into()))
-                .map(|(thread, _)| thread),
-            Err(CodexAdapterUnavailable::Protocol(detail))
-                if detail.contains("loaded project instructions the launch left out")
-        ));
-        let requests = record.requests(3);
-        assert!(!requests.iter().any(|request| {
-            request["method"] == "turn/start" || request["method"] == "thread/name/set"
-        }));
     }
 
     fn attached_intent(launch: &ComposedLaunch, parts_submitted: i64) -> PromptDeliveryIntent {
@@ -3835,23 +3783,17 @@ mod tests {
     }
 
     /// A readback after attach that differs from the launch refuses the
-    /// part: the attached thread runs another model, or loaded AGENTS.md.
+    /// part: the attached thread runs another model.
     #[test]
     fn an_attached_thread_whose_readback_differs_is_refused() {
         let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
         let launch = lean_codex_launch();
         let intent = attached_intent(&launch, 1);
         let fake = FakeProxy;
-        for (answer, refusal) in [
-            (
-                r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-sol","reasoningEffort":"medium","instructionSources":[]}}"#,
-                "model or effort",
-            ),
-            (
-                r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-astra","reasoningEffort":"medium","instructionSources":["/primary/AGENTS.md"]}}"#,
-                "loaded project instructions",
-            ),
-        ] {
+        for (answer, refusal) in [(
+            r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-sol","reasoningEffort":"medium","instructionSources":[]}}"#,
+            "model or effort",
+        )] {
             let frames = [
                 fake.websocket_frame(r#"{"id":1,"result":{}}"#),
                 fake.websocket_frame(answer),

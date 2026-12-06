@@ -1,6 +1,7 @@
-//! The identities of the permaflow family as 0.54.7 declared it (v6) and of
-//! the leave-out family 0.55.0 retired, which the recognition of a store
-//! still names.
+//! The identities of the permaflow family as 0.54.7 declared it (v6), of
+//! the leave-out family 0.55.0 retired, and of the three Codex tool group
+//! families the harness feature declarations retired, which the recognition
+//! of a store still names.
 
 use super::FlowStore;
 use super::metaflow_declaration::META_METAFLOW_CONFIGURATION_FAMILY;
@@ -42,5 +43,40 @@ impl NamesMetaflowDeclarationV6 for FlowStore {
             META_METAFLOW_CONFIGURATION_FAMILY,
             SchemaHash::for_label(META_METAFLOW_CONFIGURATION_SCHEMA_V6),
         )
+    }
+}
+
+/// The Codex tool group families the harness feature declarations retire:
+/// a store that holds them keeps them, read by nothing and written by
+/// nothing. Each is its table, its family and its schema label.
+const RETIRED_CODEX_TOOL_GROUP_FAMILIES: [(&str, &str, &str); 3] = [
+    (
+        "flow_nexus_meta_codex_tool_groups",
+        "flow-nexus-meta-codex-tool-groups",
+        "flow-nexus-meta-codex-tool-groups-v1",
+    ),
+    (
+        "flow_nexus_meta_codex_tool_groups_left_out",
+        "flow-nexus-meta-codex-tool-groups-left-out",
+        "flow-nexus-meta-codex-tool-groups-left-out-v1",
+    ),
+    (
+        "flow_nexus_codex_setting_pins",
+        "flow-nexus-codex-setting-pins",
+        "flow-nexus-codex-setting-pins-v1",
+    ),
+];
+
+/// The identity of a retired Codex tool group family, by its table.
+pub(crate) trait NamesRetiredCodexToolGroupFamilies {
+    fn retired_codex_tool_group_identity(table_name: &str) -> Option<(&'static str, SchemaHash)>;
+}
+
+impl NamesRetiredCodexToolGroupFamilies for FlowStore {
+    fn retired_codex_tool_group_identity(table_name: &str) -> Option<(&'static str, SchemaHash)> {
+        RETIRED_CODEX_TOOL_GROUP_FAMILIES
+            .iter()
+            .find(|(table, _, _)| *table == table_name)
+            .map(|(_, family, schema)| (*family, SchemaHash::for_label(schema)))
     }
 }

@@ -441,7 +441,7 @@ fn launched_as(
                 harness_kind: signal_flow::HarnessKind::Codex,
                 launch_profile: profile.clone(),
             },
-            vec![signal_flow::LeaveOut::CodexAgentsMd],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
         )
         .expect("the seat's launch composes");
     let store = &fixture.nexus.store;
@@ -1289,7 +1289,7 @@ fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
                     harness_kind: signal_flow::HarnessKind::Codex,
                     launch_profile: profile,
                 },
-                vec![signal_flow::LeaveOut::CodexAgentsMd],
+                vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
             )
             .unwrap()
     };
@@ -1621,7 +1621,7 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
                 harness_kind: signal_flow::HarnessKind::Codex,
                 launch_profile: profile,
             },
-            vec![signal_flow::LeaveOut::CodexAgentsMd],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
         )
         .expect("launch composes");
     let instruction = "Call the send tool exactly once with target aspect Mind, topic flow, model Sol, kind Order and body witness-order. Then reply with the exact text the tool returned.";
@@ -1778,7 +1778,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
                 harness_kind: signal_flow::HarnessKind::Codex,
                 launch_profile: profile.clone(),
             },
-            vec![signal_flow::LeaveOut::CodexAgentsMd],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
         )
         .expect("launch composes");
     let instruction = "Call the send tool exactly once with target aspect Mind, topic flow, model Sol, kind Order and body first-turn-witness. Then reply with the exact text the tool returned, and end your turn.";
@@ -1913,7 +1913,7 @@ fn witness_interrupted_launch_first_half_exits_with_its_call_pending() {
                 harness_kind: signal_flow::HarnessKind::Codex,
                 launch_profile: profile.clone(),
             },
-            vec![signal_flow::LeaveOut::CodexAgentsMd],
+            vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
         )
         .expect("launch composes");
     let instruction = "Call the send tool exactly once with target aspect Mind, topic flow, model Sol, kind Order and body interrupted-witness. Then reply with the exact text the tool returned, and end your turn.";

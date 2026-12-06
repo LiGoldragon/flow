@@ -68,18 +68,24 @@ Library
                           Former.Vector<Role>
                           Model
                           Option<CodexServer> }
-  ; A Codex tool group is a feature of the Codex harness held as
-  ; configuration: its name, and the Codex settings that leave it out, each
-  ; a key and its typed value. A permaflow names the groups it leaves out;
-  ; each setting becomes one entry of the thread's config and one `-c`
-  ; word of its TUI.
-  CodexToolGroupName.String
-  CodexSettingKey.String
-  CodexSettingValue.[ Boolean.Boolean
-                      Text.String
-                      Integer.Integer ]
-  CodexSetting.{ CodexSettingKey CodexSettingValue }
-  CodexToolGroup.{ CodexToolGroupName Vector<CodexSetting> }
+  ; A harness declares its features as configuration: each feature is a
+  ; name and the effects that leave it out of a launch. A flag is the
+  ; harness's own command-line switch, written as its word and, when it takes
+  ; one, its value; an environment variable is a name and a value; a setting
+  ; is a name and a value written as the harness spells it, given the way the
+  ; harness takes settings where it runs. A permaflow lists the feature
+  ; names it leaves out, and a launch takes exactly the effects of those.
+  FeatureName.String
+  HarnessName.String
+  EnvironmentName.String
+  EnvironmentValue.String
+  SettingName.String
+  SettingValue.String
+  Effect.[ Flag.String
+           Environment.{ EnvironmentName EnvironmentValue }
+           Setting.{ SettingName SettingValue } ]
+  Feature.{ FeatureName Vector<Effect> }
+  HarnessFeatures.{ HarnessName Vector<Feature> }
   ; Who a queued request is from: the Address Flow resolved for its sender
   ; (the sender Address of a Deliver's Lock, the thread's metaflow of a
   ; send-tool call), Unknown for a request queued before Flow kept

@@ -1488,16 +1488,14 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         })
     }
 
-    // CodexToolGroups is appended like Faculties: its answer is selected
+    // Harnesses is appended like Faculties: its answer is selected
     // explicitly, never by its ordinal pair.
-    fn codex_tool_groups(
+    fn harnesses(
         &self,
     ) -> Result<meta_signal_flow::ResetRejection, meta_signal_flow::Output> {
-        use store::codex_tool_groups::ReadsCodexToolGroups;
-        Err(match self.nexus.store.codex_tool_group_answer() {
-            Ok(configuration) => {
-                meta_signal_flow::Output::CodexToolGroupConfiguration(configuration)
-            }
+        use store::harness_features::ReadsHarnessFeatures;
+        Err(match self.nexus.store.harness_declarations_answer() {
+            Ok(declarations) => meta_signal_flow::Output::HarnessDeclarations(declarations),
             Err(error) => {
                 meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
                     meta_signal_flow::StoreFailure(error.to_string()),
@@ -2809,6 +2807,7 @@ impl OpensPlacedNexus for RunningNexus {
             .with_source_root(&configured.source_root)
             .with_codex_endpoints(configured.codex_endpoints.clone())
             .with_codex_placements(store.clone())
+            .with_launch_effects(store.clone())
             .with_harness_hook(&harness_hook)
             .with_harness_hook_events(harness_hook_events)
             .with_ordinary_socket(&ordinary_socket);

@@ -103,6 +103,9 @@ pub(crate) struct HarnessCommandResources {
     /// `--session-id`.
     pub claude_resume: Option<String>,
     pub thread: Option<String>,
+    /// The effects the launch's leave-outs compose, which its command line
+    /// carries as the harness's words.
+    pub composed_effects: crate::generated::starter::ComposedEffects,
 }
 
 /// Produces the resource projection used by a rehearsal. It creates nothing.
@@ -126,6 +129,7 @@ impl RehearsesHarnessResources for HarnessCommandResources {
                 claude_session: Some("<claude-session>".into()),
                 claude_resume: None,
                 thread: None,
+                composed_effects: crate::generated::starter::ComposedEffects(Vec::new()),
             },
             HarnessKind::Codex => Self {
                 herdr_session: "<session>".into(),
@@ -139,6 +143,7 @@ impl RehearsesHarnessResources for HarnessCommandResources {
                 claude_session: None,
                 claude_resume: None,
                 thread: Some("<thread>".into()),
+                composed_effects: crate::generated::starter::ComposedEffects(Vec::new()),
             },
         }
     }

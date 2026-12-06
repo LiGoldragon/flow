@@ -87,7 +87,7 @@ pub(crate) mod repair;
 pub(crate) mod faculties;
 #[cfg(test)]
 pub(crate) mod faculty_fixture;
-pub(crate) mod codex_tool_groups;
+pub(crate) mod harness_features;
 pub(crate) mod plain_send_priority;
 pub(crate) mod socket_links;
 use socket_links::DescribesSocketLinkSettings;
@@ -323,8 +323,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     socket_links::TABLE,
     faculties::TABLE,
     faculties::SETTINGS_TABLE,
-    codex_tool_groups::TABLE,
-    codex_tool_groups::LEFT_OUT_TABLE,
+    harness_features::TABLE,
     plain_send_priority::TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
 ];
@@ -391,8 +390,7 @@ const RUNNING_TABLES: &[&str] = &[
     socket_links::TABLE,
     faculties::TABLE,
     faculties::SETTINGS_TABLE,
-    codex_tool_groups::TABLE,
-    codex_tool_groups::LEFT_OUT_TABLE,
+    harness_features::TABLE,
     plain_send_priority::TABLE,
     OPTIONAL_KEPT_ANSWER_TABLE,
     OPTIONAL_SCHEDULED_REMINDER_TABLE,
@@ -403,7 +401,7 @@ const RUNNING_TABLES: &[&str] = &[
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
     fresh_launch::TABLE,
-    codex_tool_groups::PIN_TABLE,
+    harness_features::PIN_TABLE,
     down::TABLE,
     down::IMPLICIT_START_TABLE,
     native_absence::TABLE,
@@ -1302,11 +1300,11 @@ impl EngineRecord for StoredLaunchAttempt {
 
 impl MemoryDefinition for StoredLaunchAttempt {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(5)
+        MemoryVersion::new(6)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-launch-attempt-v5")
+        SchemaHash::for_label("flow-nexus-launch-attempt-v6")
     }
 }
 
@@ -1547,11 +1545,11 @@ impl EngineRecord for StoredLaunchOutcome {
 
 impl MemoryDefinition for StoredLaunchOutcome {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(11)
+        MemoryVersion::new(12)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-launch-outcome-v11")
+        SchemaHash::for_label("flow-nexus-launch-outcome-v12")
     }
 }
 
@@ -1724,8 +1722,8 @@ pub enum StoreError {
     CodexModelsOverlap,
     #[error("{0}")]
     CodexServerUnserved(crate::codex::CodexServerUnserved),
-    #[error("the leave-out {0:?} is not a feature of the harness its permaflow runs on")]
-    UnknownFeature(signal_flow::LeaveOut),
+    #[error("the feature {0:?} is not declared by the harness its permaflow runs on")]
+    UnknownFeature(flow_ethos::FeatureName),
     #[error("no permaflow is declared at {0:?}")]
     UnknownPermaflow(Address),
     #[error("{0:?}")]
@@ -1789,8 +1787,7 @@ pub(crate) struct MetaConfigurationTables {
     socket_links: TableReference<socket_links::StoredSocketLinks>,
     faculties: TableReference<faculties::StoredFaculty>,
     faculty_settings: TableReference<faculties::StoredFacultySettings>,
-    codex_tool_groups: TableReference<codex_tool_groups::StoredCodexToolGroup>,
-    codex_tool_groups_left_out: TableReference<codex_tool_groups::StoredCodexToolGroupsLeftOut>,
+    harness_features: TableReference<harness_features::StoredHarnessFeatures>,
     plain_send_priority: TableReference<plain_send_priority::StoredPlainSendPriority>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
 }
@@ -1827,8 +1824,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             socket_links: engine.register_table(socket_links::StoredSocketLinks::descriptor())?,
             faculties: engine.register_table(<faculties::StoredFaculty as faculties::DescribesFacultyTables>::descriptor())?,
             faculty_settings: engine.register_table(<faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor())?,
-            codex_tool_groups: engine.register_table(<codex_tool_groups::StoredCodexToolGroup as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
-            codex_tool_groups_left_out: engine.register_table(<codex_tool_groups::StoredCodexToolGroupsLeftOut as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?,
+            harness_features: engine.register_table(<harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor())?,
             plain_send_priority: engine.register_table(<plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor())?,
             turn_retention: engine
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
@@ -1894,7 +1890,7 @@ pub struct FlowStore {
     kept_answers: TableReference<kept_answer::KeptAnswer>,
     scheduled_reminders: TableReference<scheduled_reminder::ScheduledReminder>,
     fresh_launch_cohorts: TableReference<crate::generated::memory::FreshLaunchCohort>,
-    codex_setting_pins: TableReference<codex_tool_groups::StoredCodexSettingsPin>,
+    launch_effect_pins: TableReference<harness_features::StoredLaunchEffectsPin>,
     current_seats: TableReference<crate::generated::memory::CurrentSeat>,
     forced_seats: TableReference<force_assign::ForcedSeat>,
     revoked_launches: TableReference<force_assign::RevokedLaunch>,
@@ -2216,8 +2212,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let socket_link_descriptor = socket_links::StoredSocketLinks::descriptor();
         let faculties_descriptor = <faculties::StoredFaculty as faculties::DescribesFacultyTables>::descriptor();
         let faculty_settings_descriptor = <faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor();
-        let codex_tool_groups_descriptor = <codex_tool_groups::StoredCodexToolGroup as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
-        let codex_tool_groups_left_out_descriptor = <codex_tool_groups::StoredCodexToolGroupsLeftOut as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor();
+        let harness_features_descriptor = <harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor();
         let plain_send_priority_descriptor = <plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor();
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
@@ -2245,8 +2240,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&socket_link_descriptor)
                 .with_family(&faculties_descriptor)
                 .with_family(&faculty_settings_descriptor)
-                .with_family(&codex_tool_groups_descriptor)
-                .with_family(&codex_tool_groups_left_out_descriptor)
+                .with_family(&harness_features_descriptor)
                 .with_family(&plain_send_priority_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_metaflows_descriptor)
@@ -2281,8 +2275,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             socket_links: engine.register_table(socket_link_descriptor)?,
             faculties: engine.register_table(faculties_descriptor)?,
             faculty_settings: engine.register_table(faculty_settings_descriptor)?,
-            codex_tool_groups: engine.register_table(codex_tool_groups_descriptor)?,
-            codex_tool_groups_left_out: engine.register_table(codex_tool_groups_left_out_descriptor)?,
+            harness_features: engine.register_table(harness_features_descriptor)?,
             plain_send_priority: engine.register_table(plain_send_priority_descriptor)?,
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
@@ -2951,7 +2944,7 @@ impl OpensFlowStore for FlowStore {
             <scheduled_reminder::ScheduledReminder as scheduled_reminder::DescribesScheduledReminderTable>::descriptor(),
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
-        let codex_setting_pins = engine.register_table(<codex_tool_groups::StoredCodexSettingsPin as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?;
+        let launch_effect_pins = engine.register_table(<harness_features::StoredLaunchEffectsPin as harness_features::DescribesHarnessFeatureTables>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let forced_seats = engine.register_table(force_assign::ForcedSeat::descriptor())?;
         let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
@@ -3032,7 +3025,7 @@ impl OpensFlowStore for FlowStore {
             revoked_launches,
             effect_epochs: Default::default(),
             fresh_launch_cohorts,
-            codex_setting_pins,
+            launch_effect_pins,
             flow_transitions,
             transitions_gate: Mutex::new(()),
             hold,
@@ -3243,7 +3236,7 @@ impl OpensFlowStore for FlowStore {
             <scheduled_reminder::ScheduledReminder as scheduled_reminder::DescribesScheduledReminderTable>::descriptor(),
         )?;
         let fresh_launch_cohorts = engine.register_table(<crate::generated::memory::FreshLaunchCohort as fresh_launch::DescribesFreshCohorts>::descriptor())?;
-        let codex_setting_pins = engine.register_table(<codex_tool_groups::StoredCodexSettingsPin as codex_tool_groups::DescribesCodexToolGroupTables>::descriptor())?;
+        let launch_effect_pins = engine.register_table(<harness_features::StoredLaunchEffectsPin as harness_features::DescribesHarnessFeatureTables>::descriptor())?;
         let current_seats = engine.register_table(<crate::generated::memory::CurrentSeat as current_seat::DescribesCurrentSeats>::descriptor())?;
         let forced_seats = engine.register_table(force_assign::ForcedSeat::descriptor())?;
         let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
@@ -3324,7 +3317,7 @@ impl OpensFlowStore for FlowStore {
             revoked_launches,
             effect_epochs: Default::default(),
             fresh_launch_cohorts,
-            codex_setting_pins,
+            launch_effect_pins,
             flow_transitions,
             transitions_gate: Mutex::new(()),
             hold,
@@ -6341,13 +6334,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             socket_links::TABLE => (socket_links::FAMILY, socket_links::SCHEMA),
             faculties::TABLE => (faculties::FAMILY, faculties::SCHEMA),
             faculties::SETTINGS_TABLE => (faculties::SETTINGS_FAMILY, faculties::SETTINGS_SCHEMA),
-            codex_tool_groups::TABLE => (codex_tool_groups::FAMILY, codex_tool_groups::SCHEMA),
-            codex_tool_groups::LEFT_OUT_TABLE => {
-                (codex_tool_groups::LEFT_OUT_FAMILY, codex_tool_groups::LEFT_OUT_SCHEMA)
-            }
+            harness_features::TABLE => (harness_features::FAMILY, harness_features::SCHEMA),
             plain_send_priority::TABLE => (plain_send_priority::FAMILY, plain_send_priority::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
-            codex_tool_groups::PIN_TABLE => (codex_tool_groups::PIN_FAMILY, codex_tool_groups::PIN_SCHEMA),
+            harness_features::PIN_TABLE => (harness_features::PIN_FAMILY, harness_features::PIN_SCHEMA),
             down::TABLE => (down::FAMILY, down::SCHEMA),
             down::IMPLICIT_START_TABLE => {
                 (down::IMPLICIT_START_FAMILY, down::IMPLICIT_START_SCHEMA)
@@ -6478,6 +6468,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             RETIRED_LEAVE_OUT_TABLE => {
                 use leave_out_upgrade::NamesRetiredLeaveOutFamily;
                 return Some(FlowStore::retired_leave_out_identity());
+            }
+            // Retired with the harness feature declarations: a store that
+            // holds one keeps it, read by nothing.
+            retired if <FlowStore as leave_out_upgrade::NamesRetiredCodexToolGroupFamilies>::retired_codex_tool_group_identity(retired).is_some() => {
+                return <FlowStore as leave_out_upgrade::NamesRetiredCodexToolGroupFamilies>::retired_codex_tool_group_identity(retired);
             }
             "flow_nexus_meta_send_server_configuration" => (
                 send_server::META_SEND_SERVER_CONFIGURATION_FAMILY,
@@ -6775,6 +6770,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || name == context_warnings::HOOK_TABLE
                     || name == context_warnings::PROGRESS_TABLE
                     || *name == RETIRED_LEAVE_OUT_TABLE
+                    || <FlowStore as leave_out_upgrade::NamesRetiredCodexToolGroupFamilies>::retired_codex_tool_group_identity(name).is_some()
                     || *name == OPTIONAL_HANDOVER_TABLE
                     || *name == OPTIONAL_HANDOVER_RUNTIME_TABLE
                     || *name == OPTIONAL_REQUEST_ID_TABLE
@@ -6798,12 +6794,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == socket_links::TABLE
                     || *name == faculties::TABLE
                     || *name == faculties::SETTINGS_TABLE
-                    || *name == codex_tool_groups::TABLE
-                    || *name == codex_tool_groups::LEFT_OUT_TABLE
+                    || *name == harness_features::TABLE
                     || *name == plain_send_priority::TABLE
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == fresh_launch::TABLE
-                    || *name == codex_tool_groups::PIN_TABLE
+                    || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
                     || *name == down::IMPLICIT_START_TABLE
                     || *name == native_absence::TABLE
@@ -7490,22 +7485,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 tables.context_warnings.policies,
                 RecordKey::new(model.0),
             ),
-            meta_signal_flow::Removal::Permaflow(address) => {
-                use codex_tool_groups::ConfiguresCodexToolGroups;
-                let removed = FlowStore::remove_configuration_entry(
-                    engine,
-                    tables.metaflows,
-                    RecordKey::new(FlowStore::address_record_key(&address)),
-                )?;
-                // The groups it left out go with it.
-                match FlowStore::forget_codex_tool_groups_left_out(engine, tables, &address)? {
-                    ConfigurationCommit::Written => Ok(ConfigurationCommit::Written),
-                    ConfigurationCommit::Unchanged => Ok(removed),
-                }
-            }
-            meta_signal_flow::Removal::CodexToolGroup(name) => {
-                use codex_tool_groups::ConfiguresCodexToolGroups;
-                FlowStore::remove_codex_tool_group(engine, tables, name)
+            meta_signal_flow::Removal::Permaflow(address) => FlowStore::remove_configuration_entry(
+                engine,
+                tables.metaflows,
+                RecordKey::new(FlowStore::address_record_key(&address)),
+            ),
+            meta_signal_flow::Removal::Harness(name) => {
+                use harness_features::ConfiguresHarnessFeatures;
+                FlowStore::remove_harness_features(engine, tables, name)
             }
             meta_signal_flow::Removal::Refresh(model_name) => {
                 FlowStore::remove_configuration_entry(
@@ -7514,7 +7501,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     RecordKey::new(model_name.0),
                 )
             }
-            meta_signal_flow::Removal::Harness(harness_kind) => {
+            meta_signal_flow::Removal::HarnessProfile(harness_kind) => {
                 FlowStore::edit_harness_profiles(engine, tables, |profiles| {
                     profiles.retain(|profile| profile.harness_kind != harness_kind)
                 })
@@ -7564,15 +7551,12 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         address: &Address,
         leave_outs: &[LeaveOut],
     ) -> Result<(), StoreError> {
-        use crate::lean::BelongsToHarness;
+        use harness_features::ChecksLeaveOutsAgainstHarness;
         let Some(harness) = FlowStore::configured_harness(engine, tables, address)? else {
             return Ok(());
         };
-        match leave_outs
-            .iter()
-            .find(|leave_out| leave_out.harness() != harness)
-        {
-            Some(foreign) => Err(StoreError::UnknownFeature(foreign.clone())),
+        match FlowStore::undeclared_leave_out(engine, tables, &harness, leave_outs)? {
+            Some(unknown) => Err(StoreError::UnknownFeature(unknown)),
             None => Ok(()),
         }
     }
@@ -7662,20 +7646,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             Change::Remove(Element::LeaveOut(leave_out)) => {
                 metaflow.leave_outs.0.retain(|held| held != &leave_out)
             }
-            // The groups a permaflow leaves out are a family of their own,
-            // so its declaration is not rewritten for them.
-            Change::Add(Element::CodexToolGroup(name)) => {
-                use codex_tool_groups::{ConfiguresCodexToolGroups, Naming};
-                return FlowStore::amend_codex_tool_groups_left_out(
-                    engine, tables, &address, name, Naming::Add,
-                );
-            }
-            Change::Remove(Element::CodexToolGroup(name)) => {
-                use codex_tool_groups::{ConfiguresCodexToolGroups, Naming};
-                return FlowStore::amend_codex_tool_groups_left_out(
-                    engine, tables, &address, name, Naming::Remove,
-                );
-            }
         }
         if metaflow == committed {
             return Ok(ConfigurationCommit::Unchanged);
@@ -7745,9 +7715,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 use faculties::ConfiguresFaculties;
                 FlowStore::configure_faculty(engine, tables, faculty)
             }
-            ConfigurationChange::CodexToolGroup(group) => {
-                use codex_tool_groups::ConfiguresCodexToolGroups;
-                FlowStore::configure_codex_tool_group(engine, tables, group)
+            ConfigurationChange::Harness(harness) => {
+                use harness_features::ConfiguresHarnessFeatures;
+                FlowStore::configure_harness_features(engine, tables, harness)
             }
             ConfigurationChange::PlainSendPriority(priority) => {
                 use plain_send_priority::ConfiguresPlainSendPriority;
@@ -7968,7 +7938,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     configure_threshold: threshold,
                 },
             ),
-            ConfigurationChange::Harness(declared) => {
+            ConfigurationChange::HarnessProfile(declared) => {
                 FlowStore::edit_harness_profiles(engine, tables, |profiles| {
                     match profiles
                         .iter_mut()

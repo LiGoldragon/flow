@@ -136,7 +136,7 @@ impl EncodesIncumbentReply for current::Output {
             absent: [
                 Configuration, Debugged, DeliveryDebugged, ForceAssigned, ForceAssignRejected,
                 SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused, Registered,
-                FacultyDirectory, CodexToolGroupConfiguration,
+                FacultyDirectory, HarnessDeclarations,
             ];
         );
         rkyv::to_bytes::<Error>(&reply)
@@ -169,12 +169,12 @@ project_type!(outputs; struct incumbent::CommandOutcome => current::CommandOutco
 project_type!(outputs; enum incumbent::CommandRejection => current::CommandRejection { unit: [UnknownFlow, FlowStopped, RouteUnavailable, RecipientBlocked, UnsupportedForHarness, NotDelivered, FlowRetired, FlowExited, Unconfirmed]; tuple: [CompactionRefused, Superseded]; old_only: []; cur_only: []; refused: []; });
 project_type!(inputs; struct incumbent::CommandRequest => current::CommandRequest { flow_id, harness_command_kind });
 project_type!(outputs; enum incumbent::CompactionRefusal => current::CompactionRefusal { unit: [Unmeasured, NoThreshold]; tuple: [BelowThreshold]; old_only: []; cur_only: []; refused: []; });
-project_type!(both; enum incumbent::ConfigurationChange => current::ConfigurationChange { unit: []; tuple: [ModelEffort, Models, Thresholds, HandoverPolicies, HandoverArchive, HandoverCount, PublicationDeadline, Nexus, SendServers, HarnessFlags, Investigation, DefaultMinutes, Heartbeat, ProtectedAddresses, Counters, RequestIdDraws, AnnouncementTries, HarnessHook, ContextWarningPolicy, HarnessHookEvents, Harness, Refresh, Amend, SuccessorRecoveryText, EndedTurnRetention]; old_only: []; cur_only: [Rename, NextModel, NextCodexServer, DefaultCodexServer, Roles, Domains, CodexToolGroup, PlainSendPriority]; refused: [Metaflows, Permaflow]; });
+project_type!(both; enum incumbent::ConfigurationChange => current::ConfigurationChange { unit: []; tuple: [ModelEffort, Models, Thresholds, HandoverPolicies, HandoverArchive, HandoverCount, PublicationDeadline, Nexus, SendServers, HarnessFlags, Investigation, DefaultMinutes, Heartbeat, ProtectedAddresses, Counters, RequestIdDraws, AnnouncementTries, HarnessHook, ContextWarningPolicy, HarnessHookEvents, Refresh, Amend, SuccessorRecoveryText, EndedTurnRetention]; old_only: []; cur_only: [Rename, NextModel, NextCodexServer, DefaultCodexServer, Roles, Domains, Harness, PlainSendPriority]; refused: [Metaflows, Permaflow]; renamed: [Harness => HarnessProfile]; });
 project_type!(both; struct incumbent::ConfigureCounters => current::ConfigureCounters { logical_delivery, queue_attempt, send_outcome });
 project_type!(both; struct incumbent::ConfigureHarnessFlags => current::ConfigureHarnessFlags { address, harness_flag_text });
 project_type!(both; struct incumbent::ConfigureModel => current::ConfigureModel { model, native });
 project_type!(both; struct incumbent::ConfigureNexus => current::ConfigureNexus { source_root, first_codex_endpoint, second_codex_endpoint, harness_profiles, meta_aspects, message_nexus_path_option, message_nexus_binary_option, curriculum_nexus_path, lease, presentation_prompt_option, herdr_session_name, herdr_config_root });
-project_type!(outputs; enum incumbent::ConfigureRefusal => current::ConfigureRefusal { unit: [StoreRefused, DuplicateEntry, CodexModelsOverlap, RequestIdDrawsRefused, AnnouncementTriesRefused, CurriculumUnavailable, EndedTurnRetentionRefused]; tuple: [ContextWarningConfigurationRefused, HandoverConfigurationRefused, TopicRefused, MinutesRefused, CountersRefused, UnknownPermaflow, UnknownFeature, UnknownModule, EffortModelMismatch, UndeclaredModelRange]; old_only: []; cur_only: [UnknownFaculty, NameTaken, NameUnregistered, NameDiffers, VariantFixed, UnknownCodexToolGroup, CodexToolGroupNamed, CodexToolGroupNotForHarness]; refused: []; });
+project_type!(outputs; enum incumbent::ConfigureRefusal => current::ConfigureRefusal { unit: [StoreRefused, DuplicateEntry, CodexModelsOverlap, RequestIdDrawsRefused, AnnouncementTriesRefused, CurriculumUnavailable, EndedTurnRetentionRefused]; tuple: [ContextWarningConfigurationRefused, HandoverConfigurationRefused, TopicRefused, MinutesRefused, CountersRefused, UnknownPermaflow, UnknownFeature, UnknownModule, EffortModelMismatch, UndeclaredModelRange]; old_only: []; cur_only: [UnknownFaculty, NameTaken, NameUnregistered, NameDiffers, VariantFixed]; refused: []; });
 project_type!(both; struct incumbent::ConfigureSendServer => current::ConfigureSendServer { codex_app_server_binary, mcp_send_server_binary });
 project_type!(both; struct incumbent::ConfigureThreshold => current::ConfigureThreshold { model_name, refresh_threshold });
 project_type!(inputs; enum incumbent::Content => current::Content { unit: []; tuple: [Text, Living]; old_only: []; cur_only: []; refused: [Waking]; });
@@ -195,7 +195,7 @@ project_type!(inputs; renamed incumbent::DeliveryRequest => current::DeliveryReq
 project_type!(both; newtype incumbent::DrawBound => current::DrawBound);
 project_type!(both; newtype incumbent::Duration => current::Duration);
 project_type!(both; enum incumbent::Effort => current::Effort { unit: [Default]; tuple: [Fable, Opus, Sonnet, Haiku, Astra, Sol, Luna, Terra]; old_only: []; cur_only: []; refused: []; });
-project_type!(both; enum incumbent::Element => current::Element { unit: []; tuple: [SystemModule, PromptModule, LeaveOut]; old_only: []; cur_only: [CodexToolGroup]; refused: []; });
+project_type!(both; enum incumbent::Element => current::Element { unit: []; tuple: [SystemModule, PromptModule, LeaveOut]; old_only: []; cur_only: []; refused: []; });
 project_type!(outputs; struct incumbent::EventsRead_Data => current::EventsRead_Data { flow_id, harness_event_metadata_vector });
 project_type!(both; newtype incumbent::EveryMinutes => current::EveryMinutes);
 project_type!(both; enum incumbent::FableEffort => current::FableEffort { unit: [Low, Medium, High, ExtraHigh, Max]; tuple: []; old_only: []; cur_only: []; refused: []; });
@@ -261,7 +261,7 @@ project_type!(outputs; struct incumbent::RefusedFlowBinding => current::RefusedF
 project_type!(outputs; enum incumbent::Refused_Data => current::Refused_Data { unit: []; tuple: [UnknownFlow, UnknownAddress, Harnessed, Unharnessed, Restarting, CapsuleRefused, Unrenewed, StoreRefused, PermaflowHeld]; old_only: []; cur_only: []; refused: []; });
 project_type!(both; newtype incumbent::RemainingPercent => current::RemainingPercent);
 project_type!(both; newtype incumbent::ReminderText => current::ReminderText);
-project_type!(both; enum incumbent::Removal => current::Removal { unit: []; tuple: [Permaflow, Harness, Refresh, ContextWarning]; old_only: []; cur_only: [CodexToolGroup]; refused: []; });
+project_type!(both; enum incumbent::Removal => current::Removal { unit: []; tuple: [Permaflow, Refresh, ContextWarning]; old_only: []; cur_only: [Harness]; refused: []; renamed: [Harness => HarnessProfile]; });
 project_type!(outputs; newtype incumbent::RequestDigest => current::RequestDigest);
 project_type!(outputs; struct incumbent::ResolverIdentity => current::ResolverIdentity { process_identity, flow_id_option });
 project_type!(outputs; enum incumbent::RestartFailure => current::RestartFailure { unit: [CloseRefused, CloseUnproven, BindMismatch, Stopped]; tuple: [ResumeRefused]; old_only: []; cur_only: []; refused: []; });

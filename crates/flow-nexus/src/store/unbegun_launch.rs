@@ -9,7 +9,7 @@ use crate::generated::overriding::ParksHeldLaunches;
 
 pub(super) const TABLE: &str = "flow_nexus_unbegun_launches";
 pub(super) const FAMILY: &str = "flow-nexus-unbegun-launch";
-pub(super) const SCHEMA: &str = "flow-nexus-unbegun-launch-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-unbegun-launch-v2";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum UnbegunOrigin {
@@ -32,7 +32,7 @@ impl EngineRecord for UnbegunLaunch {
 
 impl MemoryDefinition for UnbegunLaunch {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(SCHEMA)

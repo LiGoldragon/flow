@@ -84,11 +84,16 @@ pub struct PartTurn(pub String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ComposedEffects(pub std::vec::Vec<flow_ethos::Effect>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct StartupReading {
     pub seen_parts: SeenParts,
     pub last_part_answered: LastPartAnswered,
     pub native_turn_option: std::option::Option<NativeTurn>,
     pub part_turn_option: std::option::Option<PartTurn>,
+    pub composed_effects: ComposedEffects,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -97,6 +102,7 @@ pub struct LeanStart {
     pub harness_kind: signal_flow::HarnessKind,
     pub leave_outs: signal_flow::LeaveOuts,
     pub tool_set: signal_flow::ToolSet,
+    pub composed_effects: ComposedEffects,
 }
 #[rustfmt::skip]
 pub trait Textual {
@@ -319,12 +325,8 @@ pub trait ReadsTypedUserText {
 }
 #[rustfmt::skip]
 pub trait RendersLeanStart {
-    fn refusal(&self) -> std::option::Option<signal_flow::LeaveOutRefusal>;
     fn arguments(&self) -> std::vec::Vec<String>;
     fn environment(&self) -> std::vec::Vec<String>;
-    fn disallowed_tools(&self) -> std::vec::Vec<String>;
-    fn attribution_off(&self) -> bool;
-    fn skill_listing_off(&self) -> bool;
 }
 #[rustfmt::skip]
 pub trait SettlesStartupProgress {

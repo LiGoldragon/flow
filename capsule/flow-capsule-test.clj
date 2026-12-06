@@ -130,18 +130,21 @@
 ;; is the same declarations with DefaultMinutes and the leave-outs in place.
 (let [lines [(flow-capsule/fill "Configure.Nexus.{ /src 60 @HERDR_SESSION@ «@HERDR_CONFIG_ROOT@» }")
              "Configure.Models.[ { Opus haiku } { Terra luna } ]"
+             "Configure.Harness.{ Codex [ { AgentsMd [ Setting.{ project_doc_max_bytes 0 } ] } ] }"
              "Configure.DefaultMinutes.30"
              (str "Configure.Metaflows.[ { { Psyche test Opus } Design.TestOpus None [ ClaudeMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] }"
                   " { { Psyche test Sonnet } Design.TestSonnet None [] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
                   " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] }"
-                  " { { Mind test Terra } Code.TestTerra None [ CodexAgentsMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
+                  " { { Mind test Terra } Code.TestTerra None [ AgentsMd ] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
       {:keys [old replay]} (flow-capsule/takeover-configuration lines)
       metaflows (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") old))]
   (check "the old Nexus is not given DefaultMinutes"
          (not-any? #(clojure.string/starts-with? % "Configure.DefaultMinutes.") old))
+  (check "the old Nexus is not given the harness feature declarations"
+         (not-any? #(clojure.string/starts-with? % "Configure.Harness.") old))
   (check "the replay carries every old declaration and DefaultMinutes, in the file's order"
          (= (map #(subs % 0 14) replay)
-            ["Configure.Nexu" "Configure.Mode" "Configure.Defa" "Configure.Doma" "Configure.Meta"]))
+            ["Configure.Nexu" "Configure.Mode" "Configure.Harn" "Configure.Defa" "Configure.Doma" "Configure.Meta"]))
   (check "only the matched new Nexus receives the capsule Herdr root"
          (and (= (first replay) (first lines))
               (= (first old) "Configure.Nexus.{ /src 60 flow-testing }")))
@@ -151,7 +154,7 @@
   (check "the replay's Codex Sol leaves out what the Codex Terra does, in place"
          (clojure.string/includes?
           (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))
-          "{ { Mind test Sol } Code.TestSol None [ CodexAgentsMd ] [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }"))
+          "{ { Mind test Sol } Code.TestSol None [ AgentsMd ] [ spirit:knowing:0 intent:work:0 ] [] Simplified Explicit.[] Maintained Automatic «» [] Default }"))
   (check "the old declarations omit the new name and workspace positions and the replay keeps them"
          (and (not (clojure.string/includes? metaflows " None ["))
               (not (re-find #"\} (?:Design|Code|Operation)\." metaflows))
@@ -159,7 +162,7 @@
                (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))
                "} Design.TestOpus None [")))
   (check "the replay registers the added names' domains just before the Metaflows, and the old Nexus is not given them"
-         (and (= "Configure.Domains.[ TestSol TestFable ]" (nth replay 3))
+         (and (= "Configure.Domains.[ TestSol TestFable ]" (nth replay 4))
               (not-any? #(clojure.string/starts-with? % "Configure.Domains.") old)))
   (check "the added rows carry the names their fixture data gives"
          (let [new (first (filter #(clojure.string/starts-with? % "Configure.Metaflows.") replay))]

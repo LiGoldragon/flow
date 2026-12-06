@@ -321,6 +321,30 @@ impl ReportsSpawnEvidence for RunningNexus {
                     .store
                     .declared_leave_outs(&profile.address)
                     .unwrap_or_default();
+                // Each leave-out is a feature its harness declares; the first
+                // it does not is refused, naming it.
+                {
+                    use crate::store::harness_features::ReadsHarnessFeatures;
+                    let effective = profile
+                        .leave_outs_option
+                        .clone()
+                        .map(|leave_outs| leave_outs.0)
+                        .unwrap_or_else(|| default.clone());
+                    match self
+                        .store
+                        .composed_launch_effects(&harness_kind, &effective)
+                    {
+                        Ok(_) => {}
+                        Err(crate::store::StoreError::UnknownFeature(name)) => {
+                            return Outcome::Failed(Failed_Data::LeaveOutRefused(
+                                signal_flow::LeaveOutRefusal::UnknownFeature(
+                                    signal_flow::LeaveOut(name),
+                                ),
+                            ));
+                        }
+                        Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
+                    }
+                }
                 let request = profile.launch_request_id.clone();
                 use crate::composition::ComposesCrystals;
                 use crate::store::down::RecordsDown;
@@ -469,7 +493,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                         &composed_launch.launch_profile.launch_request_id.0,
                         &composed_launch.launch_profile.model_name.0,
                     )
-                        .and_then(|adapter| self.leaving_out_codex_tool_groups(adapter, &composed_launch))
+                        .and_then(|adapter| self.leaving_out_codex_features(adapter, &composed_launch))
                         .and_then(|adapter| {
                             let refused = |error: std::io::Error|
                                 crate::codex::CodexAdapterUnavailable::Protocol(error.to_string());
@@ -663,7 +687,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                                     &composed_launch.launch_profile.model_name.0,
                                 )
                                 .and_then(|adapter| {
-                                    self.leaving_out_codex_tool_groups(adapter, &composed_launch)
+                                    self.leaving_out_codex_features(adapter, &composed_launch)
                                 })
                                     .map_err(|_| Failed_Data::CodexRefused)
                                     .and_then(|adapter| {
@@ -1667,26 +1691,38 @@ mod failure_tests {
     }
 }
 
-/// The Codex adapter of a launch, leaving out the settings of the Codex tool
-/// groups its permaflow names, as configured now.
-pub(crate) trait LeavesOutCodexToolGroups {
-    fn leaving_out_codex_tool_groups(
+/// The Codex adapter of a launch, leaving out what the launch's leave-outs
+/// compose from the Codex declaration: the settings of its effects, as
+/// pinned when the launch first opened its thread, or composed now.
+pub(crate) trait LeavesOutCodexFeatures {
+    fn leaving_out_codex_features(
         &self,
         adapter: crate::codex::CodexAdapter,
         launch: &signal_flow::ComposedLaunch,
     ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable>;
 }
 
-impl LeavesOutCodexToolGroups for RunningNexus {
-    fn leaving_out_codex_tool_groups(
+impl LeavesOutCodexFeatures for RunningNexus {
+    fn leaving_out_codex_features(
         &self,
         adapter: crate::codex::CodexAdapter,
         launch: &signal_flow::ComposedLaunch,
     ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable> {
-        use crate::store::codex_tool_groups::ReadsCodexToolGroups;
+        use crate::store::harness_features::ReadsHarnessFeatures;
         self.store
-            .launch_codex_settings(launch)
-            .map(|settings| adapter.leaving_out(settings))
+            .launch_effects(launch)
+            .map(|effects| {
+                adapter.leaving_out(
+                    effects
+                        .0
+                        .into_iter()
+                        .filter_map(|effect| match effect {
+                            flow_ethos::Effect::Setting(setting) => Some(setting),
+                            _ => None,
+                        })
+                        .collect(),
+                )
+            })
             .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))
     }
 }

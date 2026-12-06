@@ -1,107 +1,114 @@
 //! Lean starts: the parts of a harness start a flow goes without.
 //!
 //! A launch's effective leave-outs are its Start's, or else its metaflow's
-//! configured default. Each turns into the harness's own switch, as Claude
-//! Code 2.1.294 and codex-next 0.158.0-alpha.9 were measured to take them
-//! (the lean-start catalogue of 2026-10-16): a tool left out is named in
-//! `--disallowedTools`, a block or feature is turned off by its flag,
-//! environment variable or setting. A leave-out the flow cannot go without
-//! (the user settings, which carry Herdr's SessionStart hook that Flow's
-//! binding relies on), a skill leave-out with Workflow kept,
-//! and a leave-out of the other harness are refused before anything
-//! launches.
+//! configured default. Each names a feature its harness declares as
+//! configuration, and the declaration holds the effects that leave it out:
+//! a flag, an environment variable or a setting. The effects a launch's
+//! leave-outs compose are merged once ([`crate::store::harness_features`])
+//! and carried with the start; this module turns them into the harness's
+//! words and reads them back. It names no feature: the declaration does.
 
 use crate::generated::starter::{LeanStart, RendersLeanStart};
-use signal_flow::{HarnessKind, LeaveOut, LeaveOutRefusal, ToolSet};
+use flow_ethos::Effect;
+use signal_flow::{HarnessKind, ToolSet};
 
-/// The tools Claude Code defers to ToolSearch, each named once in the
-/// listing: leaving them out removes their names.
-const CLAUDE_DEFERRED_TOOLS: [&str; 15] = [
-    "CronCreate",
-    "CronDelete",
-    "CronList",
-    "DesignSync",
-    "EnterWorktree",
-    "ExitWorktree",
-    "LSP",
-    "Monitor",
-    "NotebookEdit",
-    "PushNotification",
-    "RemoteTrigger",
-    "SendMessage",
-    "TaskStop",
-    "WebFetch",
-    "WebSearch",
-];
+/// The flag a Claude launch takes the tools it goes without by, and the one
+/// that turns its slash commands off: the words a composed start is read
+/// back by, for the tools the transcript must not show and the skill
+/// listing it must not carry.
+const DISALLOWED_TOOLS_FLAG: &str = "--disallowedTools";
+const DISABLE_SLASH_COMMANDS_FLAG: &str = "--disable-slash-commands";
 
-/// Which harness a leave-out belongs to: the one a Start may take it on,
-/// and the one a configured default naming it must be keyed by.
-pub(crate) trait BelongsToHarness {
-    fn harness(&self) -> HarnessKind;
+/// A flag as its declaration writes it: its word, then the value it takes,
+/// when it takes one.
+pub(crate) trait SplitsFlag {
+    fn flag_word(&self) -> &str;
+    fn flag_value(&self) -> Option<&str>;
 }
 
-impl BelongsToHarness for LeaveOut {
-    fn harness(&self) -> HarnessKind {
-        match self {
-            LeaveOut::CodexSkillListing
-            | LeaveOut::CodexAgentsMd
-            | LeaveOut::CodexCollaborationMode
-            | LeaveOut::CodexEnvironmentContext
-            | LeaveOut::CodexPermissions
-            | LeaveOut::CodexDeveloperInstructions => HarnessKind::Codex,
-            _ => HarnessKind::Claude,
+impl SplitsFlag for str {
+    fn flag_word(&self) -> &str {
+        self.split_once(char::is_whitespace)
+            .map_or(self, |(word, _)| word)
+    }
+
+    fn flag_value(&self) -> Option<&str> {
+        self.split_once(char::is_whitespace)
+            .map(|(_, value)| value.trim())
+            .filter(|value| !value.is_empty())
+    }
+}
+
+/// What a composed start says, read back: the tools it removes, whether it
+/// turned the slash commands off (which is what lists no skill), and the
+/// settings it carries as the harness's name and value pairs.
+pub(crate) trait ReadsComposedEffects {
+    fn removed_tools(&self) -> Vec<String>;
+    fn skill_listing_off(&self) -> bool;
+    fn settings(&self) -> Vec<(String, String)>;
+}
+
+impl ReadsComposedEffects for LeanStart {
+    fn removed_tools(&self) -> Vec<String> {
+        let mut tools: Vec<String> = Vec::new();
+        for effect in &self.composed_effects.0 {
+            if let Effect::Flag(text) = effect
+                && text.flag_word() == DISALLOWED_TOOLS_FLAG
+                && let Some(value) = text.flag_value()
+            {
+                for tool in value.split(',') {
+                    if !tools.iter().any(|known| known == tool) {
+                        tools.push(tool.to_owned());
+                    }
+                }
+            }
         }
+        tools
+    }
+
+    fn skill_listing_off(&self) -> bool {
+        self.composed_effects.0.iter().any(|effect| {
+            matches!(effect, Effect::Flag(text) if text.flag_word() == DISABLE_SLASH_COMMANDS_FLAG)
+        })
+    }
+
+    fn settings(&self) -> Vec<(String, String)> {
+        self.composed_effects
+            .0
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Setting(setting) => Some((
+                    setting.setting_name.0.clone(),
+                    setting.setting_value.0.clone(),
+                )),
+                _ => None,
+            })
+            .collect()
     }
 }
 
 impl RendersLeanStart for LeanStart {
-    fn refusal(&self) -> Option<LeaveOutRefusal> {
-        for leave_out in &self.leave_outs.0 {
-            if matches!(leave_out, LeaveOut::UserSettings) {
-                return Some(LeaveOutRefusal::Indispensable(leave_out.clone()));
-            }
-            if leave_out.harness() != self.harness_kind {
-                return Some(LeaveOutRefusal::NotForHarness(leave_out.clone()));
-            }
-            if matches!(leave_out, LeaveOut::SkillTool | LeaveOut::BundledSkills)
-                && !self.leave_outs.0.contains(&LeaveOut::WorkflowTool)
-            {
-                return Some(LeaveOutRefusal::NeedsWorkflowLeftOut(leave_out.clone()));
-            }
-        }
-        None
-    }
-
+    /// The harness's words: each flag, then, for a Codex terminal, each
+    /// setting as `-c name=value`; a Claude setting is the `--settings`
+    /// document's, never a word. The tool set follows, passed exactly as
+    /// declared.
     fn arguments(&self) -> Vec<String> {
         let mut arguments = Vec::new();
-        for leave_out in &self.leave_outs.0 {
-            let switches: &[&str] = match leave_out {
-                LeaveOut::ConfiguredMcpServers => &["--strict-mcp-config"],
-                LeaveOut::SkillTool => &["--disable-slash-commands"],
-                LeaveOut::UserSettings => &["--setting-sources", "project"],
-                LeaveOut::CodexSkillListing => &["-c", "skills.include_instructions=false"],
-                LeaveOut::CodexAgentsMd => &["-c", "project_doc_max_bytes=0"],
-                LeaveOut::CodexCollaborationMode => {
-                    &["-c", "include_collaboration_mode_instructions=false"]
+        for effect in &self.composed_effects.0 {
+            match effect {
+                Effect::Flag(text) => {
+                    arguments.push(text.flag_word().to_owned());
+                    arguments.extend(text.flag_value().map(str::to_owned));
                 }
-                LeaveOut::CodexEnvironmentContext => &["-c", "include_environment_context=false"],
-                LeaveOut::CodexPermissions => &["-c", "include_permissions_instructions=false"],
-                LeaveOut::CodexDeveloperInstructions => &[
-                    "-c",
-                    "developer_instructions=\"\"",
-                    "-c",
-                    "features.multi_agent_v2.root_agent_usage_hint_text=\"\"",
-                    "-c",
-                    "features.multi_agent_v2.multi_agent_mode_hint_text=\"\"",
-                ],
-                _ => &[],
-            };
-            arguments.extend(switches.iter().map(|switch| (*switch).to_owned()));
-        }
-        let tools = self.disallowed_tools();
-        if !tools.is_empty() {
-            arguments.push("--disallowedTools".into());
-            arguments.push(tools.join(","));
+                Effect::Setting(setting) if self.harness_kind == HarnessKind::Codex => {
+                    arguments.push("-c".into());
+                    arguments.push(format!(
+                        "{}={}",
+                        setting.setting_name.0, setting.setting_value.0
+                    ));
+                }
+                Effect::Setting(_) | Effect::Environment(_) => {}
+            }
         }
         // The tool set is configuration: a declared list is passed exactly
         // as declared, and the default passes none.
@@ -119,69 +126,46 @@ impl RendersLeanStart for LeanStart {
     }
 
     fn environment(&self) -> Vec<String> {
-        let mut environment = Vec::new();
-        for leave_out in &self.leave_outs.0 {
-            let variable = match leave_out {
-                LeaveOut::ClaudeAiConnectors => "ENABLE_CLAUDEAI_MCP_SERVERS=false",
-                LeaveOut::ExplorePlanAgents => "CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS=1",
-                LeaveOut::WorkflowTool => "CLAUDE_CODE_DISABLE_WORKFLOWS=1",
-                LeaveOut::CronTools => "CLAUDE_CODE_DISABLE_CRON=1",
-                LeaveOut::BundledSkills => "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1",
-                LeaveOut::ClaudeMd => "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1",
-                LeaveOut::GitInstructions => "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1",
-                _ => continue,
-            };
-            if !environment.iter().any(|known| known == variable) {
-                environment.push(variable.to_owned());
-            }
-        }
-        environment
-    }
-
-    fn disallowed_tools(&self) -> Vec<String> {
-        let mut tools: Vec<String> = Vec::new();
-        for leave_out in &self.leave_outs.0 {
-            let named: &[&str] = match leave_out {
-                LeaveOut::BashTool => &["Bash"],
-                LeaveOut::ToolSearch => &["ToolSearch"],
-                LeaveOut::AgentTool => &["Agent"],
-                LeaveOut::FileTools => &["Read", "Edit", "Write"],
-                LeaveOut::WorkflowTool => &["Workflow"],
-                LeaveOut::ScheduleWakeupTool => &["ScheduleWakeup"],
-                LeaveOut::ReportFindingsTool => &["ReportFindings"],
-                LeaveOut::ListAgentsTool => &["ListAgents"],
-                LeaveOut::WebTools => &["WebFetch", "WebSearch"],
-                LeaveOut::DeferredTools => &CLAUDE_DEFERRED_TOOLS,
-                LeaveOut::SkillTool => &["Skill"],
-                _ => &[],
-            };
-            for tool in named {
-                if !tools.iter().any(|known| known == tool) {
-                    tools.push((*tool).to_owned());
-                }
-            }
-        }
-        tools
-    }
-
-    fn attribution_off(&self) -> bool {
-        self.leave_outs.0.contains(&LeaveOut::AttributionReminder)
-    }
-
-    fn skill_listing_off(&self) -> bool {
-        self.leave_outs.0.contains(&LeaveOut::SkillTool)
+        self.composed_effects
+            .0
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Environment(variable) => Some(format!(
+                    "{}={}",
+                    variable.environment_name.0, variable.environment_value.0
+                )),
+                _ => None,
+            })
+            .collect()
     }
 }
 
+
 #[cfg(test)]
 mod tests {
-    use crate::generated::starter::{LeanStart, RendersLeanStart};
-    use signal_flow::{HarnessKind, LeaveOut, LeaveOutRefusal, ToolSet};
+    use super::*;
+    use crate::generated::starter::ComposedEffects;
+    use crate::store::FlowStore;
+    use crate::store::harness_features::ComposesEffects;
+    use crate::store::harness_features::seeded::{CapsuleSeed, ReadsSeededHarnesses};
+    use signal_flow::{LeaveOut, ToolSet};
 
-    fn lean(harness_kind: HarnessKind, leave_outs: &[LeaveOut]) -> LeanStart {
+    /// A start of a harness declared by the capsule seed, leaving out the
+    /// features named, composed as a launch composes them.
+    fn lean(harness: &str, harness_kind: HarnessKind, names: &[&str]) -> LeanStart {
+        let leave_outs: Vec<LeaveOut> = names
+            .iter()
+            .map(|name| LeaveOut(flow_ethos::FeatureName((*name).to_string())))
+            .collect();
+        let declared = CapsuleSeed::seeded_harness(harness);
         LeanStart {
             harness_kind,
-            leave_outs: signal_flow::LeaveOuts(leave_outs.to_vec()),
+            composed_effects: <FlowStore as ComposesEffects>::composed_effects(
+                &declared.feature_vector,
+                &leave_outs,
+            )
+            .expect("the seed declares every name"),
+            leave_outs: signal_flow::LeaveOuts(leave_outs),
             tool_set: ToolSet::Default,
         }
     }
@@ -192,8 +176,8 @@ mod tests {
             harness_kind: HarnessKind::Claude,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             tool_set: ToolSet::Explicit(Vec::new()),
+            composed_effects: ComposedEffects(Vec::new()),
         };
-        assert!(launch.refusal().is_none());
         assert!(
             launch
                 .arguments()
@@ -229,6 +213,7 @@ mod tests {
                 harness_kind: HarnessKind::Claude,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 tool_set: tool_set.clone(),
+                composed_effects: ComposedEffects(Vec::new()),
             };
             let arguments = launch.arguments();
             let named = arguments
@@ -253,79 +238,42 @@ mod tests {
         }
     }
 
-    /// Leaving out the user settings drops Herdr's SessionStart hook, on
-    /// which Flow binds the flow; tool allow-lists can leave out Bash and
-    /// ToolSearch, and the Agent tool may go for a leaf role.
+    /// Leaving a tool out is the flag its declaration writes, whichever
+    /// tool: Bash, ToolSearch and the Agent tool each remove their own.
     #[test]
-    fn user_settings_are_indispensable_and_the_agent_tool_is_not() {
-        assert_eq!(
-            lean(HarnessKind::Claude, &[LeaveOut::UserSettings]).refusal(),
-            Some(LeaveOutRefusal::Indispensable(LeaveOut::UserSettings))
-        );
-        assert_eq!(
-            lean(HarnessKind::Claude, &[LeaveOut::AgentTool]).refusal(),
-            None
-        );
-    }
-
-    #[test]
-    fn only_settings_are_indispensable_and_other_parts_are_checked() {
-        assert_eq!(
-            lean(HarnessKind::Claude, &[LeaveOut::ToolSearch]).refusal(),
-            None
-        );
-        assert_eq!(
-            lean(HarnessKind::Claude, &[LeaveOut::BashTool]).refusal(),
-            None
-        );
+    fn a_tool_a_declaration_names_is_removed_by_its_flag() {
+        for (name, tool) in [("BashTool", "Bash"), ("ToolSearch", "ToolSearch"), ("AgentTool", "Agent")] {
+            assert!(
+                lean("Claude", HarnessKind::Claude, &[name])
+                    .removed_tools()
+                    .contains(&tool.to_owned()),
+                "{name}"
+            );
+        }
         assert!(
-            lean(HarnessKind::Claude, &[LeaveOut::BashTool])
-                .disallowed_tools()
-                .contains(&"Bash".to_owned())
-        );
-        assert!(
-            lean(HarnessKind::Claude, &[LeaveOut::ToolSearch])
-                .disallowed_tools()
-                .contains(&"ToolSearch".to_owned())
-        );
-        assert_eq!(
-            lean(HarnessKind::Claude, &[LeaveOut::SkillTool]).refusal(),
-            Some(LeaveOutRefusal::NeedsWorkflowLeftOut(LeaveOut::SkillTool))
-        );
-        assert_eq!(
-            lean(HarnessKind::Codex, &[LeaveOut::GitInstructions]).refusal(),
-            Some(LeaveOutRefusal::NotForHarness(LeaveOut::GitInstructions))
-        );
-        assert_eq!(
-            lean(HarnessKind::Claude, &[LeaveOut::CodexAgentsMd]).refusal(),
-            Some(LeaveOutRefusal::NotForHarness(LeaveOut::CodexAgentsMd))
-        );
-        assert_eq!(
-            lean(
-                HarnessKind::Claude,
-                &[LeaveOut::SkillTool, LeaveOut::WorkflowTool]
-            )
-            .refusal(),
-            None
+            lean("Claude", HarnessKind::Claude, &["UserSettings"])
+                .arguments()
+                .windows(2)
+                .any(|pair| pair == ["--setting-sources", "project"])
         );
     }
 
     #[test]
     fn claude_leave_outs_become_its_flags_environment_and_settings() {
         let start = lean(
+            "Claude",
             HarnessKind::Claude,
             &[
-                LeaveOut::SkillTool,
-                LeaveOut::WorkflowTool,
-                LeaveOut::BundledSkills,
-                LeaveOut::ClaudeAiConnectors,
-                LeaveOut::GitInstructions,
-                LeaveOut::WebTools,
-                LeaveOut::DeferredTools,
-                LeaveOut::AttributionReminder,
+                "SkillTool",
+                "WorkflowTool",
+                "BundledSkills",
+                "ClaudeAiConnectors",
+                "GitInstructions",
+                "WebTools",
+                "DeferredTools",
+                "AttributionReminder",
             ],
         );
-        assert_eq!(start.refusal(), None);
         let arguments = start.arguments();
         assert!(arguments.contains(&"--disable-slash-commands".to_owned()));
         let tools = &arguments[arguments
@@ -336,6 +284,14 @@ mod tests {
         assert!(tools.starts_with("Skill,Workflow,WebFetch,WebSearch,CronCreate"));
         assert_eq!(tools.matches("WebFetch").count(), 1, "each tool once");
         assert_eq!(
+            arguments
+                .iter()
+                .filter(|argument| *argument == "--disallowedTools")
+                .count(),
+            1,
+            "one flag, its values merged"
+        );
+        assert_eq!(
             start.environment(),
             [
                 "CLAUDE_CODE_DISABLE_WORKFLOWS=1",
@@ -344,22 +300,29 @@ mod tests {
                 "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1"
             ]
         );
-        assert!(start.attribution_off() && start.skill_listing_off());
         assert_eq!(
-            lean(HarnessKind::Claude, &[]).arguments(),
+            start.settings(),
+            [(
+                "attribution".to_owned(),
+                r#"{"commit":"","pr":""}"#.to_owned()
+            )]
+        );
+        assert!(start.skill_listing_off());
+        assert!(
+            !arguments.iter().any(|argument| argument.contains("attribution")),
+            "a Claude setting is the settings document's, not a word"
+        );
+        assert_eq!(
+            lean("Claude", HarnessKind::Claude, &[]).arguments(),
             Vec::<String>::new(),
             "a seat configured Regular Default passes no tool flag"
         );
-        assert!(lean(HarnessKind::Claude, &[]).environment().is_empty());
+        assert!(lean("Claude", HarnessKind::Claude, &[]).environment().is_empty());
     }
 
     #[test]
     fn codex_leave_outs_become_its_config_overrides() {
-        let start = lean(
-            HarnessKind::Codex,
-            &[LeaveOut::CodexSkillListing, LeaveOut::CodexAgentsMd],
-        );
-        assert_eq!(start.refusal(), None);
+        let start = lean("Codex", HarnessKind::Codex, &["SkillListing", "AgentsMd"]);
         assert_eq!(
             start.arguments(),
             [
@@ -370,5 +333,73 @@ mod tests {
             ]
         );
         assert!(start.environment().is_empty());
+        let developer = lean("Codex", HarnessKind::Codex, &["DeveloperInstructions"]);
+        assert_eq!(
+            developer.arguments(),
+            [
+                "-c",
+                "developer_instructions=\"\"",
+                "-c",
+                "features.multi_agent_v2.root_agent_usage_hint_text=\"\"",
+                "-c",
+                "features.multi_agent_v2.multi_agent_mode_hint_text=\"\""
+            ]
+        );
+    }
+
+    /// Each of the six Codex features settles what `-c` words the old
+    /// closed variants gave, value for value.
+    #[test]
+    fn the_six_codex_features_are_the_old_config_words() {
+        for (name, words) in [
+            ("AgentsMd", vec!["project_doc_max_bytes=0"]),
+            ("SkillListing", vec!["skills.include_instructions=false"]),
+            ("CollaborationMode", vec!["include_collaboration_mode_instructions=false"]),
+            ("EnvironmentContext", vec!["include_environment_context=false"]),
+            ("Permissions", vec!["include_permissions_instructions=false"]),
+        ] {
+            let arguments = lean("Codex", HarnessKind::Codex, &[name]).arguments();
+            assert_eq!(
+                arguments,
+                words.iter().flat_map(|word| ["-c", *word]).collect::<Vec<_>>(),
+                "{name}"
+            );
+        }
+    }
+
+    /// The seed declares Claude's twenty features and Codex's six, the Codex
+    /// names without the prefix their old closed spellings carried.
+    #[test]
+    fn the_seed_declares_twenty_claude_features_and_six_codex_ones() {
+        let names = |harness: &str| {
+            CapsuleSeed::seeded_harness(harness)
+                .feature_vector
+                .into_iter()
+                .map(|feature| feature.feature_name.0)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("Claude").len(), 20);
+        assert_eq!(
+            names("Codex"),
+            [
+                "AgentsMd",
+                "SkillListing",
+                "CollaborationMode",
+                "EnvironmentContext",
+                "Permissions",
+                "DeveloperInstructions"
+            ]
+        );
+    }
+
+    /// A name no declaration holds composes nothing and is named back.
+    #[test]
+    fn a_name_the_declaration_does_not_hold_is_refused_by_name() {
+        let declared = CapsuleSeed::seeded_harness("Codex");
+        let leave_outs = [LeaveOut(flow_ethos::FeatureName("GitInstructions".into()))];
+        assert_eq!(
+            <FlowStore as ComposesEffects>::composed_effects(&declared.feature_vector, &leave_outs),
+            Err(flow_ethos::FeatureName("GitInstructions".into()))
+        );
     }
 }

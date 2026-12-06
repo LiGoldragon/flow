@@ -1185,14 +1185,14 @@ fn a_codex_start_naming_a_claude_leave_out_is_refused_before_reserve_or_open() {
     let log = fixture.herdr_logging_every_call();
     let mut launch = fixture.staged_launch("codex-claude-leave-out", None);
     launch.profile.leave_outs_option = Some(signal_flow::LeaveOuts(vec![
-        signal_flow::LeaveOut::ClaudeMd,
+        signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
     ]));
     assert_eq!(
         fixture
             .nexus
             .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(StartRejection::LeaveOutRefused(
-            signal_flow::LeaveOutRefusal::NotForHarness(signal_flow::LeaveOut::ClaudeMd)
+            signal_flow::LeaveOutRefusal::UnknownFeature(signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())))
         ))
     );
     assert_eq!(

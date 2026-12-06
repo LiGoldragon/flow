@@ -198,7 +198,9 @@ impl<Old, T: ProjectsToOld<Old>> ProjectsToOld<Option<Old>> for Option<T> {
 //   renamed  the named fields, each as `old_field => current_field`;
 //   enum     `unit` and `tuple` variants both sides declare, `old_only` and
 //            `cur_only` variants one side declares, `refused` variants both
-//            declare with payloads that cannot cross.
+//            declare with payloads that cannot cross;
+//   renamed  optional: `old => current` variants the two sides declare
+//            under different names, with the payload projected as it is.
 // Every variant of the matched side is an arm: there is no catch-all, so a
 // variant added to either declaration does not compile until it is placed.
 macro_rules! project_type {
@@ -280,6 +282,7 @@ macro_rules! project_type {
         old_only: [$($old_only:ident),* $(,)?];
         cur_only: [$($cur_only:ident),* $(,)?];
         refused: [$($refused:ident),* $(,)?];
+        $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
     }) => {
         impl $crate::retained_ordinary::ProjectsToCurrent for $om::$on {
             type Current = $cm::$cn;
@@ -291,6 +294,9 @@ macro_rules! project_type {
                     $($om::$on::$tuple(body) => $cm::$cn::$tuple(
                         $crate::retained_ordinary::ProjectsToCurrent::to_current(body)?,
                     ),)*
+                    $($($om::$on::$renamed_old(body) => $cm::$cn::$renamed_cur(
+                        $crate::retained_ordinary::ProjectsToCurrent::to_current(body)?,
+                    ),)*)?
                     $($om::$on::$old_only { .. } => return Err(
                         $crate::retained_ordinary::ProjectionFailure::NoOldReply(
                             concat!(stringify!($on), ".", stringify!($old_only)),
@@ -311,6 +317,7 @@ macro_rules! project_type {
         old_only: [$($old_only:ident),* $(,)?];
         cur_only: [$($cur_only:ident),* $(,)?];
         refused: [$($refused:ident),* $(,)?];
+        $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
     }) => {
         impl $crate::retained_ordinary::ProjectsToOld<$om::$on> for $cm::$cn {
             fn to_old(
@@ -321,6 +328,9 @@ macro_rules! project_type {
                     $($cm::$cn::$tuple(body) => $om::$on::$tuple(
                         $crate::retained_ordinary::ProjectsToOld::to_old(body)?,
                     ),)*
+                    $($($cm::$cn::$renamed_cur(body) => $om::$on::$renamed_old(
+                        $crate::retained_ordinary::ProjectsToOld::to_old(body)?,
+                    ),)*)?
                     $($cm::$cn::$cur_only { .. } => return Err(
                         $crate::retained_ordinary::ProjectionFailure::NoOldReply(
                             concat!(stringify!($cn), ".", stringify!($cur_only)),

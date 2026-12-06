@@ -274,7 +274,7 @@ mod tests {
     #[test]
     fn a_family_declaration_is_one_inline_datom_carrying_the_whole_family() {
         let client = FlowMetaClient;
-        let datom = "Configure.Metaflows.[ { { Field core Astra } Operation.CoreAstra None [ CodexAgentsMd CodexSkillListing ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } { { Psyche flow Opus } Design.FlowOpus None [ SkillTool WorkflowTool ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } ]";
+        let datom = "Configure.Metaflows.[ { { Field core Astra } Operation.CoreAstra None [ AgentsMd SkillListing ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } { { Psyche flow Opus } Design.FlowOpus None [ SkillTool WorkflowTool ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } ]";
         let query = client
             .parse_query([datom.to_owned()].into_iter())
             .expect("Metaflows declaration parses");
@@ -285,8 +285,8 @@ mod tests {
         assert_eq!(
             metaflows[0].leave_outs.0,
             [
-                signal_flow::LeaveOut::CodexAgentsMd,
-                signal_flow::LeaveOut::CodexSkillListing
+                signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string())),
+                signal_flow::LeaveOut(flow_ethos::FeatureName("SkillListing".to_string()))
             ]
         );
         assert_eq!(query.datomize(vec![]).protosize().compact(), datom);
@@ -397,7 +397,7 @@ mod tests {
                 root_option: None,
                 leave_outs: signal_flow::LeaveOuts(match index % 2 {
                     0 => vec![],
-                    _ => vec![signal_flow::LeaveOut::CodexAgentsMd],
+                    _ => vec![signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string()))],
                 }),
                 address: Address {
                     aspect: Aspect::Mind,

@@ -1,4 +1,4 @@
-# Flow 0.80.0: leave-outs as declared harness features
+# Flow 0.80.2: leave-outs as declared harness features
 
 Leave-outs are names of features a harness declares (`Configure.Harness`),
 no longer a closed list the Nexus holds. The Matrix format of eight

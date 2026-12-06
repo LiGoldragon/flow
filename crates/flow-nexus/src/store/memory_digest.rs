@@ -155,22 +155,6 @@ impl DigestsMemory for FlowStore {
         self.digest_table("logical.request_ids", logical.request_ids, lines_ref)?;
         self.digest_table("logical.deliver_calls", logical.deliver_calls, lines_ref)?;
         self.digest_table("logical.store_identity", logical.store_identity, lines_ref)?;
-        let upgrade = &self.request_id_upgrade;
-        self.digest_table(
-            "upgrade.prior_deliveries",
-            upgrade.prior_deliveries,
-            lines_ref,
-        )?;
-        self.digest_table(
-            "upgrade.task_announcements",
-            upgrade.task_announcements,
-            lines_ref,
-        )?;
-        self.digest_table(
-            "upgrade.upgrade_assignments",
-            upgrade.upgrade_assignments,
-            lines_ref,
-        )?;
         self.digest_table("heartbeat_standings", self.heartbeat_standings, lines_ref)?;
         self.digest_table("restarts", self.restarts, lines_ref)?;
         self.digest_table("seat_births", self.seat_births, lines_ref)?;

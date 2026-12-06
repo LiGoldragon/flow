@@ -87,7 +87,6 @@ pub(crate) mod codex_tool_groups;
 pub(crate) mod plain_send_priority;
 pub(crate) mod socket_links;
 use socket_links::DescribesSocketLinkSettings;
-pub(crate) mod request_id_upgrade;
 pub(crate) mod restart;
 pub(crate) mod scheduled_reminder;
 pub(crate) mod send_call;
@@ -288,9 +287,6 @@ const OPTIONAL_REQUEST_ID_TABLE: &str = "flow_nexus_request_ids";
 const OPTIONAL_STORE_IDENTITY_TABLE: &str = "flow_nexus_store_identity";
 const OPTIONAL_DELIVER_CALL_TABLE: &str = "flow_nexus_deliver_calls";
 const OPTIONAL_REQUEST_POLICY_TABLE: &str = "flow_nexus_meta_request_policy_configuration";
-const OPTIONAL_PRIOR_DELIVERY_TABLE: &str = "flow_nexus_deliveries_before_ids";
-const OPTIONAL_TASK_ANNOUNCEMENT_TABLE: &str = "flow_nexus_task_announcements";
-const OPTIONAL_UPGRADE_ASSIGNMENT_TABLE: &str = "flow_nexus_upgrade_assignments";
 const HEARTBEAT_STANDING_TABLE_NAME: TableName = TableName::new("flow_nexus_heartbeat_standings");
 const HEARTBEAT_STANDING_FAMILY: &str = "flow-nexus-heartbeat-standing";
 const HEARTBEAT_STANDING_SCHEMA: &str = "flow-nexus-heartbeat-standing-v2";
@@ -1913,7 +1909,6 @@ pub struct FlowStore {
     attempt_reads: std::sync::atomic::AtomicUsize,
     send_outcomes: SendOutcomeTables,
     logical_deliveries: LogicalDeliveryTables,
-    request_id_upgrade: request_id_upgrade::RequestIdUpgradeTables,
     heartbeat_standings: TableReference<StoredHeartbeatStanding>,
     restarts: TableReference<restart::StoredRestart>,
     seat_births: TableReference<crate::generated::memory::SeatBirth>,
@@ -2801,7 +2796,6 @@ impl OpensFlowStore for FlowStore {
         let queue_delivery_descriptors = QueueDeliveryTables::descriptors();
         let send_outcome_descriptors = SendOutcomeTables::descriptors();
         let logical_delivery_descriptors = LogicalDeliveryTables::descriptors();
-        let request_id_upgrade_descriptors = <request_id_upgrade::RequestIdUpgradeTables as request_id_upgrade::DeclaresRequestIdUpgradeTables>::descriptors();
         let request_policy_descriptor = StoredMetaRequestPolicyConfiguration::descriptor();
         let heartbeat_standing_descriptor = StoredHeartbeatStanding::descriptor();
         let restart_descriptor =
@@ -2867,9 +2861,6 @@ impl OpensFlowStore for FlowStore {
             .with_family(&logical_delivery_descriptors.request_ids)
             .with_family(&logical_delivery_descriptors.deliver_calls)
             .with_family(&logical_delivery_descriptors.store_identity)
-            .with_family(&request_id_upgrade_descriptors.prior_deliveries)
-            .with_family(&request_id_upgrade_descriptors.task_announcements)
-            .with_family(&request_id_upgrade_descriptors.upgrade_assignments)
             .with_family(&request_policy_descriptor);
         let mut engine = Engine::open(engine_open)?;
         let flows = engine.register_table(flows_descriptor)?;
@@ -2919,7 +2910,6 @@ impl OpensFlowStore for FlowStore {
         let send_outcomes = SendOutcomeTables::register(&mut engine, send_outcome_descriptors)?;
         let logical_deliveries =
             LogicalDeliveryTables::register(&mut engine, logical_delivery_descriptors)?;
-        let request_id_upgrade = <request_id_upgrade::RequestIdUpgradeTables as request_id_upgrade::DeclaresRequestIdUpgradeTables>::register(&mut engine, request_id_upgrade_descriptors)?;
         let heartbeat_standings = engine.register_table(heartbeat_standing_descriptor)?;
         let restarts = engine.register_table(restart_descriptor)?;
         let seat_births = engine.register_table(seat_birth_descriptor)?;
@@ -3037,7 +3027,6 @@ impl OpensFlowStore for FlowStore {
             queue_delivery,
             send_outcomes,
             logical_deliveries,
-            request_id_upgrade,
             heartbeat_standings,
             restarts,
             seat_births,
@@ -3079,7 +3068,6 @@ impl OpensFlowStore for FlowStore {
         store.seed_missing_queued_deliveries()?;
         fresh_launch::TracksFreshLaunches::recover_fresh_launches(&store)?;
         logical_delivery::RecordsQueueWrites::recover_queue_writes(&store)?;
-        request_id_upgrade::RunsRequestIdAnnouncements::run_request_id_announcements(&store)?;
         Ok(store)
     }
 
@@ -3211,10 +3199,6 @@ impl OpensFlowStore for FlowStore {
             SendOutcomeTables::register(&mut engine, SendOutcomeTables::descriptors())?;
         let logical_deliveries =
             LogicalDeliveryTables::register(&mut engine, LogicalDeliveryTables::descriptors())?;
-        let request_id_upgrade = <request_id_upgrade::RequestIdUpgradeTables as request_id_upgrade::DeclaresRequestIdUpgradeTables>::register(
-            &mut engine,
-            <request_id_upgrade::RequestIdUpgradeTables as request_id_upgrade::DeclaresRequestIdUpgradeTables>::descriptors(),
-        )?;
         let heartbeat_standings = engine.register_table(StoredHeartbeatStanding::descriptor())?;
         let restarts = engine
             .register_table(<FlowStore as restart::DescribesRestartTables>::restart_descriptor())?;
@@ -3335,7 +3319,6 @@ impl OpensFlowStore for FlowStore {
             queue_delivery,
             send_outcomes,
             logical_deliveries,
-            request_id_upgrade,
             heartbeat_standings,
             restarts,
             seat_births,
@@ -6428,18 +6411,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             "flow_nexus_store_identity" => {
                 ("flow-nexus-store-identity", "flow-nexus-store-identity-v1")
             }
-            "flow_nexus_deliveries_before_ids" => (
-                "flow-nexus-delivery-before-ids",
-                "flow-nexus-delivery-before-ids-v1",
-            ),
-            "flow_nexus_task_announcements" => (
-                "flow-nexus-task-announcement",
-                "flow-nexus-task-announcement-v1",
-            ),
-            "flow_nexus_upgrade_assignments" => (
-                "flow-nexus-upgrade-assignment",
-                "flow-nexus-upgrade-assignment-v1",
-            ),
             "flow_nexus_restarts" => (restart::RESTART_FAMILY, restart::RESTART_SCHEMA),
             "flow_nexus_seat_births" => (restart::SEAT_BIRTH_FAMILY, restart::SEAT_BIRTH_SCHEMA),
             "flow_nexus_heartbeat_standings" => {
@@ -6603,10 +6574,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             OPTIONAL_REQUEST_ID_TABLE
             | OPTIONAL_DELIVER_CALL_TABLE
             | OPTIONAL_STORE_IDENTITY_TABLE
-            | OPTIONAL_REQUEST_POLICY_TABLE
-            | OPTIONAL_PRIOR_DELIVERY_TABLE
-            | OPTIONAL_TASK_ANNOUNCEMENT_TABLE
-            | OPTIONAL_UPGRADE_ASSIGNMENT_TABLE => return None,
+            | OPTIONAL_REQUEST_POLICY_TABLE => return None,
             _ => None,
         };
         changed
@@ -6772,9 +6740,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_DELIVER_CALL_TABLE
                     || *name == OPTIONAL_STORE_IDENTITY_TABLE
                     || *name == OPTIONAL_REQUEST_POLICY_TABLE
-                    || *name == OPTIONAL_PRIOR_DELIVERY_TABLE
-                    || *name == OPTIONAL_TASK_ANNOUNCEMENT_TABLE
-                    || *name == OPTIONAL_UPGRADE_ASSIGNMENT_TABLE
             }) && tables.iter().all(|name| {
                 actual.contains(*name)
                     || ADDED_IN_0531.contains(name)
@@ -6823,19 +6788,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_DELIVER_CALL_TABLE
                     || *name == OPTIONAL_STORE_IDENTITY_TABLE
                     || *name == OPTIONAL_REQUEST_POLICY_TABLE
-                    || *name == OPTIONAL_PRIOR_DELIVERY_TABLE
-                    || *name == OPTIONAL_TASK_ANNOUNCEMENT_TABLE
-                    || *name == OPTIONAL_UPGRADE_ASSIGNMENT_TABLE
             }) && (actual.contains(OPTIONAL_REQUEST_ID_TABLE)
                 == actual.contains(OPTIONAL_STORE_IDENTITY_TABLE))
                 && (actual.contains(OPTIONAL_REQUEST_ID_TABLE)
                     == actual.contains(OPTIONAL_DELIVER_CALL_TABLE))
-                && (actual.contains(OPTIONAL_REQUEST_ID_TABLE)
-                    == actual.contains(OPTIONAL_PRIOR_DELIVERY_TABLE))
-                && (actual.contains(OPTIONAL_REQUEST_ID_TABLE)
-                    == actual.contains(OPTIONAL_TASK_ANNOUNCEMENT_TABLE))
-                && (actual.contains(OPTIONAL_REQUEST_ID_TABLE)
-                    == actual.contains(OPTIONAL_UPGRADE_ASSIGNMENT_TABLE))
                 && (ADDED_IN_0531.iter().all(|name| actual.contains(*name))
                     || ADDED_IN_0531.iter().all(|name| !actual.contains(*name)))
         };
@@ -8438,718 +8394,6 @@ mod tests {
         assert_eq!(
             standing.logical_delivery_id_option,
             Some(accepted.logical_delivery_id)
-        );
-    }
-
-    #[test]
-    fn upgrade_task_announcement_admits_atomically_and_uncertain_is_never_repeated() {
-        use crate::store::logical_delivery::RecordsLogicalDeliveries;
-        use crate::store::metaflow::SeedsMetaflow;
-        use crate::store::request_id_upgrade::{
-            RunsRequestIdAnnouncements, TaskAnnouncement, TaskAnnouncementStatus,
-        };
-        use signal_flow::{Message, Request, SentBy};
-
-        let fixture = StoreFixture::new();
-        let store = fixture.store();
-        let recipient = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("upgradeNotice".into()),
-            model: Model::Sol,
-        };
-        let sender = Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("upgradeNotice".into()),
-            model: Model::Sol,
-        };
-        store.seed_metaflow(flow_ethos::Metaflow {
-            address: recipient.clone(),
-            state: flow_ethos::State::Asleep,
-            past: flow_ethos::Past(Vec::new()),
-            queue: flow_ethos::Queue(Vec::new()),
-        });
-        let signal_flow::PrivateSendResponse::SendAccepted(task) = store
-            .accept_logical_delivery(
-                &recipient,
-                SentBy::Sender(sender.clone()),
-                flow_ethos::Delivery::Queue,
-                Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                    minutes: flow_ethos::Minutes(1),
-                    string: "finish the upgrade".into(),
-                })),
-                None,
-            )
-            .expect("task admits")
-        else {
-            panic!("task accepted")
-        };
-        store
-            .transition_logical_delivery(
-                &task.logical_delivery_id,
-                signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
-                    harness_kind: flow_ethos::HarnessKind::Codex,
-                    native_session_id: signal_flow::NativeSessionId("task-session".into()),
-                    native_prompt_id: signal_flow::NativePromptId("task-prompt".into()),
-                }),
-            )
-            .expect("task delivery ends before its announcement");
-        store
-            .engine
-            .assert(Assertion::new(
-                store.request_id_upgrade.task_announcements,
-                TaskAnnouncement {
-                    recipient: recipient.clone(),
-                    part: 0,
-                    tasks: vec![task.logical_delivery_id],
-                    tries: 0,
-                    status: TaskAnnouncementStatus::Pending(None),
-                },
-            ))
-            .expect("announcement row seeds");
-
-        store
-            .run_request_id_announcements()
-            .expect("announcement pass admits");
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("announcement reads");
-        let [row] = rows.records() else {
-            panic!("one announcement")
-        };
-        let TaskAnnouncementStatus::Admitted(notice) = &row.status else {
-            panic!("notice admitted in the row")
-        };
-        assert_eq!(row.tries, 1);
-        let notice = notice.clone();
-        let queued = store
-            .stored_metaflow(&recipient)
-            .unwrap()
-            .unwrap()
-            .metaflow
-            .queue
-            .0
-            .len();
-        store
-            .run_request_id_announcements()
-            .expect("an admitted announcement coalesces");
-        assert_eq!(
-            store
-                .stored_metaflow(&recipient)
-                .unwrap()
-                .unwrap()
-                .metaflow
-                .queue
-                .0
-                .len(),
-            queued,
-            "a concurrent trigger cannot admit a second Notice"
-        );
-        store
-            .transition_logical_delivery(
-                &flow_ethos::LogicalDeliveryId(notice.to_owned()),
-                signal_flow::DeliveryState::Uncertain,
-            )
-            .expect("notice becomes uncertain");
-        assert_eq!(
-            store
-                .archive_request(&task.request_id.0)
-                .expect("archive checks the announcement Notice"),
-            Err(signal_flow::ArchiveRejection::NotYet(
-                signal_flow::ArchiveHold::TaskAnnouncementAdmitted
-            )),
-            "an unended announcement Notice holds every Task it lists"
-        );
-        store
-            .run_request_id_announcements()
-            .expect("uncertain pass is quiet");
-        assert_eq!(
-            store
-                .stored_metaflow(&recipient)
-                .unwrap()
-                .unwrap()
-                .metaflow
-                .queue
-                .0
-                .len(),
-            queued,
-            "Uncertain never admits another Notice"
-        );
-
-        store
-            .transition_logical_delivery(
-                &flow_ethos::LogicalDeliveryId(notice.to_owned()),
-                signal_flow::DeliveryState::Failed(signal_flow::Refusal::Direct(
-                    "placement absent".into(),
-                )),
-            )
-            .expect("failed placement records");
-        store
-            .run_request_id_announcements()
-            .expect("failed Notice is made pending");
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("pending announcement reads");
-        assert_eq!(rows.records()[0].tries, 1);
-        assert_eq!(
-            rows.records()[0].status,
-            TaskAnnouncementStatus::Pending(None)
-        );
-        store
-            .run_request_id_announcements()
-            .expect("pending announcement retries");
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("retried announcement reads");
-        let TaskAnnouncementStatus::Admitted(retried) = &rows.records()[0].status else {
-            panic!("second Notice admitted")
-        };
-        assert_ne!(retried, &notice);
-        assert_eq!(rows.records()[0].tries, 2);
-        store
-            .transition_logical_delivery(
-                &flow_ethos::LogicalDeliveryId(retried.to_owned()),
-                signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
-                    harness_kind: flow_ethos::HarnessKind::Codex,
-                    native_session_id: signal_flow::NativeSessionId("successor".into()),
-                    native_prompt_id: signal_flow::NativePromptId("prompt".into()),
-                }),
-            )
-            .expect("retried Notice delivers");
-        store
-            .run_request_id_announcements()
-            .expect("delivered Notice settles row");
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("delivered announcement reads");
-        assert_eq!(
-            rows.records()[0].status,
-            TaskAnnouncementStatus::Delivered(retried.clone())
-        );
-        assert_eq!(
-            store
-                .archive_request(&task.request_id.0)
-                .expect("ended announcement releases the Task"),
-            Ok(())
-        );
-    }
-
-    #[test]
-    fn upgrade_announcement_for_an_archived_task_closes_without_admitting_a_notice() {
-        use crate::store::logical_delivery::RecordsLogicalDeliveries;
-        use crate::store::metaflow::SeedsMetaflow;
-        use crate::store::request_id_upgrade::{
-            RunsRequestIdAnnouncements, TaskAnnouncement, TaskAnnouncementStatus,
-        };
-        use signal_flow::{Message, Request, SentBy};
-
-        let fixture = StoreFixture::new();
-        let store = fixture.store();
-        let recipient = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("closedUpgradeTask".into()),
-            model: Model::Sol,
-        };
-        let sender = Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("closedUpgradeTask".into()),
-            model: Model::Sol,
-        };
-        for address in [&recipient, &sender] {
-            store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
-                state: flow_ethos::State::Asleep,
-                past: flow_ethos::Past(Vec::new()),
-                queue: flow_ethos::Queue(Vec::new()),
-            });
-        }
-        let signal_flow::PrivateSendResponse::SendAccepted(task) = store
-            .accept_logical_delivery(
-                &recipient,
-                SentBy::Sender(sender.clone()),
-                flow_ethos::Delivery::Queue,
-                Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                    minutes: flow_ethos::Minutes(1),
-                    string: "already archived".into(),
-                })),
-                None,
-            )
-            .expect("task admits")
-        else {
-            panic!("task accepted")
-        };
-        store
-            .transition_logical_delivery(
-                &task.logical_delivery_id,
-                signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
-                    harness_kind: flow_ethos::HarnessKind::Codex,
-                    native_session_id: signal_flow::NativeSessionId("closed-task-session".into()),
-                    native_prompt_id: signal_flow::NativePromptId("closed-task-prompt".into()),
-                }),
-            )
-            .expect("task ends");
-        assert_eq!(
-            store
-                .archive_request(&task.request_id.0)
-                .expect("task archives"),
-            Ok(())
-        );
-        store
-            .engine
-            .assert(Assertion::new(
-                store.request_id_upgrade.task_announcements,
-                TaskAnnouncement {
-                    recipient: sender.clone(),
-                    part: 0,
-                    tasks: vec![task.logical_delivery_id],
-                    tries: 0,
-                    status: TaskAnnouncementStatus::Pending(None),
-                },
-            ))
-            .expect("announcement row seeds");
-
-        store
-            .run_request_id_announcements()
-            .expect("closed row settles");
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("closed row reads");
-        assert_eq!(rows.records()[0].status, TaskAnnouncementStatus::Closed);
-        assert!(
-            store
-                .stored_metaflow(&sender)
-                .unwrap()
-                .unwrap()
-                .metaflow
-                .queue
-                .0
-                .is_empty(),
-            "an archived Task creates no announcement Notice"
-        );
-    }
-
-    #[test]
-    fn upgrade_announcement_refusal_is_not_a_try_and_the_configured_bound_is_final() {
-        use crate::store::logical_delivery::RecordsLogicalDeliveries;
-        use crate::store::metaflow::SeedsMetaflow;
-        use crate::store::request_id_upgrade::{
-            RunsRequestIdAnnouncements, TaskAnnouncement, TaskAnnouncementStatus,
-        };
-        use signal_flow::{Message, Request, SentBy};
-
-        let fixture = StoreFixture::new();
-        fixture.configured();
-        let store = fixture.configured_store();
-        store
-            .configure_change(meta_signal_flow::ConfigurationChange::AnnouncementTries(
-                meta_signal_flow::TryBound(1),
-            ))
-            .expect("one announcement try configures");
-        let task_recipient = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("upgradeTask".into()),
-            model: Model::Sol,
-        };
-        let notice_recipient = Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("upgradeNoticeBound".into()),
-            model: Model::Sol,
-        };
-        store.seed_metaflow(flow_ethos::Metaflow {
-            address: task_recipient.clone(),
-            state: flow_ethos::State::Asleep,
-            past: flow_ethos::Past(Vec::new()),
-            queue: flow_ethos::Queue(Vec::new()),
-        });
-        let signal_flow::PrivateSendResponse::SendAccepted(task) = store
-            .accept_logical_delivery(
-                &task_recipient,
-                SentBy::Sender(notice_recipient.clone()),
-                flow_ethos::Delivery::Queue,
-                Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                    minutes: flow_ethos::Minutes(1),
-                    string: "announce after binding".into(),
-                })),
-                None,
-            )
-            .expect("task admits")
-        else {
-            panic!("task accepted")
-        };
-        store
-            .engine
-            .assert(Assertion::new(
-                store.request_id_upgrade.task_announcements,
-                TaskAnnouncement {
-                    recipient: notice_recipient.clone(),
-                    part: 0,
-                    tasks: vec![task.logical_delivery_id],
-                    tries: 0,
-                    status: TaskAnnouncementStatus::Pending(None),
-                },
-            ))
-            .expect("announcement row seeds");
-
-        store
-            .run_request_id_announcements()
-            .expect("unheld recipient refusal records");
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("refused row reads");
-        assert_eq!(rows.records()[0].tries, 0, "refusal is not a try");
-        assert!(matches!(
-            rows.records()[0].status,
-            TaskAnnouncementStatus::Pending(Some(_))
-        ));
-        drop(rows);
-        store.seed_metaflow(flow_ethos::Metaflow {
-            address: notice_recipient.clone(),
-            state: flow_ethos::State::Asleep,
-            past: flow_ethos::Past(Vec::new()),
-            queue: flow_ethos::Queue(Vec::new()),
-        });
-        drop(store);
-        let store = fixture.configured_store();
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("startup retries the pending row");
-        let TaskAnnouncementStatus::Admitted(notice) = &rows.records()[0].status else {
-            panic!("startup admits the pending Notice")
-        };
-        let notice = notice.clone();
-        assert_eq!(rows.records()[0].tries, 1);
-        store
-            .transition_logical_delivery(
-                &flow_ethos::LogicalDeliveryId(notice.to_owned()),
-                signal_flow::DeliveryState::Failed(signal_flow::Refusal::Direct(
-                    "placement absent".into(),
-                )),
-            )
-            .expect("only try fails");
-        store
-            .run_request_id_announcements()
-            .expect("configured bound settles failure");
-        let rows = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("failed row reads");
-        assert_eq!(
-            rows.records()[0].status,
-            TaskAnnouncementStatus::Failed(notice)
-        );
-        let queued = store
-            .stored_metaflow(&notice_recipient)
-            .unwrap()
-            .unwrap()
-            .metaflow
-            .queue
-            .0
-            .len();
-        store
-            .run_request_id_announcements()
-            .expect("terminal failure stays quiet");
-        assert_eq!(
-            store
-                .stored_metaflow(&notice_recipient)
-                .unwrap()
-                .unwrap()
-                .metaflow
-                .queue
-                .0
-                .len(),
-            queued
-        );
-    }
-
-    #[test]
-    fn upgrade_announcement_retries_after_archive_frees_its_request_id_draw() {
-        use crate::store::logical_delivery::RecordsLogicalDeliveries;
-        use crate::store::metaflow::SeedsMetaflow;
-        use crate::store::request_id_upgrade::{
-            RunsRequestIdAnnouncements, TaskAnnouncement, TaskAnnouncementStatus,
-        };
-        use signal_flow::{Message, Request, SentBy};
-
-        let fixture = StoreFixture::new();
-        let mut store = fixture.store();
-        let sender = Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("announcementCapacity".into()),
-            model: Model::Sol,
-        };
-        let recipient = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("announcementCapacity".into()),
-            model: Model::Sol,
-        };
-        for address in [&sender, &recipient] {
-            store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
-                state: flow_ethos::State::Asleep,
-                past: flow_ethos::Past(Vec::new()),
-                queue: flow_ethos::Queue(Vec::new()),
-            });
-        }
-        super::SetsRequestIdDrawerForTests::set_request_id_drawer_for_tests(
-            &mut store,
-            std::sync::Arc::new(ScriptedRequestIdDrawer::new(["held", "task"])),
-        );
-        let accept = |request| {
-            let signal_flow::PrivateSendResponse::SendAccepted(value) = store
-                .accept_logical_delivery(
-                    &recipient,
-                    SentBy::Sender(sender.clone()),
-                    flow_ethos::Delivery::Queue,
-                    Message::Soft(request),
-                    None,
-                )
-                .expect("request admits")
-            else {
-                panic!("request accepted")
-            };
-            value
-        };
-        let holder = accept(Request::Notice("capacity holder".into()));
-        let task = accept(Request::Task(flow_ethos::AnswerableTask {
-            minutes: flow_ethos::Minutes(1),
-            string: "announce after capacity returns".into(),
-        }));
-        store
-            .engine
-            .assert(Assertion::new(
-                store.request_id_upgrade.task_announcements,
-                TaskAnnouncement {
-                    recipient: sender.clone(),
-                    part: 0,
-                    tasks: vec![task.logical_delivery_id],
-                    tries: 0,
-                    status: TaskAnnouncementStatus::Pending(None),
-                },
-            ))
-            .expect("announcement row seeds");
-        super::SetsRequestIdDrawerForTests::set_request_id_drawer_for_tests(
-            &mut store,
-            std::sync::Arc::new(ScriptedRequestIdDrawer::new(std::iter::repeat_n(
-                "held", 64,
-            ))),
-        );
-        store
-            .run_request_id_announcements()
-            .expect("collided announcement records its refusal");
-        let refused = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("refused announcement reads");
-        assert_eq!(refused.records()[0].tries, 0);
-        assert!(matches!(
-            refused.records()[0].status,
-            TaskAnnouncementStatus::Pending(Some(signal_flow::Refusal::RequestIdDrawsCollided))
-        ));
-        drop(refused);
-
-        store
-            .transition_logical_delivery(
-                &holder.logical_delivery_id,
-                signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
-                    harness_kind: flow_ethos::HarnessKind::Codex,
-                    native_session_id: signal_flow::NativeSessionId("capacity-session".into()),
-                    native_prompt_id: signal_flow::NativePromptId("capacity-prompt".into()),
-                }),
-            )
-            .expect("holder ends");
-        assert_eq!(
-            store
-                .archive_request(&holder.request_id.0)
-                .expect("holder archives"),
-            Ok(())
-        );
-        super::SetsRequestIdDrawerForTests::set_request_id_drawer_for_tests(
-            &mut store,
-            std::sync::Arc::new(ScriptedRequestIdDrawer::new(["free"])),
-        );
-        store
-            .run_request_id_announcements()
-            .expect("announcement retries after archive");
-        let retried = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.task_announcements))
-            .expect("retried announcement reads");
-        assert_eq!(retried.records()[0].tries, 1);
-        assert!(matches!(
-            retried.records()[0].status,
-            TaskAnnouncementStatus::Admitted(_)
-        ));
-    }
-
-    #[test]
-    fn upgrade_assignment_notice_carries_the_original_order_words() {
-        use crate::store::logical_delivery::RecordsLogicalDeliveries;
-        use crate::store::metaflow::SeedsMetaflow;
-        use crate::store::request_id_upgrade::{
-            AssignedAnswer, AssignmentDecision, OpenOrder, RunsRequestIdAnnouncements,
-            TaskAnnouncementStatus, UpgradeAssignment,
-        };
-        use signal_flow::{Message, Request, SentBy};
-
-        let fixture = StoreFixture::new();
-        let store = fixture.store();
-        let sender = Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("upgradeAssignment".into()),
-            model: Model::Sol,
-        };
-        let recipient = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("upgradeAssignment".into()),
-            model: Model::Sol,
-        };
-        store.seed_metaflow(flow_ethos::Metaflow {
-            address: recipient.clone(),
-            state: flow_ethos::State::Asleep,
-            past: flow_ethos::Past(Vec::new()),
-            queue: flow_ethos::Queue(Vec::new()),
-        });
-        let accept = |words: &str| {
-            let signal_flow::PrivateSendResponse::SendAccepted(value) = store
-                .accept_logical_delivery(
-                    &recipient,
-                    SentBy::Sender(sender.clone()),
-                    flow_ethos::Delivery::Queue,
-                    Message::Soft(Request::Order(words.into())),
-                    None,
-                )
-                .expect("Order admits")
-            else {
-                panic!("Order accepted")
-            };
-            value
-        };
-        let assigned = accept("first original Order words");
-        let open = accept("second original Order words");
-        for accepted in [&assigned, &open] {
-            store
-                .transition_logical_delivery(
-                    &accepted.logical_delivery_id,
-                    signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
-                        harness_kind: flow_ethos::HarnessKind::Codex,
-                        native_session_id: signal_flow::NativeSessionId(
-                            "assignment-recipient".into(),
-                        ),
-                        native_prompt_id: signal_flow::NativePromptId(
-                            accepted.logical_delivery_id.0.clone(),
-                        ),
-                    }),
-                )
-                .expect("Order delivery ends");
-        }
-        let assigned_request_id = assigned.request_id.clone();
-        store
-            .engine
-            .assert(Assertion::new(
-                store.request_id_upgrade.upgrade_assignments,
-                UpgradeAssignment {
-                    sender: sender.clone(),
-                    part: 0,
-                    decisions: vec![AssignmentDecision {
-                        recipient,
-                        assigned: vec![AssignedAnswer {
-                            answer: flow_ethos::LogicalDeliveryId("legacy-answer".into()),
-                            order: assigned.logical_delivery_id.clone(),
-                            order_id: Some(assigned.request_id),
-                        }],
-                        open: vec![OpenOrder {
-                            order: open.logical_delivery_id.clone(),
-                            order_id: open.request_id,
-                        }],
-                    }],
-                    tries: 0,
-                    status: TaskAnnouncementStatus::Pending(None),
-                },
-            ))
-            .expect("assignment row seeds");
-
-        store
-            .run_request_id_announcements()
-            .expect("unheld assignment recipient refusal records");
-        let refused = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.upgrade_assignments))
-            .expect("refused assignment reads");
-        assert_eq!(refused.records()[0].tries, 0, "refusal is not a try");
-        assert!(matches!(
-            refused.records()[0].status,
-            TaskAnnouncementStatus::Pending(Some(_))
-        ));
-        drop(refused);
-        store.seed_metaflow(flow_ethos::Metaflow {
-            address: sender.clone(),
-            state: flow_ethos::State::Asleep,
-            past: flow_ethos::Past(Vec::new()),
-            queue: flow_ethos::Queue(Vec::new()),
-        });
-        store
-            .run_request_id_announcements()
-            .expect("assignment pass admits after binding");
-        let stored = store
-            .stored_metaflow(&sender)
-            .expect("sender reads")
-            .expect("sender exists");
-        let notice = stored
-            .metaflow
-            .queue
-            .0
-            .iter()
-            .find_map(|entry| match &entry.message {
-                flow_ethos::Message::Soft(flow_ethos::Request::Notice(text)) => Some(text),
-                _ => None,
-            })
-            .expect("assignment Notice queued");
-        assert!(notice.contains("answered first original Order words"));
-        assert!(notice.contains("open second original Order words"));
-        assert!(!notice.contains(&assigned.logical_delivery_id.0));
-        assert!(!notice.contains(&open.logical_delivery_id.0));
-
-        let assignments = store
-            .engine
-            .match_records(QueryPlan::all(store.request_id_upgrade.upgrade_assignments))
-            .expect("assignment reads");
-        let TaskAnnouncementStatus::Admitted(announcement) = &assignments.records()[0].status
-        else {
-            panic!("assignment Notice admitted")
-        };
-        assert_eq!(
-            store
-                .archive_request(&assigned_request_id.0)
-                .expect("archive checks assignment Notice"),
-            Err(signal_flow::ArchiveRejection::NotYet(
-                signal_flow::ArchiveHold::UpgradeAssignmentAdmitted
-            )),
-            "an unended assignment Notice holds every Order it lists"
-        );
-        store
-            .transition_logical_delivery(
-                &flow_ethos::LogicalDeliveryId(announcement.to_owned()),
-                signal_flow::DeliveryState::Delivered(signal_flow::NativeReceipt {
-                    harness_kind: flow_ethos::HarnessKind::Codex,
-                    native_session_id: signal_flow::NativeSessionId("assignment-sender".into()),
-                    native_prompt_id: signal_flow::NativePromptId("assignment-notice".into()),
-                }),
-            )
-            .expect("assignment Notice ends");
-        store
-            .run_request_id_announcements()
-            .expect("ended assignment settles");
-        assert_eq!(
-            store
-                .archive_request(&assigned_request_id.0)
-                .expect("settled assignment releases Order"),
-            Ok(())
         );
     }
 
@@ -12240,9 +11484,6 @@ mod tests {
                         super::OPTIONAL_STORE_IDENTITY_TABLE,
                         super::OPTIONAL_DELIVER_CALL_TABLE,
                         super::OPTIONAL_REQUEST_POLICY_TABLE,
-                        super::OPTIONAL_PRIOR_DELIVERY_TABLE,
-                        super::OPTIONAL_TASK_ANNOUNCEMENT_TABLE,
-                        super::OPTIONAL_UPGRADE_ASSIGNMENT_TABLE,
                     ]
                     .iter(),
                 )

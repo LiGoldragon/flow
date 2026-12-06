@@ -3850,19 +3850,7 @@ impl DispatchesSerially for RunningNexus {
         caller: crate::generated::memory::RefreshCaller,
     ) -> Output {
         use crate::waking::RefreshesMetaflows;
-        let response = self.refresh(&address, &caller);
-        let _turn = self
-            .dispatch_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Err(error) =
-            store::request_id_upgrade::RunsRequestIdAnnouncements::run_request_id_announcements(
-                &*self.store,
-            )
-        {
-            eprintln!("flow-nexus: request-id announcement pass failed: {error}");
-        }
-        response
+        self.refresh(&address, &caller)
     }
 
     fn dispatch_serially(&self, query: Input, origin: Origin) -> Output {
@@ -3891,18 +3879,6 @@ impl DispatchesSerially for RunningNexus {
         {
             let launch = matches!(query, Input::Start(_) | Input::StartProfile(_));
             let response = self.dispatch_from(query, origin);
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Err(error) =
-                store::request_id_upgrade::RunsRequestIdAnnouncements::run_request_id_announcements(
-                    &*self.store,
-                )
-            {
-                eprintln!("flow-nexus: request-id announcement pass failed: {error}");
-            }
-            drop(_turn);
             if launch {
                 self.wake_deferred();
             }
@@ -3913,15 +3889,7 @@ impl DispatchesSerially for RunningNexus {
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let response = self.dispatch_from(query, origin);
-            if let Err(error) =
-                store::request_id_upgrade::RunsRequestIdAnnouncements::run_request_id_announcements(
-                    &*self.store,
-                )
-            {
-                eprintln!("flow-nexus: request-id announcement pass failed: {error}");
-            }
-            response
+            self.dispatch_from(query, origin)
         };
         self.wake_deferred();
         response
@@ -3961,15 +3929,6 @@ impl DispatchesSerially for RunningNexus {
         | meta_signal_flow::Input::ReleaseParkedLaunches(_) = &query
         {
             let response = self.dispatch_meta_from(query, resolver);
-            {
-                let _turn = self
-                    .dispatch_gate
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                if let Err(error) = store::request_id_upgrade::RunsRequestIdAnnouncements::run_request_id_announcements(&*self.store) {
-                    eprintln!("flow-nexus: request-id announcement pass failed: {error}");
-                }
-            }
             self.wake_deferred();
             return response;
         }
@@ -3987,15 +3946,7 @@ impl DispatchesSerially for RunningNexus {
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let response = self.dispatch_meta_from(query, resolver);
-            if let Err(error) =
-                store::request_id_upgrade::RunsRequestIdAnnouncements::run_request_id_announcements(
-                    &*self.store,
-                )
-            {
-                eprintln!("flow-nexus: request-id announcement pass failed: {error}");
-            }
-            response
+            self.dispatch_meta_from(query, resolver)
         };
         drop(configuration);
         // A resolution that committed leaves the oldest request queued (Absent)

@@ -155,9 +155,6 @@ impl ChecksStartup for FlowStore {
             logical_deliveries.request_ids,
             logical_deliveries.deliver_calls,
             logical_deliveries.store_identity,
-            request_id_upgrade.prior_deliveries,
-            request_id_upgrade.task_announcements,
-            request_id_upgrade.upgrade_assignments,
         );
         let mut claims: BTreeMap<String, Vec<Address>> = BTreeMap::new();
         for row in self.checked(self.metaflows)? {

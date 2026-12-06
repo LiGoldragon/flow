@@ -1070,7 +1070,6 @@ pub(crate) struct LogicalDeliveryTransition {
     pub(crate) context_warning: Option<super::context_warnings::ContextWarningAdmission>,
     pub(crate) handover_reminder: Option<crate::store::handover_reminders::HandoverReminder>,
     pub(crate) deliver_call: Option<DeliverCallSpec>,
-    pub(crate) upgrade_notice: Option<crate::store::request_id_upgrade::UpgradeNoticeAdmission>,
 }
 
 #[derive(Clone)]
@@ -1584,7 +1583,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                 purpose: crate::heartbeat::DeliveryPurpose::Ordinary,
                 handover_reminder: None,
                 deliver_call: Some(spec),
-                upgrade_notice: None,
                 context_warning: None,
             },
         )
@@ -1698,41 +1696,6 @@ impl RecordsLogicalDeliveries for FlowStore {
         if request_named {
             return Ok(Err(ArchiveRejection::NotYet(
                 ArchiveHold::AnswerUndelivered,
-            )));
-        }
-        let task_announcements = self
-            .engine
-            .match_records(QueryPlan::all(self.request_id_upgrade.task_announcements))?;
-        if task_announcements.records().iter().any(|row| {
-            matches!(
-                row.status,
-                super::request_id_upgrade::TaskAnnouncementStatus::Admitted(_)
-            ) && row.tasks.contains(&binding.logical_delivery_id)
-        }) {
-            return Ok(Err(ArchiveRejection::NotYet(
-                ArchiveHold::TaskAnnouncementAdmitted,
-            )));
-        }
-        let assignments = self
-            .engine
-            .match_records(QueryPlan::all(self.request_id_upgrade.upgrade_assignments))?;
-        if assignments.records().iter().any(|row| {
-            matches!(
-                row.status,
-                super::request_id_upgrade::TaskAnnouncementStatus::Admitted(_)
-            ) && row.decisions.iter().any(|decision| {
-                decision
-                    .assigned
-                    .iter()
-                    .any(|assigned| assigned.order == binding.logical_delivery_id)
-                    || decision
-                        .open
-                        .iter()
-                        .any(|order| order.order == binding.logical_delivery_id)
-            })
-        }) {
-            return Ok(Err(ArchiveRejection::NotYet(
-                ArchiveHold::UpgradeAssignmentAdmitted,
             )));
         }
         let deliver_calls = self
@@ -2643,7 +2606,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                 purpose,
                 handover_reminder: None,
                 deliver_call: None,
-                upgrade_notice: None,
                 context_warning: None,
             },
         )
@@ -2664,7 +2626,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                 purpose: crate::heartbeat::DeliveryPurpose::Ordinary,
                 handover_reminder: Some(reminder),
                 deliver_call: None,
-                upgrade_notice: None,
                 context_warning: None,
             },
         )
@@ -2701,7 +2662,6 @@ impl RecordsLogicalDeliveries for FlowStore {
             purpose,
             handover_reminder,
             deliver_call,
-            upgrade_notice,
             context_warning,
         } = transition;
         let admission = if deliver_call.is_some() {
@@ -3033,21 +2993,6 @@ impl RecordsLogicalDeliveries for FlowStore {
             }
         } else {
             commit
-        };
-        let commit = match upgrade_notice {
-            Some(crate::store::request_id_upgrade::UpgradeNoticeAdmission::Task(mut row)) => {
-                row.tries = row.tries.checked_add(1).ok_or(StoreError::StateInvariant)?;
-                row.status =
-                    crate::store::request_id_upgrade::TaskAnnouncementStatus::Admitted(id.clone());
-                commit.mutate(self.request_id_upgrade.task_announcements, row)
-            }
-            Some(crate::store::request_id_upgrade::UpgradeNoticeAdmission::Assignment(mut row)) => {
-                row.tries = row.tries.checked_add(1).ok_or(StoreError::StateInvariant)?;
-                row.status =
-                    crate::store::request_id_upgrade::TaskAnnouncementStatus::Admitted(id.clone());
-                commit.mutate(self.request_id_upgrade.upgrade_assignments, row)
-            }
-            None => commit,
         };
         let commit = if let Some(prepared) = warning {
             use super::context_warnings::PreparesContextWarningAdmission;

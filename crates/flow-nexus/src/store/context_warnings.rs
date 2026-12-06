@@ -418,7 +418,6 @@ impl AdmitsContextWarnings for FlowStore {
                 context_warning: Some(observation),
                 handover_reminder: None,
                 deliver_call: None,
-                upgrade_notice: None,
             },
         )
         .map(Some)

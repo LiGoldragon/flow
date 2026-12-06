@@ -40,6 +40,19 @@ impl ReadsIncumbentRequest for [u8] {
         use current::Input as To;
         use incumbent::Input as From;
         let input = rkyv::from_bytes::<From, Error>(self).map_err(|error| error.to_string())?;
+        // A permaflow declaration carries its faculty's name since Meta
+        // 0.118; the incumbent's carries none, so its layout is not this
+        // one and no faculty may be declared without a name. Refused before
+        // any effect.
+        if let From::Configure(
+            incumbent::ConfigurationChange::Permaflow(_) | incumbent::ConfigurationChange::Metaflows(_),
+        ) = &input
+        {
+            return Err(
+                "incumbent meta contract declares no faculty name: its Configure.Permaflow and Configure.Metaflows are refused"
+                    .to_owned(),
+            );
+        }
         Ok(translate_variants!(&input, From => To;
             empty: [Configuration, ReadSendOutcomes, ObserveLegacyArchive, ObserveConfiguration, Hold, Resume];
             shared: [
@@ -75,7 +88,7 @@ impl EncodesIncumbentReply for current::Output {
                 PeerResolutionRejected, RestartQueued,
             ];
             payload: [
-                Configuration, ModelEffortInspected, Configured, ResetConsumed, BoundExisting,
+                ModelEffortInspected, Configured, ResetConsumed, BoundExisting,
                 MessageTyped, Commanded, EventsRead, QueueDeliveriesRead, SendOutcomesRead,
                 LegacyArchiveObserved, Debugged, QueueDeliveryResolved, Inspected, DeliveryDebugged,
                 Removed, StateSet, QueueDeliveryAbandoned, ParkedLaunchesReleased, ConfigureRefused,
@@ -85,7 +98,9 @@ impl EncodesIncumbentReply for current::Output {
                 DebugDeliveryRejected, WithdrawRejected, AbandonQueueDeliveryRejected,
                 ParkedLaunchReleaseRejected,
             ];
-            absent: [ForceAssigned, ForceAssignRejected, SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused, Registered, FacultyDirectory, CodexToolGroupConfiguration];
+            // Configuration holds every declaration with its faculty's name,
+            // a layout the incumbent does not read.
+            absent: [Configuration, ForceAssigned, ForceAssignRejected, SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused, Registered, FacultyDirectory, CodexToolGroupConfiguration];
         );
         rkyv::to_bytes::<Error>(&reply)
             .map(|bytes| bytes.to_vec())
@@ -173,6 +188,15 @@ mod tests {
             default_server: current::DefaultServer(None),
         });
         assert!(directory.incumbent_reply().is_err());
+    }
+
+    /// The incumbent declares no faculty name, so its permaflow declarations
+    /// are refused before any effect.
+    #[test]
+    fn incumbent_permaflow_declarations_are_refused_before_effect() {
+        let old = incumbent::Input::Configure(incumbent::ConfigurationChange::Metaflows(vec![]));
+        let bytes = rkyv::to_bytes::<Error>(&old).unwrap();
+        assert!(bytes.read_incumbent_request().is_err());
     }
 
     #[test]

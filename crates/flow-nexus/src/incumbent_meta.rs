@@ -74,9 +74,15 @@ impl ReadsIncumbentRequest for [u8] {
         // and every positive answer to Debug and DebugDelivery (Debugged,
         // DeliveryDebugged) carries it; the old id has no current spelling
         // and is never parsed or converted: all three are refused before any
-        // effect.
+        // effect. Configuration and ObserveConfiguration are answered only by
+        // a Configuration, which holds every declaration with its faculty's
+        // name and so has no incumbent spelling; ObserveConfiguration would
+        // also open a watcher. Both are refused here, before any dispatch or
+        // subscription. The incumbent has no typed word for it: the
+        // connection closes after the request frame, with no reply frame,
+        // as for Withdraw.
         Ok(translate_variants!(&input, From => To via to_current;
-            empty: [Configuration, ReadSendOutcomes, ObserveLegacyArchive, ObserveConfiguration, Hold, Resume];
+            empty: [ReadSendOutcomes, ObserveLegacyArchive, Hold, Resume];
             typed: [
                 InspectModelEffort, Configure, RegisterFlow, MetaBindExisting, Restart, TypeMessage,
                 Vet, Command, ReadEvents, ReadQueueDeliveries, Inspect, Rebind,
@@ -84,7 +90,7 @@ impl ReadsIncumbentRequest for [u8] {
                 HoldPermaflow, ReleasePermaflow, ReleaseParkedLaunches,
             ];
             payload: [ConsumeReset, ResolvePeer, ResolveQueueDelivery, AbandonQueueDelivery];
-            absent: [Withdraw, Debug, DebugDelivery];
+            absent: [Withdraw, Debug, DebugDelivery, Configuration, ObserveConfiguration];
         ))
     }
 }
@@ -479,6 +485,15 @@ mod tests {
             read(&old),
             Err("incumbent meta contract's Withdraw has no current counterpart".to_owned())
         );
+    }
+
+    /// Configuration and ObserveConfiguration can be answered by nothing
+    /// the incumbent reads: refused when the request is read, before any
+    /// dispatch or watcher.
+    #[test]
+    fn incumbent_configuration_reads_are_refused_before_dispatch() {
+        assert!(read(&incumbent::Input::Configuration).is_err());
+        assert!(read(&incumbent::Input::ObserveConfiguration).is_err());
     }
 
     /// Current outputs the incumbent has no spelling for, or that carry the

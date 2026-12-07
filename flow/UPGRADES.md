@@ -1,3 +1,18 @@
+# Flow 0.86.0: Forget without touching the harness
+
+On the owner socket, `Forget.FlowId` removes the exact current binding and
+parks its address, retaining queued and open requests and their IDs. The
+native pane, process, session and socket link are untouched. Forget does
+not wait for a native-write receipt: a write already issued may still
+land. The original sender may cancel or close parked work. Explicit
+registration can receive what remains; new sends to the parked address
+answer Down. Forget of an already detached historical record still deletes
+that record.
+
+The Matrix adds one initially empty parking family. Opening a .81 store
+preserves its existing records. Direct Meta .123 and ordinary .85, including
+their compatibility entrances, are unchanged.
+
 # Flow 0.80.11: kept handover left by a forgotten writer
 
 The current flow of an Address can replace or drop the live sections when

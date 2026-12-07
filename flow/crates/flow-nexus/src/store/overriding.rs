@@ -5,7 +5,7 @@
 
 use super::codex_bindings::PublishesCodexBindings;
 use super::writer_version::StampsWrites as _;
-use super::{FlowStore, ReadsFlowStore, StoreError};
+use super::{FlowStore, NamesLiveFlow, ReadsFlowStore, StoreError};
 use crate::generated::memory::{Flow, StoredHold, StoredPermaflowHold};
 use crate::generated::overriding::{
     DescribesOverrideTable, Holding, RemembersOverrides, Seat, Subject, Transitioned,
@@ -13,7 +13,7 @@ use crate::generated::overriding::{
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::{AnnouncesLaunchChanges, ManagesMetaflowState, ReadsFlowMemory, ReadsFlowRows};
 use sema_engine::{
-    EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey, SchemaHash,
+    AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey, SchemaHash,
     TableDescriptor, TableName,
 };
 
@@ -107,12 +107,53 @@ impl DescribesOverrideTable for StoredPermaflowHold {
     }
 }
 
+/// Stages the override in the caller's transaction while transitions_gate
+/// is held. A detached deletion and a parked binding share this record.
+pub(super) trait StagesOverrideTransition {
+    fn stage_override_transition(
+        &self, commit: AtomicCommit, transitioned: Transitioned,
+    ) -> Result<AtomicCommit, StoreError>;
+}
+
+impl StagesOverrideTransition for FlowStore {
+    fn stage_override_transition(
+        &self, commit: AtomicCommit, transitioned: Transitioned,
+    ) -> Result<AtomicCommit, StoreError> {
+        let key = RecordKey::new(transitioned.seat.flow_id.0.clone());
+        let held = self
+            .engine
+            .match_records(QueryPlan::key(self.flow_transitions, key))?
+            .records()
+            .first()
+            .cloned();
+        Ok(match held {
+            Some(mut flow) => {
+                flow.address = transitioned.seat.address;
+                flow.transition_vector.push(transitioned.transition);
+                commit.mutate(self.flow_transitions, flow)
+            }
+            None => commit.assert(
+                self.flow_transitions,
+                Flow {
+                    flow_id: transitioned.seat.flow_id,
+                    address: transitioned.seat.address,
+                    transition_vector: vec![transitioned.transition],
+                },
+            ),
+        })
+    }
+}
+
 impl RemembersOverrides for FlowStore {
     fn permaflow_held<N: crate::generated::overriding::Addressed>(
         &self,
         input: N,
     ) -> Result<bool, StoreError> {
         let address = input.address();
+        use super::unregistration::ParksUnregisteredSeats;
+        if self.parked_owner(&address)?.is_some() {
+            return Ok(true);
+        }
         Ok(!self
             .engine
             .match_records(QueryPlan::key(
@@ -159,29 +200,7 @@ impl RemembersOverrides for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let key = RecordKey::new(transitioned.seat.flow_id.0.clone());
-        let held = self
-            .engine
-            .match_records(QueryPlan::key(self.flow_transitions, key))?
-            .records()
-            .first()
-            .cloned();
-        let commit = self.engine.begin_atomic_commit();
-        let commit = match held {
-            Some(mut flow) => {
-                flow.address = transitioned.seat.address;
-                flow.transition_vector.push(transitioned.transition);
-                commit.mutate(self.flow_transitions, flow)
-            }
-            None => commit.assert(
-                self.flow_transitions,
-                Flow {
-                    flow_id: transitioned.seat.flow_id,
-                    address: transitioned.seat.address,
-                    transition_vector: vec![transitioned.transition],
-                },
-            ),
-        };
+        let commit = self.stage_override_transition(self.engine.begin_atomic_commit(), transitioned)?;
         #[cfg(test)]
         {
             use crate::test_faults::{InjectsCrashes, RefusedWrite};
@@ -252,8 +271,11 @@ impl RemembersOverrides for FlowStore {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let flow_id = transitioned.seat.flow_id.0.clone();
-        if self.flow(&flow_id)?.is_none() {
+        let Some(flow) = self.flow(&flow_id)? else {
             return Ok(false);
+        };
+        if flow.flow_lifecycle.is_live() || self.metaflow_awake_as(&flow_id)?.is_some() {
+            return Err(StoreError::StateInvariant);
         }
         let key = || RecordKey::new(flow_id.clone());
         use super::responder_authority::StagesResponderAuthority;
@@ -313,27 +335,7 @@ impl RemembersOverrides for FlowStore {
                 crate::generated::memory::StoredMetaflow { metaflow },
             );
         }
-        let held = self
-            .engine
-            .match_records(QueryPlan::key(self.flow_transitions, key()))?
-            .records()
-            .first()
-            .cloned();
-        commit = match held {
-            Some(mut flow) => {
-                flow.address = transitioned.seat.address;
-                flow.transition_vector.push(transitioned.transition);
-                commit.mutate(self.flow_transitions, flow)
-            }
-            None => commit.assert(
-                self.flow_transitions,
-                Flow {
-                    flow_id: transitioned.seat.flow_id,
-                    address: transitioned.seat.address,
-                    transition_vector: vec![transitioned.transition],
-                },
-            ),
-        };
+        let commit = self.stage_override_transition(commit, transitioned)?;
         self.commit_flow_bindings(commit)?;
         self.launch_changes.announce();
         self.metaflow_changes.announce();
@@ -692,6 +694,10 @@ impl DecidesParkedLaunches for FlowStore {
         use meta_signal_flow::ParkedLaunchDisposition;
         // Our caller holds the same dispatch gate that admits a launch and the
         // hold/effects gates. Never decide from a previously emitted snapshot.
+        use super::unregistration::ParksUnregisteredSeats;
+        if self.parked_owner(address)?.is_some() {
+            return Err(StoreError::StateInvariant);
+        }
         let held = self.permaflow_held(address.clone())?;
         let mut parked = Vec::new();
         let mut markers = Vec::new();

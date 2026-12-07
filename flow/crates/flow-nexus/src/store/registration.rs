@@ -7,7 +7,7 @@ use crate::{
     binding::ChecksProcessIdentity,
     registering::ObservedRegistration,
     socket_link::RetargetsExistingLink,
-    store::{down::RecordsDown, metaflow::SleepsMetaflows},
+    store::{down::RecordsDown, metaflow::SleepsMetaflows, unregistration::ParksUnregisteredSeats},
 };
 
 pub(crate) trait RecordsRegistration {
@@ -64,7 +64,15 @@ impl RecordsRegistration for FlowStore {
         let prior = self.stored_metaflow(address).map_err(state_error)?;
         let previous = self.flow_node(&id.0).map_err(state_error)?;
         let prior_role = self.role(&id.0).map_err(state_error)?;
-        if link.target() == target {
+        let parked = self.parked_owner(address).map_err(state_error)?;
+        if self.parked_flow(&id).map_err(state_error)?.is_some_and(|row|
+                row.address != *address || row.session.0 != node.session_id.0)
+            || self.parked_native(&node.session_id.0).map_err(state_error)?.is_some_and(|row|
+                row.address != *address || row.flow_id != id)
+        {
+            return Err("this native seat is parked at another binding".into());
+        }
+        if link.target() == target && parked.is_none() {
             // The already-completed operation is idempotent; a link alone is
             // not proof that the receiving Memory knows the right seat.
             let exact = previous.as_ref().is_some_and(|previous| {
@@ -102,6 +110,11 @@ impl RecordsRegistration for FlowStore {
         let signal_flow::HerdrRouteSelection::Available(route) = node.herdr_route_selection else {
             return Err("the registered seat does not have an exact Herdr route".into());
         };
+        if self.parked_route(&route).map_err(state_error)? && !parked.as_ref().is_some_and(|row|
+            row.flow_id == id && row.session.0 == node.session_id.0 && row.route.as_ref() == Some(&route))
+        {
+            return Err("the observed pane is reserved for a parked binding".into());
+        }
         let environment = self
             .native_owner_environment()
             .ok_or("native process provenance is unreadable")?;
@@ -115,7 +128,8 @@ impl RecordsRegistration for FlowStore {
             harness_kind: node.harness_kind,
             endpoint_selection: node.endpoint_selection,
             flow_lifecycle: FlowLifecycle::Active,
-            generation: Generation(1),
+            generation: parked.as_ref().filter(|row| row.flow_id == id)
+                .map_or(Generation(1), |row| row.generation.clone()),
         };
         let mut metaflow = prior
             .as_ref()
@@ -157,6 +171,11 @@ impl RecordsRegistration for FlowStore {
         } else {
             commit.assert(self.metaflows, StoredMetaflow { metaflow })
         };
+        let commit = if let Some(parked) = &parked {
+            commit.retract(self.unregistered_seats, parked.record_key())
+        } else {
+            commit
+        };
         self.commit_flow_bindings(commit).map_err(state_error)?;
         if let Err(error) = link.retarget(target) {
             // Restore this exact draft, never a foreign or previous seat.
@@ -175,6 +194,11 @@ impl RecordsRegistration for FlowStore {
                     self.metaflows,
                     RecordKey::new(FlowStore::address_record_key(address)),
                 )
+            };
+            let undo = if let Some(parked) = parked {
+                undo.assert(self.unregistered_seats, parked)
+            } else {
+                undo
             };
             self.commit_flow_bindings(undo).map_err(|undo| format!("socket link refused ({error}); receiving Memory could not restore its exact prior rows: {undo}"))?;
             return Err(format!("socket link refused: {error}"));

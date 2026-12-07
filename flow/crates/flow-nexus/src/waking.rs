@@ -3581,3 +3581,37 @@ impl ResumesReleasedPermaflow for RunningNexus {
         true
     }
 }
+
+pub(crate) trait ParksForgetBinding {
+    /// The caller holds dispatch from exact FlowId lookup through commit.
+    fn park_forget_binding(
+        &self, address: &Address, id: &signal_flow::FlowId,
+    ) -> Result<signal_flow::FlowId, meta_signal_flow::Output>;
+}
+
+impl ParksForgetBinding for RunningNexus {
+    fn park_forget_binding(
+        &self, address: &Address, id: &signal_flow::FlowId,
+    ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
+        use crate::assignment_authority::OrdersAssignmentEffects;
+        use crate::store::unregistration::{ParkResult, ParksUnregisteredSeats};
+        use meta_signal_flow::{Output, Refused_Data, StoreFailure};
+        let busy = || Output::Refused(Refused_Data::Harnessed(id.clone()));
+        // Do not join the wait for a control or wake: a workflow still
+        // taking new effect steps competes with removing its binding.
+        let _control = self.waking.manual_control.try_lock().map_err(|_| busy())?;
+        let effects = self.waking.effects.try_lock().map_err(|_| busy())?;
+        if effects.contains_key(address) {
+            return Err(busy());
+        }
+        match self.store.effect_epochs.when_unassigned(address, || {
+            self.store.park_forget_binding(address, id)
+        }).ok_or_else(busy)?
+            .map_err(|error| Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string()))))?
+        {
+            ParkResult::Parked => Ok(id.clone()),
+            ParkResult::NotCurrent => Err(Output::Refused(Refused_Data::UnknownFlow(id.clone()))),
+            ParkResult::Competing => Err(busy()),
+        }
+    }
+}

@@ -181,6 +181,8 @@ impl RecordsQueueWrites for FlowStore {
     }
 
     fn recover_queue_writes(&self) -> Result<(), StoreError> {
+        use super::unregistration::ParksUnregisteredSeats;
+
         let mut by_request = std::collections::HashMap::<_, Vec<_>>::new();
         for attempt in self.unfinished_queue_attempts()? {
             if let meta_signal_flow::QueueEvidence::Logical(entry) = &attempt.queue_evidence {
@@ -191,6 +193,11 @@ impl RecordsQueueWrites for FlowStore {
             }
         }
         for metaflow in self.list_metaflows()? {
+            // A parked queue is not recovered as a running seat. Its
+            // delivery evidence remains for the next explicit binding.
+            if self.parked_owner(&metaflow.address)?.is_some() {
+                continue;
+            }
             let current_flow_id = match &metaflow.state {
                 flow_ethos::State::Awake(flow_id) => Some(flow_id.0.clone()),
                 flow_ethos::State::Asleep => None,

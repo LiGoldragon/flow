@@ -336,7 +336,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
             Input::CloseRequest(request_id) => {
                 use crate::queue_operations::OperatesOnRequestsAndQueues;
                 return nexus
-                    .close_request(&request_id, caller.process.as_ref())
+                    .close_request_from(&request_id, caller.process.as_ref(), &caller.origin(nexus))
                     .reply(Completion::NoPostReplyWork);
             }
             Input::BindSeat(request) => {
@@ -411,6 +411,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 | meta_signal_flow::Input::Register(_)
                 | meta_signal_flow::Input::AdmitCallerOnly(_)
                 | meta_signal_flow::Input::RemoveCallerOnly(_)
+                | meta_signal_flow::Input::Forget(_)
         ) {
             return self.nexus.dispatch_meta_serially(envelope.input, None)
                 .reply(Completion::NoPostReplyWork);

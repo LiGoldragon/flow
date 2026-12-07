@@ -37,7 +37,10 @@ pub trait OperatesOnRequestsAndQueues {
     /// queued leaves its queue, it is archived with its id and a Task's
     /// reminder, a reminder not yet sent is retired, and `closer`, the
     /// process the caller's connection showed, is recorded with it.
-    fn close_request(&self, request_id: &RequestId, closer: Option<&Process>) -> Output;
+    fn close_request(&self, request_id: &RequestId, closer: Option<&Process>) -> Output {
+        self.close_request_from(request_id, closer, &Origin::Unbound)
+    }
+    fn close_request_from(&self, request_id: &RequestId, closer: Option<&Process>, caller: &Origin) -> Output;
     /// Stops a Task's reminders; the Task stays open.
     fn silence(&self, request_id: &RequestId) -> Output;
     /// Everything queued for `address` leaves its queue.
@@ -145,6 +148,7 @@ trait EndsRequests {
         &self,
         request_id: &RequestId,
         ending: &RequestEnding,
+        caller: &Origin,
     ) -> Result<Option<Address>, RequestRejection>;
 }
 
@@ -153,6 +157,7 @@ impl EndsRequests for RunningNexus {
         &self,
         request_id: &RequestId,
         ending: &RequestEnding,
+        caller: &Origin,
     ) -> Result<Option<Address>, RequestRejection> {
         use crate::store::scheduled_reminder::SchedulesReminders;
         // A reminder not yet sent is ended where it waits.
@@ -190,6 +195,15 @@ impl EndsRequests for RunningNexus {
         let Some(retained) = retained else {
             return Err(RequestRejection::UnknownRequest);
         };
+        use crate::store::unregistration::ParksUnregisteredSeats;
+        let parked = self.store.parked_owner(&retained.address)
+            .map_err(|_| RequestRejection::StoreRefused)?.is_some();
+        if parked && !matches!((&retained.entry.sent_by, caller),
+            (SentBy::Sender(sender), Origin::Flow(origin))
+                if self.flow_of_address(&origin.flow_id, sender))
+        {
+            return Err(RequestRejection::UnknownRequest);
+        }
         let reached = self
             .store
             .logical_delivery_snapshot(delivery_id)
@@ -224,7 +238,7 @@ impl EndsRequests for RunningNexus {
                 return Err(RequestRejection::StoreRefused);
             }
         }
-        Ok(reached.then_some(retained.address))
+        Ok((reached && !parked).then_some(retained.address))
     }
 }
 
@@ -235,7 +249,7 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let receiver = match self.end_request(request_id, &RequestEnding::Cancelled) {
+            let receiver = match self.end_request(request_id, &RequestEnding::Cancelled, caller) {
                 Ok(receiver) => receiver,
                 Err(rejection) => return Output::CancelRejected(rejection),
             };
@@ -262,12 +276,12 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         Output::Cancelled(request_id.clone())
     }
 
-    fn close_request(&self, request_id: &RequestId, closer: Option<&Process>) -> Output {
+    fn close_request_from(&self, request_id: &RequestId, closer: Option<&Process>, caller: &Origin) -> Output {
         let _turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match self.end_request(request_id, &RequestEnding::Closed(Closer(closer.cloned()))) {
+        match self.end_request(request_id, &RequestEnding::Closed(Closer(closer.cloned())), caller) {
             Ok(_) => Output::RequestClosed(request_id.clone()),
             Err(rejection) => Output::CloseRequestRejected(rejection),
         }

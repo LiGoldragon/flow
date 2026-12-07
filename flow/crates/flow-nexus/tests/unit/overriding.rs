@@ -499,15 +499,10 @@ fn unlock_releases_the_permaflow_s_lock_and_records_its_transition() {
 }
 
 #[test]
-fn forget_removes_the_record_of_a_flow_with_no_harness_and_records_it() {
+fn forget_removes_a_historical_detached_flow_and_records_it() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);
 
-    assert_eq!(
-        overridden(&fixture, meta::Input::Forget(seat_id())),
-        meta::Output::Refused(meta::Refused_Data::Harnessed(seat_id())),
-        "a flow with a harness is closed first"
-    );
     assert_eq!(
         overridden(&fixture, meta::Input::Close(seat_id())),
         meta::Output::Closed(seat_id())

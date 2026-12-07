@@ -221,6 +221,10 @@ impl PlacesForcedSeats for FlowStore {
     }
 
     fn pane_is_unseated(&self, route: &HerdrRoute) -> Result<bool, StoreError> {
+        use super::unregistration::ParksUnregisteredSeats;
+        if self.parked_route(route)? {
+            return Ok(false);
+        }
         let rows = self.engine.match_records(QueryPlan::all(self.metaflows))?;
         for row in rows.records() {
             if let MetaflowState::Awake(flow) = &row.metaflow.state
@@ -512,6 +516,14 @@ impl PlacesForcedSeats for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        use super::unregistration::ParksUnregisteredSeats;
+        if self.parked_owner(address)?.is_some()
+            || self.parked_flow(&id)?.is_some()
+            || self.parked_native(&native_session.0)?.is_some()
+            || self.parked_route(&route)?
+        {
+            return Err(StoreError::StateInvariant);
+        }
         let rows = self.assignment_rows(address, &id, &route)?;
         let displaced = rows.displaced.clone();
         let vacated: Vec<_> = rows.vacated().cloned().collect();

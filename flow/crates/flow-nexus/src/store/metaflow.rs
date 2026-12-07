@@ -172,6 +172,12 @@ impl MutatesMetaflows for FlowStore {
             return Ok(Output::Refused(Refusal::unidentified(binding.process)));
         }
         let address = binding.address.clone();
+        use super::unregistration::ParksUnregisteredSeats;
+        if self.parked_owner(&address)?.is_some()
+            || launched.as_ref().map(|id| self.parked_flow(id)).transpose()?.flatten().is_some()
+        {
+            return Ok(Output::Refused(Refusal::PermaflowHeld(address)));
+        }
         use super::down::RecordsDown;
         if self.down(&address)?.is_some() {
             return Ok(Output::Down(address));

@@ -41,6 +41,9 @@ pub(crate) trait OrdersAssignmentEffects {
     /// Serialize changes to the configuration used to derive an assignment.
     fn configuring(&self) -> std::sync::MutexGuard<'_, ()>;
     fn enter(&self, address: &Address) -> EffectScope;
+    /// Hold the effect admission gate only across a local store change.
+    /// A live epoch, or a competing step holding the gate, gives no fence.
+    fn when_unassigned<T>(&self, address: &Address, commit: impl FnOnce() -> T) -> Option<T>;
     fn assign<E>(
         &self,
         address: &Address,
@@ -82,6 +85,14 @@ impl OrdersAssignmentEffects for EffectEpochs {
                 }
             })
             .enter()
+    }
+
+    fn when_unassigned<T>(&self, address: &Address, commit: impl FnOnce() -> T) -> Option<T> {
+        let epochs = self.address_epochs.try_lock().ok()?;
+        if epochs.get(address).is_some_and(|epoch| epoch.strong_count() != 0) {
+            return None;
+        }
+        Some(commit())
     }
 
     /// No new submission can pass during a successful assignment write.

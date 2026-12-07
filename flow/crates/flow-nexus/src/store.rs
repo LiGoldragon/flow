@@ -396,6 +396,7 @@ const RUNNING_TABLES: &[&str] = &[
     plain_send_priority::TABLE,
     OPTIONAL_KEPT_ANSWER_TABLE,
     caller_only::REGISTRATION_TABLE,
+    unregistration::TABLE,
     caller_only::RETURN_TABLE,
     OPTIONAL_SCHEDULED_REMINDER_TABLE,
     OPTIONAL_PENDING_REAP_TABLE,
@@ -1906,6 +1907,7 @@ pub struct FlowStore {
     turn_ends: TableReference<turn_end::TurnEndRecord>,
     kept_answers: TableReference<kept_answer::KeptAnswer>,
     caller_only: caller_only::CallerOnlyTables,
+    unregistered_seats: TableReference<unregistration::UnregisteredSeat>,
     scheduled_reminders: TableReference<scheduled_reminder::ScheduledReminder>,
     fresh_launch_cohorts: TableReference<crate::generated::memory::FreshLaunchCohort>,
     launch_effect_pins: TableReference<harness_features::StoredLaunchEffectsPin>,
@@ -2955,6 +2957,8 @@ impl OpensFlowStore for FlowStore {
         )?;
         use caller_only::DeclaresCallerOnlyTables;
         let caller_only = caller_only::CallerOnlyTables::register(&mut engine)?;
+        use unregistration::DescribesUnregisteredSeats;
+        let unregistered_seats = engine.register_table(unregistration::UnregisteredSeat::descriptor())?;
         let kept_answers = engine.register_table(
             <kept_answer::KeptAnswer as kept_answer::DescribesKeptAnswerTable>::descriptor(),
         )?;
@@ -3038,6 +3042,7 @@ impl OpensFlowStore for FlowStore {
             turn_ends,
             kept_answers,
             caller_only,
+            unregistered_seats,
             scheduled_reminders,
             current_seats,
             forced_seats,
@@ -3256,6 +3261,8 @@ impl OpensFlowStore for FlowStore {
         )?;
         use caller_only::DeclaresCallerOnlyTables;
         let caller_only = caller_only::CallerOnlyTables::register(&mut engine)?;
+        use unregistration::DescribesUnregisteredSeats;
+        let unregistered_seats = engine.register_table(unregistration::UnregisteredSeat::descriptor())?;
         let kept_answers = engine.register_table(
             <kept_answer::KeptAnswer as kept_answer::DescribesKeptAnswerTable>::descriptor(),
         )?;
@@ -3339,6 +3346,7 @@ impl OpensFlowStore for FlowStore {
             turn_ends,
             kept_answers,
             caller_only,
+            unregistered_seats,
             scheduled_reminders,
             current_seats,
             forced_seats,
@@ -4077,6 +4085,15 @@ impl RegistersBindings for FlowStore {
         flow_type: String,
         role: Option<CallerIdentity>,
     ) -> Result<FlowRegistration, StoreError> {
+        let _state = self.transitions_gate.lock().unwrap_or_else(|e| e.into_inner());
+        use unregistration::ParksUnregisteredSeats;
+        if self.parked_flow(&flow_node.flow_id)?.is_some()
+            || self.parked_native(&flow_node.session_id.0)?.is_some()
+            || matches!(&flow_node.herdr_route_selection, HerdrRouteSelection::Available(route)
+                if self.parked_route(route)?)
+        {
+            return Ok(FlowRegistration::ConflictingBinding);
+        }
         if role
             .as_ref()
             .is_some_and(|role| role.flow_id != flow_node.flow_id)
@@ -4204,7 +4221,14 @@ impl RegistersExistingFlow for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if self.down(&address)?.is_some() {
+        use unregistration::ParksUnregisteredSeats;
+        if self.down(&address)?.is_some()
+            || self.parked_owner(&address)?.is_some()
+            || self.parked_flow(&flow_node.flow_id)?.is_some()
+            || self.parked_native(&flow_node.session_id.0)?.is_some()
+            || matches!(&flow_node.herdr_route_selection, HerdrRouteSelection::Available(route)
+                if self.parked_route(route)?)
+        {
             return Ok(ExistingSeatAdoption::Refused(Refusal::AddressOwnerUnknown));
         }
         if role.flow_id != flow_node.flow_id || role.aspect != address.aspect {
@@ -6067,6 +6091,18 @@ impl WritesFlowStore for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        // A concurrent Forget may have removed the row while this
+        // confirmation waited for the store gates. Never revive it.
+        let Some(current) = self.flow(flow_id)? else {
+            return Ok(unrecorded());
+        };
+        if current.generation != flow.generation
+            || current.session_id_option != flow.session_id_option
+            || current.flow_lifecycle != flow.flow_lifecycle
+        {
+            return Ok(unrecorded());
+        }
+        flow = current;
         let mut commit = self.engine.begin_atomic_commit();
         let mut written = false;
         if flow.flow_lifecycle == FlowLifecycle::Pending {
@@ -6476,6 +6512,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 undecodable_frame::UNDECODABLE_FRAME_SCHEMA,
             ),
             "flow_nexus_turn_ends" => (turn_end::TURN_END_FAMILY, turn_end::TURN_END_SCHEMA),
+            unregistration::TABLE => (unregistration::FAMILY, unregistration::SCHEMA),
             caller_only::REGISTRATION_TABLE => (caller_only::REGISTRATION_FAMILY, caller_only::REGISTRATION_SCHEMA),
             caller_only::RETURN_TABLE => (caller_only::RETURN_FAMILY, caller_only::RETURN_SCHEMA),
             "flow_nexus_kept_answers" => (
@@ -6835,6 +6872,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_UNDECODABLE_FRAME_TABLE
                     || *name == OPTIONAL_TURN_END_TABLE
                     || *name == OPTIONAL_KEPT_ANSWER_TABLE
+                    || *name == unregistration::TABLE
                     || *name == caller_only::REGISTRATION_TABLE
                     || *name == caller_only::RETURN_TABLE
                     || *name == OPTIONAL_SCHEDULED_REMINDER_TABLE
@@ -7197,7 +7235,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             .is_some_and(feature_name_upgrade::WroteClosedLeaveOuts::wrote_closed_leave_outs);
         let wrote_before_caller_only = writer.as_ref().is_some_and(|writer|
             (writer.major.0, writer.subversion.0) == (0, 80));
-        if !wrote_before_caller_only && !wrote_closed_leave_outs
+        let wrote_before_unregistration = writer.as_ref().is_some_and(|writer|
+            (writer.major.0, writer.subversion.0) == (0, 81));
+        if !wrote_before_unregistration && !wrote_before_caller_only && !wrote_closed_leave_outs
             && !writer
                 .as_ref()
                 .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
@@ -10994,6 +11034,65 @@ mod tests {
         drop(fixture.configured_store());
     }
 
+    #[test]
+    #[ignore = "FLOW_FORGET_081_MATRIX supplies the exact private 0.81 pre-upgrade Matrix"]
+    fn forget_matrix_081_is_additive() {
+        use redb::{ReadableDatabase as _, ReadableTable as _, TableHandle as _};
+        use std::{collections::BTreeMap, path::Path};
+        use super::{unregistration, VersionsState};
+
+        type Rows = BTreeMap<String, Vec<u8>>;
+        struct Snapshot {
+            state: super::FlowStoreState,
+            catalog: Rows,
+            families: BTreeMap<String, Rows>,
+        }
+        impl Snapshot {
+            fn read(path: &Path) -> Self {
+                let database = redb::ReadOnlyDatabase::open(path).unwrap();
+                let read = database.begin_read().unwrap();
+                let catalog: Rows = read.open_table(super::SEMA_CATALOG_TABLE)
+                    .unwrap().iter().unwrap().map(|entry| {
+                        let (key, value) = entry.unwrap();
+                        (key.value().to_owned(), value.value().to_vec())
+                    }).collect();
+                let mut families: BTreeMap<_, Rows> = read.list_tables().unwrap()
+                    .map(|table| table.name().to_owned()).filter(|name| catalog.contains_key(name))
+                    .map(|name| {
+                        let table = read.open_table(redb::TableDefinition::<String, &[u8]>::new(&name)).unwrap();
+                        let rows = table.iter().unwrap().map(|entry| {
+                            let (key, value) = entry.unwrap();
+                            (key.value(), value.value().to_vec())
+                        }).collect();
+                        (name, rows)
+                    }).collect();
+                let state = families.remove("flow_nexus_state").unwrap();
+                assert_eq!(state.len(), 1);
+                let state = rkyv::from_bytes::<super::FlowStoreState, rkyv::rancor::Error>(&state[super::STATE_KEY]).unwrap();
+                Self { state, catalog, families }
+            }
+        }
+
+        let input = std::env::var_os("FLOW_FORGET_081_MATRIX").expect("exact .81 Matrix path");
+        let fixture = StoreFixture::new();
+        let path = fixture.path();
+        std::fs::copy(input, &path).unwrap();
+        let before = Snapshot::read(&path);
+        let version = &before.state.nexus_version;
+        assert_eq!((version.major.0, version.subversion.0, version.revision.0), (0, 81, 0));
+        assert!(!before.families[super::caller_only::REGISTRATION_TABLE].is_empty());
+        assert!(!before.catalog.contains_key(unregistration::TABLE));
+        drop(fixture.configured_store());
+        let mut after = Snapshot::read(&path);
+        assert_eq!(after.state.nexus_version, super::FlowStoreState::writer());
+        assert_eq!(after.state.next_flow_number, before.state.next_flow_number);
+        assert!(after.catalog.remove(unregistration::TABLE).is_some());
+        assert!(after.families.remove(unregistration::TABLE).is_none_or(|rows| rows.is_empty()));
+        assert_eq!(after.catalog, before.catalog);
+        assert_eq!(after.families, before.families);
+        drop(fixture.configured_store());
+    }
+
     /// Rewrites the Flow version a store's state names as its last writer.
     fn stamp_writer_version(
         path: &std::path::Path,
@@ -13614,3 +13713,5 @@ mod tests {
         assert!(store.launch_attempt("codex-unlisted").unwrap().is_none());
     }
 }
+
+pub(crate) mod unregistration;

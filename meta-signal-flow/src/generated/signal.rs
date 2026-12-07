@@ -289,6 +289,14 @@ pub struct Repository(pub String);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Path(pub String);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct Destination(pub Path);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct Snapshot(pub i64);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum HandoverPoliciesConfiguration {
@@ -1745,6 +1753,7 @@ pub enum Input {
     ConfigureSocketLink(SocketLinkChange),
     SocketLinkConfiguration,
     Register(Register_Data),
+    ExportDatabase(Path),
     Faculties,
     Harnesses,
     PermaflowDefinitions,
@@ -1829,6 +1838,13 @@ pub struct ForceAssigned_Data {
     pub flow_id: signal_flow::FlowId,
     pub displaced: Displaced,
     pub vacated: Vacated,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct DatabaseExported_Data {
+    pub destination: Destination,
+    pub snapshot: Snapshot,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1959,6 +1975,7 @@ pub enum Output {
     SocketLinkConfigured(SocketLinkChange),
     SocketLinkConfiguration(SocketLinkSettings),
     Registered(signal_flow::FlowId),
+    DatabaseExported(DatabaseExported_Data),
     ConfigureRefused(ConfigureRefusal),
     ResetRejected(ResetRejection),
     FlowRegistrationRejected(FlowRegistrationRejection),
@@ -1991,6 +2008,7 @@ pub enum Output {
     CallerOnlyAdmitted(CallerOnlyIdentity),
     CallerOnlyRemoved(signal_flow::FlowId),
     CallerOnlyRejected(CallerOnlyRejection),
+    DatabaseExportRefused(StoreFailure),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2131,6 +2149,10 @@ pub trait Answering {
         &self,
         register: &Register_Data,
     ) -> std::result::Result<signal_flow::FlowId, Output>;
+    fn export_database(
+        &self,
+        path: &Path,
+    ) -> std::result::Result<DatabaseExported_Data, Output>;
     fn faculties(&self) -> std::result::Result<ConfigureRefusal, Output>;
     fn harnesses(&self) -> std::result::Result<ResetRejection, Output>;
     fn permaflow_definitions(
@@ -2326,6 +2348,11 @@ impl Answerable for Input {
                 nexus
                     .register(carried)
                     .map_or_else(|refusal| refusal, Output::Registered)
+            }
+            Input::ExportDatabase(carried) => {
+                nexus
+                    .export_database(carried)
+                    .map_or_else(|refusal| refusal, Output::DatabaseExported)
             }
             Input::Faculties => {
                 nexus

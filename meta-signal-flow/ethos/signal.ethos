@@ -414,6 +414,7 @@ Signal
   ConfigureSocketLink.SocketLinkChange
   SocketLinkConfiguration
   Register.{ Address Session }
+  ExportDatabase.Path               ; an owner-only exact destination
   Faculties                          ; the faculty directory, whole
   Harnesses                          ; every harness's feature declaration
   PermaflowDefinitions
@@ -460,6 +461,7 @@ Signal
   SocketLinkConfigured.SocketLinkChange
   SocketLinkConfiguration.SocketLinkSettings
   Registered.FlowId
+  DatabaseExported.{ Destination Snapshot }
   ConfigureRefused.ConfigureRefusal
   ResetRejected.ResetRejection
   FlowRegistrationRejected.FlowRegistrationRejection
@@ -501,7 +503,8 @@ Signal
   DeliveryFacultyUnknown.Faculty
   CallerOnlyAdmitted.CallerOnlyIdentity
   CallerOnlyRemoved.FlowId
-  CallerOnlyRejected.CallerOnlyRejection ]
+  CallerOnlyRejected.CallerOnlyRejection
+  DatabaseExportRefused.StoreFailure ]
 [ Session.String
   ; A trusted-host caller recognized under its own Address, with no seat.
   CallerOnlyIdentity.{ FlowId Address }
@@ -574,6 +577,8 @@ Signal
   ContextWarningConfigurationRefusal.[ InvalidWarningTokens InvalidRemainingPercent DuplicateStage MissingStage InvalidStageOrder WarningTextRefused DuplicateHookEvent ]
   Repository.String
   Path.String
+  Destination.Path
+  Snapshot.Integer
   HandoverPoliciesConfiguration.[ Configured.Vector<HandoverPolicy> Unconfigured ]
   HandoverArchiveConfiguration.[ Configured.Path Unconfigured ]
   HandoverCountConfiguration.[ Configured.Integer Unconfigured ]

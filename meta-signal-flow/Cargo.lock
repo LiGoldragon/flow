@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "0.123.0"
+version = "0.132.1"
 dependencies = [
  "datom-codec",
  "ethos-zero 29.0.0",

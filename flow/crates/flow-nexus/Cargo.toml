@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.86.0"
+version = "0.86.7"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -42,10 +42,10 @@ libc = "0.2"
 rustix = { version = "1", features = ["fs", "net", "time"] }
 rkyv.workspace = true
 redb = "4"
-# The Sema kernel 0.1.2 at 712a4a9: its repository was renamed memory, and
-# github.com/LiGoldragon/sema now holds another project.
-sema = { git = "https://github.com/LiGoldragon/memory", rev = "712a4a9177e71dc2b397cf4e5a5c65b4fa3c0ec8" }
-sema-engine = { git = "https://github.com/LiGoldragon/memory-engine", rev = "3120626a0b63c94df713041bbaa230d49e07952d" }
+# The private joined envelope captures the immutable Sema 0.1.4 and
+# Sema-engine 0.19.3 export implementations at the pinned kernel revisions.
+sema = { path = "../../../../memory" }
+sema-engine = { path = "../../../../memory-engine" }
 serde_core = { version = "1", default-features = false }
 serde_json.workspace = true
 sha1 = "0.10"

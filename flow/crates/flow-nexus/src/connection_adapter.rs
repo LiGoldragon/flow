@@ -409,6 +409,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
             meta_signal_flow::Input::ConfigureSocketLink(_)
                 | meta_signal_flow::Input::SocketLinkConfiguration
                 | meta_signal_flow::Input::Register(_)
+                | meta_signal_flow::Input::ExportDatabase(_)
                 | meta_signal_flow::Input::AdmitCallerOnly(_)
                 | meta_signal_flow::Input::RemoveCallerOnly(_)
                 | meta_signal_flow::Input::Forget(_)

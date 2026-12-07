@@ -5,8 +5,6 @@
   "git+https://github.com/LiGoldragon/ethos-zero?rev=8c95310#27.0.0": "1nqshn23ibbnnadi10wj79dn6wcjjkgfav6qkwsa7jg6r9m87v76",
   "git+https://github.com/LiGoldragon/ethos-zero?rev=970459d#28.0.0": "1iymm3vjsxslkfp1gih72shiav8gk0bkrra1ix3ka9iyg578ldcf",
   "git+https://github.com/LiGoldragon/ethos-zero?rev=f23eacf#29.0.0": "15wh2r0ljqvjqrh8hc8av4p8210nsdyl9iwhb5zh6k467r59ymm8",
-  "git+https://github.com/LiGoldragon/memory-engine?rev=3120626a0b63c94df713041bbaa230d49e07952d#sema-engine@0.19.1": "06njjgldx8fyzf0h3fpq11973k9jyb02nddvngqgk0flr4vvyhvi",
-  "git+https://github.com/LiGoldragon/memory?rev=712a4a9177e71dc2b397cf4e5a5c65b4fa3c0ec8#sema@0.1.2": "1bd4rh1g2hpp8k0i8zqdmx6pik94a2v287sir6p4rkz936nhyzks",
   "git+https://github.com/LiGoldragon/meta-signal-flow?rev=55e68d5491e18479f811a0c3c0705377030e4c6e#0.118.2": "1qs712phqcpsd0mqhj7smsgg0f0x268k36lq6xz1aa91mj3qcc1c",
   "git+https://github.com/LiGoldragon/meta-signal-flow?rev=6c53a4ff0413ace9afb46129c26d4dd8c4b67072#77.0.1": "09rjnphs3476v84cxghxavp3k1sfmk12dw7vi2wm40q6ykd7m5lm",
   "git+https://github.com/LiGoldragon/meta-signal-flow?rev=93bc9447f4b109bce2c9158aaa9e57de1c0d1025#0.109.1": "04z2vvybh0znz80qs2fh0cjskpd2p1rk90wzsyx8cklsvypia0sw",

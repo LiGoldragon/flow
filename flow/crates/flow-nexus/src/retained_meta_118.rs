@@ -122,6 +122,7 @@ impl EncodesMeta118Reply for current::Output {
             absent: [
                 HarnessDeclarations, PermaflowDefinitions, Delivered, DeliveryFacultyUnknown,
                 CallerOnlyAdmitted, CallerOnlyRemoved, CallerOnlyRejected,
+                DatabaseExported, DatabaseExportRefused,
             ];
             renamed: [DeliveredAtAddress => Delivered];
         );

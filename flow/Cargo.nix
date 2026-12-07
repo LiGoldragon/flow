@@ -954,7 +954,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.86.0";
+        version = "0.86.7";
         edition = "2024";
         crateBin = [
           {
@@ -1038,7 +1038,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.86.0";
+        version = "0.86.7";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1193,7 +1193,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.123.0";
+            packageId = "meta-signal-flow 0.132.1";
           }
           {
             name = "protos";
@@ -1229,7 +1229,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.86.0";
+        version = "0.86.7";
         edition = "2024";
         crateBin = [
           {
@@ -1257,7 +1257,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.123.0";
+            packageId = "meta-signal-flow 0.132.1";
             features = [ "datom" ];
           }
           {
@@ -1304,7 +1304,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.86.0";
+        version = "0.86.7";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-native; };
         libName = "flow_native";
@@ -1318,7 +1318,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.86.0";
+        version = "0.86.7";
         edition = "2024";
         crateBin = [
           {
@@ -1409,7 +1409,7 @@ rec {
           }
           {
             name = "meta-signal-flow";
-            packageId = "meta-signal-flow 0.123.0";
+            packageId = "meta-signal-flow 0.132.1";
             features = [ "datom" ];
           }
           {
@@ -1540,7 +1540,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.86.0";
+        version = "0.86.7";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-place; };
         libName = "flow_place";
@@ -2184,9 +2184,9 @@ rec {
           "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal-flow/datom" "signal/datom" ];
         };
       };
-      "meta-signal-flow 0.123.0" = rec {
+      "meta-signal-flow 0.132.1" = rec {
         crateName = "meta-signal-flow";
-        version = "0.123.0";
+        version = "0.132.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../meta-signal-flow; };
         libName = "meta_signal_flow";
@@ -3197,14 +3197,10 @@ rec {
       };
       "sema" = rec {
         crateName = "sema";
-        version = "0.1.2";
+        version = "0.1.4";
         edition = "2024";
         workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/memory";
-          rev = "712a4a9177e71dc2b397cf4e5a5c65b4fa3c0ec8";
-          sha256 = "1bd4rh1g2hpp8k0i8zqdmx6pik94a2v287sir6p4rkz936nhyzks";
-        };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../../memory; };
         dependencies = [
           {
             name = "redb";
@@ -3225,14 +3221,10 @@ rec {
       };
       "sema-engine" = rec {
         crateName = "sema-engine";
-        version = "0.19.1";
+        version = "0.19.3";
         edition = "2024";
         workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/memory-engine";
-          rev = "3120626a0b63c94df713041bbaa230d49e07952d";
-          sha256 = "06njjgldx8fyzf0h3fpq11973k9jyb02nddvngqgk0flr4vvyhvi";
-        };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../../memory-engine; };
         libName = "sema_engine";
         dependencies = [
           {
@@ -3253,6 +3245,10 @@ rec {
             name = "signal-sema";
             packageId = "signal-sema";
             usesDefaultFeatures = false;
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
           {
             name = "thiserror";

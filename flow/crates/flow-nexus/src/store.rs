@@ -1965,6 +1965,16 @@ pub struct FlowStore {
     pub(crate) delivery_retirements: Arc<delivery_retirement::DeliveryRetirements>,
 }
 
+impl ExportsDatabase for FlowStore {
+    fn export(&self, destination: &Path) -> sema_engine::Result<sema_engine::SnapshotIdentifier> {
+        self.engine.export(destination)
+    }
+}
+
+pub(crate) trait ExportsDatabase {
+    fn export(&self, destination: &Path) -> sema_engine::Result<sema_engine::SnapshotIdentifier>;
+}
+
 impl ReadsRequestPolicy for FlowStore {
     fn seed_request_policy(&self) -> Result<(), StoreError> {
         let rows = self.engine.match_records(QueryPlan::all(

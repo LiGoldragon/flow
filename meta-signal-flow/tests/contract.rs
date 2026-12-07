@@ -14,6 +14,30 @@ fn budget() -> Budget {
 }
 
 #[test]
+fn database_export_wire_round_trips() {
+    let request = Input::ExportDatabase(meta_signal_flow::generated::signal::Path(
+        "/var/tmp/flow-export.sema".to_owned(),
+    ));
+    let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&request).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<Input, rkyv::rancor::Error>(&archive).unwrap(),
+        request
+    );
+
+    let response = Output::DatabaseExported(meta_signal_flow::DatabaseExported_Data {
+        destination: meta_signal_flow::Destination(meta_signal_flow::generated::signal::Path(
+            "/var/tmp/flow-export.sema".to_owned(),
+        )),
+        snapshot: meta_signal_flow::Snapshot(17),
+    });
+    let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
+        response
+    );
+}
+
+#[test]
 fn privileged_requests_have_concrete_datoms() {
     for text in [
         "Configure.Nexus.{ /home/li/primary { /etc/profiles/per-user/li/bin/codex-stable-flow-client /home/li/.codex /home/li/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra gpt-5.6-sol gpt-5.6-luna ] } { /etc/profiles/per-user/li/bin/codex-next-flow-client /home/li/.codex-next /home/li/.codex-next/app-server-control/app-server-control.sock [ gpt-6-sol gpt-6-luna gpt-6-astra ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } { Codex [ / ! ] [ esc ] [] } ] [ Psyche ] Some./run/user/1001/message-nexus.sock None /run/user/1001/curriculum/curriculum.sock 60 None main /srv/herdr-config }",

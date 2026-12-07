@@ -1465,6 +1465,31 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         }
     }
 
+    fn export_database(
+        &self,
+        path: &meta_signal_flow::generated::signal::Path,
+    ) -> Result<meta_signal_flow::DatabaseExported_Data, meta_signal_flow::Output> {
+        use crate::store::ExportsDatabase;
+        let refused = |detail| {
+            meta_signal_flow::Output::DatabaseExportRefused(meta_signal_flow::StoreFailure(detail))
+        };
+        let destination = std::path::Path::new(&path.0);
+        if !destination.is_absolute() {
+            return Err(refused("destination must be absolute".into()));
+        }
+        let snapshot = self
+            .nexus
+            .store
+            .export(destination)
+            .map_err(|error| refused(error.to_string()))?;
+        let snapshot =
+            i64::try_from(snapshot.value()).map_err(|error| refused(error.to_string()))?;
+        Ok(meta_signal_flow::DatabaseExported_Data {
+            destination: meta_signal_flow::generated::signal::Destination(path.clone()),
+            snapshot: meta_signal_flow::Snapshot(snapshot),
+        })
+    }
+
     fn configure_socket_link(
         &self,
         change: &meta_signal_flow::SocketLinkChange,
@@ -3984,6 +4009,7 @@ impl DispatchesSerially for RunningNexus {
                 | meta_signal_flow::Input::ConfigureSocketLink(_)
                 | meta_signal_flow::Input::SocketLinkConfiguration
                 | meta_signal_flow::Input::Register(_)
+                | meta_signal_flow::Input::ExportDatabase(_)
                 | meta_signal_flow::Input::Forget(_)
         ) {
             return self.dispatch_meta_from(query, resolver);

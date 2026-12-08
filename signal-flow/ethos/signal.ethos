@@ -974,6 +974,9 @@ Signal
   ; TurnEnd is one turn's end: the Address of the metaflow the flow is
   ; Awake as, its harness, the flow, and when Flow observed the end.
   TurnEnd.{ Address HarnessKind FlowId ObservedAt }
+  ; HeldElsewhere is an address whose flow this Nexus does not hold: its
+  ; socket link reaches another Flow Nexus, or its registration here is not
+  ; verified. A control at that address is refused with it.
   Refusal.[ Locked
             Held.:flow_ethos:Lock
             Awake.FlowId
@@ -993,7 +996,8 @@ Signal
             RequestIdSpaceFull
             RequestIdDrawsCollided
             MinutesRefused.MinutesRefusal
-            PermaflowHeld.Address ]
+            PermaflowHeld.Address
+            HeldElsewhere.Address ]
   ; Why a Task's Minutes was refused at admission: zero, below zero, or a
   ; deadline the clock cannot hold.
   MinutesRefusal.[ Zero
@@ -1139,7 +1143,8 @@ Signal
                    RequestIdSpaceFull
                    RequestIdDrawsCollided
                    MinutesRefused.MinutesRefusal
-                   PermaflowHeld.Address ]
+                   PermaflowHeld.Address
+                   HeldElsewhere.Address ]
   VisibleUnknown.[ Address Lock.:flow_ethos:Lock Flow Key ]
   VisibleDeliveryState.[ Queued
                          Attempting

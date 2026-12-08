@@ -112,3 +112,19 @@ fn a_signal_flow_0_86_peer_is_refused_with_this_digest() {
         ))
     );
 }
+
+/// A peer built on signal-flow 0.87.0, which had no HeldElsewhere refusal,
+/// greets with 0.87's digest and is refused with 0.88's, before any of its
+/// inputs is read.
+#[test]
+fn a_signal_flow_0_87_peer_is_refused_with_this_digest() {
+    let older = include_str!("fixtures/signal-flow-0.87.ethos");
+    assert_ne!(older, ETHOS);
+    assert_ne!(Handshake::of_source(older), Input::greeting());
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}

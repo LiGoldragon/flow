@@ -204,6 +204,9 @@ impl crate::generated::overriding::AdmitsPermaflowControl for RunningNexus {
                 Output::Refused(Refused_Data::StoreRefused(failure)) => {
                     signal_flow::Output::Refused(signal_flow::Refusal::Store(failure.0))
                 }
+                Output::Refused(Refused_Data::UnknownAddress(address)) => {
+                    signal_flow::Output::Refused(signal_flow::Refusal::HeldElsewhere(address))
+                }
                 _ => signal_flow::Output::Refused(signal_flow::Refusal::NotConfigured),
             })
     }

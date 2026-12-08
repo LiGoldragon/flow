@@ -1380,3 +1380,50 @@ fn a_start_with_handover_refuses_each_unusable_file_and_starts_nothing() {
         );
     }
 }
+
+/// An address whose flow's socket link reaches another Flow Nexus is held
+/// elsewhere: a Start or TakeDown at it is refused with that cause, before
+/// anything native is done.
+#[test]
+fn a_start_at_an_address_held_elsewhere_is_refused_with_that_cause() {
+    use crate::socket_link::{LaunchSockets, LinksOrdinarySocket};
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    use std::os::unix::net::UnixListener;
+
+    let mut fixture = NexusFixture::new();
+    let at = address(Model::Sol);
+    let predecessor = "abc123";
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        flow_ethos::State::Asleep,
+        vec![predecessor],
+        vec![],
+    ));
+    let world = fixture.fresh_claude_world();
+    let links = tempfile::tempdir().unwrap();
+    let other = links.path().join("other.sock");
+    let _other = UnixListener::bind(&other).unwrap();
+    fixture
+        .nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(links.path().to_string_lossy().into_owned()),
+        )))
+        .unwrap();
+    LaunchSockets {
+        directory: Some(links.path().to_owned()),
+        mcp: None,
+        fixed_mcp: None,
+    }
+    .publish_link(&signal_flow::FlowId(predecessor.into()), &other)
+    .unwrap();
+
+    for input in [Input::Start(at.clone()), Input::TakeDown(at.clone())] {
+        assert_eq!(
+            fixture.nexus.dispatch(input),
+            Output::Refused(signal_flow::Refusal::HeldElsewhere(at.clone()))
+        );
+    }
+    assert!(native_effects(&world).is_empty());
+    assert_eq!(fixture.nexus.store.down(&at).unwrap(), None);
+}

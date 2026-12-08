@@ -1,5 +1,15 @@
 # Upgrades
 
+## 0.88.0: a control at an address held elsewhere names its cause
+
+`Refusal` and `VisibleRefusal` append `HeldElsewhere.Address`: the address's
+flow is not this Nexus's to control, because its socket link reaches another
+Flow Nexus or its registration here is not verified. Start, StartWithHandover,
+TakeDown, Stop and the restarts at such an address answered `NotConfigured`,
+which named the wrong cause. Both variants are appended, so no earlier ordinal
+moves. The earlier contract source stays as
+`tests/fixtures/signal-flow-0.87.ethos`.
+
 ## 0.87.0: Start with a handover file
 
 The ordinary Signal appends the input `StartWithHandover.{ Address HandoverPath }`

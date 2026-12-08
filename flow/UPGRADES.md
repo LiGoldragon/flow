@@ -1,3 +1,15 @@
+# Flow 0.94.3: a refusal names its own cause
+
+A Start, StartWithHandover, TakeDown, Stop or restart at an address another
+Flow Nexus holds, or whose registration here is not verified, answered
+`Refused.NotConfigured`, as if the address had no definition. It now answers
+`Refused.HeldElsewhere.<address>`, from signal-flow 0.88.0. The meta socket's
+`UnknownAddress` is unchanged. An older ordinary contract has no
+HeldElsewhere, so a peer on one is written no reply for that refusal, as for
+any other reply its contract lacks. meta-signal-flow 0.137.0 nests the new
+ordinary source, so the meta greeting changes too. The Matrix format is
+unchanged.
+
 # Flow 0.94.2: a configuration read is never refused for a write elsewhere
 
 The configuration is read table by table, and a commit anywhere in the store

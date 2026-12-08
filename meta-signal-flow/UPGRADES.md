@@ -1,3 +1,10 @@
+## 0.137.0: the nested ordinary refusal names a held address
+
+The meta Ethos text is unchanged. The ordinary source it nests, signal-flow
+0.88.0, appends `HeldElsewhere.Address` to `Refusal` and `VisibleRefusal`,
+which `OrdinaryRefused` and the send outcomes carry. The greeting is the digest
+of both sources, so it changes: use matched callers.
+
 ## 0.136.0: the start-path waits and the ancestry limit are configuration
 
 `Configure.Wait` replaces the wait of one step of a launch, a `StepWait` of a

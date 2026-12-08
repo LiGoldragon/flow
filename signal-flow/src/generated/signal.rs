@@ -1177,6 +1177,7 @@ pub enum Refusal {
     RequestIdDrawsCollided,
     MinutesRefused(MinutesRefusal),
     PermaflowHeld(flow_ethos::Address),
+    HeldElsewhere(flow_ethos::Address),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1750,6 +1751,7 @@ pub enum VisibleRefusal {
     RequestIdDrawsCollided,
     MinutesRefused(MinutesRefusal),
     PermaflowHeld(flow_ethos::Address),
+    HeldElsewhere(flow_ethos::Address),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

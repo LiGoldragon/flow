@@ -5,7 +5,7 @@
     # The build base: nixpkgs, the Rust toolchain and the per-crate
     # machinery, shared with every repository on it, so a crate at one
     # version and feature set has one store path across them.
-    base.url = "git+https://github.com/LiGoldragon/build-base.git?ref=refs/heads/candidate/build-base-flow-meta-0.110.0-50d4e65&rev=50d4e65a44c9de78325a00d5fd45b2639e14e7f9";
+    base.url = "git+https://github.com/LiGoldragon/build-base?ref=refs/heads/main&rev=a019d3d7daedec5f799fbd11ec85b432a36eb15a";
     # The Curriculum the capsule runs its own Curriculum Nexus from. Flow
     # speaks to it through signal-curriculum-nexus, the wire contract both
     # compile.
@@ -22,7 +22,7 @@
     # revision is the one Cargo.lock locks (checks.translator-pin), and it is
     # built on Flow's build base, so its crates are Flow's.
     translator = {
-      url = "github:LiGoldragon/translator";
+      url = "github:LiGoldragon/translator/0e51dd8e0cace82357cec56c0095c673727f757f";
       inputs.base.follows = "base";
     };
     # The accepted 0.53.2 Flow, built by its own flake, whose Memory the
@@ -49,7 +49,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.92.0";
+      version = "0.93.0";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working

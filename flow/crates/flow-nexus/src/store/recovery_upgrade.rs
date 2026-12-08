@@ -22,5 +22,6 @@ impl DescribesLaunchOutcomeTables for FlowStore {
             StoredLaunchOutcome::schema_hash(),
         )
         .with_predecessor::<super::feature_name_upgrade::frozen::StoredLaunchOutcomeBefore>()
+        .with_predecessor::<super::refusal_shape_upgrade::frozen::StoredLaunchOutcome092>()
     }
 }

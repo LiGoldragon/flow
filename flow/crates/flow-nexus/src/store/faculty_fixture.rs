@@ -2,7 +2,7 @@
 //! own: the role Code, carrying a domain spelled from the Address, which the
 //! test registers with Configure.Domains before it declares.
 
-use flow_ethos::{Address, Domain, Role, VariantName};
+use flow_ethos::{Address, Domain, OpenEnum, Role, VariantName};
 use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow};
 
 pub(crate) trait NamesFixtureFaculty {
@@ -26,7 +26,8 @@ impl NamesFixtureFaculty for Address {
     }
 
     fn fixture_role(&self) -> Role {
-        Role::Code(Domain::from(self.fixture_domain()))
+        let domain = self.fixture_domain();
+        Role::Code(Domain::named(domain.as_ref(), ()).expect("a fixture domain is a variant name"))
     }
 }
 

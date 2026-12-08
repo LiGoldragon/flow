@@ -31,7 +31,7 @@ Library
   serde_json:JsonValue.Value ]
 [ ; The flows a launch remembers, as Flow resolved its Remembering: their
   ; raw vision and notion records are composed into its first message.
-  RememberedFlows.Vector<FlowId>
+  RememberedFlows.⟦ FlowId ⟧
   ; What a launch asks of the context composer.
   ContextRequest.{ Address HarnessKind SystemModules PromptModules RememberedFlows }
   ; A launch profile with the harness the Nexus derived for its model and
@@ -60,7 +60,7 @@ Library
   ; the flags merged by word, each environment variable and each setting
   ; once, in the order the leave-outs name them. A launch pins them under its
   ; launch request id when its thread is first opened.
-  ComposedEffects.Vector<Effect>
+  ComposedEffects.⟦ Effect ⟧
   StartupReading.{ SeenParts LastPartAnswered Option<NativeTurn> Option<PartTurn> ComposedEffects }
   ; A harness start and the parts it leaves out, with the effects they compose.
   LeanStart.{ HarnessKind LeaveOuts ToolSet ComposedEffects } ]
@@ -72,8 +72,8 @@ Library
   LeaveOutListing.[ leave_outs.[ LeaveOuts ] ]
   ContextRequesting.[ context_request.[ ContextRequest ] ]
   StartupComposing.[ composition.[ StartupComposition ] ]
-  ProvenanceListing.[ provenance.[ Vector<ContextProvenance> ] ]
-  SegmentListing.[ segments.[ Vector<String> ] ]
+  ProvenanceListing.[ provenance.[ ⟦ ContextProvenance ⟧ ] ]
+  SegmentListing.[ segments.[ ⟦ String ⟧ ] ]
   PartNumbering.[ part_number.[ Integer ]
                   part_count.[ Integer ] ]
   SystemPrompted.[ system_prompt.[ SystemPrompt ] ]
@@ -94,13 +94,13 @@ Library
   VerifiesContext.[ verified:{ [ ContextRequesting StartupComposing ] [ Result<Self ContextRefusal> ] } ]
   ReadsVerifiedContext.[ address.[ Address ]
                          system_text.[ String ]
-                         user_segments.[ Vector<String> ]
+                         user_segments.[ ⟦ String ⟧ ]
                          records_text.[ String ] ]
-  CutsRenderedText.[ rendered_segments.{ [ ProvenanceListing ] [ Option<Vector<String>> ] } ]
+  CutsRenderedText.[ rendered_segments.{ [ ProvenanceListing ] [ Option<⟦ String ⟧> ] } ]
   FitsOneMessage.[ fits_one_message.{ [ Textual ] [ Boolean ] } ]
   SplitsStartupMessage.[ part_header:{ [ PartNumbering ] [ String ] }
-                         startup_parts.{ [ SegmentListing Textual ] [ Result<Vector<String> ContextRefusal> ] } ]
-  JoinsContextAndBrief.[ joined_with.{ [ Textual ] [ Vector<String> ] } ]
+                         startup_parts.{ [ SegmentListing Textual ] [ Result<⟦ String ⟧ ContextRefusal> ] } ]
+  JoinsContextAndBrief.[ joined_with.{ [ Textual ] [ ⟦ String ⟧ ] } ]
   RendersBrief.[ brief.[ String ] ]
   ResolvesLeaveOuts.[ effective_leave_outs.{ [ LeaveOutListing ] [ Result<LeaveOuts CompositionError> ] } ]
   ComposesVerifiedContext.[ verified_context.{ [ Profiled ] [ Result<VerifiedContext CompositionError> ] }
@@ -115,8 +115,8 @@ Library
   ReadsStartupRecord.[ read_record!{ [ JsonRow DeliveryIntended ] [ Result<Option<String> NativeLaunchFailure> ] }
                        read_part!{ [ Textual DeliveryIntended ] [ Result<Integer NativeLaunchFailure> ] } ]
   ReadsTypedUserText.[ claude_typed_text.[ Option<String> ] ]
-  RendersLeanStart.[ arguments.[ Vector<String> ]
-                     environment.[ Vector<String> ] ]
+  RendersLeanStart.[ arguments.[ ⟦ String ⟧ ]
+                     environment.[ ⟦ String ⟧ ] ]
   SettlesStartupProgress.[ settle_progress.{ [ Profiled DeliveryIntended Progressing ] [ Output ] }
                            advance_startup.{ [ Profiled DeliveryIntended ] [ Output ] }
                            stops_reported.{ [ Textual ] [ Integer ] }

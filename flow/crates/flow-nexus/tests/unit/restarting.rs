@@ -2392,7 +2392,7 @@ fn restart_composition_refused_old_harness_untouched() {
 fn restart_explicit_claude_catalog_is_typed_and_old_harness_untouched() {
     use signal_flow::{
         DeclaredTools, FixedTools, ToolCatalogObservation, ToolCatalogRefusal,
-        ToolCatalogRefused_Data, Unenforceable_Data,
+        ToolCatalogRefused_Data,
     };
 
     let mut fixture = NexusFixture::new();
@@ -2411,14 +2411,14 @@ fn restart_explicit_claude_catalog_is_typed_and_old_harness_untouched() {
         Output::RestartRefused(RestartRefusal::ToolCatalogRefused(
             ToolCatalogRefused_Data {
                 flow_id: flow_ethos::FlowId(FLOW.into()),
-                tool_catalog_refusal: ToolCatalogRefusal::Unenforceable(Unenforceable_Data {
+                tool_catalog_refusal: ToolCatalogRefusal {
                     harness_kind: signal_flow::HarnessKind::Claude,
                     tool_catalog_observation: ToolCatalogObservation {
                         declared_tools: DeclaredTools(declared_tools),
                         fixed_tools: FixedTools(vec![]),
                         observed_tools_option: None,
                     },
-                }),
+                },
             },
         )),
     );

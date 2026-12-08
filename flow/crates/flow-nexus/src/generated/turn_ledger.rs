@@ -2,24 +2,27 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct CodexTurnId(pub String);
+extern crate alloc;
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct CodexItemId(pub String);
+pub struct CodexTurnId(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct UnifiedExecProcessId(pub String);
+pub struct CodexItemId(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct PayloadText(pub String);
+pub struct UnifiedExecProcessId(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct PayloadText(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -99,9 +102,9 @@ pub struct BackgroundTerminal {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ThreadCut {
-    pub turn_report_vector: std::vec::Vec<TurnReport>,
-    pub seen_letter_vector: std::vec::Vec<SeenLetter>,
-    pub cut_item_vector: std::vec::Vec<CutItem>,
+    pub turn_report_vector: alloc::vec::Vec<TurnReport>,
+    pub seen_letter_vector: alloc::vec::Vec<SeenLetter>,
+    pub cut_item_vector: alloc::vec::Vec<CutItem>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -130,7 +133,7 @@ pub enum LedgerEvent {
     LetterReceived(LetterReceived_Data),
     LetterSettled(meta_signal_flow::QueueAttemptId),
     Cut(ThreadCut),
-    BackgroundTerminals(std::vec::Vec<BackgroundTerminal>),
+    BackgroundTerminals(alloc::vec::Vec<BackgroundTerminal>),
     SubscriptionEnded,
     ThreadClosed,
 }
@@ -139,10 +142,10 @@ pub enum LedgerEvent {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum ThreadStanding {
     AtRest,
-    Working(std::vec::Vec<CodexTurnId>),
-    LetterAwaited(std::vec::Vec<meta_signal_flow::QueueAttemptId>),
-    ItemsOrphaned(std::vec::Vec<CodexItemId>),
-    ItemsRunning(std::vec::Vec<CodexItemId>),
+    Working(alloc::vec::Vec<CodexTurnId>),
+    LetterAwaited(alloc::vec::Vec<meta_signal_flow::QueueAttemptId>),
+    ItemsOrphaned(alloc::vec::Vec<CodexItemId>),
+    ItemsRunning(alloc::vec::Vec<CodexItemId>),
     Unreconciled,
 }
 #[rustfmt::skip]
@@ -152,7 +155,7 @@ pub struct RestReached(pub bool);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct TurnsEnded(pub std::vec::Vec<CodexTurnId>);
+pub struct TurnsEnded(pub alloc::vec::Vec<CodexTurnId>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -160,7 +163,7 @@ pub struct Reconcile(pub bool);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct RetentionExceeded(pub std::option::Option<CodexTurnId>);
+pub struct RetentionExceeded(pub core::option::Option<CodexTurnId>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]

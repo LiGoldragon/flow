@@ -2,8 +2,11 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
+#[rustfmt::skip]
+extern crate alloc;
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -34,7 +37,7 @@ pub struct SupersededHandover {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Predecessor(pub String);
+pub struct Predecessor(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -86,27 +89,27 @@ pub struct SeatBirth {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct RecordedStop {
-    pub native_session_id_option: std::option::Option<signal_flow::NativeSessionId>,
-    pub transcript_path_option: std::option::Option<signal_flow::TranscriptPath>,
+    pub native_session_id_option: core::option::Option<signal_flow::NativeSessionId>,
+    pub transcript_path_option: core::option::Option<signal_flow::TranscriptPath>,
     pub background_work: signal_flow::BackgroundWork,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum RecordedHarnessEvent {
-    Started(std::option::Option<signal_flow::NativeSessionId>),
-    ToolUsed(String),
+    Started(core::option::Option<signal_flow::NativeSessionId>),
+    ToolUsed(alloc::string::String),
     Stopped(RecordedStop),
     PromptSubmitted(signal_flow::NativePrompt),
-    Ended(std::option::Option<signal_flow::NativeSessionId>),
-    Cleared(std::option::Option<signal_flow::NativeSessionId>),
+    Ended(core::option::Option<signal_flow::NativeSessionId>),
+    Cleared(core::option::Option<signal_flow::NativeSessionId>),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct FlowEvents {
     pub flow_id: signal_flow::FlowId,
-    pub recorded_harness_event_vector: std::vec::Vec<RecordedHarnessEvent>,
+    pub recorded_harness_event_vector: alloc::vec::Vec<RecordedHarnessEvent>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -133,20 +136,20 @@ pub struct StoredContextWarningPolicy {
     pub model_name: signal_flow::ModelName,
     pub context_warning_limit: meta_signal_flow::ContextWarningLimit,
     pub context_usage_projection: meta_signal_flow::ContextUsageProjection,
-    pub warning_boundary_vector: std::vec::Vec<meta_signal_flow::WarningBoundary>,
+    pub warning_boundary_vector: alloc::vec::Vec<meta_signal_flow::WarningBoundary>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct StoredHarnessHookEvents(
-    pub std::vec::Vec<meta_signal_flow::HarnessHookEvent>,
+    pub alloc::vec::Vec<meta_signal_flow::HarnessHookEvent>,
 );
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ContextWarningProgress {
     pub flow_id: signal_flow::FlowId,
-    pub warning_stage_progress_vector: std::vec::Vec<WarningStageProgress>,
+    pub warning_stage_progress_vector: alloc::vec::Vec<WarningStageProgress>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -251,12 +254,12 @@ pub struct StoredMetaflowLock {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct StoredRole {
     pub caller_identity: signal_flow::CallerIdentity,
-    pub visitor_registration_option: std::option::Option<VisitorRegistration>,
+    pub visitor_registration_option: core::option::Option<VisitorRegistration>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct VisitorLinkTarget(pub String);
+pub struct VisitorLinkTarget(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -359,7 +362,7 @@ pub struct FlowRecord {
     pub flow_id: signal_flow::FlowId,
     pub flow_type: signal_flow::FlowType,
     pub origin: signal_flow::Origin,
-    pub session_id_option: std::option::Option<signal_flow::SessionId>,
+    pub session_id_option: core::option::Option<signal_flow::SessionId>,
     pub harness_kind: signal_flow::HarnessKind,
     pub endpoint_selection: signal_flow::EndpointSelection,
     pub flow_lifecycle: signal_flow::FlowLifecycle,
@@ -368,11 +371,11 @@ pub struct FlowRecord {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct HostId(pub String);
+pub struct HostId(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct BootId(pub String);
+pub struct BootId(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -436,7 +439,7 @@ pub struct BaselineAwake(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct BaselineWorking(pub std::option::Option<i64>);
+pub struct BaselineWorking(pub core::option::Option<i64>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -456,7 +459,7 @@ pub struct LatestAwake(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct LatestWorking(pub std::option::Option<i64>);
+pub struct LatestWorking(pub core::option::Option<i64>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -484,7 +487,7 @@ pub struct StoredHeartbeatStanding {
     pub latest_working_complete: LatestWorkingComplete,
     pub latest_sent: LatestSent,
     pub latest_queue: LatestQueue,
-    pub delivery_id_option: std::option::Option<signal_flow::DeliveryId>,
+    pub delivery_id_option: core::option::Option<signal_flow::DeliveryId>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -515,9 +518,9 @@ pub struct PaneLease {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct DeliveryConfiguration {
-    pub harness_profile_vector: std::vec::Vec<meta_signal_flow::HarnessProfile>,
+    pub harness_profile_vector: alloc::vec::Vec<meta_signal_flow::HarnessProfile>,
     pub meta_aspects: meta_signal_flow::MetaAspects,
-    pub message_nexus_path_option: std::option::Option<
+    pub message_nexus_path_option: core::option::Option<
         meta_signal_flow::MessageNexusPath,
     >,
 }
@@ -563,7 +566,7 @@ pub enum DeliveryAdmission {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct ArchivedCursor(pub std::option::Option<signal_flow::DeliveryCursor>);
+pub struct ArchivedCursor(pub core::option::Option<signal_flow::DeliveryCursor>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -694,15 +697,15 @@ pub struct NativeRequestId(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct ThreadId(pub String);
+pub struct ThreadId(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct TurnId(pub String);
+pub struct TurnId(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct NativeReceiptText(pub String);
+pub struct NativeReceiptText(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -737,12 +740,12 @@ pub struct NativeTranscriptCursor {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum NativeHistoryAnchor {
     ClaudeTranscript(NativeTranscriptCursor),
-    CodexTurns(std::option::Option<String>),
+    CodexTurns(core::option::Option<alloc::string::String>),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Observation(pub String);
+pub struct Observation(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -753,11 +756,11 @@ pub struct AbsenceRecord {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Answer(pub String);
+pub struct Answer(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct LateReceipt(pub std::option::Option<NativeDeliveryReceipt>);
+pub struct LateReceipt(pub core::option::Option<NativeDeliveryReceipt>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -770,7 +773,7 @@ pub struct Read_Data {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum QueueDeliveryPhase {
     Prepared,
-    Uncertain(std::option::Option<meta_signal_flow::Undecided>),
+    Uncertain(core::option::Option<meta_signal_flow::Undecided>),
     ReceiptRecorded(NativeDeliveryReceipt),
     Settled(NativeDeliveryReceipt),
     Read(Read_Data),
@@ -850,7 +853,7 @@ pub struct Due(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Text(pub String);
+pub struct Text(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -865,22 +868,22 @@ pub struct ScheduledReminder {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Investigation {
-    Started(String),
+    Started(alloc::string::String),
     Queued,
     NotConfigured,
-    Refused(String),
+    Refused(alloc::string::String),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Boundary(pub String);
+pub struct Boundary(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Compaction {
     pub flow_id: signal_flow::FlowId,
     pub boundary: Boundary,
-    pub address_option: std::option::Option<signal_flow::Address>,
+    pub address_option: core::option::Option<signal_flow::Address>,
     pub investigation: Investigation,
 }
 #[rustfmt::skip]
@@ -911,11 +914,11 @@ pub struct StoredLaunchPane {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct HandoverMemory {
     pub address: signal_flow::Address,
-    pub section_vector: std::vec::Vec<signal_flow::Section>,
-    pub touch_option: std::option::Option<signal_flow::Touch>,
+    pub section_vector: alloc::vec::Vec<signal_flow::Section>,
+    pub touch_option: core::option::Option<signal_flow::Touch>,
     pub handover_generation: signal_flow::HandoverGeneration,
-    pub flow_id_option: std::option::Option<signal_flow::FlowId>,
-    pub closed_handover_vector: std::vec::Vec<ClosedHandover>,
+    pub flow_id_option: core::option::Option<signal_flow::FlowId>,
+    pub closed_handover_vector: alloc::vec::Vec<ClosedHandover>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -924,8 +927,8 @@ pub struct ClosedHandover {
     pub handover_generation: signal_flow::HandoverGeneration,
     pub predecessor: Predecessor,
     pub successor: signal_flow::Successor,
-    pub section_vector: std::vec::Vec<signal_flow::Section>,
-    pub touch_option: std::option::Option<signal_flow::Touch>,
+    pub section_vector: alloc::vec::Vec<signal_flow::Section>,
+    pub touch_option: core::option::Option<signal_flow::Touch>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -986,7 +989,7 @@ pub struct OpenedLaunchThread {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct PromptSha256(pub String);
+pub struct PromptSha256(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -1026,7 +1029,7 @@ pub struct Reminder {
     pub address: signal_flow::Address,
     pub recipient: Recipient,
     pub minutes: flow_ethos::Minutes,
-    pub due_option: std::option::Option<Due>,
+    pub due_option: core::option::Option<Due>,
     pub sent: Sent,
 }
 #[rustfmt::skip]
@@ -1034,7 +1037,7 @@ pub struct Reminder {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct EmergencyRefreshWithoutHandover_Data {
     pub flow_id: signal_flow::FlowId,
-    pub transcript_path_option: std::option::Option<signal_flow::TranscriptPath>,
+    pub transcript_path_option: core::option::Option<signal_flow::TranscriptPath>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1058,7 +1061,7 @@ pub struct SuccessorIntent {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct TurnEndKey(pub String);
+pub struct TurnEndKey(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -1069,7 +1072,7 @@ pub struct TurnEndRecord {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct UndecodableKey(pub String);
+pub struct UndecodableKey(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -1083,7 +1086,7 @@ pub struct UndecodableRecord {
 pub struct AddressHold {
     pub flow_id: signal_flow::FlowId,
     pub address: signal_flow::Address,
-    pub metaflow_option: std::option::Option<flow_ethos::Metaflow>,
+    pub metaflow_option: core::option::Option<flow_ethos::Metaflow>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1092,7 +1095,7 @@ pub struct Moment(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct NextAct(pub String);
+pub struct NextAct(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -1143,7 +1146,7 @@ pub struct StateRevision(pub i64);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct CurrentSeat {
     pub flow_id: signal_flow::FlowId,
-    pub seat_standing_option: std::option::Option<SeatStanding>,
+    pub seat_standing_option: core::option::Option<SeatStanding>,
     pub state_revision: StateRevision,
     pub background_work: signal_flow::BackgroundWork,
 }
@@ -1153,7 +1156,7 @@ pub struct CurrentSeat {
 pub struct FreshLaunchCohort {
     pub address: signal_flow::Address,
     pub launch_request_id: signal_flow::LaunchRequestId,
-    pub delivery_id_vector: std::vec::Vec<signal_flow::DeliveryId>,
+    pub delivery_id_vector: alloc::vec::Vec<signal_flow::DeliveryId>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1169,7 +1172,7 @@ pub struct Transition {
 pub struct Flow {
     pub flow_id: signal_flow::FlowId,
     pub address: signal_flow::Address,
-    pub transition_vector: std::vec::Vec<Transition>,
+    pub transition_vector: alloc::vec::Vec<Transition>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1203,7 +1206,7 @@ pub struct StoredLaunchStartPermit {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Closer(pub std::option::Option<signal_flow::Process>);
+pub struct Closer(pub core::option::Option<signal_flow::Process>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]

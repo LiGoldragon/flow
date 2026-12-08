@@ -2,12 +2,15 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
 #[rustfmt::skip]
+extern crate alloc;
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct RememberedFlows(pub std::vec::Vec<signal_flow::FlowId>);
+pub struct RememberedFlows(pub alloc::vec::Vec<signal_flow::FlowId>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -29,7 +32,7 @@ pub struct HarnessedProfile {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Purpose(pub String);
+pub struct Purpose(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -37,7 +40,7 @@ pub struct FreshContext {
     pub herdr_session_name: signal_flow::HerdrSessionName,
     pub system_modules: signal_flow::SystemModules,
     pub prompt_modules: signal_flow::PromptModules,
-    pub leave_outs_option: std::option::Option<signal_flow::LeaveOuts>,
+    pub leave_outs_option: core::option::Option<signal_flow::LeaveOuts>,
     pub flow_kind: signal_flow::FlowKind,
     pub tool_set: signal_flow::ToolSet,
     pub purpose: Purpose,
@@ -76,23 +79,23 @@ pub struct LastPartAnswered(pub bool);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct NativeTurn(pub String);
+pub struct NativeTurn(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct PartTurn(pub String);
+pub struct PartTurn(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct ComposedEffects(pub std::vec::Vec<flow_ethos::Effect>);
+pub struct ComposedEffects(pub alloc::vec::Vec<flow_ethos::Effect>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct StartupReading {
     pub seen_parts: SeenParts,
     pub last_part_answered: LastPartAnswered,
-    pub native_turn_option: std::option::Option<NativeTurn>,
-    pub part_turn_option: std::option::Option<PartTurn>,
+    pub native_turn_option: core::option::Option<NativeTurn>,
+    pub part_turn_option: core::option::Option<PartTurn>,
     pub composed_effects: ComposedEffects,
 }
 #[rustfmt::skip]
@@ -106,7 +109,7 @@ pub struct LeanStart {
 }
 #[rustfmt::skip]
 pub trait Textual {
-    fn text(&self) -> String;
+    fn text(&self) -> alloc::string::String;
 }
 #[rustfmt::skip]
 pub trait Profiled {
@@ -128,11 +131,11 @@ pub trait StartupComposing {
 }
 #[rustfmt::skip]
 pub trait ProvenanceListing {
-    fn provenance(&self) -> std::vec::Vec<flow_nexus::ContextProvenance>;
+    fn provenance(&self) -> alloc::vec::Vec<flow_nexus::ContextProvenance>;
 }
 #[rustfmt::skip]
 pub trait SegmentListing {
-    fn segments(&self) -> std::vec::Vec<String>;
+    fn segments(&self) -> alloc::vec::Vec<alloc::string::String>;
 }
 #[rustfmt::skip]
 pub trait PartNumbering {
@@ -165,14 +168,14 @@ pub trait LaunchedRecording {
 }
 #[rustfmt::skip]
 pub trait CallerProcessing {
-    fn caller_process(&self) -> std::option::Option<flow_nexus::CallerProcess>;
+    fn caller_process(&self) -> core::option::Option<flow_nexus::CallerProcess>;
 }
 #[rustfmt::skip]
 pub trait ComposesFlowContext {
     fn compose_flow_context<N: ContextRequesting>(
         &self,
         input: N,
-    ) -> std::result::Result<
+    ) -> core::result::Result<
         flow_nexus::StartupComposition,
         signal_flow::ContextRefusal,
     >;
@@ -187,41 +190,41 @@ pub trait OpensCurriculumComposer {
 pub trait ParsesCurriculumIdentity {
     fn curriculum_identity(
         &self,
-    ) -> std::option::Option<signal_curriculum_nexus::ModuleIdentity>;
+    ) -> core::option::Option<signal_curriculum_nexus::ModuleIdentity>;
 }
 #[rustfmt::skip]
 pub trait RendersCurriculumIdentity {
-    fn identity_text(&self) -> String;
+    fn identity_text(&self) -> alloc::string::String;
     fn matches_binding<N: Textual>(&self, input: N) -> bool;
 }
 #[rustfmt::skip]
 pub trait SelectsStartup {
     fn startup_selection(
         &self,
-    ) -> std::result::Result<flow_nexus::StartupSelection, signal_flow::ContextRefusal>;
+    ) -> core::result::Result<flow_nexus::StartupSelection, signal_flow::ContextRefusal>;
 }
 #[rustfmt::skip]
 pub trait VerifiesContext {
     fn verified<N: ContextRequesting, O: StartupComposing>(
         input_0: N,
         input_1: O,
-    ) -> std::result::Result<Self, signal_flow::ContextRefusal>
+    ) -> core::result::Result<Self, signal_flow::ContextRefusal>
     where
         Self: Sized;
 }
 #[rustfmt::skip]
 pub trait ReadsVerifiedContext {
     fn address(&self) -> signal_flow::Address;
-    fn system_text(&self) -> String;
-    fn user_segments(&self) -> std::vec::Vec<String>;
-    fn records_text(&self) -> String;
+    fn system_text(&self) -> alloc::string::String;
+    fn user_segments(&self) -> alloc::vec::Vec<alloc::string::String>;
+    fn records_text(&self) -> alloc::string::String;
 }
 #[rustfmt::skip]
 pub trait CutsRenderedText {
     fn rendered_segments<N: ProvenanceListing>(
         &self,
         input: N,
-    ) -> std::option::Option<std::vec::Vec<String>>;
+    ) -> core::option::Option<alloc::vec::Vec<alloc::string::String>>;
 }
 #[rustfmt::skip]
 pub trait FitsOneMessage {
@@ -229,40 +232,46 @@ pub trait FitsOneMessage {
 }
 #[rustfmt::skip]
 pub trait SplitsStartupMessage {
-    fn part_header<N: PartNumbering>(input: N) -> String;
+    fn part_header<N: PartNumbering>(input: N) -> alloc::string::String;
     fn startup_parts<N: SegmentListing, O: Textual>(
         &self,
         input_0: N,
         input_1: O,
-    ) -> std::result::Result<std::vec::Vec<String>, signal_flow::ContextRefusal>;
+    ) -> core::result::Result<
+        alloc::vec::Vec<alloc::string::String>,
+        signal_flow::ContextRefusal,
+    >;
 }
 #[rustfmt::skip]
 pub trait JoinsContextAndBrief {
-    fn joined_with<N: Textual>(&self, input: N) -> std::vec::Vec<String>;
+    fn joined_with<N: Textual>(
+        &self,
+        input: N,
+    ) -> alloc::vec::Vec<alloc::string::String>;
 }
 #[rustfmt::skip]
 pub trait RendersBrief {
-    fn brief(&self) -> String;
+    fn brief(&self) -> alloc::string::String;
 }
 #[rustfmt::skip]
 pub trait ResolvesLeaveOuts {
     fn effective_leave_outs<N: LeaveOutListing>(
         &self,
         input: N,
-    ) -> std::result::Result<signal_flow::LeaveOuts, flow_nexus::CompositionError>;
+    ) -> core::result::Result<signal_flow::LeaveOuts, flow_nexus::CompositionError>;
 }
 #[rustfmt::skip]
 pub trait ComposesVerifiedContext {
     fn verified_context<N: Profiled>(
         &self,
         input: N,
-    ) -> std::result::Result<flow_nexus::VerifiedContext, flow_nexus::CompositionError>;
+    ) -> core::result::Result<flow_nexus::VerifiedContext, flow_nexus::CompositionError>;
     fn launch_system_prompt<N: Profiled, O: ReadsVerifiedContext, P: SegmentListing>(
         &self,
         input_0: N,
         input_1: O,
         input_2: P,
-    ) -> std::result::Result<signal_flow::SystemPrompt, flow_nexus::CompositionError>;
+    ) -> core::result::Result<signal_flow::SystemPrompt, flow_nexus::CompositionError>;
 }
 #[rustfmt::skip]
 pub trait AssemblesComposedLaunch {
@@ -286,7 +295,7 @@ pub trait ComposesLaunch {
         &self,
         input_0: N,
         input_1: O,
-    ) -> std::result::Result<signal_flow::ComposedLaunch, flow_nexus::CompositionError>;
+    ) -> core::result::Result<signal_flow::ComposedLaunch, flow_nexus::CompositionError>;
 }
 #[rustfmt::skip]
 pub trait CarriesFlowId {
@@ -301,7 +310,7 @@ pub trait PromptsThroughHerdrSocket {
     fn herdr_session_socket<N: Textual>(
         &self,
         input: N,
-    ) -> std::result::Result<String, String>;
+    ) -> core::result::Result<alloc::string::String, alloc::string::String>;
 }
 #[rustfmt::skip]
 pub trait ReadsStartupRecord {
@@ -309,24 +318,24 @@ pub trait ReadsStartupRecord {
         &mut self,
         input_0: N,
         input_1: O,
-    ) -> std::result::Result<
-        std::option::Option<String>,
+    ) -> core::result::Result<
+        core::option::Option<alloc::string::String>,
         signal_flow::NativeLaunchFailure,
     >;
     fn read_part<N: Textual, O: DeliveryIntended>(
         &mut self,
         input_0: N,
         input_1: O,
-    ) -> std::result::Result<i64, signal_flow::NativeLaunchFailure>;
+    ) -> core::result::Result<i64, signal_flow::NativeLaunchFailure>;
 }
 #[rustfmt::skip]
 pub trait ReadsTypedUserText {
-    fn claude_typed_text(&self) -> std::option::Option<String>;
+    fn claude_typed_text(&self) -> core::option::Option<alloc::string::String>;
 }
 #[rustfmt::skip]
 pub trait RendersLeanStart {
-    fn arguments(&self) -> std::vec::Vec<String>;
-    fn environment(&self) -> std::vec::Vec<String>;
+    fn arguments(&self) -> alloc::vec::Vec<alloc::string::String>;
+    fn environment(&self) -> alloc::vec::Vec<alloc::string::String>;
 }
 #[rustfmt::skip]
 pub trait SettlesStartupProgress {

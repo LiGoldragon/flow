@@ -25,7 +25,8 @@ use sema_engine::{
     Decision, Engine, EngineRecord, MemoryDefinition, MemoryUpgrades, MemoryVersion, RecordKey,
     SchemaHash, UpgradeFrom, UpgradeOutcome,
 };
-use signal_flow::{DeliveryCursor, DeliveryState, SendAcceptance, SentBy};
+use super::refusal_shape_upgrade::frozen::DeliveryState092;
+use signal_flow::{DeliveryCursor, SendAcceptance, SentBy};
 
 pub(super) const DELIVER_CALL_SCHEMA_V1: &str = "flow-nexus-deliver-call-v1";
 pub(super) const SEND_CALL_SCHEMA_V9: &str = "flow-nexus-send-call-v9";
@@ -37,7 +38,7 @@ pub(crate) struct SendAcceptanceBeforeNoCursor {
     pub(crate) delivery_id: flow_ethos::DeliveryId,
     pub(crate) request_id: flow_ethos::RequestId,
     pub(crate) delivery_cursor: DeliveryCursor,
-    pub(crate) delivery_state: DeliveryState,
+    pub(crate) delivery_state: DeliveryState092,
 }
 
 impl From<SendAcceptanceBeforeNoCursor> for SendAcceptance {
@@ -45,7 +46,7 @@ impl From<SendAcceptanceBeforeNoCursor> for SendAcceptance {
         Self {
             delivery_id: before.delivery_id,
             request_id: before.request_id,
-            delivery_state: before.delivery_state,
+            delivery_state: before.delivery_state.into(),
         }
     }
 }
@@ -323,6 +324,7 @@ impl UpgradesBeforeNoCursor for FlowStore {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::super::writer_version::VersionsState as _;
+    use super::super::refusal_shape_upgrade::frozen::RetryCause092;
     use super::*;
     use crate::generated::memory::{Major, Revision, Subversion};
     use crate::generated::send_tool::{CallId, ThreadId, TurnId};
@@ -363,7 +365,7 @@ pub(crate) mod tests {
             delivery_id: flow_ethos::DeliveryId(4242),
             request_id: flow_ethos::RequestId("rq9z".into()),
             delivery_cursor: DeliveryCursor(7001),
-            delivery_state: DeliveryState::Retryable(signal_flow::RetryCause::HistoryAbsent),
+            delivery_state: DeliveryState092::Retryable(RetryCause092::HistoryAbsent),
         }
     }
 
@@ -372,7 +374,7 @@ pub(crate) mod tests {
         SendAcceptance {
             delivery_id: flow_ethos::DeliveryId(4242),
             request_id: flow_ethos::RequestId("rq9z".into()),
-            delivery_state: DeliveryState::Retryable(signal_flow::RetryCause::HistoryAbsent),
+            delivery_state: signal_flow::DeliveryState::Retryable(signal_flow::RetryCause::HistoryAbsent),
         }
     }
 
@@ -405,10 +407,10 @@ pub(crate) mod tests {
         let mut before = deliver_call();
         before.deliver_key.counter = signal_flow::Counter(32);
         before.send_acceptance.delivery_cursor = DeliveryCursor(7002);
-        before.send_acceptance.delivery_state = DeliveryState::Queued;
+        before.send_acceptance.delivery_state = DeliveryState092::Queued;
         let mut now = deliver_call_now();
         now.deliver_key.counter = signal_flow::Counter(32);
-        now.send_acceptance.delivery_state = DeliveryState::Queued;
+        now.send_acceptance.delivery_state = signal_flow::DeliveryState::Queued;
         (before, now)
     }
 
@@ -707,10 +709,10 @@ pub(crate) mod tests {
             })
             .collect::<std::collections::BTreeMap<_, _>>();
         let current_labels = labels["flow_nexus_deliver_calls"]
-            == SchemaHash::for_label("flow-nexus-deliver-call-v2")
+            == SchemaHash::for_label("flow-nexus-deliver-call-v3")
             && labels["flow_nexus_send_outcomes"]
-                == SchemaHash::for_label("flow-nexus-send-outcome-v10")
-            && labels["flow_nexus_send_calls"] == SchemaHash::for_label("flow-nexus-send-call-v10");
+                == SchemaHash::for_label("flow-nexus-send-outcome-v11")
+            && labels["flow_nexus_send_calls"] == SchemaHash::for_label("flow-nexus-send-call-v11");
         let deliver_calls = engine
             .register_table(LogicalDeliveryTables::descriptors().deliver_calls)
             .expect("deliver calls register");

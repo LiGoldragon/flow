@@ -439,7 +439,7 @@ Signal
   Bind.{ Address Process }
   Identify.Process
   Deliver.{ :flow_ethos:Lock DeliverKey SendableMessage }
-  Acknowledge.Vector<DeliverKey>
+  Acknowledge.⟦ DeliverKey ⟧
   ArchiveRequest.RequestId
   Release.:flow_ethos:Lock
   Current.Address
@@ -474,7 +474,7 @@ Signal
   ; TakeDown closes as is, without asking for another crystallization.
   Start.Address
   TakeDown.Address
-  SendSeveral.Vector<Sending>
+  SendSeveral.⟦ Sending ⟧
   ; Escape, then sending: the one message that must break in.
   Interrupt.TargetedRequest
   MetaflowsWithIds ]
@@ -495,7 +495,7 @@ Signal
   RequestArchived.RequestId
   Released
   Current.[ Awake.FlowId Asleep Unknown Down ]
-  Listed.Vector<Faculty>
+  Listed.⟦ Faculty ⟧
   ThreadIdentified.Address
   Sent.VisibleSendReceipt                ; Send's; Send also answers SendAccepted, Deliver's
   SendsObservedAtAddresses.VisibleSendObservation
@@ -509,15 +509,15 @@ Signal
   Restarted.FlowId
   Kept.{ Address Title Touch }
   Dropped.{ Address Title Touch }
-  Glanced.Vector<Heading>
-  Handover.Vector<Section>
+  Glanced.⟦ Heading ⟧
+  Handover.⟦ Section ⟧
   Cancelled.RequestId
   Silenced.RequestId
-  Cleared.Vector<RequestId>
-  AllCleared.Vector<RequestId>
-  Pushed.Vector<RequestId>
-  QueuesAtAddresses.Vector<Queue>
-  Hot.Vector<Warmth>
+  Cleared.⟦ RequestId ⟧
+  AllCleared.⟦ RequestId ⟧
+  Pushed.⟦ RequestId ⟧
+  QueuesAtAddresses.⟦ Queue ⟧
+  Hot.⟦ Warmth ⟧
   Reminded.RequestId
   Answered.Reading
   RequestClosed.RequestId
@@ -547,10 +547,10 @@ Signal
   ArchiveRejected.ArchiveRejection
   RefreshQueued
   FrameRefused.UndecodableFrame
-  UndecodableObserved.Vector<UndecodableFrame>
-  TurnEndsObserved.Vector<TurnEnd>
+  UndecodableObserved.⟦ UndecodableFrame ⟧
+  TurnEndsObserved.⟦ TurnEnd ⟧
   TurnEnded.TurnEnd
-  MetaflowsObserved.Vector<ObservedMetaflow>
+  MetaflowsObserved.⟦ ObservedMetaflow ⟧
   MetaflowChanged.ObservedMetaflow
   MetaflowGone.Address
   CancelRejected.RequestRejection
@@ -566,12 +566,12 @@ Signal
   TakenDown.Address
   TakeDownRejected.TakeDownRejection
   StartedDry.Launched
-  SentSeveral.Vector<Reached>
+  SentSeveral.⟦ Reached ⟧
   ; A Send, an Interrupt or a SendSeveral named a faculty the directory
   ; does not hold, by a name or an address; nothing was admitted.
   UnknownFaculty.Target
-  ListedWithIds.Vector<Metaflow>
-  Queues.Vector<FacultyQueue>
+  ListedWithIds.⟦ Metaflow ⟧
+  Queues.⟦ FacultyQueue ⟧
   SendsObserved.FacultySendObservation
   SendChanged.FacultyDeliverySnapshot
   DeliveriesObserved.FacultySendObservation
@@ -594,11 +594,11 @@ Signal
   ; A module identity is the exact lowercase `type:subject` string. The
   ; colon is anatomical; a hyphenated legacy name is not an identity.
   ModuleIdentity.String
-  SystemModules.Vector<ModuleIdentity>
-  PromptModules.Vector<ModuleIdentity>
+  SystemModules.⟦ ModuleIdentity ⟧
+  PromptModules.⟦ ModuleIdentity ⟧
   Effort.String
   RememberingDepth.Integer
-  Remembering.[ Predecessors.RememberingDepth Custom.Vector<FlowId> ]
+  Remembering.[ Predecessors.RememberingDepth Custom.⟦ FlowId ⟧ ]
   ; Launch and Rehearse take the same declared request. Rehearse renders the
   ; final native invocation and creates none of its resources.
   LaunchRequest.{ Address Remembering InstructionPrompt }
@@ -628,10 +628,10 @@ Signal
   ; setting; the contract names no feature. A leave-out no declaration of
   ; the flow's harness holds is refused as an unknown feature.
   LeaveOut.FeatureName
-  LeaveOuts.Vector<LeaveOut>
+  LeaveOuts.⟦ LeaveOut ⟧
   ; The tool surface a metaflow declares for every launch.
   FlowKind.[ Regular Simplified ]
-  ToolSet.[ Default Explicit.Vector<String> ]
+  ToolSet.[ Default Explicit.⟦ String ⟧ ]
   ; An explicit Claude tool catalogue is admitted only from an enforcing,
   ; locally authoritative harness source. Its receipt keeps the declaration,
   ; the unavoidable fixed tools named by that harness's definition, and the
@@ -641,37 +641,37 @@ Signal
   ; never fixed tools. Unenforceable is fail-closed: unreadable, missing or
   ; extra observed tools all refuse before a provider is called, and names
   ; the harness whose enforcement could not be proved.
-  DeclaredTools.Vector<String>
-  FixedTools.Vector<String>
-  ObservedTools.Vector<String>
+  DeclaredTools.⟦ String ⟧
+  FixedTools.⟦ String ⟧
+  ObservedTools.⟦ String ⟧
   ToolCatalogObservation.{ DeclaredTools FixedTools Option<ObservedTools> }
   ToolCatalogReceipt.{ DeclaredTools FixedTools ObservedTools }
   ; A successful authorization is durably keyed to the launch it admitted;
   ; an Unenforceable refusal instead carries its possibly unreadable
   ; observation and can never be recorded as a successful receipt.
   ToolCatalogAuthorization.{ LaunchRequestId HarnessKind ToolCatalogReceipt }
-  ToolCatalogRefusal.[ Unenforceable.{ HarnessKind ToolCatalogObservation } ]
+  ToolCatalogRefusal.{ HarnessKind ToolCatalogObservation }
   ArtifactToolsAllowed.Boolean
   ; A Start's leave-outs, when it names them, replace the default its
   ; metaflow's configuration names; None takes that default.
   LaunchProfile.{ LaunchRequestId SystemModules PromptModules Remembering Address ModelName Effort Option<FlowId> HerdrSessionName Option<LeaveOuts> FlowKind ToolSet InstructionPrompt }
   TargetReceiptRequest.{ LaunchRequestId PromptSha256 }
   PromptPart.{ PromptPartText PromptSha256 }
-  FirstPromptPayload.{ FirstPromptBody PromptSha256 Vector<PromptPart> }
+  FirstPromptPayload.{ FirstPromptBody PromptSha256 ⟦ PromptPart ⟧ }
   SystemPrompt.{ SystemPromptText SystemPromptSha256 }
   ; The harness the Nexus derived for the launch's model, and the effective
   ; leave-outs: the Start's, else its metaflow's default.
   ComposedLaunch.{ LaunchProfile HarnessKind SystemPrompt FirstPromptPayload TargetReceiptRequest LeaveOuts }
   HerdrPaneBinding.{ LaunchRequestId HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId }
-  NativeLaunchIntent.{ LaunchRequestId PromptSha256 SystemPromptSha256 HarnessKind ModelName Effort Vector<PromptSha256> }
+  NativeLaunchIntent.{ LaunchRequestId PromptSha256 SystemPromptSha256 HarnessKind ModelName Effort ⟦ PromptSha256 ⟧ }
   NativeLaunchBinding.{ LaunchRequestId FlowId NativeSessionId HarnessKind HerdrPaneBinding }
   RegistrationAcknowledgement.{ LaunchRequestId FlowId NativeSessionId HerdrPaneBinding }
   NativeTranscriptCursor.{ NativeSessionId HarnessKind TranscriptDevice TranscriptInode TranscriptByteOffset TranscriptPrefixSha256 }
   NativeTranscriptAbsence.{ NativeSessionId HarnessKind TranscriptRootDevice TranscriptRootInode }
   NativeTranscriptBoundary.[ Existing.NativeTranscriptCursor
                              Absent.NativeTranscriptAbsence ]
-  PromptDeliveryIntent.{ LaunchRequestId PromptSha256 FlowId NativeSessionId HarnessKind ModelName Effort Vector<PromptSha256> PartsSubmitted StopsReported LeaveOuts HerdrPaneBinding NativeTranscriptBoundary }
-  NativeTargetReceipt.{ LaunchRequestId PromptSha256 FlowId NativeSessionId NativeTurnId ReceiptSha256 ModelName Effort Vector<PromptSha256> }
+  PromptDeliveryIntent.{ LaunchRequestId PromptSha256 FlowId NativeSessionId HarnessKind ModelName Effort ⟦ PromptSha256 ⟧ PartsSubmitted StopsReported LeaveOuts HerdrPaneBinding NativeTranscriptBoundary }
+  NativeTargetReceipt.{ LaunchRequestId PromptSha256 FlowId NativeSessionId NativeTurnId ReceiptSha256 ModelName Effort ⟦ PromptSha256 ⟧ }
   PromptDeliveryResult.[ Observed.NativeTargetReceipt
                          Ambiguous.PromptDeliveryIntent ]
   LaunchAttemptPhase.[ Reserved NativeLaunchIntentRecorded NativeBound RegistrationAcknowledged PromptIntentRecorded PromptObserved PromptAmbiguous ]
@@ -718,9 +718,9 @@ Signal
   ; SHA-256; a requested module is missing from the composed provenance;
   ; the system text exceeds one argument; or one module with its part
   ; header does not fit one message.
-  ; LeaveOutRefusal names why a Start's effective leave-outs were refused:
-  ; a leave-out the declaration of the flow's harness holds no feature for.
-  LeaveOutRefusal.[ UnknownFeature.LeaveOut ]
+  ; LeaveOutRefusal names the leave-out a Start's effective leave-outs were
+  ; refused for: one the declaration of the flow's harness holds no feature for.
+  LeaveOutRefusal.LeaveOut
   ; ModelRefusal names why a Start's model was refused: no model is
   ; configured for its Address's Model, or the configured model,
   ; which it carries, is another one. Models are compared exactly, name for
@@ -924,7 +924,7 @@ Signal
   GitBlob.String
   ArchiveDocumentPath.String
   HandoverArchiveIdentity.{ GitCommit ArchiveDocumentPath GitBlob }
-  RetirementSnapshot.{ Address Vector<HandoverGenerationKey> }
+  RetirementSnapshot.{ Address ⟦ HandoverGenerationKey ⟧ }
   ArchiveCommitted.{ HandoverGenerationKey HandoverArchiveIdentity }
   RetirementChange.[ GenerationClosed.HandoverGenerationKey
                       ArchiveCommitted
@@ -998,7 +998,7 @@ Signal
   BackgroundTaskKind.[ Shell Subagent Monitor Workflow Teammate CloudSession McpTask Other.String ]
   BackgroundTaskStatus.String
   BackgroundTask.{ BackgroundTaskId BackgroundTaskKind BackgroundTaskStatus Description }
-  BackgroundWork.Vector<BackgroundTask>
+  BackgroundWork.⟦ BackgroundTask ⟧
   NativeStop.{ Option<NativeSessionId> Option<TranscriptPath> LastAssistantMessageOption BackgroundWork }
   NativePrompt.{ Option<NativeSessionId> Option<PromptId> PromptSha256 }
   VisibleResultPayload.[ Answered.{ RequestId String }
@@ -1057,7 +1057,7 @@ Signal
             PriorDone.{ MessageSender String } ]
   ; Expand in written entry and address order; are all ordinary Send admissions.
   Sending.[ ToOne.TargetedRequest
-             ToSeveral.{ Vector<Target> SendableRequest } ]
+             ToSeveral.{ ⟦ Target ⟧ SendableRequest } ]
   Reached.[ Sent.RequestId
             Down.Address
             Refused.VisibleRefusal ]
@@ -1091,8 +1091,8 @@ Signal
                       NotSent.String ]
   SendAcceptance.{ DeliveryId RequestId DeliveryState }
   DeliverySnapshot.{ DeliveryCursor DeliveryId RequestId SentBy Address DeliveryState }
-  SendObservation.{ StoreIdentity DeliveryCursor Vector<DeliverySnapshot> }
-  DrainOutcome.{ Address DrainState.[ Delivered Held.Vector<DeliveryId> ] }
+  SendObservation.{ StoreIdentity DeliveryCursor ⟦ DeliverySnapshot ⟧ }
+  DrainOutcome.{ Address DrainState.[ Delivered Held.⟦ DeliveryId ⟧ ] }
   ; The Nexus uses this result while it admits, journals and delivers a
   ; message. It is never an ordinary Signal output.
   PrivateSendResponse.[ SendAccepted.SendAcceptance
@@ -1148,8 +1148,8 @@ Signal
   ; Later delivery events advance the cursor, never the delivery's id.
   ; A migrated entry with no faculty in the directory keeps its former address.
   FacultyDeliverySnapshot.{ DeliveryCursor DeliveryId RequestId MessageSender Target VisibleDeliveryState }
-  FacultySendObservation.{ StoreIdentity DeliveryCursor Vector<FacultyDeliverySnapshot> }
-  VisibleSendObservation.{ StoreIdentity DeliveryCursor Vector<VisibleDeliverySnapshot> }
+  FacultySendObservation.{ StoreIdentity DeliveryCursor ⟦ FacultyDeliverySnapshot ⟧ }
+  VisibleSendObservation.{ StoreIdentity DeliveryCursor ⟦ VisibleDeliverySnapshot ⟧ }
   ArchiveHold.[ AdmissionPending
                 AttemptUnfinished
                 SimplifiedReplyOpen
@@ -1162,8 +1162,8 @@ Signal
   Priority.[ HardAbrupt MiddleAbrupt Soft ]
   ; One queue that holds something, oldest first: each message as it would
   ; land in the prompt, its sender and its priority with the request.
-  Queue.{ Address Vector<VisibleNativeInput> }
-  FacultyQueue.{ Target Vector<Reading> }
+  Queue.{ Address ⟦ VisibleNativeInput ⟧ }
+  FacultyQueue.{ Target ⟦ Reading ⟧ }
   ; Why an Answer reads no answer: UnknownRequest, no request holds the id;
   ; Open, it is not answered yet; Routed, its answer went to its sender's
   ; Address; StoreRefused.

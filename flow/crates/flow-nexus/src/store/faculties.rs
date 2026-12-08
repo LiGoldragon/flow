@@ -18,8 +18,8 @@ use super::{
     TableDescriptor, TableName, WritingEngine,
 };
 use flow_ethos::{
-    Address, CodexServer, Faculty, FacultyDirectoryEntry, FacultyId, Former, Model, Registry,
-    Role, State, Target, VariantName,
+    Address, CodexServer, Faculty, FacultyDirectoryEntry, FacultyId, Former, Model, NameOrdering,
+    OpenEnumRegistering, Registry, Role, State, Target, VariantName,
 };
 use meta_signal_flow::{
     Change, ConfigurationChange, ConfigureMetaflow, ConfigureRefusal, Permaflow,
@@ -282,7 +282,7 @@ impl ReadsFaculties for FlowStore {
                     Some(declaration.named_definition(faculty))
                 })
                 .collect::<Vec<_>>();
-        definitions.sort_by(|a, b| a.faculty.0.cmp(&b.faculty.0));
+        definitions.sort_by_key(|definition| definition.faculty.0.listing_place());
         Ok(definitions)
     }
 
@@ -315,7 +315,7 @@ impl ListsFaculties for FlowStore {
             .into_iter()
             .map(|entry| entry.role)
             .collect();
-        names.sort();
+        names.sort_by_key(NameOrdering::listing_place);
         Ok(names.into_iter().map(Faculty).collect())
     }
 
@@ -326,7 +326,7 @@ impl ListsFaculties for FlowStore {
         if self.engine.current_database_marker()? != marker {
             return Err(StoreError::MetaflowReadViewChanged);
         }
-        entries.sort_by(|left, right| left.role.cmp(&right.role));
+        entries.sort_by_key(|entry| entry.role.listing_place());
         Ok(entries
             .into_iter()
             .map(|entry| signal_flow::Metaflow {
@@ -879,17 +879,20 @@ impl AddsWords for FlowStore {
         words: Vec<VariantName>,
         registers: Registers,
     ) -> Result<ConfigurationCommit, StoreError> {
-        use flow_ethos::AdditionRefusal;
+        use flow_ethos::OpenEnumRefusal;
         for word in words {
             let added = match registers {
-                Registers::Roles => settings.registry.roles.add(word),
-                Registers::Domains => settings.registry.domains.add(word),
+                Registers::Roles => settings.registry.roles.add(word.as_ref()),
+                Registers::Domains => settings.registry.domains.add(word.as_ref()),
             };
             match added {
-                Ok(()) | Err(AdditionRefusal::AlreadyAdded(_)) => {}
-                Err(AdditionRefusal::Fixed(word)) => {
+                Ok(()) | Err(OpenEnumRefusal::AlreadyAdded(_)) => {}
+                Err(OpenEnumRefusal::Fixed(_)) => {
                     return Err(ConfigureRefusal::VariantFixed(word).refused());
                 }
+                // A VariantName is well-formed, and adding refuses nothing
+                // else of a well-formed word.
+                Err(other) => unreachable!("a well-formed word was refused as {other}"),
             }
         }
         Self::write_settings(engine, tables, settings)

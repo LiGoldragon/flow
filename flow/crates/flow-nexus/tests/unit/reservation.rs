@@ -1192,7 +1192,7 @@ fn a_codex_start_naming_a_claude_leave_out_is_refused_before_reserve_or_open() {
             .nexus
             .dispatch(Input::StartProfile(launch.request())),
         Output::StartRejected(StartRejection::LeaveOutRefused(
-            signal_flow::LeaveOutRefusal::UnknownFeature(signal_flow::LeaveOut(
+            signal_flow::LeaveOutRefusal(signal_flow::LeaveOut(
                 flow_ethos::FeatureName("ClaudeMd".to_string())
             ))
         ))

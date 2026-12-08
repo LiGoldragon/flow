@@ -3,7 +3,7 @@
 ; nominal type shared by addresses, launch profiles and meta configuration.
 
 Library
-[ crate:[ Delivery Message Role ] ]
+[ crate:[ Delivery Message ] ]
 [ FlowId.String
   ; ethos-zero 16 cannot express Topic:Name yet; check camelCase at input.
   Topic.String
@@ -53,7 +53,11 @@ Library
   ; holds: First its first CodexEndpoint, Second its second.
   CodexServer.[ First Second ]
   ; A faculty is one continuing thread of work, reached by its name: its
-  ; Role carrying its Domain, as Design.System, the role first.
+  ; Role carrying its Domain, as Design.System, the role first. Both are
+  ; open enums: a word added while the Nexus runs is written as a fixed one,
+  ; as Operation.Commit, and the Nexus keeps the words it added (Registry).
+  Domain.( System )
+  Role.( Direction.Domain Design.Domain Code.Domain Audit.Domain Operation.Domain )
   Faculty.Role
   ; One faculty as the directory holds it. Its id is forged once and never
   ; changes; the Address it was declared under stays its storage key. Its
@@ -65,7 +69,7 @@ Library
   FacultyDirectoryEntry.{ FacultyId
                           Address
                           Role
-                          Former.Vector<Role>
+                          Former.⟦ Role ⟧
                           Model
                           Option<CodexServer> }
   ; A harness declares its features as configuration: each feature is a
@@ -84,8 +88,8 @@ Library
   Effect.[ Flag.String
            Environment.{ EnvironmentName EnvironmentValue }
            Setting.{ SettingName SettingValue } ]
-  Feature.{ FeatureName Vector<Effect> }
-  HarnessFeatures.{ HarnessName Vector<Feature> }
+  Feature.{ FeatureName ⟦ Effect ⟧ }
+  HarnessFeatures.{ HarnessName ⟦ Feature ⟧ }
   ; Who a queued request is from: the Address Flow resolved for its sender
   ; (the sender Address of a Deliver's Lock, the thread's metaflow of a
   ; send-tool call), Unknown for a request queued before Flow kept
@@ -102,8 +106,8 @@ Library
   ; it goes idle, its flows turned off.
   Metaflow.{ Address
              State.[ Awake.FlowId Asleep ]
-             Past.Vector<FlowId>
-             Queue.Vector<QueueEntry> }
+             Past.⟦ FlowId ⟧
+             Queue.⟦ QueueEntry ⟧ }
   ; A lock: the sender's Address, then the Address it holds, until when.
   Lock.{ Address Address Until.Integer }
   Process.{ Pid.Integer Started.Integer }
@@ -133,15 +137,15 @@ Library
   Home.String
   ControlSocketPath.String
   ModelName.String
-  CodexEndpoint.{ ClientPath Home ControlSocketPath Vector<ModelName> }
+  CodexEndpoint.{ ClientPath Home ControlSocketPath ⟦ ModelName ⟧ }
   HarnessKind.[ Codex Claude ]
   KeyName.String
   CommandSigil.String
-  InterruptKeys.Vector<KeyName>
-  SubmitKeys.Vector<KeyName>
-  HarnessProfile.{ HarnessKind Vector<CommandSigil> InterruptKeys SubmitKeys }
-  HarnessProfiles.Vector<HarnessProfile>
-  MetaAspects.Vector<Aspect>
+  InterruptKeys.⟦ KeyName ⟧
+  SubmitKeys.⟦ KeyName ⟧
+  HarnessProfile.{ HarnessKind ⟦ CommandSigil ⟧ InterruptKeys SubmitKeys }
+  HarnessProfiles.⟦ HarnessProfile ⟧
+  MetaAspects.⟦ Aspect ⟧
   MessageNexusPath.String
   MessageNexusBinary.String
   ; The Nexus configuration: its two Codex endpoints are the stable one,

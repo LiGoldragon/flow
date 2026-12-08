@@ -181,7 +181,7 @@ fn current_labels() -> [(&'static str, SchemaHash); 8] {
         ),
         (
             "flow_nexus_launch_outcomes",
-            SchemaHash::for_label("flow-nexus-launch-outcome-v12"),
+            SchemaHash::for_label("flow-nexus-launch-outcome-v13"),
         ),
         (
             "flow_nexus_ordered_replacements",
@@ -193,15 +193,15 @@ fn current_labels() -> [(&'static str, SchemaHash); 8] {
         ),
         (
             "flow_nexus_launch_claim_attempts",
-            SchemaHash::for_label("flow-nexus-launch-claim-attempt-v2"),
+            SchemaHash::for_label("flow-nexus-launch-claim-attempt-v3"),
         ),
         (
             "flow_nexus_launches_without_panes",
-            SchemaHash::for_label("flow-nexus-launch-no-pane-v2"),
+            SchemaHash::for_label("flow-nexus-launch-no-pane-v3"),
         ),
         (
             "flow_nexus_native_absences",
-            SchemaHash::for_label("flow-nexus-native-absence-v2"),
+            SchemaHash::for_label("flow-nexus-native-absence-v3"),
         ),
     ]
 }
@@ -592,16 +592,16 @@ fn a_clean_0_78_store_takes_both_steps_and_one_stamp() {
         assert_current_identities(&first_labels);
         assert_eq!(
             first_labels["flow_nexus_send_calls"],
-            SchemaHash::for_label("flow-nexus-send-call-v10"),
+            SchemaHash::for_label("flow-nexus-send-call-v11"),
             "{opener}: the 0.78 step ran"
         );
         assert_eq!(
             first_labels["flow_nexus_deliver_calls"],
-            SchemaHash::for_label("flow-nexus-deliver-call-v2")
+            SchemaHash::for_label("flow-nexus-deliver-call-v3")
         );
         assert_eq!(
             first_labels["flow_nexus_send_outcomes"],
-            SchemaHash::for_label("flow-nexus-send-outcome-v10")
+            SchemaHash::for_label("flow-nexus-send-outcome-v11")
         );
         assert!(open(&path).is_none());
         assert_eq!(

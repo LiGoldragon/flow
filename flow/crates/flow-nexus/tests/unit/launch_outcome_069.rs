@@ -63,7 +63,7 @@ fn old_rows() -> Vec<StoredLaunchOutcome> {
         S::ContextRefused(wire::ContextRefusal::ComposerRejected(
             "retained rejection text".into(),
         )),
-        S::LeaveOutRefused(wire::LeaveOutRefusal::UnknownFeature(wire::LeaveOut(
+        S::LeaveOutRefused(wire::LeaveOutRefusal(wire::LeaveOut(
             flow_ethos::FeatureName("FileTools".to_string()),
         ))),
         S::HarnessSpawnRefused(wire::HarnessSpawnRefusal {

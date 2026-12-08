@@ -995,7 +995,7 @@ fn a_start_takes_its_permaflow_s_leave_outs_and_another_harness_refuses_them() {
     assert_eq!(
         nexus.perform(Operation::Compose(profile.clone())),
         Outcome::Failed(crate::generated::operation::Failed_Data::LeaveOutRefused(
-            signal_flow::LeaveOutRefusal::UnknownFeature(signal_flow::LeaveOut(
+            signal_flow::LeaveOutRefusal(signal_flow::LeaveOut(
                 flow_ethos::FeatureName("WorkflowTool".to_string())
             ))
         ))
@@ -2696,7 +2696,15 @@ mod faculty_directory {
     }
 
     fn name(text: &str) -> Role {
-        text.parse().expect("a role carrying a domain")
+        use datom_codec::{Actualizing, Budget, Potential};
+        Potential::<Role>::from(text)
+            .actualize(&mut Budget {
+                remaining: 4096,
+                reader: protos::ReaderBudget::try_from(4096).expect("a constant reader budget"),
+                depth: 0,
+                maximum_depth: 1024,
+            })
+            .expect("a role carrying a domain")
     }
 
     fn rename(target: Target, role: Role) -> ConfigurationChange {
@@ -2916,11 +2924,18 @@ mod faculty_directory {
         assert_eq!(back.faculty_id, id);
         assert_eq!(back.role, name("Design.Trial"));
         assert_eq!(back.former.0, vec![beta.role.clone(), name("Code.Trial")]);
-        assert_eq!(
-            Role::Design(Domain::System).to_string(),
-            "Design.System",
-            "a fixed name prints as written"
-        );
+        {
+            use datom_codec::Datomizable;
+            use protos::{Compactable, Protosizable};
+            assert_eq!(
+                Role::Design(Domain::System)
+                    .datomize(vec![])
+                    .protosize()
+                    .compact(),
+                "Design.System",
+                "a fixed name prints as written"
+            );
+        }
     }
 
     fn trial(topic: &str) -> meta_signal_flow::ConfigureMetaflow {
@@ -3126,8 +3141,9 @@ mod faculty_directory {
             (listed, with_ids)
         };
         let expected = |awake: Option<&flow_ethos::FlowId>| {
+            use flow_ethos::NameOrdering;
             let mut declared = vec![(alpha.role.clone(), awake), (beta.role.clone(), None)];
-            declared.sort_by(|left, right| left.0.cmp(&right.0));
+            declared.sort_by_key(|(name, _)| name.listing_place());
             (
                 declared
                     .iter()
@@ -3405,7 +3421,15 @@ mod send_ways {
     }
 
     fn name(text: &str) -> Role {
-        text.parse().expect("a role carrying a domain")
+        use datom_codec::{Actualizing, Budget, Potential};
+        Potential::<Role>::from(text)
+            .actualize(&mut Budget {
+                remaining: 4096,
+                reader: protos::ReaderBudget::try_from(4096).expect("a constant reader budget"),
+                depth: 0,
+                maximum_depth: 1024,
+            })
+            .expect("a role carrying a domain")
     }
 
     fn stray_address() -> Address {

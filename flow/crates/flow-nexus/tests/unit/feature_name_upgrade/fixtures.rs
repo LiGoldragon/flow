@@ -122,7 +122,7 @@ pub(super) fn profiles(
     (before, now)
 }
 
-fn native_intent(request: &str, harness: flow_ethos::HarnessKind) -> current::NativeLaunchIntent {
+pub(crate) fn native_intent(request: &str, harness: flow_ethos::HarnessKind) -> current::NativeLaunchIntent {
     current::NativeLaunchIntent {
         launch_request_id: current::LaunchRequestId(request.into()),
         prompt_sha256: current::PromptSha256("prompt-sha".into()),
@@ -134,7 +134,7 @@ fn native_intent(request: &str, harness: flow_ethos::HarnessKind) -> current::Na
     }
 }
 
-fn pane(request: &str) -> current::HerdrPaneBinding {
+pub(crate) fn pane(request: &str) -> current::HerdrPaneBinding {
     current::HerdrPaneBinding {
         launch_request_id: current::LaunchRequestId(request.into()),
         herdr_session_name: current::HerdrSessionName("messaging-build".into()),
@@ -273,7 +273,7 @@ pub(super) fn needs_workflow(out: old::LeaveOut) -> old::StartRejection {
 }
 
 pub(super) fn unknown_feature(name: &str) -> current::StartRejection {
-    current::StartRejection::LeaveOutRefused(current::LeaveOutRefusal::UnknownFeature(feature(
+    current::StartRejection::LeaveOutRefused(current::LeaveOutRefusal(feature(
         name,
     )))
 }
@@ -504,14 +504,14 @@ pub(crate) struct Contents {
 /// beside the frozen ones.
 #[derive(Default, Clone, Debug, PartialEq)]
 pub(crate) struct Upgraded {
-    pub(super) configurations: Vec<StoredMetaMetaflowConfiguration>,
-    pub(super) attempts: Vec<StoredLaunchAttempt>,
-    pub(super) outcomes: Vec<StoredLaunchOutcome>,
-    pub(super) replacements: Vec<OrderedReplacement>,
-    pub(super) unbegun: Vec<UnbegunLaunch>,
-    pub(super) claims: Vec<LaunchClaimAttempt>,
-    pub(super) no_panes: Vec<LaunchNoPaneRecord>,
-    pub(super) absences: Vec<NativeAbsenceRecord>,
+    pub(crate) configurations: Vec<StoredMetaMetaflowConfiguration>,
+    pub(crate) attempts: Vec<StoredLaunchAttempt>,
+    pub(crate) outcomes: Vec<StoredLaunchOutcome>,
+    pub(crate) replacements: Vec<OrderedReplacement>,
+    pub(crate) unbegun: Vec<UnbegunLaunch>,
+    pub(crate) claims: Vec<LaunchClaimAttempt>,
+    pub(crate) no_panes: Vec<LaunchNoPaneRecord>,
+    pub(crate) absences: Vec<NativeAbsenceRecord>,
 }
 
 pub(super) fn codex_address() -> current::Address {
@@ -677,7 +677,7 @@ pub(crate) fn clean() -> (Contents, Upgraded) {
 }
 
 /// The writer a store of 0.79 or 0.78 is stamped with.
-pub(super) fn version(subversion: i64, revision: i64) -> crate::generated::memory::NexusVersion {
+pub(crate) fn version(subversion: i64, revision: i64) -> crate::generated::memory::NexusVersion {
     use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
     NexusVersion {
         major: Major(0),
@@ -687,7 +687,7 @@ pub(super) fn version(subversion: i64, revision: i64) -> crate::generated::memor
 }
 
 /// Removes the tables, from the catalog and the store.
-pub(super) fn remove_tables(path: &std::path::Path, tables: &[&str]) {
+pub(crate) fn remove_tables(path: &std::path::Path, tables: &[&str]) {
     let database = redb::Database::open(path).expect("store opens directly");
     let write = database.begin_write().expect("catalog transaction starts");
     {
@@ -802,7 +802,7 @@ pub(crate) fn plant_closed_families(path: &std::path::Path, contents: &Contents)
 }
 
 /// Stamps a planted store with the writer.
-pub(super) fn stamp(path: &std::path::Path, writer: crate::generated::memory::NexusVersion) {
+pub(crate) fn stamp(path: &std::path::Path, writer: crate::generated::memory::NexusVersion) {
     let mut engine = Engine::open(EngineOpen::new(
         path,
         SchemaVersion::new(FLOW_SCHEMA_VERSION),
@@ -824,7 +824,7 @@ pub(super) fn stamp(path: &std::path::Path, writer: crate::generated::memory::Ne
 }
 
 /// A running store as 0.79 left it, holding `contents`.
-pub(super) fn plant_0_79_store(
+pub(crate) fn plant_0_79_store(
     path: &std::path::Path,
     writer: crate::generated::memory::NexusVersion,
     contents: &Contents,

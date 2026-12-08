@@ -26,7 +26,7 @@ Library
 [ LeadsToState.[ leads_to.{ [ Option<State> ] [ Option<State> ] } ]              ; traits
   TypesCodexReport.[ codex_event.{ [ Option<Tokens> ] [ Option<Event> ] } ]
   RecordsTransitions.[ record_caused.{ [ Caused ] [ Result<Option<Transition> StoreError> ] }
-                       arrivals.{ [ Vector<Arrival> ] [ Result<Vector<TransitionWrite> StoreError> ] }
+                       arrivals.{ [ ⟦ Arrival ⟧ ] [ Result<⟦ TransitionWrite ⟧ StoreError> ] }
                        state_of.{ [ AskedFlow ] [ Result<Option<State> StoreError> ] }
                        ]
   ReportsEvents.[ claude_event.{ [ ClaudeReport ] [ Option<Event> ] }

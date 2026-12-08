@@ -77,14 +77,17 @@
 ; Record.Caused appends the transition a cause leads to, an event a harness
 ; reported among them, to its flow's record (transitions.ethos).
 ;
-; LaunchOutcome, Replacement and SeatBirth are the Memory root's record
+; LaunchOutcome, Replacement and SeatBirth are the Matrix's record
 ; types (memory.ethos), named through the Nexus crate.
+;
+; Ethos Zero 32.2.0 has no Operation root: Operation and Outcome are this
+; Library's enums, with the types they carry.
 
-Operation
+Library
 [ signal_flow:[ FlowId LaunchRequestId FlowNode CallerIdentity LaunchProfile ComposedLaunch Origin LaunchAttemptReservation HerdrPaneBinding NativeLaunchIntent NativeLaunchBinding RegistrationAcknowledgement PromptDeliveryIntent PromptDeliveryResult Launched Event Address Request QueueEntry DeliveryId ContextRefusal CompositionRefusal LeaveOutRefusal NativeSessionId HarnessSpawnRefusal NativeLaunchRefusal ReapStanding HandoverCloseRefusal ]
   meta_signal_flow:[ Root RestartRecord ]
   flow_nexus:[ LaunchOutcome Replacement SeatBirth PendingReap PendingHandover SupersededHandover LaunchedRecord ReplacedRecord Transitioned Holding Caused ] ]
-[ Compose.LaunchProfile
+[ Operation.[ Compose.LaunchProfile
   Reserve.LaunchReservation
   ParkLaunch.LaunchReservation
   Record.[ Intent.NativeLaunchIntent
@@ -153,7 +156,7 @@ Operation
   Release.FlowId
   Wake.Address
   Drain.Address ]
-[ Composed.ComposedLaunch
+  Outcome.[ Composed.ComposedLaunch
   Reserved.{ LaunchAttemptReservation Option<FlowId> }
   Recorded
   ContextWarningAdmitted.DeliveryId
@@ -168,7 +171,7 @@ Operation
   Closed
   Released
   Woken.FlowId
-  Drained.Vector<QueueEntry>
+  Drained.⟦ QueueEntry ⟧
   AwaitingReceipt.DeliveryId
   WaitingForTurn.DeliveryId
   Failed.[ CompositionRefused.CompositionRefusal
@@ -189,6 +192,8 @@ Operation
            LaunchRefused.NativeLaunchRefusal
            Restarting
            NoRecord ] ]
-[ LaunchReservation.{ ComposedLaunch Origin }
-  HarnessArguments.Vector<String>
+  LaunchReservation.{ ComposedLaunch Origin }
+  HarnessArguments.⟦ String ⟧
   PaneLaunch.{ ComposedLaunch Root HerdrPaneBinding Option<FlowId> Option<NativeSessionId> HarnessArguments } ]
+[]
+[]

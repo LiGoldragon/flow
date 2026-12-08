@@ -5,8 +5,8 @@ pub mod place;
 pub mod socket_link;
 
 pub use faculty::{
-    AddedDomain, AddedRole, AdditionRefusal, Domain, Extensible, NameRefusal, NeverAdded, Registry,
-    Role, VariantName, Variants,
+    ListingPlace, NameOrdering, NeverAdded, OpenEnum, OpenEnumAdded, OpenEnumAdding, OpenEnumRefusal, OpenEnumRegistering,
+    OpenEnumVariants, Registry, VariantName,
 };
 pub use naming::{MessageSender, Target};
 pub use generated::delivery::*;

@@ -78,13 +78,9 @@ macro_rules! project_leave_out_refusal {
             fn to_old(
                 &self,
             ) -> Result<$old::LeaveOutRefusal, $crate::retained_ordinary::ProjectionFailure> {
-                Ok(match self {
-                    current::LeaveOutRefusal::UnknownFeature(leave_out) => {
-                        $old::LeaveOutRefusal::NotForHarness(
-                            $crate::retained_ordinary::ProjectsToOld::to_old(leave_out)?,
-                        )
-                    }
-                })
+                Ok($old::LeaveOutRefusal::NotForHarness(
+                    $crate::retained_ordinary::ProjectsToOld::to_old(&self.0)?,
+                ))
             }
         }
     };
@@ -274,7 +270,25 @@ macro_rules! project_ordinary_types {
         $crate::retained_ordinary::project_type!(both; newtype $old::Title => current::Title);
         $crate::retained_ordinary::project_type!(outputs; newtype $old::Tokens => current::Tokens);
         $crate::retained_ordinary::project_type!(outputs; struct $old::ToolCatalogObservation => current::ToolCatalogObservation { declared_tools, fixed_tools, observed_tools_option });
-        $crate::retained_ordinary::project_type!(outputs; enum $old::ToolCatalogRefusal => current::ToolCatalogRefusal { unit: []; tuple: [Unenforceable]; old_only: []; cur_only: []; refused: []; });
+        // The old wire's refusal is one variant over its payload; the current
+        // one is that payload as a struct.
+        impl $crate::retained_ordinary::ProjectsToOld<$old::ToolCatalogRefusal>
+            for current::ToolCatalogRefusal
+        {
+            fn to_old(
+                &self,
+            ) -> Result<$old::ToolCatalogRefusal, $crate::retained_ordinary::ProjectionFailure>
+            {
+                Ok($old::ToolCatalogRefusal::Unenforceable($old::Unenforceable_Data {
+                    harness_kind: $crate::retained_ordinary::ProjectsToOld::to_old(
+                        &self.harness_kind,
+                    )?,
+                    tool_catalog_observation: $crate::retained_ordinary::ProjectsToOld::to_old(
+                        &self.tool_catalog_observation,
+                    )?,
+                }))
+            }
+        }
         $crate::retained_ordinary::project_type!(outputs; struct $old::ToolCatalogRefused_Data => current::ToolCatalogRefused_Data { flow_id, tool_catalog_refusal });
         $crate::retained_ordinary::project_type!(both; enum $old::ToolSet => current::ToolSet { unit: [Default]; tuple: [Explicit]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; enum $old::Touch => current::Touch { unit: [Unknown]; tuple: [Known]; old_only: []; cur_only: []; refused: []; });
@@ -287,7 +301,6 @@ macro_rules! project_ordinary_types {
         $crate::retained_ordinary::project_type!(outputs; newtype $old::TranscriptRootInode => current::TranscriptRootInode);
         $crate::retained_ordinary::project_type!(outputs; struct $old::TurnEnd => current::TurnEnd { address, harness_kind, flow_id, observed_at });
         $crate::retained_ordinary::project_type!(outputs; struct $old::UndecodableFrame => current::UndecodableFrame { flow_id_option, seat_evidence });
-        $crate::retained_ordinary::project_type!(outputs; struct $old::Unenforceable_Data => current::Unenforceable_Data { harness_kind, tool_catalog_observation });
         $crate::retained_ordinary::project_type!(outputs; enum $old::Unknown_Data => current::Unknown_Data { unit: []; tuple: [Address, Lock, FlowId, Key]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleDeliverySnapshot => current::VisibleDeliverySnapshot { request_id, delivery_cursor, visible_sender, address, visible_delivery_state });
         $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleDeliveryState => current::VisibleDeliveryState { unit: [Queued, Attempting, Uncertain, Delivered, Read, Withdrawn, Archived, Abandoned]; tuple: [Retryable, Failed]; old_only: []; cur_only: []; refused: []; });

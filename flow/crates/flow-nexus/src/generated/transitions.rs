@@ -2,8 +2,11 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
+#[rustfmt::skip]
+extern crate alloc;
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -92,37 +95,37 @@ pub struct Arrival {
 pub trait LeadsToState {
     fn leads_to(
         &self,
-        input: std::option::Option<meta_signal_flow::generated::signal::State>,
-    ) -> std::option::Option<meta_signal_flow::generated::signal::State>;
+        input: core::option::Option<meta_signal_flow::generated::signal::State>,
+    ) -> core::option::Option<meta_signal_flow::generated::signal::State>;
 }
 #[rustfmt::skip]
 pub trait TypesCodexReport {
     fn codex_event(
         &self,
-        input: std::option::Option<signal_flow::Tokens>,
-    ) -> std::option::Option<flow_nexus::generated::memory::Event>;
+        input: core::option::Option<signal_flow::Tokens>,
+    ) -> core::option::Option<flow_nexus::generated::memory::Event>;
 }
 #[rustfmt::skip]
 pub trait RecordsTransitions {
     fn record_caused(
         &self,
         input: Caused,
-    ) -> std::result::Result<
-        std::option::Option<flow_nexus::generated::memory::Transition>,
+    ) -> core::result::Result<
+        core::option::Option<flow_nexus::generated::memory::Transition>,
         flow_nexus::store::StoreError,
     >;
     fn arrivals(
         &self,
-        input: std::vec::Vec<Arrival>,
-    ) -> std::result::Result<
-        std::vec::Vec<TransitionWrite>,
+        input: alloc::vec::Vec<Arrival>,
+    ) -> core::result::Result<
+        alloc::vec::Vec<TransitionWrite>,
         flow_nexus::store::StoreError,
     >;
     fn state_of(
         &self,
         input: AskedFlow,
-    ) -> std::result::Result<
-        std::option::Option<meta_signal_flow::generated::signal::State>,
+    ) -> core::result::Result<
+        core::option::Option<meta_signal_flow::generated::signal::State>,
         flow_nexus::store::StoreError,
     >;
 }
@@ -131,7 +134,7 @@ pub trait ReportsEvents {
     fn claude_event(
         &self,
         input: ClaudeReport,
-    ) -> std::option::Option<flow_nexus::generated::memory::Event>;
+    ) -> core::option::Option<flow_nexus::generated::memory::Event>;
     fn report_event(&self, input: ReportedEvent) -> bool;
     fn report_codex(&self, input: CodexFlowReport) -> bool;
 }

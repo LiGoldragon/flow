@@ -4,12 +4,18 @@
 // among them, is written two ways, as it is stored: the rkyv bytes the engine
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
-// The goldens under tests/fixtures/pin-move/ hold both, one line per entry.
-// After the source moves to new Ethos Zero and Datom Codec pins, this test
-// names every entry whose bytes or text differ.
+// The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
+// archived-0.93.txt and datom-0.93.txt at the pins the source stands at, and
+// archived-0.92.txt and datom-0.92.txt, which are kept as the record of 0.92.
+// The tests name every entry whose bytes or text differ between the two, and
+// declare them; every row of a family the move upgrades is also read as its
+// frozen 0.92 record, upgraded and archived, and compared with its 0.93 golden.
+// The entries the corpus gained after the record of 0.92 was made are
+// recorded in archived-0.92-added.txt from the frozen 0.92 types.
 //
-// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the goldens; without it the test
-// compares every entry and fails naming every one that differs.
+// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.93 goldens and the added 0.92
+// bytes; without it the test compares every entry and fails naming every one
+// that differs.
 //
 // The module stands inside the store (see memory_bytes.rs), so the records
 // whose fields only the store sees are built from here too.
@@ -17,7 +23,7 @@
 use crate::generated::memory as m;
 use crate::generated::send_tool as st;
 use crate::generated::starter::{LaunchedRecord, ReplacedRecord};
-use datom_codec::Datomizable;
+use datom_codec::{Datomizable, OpenEnum, OpenEnumRegistering};
 use flow_ethos as fe;
 use meta_signal_flow as msf;
 use protos::{Compactable, Protosizable};
@@ -27,9 +33,17 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The pin the goldens are named for: flow-nexus 0.92.
-const GOLDEN_ARCHIVED: &str = "archived-0.92.txt";
-const GOLDEN_DATOM: &str = "datom-0.92.txt";
+/// The goldens of the pins this source stands at: flow-nexus 0.93.
+const GOLDEN_ARCHIVED: &str = "archived-0.93.txt";
+const GOLDEN_DATOM: &str = "datom-0.93.txt";
+/// The record of 0.92, kept as it was written at the old pins: what the
+/// source at 0.92 archived and printed, for the corpus it had.
+const RECORD_ARCHIVED_092: &str = "archived-0.92.txt";
+const RECORD_DATOM_092: &str = "datom-0.92.txt";
+/// The 0.92 bytes of the entries the corpus gained after the record was
+/// made, archived by the frozen 0.92 types of `refusal_shape_upgrade`, which
+/// archive as 0.92 did.
+const RECORD_ADDED_ARCHIVED_092: &str = "archived-0.92-added.txt";
 const WRITE_VARIABLE: &str = "FLOW_PIN_MOVE_CORPUS_WRITE";
 
 /// Strings that exercise the printer, in the order the corpus hands them out:
@@ -158,6 +172,9 @@ struct Entry {
     name: String,
     archived: Option<String>,
     datom: Option<String>,
+    /// The bytes 0.92 archived this row as, by the frozen 0.92 record of its
+    /// table: for a row of a family the move upgrades.
+    former: Option<String>,
 }
 
 #[derive(Default)]
@@ -176,7 +193,36 @@ impl Corpus {
             name: name.to_owned(),
             archived,
             datom,
+            former: None,
         });
+    }
+
+    /// A row of a family the move upgrades, that has bytes and no Datom
+    /// codec; its 0.92 bytes are kept beside.
+    fn row_formerly<Row: ArchivesRow + Formerly>(
+        &mut self,
+        name: &str,
+        build: impl FnOnce(&Words) -> Row,
+    ) {
+        let row = build(&Words::named(name));
+        self.add(name, Some(row.archived_hex()), None);
+        self.keep_former(&row);
+    }
+
+    /// A row of a family the move upgrades, with bytes and Datom text.
+    fn row_text_formerly<Row: ArchivesRow + Datomizable + Formerly>(
+        &mut self,
+        name: &str,
+        build: impl FnOnce(&Words) -> Row,
+    ) {
+        let row = build(&Words::named(name));
+        self.add(name, Some(row.archived_hex()), Some(row.stored_text()));
+        self.keep_former(&row);
+    }
+
+    fn keep_former<Row: Formerly>(&mut self, row: &Row) {
+        self.entries.last_mut().expect("an entry was just added").former =
+            Some(row.formerly().archived_hex());
     }
 
     /// A row that has bytes and no Datom codec.
@@ -556,10 +602,11 @@ fn configure_nexus(words: &Words) -> msf::ConfigureNexus {
 /// A role of the faculty names: the word it is added by or fixed as, and
 /// its domain's.
 fn role(role_word: &str, domain_word: &str) -> fe::Role {
-    fe::Role::new(
-        role_word.parse().expect("a role word"),
-        fe::Domain::from(domain_word.parse::<fe::VariantName>().expect("a domain word")),
+    fe::Role::named(
+        role_word,
+        fe::Domain::named(domain_word, ()).expect("a domain word"),
     )
+    .expect("a role word")
 }
 
 fn configure_metaflow(words: &Words) -> msf::ConfigureMetaflow {
@@ -702,7 +749,7 @@ fn start_rejections(words: &Words) -> Vec<(&'static str, sf::StartRejection)> {
         sf::StartRejection::OriginUnavailable,
         sf::StartRejection::AddressAwake,
         sf::StartRejection::ContextRefused(sf::ContextRefusal::ComposerRejected(words.text())),
-        sf::StartRejection::LeaveOutRefused(sf::LeaveOutRefusal::UnknownFeature(sf::LeaveOut(
+        sf::StartRejection::LeaveOutRefused(sf::LeaveOutRefusal(sf::LeaveOut(
             fe::FeatureName(words.text()),
         ))),
         sf::StartRejection::HarnessSpawnRefused(sf::HarnessSpawnRefusal {
@@ -753,14 +800,40 @@ fn start_rejections(words: &Words) -> Vec<(&'static str, sf::StartRejection)> {
 }
 
 fn tool_catalog_refusal(words: &Words) -> sf::ToolCatalogRefusal {
-    sf::ToolCatalogRefusal::Unenforceable(sf::Unenforceable_Data {
+    sf::ToolCatalogRefusal {
         harness_kind: harness_kind(words),
         tool_catalog_observation: sf::ToolCatalogObservation {
             declared_tools: sf::DeclaredTools(vec![words.text(), words.text()]),
             fixed_tools: sf::FixedTools(vec![words.text()]),
             observed_tools_option: Some(sf::ObservedTools(vec![words.text()])),
         },
-    })
+    }
+}
+
+/// The two start rejections whose archived layout the move changes: the
+/// leave-out refusal and the tool-catalog refusal each hold a type declared
+/// another way.
+const MOVED_REFUSALS: [&str; 2] = ["LeaveOutRefused", "ToolCatalogRefused"];
+
+fn moved_rejection(words: &Words, variant: &str) -> sf::StartRejection {
+    start_rejections(words)
+        .into_iter()
+        .find(|(name, _)| *name == variant)
+        .expect("the variant is built")
+        .1
+}
+
+/// A delivery state retrying after a wake refused for the moved refusal.
+fn wake_refused_state(words: &Words, variant: &str) -> sf::DeliveryState {
+    sf::DeliveryState::Retryable(sf::RetryCause::WakeRefused(moved_rejection(words, variant)))
+}
+
+fn wake_refused_acceptance(words: &Words, variant: &str) -> sf::SendAcceptance {
+    sf::SendAcceptance {
+        delivery_id: delivery_id(words),
+        request_id: request_id(words),
+        delivery_state: wake_refused_state(words, variant),
+    }
 }
 
 fn replace_rejections(words: &Words) -> Vec<(&'static str, sf::ReplaceRejection)> {
@@ -1046,7 +1119,7 @@ fn launch_tables(corpus: &mut Corpus) {
     // The stored launch outcome, one value per variant, each rejection inside
     // the variant that carries it.
     for (variant, _) in launch_outcomes(&Words::named("launch_outcomes")) {
-        corpus.row_text(&format!("launch_outcomes/{variant}"), |words| {
+        corpus.row_text_formerly(&format!("launch_outcomes/{variant}"), |words| {
             let outcome = launch_outcomes(words)
                 .into_iter()
                 .find(|(name, _)| *name == variant)
@@ -1059,7 +1132,7 @@ fn launch_tables(corpus: &mut Corpus) {
         });
     }
     for (variant, _) in start_rejections(&Words::named("launch_outcomes")) {
-        corpus.row_text(&format!("launch_outcomes/StartRejected/{variant}"), |words| {
+        corpus.row_text_formerly(&format!("launch_outcomes/StartRejected/{variant}"), |words| {
             let rejection = start_rejections(words)
                 .into_iter()
                 .find(|(name, _)| *name == variant)
@@ -1072,7 +1145,7 @@ fn launch_tables(corpus: &mut Corpus) {
         });
     }
     for (variant, _) in replace_rejections(&Words::named("launch_outcomes")) {
-        corpus.row_text(&format!("launch_outcomes/ReplaceRejected/{variant}"), |words| {
+        corpus.row_text_formerly(&format!("launch_outcomes/ReplaceRejected/{variant}"), |words| {
             let rejection = replace_rejections(words)
                 .into_iter()
                 .find(|(name, _)| *name == variant)
@@ -1176,12 +1249,24 @@ fn launch_tables(corpus: &mut Corpus) {
             ("NotClaimed", |_| ClaimAttemptPhase::NotClaimed),
         ];
         for (variant, phase) in phases {
-            corpus.row(&format!("launch_claim_attempts/{variant}"), |words| LaunchClaimAttempt {
+            corpus.row_formerly(&format!("launch_claim_attempts/{variant}"), |words| LaunchClaimAttempt {
                 request: launch_request_id(words),
                 native_session_id: native_session_id(words),
                 flows_root: words.text(),
                 phase: phase(words),
                 refusal: (variant == "NotClaimed").then(|| sf::StartRejection::AddressAwake),
+            });
+        }
+        // A claim attempt refused by each of the two refusals the move reshapes.
+        for refused in MOVED_REFUSALS {
+            corpus.row_formerly(&format!("launch_claim_attempts/{refused}"), |words| {
+                LaunchClaimAttempt {
+                    request: launch_request_id(words),
+                    native_session_id: native_session_id(words),
+                    flows_root: words.text(),
+                    phase: ClaimAttemptPhase::NotClaimed,
+                    refusal: Some(moved_rejection(words, refused)),
+                }
             });
         }
         corpus.row("launch_reservation_owners/value", |words| {
@@ -1203,7 +1288,7 @@ fn launch_tables(corpus: &mut Corpus) {
             ("AssignedElsewhere", NoPaneEvidence::AssignedElsewhere),
         ];
         for (variant, evidence) in evidence {
-            corpus.row(&format!("launches_without_panes/{variant}"), |words| LaunchNoPaneRecord {
+            corpus.row_formerly(&format!("launches_without_panes/{variant}"), |words| LaunchNoPaneRecord {
                 request: launch_request_id(words),
                 evidence,
                 intent: native_launch_intent(words),
@@ -1214,6 +1299,14 @@ fn launch_tables(corpus: &mut Corpus) {
                 rejection: sf::StartRejection::ToolCatalogRefused(tool_catalog_refusal(words)),
             });
         }
+        // Every row above holds the tool-catalog refusal; this one the other.
+        corpus.row_formerly("launches_without_panes/LeaveOutRefused", |words| LaunchNoPaneRecord {
+            request: launch_request_id(words),
+            evidence: NoPaneEvidence::InvalidRoot,
+            intent: native_launch_intent(words),
+            replacement: None,
+            rejection: moved_rejection(words, "LeaveOutRefused"),
+        });
     }
     {
         use super::super::native_absence::{NativeAbsence, NativeAbsenceRecord};
@@ -1221,13 +1314,23 @@ fn launch_tables(corpus: &mut Corpus) {
             ("ClaudeShellNotSubmitted", NativeAbsence::ClaudeShellNotSubmitted),
             ("CodexThreadNotOpened", NativeAbsence::CodexThreadNotOpened),
         ] {
-            corpus.row(&format!("native_absences/{variant}"), |words| NativeAbsenceRecord {
+            corpus.row_formerly(&format!("native_absences/{variant}"), |words| NativeAbsenceRecord {
                 request: launch_request_id(words),
                 proof,
                 intent: native_launch_intent(words),
                 pane: herdr_pane_binding(words),
                 pane_done: words.flag(),
                 rejection: sf::StartRejection::AddressAwake,
+            });
+        }
+        for refused in MOVED_REFUSALS {
+            corpus.row_formerly(&format!("native_absences/{refused}"), |words| NativeAbsenceRecord {
+                request: launch_request_id(words),
+                proof: NativeAbsence::ClaudeShellNotSubmitted,
+                intent: native_launch_intent(words),
+                pane: herdr_pane_binding(words),
+                pane_done: words.flag(),
+                rejection: moved_rejection(words, refused),
             });
         }
     }
@@ -1556,7 +1659,7 @@ fn delivery_tables(corpus: &mut Corpus) {
     };
     let target = |words: &Words| st::Target(address(words));
     for variant in ["Accepted", "LegacyUnknown", "Archived", "Kept", "Down"] {
-        corpus.row_text(&format!("send_calls/{variant}"), |words| {
+        corpus.row_text_formerly(&format!("send_calls/{variant}"), |words| {
             let outcome = match variant {
                 "Accepted" => st::SendOutcome::Accepted(st::Accepted_Data {
                     sent_by: sent_by(words),
@@ -1608,7 +1711,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         ("RequestIdDrawsCollided", |_| st::SendRefusal::RequestIdDrawsCollided),
     ];
     for (variant, refusal) in refusals {
-        corpus.row_text(&format!("send_calls/Refused/{variant}"), |words| st::SendCall {
+        corpus.row_text_formerly(&format!("send_calls/Refused/{variant}"), |words| st::SendCall {
             tool_call_key: tool_call_key(words),
             content_sha256: st::ContentSha256(words.text()),
             send_outcome: st::SendOutcome::Refused(refusal(words)),
@@ -1643,7 +1746,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         ("Kept", |words| msf::OrdinarySendOutcome::Kept(request_id(words))),
     ];
     for (variant, outcome) in outcomes {
-        corpus.row_text(&format!("send_outcomes/{variant}"), |words| m::StoredSendOutcome {
+        corpus.row_text_formerly(&format!("send_outcomes/{variant}"), |words| m::StoredSendOutcome {
             send_outcome_record: msf::SendOutcomeRecord {
                 send_outcome_id: msf::SendOutcomeId(words.text()),
                 process_option: Some(process(words)),
@@ -1658,7 +1761,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         next_cursor: m::NextCursor(words.number()),
     });
     for (variant, _) in delivery_states(&Words::named("logical_delivery_current")) {
-        corpus.row_text(&format!("logical_delivery_current/{variant}"), |words| {
+        corpus.row_text_formerly(&format!("logical_delivery_current/{variant}"), |words| {
             let state = delivery_states(words)
                 .into_iter()
                 .find(|(name, _)| *name == variant)
@@ -1671,19 +1774,19 @@ fn delivery_tables(corpus: &mut Corpus) {
             }
         });
     }
-    corpus.row_text("logical_delivery_current/Message", |words| m::CurrentLogicalDelivery {
+    corpus.row_text_formerly("logical_delivery_current/Message", |words| m::CurrentLogicalDelivery {
         delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Queued),
         archived_cursor: m::ArchivedCursor(None),
         delivery_admission: m::DeliveryAdmission::Message,
     });
-    corpus.row_text("logical_delivery_current/HistoricalUnknown", |words| {
+    corpus.row_text_formerly("logical_delivery_current/HistoricalUnknown", |words| {
         m::CurrentLogicalDelivery {
             delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Queued),
             archived_cursor: m::ArchivedCursor(None),
             delivery_admission: m::DeliveryAdmission::HistoricalUnknown,
         }
     });
-    corpus.row_text("logical_delivery_events/value", |words| m::LogicalDeliveryEvent {
+    corpus.row_text_formerly("logical_delivery_events/value", |words| m::LogicalDeliveryEvent {
         delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Read),
     });
     corpus.row_text("simplified_reply_bindings/value", |words| m::SimplifiedReplyBinding {
@@ -1747,12 +1850,65 @@ fn delivery_tables(corpus: &mut Corpus) {
         request_binding: m::RequestBinding::Scheduled,
         request_closure: m::RequestClosure::Open,
     });
-    corpus.row_text("deliver_calls/value", |words| m::DeliverCall {
+    corpus.row_text_formerly("deliver_calls/value", |words| m::DeliverCall {
         deliver_key: deliver_key(words),
         sender: m::Sender(address(words)),
         request_digest: msf::RequestDigest(words.text()),
         send_acceptance: send_acceptance(words),
     });
+    // The delivery states that hold each of the two refusals the move
+    // reshapes, in every row that embeds a delivery state.
+    for refused in MOVED_REFUSALS {
+        corpus.row_text_formerly(&format!("deliver_calls/WakeRefused/{refused}"), |words| {
+            m::DeliverCall {
+                deliver_key: deliver_key(words),
+                sender: m::Sender(address(words)),
+                request_digest: msf::RequestDigest(words.text()),
+                send_acceptance: wake_refused_acceptance(words, refused),
+            }
+        });
+        corpus.row_text_formerly(
+            &format!("send_outcomes/Accepted/WakeRefused/{refused}"),
+            |words| m::StoredSendOutcome {
+                send_outcome_record: msf::SendOutcomeRecord {
+                    send_outcome_id: msf::SendOutcomeId(words.text()),
+                    process_option: Some(process(words)),
+                    sent_by: sent_by(words),
+                    address_option: Some(address(words)),
+                    request_digest: msf::RequestDigest(words.text()),
+                    ordinary_send_outcome: msf::OrdinarySendOutcome::Accepted(
+                        wake_refused_acceptance(words, refused),
+                    ),
+                },
+            },
+        );
+        corpus.row_text_formerly(
+            &format!("send_calls/Accepted/WakeRefused/{refused}"),
+            |words| st::SendCall {
+                tool_call_key: tool_call_key(words),
+                content_sha256: st::ContentSha256(words.text()),
+                send_outcome: st::SendOutcome::Accepted(st::Accepted_Data {
+                    sent_by: sent_by(words),
+                    target: target(words),
+                    send_acceptance: wake_refused_acceptance(words, refused),
+                }),
+            },
+        );
+        corpus.row_text_formerly(
+            &format!("logical_delivery_current/Retryable/WakeRefused/{refused}"),
+            |words| m::CurrentLogicalDelivery {
+                delivery_snapshot: delivery_snapshot(words, wake_refused_state(words, refused)),
+                archived_cursor: m::ArchivedCursor(Some(sf::DeliveryCursor(words.number()))),
+                delivery_admission: m::DeliveryAdmission::Ordinary,
+            },
+        );
+        corpus.row_text_formerly(
+            &format!("logical_delivery_events/WakeRefused/{refused}"),
+            |words| m::LogicalDeliveryEvent {
+                delivery_snapshot: delivery_snapshot(words, wake_refused_state(words, refused)),
+            },
+        );
+    }
     corpus.row_text("store_identity/value", |words| m::StoredStoreIdentity {
         store_identity: sf::StoreIdentity(words.text()),
     });
@@ -2185,7 +2341,7 @@ fn faculty_records(corpus: &mut Corpus) {
         ("fixed", fe::Domain::System),
         (
             "added",
-            fe::Domain::from("Gardening".parse::<fe::VariantName>().expect("a variant name")),
+            fe::Domain::named("Gardening", ()).expect("a variant name"),
         ),
     ] {
         corpus.row_text(&format!("faculty_domain/{variant}"), |_| domain);
@@ -2195,15 +2351,15 @@ fn faculty_records(corpus: &mut Corpus) {
         let mut registry = fe::Registry::default();
         registry
             .roles
-            .add("Review".parse().expect("a role word"))
+            .add("Review")
             .expect("a role is added");
         registry
             .roles
-            .add("Audition".parse().expect("a role word"))
+            .add("Audition")
             .expect("a role is added");
         registry
             .domains
-            .add("Gardening".parse().expect("a domain word"))
+            .add("Gardening")
             .expect("a domain is added");
         registry
     };
@@ -2286,6 +2442,292 @@ fn stored_text_requests(corpus: &mut Corpus) {
             words.text(),
         )),
     });
+}
+
+// ---- the rows as Flow 0.92 archived them ----
+
+use super::super::refusal_shape_upgrade::frozen as before;
+
+/// A value of the current types as 0.92 declared it: the frozen type of
+/// `refusal_shape_upgrade` that archives as the value did at the old pins.
+/// Each match names every variant, so one added to a current type does not
+/// compile until it is placed.
+trait Formerly {
+    type Before: ArchivesRow;
+    fn formerly(&self) -> Self::Before;
+}
+
+impl Formerly for sf::StartRejection {
+    type Before = before::StartRejection092;
+    fn formerly(&self) -> Self::Before {
+        use before::StartRejection092 as Then;
+        use sf::StartRejection as Now;
+        match self {
+            Now::CompositionRefused(refusal) => Then::CompositionRefused(refusal.clone()),
+            Now::MalformedHarnessFlags(refusal) => Then::MalformedHarnessFlags(refusal.clone()),
+            Now::LaunchRequestConflict => Then::LaunchRequestConflict,
+            Now::LaunchPersistenceRefused => Then::LaunchPersistenceRefused,
+            Now::NativeLaunchRefused(refusal) => Then::NativeLaunchRefused(refusal.clone()),
+            Now::BindingRefused(refusal) => Then::BindingRefused(refusal.clone()),
+            Now::RegistrationRefused(refusal) => Then::RegistrationRefused(refusal.clone()),
+            Now::IntentPersistenceRefused => Then::IntentPersistenceRefused,
+            Now::OriginUnavailable => Then::OriginUnavailable,
+            Now::AddressAwake => Then::AddressAwake,
+            Now::ContextRefused(refusal) => Then::ContextRefused(refusal.clone()),
+            Now::LeaveOutRefused(refusal) => Then::LeaveOutRefused(
+                before::LeaveOutRefusal092::UnknownFeature(refusal.0.clone()),
+            ),
+            Now::HarnessSpawnRefused(refusal) => Then::HarnessSpawnRefused(refusal.clone()),
+            Now::ModelRefused(refusal) => Then::ModelRefused(refusal.clone()),
+            Now::Undeclared => Then::Undeclared,
+            Now::TopicRefused(topic) => Then::TopicRefused(topic.clone()),
+            Now::ToolCatalogRefused(refusal) => Then::ToolCatalogRefused(
+                before::ToolCatalogRefusal092::Unenforceable(before::Unenforceable092 {
+                    harness_kind: refusal.harness_kind.clone(),
+                    tool_catalog_observation: refusal.tool_catalog_observation.clone(),
+                }),
+            ),
+            Now::ParkedLaunchDropped => Then::ParkedLaunchDropped,
+            Now::StartRequired => Then::StartRequired,
+        }
+    }
+}
+
+impl Formerly for sf::ReplaceRejection {
+    type Before = before::ReplaceRejection092;
+    fn formerly(&self) -> Self::Before {
+        use before::ReplaceRejection092 as Then;
+        use sf::ReplaceRejection as Now;
+        match self {
+            Now::PredecessorAbsent => Then::PredecessorAbsent,
+            Now::UnknownPredecessor => Then::UnknownPredecessor,
+            Now::PredecessorStopped => Then::PredecessorStopped,
+            Now::LaunchRefused(rejection) => Then::LaunchRefused(rejection.formerly()),
+            Now::Locked => Then::Locked,
+        }
+    }
+}
+
+impl Formerly for sf::RetryCause {
+    type Before = before::RetryCause092;
+    fn formerly(&self) -> Self::Before {
+        use before::RetryCause092 as Then;
+        use sf::RetryCause as Now;
+        match self {
+            Now::HistoryAbsent => Then::HistoryAbsent,
+            Now::HandOverRefused => Then::HandOverRefused,
+            Now::OwnerResolvedAbsent => Then::OwnerResolvedAbsent,
+            Now::WakeRefused(rejection) => Then::WakeRefused(rejection.formerly()),
+        }
+    }
+}
+
+impl Formerly for sf::DeliveryState {
+    type Before = before::DeliveryState092;
+    fn formerly(&self) -> Self::Before {
+        use before::DeliveryState092 as Then;
+        use sf::DeliveryState as Now;
+        match self {
+            Now::Queued => Then::Queued,
+            Now::Attempting => Then::Attempting,
+            Now::Retryable(cause) => Then::Retryable(cause.formerly()),
+            Now::Uncertain => Then::Uncertain,
+            Now::Delivered(receipt) => Then::Delivered(receipt.clone()),
+            Now::Read => Then::Read,
+            Now::Failed(refusal) => Then::Failed(refusal.clone()),
+            Now::Withdrawn => Then::Withdrawn,
+            Now::Archived => Then::Archived,
+            Now::Abandoned => Then::Abandoned,
+        }
+    }
+}
+
+impl Formerly for sf::SendAcceptance {
+    type Before = before::SendAcceptance092;
+    fn formerly(&self) -> Self::Before {
+        before::SendAcceptance092 {
+            delivery_id: self.delivery_id.clone(),
+            request_id: self.request_id.clone(),
+            delivery_state: self.delivery_state.formerly(),
+        }
+    }
+}
+
+impl Formerly for sf::DeliverySnapshot {
+    type Before = before::DeliverySnapshot092;
+    fn formerly(&self) -> Self::Before {
+        before::DeliverySnapshot092 {
+            delivery_cursor: self.delivery_cursor.clone(),
+            delivery_id: self.delivery_id.clone(),
+            request_id: self.request_id.clone(),
+            sent_by: self.sent_by.clone(),
+            address: self.address.clone(),
+            delivery_state: self.delivery_state.formerly(),
+        }
+    }
+}
+
+impl Formerly for m::LaunchOutcome {
+    type Before = before::LaunchOutcome092;
+    fn formerly(&self) -> Self::Before {
+        use before::LaunchOutcome092 as Then;
+        use m::LaunchOutcome as Now;
+        match self {
+            Now::Started(record) => Then::Started(record.clone()),
+            Now::Replaced(record) => Then::Replaced(record.clone()),
+            Now::StartRejected(rejection) => Then::StartRejected(rejection.formerly()),
+            Now::ReplaceRejected(rejection) => Then::ReplaceRejected(rejection.formerly()),
+            Now::ReapPending(record) => Then::ReapPending(record.clone()),
+            Now::HandoverPending(record) => Then::HandoverPending(record.clone()),
+            Now::HandoverSuperseded(superseded) => Then::HandoverSuperseded(superseded.clone()),
+        }
+    }
+}
+
+impl Formerly for msf::OrdinarySendOutcome {
+    type Before = before::OrdinarySendOutcome092;
+    fn formerly(&self) -> Self::Before {
+        use before::OrdinarySendOutcome092 as Then;
+        use msf::OrdinarySendOutcome as Now;
+        match self {
+            Now::Accepted(acceptance) => Then::Accepted(acceptance.formerly()),
+            Now::Refused(refusal) => Then::Refused(refusal.clone()),
+            Now::PriorAdmission(prior) => Then::PriorAdmission(prior.clone()),
+            Now::Sent(receipt) => Then::Sent(receipt.clone()),
+            Now::Failed(failure) => Then::Failed(failure.clone()),
+            Now::Kept(request_id) => Then::Kept(request_id.clone()),
+        }
+    }
+}
+
+impl Formerly for st::SendOutcome {
+    type Before = before::SendOutcome092;
+    fn formerly(&self) -> Self::Before {
+        use before::SendOutcome092 as Then;
+        use st::SendOutcome as Now;
+        match self {
+            Now::Accepted(accepted) => Then::Accepted(before::Accepted092 {
+                sent_by: accepted.sent_by.clone(),
+                target: accepted.target.clone(),
+                send_acceptance: accepted.send_acceptance.formerly(),
+            }),
+            Now::LegacyUnknown(legacy) => Then::LegacyUnknown(legacy.clone()),
+            Now::Archived(archived) => Then::Archived(archived.clone()),
+            Now::Refused(refusal) => Then::Refused(refusal.clone()),
+            Now::Kept(kept) => Then::Kept(kept.clone()),
+            Now::Down(target) => Then::Down(target.clone()),
+        }
+    }
+}
+
+impl Formerly for m::StoredLaunchOutcome {
+    type Before = before::StoredLaunchOutcome092;
+    fn formerly(&self) -> Self::Before {
+        before::StoredLaunchOutcome092 {
+            launch_request_id: self.launch_request_id.clone(),
+            launch_outcome: self.launch_outcome.formerly(),
+        }
+    }
+}
+
+impl Formerly for super::super::launch_reservation_owner::LaunchClaimAttempt {
+    type Before = before::LaunchClaimAttempt092;
+    fn formerly(&self) -> Self::Before {
+        before::LaunchClaimAttempt092 {
+            request: self.request.clone(),
+            native_session_id: self.native_session_id.clone(),
+            flows_root: self.flows_root.clone(),
+            phase: self.phase.clone(),
+            refusal: self.refusal.as_ref().map(Formerly::formerly),
+        }
+    }
+}
+
+impl Formerly for super::super::launch_no_pane::LaunchNoPaneRecord {
+    type Before = before::LaunchNoPaneRecord092;
+    fn formerly(&self) -> Self::Before {
+        before::LaunchNoPaneRecord092 {
+            request: self.request.clone(),
+            evidence: self.evidence.clone(),
+            intent: self.intent.clone(),
+            replacement: self.replacement.clone(),
+            rejection: self.rejection.formerly(),
+        }
+    }
+}
+
+impl Formerly for super::super::native_absence::NativeAbsenceRecord {
+    type Before = before::NativeAbsenceRecord092;
+    fn formerly(&self) -> Self::Before {
+        before::NativeAbsenceRecord092 {
+            request: self.request.clone(),
+            proof: self.proof.clone(),
+            intent: self.intent.clone(),
+            pane: self.pane.clone(),
+            pane_done: self.pane_done,
+            rejection: self.rejection.formerly(),
+        }
+    }
+}
+
+impl Formerly for m::DeliverCall {
+    type Before = before::DeliverCall092;
+    fn formerly(&self) -> Self::Before {
+        before::DeliverCall092 {
+            deliver_key: self.deliver_key.clone(),
+            sender: self.sender.clone(),
+            request_digest: self.request_digest.clone(),
+            send_acceptance: self.send_acceptance.formerly(),
+        }
+    }
+}
+
+impl Formerly for m::StoredSendOutcome {
+    type Before = before::StoredSendOutcome092;
+    fn formerly(&self) -> Self::Before {
+        let record = &self.send_outcome_record;
+        before::StoredSendOutcome092 {
+            send_outcome_record: before::SendOutcomeRecord092 {
+                send_outcome_id: record.send_outcome_id.clone(),
+                process_option: record.process_option.clone(),
+                sent_by: record.sent_by.clone(),
+                address_option: record.address_option.clone(),
+                request_digest: record.request_digest.clone(),
+                ordinary_send_outcome: record.ordinary_send_outcome.formerly(),
+            },
+        }
+    }
+}
+
+impl Formerly for st::SendCall {
+    type Before = before::SendCall092;
+    fn formerly(&self) -> Self::Before {
+        before::SendCall092 {
+            tool_call_key: self.tool_call_key.clone(),
+            content_sha256: self.content_sha256.clone(),
+            send_outcome: self.send_outcome.formerly(),
+        }
+    }
+}
+
+impl Formerly for m::CurrentLogicalDelivery {
+    type Before = before::CurrentLogicalDelivery092;
+    fn formerly(&self) -> Self::Before {
+        before::CurrentLogicalDelivery092 {
+            delivery_snapshot: self.delivery_snapshot.formerly(),
+            archived_cursor: self.archived_cursor.clone(),
+            delivery_admission: self.delivery_admission.clone(),
+        }
+    }
+}
+
+impl Formerly for m::LogicalDeliveryEvent {
+    type Before = before::LogicalDeliveryEvent092;
+    fn formerly(&self) -> Self::Before {
+        before::LogicalDeliveryEvent092 {
+            delivery_snapshot: self.delivery_snapshot.formerly(),
+        }
+    }
 }
 
 // ---- the goldens ----
@@ -2374,6 +2816,18 @@ fn tables_covered(entries: &[Entry]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// The 0.92 bytes of the entries the corpus gained after the record of 0.92
+/// was made: each row of an upgraded family the record does not name, as its
+/// frozen 0.92 type archives it.
+fn added_lines(entries: &[Entry]) -> Vec<(String, String)> {
+    let recorded = read_golden(RECORD_ARCHIVED_092).expect("the record of 0.92 is kept");
+    entries
+        .iter()
+        .filter(|entry| !recorded.contains_key(&entry.name))
+        .filter_map(|entry| entry.former.clone().map(|bytes| (entry.name.clone(), bytes)))
+        .collect()
+}
+
 #[test]
 fn the_matrix_stored_at_the_pins_is_as_recorded() {
     let corpus = corpus();
@@ -2381,6 +2835,7 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
     let datom = lines_of(&corpus.entries, |entry| {
         entry.datom.as_deref().map(escaped_to_one_line)
     });
+    let added = added_lines(&corpus.entries);
     if std::env::var(WRITE_VARIABLE).as_deref() == Ok("1") {
         let directory = golden_directory();
         std::fs::create_dir_all(&directory).expect("the golden directory is made");
@@ -2388,16 +2843,266 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
             .expect("the archived golden is written");
         std::fs::write(directory.join(GOLDEN_DATOM), golden_text(&datom))
             .expect("the datom golden is written");
+        std::fs::write(directory.join(RECORD_ADDED_ARCHIVED_092), golden_text(&added))
+            .expect("the added 0.92 bytes are written");
         return;
     }
     let mut found = differences(GOLDEN_ARCHIVED, &archived);
     found.extend(differences(GOLDEN_DATOM, &datom));
+    found.extend(differences(RECORD_ADDED_ARCHIVED_092, &added));
     assert!(
         found.is_empty(),
         "{} entries differ from the recorded Matrix (set {WRITE_VARIABLE}=1 to record again):\n{}",
         found.len(),
         found.join("\n")
     );
+}
+
+/// The tables of the nine families the move upgrades.
+const UPGRADED_TABLES: [&str; 9] = [
+    "launch_outcomes",
+    "launch_claim_attempts",
+    "launches_without_panes",
+    "native_absences",
+    "deliver_calls",
+    "send_outcomes",
+    "send_calls",
+    "logical_delivery_current",
+    "logical_delivery_events",
+];
+
+/// The entries whose archived bytes the move changes, each declared: the
+/// rows that hold the leave-out refusal or the tool-catalog refusal at any
+/// depth, and the bare restart refusals, whose archived enum is one byte
+/// narrower now that its widest variant is. No other entry may differ.
+const CHANGED_BYTES: [&str; 32] = [
+    "launch_outcomes/StartRejected/LeaveOutRefused",
+    "launch_outcomes/StartRejected/ToolCatalogRefused",
+    "launch_outcomes/ReplaceRejected/LaunchRefused",
+    "launches_without_panes/InvalidRoot",
+    "launches_without_panes/RootNotUtf8",
+    "launches_without_panes/WorkspaceProcessUnstarted",
+    "launches_without_panes/AssignedElsewhere",
+    "restart_refusal/UnknownFlow",
+    "restart_refusal/NoHeldSession",
+    "restart_refusal/TranscriptAbsent",
+    "restart_refusal/Busy",
+    "restart_refusal/CloseRefused",
+    "restart_refusal/ResumeRefused",
+    "restart_refusal/Interrupted",
+    "restart_refusal/Unsupported",
+    "restart_refusal/Asleep",
+    "restart_refusal/ToolCatalogRefused",
+    // The entries the corpus gained for the move, each holding a moved refusal.
+    "launch_claim_attempts/LeaveOutRefused",
+    "launch_claim_attempts/ToolCatalogRefused",
+    "launches_without_panes/LeaveOutRefused",
+    "native_absences/LeaveOutRefused",
+    "native_absences/ToolCatalogRefused",
+    "deliver_calls/WakeRefused/LeaveOutRefused",
+    "deliver_calls/WakeRefused/ToolCatalogRefused",
+    "send_outcomes/Accepted/WakeRefused/LeaveOutRefused",
+    "send_outcomes/Accepted/WakeRefused/ToolCatalogRefused",
+    "send_calls/Accepted/WakeRefused/LeaveOutRefused",
+    "send_calls/Accepted/WakeRefused/ToolCatalogRefused",
+    "logical_delivery_current/Retryable/WakeRefused/LeaveOutRefused",
+    "logical_delivery_current/Retryable/WakeRefused/ToolCatalogRefused",
+    "logical_delivery_events/WakeRefused/LeaveOutRefused",
+    "logical_delivery_events/WakeRefused/ToolCatalogRefused",
+];
+
+/// The entries whose Datom text the move changes: the two refusals print
+/// without the variant head they had as enums.
+const CHANGED_TEXT: [&str; 4] = [
+    "launch_outcomes/StartRejected/LeaveOutRefused",
+    "launch_outcomes/StartRejected/ToolCatalogRefused",
+    "launch_outcomes/ReplaceRejected/LaunchRefused",
+    "restart_refusal/ToolCatalogRefused",
+];
+
+/// The entries the corpus gained for the move: none was in the record of 0.92.
+const ADDED_ENTRIES: [&str; 15] = [
+    "launch_claim_attempts/LeaveOutRefused",
+    "launch_claim_attempts/ToolCatalogRefused",
+    "launches_without_panes/LeaveOutRefused",
+    "native_absences/LeaveOutRefused",
+    "native_absences/ToolCatalogRefused",
+    "deliver_calls/WakeRefused/LeaveOutRefused",
+    "deliver_calls/WakeRefused/ToolCatalogRefused",
+    "send_outcomes/Accepted/WakeRefused/LeaveOutRefused",
+    "send_outcomes/Accepted/WakeRefused/ToolCatalogRefused",
+    "send_calls/Accepted/WakeRefused/LeaveOutRefused",
+    "send_calls/Accepted/WakeRefused/ToolCatalogRefused",
+    "logical_delivery_current/Retryable/WakeRefused/LeaveOutRefused",
+    "logical_delivery_current/Retryable/WakeRefused/ToolCatalogRefused",
+    "logical_delivery_events/WakeRefused/LeaveOutRefused",
+    "logical_delivery_events/WakeRefused/ToolCatalogRefused",
+];
+
+/// The 0.92 record: the bytes the source archived at the old pins, and those
+/// of the entries gained since, as the frozen 0.92 types archive them.
+fn record_092() -> BTreeMap<String, String> {
+    let mut record = read_golden(RECORD_ARCHIVED_092).expect("the record of 0.92 is kept");
+    record.extend(read_golden(RECORD_ADDED_ARCHIVED_092).expect("the added 0.92 bytes are kept"));
+    record
+}
+
+fn names(declared: &[&str]) -> std::collections::BTreeSet<String> {
+    declared.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// Every row of the nine families that the corpus holds archives, as its
+/// frozen 0.92 record, to the bytes the record of 0.92 holds for it: the
+/// frozen types are the layout 0.92 wrote, and the record is what 0.92 wrote.
+#[test]
+fn the_frozen_0_92_records_archive_every_row_as_0_92_did() {
+    let corpus = corpus();
+    let record = record_092();
+    let mut checked = 0;
+    for entry in &corpus.entries {
+        let table = entry.name.split('/').next().expect("a name has a table");
+        if !UPGRADED_TABLES.contains(&table) {
+            continue;
+        }
+        let former = entry
+            .former
+            .as_ref()
+            .unwrap_or_else(|| panic!("{} has no 0.92 form", entry.name));
+        assert_eq!(
+            record.get(&entry.name),
+            Some(former),
+            "{} archives as 0.92 did",
+            entry.name
+        );
+        checked += 1;
+    }
+    assert!(checked > 60, "the nine tables are held: {checked}");
+}
+
+/// The corpus at the move differs from the record of 0.92 in the declared
+/// entries and no other: every Role, Domain and Registry entry, the
+/// DeliverCall key and every digest are as they were, and nothing is gone.
+#[test]
+fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries() {
+    let record = record_092();
+    let now = read_golden(GOLDEN_ARCHIVED).expect("the 0.93 archived golden is recorded");
+    let differing: std::collections::BTreeSet<String> = now
+        .iter()
+        .filter(|(name, bytes)| record.get(*name).is_some_and(|before| before != *bytes))
+        .map(|(name, _)| name.clone())
+        .collect();
+    assert_eq!(differing, names(&CHANGED_BYTES), "the entries whose bytes differ");
+    let gone: Vec<&String> = record.keys().filter(|name| !now.contains_key(*name)).collect();
+    assert!(gone.is_empty(), "entries gone from the corpus: {gone:?}");
+    let base = read_golden(RECORD_ARCHIVED_092).expect("the record of 0.92 is kept");
+    let new: std::collections::BTreeSet<String> = now
+        .keys()
+        .filter(|name| !base.contains_key(*name))
+        .cloned()
+        .collect();
+    assert_eq!(new, names(&ADDED_ENTRIES), "the entries the corpus gained");
+
+    let text_before = read_golden(RECORD_DATOM_092).expect("the 0.92 datom record is kept");
+    let text_now = read_golden(GOLDEN_DATOM).expect("the 0.93 datom golden is recorded");
+    let differing_text: std::collections::BTreeSet<String> = text_now
+        .iter()
+        .filter(|(name, text)| text_before.get(*name).is_some_and(|before| before != *text))
+        .map(|(name, _)| name.clone())
+        .collect();
+    assert_eq!(differing_text, names(&CHANGED_TEXT), "the entries whose text differs");
+    let gone_text: Vec<&String> = text_before
+        .keys()
+        .filter(|name| !text_now.contains_key(*name))
+        .collect();
+    assert!(gone_text.is_empty(), "entries gone from the text: {gone_text:?}");
+    let new_text: std::collections::BTreeSet<String> = text_now
+        .keys()
+        .filter(|name| !text_before.contains_key(*name))
+        .cloned()
+        .collect();
+    let expected_new_text: std::collections::BTreeSet<String> = ADDED_ENTRIES
+        .iter()
+        .filter(|name| text_now.contains_key(**name))
+        .map(|name| (*name).to_owned())
+        .collect();
+    assert_eq!(new_text, expected_new_text, "the entries that gained text");
+    assert_eq!(new_text.len(), 10, "ten of the added entries have text");
+}
+
+fn unhexed(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
+        .collect()
+}
+
+/// One row of 0.92, read as its frozen record, upgraded as the engine
+/// upgrades it, and archived as the current record.
+fn upgraded_hex<Before, Now>(hex: &str) -> String
+where
+    Before: rkyv::Archive + sema_engine::MemoryDefinition,
+    Before::Archived: rkyv::Deserialize<Before, rkyv::api::high::HighDeserializer<rancor::Error>>
+        + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rancor::Error>>,
+    Now: sema_engine::UpgradeFrom<Before, Refusal = std::convert::Infallible> + ArchivesRow,
+{
+    let before = rkyv::from_bytes::<Before, rancor::Error>(&unhexed(hex))
+        .expect("the 0.92 bytes read as the frozen record");
+    match <Now as sema_engine::UpgradeFrom<Before>>::upgrade_from(before) {
+        sema_engine::Decision::Ready(now) => now.archived_hex(),
+        sema_engine::Decision::Refused(never) => match never {},
+    }
+}
+
+/// Every row of the nine families, read from the bytes 0.92 recorded for it
+/// as the frozen 0.92 record, upgraded and archived, is the bytes of the
+/// 0.93 golden: the upgrade turns each row of 0.92 into the row 0.93 writes.
+#[test]
+fn every_row_of_the_nine_families_upgrades_to_its_0_93_golden() {
+    use super::super::launch_no_pane::LaunchNoPaneRecord;
+    use super::super::launch_reservation_owner::LaunchClaimAttempt;
+    use super::super::native_absence::NativeAbsenceRecord;
+    let record = record_092();
+    let golden = read_golden(GOLDEN_ARCHIVED).expect("the 0.93 archived golden is recorded");
+    let mut upgraded_tables = std::collections::BTreeSet::new();
+    let mut moved = 0;
+    for (name, old_hex) in &record {
+        let table = name.split('/').next().expect("a name has a table");
+        let upgraded = match table {
+            "launch_outcomes" => upgraded_hex::<before::StoredLaunchOutcome092, m::StoredLaunchOutcome>(old_hex),
+            "launch_claim_attempts" => upgraded_hex::<before::LaunchClaimAttempt092, LaunchClaimAttempt>(old_hex),
+            "launches_without_panes" => upgraded_hex::<before::LaunchNoPaneRecord092, LaunchNoPaneRecord>(old_hex),
+            "native_absences" => upgraded_hex::<before::NativeAbsenceRecord092, NativeAbsenceRecord>(old_hex),
+            "deliver_calls" => upgraded_hex::<before::DeliverCall092, m::DeliverCall>(old_hex),
+            "send_outcomes" => upgraded_hex::<before::StoredSendOutcome092, m::StoredSendOutcome>(old_hex),
+            "send_calls" => upgraded_hex::<before::SendCall092, st::SendCall>(old_hex),
+            "logical_delivery_current" => upgraded_hex::<before::CurrentLogicalDelivery092, m::CurrentLogicalDelivery>(old_hex),
+            "logical_delivery_events" => upgraded_hex::<before::LogicalDeliveryEvent092, m::LogicalDeliveryEvent>(old_hex),
+            _ => continue,
+        };
+        assert_eq!(
+            golden.get(name),
+            Some(&upgraded),
+            "{name}: the row 0.92 wrote upgrades to the row 0.93 writes"
+        );
+        if old_hex != &upgraded {
+            moved += 1;
+        }
+        upgraded_tables.insert(table);
+    }
+    assert_eq!(
+        upgraded_tables.len(),
+        UPGRADED_TABLES.len(),
+        "every one of the nine families is held: {upgraded_tables:?}"
+    );
+    // The rows whose bytes the upgrade changes are the declared ones that are
+    // rows of these families.
+    let declared_rows = CHANGED_BYTES
+        .iter()
+        .filter(|name| {
+            UPGRADED_TABLES.contains(&name.split('/').next().expect("a name has a table"))
+        })
+        .count();
+    assert_eq!(moved, declared_rows);
 }
 
 /// The corpus holds a row of the stored type of every typed table the running

@@ -628,10 +628,14 @@ impl StagesQueueStates for FlowStore {
 
 const COUNTER_KEY: &str = "counter";
 const COUNTER_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_counter");
-const CURRENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_current");
-const EVENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_events");
-pub(super) const CURRENT_SCHEMA: &str = "flow-nexus-logical-delivery-current-v8";
-pub(super) const EVENT_SCHEMA: &str = "flow-nexus-logical-delivery-event-v7";
+pub(super) const CURRENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_current");
+pub(super) const EVENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_events");
+pub(super) const CURRENT_FAMILY: &str = "flow-nexus-logical-delivery-current";
+pub(super) const CURRENT_SCHEMA: &str = "flow-nexus-logical-delivery-current-v9";
+pub(super) const EVENT_FAMILY: &str = "flow-nexus-logical-delivery-event";
+pub(super) const EVENT_SCHEMA: &str = "flow-nexus-logical-delivery-event-v8";
+pub(super) const DELIVER_CALL_FAMILY: &str = "flow-nexus-deliver-call";
+pub(super) const DELIVER_CALL_SCHEMA: &str = "flow-nexus-deliver-call-v3";
 const SIMPLIFIED_REPLY_TABLE_NAME: TableName =
     TableName::new("flow_nexus_simplified_reply_bindings");
 pub(super) const DRY_SEAT_TABLE: &str = "flow_nexus_dry_seats";
@@ -639,7 +643,7 @@ pub(super) const DRY_SEAT_FAMILY: &str = "flow-nexus-dry-seat";
 pub(super) const DRY_SEAT_SCHEMA: &str = "flow-nexus-dry-seat-v1";
 const PURPOSE_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_purposes");
 const REQUEST_ID_TABLE_NAME: TableName = TableName::new("flow_nexus_request_ids");
-const DELIVER_CALL_TABLE_NAME: TableName = TableName::new("flow_nexus_deliver_calls");
+pub(super) const DELIVER_CALL_TABLE_NAME: TableName = TableName::new("flow_nexus_deliver_calls");
 
 /// The entropy boundary for request ids.  Production draws from the operating
 /// system; tests can replace it with a deterministic sequence without changing
@@ -745,10 +749,10 @@ impl EngineRecord for DeliverCall {
 }
 impl MemoryDefinition for DeliverCall {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-deliver-call-v2")
+        SchemaHash::for_label(DELIVER_CALL_SCHEMA)
     }
 }
 
@@ -813,7 +817,7 @@ impl EngineRecord for CurrentLogicalDelivery {
 
 impl MemoryDefinition for CurrentLogicalDelivery {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(8)
+        MemoryVersion::new(9)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(CURRENT_SCHEMA)
@@ -828,7 +832,7 @@ impl EngineRecord for LogicalDeliveryEvent {
 
 impl MemoryDefinition for LogicalDeliveryEvent {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(7)
+        MemoryVersion::new(8)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(EVENT_SCHEMA)
@@ -972,14 +976,16 @@ impl DeclaresLogicalDeliveryTables for LogicalDeliveryTables {
             ),
             current: TableDescriptor::new(
                 CURRENT_TABLE_NAME,
-                FamilyName::new("flow-nexus-logical-delivery-current"),
+                FamilyName::new(CURRENT_FAMILY),
                 CurrentLogicalDelivery::schema_hash(),
-            ),
+            )
+            .with_predecessor::<super::refusal_shape_upgrade::frozen::CurrentLogicalDelivery092>(),
             events: TableDescriptor::new(
                 EVENT_TABLE_NAME,
-                FamilyName::new("flow-nexus-logical-delivery-event"),
+                FamilyName::new(EVENT_FAMILY),
                 LogicalDeliveryEvent::schema_hash(),
-            ),
+            )
+            .with_predecessor::<super::refusal_shape_upgrade::frozen::LogicalDeliveryEvent092>(),
             simplified_replies: TableDescriptor::new(
                 SIMPLIFIED_REPLY_TABLE_NAME,
                 FamilyName::new("flow-nexus-simplified-reply-binding"),
@@ -1002,10 +1008,11 @@ impl DeclaresLogicalDeliveryTables for LogicalDeliveryTables {
             ),
             deliver_calls: TableDescriptor::new(
                 DELIVER_CALL_TABLE_NAME,
-                FamilyName::new("flow-nexus-deliver-call"),
+                FamilyName::new(DELIVER_CALL_FAMILY),
                 DeliverCall::schema_hash(),
             )
-            .with_predecessor::<super::delivery_cursor_upgrade::DeliverCallBeforeNoCursor>(),
+            .with_predecessor::<super::delivery_cursor_upgrade::DeliverCallBeforeNoCursor>()
+            .with_predecessor::<super::refusal_shape_upgrade::frozen::DeliverCall092>(),
             store_identity: TableDescriptor::new(
                 STORE_IDENTITY_TABLE_NAME,
                 FamilyName::new("flow-nexus-store-identity"),

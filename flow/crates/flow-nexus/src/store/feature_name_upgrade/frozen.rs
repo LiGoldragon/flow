@@ -123,9 +123,7 @@ impl BecomesCurrent for ordinary_0_81::LeaveOutRefusal {
     type Current = current::LeaveOutRefusal;
     fn current_record(&self) -> Result<Self::Current, Unfaithful> {
         match self {
-            Self::NotForHarness(refused) => Ok(current::LeaveOutRefusal::UnknownFeature(
-                refused.current_record()?,
-            )),
+            Self::NotForHarness(refused) => Ok(current::LeaveOutRefusal(refused.current_record()?)),
             Self::Indispensable(refused) => Err(Unfaithful::Indispensable(format!("{refused:?}"))),
             Self::NeedsWorkflowLeftOut(refused) => {
                 Err(Unfaithful::NeedsWorkflowLeftOut(format!("{refused:?}")))
@@ -156,7 +154,15 @@ impl BecomesCurrent for ordinary_0_81::StartRejection {
             Then::ModelRefused(refusal) => Now::ModelRefused(cross!(refusal)),
             Then::Undeclared => Now::Undeclared,
             Then::TopicRefused(topic) => Now::TopicRefused(cross!(topic)),
-            Then::ToolCatalogRefused(refusal) => Now::ToolCatalogRefused(cross!(refusal)),
+            // The old refusal is an enum of one variant over its payload; the
+            // current one is that payload as a struct, so it is built field by
+            // field, each field of a declaration the two pins share.
+            Then::ToolCatalogRefused(ordinary_0_81::ToolCatalogRefusal::Unenforceable(
+                refusal,
+            )) => Now::ToolCatalogRefused(current::ToolCatalogRefusal {
+                harness_kind: cross!(&refusal.harness_kind),
+                tool_catalog_observation: cross!(&refusal.tool_catalog_observation),
+            }),
             Then::ParkedLaunchDropped => Now::ParkedLaunchDropped,
             Then::StartRequired => Now::StartRequired,
         })

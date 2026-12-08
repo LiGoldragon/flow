@@ -330,7 +330,7 @@ fn an_explicit_claude_catalog_is_refused_publicly_before_any_native_effect() {
     use super::ControlsHerdrSnapshot;
     use signal_flow::{
         DeclaredTools, FixedTools, HarnessKind, ToolCatalogObservation, ToolCatalogRefusal,
-        ToolSet, Unenforceable_Data,
+        ToolSet,
     };
 
     let fixture = NexusFixture::new();
@@ -351,14 +351,14 @@ fn an_explicit_claude_catalog_is_refused_publicly_before_any_native_effect() {
     assert_eq!(
         fixture.nexus.dispatch(Input::StartProfile(explicit)),
         Output::StartRejected(StartRejection::ToolCatalogRefused(
-            ToolCatalogRefusal::Unenforceable(Unenforceable_Data {
+            ToolCatalogRefusal {
                 harness_kind: HarnessKind::Claude,
                 tool_catalog_observation: ToolCatalogObservation {
                     declared_tools: DeclaredTools(declared),
                     fixed_tools: FixedTools(vec![]),
                     observed_tools_option: None,
                 },
-            })
+            }
         ))
     );
     assert!(fixture.typed().is_none(), "no prompt reached a native pane");

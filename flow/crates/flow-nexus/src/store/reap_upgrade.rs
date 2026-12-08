@@ -53,7 +53,7 @@ mod frozen_layout {
         OriginUnavailable,
         AddressAwake,
         ContextRefused(signal_flow::ContextRefusal),
-        LeaveOutRefused(signal_flow::LeaveOutRefusal),
+        LeaveOutRefused(crate::store::refusal_shape_upgrade::frozen::LeaveOutRefusal092),
         HarnessSpawnRefused(signal_flow::HarnessSpawnRefusal),
         ModelRefused(signal_flow::ModelRefusal),
         Undeclared,

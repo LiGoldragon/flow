@@ -10,12 +10,12 @@ use signal_flow::{Address, PrivateSendResponse, Process, SentBy};
 pub(super) const COUNTER_FAMILY: &str = "flow-nexus-send-outcome-counter";
 pub(super) const COUNTER_SCHEMA: &str = "flow-nexus-send-outcome-counter-v1";
 pub(super) const OUTCOME_FAMILY: &str = "flow-nexus-send-outcome";
-pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v10";
+pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v11";
 
 const COUNTER_KEY: &str = "counter";
 const SEND_OUTCOME_COUNTER_TABLE_NAME: TableName =
     TableName::new("flow_nexus_send_outcome_counter");
-const SEND_OUTCOME_TABLE_NAME: TableName = TableName::new("flow_nexus_send_outcomes");
+pub(super) const SEND_OUTCOME_TABLE_NAME: TableName = TableName::new("flow_nexus_send_outcomes");
 
 impl EngineRecord for SendOutcomeCounter {
     fn record_key(&self) -> RecordKey {
@@ -41,7 +41,7 @@ impl EngineRecord for StoredSendOutcome {
 
 impl MemoryDefinition for StoredSendOutcome {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(10)
+        MemoryVersion::new(11)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -81,7 +81,8 @@ impl DeclaresSendOutcomeTables for SendOutcomeTables {
                 FamilyName::new(OUTCOME_FAMILY),
                 StoredSendOutcome::schema_hash(),
             )
-            .with_predecessor::<super::delivery_cursor_upgrade::StoredSendOutcomeBeforeNoCursor>(),
+            .with_predecessor::<super::delivery_cursor_upgrade::StoredSendOutcomeBeforeNoCursor>()
+            .with_predecessor::<super::refusal_shape_upgrade::frozen::StoredSendOutcome092>(),
         }
     }
 

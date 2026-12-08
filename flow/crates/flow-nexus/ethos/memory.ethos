@@ -17,7 +17,7 @@
 ; Address. Which flow an Address receives as is read from the metaflow and
 ; its AddressHold, never from an obligation.
 
-Memory
+Matrix
 [ signal_flow:[ LaunchRequestId StartRejection ReplaceRejection FlowId HerdrRoute Process NativeSessionId TranscriptPath BackgroundWork NativePrompt Address ReapStanding HandoverCloseRefusal HandoverOwner Successor ]
   flow_nexus:[ LaunchedRecord ReplacedRecord ]
   signal_flow:[ DeliveryId Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy VisibleNativeInput Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
@@ -68,7 +68,7 @@ Memory
                          Ended.Option<NativeSessionId>
                          Cleared.Option<NativeSessionId> ]
   ; One flow's durable metadata; its original key is preserved exactly.
-  FlowEvents.{ FlowId Vector<RecordedHarnessEvent> }
+  FlowEvents.{ FlowId ⟦ RecordedHarnessEvent ⟧ }
   ; The configuration Flow keeps for its meta clients, one family per kind;
   ; each row's key is written by hand beside it.
   StoredMetaNexusConfiguration.{ ConfigureNexus }
@@ -77,11 +77,11 @@ Memory
   ; One model's refresh threshold, keyed by the model's name.
   StoredMetaThresholdConfiguration.{ ConfigureThreshold }
   ; One model's measured warning policy; its native evidence is retained.
-  StoredContextWarningPolicy.{ ModelName ContextWarningLimit ContextUsageProjection Vector<WarningBoundary> }
+  StoredContextWarningPolicy.{ ModelName ContextWarningLimit ContextUsageProjection ⟦ WarningBoundary ⟧ }
   ; Installed native hooks, one explicit configuration row.
-  StoredHarnessHookEvents.Vector<HarnessHookEvent>
+  StoredHarnessHookEvents.⟦ HarnessHookEvent ⟧
   ; A flow crosses each fixed stage once; admission names its real delivery.
-  ContextWarningProgress.{ FlowId Vector<WarningStageProgress> }
+  ContextWarningProgress.{ FlowId ⟦ WarningStageProgress ⟧ }
   WarningStageProgress.{ WarningStage WarningStageState }
   WarningStageState.[ Unreached Passed Admitted.DeliveryId ]
   StoredMetaSendServerConfiguration.{ ConfigureSendServer }
@@ -188,7 +188,7 @@ Memory
   ; The lease one delivery holds on a pane, keyed by the delivery.
   PaneLease.{ TypingIdempotencyKey FlowId HerdrPaneId LeaseStep }
   ; The delivery half of the meta Configuration, one row.
-  DeliveryConfiguration.{ Vector<HarnessProfile> MetaAspects Option<MessageNexusPath> }
+  DeliveryConfiguration.{ ⟦ HarnessProfile ⟧ MetaAspects Option<MessageNexusPath> }
   ; A Deliver call answered, keyed by its DeliverKey: its sender, the digest
   ; of what it asked, and the answer a repeat gets.
   DeliverCall.{ DeliverKey Sender.Address RequestDigest SendAcceptance }
@@ -313,14 +313,14 @@ Memory
   ; their touch, the generation, the flow writing it, and the generations
   ; closed before.
   HandoverMemory.{ Address
-                   Vector<Section>
+                   ⟦ Section ⟧
                    Option<Touch>
                    HandoverGeneration
                    Option<FlowId>
-                   Vector<ClosedHandover> }
+                   ⟦ ClosedHandover ⟧ }
   ; One closed handover generation: its predecessor and successor and what
   ; it held.
-  ClosedHandover.{ HandoverGeneration Predecessor Successor Vector<Section> Option<Touch> }
+  ClosedHandover.{ HandoverGeneration Predecessor Successor ⟦ Section ⟧ Option<Touch> }
   ; The handover reminders of one generation at an Address, keyed by both:
   ; the model, when the warning window opened (Unix seconds), when the next
   ; reminder is due (the first at the opening, inclusive), how many were
@@ -411,12 +411,12 @@ Memory
   CurrentSeat.{ FlowId Option<SeatStanding> StateRevision BackgroundWork }
   ; One unfinished fresh launch per Address. The attempt owns its native
   ; progress; this record owns only the exact durable request membership.
-  FreshLaunchCohort.{ Address LaunchRequestId Vector<DeliveryId> }
+  FreshLaunchCohort.{ Address LaunchRequestId ⟦ DeliveryId ⟧ }
   ; One transition: the state entered, its cause and its moment.
   Transition.{ State Cause Moment }
   ; A flow's transitions, oldest first, keyed by its FlowId, with the
   ; Address it runs at.
-  Flow.{ FlowId Address Vector<Transition> }
+  Flow.{ FlowId Address ⟦ Transition ⟧ }
   ; The override panel's switch, one row while the Nexus is held: the
   ; moment Hold was taken. No row: the Nexus acts on its own.
   StoredHold.{ Moment }
@@ -433,3 +433,6 @@ Memory
   ; read it off the caller's connection, None when the connection showed
   ; none.
   ClosedRequest.{ RequestBinding RequestId Closer.Option<Process> } ]
+[]
+[]
+[]

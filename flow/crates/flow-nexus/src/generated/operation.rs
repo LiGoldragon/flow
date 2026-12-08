@@ -2,30 +2,11 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct LaunchReservation {
-    pub composed_launch: signal_flow::ComposedLaunch,
-    pub origin: signal_flow::Origin,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct HarnessArguments(pub std::vec::Vec<String>);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct PaneLaunch {
-    pub composed_launch: signal_flow::ComposedLaunch,
-    pub root: meta_signal_flow::Root,
-    pub herdr_pane_binding: signal_flow::HerdrPaneBinding,
-    pub flow_id_option: std::option::Option<signal_flow::FlowId>,
-    pub native_session_id_option: std::option::Option<signal_flow::NativeSessionId>,
-    pub harness_arguments: HarnessArguments,
-}
+extern crate alloc;
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -197,7 +178,7 @@ pub enum Operation {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Reserved_Data {
     pub launch_attempt_reservation: signal_flow::LaunchAttemptReservation,
-    pub flow_id_option: std::option::Option<signal_flow::FlowId>,
+    pub flow_id_option: core::option::Option<signal_flow::FlowId>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -234,15 +215,37 @@ pub enum Outcome {
     Registered(signal_flow::FlowNode),
     Started(signal_flow::Launched),
     Opened(signal_flow::HerdrPaneBinding),
-    Spawned(std::option::Option<signal_flow::NativeSessionId>),
+    Spawned(core::option::Option<signal_flow::NativeSessionId>),
     Bound(signal_flow::NativeLaunchBinding),
     Titled,
     Submitted(signal_flow::PromptDeliveryResult),
     Closed,
     Released,
     Woken(signal_flow::FlowId),
-    Drained(std::vec::Vec<signal_flow::QueueEntry>),
+    Drained(alloc::vec::Vec<signal_flow::QueueEntry>),
     AwaitingReceipt(signal_flow::DeliveryId),
     WaitingForTurn(signal_flow::DeliveryId),
     Failed(Failed_Data),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct LaunchReservation {
+    pub composed_launch: signal_flow::ComposedLaunch,
+    pub origin: signal_flow::Origin,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct HarnessArguments(pub alloc::vec::Vec<alloc::string::String>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct PaneLaunch {
+    pub composed_launch: signal_flow::ComposedLaunch,
+    pub root: meta_signal_flow::Root,
+    pub herdr_pane_binding: signal_flow::HerdrPaneBinding,
+    pub flow_id_option: core::option::Option<signal_flow::FlowId>,
+    pub native_session_id_option: core::option::Option<signal_flow::NativeSessionId>,
+    pub harness_arguments: HarnessArguments,
 }

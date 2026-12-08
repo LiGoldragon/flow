@@ -433,13 +433,13 @@ Signal
   Vetted
   Commanded.CommandOutcome
   PeerResolved.CallerIdentity
-  EventsRead.{ FlowId Vector<HarnessEventMetadata> } ; the ordered, metadata-only event history
-  QueueDeliveriesRead.{ Address Vector<VisibleQueueDelivery> }
-  SendOutcomesRead.Vector<VisibleSendOutcomeRecord>
-  LegacyArchiveObserved.Vector<VisibleLegacyArchiveEntry>
+  EventsRead.{ FlowId ⟦ HarnessEventMetadata ⟧ } ; the ordered, metadata-only event history
+  QueueDeliveriesRead.{ Address ⟦ VisibleQueueDelivery ⟧ }
+  SendOutcomesRead.⟦ VisibleSendOutcomeRecord ⟧
+  LegacyArchiveObserved.⟦ VisibleLegacyArchiveEntry ⟧
   Debugged.DebugSnapshot
   QueueDeliveryResolved.{ Address VisibleQueueDeliveryResolution }
-  Inspected.{ VisibleMetaflow Binding Vector<Lock> Vector<VisibleAttempt> Option<RestartRecord> PermaflowHold }
+  Inspected.{ VisibleMetaflow Binding ⟦ Lock ⟧ ⟦ VisibleAttempt ⟧ Option<RestartRecord> PermaflowHold }
   DeliveryDebugged.{ DeliverySnapshot Receipt.Option<NativeReceipt> ReadBy.Option<DeliveryId> }
   Rebound.Address
   Withdrawn
@@ -458,7 +458,7 @@ Signal
   PermaflowReleased.Address
   QueueDeliveryAbandoned.{ Address AbandonmentRecord }
   ParkedLaunchesReleased.ParkedLaunchRelease
-  ForceAssigned.{ FlowId Displaced.Option<FlowId> Vacated.Vector<Address> }
+  ForceAssigned.{ FlowId Displaced.Option<FlowId> Vacated.⟦ Address ⟧ }
   SocketLinkConfigured.SocketLinkChange
   SocketLinkConfiguration.SocketLinkSettings
   Registered.FlowId
@@ -492,14 +492,14 @@ Signal
   WithdrawRejected.[ UnknownAddress NotQueued ]
   RestartQueued.FlowId
   AbandonQueueDeliveryRejected.[ UnknownAttempt AlreadyFinished EmptyReason ]
-  ParkedLaunchReleaseRejected.{ Address Vector<LaunchRequestId> }
+  ParkedLaunchReleaseRejected.{ Address ⟦ LaunchRequestId ⟧ }
   ForceAssignRejected.[ UnknownAddress PaneAbsent HerdrUnavailable ModelUnconfigured ]
   SocketLinkRefused.[ NotAbsolute.Path MissingDirectory StoreRefused.StoreFailure ]
   ; Appended without moving any wire ordinal: Faculties answers it
   ; explicitly, not by ordinal pairing.
   FacultyDirectory
   HarnessDeclarations
-  PermaflowDefinitions.Vector<Permaflow>
+  PermaflowDefinitions.⟦ Permaflow ⟧
   Delivered.Faculty
   DeliveryFacultyUnknown.Faculty
   CallerOnlyAdmitted.CallerOnlyIdentity
@@ -526,7 +526,7 @@ Signal
   ; the same disposition for all. A mismatch refuses without mutation.
   ; Start authorizes the original launches; it does not receipt a native start.
   ParkedLaunchDisposition.[ Start Drop ]
-  ParkedLaunchRelease.{ Address ParkedLaunchDisposition Vector<LaunchRequestId> }
+  ParkedLaunchRelease.{ Address ParkedLaunchDisposition ⟦ LaunchRequestId ⟧ }
   PermaflowHold.[ Held Released ]                ; independent of Continuity and expiring locks
   ; The meta contract owns this read projection; Memory owns its stored form.
   StopMetadata.{                     ; a Stop's correlation and background-work metadata
@@ -545,12 +545,12 @@ Signal
   ; The process sockets are separately supplied by Library.Place; this
   ; record is not a Configure wire payload.
   ; A Nexus that does not own a Message Nexus executable carries None.
-  NexusRuntimeSettings.{ OrdinarySocketPath MetaSocketPath SourceRoot CodexEndpoint CodexEndpoint Vector<HarnessProfile> MetaAspects Option<MessageNexusPath> Option<MessageNexusBinary> Lease }
+  NexusRuntimeSettings.{ OrdinarySocketPath MetaSocketPath SourceRoot CodexEndpoint CodexEndpoint ⟦ HarnessProfile ⟧ MetaAspects Option<MessageNexusPath> Option<MessageNexusBinary> Lease }
   ; The native model a seat of one Model runs, in every aspect; a Start
   ; naming another native model for that seat is refused.
   ConfigureModel.{ Model Native.String }
   ; The exact qualified native model id and model-specific choices (never Default).
-  ModelEffortRange.{ Model Native Vector<Effort> }
+  ModelEffortRange.{ Model Native ⟦ Effort ⟧ }
   ; The refresh threshold of the flows that run one model, in tokens.
   ConfigureThreshold.{ ModelName RefreshThreshold.Integer }
   ; The model policy governing handover warning and reminder behavior.
@@ -558,7 +558,7 @@ Signal
   ; The configured guidance for an emergency successor without a handover.
   SuccessorRecoveryText.String
   ; One model's event-driven warning policy, with denominator and usage provenance.
-  ContextWarningPolicy.{ ModelName ContextWarningLimit ContextUsageProjection Vector<WarningBoundary> }
+  ContextWarningPolicy.{ ModelName ContextWarningLimit ContextUsageProjection ⟦ WarningBoundary ⟧ }
   ; A source-established native limit or an explicitly provisional policy choice.
   ContextWarningLimit.{ LimitBasis WarningTokens ContextBoundaryEvidence }
   ; NativeEffectiveLimit is a limit established by the native source;
@@ -581,7 +581,7 @@ Signal
   Path.String
   Destination.Path
   Snapshot.Integer
-  HandoverPoliciesConfiguration.[ Configured.Vector<HandoverPolicy> Unconfigured ]
+  HandoverPoliciesConfiguration.[ Configured.⟦ HandoverPolicy ⟧ Unconfigured ]
   HandoverArchiveConfiguration.[ Configured.Path Unconfigured ]
   HandoverCountConfiguration.[ Configured.Integer Unconfigured ]
   HarnessHookConfiguration.[ Configured.Path Unconfigured ]
@@ -612,7 +612,7 @@ Signal
   ; A record of the living the metaflow rests on, as a path under the
   ; records root.
   RecordPath.String
-  Records.Vector<RecordPath>
+  Records.⟦ RecordPath ⟧
   ; A permaflow's declaration, everything Flow holds about its Address: the
   ; workspace its flows run in, the leave-outs its flows start without
   ; when a Start names none (each of the harness its Model runs on), the
@@ -678,31 +678,31 @@ Signal
   ; new Memory seeds 64.
   TurnRetentionBound.Integer
   HeartbeatPeriodSeconds.Integer
-  HeartbeatRecipients.Vector<Address>
+  HeartbeatRecipients.⟦ Address ⟧
   HeartbeatConfig.{ HeartbeatPeriodSeconds HeartbeatRecipients }
   CountersRefusal.[ NotEmpty Lowered.ConfigureCounters NotRunning ]
   ; Keep the payload type distinct from the unit Input.Configuration variant.
   ConfigurationChange.[ ModelEffort
-                         Models.Vector<ConfigureModel>
-                         Thresholds.Vector<ConfigureThreshold>
-                         HandoverPolicies.Vector<HandoverPolicy>
+                         Models.⟦ ConfigureModel ⟧
+                         Thresholds.⟦ ConfigureThreshold ⟧
+                         HandoverPolicies.⟦ HandoverPolicy ⟧
                          HandoverArchive.Path
                          HandoverCount.Integer
                          PublicationDeadline.Duration
                          Nexus.ConfigureNexus
-                         SendServers.Vector<ConfigureSendServer>
-                         Metaflows.Vector<ConfigureMetaflow>
-                         HarnessFlags.Vector<ConfigureHarnessFlags>
+                         SendServers.⟦ ConfigureSendServer ⟧
+                         Metaflows.⟦ ConfigureMetaflow ⟧
+                         HarnessFlags.⟦ ConfigureHarnessFlags ⟧
                          Investigation.Address
                          DefaultMinutes.Minutes
                          Heartbeat.Option<HeartbeatConfig>
-                         ProtectedAddresses.Vector<Address>
+                         ProtectedAddresses.⟦ Address ⟧
                          Counters.ConfigureCounters
                          RequestIdDraws.DrawBound
                          AnnouncementTries.TryBound
                          HarnessHook.Path
                          ContextWarningPolicy
-                         HarnessHookEvents.Vector<HarnessHookEvent>
+                         HarnessHookEvents.⟦ HarnessHookEvent ⟧
                          PermaflowAtAddress.ConfigureMetaflow
                          HarnessProfile.HarnessProfile
                          Refresh.ConfigureThreshold
@@ -717,8 +717,8 @@ Signal
                          NextModel.{ Target Model }
                          NextCodexServer.{ Target Option<CodexServer> }
                          DefaultCodexServer.Option<CodexServer>      ; for every faculty that names none
-                         Roles.Vector<VariantName>                   ; roles added while the Nexus runs
-                         Domains.Vector<VariantName>                 ; domains added while the Nexus runs
+                         Roles.⟦ VariantName ⟧                   ; roles added while the Nexus runs
+                         Domains.⟦ VariantName ⟧                 ; domains added while the Nexus runs
                          ; One harness's feature declaration, whole, added or replaced;
                          ; Remove takes one away. Its HarnessName keys it.
                          Harness.HarnessFeatures
@@ -735,19 +735,19 @@ Signal
             Permaflow.Faculty ]
   ; Every faculty, the roles and domains added while the Nexus runs, and
   ; the Codex server of a faculty that names none.
-  FacultyDirectory.{ Directory.Vector<FacultyDirectoryEntry>
-                     AddedRoles.Vector<VariantName>
-                     AddedDomains.Vector<VariantName>
+  FacultyDirectory.{ Directory.⟦ FacultyDirectoryEntry ⟧
+                     AddedRoles.⟦ VariantName ⟧
+                     AddedDomains.⟦ VariantName ⟧
                      DefaultServer.Option<CodexServer> }
   ; Every harness's feature declaration, in the order of its name.
-  HarnessDeclarations.Vector<HarnessFeatures>
+  HarnessDeclarations.⟦ HarnessFeatures ⟧
   ; A declaration that gives a declared faculty a name other than the one
   ; it holds: the Address, the name declared and the name held. Only Rename
   ; changes a faculty's name.
   DeclaredNameDiffers.{ Address DeclaredName.Role HeldName.Role }
   ; A plain Send is never an Escape: only an Interrupt is HardAbrupt.
   PlainPriority.[ MiddleAbrupt Soft ]
-  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.Vector<ConfigureModel> ConfiguredThresholds.Vector<ConfigureThreshold> ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.Vector<ConfigureSendServer> ConfiguredMetaflows.Vector<ConfigureMetaflow> ConfiguredHarnessFlags.Vector<ConfigureHarnessFlags> ConfiguredInvestigation.Option<Address> ConfiguredDefaultMinutes.Minutes ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedAddresses.Vector<Address> ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.Vector<ContextWarningPolicy> ConfiguredHarnessHookEvents.Vector<HarnessHookEvent> SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.Vector<ModelEffort> }
+  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Address> ConfiguredDefaultMinutes.Minutes ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedAddresses.⟦ Address ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ }
   IdempotencyKey.String
   CreditId.String
   CreditSelection.[ Next
@@ -791,7 +791,7 @@ Signal
   ByteOffset.Integer
   ; A Waking is what one hand-over types: every queued input under its
   ; sender, recipient and priority, one top-level vector, oldest first.
-  Content.[ Waking.Vector<Reading>
+  Content.[ Waking.⟦ Reading ⟧
             Text.String
             Living.{ Context Verbatim } ]
   Letter.{ VisibleSender Content }
@@ -851,7 +851,7 @@ Signal
   AbandonmentRecord.{ AbandonmentCause QueueResolutionReason UnixSeconds }
   QueueDelivery.{ QueueAttemptId FlowId NativeSessionId HarnessKind QueueEvidence QueueDeliveryStanding }
   QueueRequestId.String
-  LegacyArchiveEntry.{ QueueRequestId Address QueueEvidence Vector<QueueAttemptId> }
+  LegacyArchiveEntry.{ QueueRequestId Address QueueEvidence ⟦ QueueAttemptId ⟧ }
   SendOutcomeId.String
   RequestDigest.String
   QueueEvidence.[ Logical.QueueEntry Legacy.{ SentBy Request } ]
@@ -876,7 +876,7 @@ Signal
                    Launch.LaunchAttempt
                    Reap.ReapPending
                    Handover.HandoverPending ]
-  VisibleMetaflow.{ Address MetaflowState Vector<FlowId> Vector<VisibleNativeInput> }
+  VisibleMetaflow.{ Address MetaflowState ⟦ FlowId ⟧ ⟦ VisibleNativeInput ⟧ }
   ; Operational meta replies project private routing and ledger keys away.
   ; Debug is the one explicit interface that exposes them.
   VisibleDelivery.{ InterruptWitness DeliveryGrade }
@@ -903,5 +903,5 @@ Signal
                                Failed.VisibleSendFailure ]
   VisibleSendOutcomeRecord.{ Option<Process> SentBy Option<Address> RequestDigest VisibleOrdinarySendOutcome }
   VisibleLegacyArchiveEntry.{ Address VisibleQueueEvidence }
-  DebugSnapshot.{ Address Vector<FlowId> Vector<DeliveryId> }
+  DebugSnapshot.{ Address ⟦ FlowId ⟧ ⟦ DeliveryId ⟧ }
   ]

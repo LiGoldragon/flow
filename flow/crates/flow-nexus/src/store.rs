@@ -83,6 +83,7 @@ pub(crate) mod reap_upgrade;
 pub mod recipient_retries;
 pub(crate) mod recovery_upgrade;
 pub(crate) mod refresh_caller_upgrade;
+pub(crate) mod refusal_shape_upgrade;
 pub(crate) mod registration;
 pub(crate) mod registration_role_upgrade;
 pub mod reminder;
@@ -1552,11 +1553,11 @@ impl EngineRecord for StoredLaunchOutcome {
 
 impl MemoryDefinition for StoredLaunchOutcome {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(12)
+        MemoryVersion::new(13)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-launch-outcome-v12")
+        SchemaHash::for_label("flow-nexus-launch-outcome-v13")
     }
 }
 
@@ -1723,6 +1724,8 @@ pub enum StoreError {
     FeatureNameUpgrade(String),
     #[error("0.86 registration-role Memory upgrade failed: {0}")]
     RegistrationRoleUpgrade(String),
+    #[error("0.93 refusal-shape Memory upgrade failed: {0}")]
+    RefusalShapeUpgrade(String),
     /// The store holds records that 0.80 has no faithful mapping for: the
     /// open is refused before anything is written, and the store is left as
     /// it is. Each record is named by its table and key, with the refusal
@@ -2287,6 +2290,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             &mut engine,
         )?;
         <FlowStore as registration_role_upgrade::UpgradesBeforeRegistrationRole>::upgrade_before_registration_role(
+            &mut engine,
+        )?;
+        <FlowStore as refusal_shape_upgrade::UpgradesBeforeRefusalShape>::upgrade_before_refusal_shape(
             &mut engine,
         )?;
         let state = engine.register_table(state_descriptor)?;
@@ -2906,6 +2912,9 @@ impl OpensFlowStore for FlowStore {
             &mut engine,
         )?;
         <FlowStore as registration_role_upgrade::UpgradesBeforeRegistrationRole>::upgrade_before_registration_role(
+            &mut engine,
+        )?;
+        <FlowStore as refusal_shape_upgrade::UpgradesBeforeRefusalShape>::upgrade_before_refusal_shape(
             &mut engine,
         )?;
         let flows = engine.register_table(flows_descriptor)?;
@@ -6507,7 +6516,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 "flow-nexus-logical-delivery-purpose-v2",
             ),
             "flow_nexus_request_ids" => ("flow-nexus-request-id", "flow-nexus-request-id-v1"),
-            "flow_nexus_deliver_calls" => ("flow-nexus-deliver-call", "flow-nexus-deliver-call-v2"),
+            "flow_nexus_deliver_calls" => (
+                logical_delivery::DELIVER_CALL_FAMILY,
+                logical_delivery::DELIVER_CALL_SCHEMA,
+            ),
             "flow_nexus_store_identity" => {
                 ("flow-nexus-store-identity", "flow-nexus-store-identity-v1")
             }
@@ -6720,6 +6732,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     fn is_current_flow_registration(table_key: &str, registration: &TableRegistration) -> bool {
         FlowStore::is_exact_current_flow_registration(table_key, registration)
             || FlowStore::is_before_registration_role_registration(table_key, registration)
+            || FlowStore::is_before_refusal_shape_registration(table_key, registration)
             || FlowStore::is_earlier_flow_registration(table_key, registration)
     }
 
@@ -6775,6 +6788,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     ) -> bool {
         let identity = registration.identity();
         <FlowStore as registration_role_upgrade::NamesIdentityBeforeRegistrationRole>::identity_before_registration_role(
+            table_key,
+        )
+        .is_some_and(|(family, schema_hash)| {
+            identity.table_name() == table_key
+                && identity.family().as_str() == family
+                && identity.schema_hash() == schema_hash
+        })
+    }
+
+    /// A family registration under the identity 0.92 gave it, with the
+    /// refusals one-variant enums: 0.93 upgrades it on open.
+    fn is_before_refusal_shape_registration(
+        table_key: &str,
+        registration: &TableRegistration,
+    ) -> bool {
+        let identity = registration.identity();
+        <FlowStore as refusal_shape_upgrade::NamesIdentityBeforeRefusalShape>::identity_before_refusal_shape(
             table_key,
         )
         .is_some_and(|(family, schema_hash)| {
@@ -7124,6 +7154,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             no_cursor_families,
             feature_name_families,
             registration_role_families,
+            refusal_shape_families,
             role_table_present,
         ) = {
             let catalog = read
@@ -7137,6 +7168,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let mut no_cursor_families = Vec::new();
             let mut feature_name_families = Vec::new();
             let mut registration_role_families = Vec::new();
+            let mut refusal_shape_families = Vec::new();
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
                 let (table_key, bytes) = entry.map_err(|error| reject(error.to_string()))?;
                 let table_key = table_key.value();
@@ -7166,6 +7198,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 } else if FlowStore::is_before_registration_role_registration(table_key, &registration)
                 {
                     registration_role_families.push(table_key.to_owned());
+                } else if FlowStore::is_before_refusal_shape_registration(table_key, &registration)
+                {
+                    refusal_shape_families.push(table_key.to_owned());
                 } else if FlowStore::is_earlier_flow_registration(table_key, &registration) {
                     earlier_families.push(table_key.to_owned());
                 }
@@ -7232,6 +7267,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 no_cursor_families,
                 feature_name_families,
                 registration_role_families,
+                refusal_shape_families,
                 registered_tables.contains(FLOW_ROLE_TABLE_NAME.as_str()),
             )
         };
@@ -7287,7 +7323,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_before_registration_role = writer
             .as_ref()
             .is_some_and(registration_role_upgrade::WroteBeforeRegistrationRole::wrote_before_registration_role);
+        let wrote_before_refusal_shape = writer
+            .as_ref()
+            .is_some_and(refusal_shape_upgrade::WroteBeforeRefusalShape::wrote_before_refusal_shape);
         if !wrote_before_registration_role && !wrote_before_unregistration && !wrote_before_caller_only && !wrote_closed_leave_outs
+            && !wrote_before_refusal_shape
             && !writer
                 .as_ref()
                 .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
@@ -7311,6 +7351,15 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             }
         } else {
             earlier_families.extend(registration_role_families);
+        }
+        // A family under the identity 0.92 gave it is upgraded on open for
+        // every writer this guard admits but one of this format, whose stamp
+        // says every family is current.
+        if writer
+            .as_ref()
+            .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
+        {
+            earlier_families.extend(refusal_shape_families);
         }
         // A store of this format holds every family under its current
         // identity: one under an earlier identity is refused, read-only,
@@ -11402,6 +11451,22 @@ mod tests {
             use super::feature_name_upgrade::NamesIdentityBeforeFeatureNames as _;
             let (family, schema_hash) = FlowStore::identity_before_feature_names(table)
                 .expect("the walk names this table's 0.79 identity");
+            identities.push((table, family, schema_hash));
+        }
+        for table in [
+            "flow_nexus_launch_outcomes",
+            "flow_nexus_launch_claim_attempts",
+            "flow_nexus_launches_without_panes",
+            "flow_nexus_native_absences",
+            "flow_nexus_deliver_calls",
+            "flow_nexus_send_outcomes",
+            "flow_nexus_send_calls",
+            "flow_nexus_logical_delivery_current",
+            "flow_nexus_logical_delivery_events",
+        ] {
+            use super::refusal_shape_upgrade::NamesIdentityBeforeRefusalShape as _;
+            let (family, schema_hash) = FlowStore::identity_before_refusal_shape(table)
+                .expect("the walk names this table's 0.92 identity");
             identities.push((table, family, schema_hash));
         }
         identities

@@ -43,7 +43,7 @@ Emission
                         WaitForPaneOutput.{ HerdrPaneId OutputMatch.String OutputSource LineCount Milliseconds }
                         RenamePane.{ HerdrPaneId Label }
                         ReportPaneMetadata.{ HerdrPaneId DisplayAgent.String }
-                        SendKeys.{ HerdrPaneId Vector<KeyName> }
+                        SendKeys.{ HerdrPaneId ⟦ KeyName ⟧ }
                         CreateWorkspace.{ WorkingDirectory.String LaunchRequestId Focus.[ Focused Unfocused ] }
                         RenameWorkspace.{ HerdrWorkspaceId Label }
                         GetWorkspace.HerdrWorkspaceId
@@ -66,7 +66,7 @@ Emission
   AgentTarget.[ Pane.HerdrPaneId Agent.HerdrAgentName ]
   AgentStatus.[ Working Idle Done Blocked ]
   ; Wait until the agent shows any of these states, or the time passes.
-  AgentWait.{ Vector<AgentStatus> Milliseconds }
+  AgentWait.{ ⟦ AgentStatus ⟧ Milliseconds }
   CodexExecutable.String
   ; The harness's own command line, as Herdr types it into the pane after
   ; the program.
@@ -82,7 +82,7 @@ Emission
   ; arguments, and the opened thread it resumes.
   CodexCommandLine.{ CodexSocket.String ModelName Effort LeanStart ConfiguredHarnessArguments Option<NativeSessionId> }
   ; The arguments the configuration adds, as a person wrote them.
-  ConfiguredHarnessArguments.Vector<String>
+  ConfiguredHarnessArguments.⟦ String ⟧
   ; Optional place data for the two fixed Flow MCP processes of a fresh launch.
   McpServerName.String
   McpSocketPath.String

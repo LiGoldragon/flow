@@ -998,6 +998,13 @@ fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
     reads_the_id_as_the_cursor!(signal_flow_079);
 }
 
+/// The Ethos text of signal-flow 0.85.0 and of meta-signal-flow 0.134.0, the
+/// last contracts that wrote vectors `Vector<T>`, frozen. The seams below
+/// were measured against them; the current contracts write `⟦ T ⟧`, which
+/// would make every vector line a seam of its own.
+const SIGNAL_FLOW_0_85_ETHOS: &str = include_str!("fixtures/signal-flow-0.85.ethos");
+const META_SIGNAL_FLOW_0_134_ETHOS: &str = include_str!("fixtures/meta-signal-flow-0.134.ethos");
+
 /// The declarations of an Ethos text, one per line with its comment dropped,
 /// each as many times as it is written.
 fn ethos_declarations(text: &str) -> std::collections::BTreeMap<String, usize> {
@@ -1031,7 +1038,7 @@ fn written_beyond(text: &str, other: &str) -> Vec<String> {
 #[test]
 fn the_signal_flow_0_81_and_current_declarations_differ_only_at_known_seams() {
     assert_eq!(
-        written_beyond(signal_flow_081::ETHOS, signal_flow::ETHOS),
+        written_beyond(signal_flow_081::ETHOS, SIGNAL_FLOW_0_85_ETHOS),
         [
             "DeliveriesObserved.VisibleSendObservation",
             "LeaveOut.[ ClaudeAiConnectors ConfiguredMcpServers AgentTool ExplorePlanAgents FileTools \
@@ -1055,7 +1062,7 @@ fn the_signal_flow_0_81_and_current_declarations_differ_only_at_known_seams() {
         ]
     );
     assert_eq!(
-        written_beyond(signal_flow::ETHOS, signal_flow_081::ETHOS),
+        written_beyond(SIGNAL_FLOW_0_85_ETHOS, signal_flow_081::ETHOS),
         [
             "DeliveriesObserved.FacultySendObservation",
             "DeliveriesObservedAtAddresses.VisibleSendObservation",
@@ -1137,7 +1144,7 @@ fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
     use ::retained_meta_118 as old;
 
     assert_eq!(
-        written_beyond(old::ETHOS, meta_signal_flow::ETHOS),
+        written_beyond(old::ETHOS, META_SIGNAL_FLOW_0_134_ETHOS),
         [
             "Amend.{ Address Change }",
             "CodexToolGroup",
@@ -1176,7 +1183,7 @@ fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
         ]
     );
     assert_eq!(
-        written_beyond(meta_signal_flow::ETHOS, old::ETHOS),
+        written_beyond(META_SIGNAL_FLOW_0_134_ETHOS, old::ETHOS),
         [
             "AdmitCallerOnly.CallerOnlyIdentity",
             "AlreadyNamed.CallerOnlyIdentity",
@@ -2034,7 +2041,7 @@ fn the_real_0_78_4_ordinary_leave_out_bytes_read_as_current_names_and_current_re
     };
     let rejected = |name: &str| {
         Output::StartRejected(StartRejection::LeaveOutRefused(
-            signal_flow::LeaveOutRefusal::UnknownFeature(leave_out_named(name)),
+            signal_flow::LeaveOutRefusal(leave_out_named(name)),
         ))
     };
     // An unknown Codex feature is the old wire's refusal of a leave-out of
@@ -2067,7 +2074,7 @@ fn the_real_0_78_4_ordinary_leave_out_bytes_read_as_current_names_and_current_re
         },
         visible_delivery_state: signal_flow::VisibleDeliveryState::Retryable(
             signal_flow::RetryCause::WakeRefused(StartRejection::LeaveOutRefused(
-                signal_flow::LeaveOutRefusal::UnknownFeature(leave_out_named("Permissions")),
+                signal_flow::LeaveOutRefusal(leave_out_named("Permissions")),
             )),
         ),
     });
@@ -2107,7 +2114,7 @@ fn the_real_0_78_4_ordinary_leave_out_bytes_read_as_current_names_and_current_re
         !matches!(
             rkyv::from_bytes::<Output, Error>(&indispensable),
             Ok(Output::StartRejected(StartRejection::LeaveOutRefused(
-                signal_flow::LeaveOutRefusal::UnknownFeature(name)
+                signal_flow::LeaveOutRefusal(name)
             ))) if name == leave_out_named("AgentTool")
         ),
         "the old Indispensable is not read as the current unknown feature"
@@ -2393,7 +2400,7 @@ fn every_ordinary_0_81_output_that_reaches_a_leave_out_is_projected_to_the_old_w
     let current = leave_out_bearing_outputs!(
         signal_flow,
         pinned_leave_out_names(),
-        StartRejection::LeaveOutRefused(signal_flow::LeaveOutRefusal::UnknownFeature(
+        StartRejection::LeaveOutRefused(signal_flow::LeaveOutRefusal(
             leave_out_named("Permissions")
         )),
         [SendsObservedAtAddresses, DeliveriesObservedAtAddresses, SendsSnapshottedAtAddresses,
@@ -2423,7 +2430,7 @@ fn every_ordinary_0_81_output_that_reaches_a_leave_out_is_projected_to_the_old_w
     }
     // A current feature the old wire has no word for is no reply.
     let undeclared = Output::StartRejected(StartRejection::LeaveOutRefused(
-        signal_flow::LeaveOutRefusal::UnknownFeature(leave_out_named("Brand")),
+        signal_flow::LeaveOutRefusal(leave_out_named("Brand")),
     ));
     assert_eq!(
         undeclared.output_081(),

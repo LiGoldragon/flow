@@ -388,11 +388,13 @@ mod tests {
         };
         let rows: Vec<_> = (0..31)
             .map(|index| ConfigureMetaflow {
-                role: flow_ethos::Role::Code(flow_ethos::Domain::from(
-                    format!("Printer{index}")
-                        .parse::<flow_ethos::VariantName>()
-                        .unwrap(),
-                )),
+                role: flow_ethos::Role::Code(
+                    <flow_ethos::Domain as flow_ethos::OpenEnum>::named(
+                        &format!("Printer{index}"),
+                        (),
+                    )
+                    .unwrap(),
+                ),
                 effort: meta_signal_flow::Effort::Default,
                 root_option: None,
                 leave_outs: signal_flow::LeaveOuts(match index % 2 {

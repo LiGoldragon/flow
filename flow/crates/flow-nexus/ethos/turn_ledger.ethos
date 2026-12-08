@@ -36,7 +36,7 @@ Library
   SeenLetter.{ CodexTurnId CodexItemId PayloadText }    ; a userMessage item whose only content is one text
   CutItem.[ Running.WorkItem Ended.WorkItem ]
   BackgroundTerminal.{ CodexItemId UnifiedExecProcessId }
-  ThreadCut.{ Vector<TurnReport> Vector<SeenLetter> Vector<CutItem> }   ; the newest turn, its letters and its work items
+  ThreadCut.{ ⟦ TurnReport ⟧ ⟦ SeenLetter ⟧ ⟦ CutItem ⟧ }   ; the newest turn, its letters and its work items
   LedgerEvidence.[ Unestablished                        ; no cut of the open subscription has been applied
                    Established ]                        ; a cut was applied and its subscription is open
   LedgerEvent.[ TurnOpened.CodexTurnId                  ; turn/started, or turn/start's answer in progress
@@ -48,18 +48,18 @@ Library
                 LetterReceived.{ QueueAttemptId CodexTurnId }   ; the queue recorded the letter's receipt in that turn
                 LetterSettled.QueueAttemptId            ; the queue settled the attempt with no receipt
                 Cut.ThreadCut                           ; the subscribing thread/resume answer
-                BackgroundTerminals.Vector<BackgroundTerminal>  ; thread/backgroundTerminals/list after a cut
+                BackgroundTerminals.⟦ BackgroundTerminal ⟧  ; thread/backgroundTerminals/list after a cut
                 SubscriptionEnded                       ; the subscribing connection closed
                 ThreadClosed ]                          ; thread/closed
   ThreadStanding.[ AtRest                               ; Established; no open turn, item or pending letter
-                   Working.Vector<CodexTurnId>
-                   LetterAwaited.Vector<QueueAttemptId>
-                   ItemsOrphaned.Vector<CodexItemId>    ; the thread closed with process-backed items not seen ending
-                   ItemsRunning.Vector<CodexItemId>     ; no turn open; process-backed items still running
+                   Working.⟦ CodexTurnId ⟧
+                   LetterAwaited.⟦ QueueAttemptId ⟧
+                   ItemsOrphaned.⟦ CodexItemId ⟧    ; the thread closed with process-backed items not seen ending
+                   ItemsRunning.⟦ CodexItemId ⟧     ; no turn open; process-backed items still running
                    Unreconciled ]                       ; no cut since the subscription, or a fact below the watermark
   LedgerReading.{ ThreadStanding
                   RestReached.Boolean                   ; this event stepped the thread into AtRest
-                  TurnsEnded.Vector<CodexTurnId>        ; turns this event ended for the first time
+                  TurnsEnded.⟦ CodexTurnId ⟧        ; turns this event ended for the first time
                   Reconcile.Boolean                     ; Flow is to take a new cut
                   RetentionExceeded.Option<CodexTurnId> } ]
 []

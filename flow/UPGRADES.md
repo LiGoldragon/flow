@@ -1,3 +1,25 @@
+# Flow 0.93.0: the Matrix moves to Ethos Zero 32.4.0
+
+Ethos Zero 32.4.0 declares the leave-out refusal and the tool-catalog
+refusal as structs, where 0.92 declared each as an enum of one variant
+(`UnknownFeature`, `Unenforceable`). A start rejection that holds either, at
+any depth, archives one byte narrower, so nine stored families change
+layout. On open, each is read as 0.92 wrote it and upgraded, every row and
+every field kept: the launch outcomes (`flow-nexus-launch-outcome-v13`), the
+launch claim attempts (`-v3`), the launches without panes (`-v3`), the native
+absences (`-v3`), the deliver calls (`-v3`), the ordinary Send outcomes
+(`-v11`), the send tool's calls (`-v11`), and the logical deliveries' current
+rows (`-v9`) and events (`-v8`). A row that holds neither refusal archives
+to the bytes it had; only the identity moves.
+
+The writers 0.78, 0.79, 0.80, 0.81, 0.86 and 0.92 are opened: a store of 0.78
+or 0.79 takes its own steps first, each family straight to its current
+identity, and this one after them, for the families it holds at their 0.92
+identities. A store stamped 0.93 that holds a family under its 0.92 identity
+is refused before any write, as every family under an earlier identity is.
+0.82 to 0.85 and 0.87 to 0.91 stay refused. The stored Datom texts, the Deliver call
+key and the request digests are as they were.
+
 # Flow 0.92.0: visitor registration and online export
 
 An owner may register a corroborated running seat as a visitor on the

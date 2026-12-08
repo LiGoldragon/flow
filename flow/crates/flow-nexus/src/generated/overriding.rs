@@ -2,8 +2,11 @@
     dead_code,
     non_camel_case_types,
     non_snake_case,
+    unused_extern_crates,
     clippy::type_complexity
 )]
+#[rustfmt::skip]
+extern crate alloc;
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -42,7 +45,7 @@ pub enum AddressLease {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct CodexThread(pub String);
+pub struct CodexThread(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -51,8 +54,8 @@ pub enum TurnInterruption {
     Interrupted,
     PaneUnreadable,
     KeysRefused,
-    AppServerRefused(String),
-    StoreRefused(String),
+    AppServerRefused(alloc::string::String),
+    StoreRefused(alloc::string::String),
 }
 #[rustfmt::skip]
 pub trait Addressed {
@@ -73,41 +76,41 @@ pub trait RemembersOverrides {
     fn record_transition(
         &self,
         input: Transitioned,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
     fn transitions(
         &self,
-    ) -> std::result::Result<
-        std::vec::Vec<flow_nexus::generated::memory::Flow>,
+    ) -> core::result::Result<
+        alloc::vec::Vec<flow_nexus::generated::memory::Flow>,
         flow_nexus::store::StoreError,
     >;
-    fn holding(&self) -> std::result::Result<Holding, flow_nexus::store::StoreError>;
+    fn holding(&self) -> core::result::Result<Holding, flow_nexus::store::StoreError>;
     fn switch(
         &self,
         input: Holding,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
     fn permaflow_held<N: Addressed>(
         &self,
         input: N,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
     fn hold_permaflow<N: Addressed>(
         &self,
         input: N,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
     fn release_permaflow<N: Addressed>(
         &self,
         input: N,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
     fn forget_flow(
         &self,
         input: Transitioned,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
     fn seat(
         &self,
         input: Subject,
-    ) -> std::result::Result<std::option::Option<Seat>, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<core::option::Option<Seat>, flow_nexus::store::StoreError>;
     fn seats(
         &self,
-    ) -> std::result::Result<std::vec::Vec<Seat>, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<alloc::vec::Vec<Seat>, flow_nexus::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait HeedsOverrides {
@@ -116,22 +119,22 @@ pub trait HeedsOverrides {
     fn state_now(
         &self,
         input: Seat,
-    ) -> std::option::Option<meta_signal_flow::generated::signal::State>;
+    ) -> core::option::Option<meta_signal_flow::generated::signal::State>;
     fn seat_named(
         &self,
         input: Subject,
-    ) -> std::result::Result<Seat, meta_signal_flow::generated::signal::Output>;
+    ) -> core::result::Result<Seat, meta_signal_flow::generated::signal::Output>;
     fn record_override(
         &self,
         input: Transitioned,
-    ) -> std::result::Result<bool, meta_signal_flow::generated::signal::Output>;
+    ) -> core::result::Result<bool, meta_signal_flow::generated::signal::Output>;
     fn record_named(
         &self,
         input: Subject,
-    ) -> std::result::Result<bool, meta_signal_flow::generated::signal::Output>;
+    ) -> core::result::Result<bool, meta_signal_flow::generated::signal::Output>;
     fn record_every_seat(
         &self,
-    ) -> std::result::Result<bool, meta_signal_flow::generated::signal::Output>;
+    ) -> core::result::Result<bool, meta_signal_flow::generated::signal::Output>;
 }
 #[rustfmt::skip]
 pub trait SerializesPermaflowEffects {
@@ -142,22 +145,22 @@ pub trait SerializesPermaflowHolds {
     fn establish_permaflow_hold<N: Addressed>(
         &self,
         input: N,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait AdmitsPermaflowControl {
     fn machine_control(
         &self,
         input: Subject,
-    ) -> std::result::Result<
-        std::option::Option<flow_nexus::waking::WakingLease>,
+    ) -> core::result::Result<
+        core::option::Option<flow_nexus::waking::WakingLease>,
         meta_signal_flow::generated::signal::Output,
     >;
     fn ordinary_control(
         &self,
         input: Subject,
-    ) -> std::result::Result<
-        std::option::Option<flow_nexus::waking::WakingLease>,
+    ) -> core::result::Result<
+        core::option::Option<flow_nexus::waking::WakingLease>,
         signal_flow::Output,
     >;
 }
@@ -166,20 +169,20 @@ pub trait ParksHeldLaunches {
     fn park_held_launch<N: ParkedLaunch>(
         &self,
         input: N,
-    ) -> std::result::Result<
+    ) -> core::result::Result<
         signal_flow::LaunchAttemptReservation,
         flow_nexus::store::StoreError,
     >;
     fn held_launches(
         &self,
-    ) -> std::result::Result<
-        std::vec::Vec<flow_nexus::generated::memory::StoredHeldLaunch>,
+    ) -> core::result::Result<
+        alloc::vec::Vec<flow_nexus::generated::memory::StoredHeldLaunch>,
         flow_nexus::store::StoreError,
     >;
     fn marked_held_launch<N: HeldLaunch>(
         &self,
         input: N,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait RecoverableRestart {
@@ -210,7 +213,7 @@ pub trait RecognizesInterruptedLaunches {
     fn launch_is_interrupted<N: LaunchAttemptCarrying>(
         &self,
         input: N,
-    ) -> std::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait DescribesOverrideTable {
@@ -231,7 +234,7 @@ pub trait InterruptsCodexThreads {
     fn interrupt_thread(
         &self,
         input: CodexThread,
-    ) -> std::result::Result<
+    ) -> core::result::Result<
         TurnInterruption,
         flow_nexus::codex::CodexAdapterUnavailable,
     >;

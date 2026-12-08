@@ -6,17 +6,19 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1795902561,
-        "narHash": "sha256-WLK0fE1NoxTXFg6TjEjVWnm34hhwXHruhcc30dry6Qc=",
-        "owner": "LiGoldragon",
-        "repo": "build-base",
-        "rev": "900c9c86f6c482f06615f056981c591864ffb8a6",
-        "type": "github"
+        "lastModified": 1796575197,
+        "narHash": "sha256-d84SgLtQrdfTATod8y3PWR0qA+ed9/qyfQmW3g+8XVM=",
+        "ref": "refs/heads/main",
+        "rev": "a019d3d7daedec5f799fbd11ec85b432a36eb15a",
+        "revCount": 135,
+        "type": "git",
+        "url": "https://github.com/LiGoldragon/build-base"
       },
       "original": {
-        "owner": "LiGoldragon",
-        "repo": "build-base",
-        "type": "github"
+        "ref": "refs/heads/main",
+        "rev": "a019d3d7daedec5f799fbd11ec85b432a36eb15a",
+        "type": "git",
+        "url": "https://github.com/LiGoldragon/build-base"
       }
     },
     "fenix": {

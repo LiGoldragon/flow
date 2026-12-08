@@ -6,19 +6,19 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796211319,
-        "narHash": "sha256-CzTuet5dVuuV4VdHvdVK6aokjvT1TVR9WGhr7ilkcbA=",
-        "ref": "refs/heads/candidate/build-base-flow-meta-0.110.0-50d4e65",
-        "rev": "50d4e65a44c9de78325a00d5fd45b2639e14e7f9",
-        "revCount": 139,
+        "lastModified": 1796575197,
+        "narHash": "sha256-d84SgLtQrdfTATod8y3PWR0qA+ed9/qyfQmW3g+8XVM=",
+        "ref": "refs/heads/main",
+        "rev": "a019d3d7daedec5f799fbd11ec85b432a36eb15a",
+        "revCount": 135,
         "type": "git",
-        "url": "https://github.com/LiGoldragon/build-base.git"
+        "url": "https://github.com/LiGoldragon/build-base"
       },
       "original": {
-        "ref": "refs/heads/candidate/build-base-flow-meta-0.110.0-50d4e65",
-        "rev": "50d4e65a44c9de78325a00d5fd45b2639e14e7f9",
+        "ref": "refs/heads/main",
+        "rev": "a019d3d7daedec5f799fbd11ec85b432a36eb15a",
         "type": "git",
-        "url": "https://github.com/LiGoldragon/build-base.git"
+        "url": "https://github.com/LiGoldragon/build-base"
       }
     },
     "crane": {
@@ -376,16 +376,17 @@
         "ethos-zero": "ethos-zero"
       },
       "locked": {
-        "lastModified": 1794680776,
-        "narHash": "sha256-/jovRKGD76mtvuq2KXySQ25F6BB58OO76/84aIBBFOE=",
+        "lastModified": 1796706577,
+        "narHash": "sha256-7MSYYi8C6nrRHgEArtAE8xhXFnkcLW4TqAh104Le3Nk=",
         "owner": "LiGoldragon",
         "repo": "translator",
-        "rev": "6892a15b11653a2ef8932a4390b34f5e81583744",
+        "rev": "0e51dd8e0cace82357cec56c0095c673727f757f",
         "type": "github"
       },
       "original": {
         "owner": "LiGoldragon",
         "repo": "translator",
+        "rev": "0e51dd8e0cace82357cec56c0095c673727f757f",
         "type": "github"
       }
     },

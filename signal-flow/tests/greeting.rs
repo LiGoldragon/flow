@@ -79,3 +79,20 @@ fn the_greeting_and_its_receipt_round_trip_as_frames() {
         HandshakeReceipt::Greeted(Input::contract_digest())
     );
 }
+
+/// A peer built on signal-flow 0.85.0, whose ToolCatalogRefusal was a
+/// one-variant enum, whose LeaveOutRefusal was a one-variant enum and whose
+/// vectors were written `Vector<T>`, greets with 0.85's digest and is refused
+/// with 0.86's, before any of its inputs is read.
+#[test]
+fn a_signal_flow_0_85_peer_is_refused_with_this_digest() {
+    let older = include_str!("fixtures/signal-flow-0.85.ethos");
+    assert_ne!(older, ETHOS);
+    assert_ne!(Handshake::of_source(older), Input::greeting());
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}

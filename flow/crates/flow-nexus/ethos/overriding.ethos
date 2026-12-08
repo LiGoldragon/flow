@@ -72,7 +72,7 @@ Library
                  attempt.[ LaunchAttempt ] ]
   HeldLaunch.[ request_id.[ LaunchRequestId ] ]
   RemembersOverrides.[ record_transition.{ [ Transitioned ] [ Result<Boolean StoreError> ] } ; traits
-                       transitions.[ Result<Vector<Flow> StoreError> ]
+                       transitions.[ Result<⟦ Flow ⟧ StoreError> ]
                        holding.[ Result<Holding StoreError> ]
                        switch.{ [ Holding ] [ Result<Boolean StoreError> ] }
                        permaflow_held.{ [ Addressed ] [ Result<Boolean StoreError> ] }
@@ -80,7 +80,7 @@ Library
                        release_permaflow.{ [ Addressed ] [ Result<Boolean StoreError> ] }
                        forget_flow.{ [ Transitioned ] [ Result<Boolean StoreError> ] }
                        seat.{ [ Subject ] [ Result<Option<Seat> StoreError> ] }
-                       seats.[ Result<Vector<Seat> StoreError> ] ]
+                       seats.[ Result<⟦ Seat ⟧ StoreError> ] ]
   HeedsOverrides.[ held.[ Boolean ]
                    permaflow_held.{ [ Addressed ] [ Boolean ] }
                    state_now.{ [ Seat ] [ Option<State> ] }
@@ -93,7 +93,7 @@ Library
   AdmitsPermaflowControl.[ machine_control.{ [ Subject ] [ Result<Option<WakingLease> MetaOutput> ] }
                           ordinary_control.{ [ Subject ] [ Result<Option<WakingLease> OrdinaryOutput> ] } ]
   ParksHeldLaunches.[ park_held_launch.{ [ ParkedLaunch ] [ Result<LaunchAttemptReservation StoreError> ] }
-                     held_launches.[ Result<Vector<StoredHeldLaunch> StoreError> ]
+                     held_launches.[ Result<⟦ StoredHeldLaunch ⟧ StoreError> ]
                      marked_held_launch.{ [ HeldLaunch ] [ Result<Boolean StoreError> ] } ]
   RecoverableRestart.[ record.[ RestartRecord ] ]
   RecoversRecordedRestarts.[ recover_restart.{ [ RecoverableRestart ] [ Boolean ] } ]

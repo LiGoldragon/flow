@@ -4,7 +4,6 @@
 use crate::RunningNexus;
 use signal_flow::{
     DeclaredTools, FixedTools, HarnessKind, ToolCatalogObservation, ToolCatalogRefusal, ToolSet,
-    Unenforceable_Data,
 };
 
 /// Authorizes the model-visible catalog before a launch can contact its
@@ -32,14 +31,14 @@ impl AuthorizesToolCatalog for RunningNexus {
         // Stock Claude exposes no authoritative prelaunch catalog, and no
         // tools are configured as unavoidable. Provider-, plugin- and
         // MCP-supplied tools are never fixed tools.
-        Err(ToolCatalogRefusal::Unenforceable(Unenforceable_Data {
+        Err(ToolCatalogRefusal {
             harness_kind: harness_kind.clone(),
             tool_catalog_observation: ToolCatalogObservation {
                 declared_tools: DeclaredTools(declared.clone()),
                 fixed_tools: FixedTools(vec![]),
                 observed_tools_option: None,
             },
-        }))
+        })
     }
 }
 
@@ -56,14 +55,14 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             refusal,
-            ToolCatalogRefusal::Unenforceable(Unenforceable_Data {
+            ToolCatalogRefusal {
                 harness_kind: HarnessKind::Claude,
                 tool_catalog_observation: ToolCatalogObservation {
                     declared_tools: DeclaredTools(declared),
                     fixed_tools: FixedTools(vec![]),
                     observed_tools_option: None,
                 },
-            })
+            }
         );
     }
 

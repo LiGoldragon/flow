@@ -20,7 +20,7 @@ use signal_flow::{Address, HarnessKind, SentBy};
 
 pub(super) const SEND_CALL_TABLE_NAME: TableName = TableName::new("flow_nexus_send_calls");
 pub(super) const SEND_CALL_FAMILY: &str = "flow-nexus-send-call";
-pub(super) const SEND_CALL_SCHEMA: &str = "flow-nexus-send-call-v10";
+pub(super) const SEND_CALL_SCHEMA: &str = "flow-nexus-send-call-v11";
 
 /// The record key of a call: each part prefixed by its length, so no two
 /// keys of different parts read alike.
@@ -50,7 +50,7 @@ impl EngineRecord for SendCall {
 
 impl MemoryDefinition for SendCall {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(10)
+        MemoryVersion::new(11)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -58,7 +58,7 @@ impl MemoryDefinition for SendCall {
     }
 }
 
-pub(super) trait DescribesSendCallTable {
+pub(crate) trait DescribesSendCallTable {
     fn descriptor() -> TableDescriptor<SendCall>;
 }
 
@@ -70,6 +70,7 @@ impl DescribesSendCallTable for SendCall {
             SchemaHash::for_label(SEND_CALL_SCHEMA),
         )
         .with_predecessor::<super::delivery_cursor_upgrade::SendCallBeforeNoCursor>()
+        .with_predecessor::<super::refusal_shape_upgrade::frozen::SendCall092>()
     }
 }
 

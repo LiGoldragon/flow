@@ -28,7 +28,7 @@ Library
   ; more statements.
   Request.[ Order.{ Minutes String }
             Question.String
-            Psyche.Vector<Said>
+            Psyche.⟦ Said ⟧
             Result.{ DeliveryId String }
             Notice.String ]
   ; A message is a request under a priority head: HardAbrupt interrupts,
@@ -41,7 +41,7 @@ Library
   NativeInput.{ DeliveryId Sender Message }
   ; One wake is one vector of NativeInput, oldest first, one top-level
   ; vector; the pane text is its canonical datom and nothing else.
-  Waking.Vector<NativeInput>
+  Waking.⟦ NativeInput ⟧
   ; The durable queue entry: the NativeInput's three parts plus the policy.
   QueueEntry.{ DeliveryId Sender Delivery Message }
   ; The identity of a held record: its family and the key the record had in

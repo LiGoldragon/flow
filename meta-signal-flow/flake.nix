@@ -1,7 +1,7 @@
 {
   description = "meta-signal-flow privileged wire contract";
 
-  inputs.base.url = "github:LiGoldragon/build-base";
+  inputs.base.url = "git+https://github.com/LiGoldragon/build-base?ref=refs/heads/main&rev=a019d3d7daedec5f799fbd11ec85b432a36eb15a";
 
   # Cargo.nix is generated from Cargo.lock by the build base's crate2nix and
   # committed, so evaluation imports no derivation:

@@ -863,8 +863,8 @@ fn start_names_the_address_of_the_seat_it_launches() {
         "StartRejected.TopicRefused.FlowRepair",
         "StartRejected.ContextRefused.MetaflowMismatch",
         "StartRejected.ContextRefused.ModuleTooLarge",
-        "StartRejected.LeaveOutRefused.UnknownFeature.ToolSearch",
-        "StartRejected.LeaveOutRefused.UnknownFeature.SkillTool",
+        "StartRejected.LeaveOutRefused.ToolSearch",
+        "StartRejected.LeaveOutRefused.SkillTool",
     ] {
         let response = Potential::<Output>::from(text)
             .actualize(&mut budget())
@@ -1878,11 +1878,11 @@ fn snapshot_sends_carries_none_or_one_delivery_cursor() {
 fn an_unenforceable_tool_catalog_keeps_its_harness_and_receipt() {
     use signal_flow::{
         DeclaredTools, FixedTools, ObservedTools, StartRejection, ToolCatalogObservation,
-        ToolCatalogRefusal, Unenforceable_Data,
+        ToolCatalogRefusal,
     };
     for (text, observed) in [
         (
-            "StartRejected.ToolCatalogRefused.Unenforceable.{ Claude { [ Bash Read ] [ EndConversation ] Some.[ Bash Read EndConversation ] } }",
+            "StartRejected.ToolCatalogRefused.{ Claude { [ Bash Read ] [ EndConversation ] Some.[ Bash Read EndConversation ] } }",
             Some(ObservedTools(vec![
                 "Bash".into(),
                 "Read".into(),
@@ -1890,20 +1890,19 @@ fn an_unenforceable_tool_catalog_keeps_its_harness_and_receipt() {
             ])),
         ),
         (
-            "StartRejected.ToolCatalogRefused.Unenforceable.{ Claude { [ Bash Read ] [ EndConversation ] None } }",
+            "StartRejected.ToolCatalogRefused.{ Claude { [ Bash Read ] [ EndConversation ] None } }",
             None,
         ),
     ] {
-        let expected = Output::StartRejected(StartRejection::ToolCatalogRefused(
-            ToolCatalogRefusal::Unenforceable(Unenforceable_Data {
+        let expected =
+            Output::StartRejected(StartRejection::ToolCatalogRefused(ToolCatalogRefusal {
                 harness_kind: signal_flow::HarnessKind::Claude,
                 tool_catalog_observation: ToolCatalogObservation {
                     declared_tools: DeclaredTools(vec!["Bash".into(), "Read".into()]),
                     fixed_tools: FixedTools(vec!["EndConversation".into()]),
                     observed_tools_option: observed,
                 },
-            }),
-        ));
+            }));
         let actual = Potential::<Output>::from(text)
             .actualize(&mut budget())
             .unwrap_or_else(|error| panic!("{text}: {error:?}"));

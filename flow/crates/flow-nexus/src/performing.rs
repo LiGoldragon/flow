@@ -337,9 +337,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                         Ok(_) => {}
                         Err(crate::store::StoreError::UnknownFeature(name)) => {
                             return Outcome::Failed(Failed_Data::LeaveOutRefused(
-                                signal_flow::LeaveOutRefusal::UnknownFeature(
-                                    signal_flow::LeaveOut(name),
-                                ),
+                                signal_flow::LeaveOutRefusal(signal_flow::LeaveOut(name)),
                             ));
                         }
                         Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),

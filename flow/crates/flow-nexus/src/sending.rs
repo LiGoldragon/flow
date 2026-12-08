@@ -1286,7 +1286,7 @@ impl RehearsesDeclared for RunningNexus {
                 Ok(effects) => effects,
                 Err(crate::store::StoreError::UnknownFeature(name)) => {
                     return Output::RehearseRejected(StartRejection::LeaveOutRefused(
-                        signal_flow::LeaveOutRefusal::UnknownFeature(signal_flow::LeaveOut(name)),
+                        signal_flow::LeaveOutRefusal(signal_flow::LeaveOut(name)),
                     ));
                 }
                 Err(_) => {

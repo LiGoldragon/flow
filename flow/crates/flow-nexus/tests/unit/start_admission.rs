@@ -188,13 +188,13 @@ fn a_topic_that_is_not_camel_case_is_refused_at_start_and_configure() {
         );
         let declared = meta_signal_flow::ConfigureMetaflow {
             // The topic here is not a name, so no fixture name is spelled from
-            // it: the role is the fixture name of a valid Address.
-            role: signal_flow::Address {
+            // it: the faculty is the fixture name of a valid Address.
+            faculty: signal_flow::Address {
                 aspect: Aspect::Mind,
                 topic: flow_ethos::Topic("topicRefused".into()),
                 model: Model::Sol,
             }
-            .fixture_role(),
+            .fixture_faculty(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,

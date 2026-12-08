@@ -402,8 +402,11 @@ fn vzip2_named_deliver_selects_the_existing_seat_and_preserves_refusals() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);
     let address = address(Model::Sol);
-    let original = Faculty(address.fixture_role());
-    let current = Faculty(Role::Code(Domain::System));
+    let original = address.fixture_faculty();
+    let current = Faculty {
+        role: Role::Code,
+        domain: Domain::System,
+    };
     let rename = meta::ConfigurationChange::Amend(meta::Amend_Data {
         faculty: original.clone(),
         change: meta::Change::Name(current.clone()),
@@ -413,7 +416,10 @@ fn vzip2_named_deliver_selects_the_existing_seat_and_preserves_refusals() {
         meta::Output::Configured(rename)
     );
 
-    let unknown = Faculty(Role::Audit(Domain::System));
+    let unknown = Faculty {
+        role: Role::Audit,
+        domain: Domain::System,
+    };
     assert_eq!(
         overridden(&fixture, meta::Input::Deliver(unknown.clone())),
         meta::Output::DeliveryFacultyUnknown(unknown)
@@ -591,7 +597,7 @@ fn hold_stops_deliveries_while_queries_answer_and_resume_hands_them_over() {
     assert_eq!(
         queues,
         signal_flow::Output::Queues(vec![FacultyQueue {
-            target: Target::Named(address(Model::Sol).fixture_role()),
+            target: Target::Named(address(Model::Sol).fixture_faculty()),
             reading_vector: vec![Reading::Order(Reading_Order_Data {
                 message_sender: MessageSender::Flow,
                 request_id,
@@ -2551,7 +2557,7 @@ fn refused_parked_launch_is_terminal_and_never_reexecuted_after_release_or_resta
         let mut profile = seat.profile;
         profile.launch_request_id = signal_flow::LaunchRequestId("refused-parked-launch".into());
         let declarations = vec![meta::ConfigureMetaflow {
-            role: at.fixture_role(),
+            faculty: at.fixture_faculty(),
             effort: meta_signal_flow::Effort::Default,
             address: at.clone(),
             root_option: None,

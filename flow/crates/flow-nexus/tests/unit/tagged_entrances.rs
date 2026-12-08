@@ -1487,6 +1487,12 @@ fn a_permaflow_address_of_no_known_harness() -> signal_flow::Address {
     }
 }
 
+/// A faculty's name as a 0.118 peer writes it, a Role carrying its Domain.
+fn old_118_role(faculty: &flow_ethos::Faculty) -> retained_flow_ethos_harness_features::Role {
+    use crate::faculty_crossing::BecomesFormerName;
+    faculty.former_name().unwrap()
+}
+
 /// The 0.118 spelling of a permaflow declaration, its leave-outs the closed
 /// variants of its enum.
 fn old_permaflow(
@@ -1497,7 +1503,7 @@ fn old_permaflow(
     let entry = permaflow(address.clone(), vec![]);
     ::retained_meta_118::ConfigureMetaflow {
         address: restored!(&entry.address),
-        role: restored!(&entry.role),
+        role: old_118_role(&entry.faculty),
         root_option: restored!(&entry.root_option),
         leave_outs: signal_flow_081::LeaveOuts(leave_outs),
         system_modules: restored!(&entry.system_modules),
@@ -1536,7 +1542,10 @@ fn a_meta_0_118_permaflow_is_configured_with_names_and_read_back_closed() {
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
     let address = a_permaflow_address_of_no_known_harness();
-    let role = flow_ethos::Role::Audit(flow_ethos::Domain::System);
+    let faculty = flow_ethos::Faculty {
+        role: flow_ethos::Role::Audit,
+        domain: flow_ethos::Domain::System,
+    };
     let mut declared = old_permaflow(
         &address,
         vec![
@@ -1544,7 +1553,7 @@ fn a_meta_0_118_permaflow_is_configured_with_names_and_read_back_closed() {
             signal_flow_081::LeaveOut::CodexAgentsMd,
         ],
     );
-    declared.role = restored!(&role);
+    declared.role = old_118_role(&faculty);
     assert_eq!(
         exchange!(
             &nexus,
@@ -1571,7 +1580,7 @@ fn a_meta_0_118_permaflow_is_configured_with_names_and_read_back_closed() {
         ])
     );
 
-    assert_eq!(configured.role, role);
+    assert_eq!(configured.faculty, faculty);
     let meta_signal_flow::Output::FacultyDirectory(directory) =
         nexus.dispatch_meta(meta_signal_flow::Input::Faculties)
     else {
@@ -1582,7 +1591,7 @@ fn a_meta_0_118_permaflow_is_configured_with_names_and_read_back_closed() {
             .directory
             .0
             .iter()
-            .any(|entry| entry.address == address && entry.role == role)
+            .any(|entry| entry.address == address && entry.faculty == faculty)
     );
 
     // A 0.118 peer reads the closed variants back.
@@ -2606,13 +2615,17 @@ fn vzip2_native_delivery_readouts_name_the_faculties_but_081_keeps_its_addresses
         ..a_permaflow_address_of_no_known_harness()
     };
     let recipient = a_permaflow_address_of_no_known_harness();
-    let sender_name = Role::Design(Domain::System);
-    let initial_name = Role::Audit(Domain::System);
-    let current_name = Role::Operation(Domain::System);
+    let named = |role: Role| Faculty {
+        role,
+        domain: Domain::System,
+    };
+    let sender_name = named(Role::Design);
+    let initial_name = named(Role::Audit);
+    let current_name = named(Role::Operation);
     let meta = |input: Meta| exchange!(&nexus, serve_meta, Meta, input, Reply);
     for (address, name) in [(&sender, &sender_name), (&recipient, &initial_name)] {
         let mut definition = permaflow(address.clone(), Vec::new());
-        definition.role = name.clone();
+        definition.faculty = name.clone();
         let change = ConfigurationChange::PermaflowAtAddress(definition);
         assert_eq!(
             meta(Meta::Configure(change.clone())),
@@ -2640,8 +2653,8 @@ fn vzip2_native_delivery_readouts_name_the_faculties_but_081_keeps_its_addresses
     };
 
     let rename = ConfigurationChange::Amend(Amend_Data {
-        faculty: Faculty(initial_name),
-        change: Change::Name(Faculty(current_name.clone())),
+        faculty: initial_name,
+        change: Change::Name(current_name.clone()),
     });
     assert_eq!(
         meta(Meta::Configure(rename.clone())),
@@ -2653,7 +2666,7 @@ fn vzip2_native_delivery_readouts_name_the_faculties_but_081_keeps_its_addresses
     assert!(
         definitions
             .iter()
-            .any(|definition| definition.faculty.0 == current_name)
+            .any(|definition| definition.faculty == current_name)
     );
 
     let Output::Queues(queues) = exchange!(&nexus, serve_ordinary, Input, Input::Queues, Output)
@@ -2763,7 +2776,11 @@ fn an_ordinary_0_87_peer_is_greeted_and_answered() {
         &fixture.nexus,
         serve_ordinary,
         old::Input,
-        old::Input::Current(at.clone()),
+        old::Input::Current(old::Address {
+            aspect: old::Aspect::Psyche,
+            topic: old::Topic("core".into()),
+            model: old::Model::Opus,
+        }),
         old::Output
     );
     served.unwrap();
@@ -2795,10 +2812,979 @@ fn ordinary_0_87_has_no_form_for_a_held_elsewhere_reply() {
     );
     assert_eq!(
         signal_flow::Output::Refused(signal_flow::Refusal::PermaflowHeld(at.clone())).output_087(),
-        Ok(old::Output::Refused(old::Refusal::PermaflowHeld(at)))
+        Ok(old::Output::Refused(old::Refusal::PermaflowHeld(
+            old::Address {
+                aspect: old::Aspect::Psyche,
+                topic: old::Topic("core".into()),
+                model: old::Model::Opus,
+            }
+        )))
     );
     assert_eq!(
         signal_flow::Output::Refused(signal_flow::Refusal::NotConfigured).output_087(),
         Ok(old::Output::Refused(old::Refusal::NotConfigured))
     );
+}
+
+/// Ordinary 0.88 is the current text, and greets with a digest of its own
+/// where the current contract adds the flow-ethos text its types come from.
+#[test]
+fn the_ordinary_0_88_entrance_has_the_current_text_and_its_own_greeting() {
+    assert_eq!(signal_flow_088::ETHOS, signal_flow::ETHOS);
+    assert_eq!(
+        <signal_flow_088::Input as Contracted>::contract_digest(),
+        signal::Handshake::of_source(signal_flow_088::ETHOS).contract_digest
+    );
+    assert_ne!(
+        <signal_flow_088::Input as Contracted>::contract_digest(),
+        Input::contract_digest()
+    );
+    assert_ne!(
+        <signal_flow_088::Input as Contracted>::contract_digest(),
+        <signal_flow_087::Input as Contracted>::contract_digest()
+    );
+}
+
+/// An ordinary 0.88 peer is greeted and answered in its own contract, at its
+/// own entrance and no other.
+#[test]
+fn an_ordinary_0_88_peer_is_greeted_and_answered() {
+    use signal_flow_088 as old;
+    let fixture = NexusFixture::new();
+    let at = signal_flow::Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("core".into()),
+        model: Model::Opus,
+    };
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        address: at.clone(),
+        state: flow_ethos::State::Asleep,
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let (reply, served) = exchange_serving!(
+        &fixture.nexus,
+        serve_ordinary,
+        old::Input,
+        old::Input::Current(restored!(&at)),
+        old::Output
+    );
+    served.unwrap();
+    let old::Output::Current(_) = reply else {
+        panic!("an ordinary 0.88 Current is answered Current: {reply:?}");
+    };
+    // Nothing an ordinary 0.88 peer is answered with holds HeldElsewhere,
+    // which its contract declares as the current one does.
+    assert_eq!(
+        crate::ordinary_088::ProjectsOutput088::output_088(&signal_flow::Output::Refused(
+            signal_flow::Refusal::HeldElsewhere(at.clone())
+        )),
+        Ok(old::Output::Refused(old::Refusal::HeldElsewhere(
+            restored!(&at)
+        )))
+    );
+}
+
+/// What an ordinary 0.87 or 0.88 peer writes and is answered with where a
+/// faculty's name stands: the Role carrying its Domain of the frozen
+/// flow-ethos, `Design.System`, and the Faculty `{ Design System }` the Nexus
+/// holds. Every name-bearing variant is projected by its type, so each
+/// arrives as the other form.
+macro_rules! ordinary_name_tests {
+    ($module:ident, $old:ident, $reads:path, $projects:path, $project:ident) => {
+        mod $module {
+            use super::*;
+            use retained_flow_ethos_role_names as frozen;
+            use $projects as _;
+            use $reads as _;
+
+            fn faculty(role: flow_ethos::Role) -> flow_ethos::Faculty {
+                flow_ethos::Faculty {
+                    role,
+                    domain: flow_ethos::Domain::System,
+                }
+            }
+
+            fn address() -> signal_flow::Address {
+                signal_flow::Address {
+                    aspect: Aspect::Psyche,
+                    topic: flow_ethos::Topic("core".into()),
+                    model: Model::Opus,
+                }
+            }
+
+            #[test]
+            fn a_name_an_old_peer_sends_arrives_as_the_current_faculty() {
+                let named = || signal_flow::Target::Named(faculty(flow_ethos::Role::Design));
+                let old_named =
+                    || frozen::Target::Named(frozen::Role::Design(frozen::Domain::System));
+                let addressed = || signal_flow::Target::Addressed(address());
+                let old_addressed = || frozen::Target::Addressed(restored!(&address()));
+                let notice = || signal_flow::SendableRequest::Notice("hello".into());
+                let old_notice = || $old::SendableRequest::Notice("hello".into());
+                let targeted = |target| signal_flow::TargetedRequest {
+                    target,
+                    sendable_request: notice(),
+                };
+                let old_targeted = |target| $old::TargetedRequest {
+                    target,
+                    sendable_request: old_notice(),
+                };
+                assert_eq!(
+                    $old::Input::Send(old_targeted(old_named())).current_input(),
+                    Ok(Input::Send(targeted(named())))
+                );
+                assert_eq!(
+                    $old::Input::Interrupt(old_targeted(old_named())).current_input(),
+                    Ok(Input::Interrupt(targeted(named())))
+                );
+                assert_eq!(
+                    $old::Input::Send(old_targeted(old_addressed())).current_input(),
+                    Ok(Input::Send(targeted(addressed())))
+                );
+                assert_eq!(
+                    $old::Input::SendSeveral(vec![
+                        $old::Sending::ToOne(old_targeted(old_named())),
+                        $old::Sending::ToSeveral($old::ToSeveral_Data {
+                            target_vector: vec![old_named(), old_addressed()],
+                            sendable_request: old_notice(),
+                        }),
+                    ])
+                    .current_input(),
+                    Ok(Input::SendSeveral(vec![
+                        signal_flow::Sending::ToOne(targeted(named())),
+                        signal_flow::Sending::ToSeveral(signal_flow::ToSeveral_Data {
+                            target_vector: vec![named(), addressed()],
+                            sendable_request: notice(),
+                        }),
+                    ]))
+                );
+                // The arrival is the Faculty the two words name.
+                let Ok(Input::Send(signal_flow::TargetedRequest {
+                    target: signal_flow::Target::Named(arrived),
+                    ..
+                })) = $old::Input::Send(old_targeted(old_named())).current_input()
+                else {
+                    panic!("a named Send arrives named");
+                };
+                assert_eq!(arrived.role, flow_ethos::Role::Design);
+                assert_eq!(arrived.domain, flow_ethos::Domain::System);
+            }
+
+            #[test]
+            fn a_name_the_nexus_answers_with_reaches_the_old_peer_in_its_form() {
+                let design = || frozen::Role::Design(frozen::Domain::System);
+                let audit = || frozen::Role::Audit(frozen::Domain::System);
+                let current_design = || faculty(flow_ethos::Role::Design);
+                let current_audit = || faculty(flow_ethos::Role::Audit);
+
+                assert_eq!(
+                    Output::Listed(vec![current_design(), current_audit()]).$project(),
+                    Ok($old::Output::Listed(vec![
+                        frozen::Faculty(design()),
+                        frozen::Faculty(audit()),
+                    ]))
+                );
+                assert_eq!(
+                    Output::ListedWithIds(vec![signal_flow::Metaflow {
+                        faculty: current_design(),
+                        state: flow_ethos::State::Asleep,
+                    }])
+                    .$project(),
+                    Ok($old::Output::ListedWithIds(vec![$old::Metaflow {
+                        faculty: frozen::Faculty(design()),
+                        state: frozen::State::Asleep,
+                    }]))
+                );
+                assert_eq!(
+                    Output::UnknownFaculty(signal_flow::Target::Named(current_audit())).$project(),
+                    Ok($old::Output::UnknownFaculty(frozen::Target::Named(audit())))
+                );
+                assert_eq!(
+                    Output::Answered(signal_flow::Reading::Order(
+                        signal_flow::Reading_Order_Data {
+                            message_sender: flow_ethos::MessageSender::Named(current_design()),
+                            request_id: flow_ethos::RequestId("ab12".into()),
+                            string: "go".into(),
+                        }
+                    ))
+                    .$project(),
+                    Ok($old::Output::Answered($old::Reading::Order(
+                        $old::Reading_Order_Data {
+                            message_sender: frozen::MessageSender::Named(design()),
+                            request_id: frozen::RequestId("ab12".into()),
+                            string: "go".into(),
+                        }
+                    )))
+                );
+                assert_eq!(
+                    Output::Queues(vec![signal_flow::FacultyQueue {
+                        target: signal_flow::Target::Named(current_audit()),
+                        reading_vector: vec![
+                            signal_flow::Reading::Notice(signal_flow::Reading_Notice_Data {
+                                message_sender: flow_ethos::MessageSender::Named(current_design()),
+                                request_id: flow_ethos::RequestId("ab12".into()),
+                                string: "Trial".into(),
+                            }),
+                            signal_flow::Reading::Reminder(signal_flow::Reading_Reminder_Data {
+                                request_id: flow_ethos::RequestId("ab12".into()),
+                                string: "again".into(),
+                            }),
+                            signal_flow::Reading::PriorDone(signal_flow::PriorDone_Data {
+                                message_sender: flow_ethos::MessageSender::Flow,
+                                string: "done".into(),
+                            }),
+                        ],
+                    }])
+                    .$project(),
+                    Ok($old::Output::Queues(vec![$old::FacultyQueue {
+                        target: frozen::Target::Named(audit()),
+                        reading_vector: vec![
+                            $old::Reading::Notice($old::Reading_Notice_Data {
+                                message_sender: frozen::MessageSender::Named(design()),
+                                request_id: frozen::RequestId("ab12".into()),
+                                string: "Trial".into(),
+                            }),
+                            $old::Reading::Reminder($old::Reading_Reminder_Data {
+                                request_id: frozen::RequestId("ab12".into()),
+                                string: "again".into(),
+                            }),
+                            $old::Reading::PriorDone($old::PriorDone_Data {
+                                message_sender: frozen::MessageSender::Flow,
+                                string: "done".into(),
+                            }),
+                        ],
+                    }]))
+                );
+                let snapshot = signal_flow::FacultyDeliverySnapshot {
+                    delivery_cursor: signal_flow::DeliveryCursor(7),
+                    delivery_id: flow_ethos::DeliveryId(9),
+                    request_id: flow_ethos::RequestId("ab12".into()),
+                    message_sender: flow_ethos::MessageSender::Named(current_design()),
+                    target: signal_flow::Target::Named(current_audit()),
+                    visible_delivery_state: signal_flow::VisibleDeliveryState::Queued,
+                };
+                let old_snapshot = || $old::FacultyDeliverySnapshot {
+                    delivery_cursor: $old::DeliveryCursor(7),
+                    delivery_id: frozen::DeliveryId(9),
+                    request_id: frozen::RequestId("ab12".into()),
+                    message_sender: frozen::MessageSender::Named(design()),
+                    target: frozen::Target::Named(audit()),
+                    visible_delivery_state: $old::VisibleDeliveryState::Queued,
+                };
+                let observation = signal_flow::FacultySendObservation {
+                    store_identity: signal_flow::StoreIdentity("store".into()),
+                    delivery_cursor: signal_flow::DeliveryCursor(7),
+                    faculty_delivery_snapshot_vector: vec![snapshot.clone()],
+                };
+                let old_observation = || $old::FacultySendObservation {
+                    store_identity: $old::StoreIdentity("store".into()),
+                    delivery_cursor: $old::DeliveryCursor(7),
+                    faculty_delivery_snapshot_vector: vec![old_snapshot()],
+                };
+                assert_eq!(
+                    Output::SendChanged(snapshot).$project(),
+                    Ok($old::Output::SendChanged(old_snapshot()))
+                );
+                assert_eq!(
+                    Output::SendsObserved(observation.clone()).$project(),
+                    Ok($old::Output::SendsObserved(old_observation()))
+                );
+                assert_eq!(
+                    Output::DeliveriesObserved(observation.clone()).$project(),
+                    Ok($old::Output::DeliveriesObserved(old_observation()))
+                );
+                assert_eq!(
+                    Output::SendsSnapshotted(observation).$project(),
+                    Ok($old::Output::SendsSnapshotted(old_observation()))
+                );
+            }
+
+            /// A configured faculty is listed to the old peer by the name it
+            /// holds, in the old peer's form.
+            #[test]
+            fn an_old_peer_reads_a_configured_faculty_in_its_form() {
+                use super::super::configuring::{ConfiguredStore, permaflow};
+                use meta_signal_flow::{ConfigurationChange, Input as Meta, Output as Reply};
+                let fixture = ConfiguredStore::new();
+                let nexus = fixture.open();
+                let at = address();
+                let mut definition = permaflow(at.clone(), Vec::new());
+                definition.faculty = faculty(flow_ethos::Role::Audit);
+                let change = ConfigurationChange::PermaflowAtAddress(definition);
+                assert_eq!(
+                    exchange!(
+                        &nexus,
+                        serve_meta,
+                        Meta,
+                        Meta::Configure(change.clone()),
+                        Reply
+                    ),
+                    Reply::Configured(change)
+                );
+                nexus.store.seed_metaflow(flow_ethos::Metaflow {
+                    address: at,
+                    state: flow_ethos::State::Asleep,
+                    past: flow_ethos::Past(vec![]),
+                    queue: flow_ethos::Queue(vec![]),
+                });
+                let audit = || frozen::Role::Audit(frozen::Domain::System);
+                assert_eq!(
+                    exchange!(
+                        &nexus,
+                        serve_ordinary,
+                        $old::Input,
+                        $old::Input::Metaflows,
+                        $old::Output
+                    ),
+                    $old::Output::Listed(vec![frozen::Faculty(audit())])
+                );
+                assert_eq!(
+                    exchange!(
+                        &nexus,
+                        serve_ordinary,
+                        $old::Input,
+                        $old::Input::MetaflowsWithIds,
+                        $old::Output
+                    ),
+                    $old::Output::ListedWithIds(vec![$old::Metaflow {
+                        faculty: frozen::Faculty(audit()),
+                        state: frozen::State::Asleep,
+                    }])
+                );
+            }
+        }
+    };
+}
+
+ordinary_name_tests!(
+    ordinary_0_87_names,
+    signal_flow_087,
+    crate::ordinary_087::ReadsInput087,
+    crate::ordinary_087::ProjectsOutput087,
+    output_087
+);
+ordinary_name_tests!(
+    ordinary_0_88_names,
+    signal_flow_088,
+    crate::ordinary_088::ReadsInput088,
+    crate::ordinary_088::ProjectsOutput088,
+    output_088
+);
+
+/// What a meta 0.118 or 0.138 peer writes and is answered with where a
+/// faculty's name stands: the Role carrying its Domain of the frozen
+/// flow-ethos, and the Faculty `{ Design System }` the Nexus holds. Every
+/// name-bearing arm is projected by its type, so each arrives as the other
+/// form.
+macro_rules! meta_name_tests {
+    (
+        $module:ident, $old:ident, $frozen:ident, $ordinary:ident, $permaflow:ident,
+        $reads:path, $reads_fn:ident, $encodes:path, $reply_fn:ident
+    ) => {
+        mod $module {
+            use super::*;
+            use $encodes as _;
+            use $frozen as frozen;
+            use $reads as _;
+
+            fn faculty(role: flow_ethos::Role) -> flow_ethos::Faculty {
+                flow_ethos::Faculty {
+                    role,
+                    domain: flow_ethos::Domain::System,
+                }
+            }
+
+            fn design() -> frozen::Role {
+                frozen::Role::Design(frozen::Domain::System)
+            }
+
+            fn audit() -> frozen::Role {
+                frozen::Role::Audit(frozen::Domain::System)
+            }
+
+            fn read(request: &$old::Input) -> Result<meta_signal_flow::Input, String> {
+                rkyv::to_bytes::<Error>(request)
+                    .unwrap()
+                    .as_slice()
+                    .$reads_fn()
+            }
+
+            fn answered(reply: &meta_signal_flow::Output) -> $old::Output {
+                rkyv::from_bytes::<$old::Output, Error>(&reply.$reply_fn().unwrap()).unwrap()
+            }
+
+            #[test]
+            fn a_name_an_old_peer_configures_arrives_as_the_current_faculty() {
+                use meta_signal_flow::ConfigurationChange as Now;
+                use $old::ConfigurationChange as Then;
+                let old_target = || frozen::Target::Named(design());
+                let target = || signal_flow::Target::Named(faculty(flow_ethos::Role::Design));
+                assert_eq!(
+                    read(&$old::Input::Configure(Then::Rename($old::Rename_Data {
+                        target: old_target(),
+                        role: audit(),
+                    }))),
+                    Ok(meta_signal_flow::Input::Configure(Now::Rename(
+                        meta_signal_flow::Rename_Data {
+                            target: target(),
+                            faculty: faculty(flow_ethos::Role::Audit),
+                        }
+                    )))
+                );
+                assert_eq!(
+                    read(&$old::Input::Configure(Then::NextModel(
+                        $old::NextModel_Data {
+                            target: old_target(),
+                            model: restored!(&Model::Sol),
+                        }
+                    ))),
+                    Ok(meta_signal_flow::Input::Configure(Now::NextModel(
+                        meta_signal_flow::NextModel_Data {
+                            target: target(),
+                            model: Model::Sol,
+                        }
+                    )))
+                );
+                assert_eq!(
+                    read(&$old::Input::Configure(Then::NextCodexServer(
+                        $old::NextCodexServer_Data {
+                            target: old_target(),
+                            codex_server_option: None,
+                        }
+                    ))),
+                    Ok(meta_signal_flow::Input::Configure(Now::NextCodexServer(
+                        meta_signal_flow::NextCodexServer_Data {
+                            target: target(),
+                            codex_server_option: None,
+                        }
+                    )))
+                );
+                // A declaration's name is the Faculty its two words name.
+                let at = a_permaflow_address_of_no_known_harness();
+                let declared = super::super::configuring::permaflow(at.clone(), vec![]);
+                let mut written = declared.clone();
+                written.faculty = faculty(flow_ethos::Role::Audit);
+                let meta_signal_flow::Input::Configure(Now::Metaflows(arrived)) =
+                    read(&$old::Input::Configure(Then::Metaflows(vec![
+                        old_declaration(&written),
+                    ])))
+                    .unwrap()
+                else {
+                    panic!("a Metaflows arrives as Metaflows");
+                };
+                assert_eq!(arrived, vec![written]);
+            }
+
+            fn old_declaration(
+                entry: &meta_signal_flow::ConfigureMetaflow,
+            ) -> $old::ConfigureMetaflow {
+                $old::ConfigureMetaflow {
+                    address: restored!(&entry.address),
+                    role: {
+                        use crate::faculty_crossing::BecomesFormerName;
+                        entry.faculty.former_name().unwrap()
+                    },
+                    root_option: restored!(&entry.root_option),
+                    leave_outs: restored!(&entry.leave_outs),
+                    system_modules: restored!(&entry.system_modules),
+                    prompt_modules: restored!(&entry.prompt_modules),
+                    flow_kind: restored!(&entry.flow_kind),
+                    tool_set: restored!(&entry.tool_set),
+                    continuity: restored!(&entry.continuity),
+                    refresh_mode: restored!(&entry.refresh_mode),
+                    purpose: restored!(&entry.purpose),
+                    records: restored!(&entry.records),
+                    effort: restored!(&entry.effort),
+                }
+            }
+
+            #[test]
+            fn a_name_in_a_message_an_old_peer_types_arrives_as_the_current_faculty() {
+                let request = |message: fn($old::Letter) -> $old::Message| $old::DeliveryRequest {
+                    typing_idempotency_key: $old::TypingIdempotencyKey("key".into()),
+                    flow_id: restored!(&flow_ethos::FlowId("abcdef".into())),
+                    message: message($old::Letter {
+                        visible_sender: restored!(&signal_flow::VisibleSender::Unbound),
+                        content: $old::Content::Waking(vec![$ordinary::Reading::Notice(
+                            $ordinary::Reading_Notice_Data {
+                                message_sender: frozen::MessageSender::Named(design()),
+                                request_id: restored!(&flow_ethos::RequestId("ab12".into())),
+                                string: "Trial".into(),
+                            },
+                        )]),
+                    }),
+                };
+                let current =
+                    |message: fn(meta_signal_flow::Letter) -> meta_signal_flow::Message| {
+                        meta_signal_flow::DeliveryRequest {
+                            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                                "key".into(),
+                            ),
+                            flow_id: flow_ethos::FlowId("abcdef".into()),
+                            message: message(meta_signal_flow::Letter {
+                                visible_sender: signal_flow::VisibleSender::Unbound,
+                                content: meta_signal_flow::Content::Waking(vec![
+                                    signal_flow::Reading::Notice(
+                                        signal_flow::Reading_Notice_Data {
+                                            message_sender: flow_ethos::MessageSender::Named(
+                                                faculty(flow_ethos::Role::Design),
+                                            ),
+                                            request_id: flow_ethos::RequestId("ab12".into()),
+                                            string: "Trial".into(),
+                                        },
+                                    ),
+                                ]),
+                            }),
+                        }
+                    };
+                assert_eq!(
+                    read(&$old::Input::TypeMessage(request($old::Message::Soft))),
+                    Ok(meta_signal_flow::Input::TypeMessage(current(
+                        meta_signal_flow::Message::Soft
+                    )))
+                );
+                assert_eq!(
+                    read(&$old::Input::Vet(request($old::Message::HardAbrupt))),
+                    Ok(meta_signal_flow::Input::Vet(current(
+                        meta_signal_flow::Message::HardAbrupt
+                    )))
+                );
+            }
+
+            #[test]
+            fn a_name_the_nexus_answers_with_reaches_the_old_peer_in_its_form() {
+                let current_design = || faculty(flow_ethos::Role::Design);
+                let current_audit = || faculty(flow_ethos::Role::Audit);
+                let at = a_permaflow_address_of_no_known_harness();
+                let refused = |refusal| meta_signal_flow::Output::ConfigureRefused(refusal);
+                assert_eq!(
+                    answered(&refused(
+                        meta_signal_flow::ConfigureRefusal::UnknownFaculty(
+                            signal_flow::Target::Named(current_design())
+                        )
+                    )),
+                    $old::Output::ConfigureRefused($old::ConfigureRefusal::UnknownFaculty(
+                        frozen::Target::Named(design())
+                    ))
+                );
+                assert_eq!(
+                    answered(&refused(meta_signal_flow::ConfigureRefusal::NameTaken(
+                        current_audit()
+                    ))),
+                    $old::Output::ConfigureRefused($old::ConfigureRefusal::NameTaken(audit()))
+                );
+                assert_eq!(
+                    answered(&refused(meta_signal_flow::ConfigureRefusal::NameDiffers(
+                        meta_signal_flow::DeclaredNameDiffers {
+                            address: at.clone(),
+                            declared_name: meta_signal_flow::DeclaredName(current_design()),
+                            held_name: meta_signal_flow::HeldName(current_audit()),
+                        }
+                    ))),
+                    $old::Output::ConfigureRefused($old::ConfigureRefusal::NameDiffers(
+                        $old::DeclaredNameDiffers {
+                            address: restored!(&at),
+                            declared_name: $old::DeclaredName(design()),
+                            held_name: $old::HeldName(audit()),
+                        }
+                    ))
+                );
+                let directory = meta_signal_flow::Output::FacultyDirectory(
+                    meta_signal_flow::FacultyDirectory {
+                        directory: meta_signal_flow::Directory(vec![
+                            flow_ethos::FacultyDirectoryEntry {
+                                faculty_id: flow_ethos::FacultyId("id".into()),
+                                address: at.clone(),
+                                faculty: current_design(),
+                                former: flow_ethos::Former(vec![current_audit()]),
+                                model: Model::Terra,
+                                codex_server_option: None,
+                            },
+                        ]),
+                        added_roles: meta_signal_flow::AddedRoles(vec![]),
+                        added_domains: meta_signal_flow::AddedDomains(vec![]),
+                        default_server: meta_signal_flow::DefaultServer(None),
+                    },
+                );
+                let $old::Output::FacultyDirectory(read) = answered(&directory) else {
+                    panic!("a directory is answered as a directory");
+                };
+                let [entry] = read.directory.0.as_slice() else {
+                    panic!("one entry");
+                };
+                assert_eq!(entry.role, design());
+                assert_eq!(entry.former.0, vec![audit()]);
+                assert_eq!(entry.address, restored!(&at));
+                // A configured name is read back as the old peer's Role.
+                let configured = super::super::configuring::permaflow(at.clone(), vec![]);
+                let mut written = configured.clone();
+                written.faculty = current_audit();
+                let reply = answered(&meta_signal_flow::Output::Configured(
+                    meta_signal_flow::ConfigurationChange::PermaflowAtAddress(written.clone()),
+                ));
+                let $old::Output::Configured($old::ConfigurationChange::$permaflow(declared)) =
+                    reply
+                else {
+                    panic!("a configured declaration is answered as a declaration");
+                };
+                assert_eq!(declared.role, audit());
+            }
+        }
+    };
+}
+
+meta_name_tests!(
+    meta_0_118_names,
+    retained_meta_118,
+    retained_flow_ethos_harness_features,
+    signal_flow_081,
+    Permaflow,
+    crate::retained_meta_118::ReadsMeta118Request,
+    read_meta_118_request,
+    crate::retained_meta_118::EncodesMeta118Reply,
+    meta_118_reply
+);
+meta_name_tests!(
+    meta_0_138_names,
+    meta_signal_flow_138,
+    retained_flow_ethos_role_names,
+    signal_flow_088,
+    PermaflowAtAddress,
+    crate::retained_meta_138::ReadsMeta138Request,
+    read_meta_138_request,
+    crate::retained_meta_138::EncodesMeta138Reply,
+    meta_138_reply
+);
+
+/// Meta 0.138 is the current text but for the names: a permaflow
+/// declaration's and a rename's `role`, the names a refusal holds of a
+/// declared name that differs, and `NameTaken`, each a Role where the current
+/// contract has a Faculty. It greets with a digest of its own text and the
+/// ordinary 0.88 text it nests.
+#[test]
+fn the_meta_0_138_entrance_differs_only_in_the_names() {
+    use meta_signal_flow_138 as old;
+    assert_eq!(
+        written_beyond(old::ETHOS, meta_signal_flow::ETHOS),
+        [
+            "ConfigureMetaflow.{ Address Role Option<Root> LeaveOuts SystemModules PromptModules \
+                FlowKind ToolSet Continuity RefreshMode Purpose Records Effort }",
+            "ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal \
+                HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry \
+                CodexModelsOverlap TopicRefused.Topic MinutesRefused.MinutesRefusal \
+                CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused \
+                UnknownPermaflowAtAddress.Address UnknownFeature.FeatureName UnknownModule.ModuleIdentity \
+                CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused \
+                EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Target \
+                NameTaken.Role NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers \
+                VariantFixed.VariantName UnknownPermaflow.Faculty ReadinessLinesRefused ]",
+            "DeclaredNameDiffers.{ Address DeclaredName.Role HeldName.Role }",
+            "Rename.{ Target Role }",
+            "flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath MetaSocketPath \
+                SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys \
+                SubmitKeys HarnessProfile HarnessProfiles MetaAspects MessageNexusPath MessageNexusBinary Lease \
+                Subaspect Topic Model Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes \
+                Role VariantName Target CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName \
+                HarnessName HarnessFeatures ] ]",
+        ]
+    );
+    assert_eq!(
+        <meta_signal_flow_138::Input as Contracted>::contract_digest(),
+        signal::Handshake::of_source(&format!(
+            "{}\n{}",
+            meta_signal_flow_138::ETHOS,
+            signal_flow_088::ETHOS
+        ))
+        .contract_digest
+    );
+    assert_ne!(
+        <meta_signal_flow_138::Input as Contracted>::contract_digest(),
+        meta_signal_flow::Input::contract_digest()
+    );
+    assert_ne!(
+        <meta_signal_flow_138::Input as Contracted>::contract_digest(),
+        <::retained_meta_118::Input as Contracted>::contract_digest()
+    );
+}
+
+/// A meta 0.138 peer is greeted and answered in its own contract, at its own
+/// entrance, and reads a configured faculty by the Role carrying its Domain
+/// that its contract writes.
+#[test]
+fn a_meta_0_138_peer_is_greeted_and_answered() {
+    use super::configuring::{ConfiguredStore, permaflow};
+    use meta_signal_flow::{ConfigurationChange, Input as Meta, Output as Reply};
+    use meta_signal_flow_138 as old;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let at = a_permaflow_address_of_no_known_harness();
+    let mut definition = permaflow(at.clone(), Vec::new());
+    definition.faculty = flow_ethos::Faculty {
+        role: flow_ethos::Role::Audit,
+        domain: flow_ethos::Domain::System,
+    };
+    let change = ConfigurationChange::PermaflowAtAddress(definition);
+    assert_eq!(
+        exchange!(
+            &nexus,
+            serve_meta,
+            Meta,
+            Meta::Configure(change.clone()),
+            Reply
+        ),
+        Reply::Configured(change)
+    );
+    let old::Output::FacultyDirectory(directory) = exchange!(
+        &nexus,
+        serve_meta,
+        old::Input,
+        old::Input::Faculties,
+        old::Output
+    ) else {
+        panic!("a 0.138 peer reads the directory as a directory");
+    };
+    let entry = directory
+        .directory
+        .0
+        .iter()
+        .find(|entry| entry.address == restored!(&at))
+        .expect("the configured faculty is listed");
+    assert_eq!(
+        entry.role,
+        retained_flow_ethos_role_names::Role::Audit(retained_flow_ethos_role_names::Domain::System)
+    );
+    // The same Configuration read over 0.138 holds the declaration under the
+    // 0.138 name.
+    let old::Output::Configuration(snapshot) = exchange!(
+        &nexus,
+        serve_meta,
+        old::Input,
+        old::Input::Configuration,
+        old::Output
+    ) else {
+        panic!("a 0.138 peer reads the Configuration");
+    };
+    assert!(snapshot.configured_metaflows.0.iter().any(|declared| {
+        declared.address == restored!(&at)
+            && declared.role
+                == retained_flow_ethos_role_names::Role::Audit(
+                    retained_flow_ethos_role_names::Domain::System,
+                )
+    }));
+}
+
+/// The names only meta 0.138 holds: a faculty delivered to or removed, a
+/// declaration amended by its name, and the definitions read back, each the
+/// 0.138 `Faculty` newtype of a Role on its wire.
+#[test]
+fn the_names_only_meta_0_138_holds_cross_by_their_type() {
+    use crate::retained_meta_138::{EncodesMeta138Reply, ReadsMeta138Request};
+    use meta_signal_flow_138 as old;
+    use retained_flow_ethos_role_names as frozen;
+    let design = || frozen::Faculty(frozen::Role::Design(frozen::Domain::System));
+    let current = || flow_ethos::Faculty {
+        role: flow_ethos::Role::Design,
+        domain: flow_ethos::Domain::System,
+    };
+    let read = |request: old::Input| {
+        rkyv::to_bytes::<Error>(&request)
+            .unwrap()
+            .as_slice()
+            .read_meta_138_request()
+    };
+    let answered = |reply: meta_signal_flow::Output| {
+        rkyv::from_bytes::<old::Output, Error>(&reply.meta_138_reply().unwrap()).unwrap()
+    };
+    assert_eq!(
+        read(old::Input::Deliver(design())),
+        Ok(meta_signal_flow::Input::Deliver(current()))
+    );
+    assert_eq!(
+        read(old::Input::Remove(old::Removal::Permaflow(design()))),
+        Ok(meta_signal_flow::Input::Remove(
+            meta_signal_flow::Removal::Permaflow(current())
+        ))
+    );
+    assert_eq!(
+        read(old::Input::Configure(old::ConfigurationChange::Amend(
+            old::Amend_Data {
+                faculty: design(),
+                change: old::Change::Name(design()),
+            }
+        ))),
+        Ok(meta_signal_flow::Input::Configure(
+            meta_signal_flow::ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+                faculty: current(),
+                change: meta_signal_flow::Change::Name(current()),
+            })
+        ))
+    );
+    assert_eq!(
+        answered(meta_signal_flow::Output::Delivered(current())),
+        old::Output::Delivered(design())
+    );
+    assert_eq!(
+        answered(meta_signal_flow::Output::DeliveryFacultyUnknown(current())),
+        old::Output::DeliveryFacultyUnknown(design())
+    );
+    assert_eq!(
+        answered(meta_signal_flow::Output::Removed(
+            meta_signal_flow::Removal::Permaflow(current())
+        )),
+        old::Output::Removed(old::Removal::Permaflow(design()))
+    );
+    assert_eq!(
+        answered(meta_signal_flow::Output::ConfigureRefused(
+            meta_signal_flow::ConfigureRefusal::UnknownPermaflow(current())
+        )),
+        old::Output::ConfigureRefused(old::ConfigureRefusal::UnknownPermaflow(design()))
+    );
+}
+
+/// The tagged requests the flow-mcp of Flow 0.95 writes, ordinary 0.88 and
+/// meta 0.138 each inside its FromFlowId, are greeted by their own digest,
+/// which is neither the current tagged entrance's nor the direct one's, and
+/// are answered inside the old Reply.
+mod flow_0_95_flow_mcp {
+    use super::*;
+    use flow_mcp_signal::retained_0_95 as retained;
+    use retained_flow_ethos_role_names as frozen;
+    use signal_flow_088 as old;
+
+    fn bound_flow(fixture: &NexusFixture) -> FlowId {
+        fixture.set_agents(vec![fixture.current_agent()]);
+        fixture.register_with(FlowLifecycle::Active);
+        let flow_id = fixture.node().flow_id;
+        fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
+            address: signal_flow::Address {
+                aspect: Aspect::Psyche,
+                topic: flow_ethos::Topic("core".into()),
+                model: Model::Opus,
+            },
+            state: flow_ethos::State::Awake(flow_id.clone()),
+            past: flow_ethos::Past(vec![]),
+            queue: flow_ethos::Queue(vec![]),
+        });
+        flow_id
+    }
+
+    #[test]
+    fn the_retained_greetings_are_their_own() {
+        let digests = [
+            Input::contract_digest(),
+            meta_signal_flow::Input::contract_digest(),
+            ordinary::FromFlowId::contract_digest(),
+            meta::FromFlowId::contract_digest(),
+            old::Input::contract_digest(),
+            meta_signal_flow_138::Input::contract_digest(),
+            retained::ordinary::FromFlowId::contract_digest(),
+            retained::meta::FromFlowId::contract_digest(),
+        ];
+        assert_eq!(
+            digests
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            digests.len()
+        );
+        // The two retained ones are the digests Flow 0.95's flow-mcp-signal
+        // 0.4.1 greeted with.
+        assert_eq!(
+            retained::ordinary::FromFlowId::contract_digest().0,
+            -8_959_963_932_636_827_683
+        );
+        assert_eq!(
+            retained::meta::FromFlowId::contract_digest().0,
+            -3_080_858_874_849_956_504
+        );
+    }
+
+    #[test]
+    fn a_name_a_0_95_flow_mcp_sends_arrives_as_the_current_faculty() {
+        use crate::ordinary_088::ReadsInput088;
+        let design = || {
+            old::Input::Send(old::TargetedRequest {
+                target: frozen::Target::Named(frozen::Role::Design(frozen::Domain::System)),
+                sendable_request: old::SendableRequest::Notice("hello".into()),
+            })
+        };
+        assert_eq!(
+            design().current_input(),
+            Ok(Input::Send(signal_flow::TargetedRequest {
+                target: signal_flow::Target::Named(flow_ethos::Faculty {
+                    role: flow_ethos::Role::Design,
+                    domain: flow_ethos::Domain::System,
+                }),
+                sendable_request: signal_flow::SendableRequest::Notice("hello".into()),
+            }))
+        );
+        // Through the Nexus: the name is read as the current Faculty, no
+        // such faculty is declared, and the refusal is answered in the form
+        // the sender wrote, inside the old Reply.
+        let fixture = NexusFixture::new();
+        let flow_id = bound_flow(&fixture);
+        let reply = exchange!(
+            &fixture.nexus,
+            serve_ordinary,
+            retained::ordinary::FromFlowId,
+            retained::ordinary::FromFlowId {
+                flow_id: flow_id.clone(),
+                input: design()
+            },
+            retained::ordinary::Reply
+        );
+        assert_eq!(
+            reply,
+            retained::ordinary::Reply::Answered(old::Output::UnknownFaculty(
+                frozen::Target::Named(frozen::Role::Design(frozen::Domain::System))
+            ))
+        );
+        let unbound = FlowId(format!("{}ef", flow_id.0));
+        assert_eq!(
+            exchange!(
+                &fixture.nexus,
+                serve_ordinary,
+                retained::ordinary::FromFlowId,
+                retained::ordinary::FromFlowId {
+                    flow_id: unbound.clone(),
+                    input: design()
+                },
+                retained::ordinary::Reply
+            ),
+            retained::ordinary::Reply::UnknownFlow(unbound)
+        );
+    }
+
+    #[test]
+    fn a_0_95_meta_request_is_answered_in_the_old_meta() {
+        let fixture = NexusFixture::new();
+        let flow_id = bound_flow(&fixture);
+        let retained::meta::Reply::Answered(meta_signal_flow_138::Output::FacultyDirectory(_)) = exchange!(
+            &fixture.nexus,
+            serve_meta,
+            retained::meta::FromFlowId,
+            retained::meta::FromFlowId {
+                flow_id: flow_id.clone(),
+                input: meta_signal_flow_138::Input::Faculties
+            },
+            retained::meta::Reply
+        ) else {
+            panic!("a 0.95 meta request is answered with the old directory");
+        };
+        let unbound = FlowId(format!("{}ef", flow_id.0));
+        assert_eq!(
+            exchange!(
+                &fixture.nexus,
+                serve_meta,
+                retained::meta::FromFlowId,
+                retained::meta::FromFlowId {
+                    flow_id: unbound.clone(),
+                    input: meta_signal_flow_138::Input::Faculties
+                },
+                retained::meta::Reply
+            ),
+            retained::meta::Reply::UnknownFlow(unbound)
+        );
+    }
 }

@@ -1439,7 +1439,7 @@ fn declare_many(fixture: &NexusFixture, addresses: Vec<Address>) {
     let declarations: Vec<ConfigureMetaflow> = addresses
         .into_iter()
         .map(|address| ConfigureMetaflow {
-            role: address.fixture_role(),
+            faculty: address.fixture_faculty(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,

@@ -1,3 +1,65 @@
+# Flow 0.96.0: the Matrix holds a faculty's name as a Faculty of two fields
+
+A faculty's name was a Role, an open enum whose variants carry a Domain,
+`Design.System`. It is now a `Faculty` of two fields, `{ Design System }`,
+with Role and Domain payloadless (flow-ethos 0.60.0, meta-signal-flow 0.139.0,
+signal-flow 0.89.0). The Matrix format changes: two stored families hold the
+name, so they change layout, and nothing else does.
+
+- The faculty directory, `flow_nexus_meta_faculties` (`-v1` to `-v2`): each row's
+  name and every former name it has had.
+- The permaflow declarations, `flow_nexus_meta_metaflow_configuration` (`-v11`
+  to `-v12`): each declaration's name.
+
+On open each is read as 0.95 wrote it and upgraded, every row and every field
+kept, each name crossed word by word through the current Role and Domain, never
+by its text. A name with a word the current enums refuse refuses the upgrade
+and names its family, and the store is left as it was. The faculty settings, the
+one row of added roles and domains, archive the same bytes in both forms and
+stay at `-v1`. No other stored family holds a name: a Target is an Address
+there.
+
+The writers 0.78, 0.79, 0.80, 0.81, 0.86, 0.92, 0.93, 0.94 and 0.95 are opened.
+A store of 0.78 or 0.79 holds its declarations as `-v10`, takes its own step
+first, straight to `-v12`; this step then takes the faculty directory, where
+the store holds it as `-v1`. The declarations name two predecessors, `-v10` and `-v11`, and each
+upgrade names the one it takes. A store stamped 0.96 that holds either family
+under its 0.95 identity is refused before any write, as every family under an
+earlier identity is. The store is backed up before this upgrade, as before any
+upgrade of an older format (0.95.1): a 0.95 stamp is an older format than 0.96.
+
+The pin-move corpus gains its 0.96 goldens beside the records of 0.92 and 0.93:
+of every recorded entry, two archived rows (a fixed role with an added domain)
+and six Datom texts change.
+
+Everything that reads or prints a faculty's name goes through the Faculty's own
+generated codec: the Target and MessageSender of a message, a delivered
+message's sender, Listed and ListedWithIds, the Faculties reply, Rename,
+ConfigureMetaflow and its refusals, Deliver, and a flow's title and Herdr pane,
+which are the encoded Faculty itself. Target and MessageSender stay one hand
+dispatcher (flow-ethos naming.rs) that tells a name, a struct of two fields,
+from an Address, a struct of three, and hands each to its generated codec.
+
+The contracts change their greetings. signal-flow's Ethos text is unchanged, so
+its greeting, meta-signal-flow's and flow-mcp-signal's (0.5.0) now also
+fingerprint flow-ethos's: a 0.95 peer greets with its old digest and is served
+at its own retained entrance. Ordinary 0.88 and meta 0.138, the contracts of
+0.95, are frozen as signal-flow-088 and meta-signal-flow-138 on the frozen
+flow-ethos-before-faculty-struct, and kept as entrances, with the 0.95
+flow-mcp's two tagged entrances. Ordinary 0.87 moves onto that frozen flow-ethos
+and keeps its form. At each retained entrance, ordinary 0.87 and 0.88, meta
+0.118 and 0.138, every value that holds a name crosses by type, never by
+archive; a name read in the old form is journaled
+`flow-nexus: amiss: a retained entrance read the faculty name Design.System in
+its form before 0.96; read as { Design System }`, and the request goes on.
+
+The clients `flow`, `flow-meta` and `flow-mcp` read the current form first. Text
+that is not the current form is read as 0.88 or 0.138 by that frozen contract's
+own codec and sent to its retained entrance; `flow` then tries 0.79, as before.
+The reply is crossed to the current Output and printed in the current form; a
+reply that holds a name and does not cross is printed in its old codec. This
+reading is retired once the modules and records that teach the old form change.
+
 # Flow 0.95.3: a superseded visitor's pane is reaped when its old Nexus is an alias of this one
 
 A visitor, a session carried from an older Nexus, keeps the link it came with,

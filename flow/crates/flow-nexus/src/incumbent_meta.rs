@@ -482,7 +482,10 @@ mod tests {
         );
         // A refusal the incumbent has no word for is not written.
         let named = current::Output::ConfigureRefused(current::ConfigureRefusal::NameTaken(
-            flow_ethos::Role::Design(flow_ethos::Domain::System),
+            flow_ethos::Faculty {
+                role: flow_ethos::Role::Design,
+                domain: flow_ethos::Domain::System,
+            },
         ));
         assert!(written(&named).is_err());
     }

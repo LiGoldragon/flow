@@ -90,6 +90,7 @@ pub(crate) mod reap_upgrade;
 pub mod recipient_retries;
 pub(crate) mod recovery_upgrade;
 pub(crate) mod refresh_caller_upgrade;
+pub(crate) mod faculty_struct_upgrade;
 pub(crate) mod refusal_shape_upgrade;
 pub(crate) mod registration;
 pub(crate) mod registration_role_upgrade;
@@ -1911,6 +1912,8 @@ pub enum StoreError {
     RegistrationRoleUpgrade(String),
     #[error("0.93 refusal-shape Memory upgrade failed: {0}")]
     RefusalShapeUpgrade(String),
+    #[error("0.96 faculty-struct Memory upgrade failed: {0}")]
+    FacultyStructUpgrade(String),
     /// The store holds records that 0.80 has no faithful mapping for: the
     /// open is refused before anything is written, and the store is left as
     /// it is. Each record is named by its table and key, with the refusal
@@ -2584,6 +2587,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         <FlowStore as refusal_shape_upgrade::UpgradesBeforeRefusalShape>::upgrade_before_refusal_shape(
             &mut engine,
         )?;
+        <FlowStore as faculty_struct_upgrade::UpgradesBeforeFacultyStruct>::upgrade_before_faculty_struct(
+            &mut engine,
+        )?;
         let state = engine.register_table(state_descriptor)?;
         let configuration = engine.register_table(configuration_descriptor)?;
         let runtime_configuration = engine.register_table(runtime_configuration_descriptor)?;
@@ -3222,6 +3228,9 @@ impl OpensFlowStore for FlowStore {
             &mut engine,
         )?;
         <FlowStore as refusal_shape_upgrade::UpgradesBeforeRefusalShape>::upgrade_before_refusal_shape(
+            &mut engine,
+        )?;
+        <FlowStore as faculty_struct_upgrade::UpgradesBeforeFacultyStruct>::upgrade_before_faculty_struct(
             &mut engine,
         )?;
         let flows = engine.register_table(flows_descriptor)?;
@@ -7092,6 +7101,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         FlowStore::is_exact_current_flow_registration(table_key, registration)
             || FlowStore::is_before_registration_role_registration(table_key, registration)
             || FlowStore::is_before_refusal_shape_registration(table_key, registration)
+            || FlowStore::is_before_faculty_struct_registration(table_key, registration)
             || FlowStore::is_earlier_flow_registration(table_key, registration)
     }
 
@@ -7164,6 +7174,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     ) -> bool {
         let identity = registration.identity();
         <FlowStore as refusal_shape_upgrade::NamesIdentityBeforeRefusalShape>::identity_before_refusal_shape(
+            table_key,
+        )
+        .is_some_and(|(family, schema_hash)| {
+            identity.table_name() == table_key
+                && identity.family().as_str() == family
+                && identity.schema_hash() == schema_hash
+        })
+    }
+
+    /// A family registration under the identity 0.95 gave it, with a
+    /// faculty's name a Role carrying its Domain: 0.96 upgrades it on open.
+    fn is_before_faculty_struct_registration(
+        table_key: &str,
+        registration: &TableRegistration,
+    ) -> bool {
+        let identity = registration.identity();
+        <FlowStore as faculty_struct_upgrade::NamesIdentityBeforeFacultyStruct>::identity_before_faculty_struct(
             table_key,
         )
         .is_some_and(|(family, schema_hash)| {
@@ -7512,6 +7539,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             feature_name_families,
             registration_role_families,
             refusal_shape_families,
+            faculty_struct_families,
             role_table_present,
         ) = {
             let catalog = read
@@ -7526,6 +7554,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let mut feature_name_families = Vec::new();
             let mut registration_role_families = Vec::new();
             let mut refusal_shape_families = Vec::new();
+            let mut faculty_struct_families = Vec::new();
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
                 let (table_key, bytes) = entry.map_err(|error| reject(error.to_string()))?;
                 let table_key = table_key.value();
@@ -7560,6 +7589,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 } else if FlowStore::is_before_refusal_shape_registration(table_key, &registration)
                 {
                     refusal_shape_families.push(table_key.to_owned());
+                } else if FlowStore::is_before_faculty_struct_registration(table_key, &registration)
+                {
+                    faculty_struct_families.push(table_key.to_owned());
                 } else if FlowStore::is_earlier_flow_registration(table_key, &registration) {
                     earlier_families.push(table_key.to_owned());
                 }
@@ -7627,6 +7659,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 feature_name_families,
                 registration_role_families,
                 refusal_shape_families,
+                faculty_struct_families,
                 registered_tables.contains(FLOW_ROLE_TABLE_NAME.as_str()),
             )
         };
@@ -7687,6 +7720,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_before_refusal_shape = writer.as_ref().is_some_and(
             refusal_shape_upgrade::WroteBeforeRefusalShape::wrote_before_refusal_shape,
         );
+        let wrote_before_faculty_struct = writer.as_ref().is_some_and(
+            faculty_struct_upgrade::WroteBeforeFacultyStruct::wrote_before_faculty_struct,
+        );
         // Flow 0.93 wrote every family this one does but the launch waits
         // and the ancestry limit, and Flow 0.94 every one but the readiness
         // line window and six waits; the open registers and seeds them.
@@ -7699,6 +7735,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             && !wrote_before_caller_only
             && !wrote_closed_leave_outs
             && !wrote_before_refusal_shape
+            && !wrote_before_faculty_struct
             && !writer
                 .as_ref()
                 .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
@@ -7732,6 +7769,12 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
         {
             earlier_families.extend(refusal_shape_families);
+        }
+        // A family under the identity 0.95 gave it is upgraded on open for
+        // every writer this guard admits before 0.96: a store of this format
+        // holds each under its current identity, and is refused as one.
+        if !wrote_before_faculty_struct {
+            earlier_families.extend(faculty_struct_families);
         }
         // A store of this format holds every family under its current
         // identity: one under an earlier identity is refused, read-only,
@@ -12310,6 +12353,15 @@ mod tests {
             use super::refusal_shape_upgrade::NamesIdentityBeforeRefusalShape as _;
             let (family, schema_hash) = FlowStore::identity_before_refusal_shape(table)
                 .expect("the walk names this table's 0.92 identity");
+            identities.push((table, family, schema_hash));
+        }
+        for table in [
+            super::faculties::TABLE,
+            super::metaflow_declaration::META_METAFLOW_CONFIGURATION_TABLE_NAME.as_str(),
+        ] {
+            use super::faculty_struct_upgrade::NamesIdentityBeforeFacultyStruct as _;
+            let (family, schema_hash) = FlowStore::identity_before_faculty_struct(table)
+                .expect("the walk names this table's 0.95 identity");
             identities.push((table, family, schema_hash));
         }
         identities

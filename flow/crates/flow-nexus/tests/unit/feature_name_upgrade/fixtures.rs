@@ -232,7 +232,7 @@ pub(super) fn configuration(
     StoredMetaMetaflowConfiguration,
 ) {
     let now = meta_signal_flow::ConfigureMetaflow {
-        role: address.fixture_role(),
+        faculty: address.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: new_outs(names),
         root_option: None,
@@ -252,6 +252,11 @@ pub(super) fn configuration(
     empty.leave_outs = current::LeaveOuts(Vec::new());
     let mut before: meta_0_118::ConfigureMetaflow = cross(&empty).expect("the declaration crosses");
     before.leave_outs = old_outs(outs);
+    // The name is not declared identically at the two pins: 0.79 held a Role
+    // carrying its Domain, so the archive crossing above placed none, and the
+    // name is written in 0.79's form, word by word.
+    before.role = crate::faculty_crossing::BecomesFormerName::former_name(&now.faculty)
+        .expect("a fixture name is a name 0.79 holds");
     (
         StoredMetaMetaflowConfigurationBefore {
             configure_metaflow: before,

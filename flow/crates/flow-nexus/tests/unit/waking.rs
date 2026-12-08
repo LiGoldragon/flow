@@ -128,7 +128,7 @@ fn maintain_at_root(
     with_prompt: bool,
 ) {
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        role: address.fixture_role(),
+        faculty: address.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option,
@@ -168,7 +168,7 @@ fn maintain_at_root(
 /// beside every other declaration.
 pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        role: address.fixture_role(),
+        faculty: address.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
@@ -213,7 +213,7 @@ pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) 
         return;
     }
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        role: profile.address.fixture_role(),
+        faculty: profile.address.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
@@ -1012,7 +1012,7 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
     let sol = address(Model::Sol);
     let names = NameDirectory(vec![(
         sol.clone(),
-        flow_ethos::MessageSender::Named(sol.fixture_role()),
+        flow_ethos::MessageSender::Named(sol.fixture_faculty()),
     )]);
     let expected = cohort
         .iter()
@@ -9019,7 +9019,7 @@ fn a_start_starts_no_other_models_seat_first() {
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
     let world = fixture.fresh_claude_world();
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        role: address(Model::Sol).fixture_role(),
+        faculty: address(Model::Sol).fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,

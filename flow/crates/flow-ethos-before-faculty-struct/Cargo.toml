@@ -1,0 +1,36 @@
+[package]
+name = "flow-ethos-before-faculty-struct"
+version = "0.59.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+build = "build.rs"
+
+# Flow 0.95.3's flow-ethos (7753d9ce), frozen for the signal-flow 0.87 and 0.88
+# and meta-signal-flow 0.138 contracts. The library target keeps the name
+# flow_ethos, so their generated `flow_ethos::` paths hold unchanged.
+[lib]
+name = "flow_ethos"
+path = "src/lib.rs"
+
+[features]
+default = []
+datom = ["dep:protos"]
+
+[dependencies]
+datom-codec.workspace = true
+# Cargo tells a git source by its rev string: protos, datom-codec and
+# ethos-zero are pinned by the strings their other consumers write, so one
+# source of each stands in the graph.
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+
+[build-dependencies]
+ethos-zero.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+unused = { level = "warn", priority = -1 }
+dead_code = "warn"

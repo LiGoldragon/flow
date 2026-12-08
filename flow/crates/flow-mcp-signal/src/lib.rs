@@ -6,6 +6,8 @@
 
 include!(concat!(env!("OUT_DIR"), "/ingresses.rs"));
 
+pub mod retained_0_95;
+
 macro_rules! contract {
     ($name:ident, $file:literal, $($base:ident),+) => {
         impl signal::Contracted for $name::FromFlowId {
@@ -22,8 +24,10 @@ macro_rules! contract {
     };
 }
 
-contract!(ordinary, "ordinary", signal_flow);
-contract!(meta, "meta", meta_signal_flow, signal_flow);
+// flow-ethos is fingerprinted too: a faculty's name is a flow-ethos type, and
+// the ordinary Ethos text did not change when the name became a struct.
+contract!(ordinary, "ordinary", signal_flow, flow_ethos);
+contract!(meta, "meta", meta_signal_flow, signal_flow, flow_ethos);
 
 #[cfg(test)]
 mod tests {

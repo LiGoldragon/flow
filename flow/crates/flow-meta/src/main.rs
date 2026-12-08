@@ -1,6 +1,9 @@
-use datom_codec::{Actualizing, Budget, Datomizable, Potential};
+#[cfg(test)]
+use datom_codec::{Actualizing, Potential};
+use datom_codec::{Budget, Datomizable};
 use flow_ethos::place::{NamesPlaceSockets, PlaceSockets};
 use flow_meta::Invocation;
+use flow_meta::written_before::{CallsAt, Invocation138, MetaCall, ReadsMetaInput};
 use flow_place::{CliEnvironment, ReadsCliEnvironment, ResolvesCliPlace};
 use meta_signal_flow::{Input, Output};
 use protos::{Compactable, Protosizable, ReaderBudget};
@@ -24,11 +27,13 @@ trait ParsesMetaCommand {
         &self,
         arguments: impl Iterator<Item = String>,
         place: &dyn ResolvesCliPlace,
-    ) -> Result<Invocation, String>;
+    ) -> Result<MetaCall, String>;
 }
 /// A connected meta peer settles its contract before sending a query.
 trait GreetsMetaNexus {
     fn greet_meta(&mut self) -> Result<(), String>;
+    /// The same, in the contract `C`.
+    fn greet_meta_as<C: signal::Contracted>(&mut self) -> Result<(), String>;
 }
 trait CallsMetaNexus {
     /// Sends one query and hands each reply frame on: one, or for
@@ -60,7 +65,7 @@ impl ParsesMetaCommand for FlowMetaClient {
         &self,
         mut arguments: impl Iterator<Item = String>,
         place: &dyn ResolvesCliPlace,
-    ) -> Result<Invocation, String> {
+    ) -> Result<MetaCall, String> {
         let usage = || {
             "usage: flow-meta '<one inline Input datom>'; the place is the one $XDG_CONFIG_HOME/nexus/flow-nexus.datom names, read from its place file".to_owned()
         };
@@ -74,24 +79,22 @@ impl ParsesMetaCommand for FlowMetaClient {
             depth: 0,
             maximum_depth: 1_024,
         };
-        let query = Potential::<Input>::from(source)
-            .actualize(&mut budget)
-            .map_err(|error| format!("invalid Flow meta Input: {error:?}"))?;
-        Ok(Invocation {
-            meta_socket_path: flow_ethos::MetaSocketPath(
-                PlaceSockets::meta_in(&runtime)
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
-            input: query,
-        })
+        let query = source.meta_input(&mut budget)?;
+        Ok(query.call_at(flow_ethos::MetaSocketPath(
+            PlaceSockets::meta_in(&runtime)
+                .to_string_lossy()
+                .into_owned(),
+        )))
     }
 }
 
 impl GreetsMetaNexus for UnixStream {
     fn greet_meta(&mut self) -> Result<(), String> {
-        use signal::Contracted;
-        let greeting = Input::greeting();
+        self.greet_meta_as::<Input>()
+    }
+
+    fn greet_meta_as<C: signal::Contracted>(&mut self) -> Result<(), String> {
+        let greeting = C::greeting();
         let bytes =
             rkyv::to_bytes::<rkyv::rancor::Error>(&greeting).map_err(|error| error.to_string())?;
         self.write_all(&(bytes.len() as u32).to_be_bytes())
@@ -159,14 +162,147 @@ impl CallsMetaNexus for FlowMetaClient {
     }
 }
 
+/// A call written with a faculty's name in its form before Flow 0.96, made
+/// in meta 0.138 at the Nexus's retained entrance of that form.
+trait CallsMeta138 {
+    /// Each reply is handed on as the text to print: in the current form
+    /// where the reply crosses to the current Output by its archive, and in
+    /// 0.138's own datom where it holds a name and does not cross.
+    fn call_meta_138(
+        &self,
+        invocation: &Invocation138,
+        each: &mut dyn FnMut(String),
+    ) -> Result<(), String>;
+}
+
+impl CallsMeta138 for FlowMetaClient {
+    fn call_meta_138(
+        &self,
+        invocation: &Invocation138,
+        each: &mut dyn FnMut(String),
+    ) -> Result<(), String> {
+        use meta_signal_flow_138 as old;
+        let mut peer = UnixStream::connect(&invocation.meta_socket_path.0)
+            .map_err(|error| error.to_string())?;
+        peer.greet_meta_as::<old::Input>()?;
+        let streams = invocation.input == old::Input::ObserveConfiguration;
+        peer.exchange_frames(&invocation.input, streams, &mut |reply: old::Output| {
+            each(reply.textualized())
+        })
+    }
+}
+
+/// The print of a meta 0.138 reply: crossed to the current Output by its
+/// archive, so it is printed as the current codec prints it. A reply that
+/// holds a faculty's name does not cross, since a name has another layout in
+/// the current flow-ethos, and is printed in 0.138's own codec.
+trait TextualizesMeta138Reply {
+    fn textualized(&self) -> String;
+}
+
+impl TextualizesMeta138Reply for meta_signal_flow_138::Output {
+    fn textualized(&self) -> String {
+        match rkyv::to_bytes::<rkyv::rancor::Error>(self)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| {
+                rkyv::from_bytes::<Output, rkyv::rancor::Error>(&bytes)
+                    .map_err(|error| error.to_string())
+            }) {
+            Ok(current) => current.datomize(vec![]).protosize().compact(),
+            Err(_) => self.datomize(vec![]).protosize().compact(),
+        }
+    }
+}
+
+/// One query written and its reply frames read, in whichever contract's
+/// types the call was made.
+trait ExchangesMetaFrames {
+    fn exchange_frames<Query, Reply>(
+        self,
+        query: &Query,
+        streams: bool,
+        each: &mut dyn FnMut(Reply),
+    ) -> Result<(), String>
+    where
+        Query: for<'a> rkyv::Serialize<
+                rkyv::api::high::HighSerializer<
+                    rkyv::util::AlignedVec,
+                    rkyv::ser::allocator::ArenaHandle<'a>,
+                    rkyv::rancor::Error,
+                >,
+            >,
+        Reply: rkyv::Archive,
+        Reply::Archived: for<'a> rkyv::bytecheck::CheckBytes<
+                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
+            > + rkyv::Deserialize<Reply, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>;
+}
+
+impl ExchangesMetaFrames for UnixStream {
+    fn exchange_frames<Query, Reply>(
+        mut self,
+        query: &Query,
+        streams: bool,
+        each: &mut dyn FnMut(Reply),
+    ) -> Result<(), String>
+    where
+        Query: for<'a> rkyv::Serialize<
+                rkyv::api::high::HighSerializer<
+                    rkyv::util::AlignedVec,
+                    rkyv::ser::allocator::ArenaHandle<'a>,
+                    rkyv::rancor::Error,
+                >,
+            >,
+        Reply: rkyv::Archive,
+        Reply::Archived: for<'a> rkyv::bytecheck::CheckBytes<
+                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
+            > + rkyv::Deserialize<Reply, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>,
+    {
+        let bytes =
+            rkyv::to_bytes::<rkyv::rancor::Error>(query).map_err(|error| error.to_string())?;
+        self.write_all(&(bytes.len() as u32).to_be_bytes())
+            .map_err(|error| error.to_string())?;
+        self.write_all(&bytes).map_err(|error| error.to_string())?;
+        loop {
+            let mut length = [0; 4];
+            // A close between frames ends the observation; a close inside
+            // the next prefix is an incomplete reply.
+            let received = match self.read(&mut length) {
+                Ok(0) if streams => return Ok(()),
+                Ok(received) => received,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            self.read_exact(&mut length[received..])
+                .map_err(|error| error.to_string())?;
+            let length = u32::from_be_bytes(length) as usize;
+            if length > 1024 * 1024 {
+                return Err("Signal frame exceeds 1 MiB".into());
+            }
+            let mut reply = vec![0; length];
+            self.read_exact(&mut reply)
+                .map_err(|error| error.to_string())?;
+            each(
+                rkyv::from_bytes::<Reply, rkyv::rancor::Error>(&reply)
+                    .map_err(|error| error.to_string())?,
+            );
+            if !streams {
+                return Ok(());
+            }
+        }
+    }
+}
+
 fn main() {
     let client = FlowMetaClient;
     match client
         .parse_command(env::args().skip(1), &CliEnvironment::of_process())
-        .and_then(|invocation| {
-            client.call(&invocation, &mut |reply| {
+        .and_then(|call| match call {
+            MetaCall::Current(invocation) => client.call(&invocation, &mut |reply| {
                 println!("{}", reply.datomize(vec![]).protosize().compact())
-            })
+            }),
+            MetaCall::Meta138(invocation) => {
+                client.call_meta_138(&invocation, &mut |reply| println!("{reply}"))
+            }
         }) {
         Ok(()) => {}
         Err(error) => {
@@ -180,6 +316,7 @@ fn main() {
 mod tests {
     use super::{FlowMetaClient, ParsesMetaCommand};
     use flow_meta::Invocation;
+    use flow_meta::written_before::MetaCall;
 
     trait ParsesTestQuery {
         fn parse_query(
@@ -199,8 +336,10 @@ mod tests {
             if arguments.next().is_some() {
                 return Err("extra fixture".into());
             }
-            self.parse_command([query].into_iter(), &FixedPlace)
-                .map(|Invocation { input, .. }| input)
+            match self.parse_command([query].into_iter(), &FixedPlace)? {
+                MetaCall::Current(Invocation { input, .. }) => Ok(input),
+                MetaCall::Meta138(_) => Err("read in the form of Flow 0.95".into()),
+            }
         }
     }
 
@@ -274,7 +413,7 @@ mod tests {
     #[test]
     fn a_family_declaration_is_one_inline_datom_carrying_the_whole_family() {
         let client = FlowMetaClient;
-        let datom = "Configure.Metaflows.[ { { Field core Astra } Operation.CoreAstra None [ AgentsMd SkillListing ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } { { Psyche flow Opus } Design.FlowOpus None [ SkillTool WorkflowTool ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } ]";
+        let datom = "Configure.Metaflows.[ { { Field core Astra } { Operation CoreAstra } None [ AgentsMd SkillListing ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } { { Psyche flow Opus } { Design FlowOpus } None [ SkillTool WorkflowTool ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } ]";
         let query = client
             .parse_query([datom.to_owned()].into_iter())
             .expect("Metaflows declaration parses");
@@ -303,7 +442,7 @@ mod tests {
                 .is_err()
         );
         // One value of one permaflow is one inline datom too.
-        let amend = "Configure.Amend.{ Code.FlowZero Add.LeaveOut.GitInstructions }";
+        let amend = "Configure.Amend.{ { Code FlowZero } Add.LeaveOut.GitInstructions }";
         let query = client
             .parse_query([amend.to_owned()].into_iter())
             .expect("Amend parses");
@@ -317,6 +456,140 @@ mod tests {
             client
                 .parse_query(["Reconfigure.{ /home/li/primary }".to_owned()].into_iter())
                 .is_err()
+        );
+    }
+
+    /// The text of a call as the current form fails to read it.
+    fn current_form_error(text: &str) -> String {
+        use datom_codec::{Actualizing, Budget, Potential};
+        let mut budget = Budget {
+            remaining: 65_536,
+            reader: protos::ReaderBudget::try_from(65_536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1_024,
+        };
+        let error = Potential::<Input>::from(text.to_owned())
+            .actualize(&mut budget)
+            .expect_err("the current form does not read it");
+        format!("invalid Flow meta Input: {error:?}")
+    }
+
+    #[test]
+    fn the_form_of_flow_0_95_is_read_as_meta_0_138() {
+        let client = FlowMetaClient;
+        let old_text = "Configure.Amend.{ Code.FlowZero Add.LeaveOut.GitInstructions }";
+        let MetaCall::Meta138(invocation) = client
+            .parse_command([old_text.to_owned()].into_iter(), &FixedPlace)
+            .expect("the form of Flow 0.95 reads")
+        else {
+            panic!("not read as meta 0.138");
+        };
+        assert_eq!(
+            invocation.meta_socket_path,
+            flow_ethos::MetaSocketPath("/run/user/test/nexus/main/flow-meta.sock".into())
+        );
+        // It is the frozen contract's own Input, and its own codec writes the
+        // text back.
+        assert!(matches!(
+            &invocation.input,
+            meta_signal_flow_138::Input::Configure(
+                meta_signal_flow_138::ConfigurationChange::Amend(_)
+            )
+        ));
+        assert_eq!(
+            invocation.input.datomize(vec![]).protosize().compact(),
+            old_text
+        );
+        // The current form of the same call is read as current.
+        assert!(matches!(
+            client.parse_command(
+                ["Configure.Amend.{ { Code FlowZero } Add.LeaveOut.GitInstructions }".to_owned()]
+                    .into_iter(),
+                &FixedPlace
+            ),
+            Ok(MetaCall::Current(_))
+        ));
+    }
+
+    #[test]
+    fn a_text_in_neither_form_reports_the_current_forms_error() {
+        let client = FlowMetaClient;
+        for text in [
+            "Configure.Amend.{",
+            "Configure.Amend.{ Code Add.LeaveOut.X }",
+            "Nonsense",
+        ] {
+            let Err(error) = client.parse_command([text.to_owned()].into_iter(), &FixedPlace)
+            else {
+                panic!("{text} reads");
+            };
+            assert_eq!(error, current_form_error(text), "{text}");
+        }
+    }
+
+    /// One meta 0.138 exchange against a fixture Nexus that greets as 0.138
+    /// and answers `reply`: the query it read, and the text printed.
+    fn exchange_in_0_138(
+        input: meta_signal_flow_138::Input,
+        reply: meta_signal_flow_138::Output,
+    ) -> (meta_signal_flow_138::Input, Vec<String>) {
+        use super::CallsMeta138;
+        use flow_meta::written_before::Invocation138;
+        use signal::Contracted;
+        use std::io::{Read, Write};
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("meta.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            let mut length = [0_u8; 4];
+            peer.read_exact(&mut length).unwrap();
+            let mut frame = vec![0_u8; u32::from_be_bytes(length) as usize];
+            peer.read_exact(&mut frame).unwrap();
+            let greeting =
+                rkyv::from_bytes::<signal::Handshake, rkyv::rancor::Error>(&frame).unwrap();
+            let receipt = rkyv::to_bytes::<rkyv::rancor::Error>(
+                &meta_signal_flow_138::Input::receipt(&greeting),
+            )
+            .unwrap();
+            peer.write_all(&(receipt.len() as u32).to_be_bytes())
+                .unwrap();
+            peer.write_all(&receipt).unwrap();
+            peer.read_exact(&mut length).unwrap();
+            let mut query = vec![0_u8; u32::from_be_bytes(length) as usize];
+            peer.read_exact(&mut query).unwrap();
+            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&reply).unwrap();
+            peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
+            peer.write_all(&bytes).unwrap();
+            rkyv::from_bytes::<meta_signal_flow_138::Input, rkyv::rancor::Error>(&query).unwrap()
+        });
+        let invocation = Invocation138 {
+            meta_socket_path: flow_ethos::MetaSocketPath(socket.to_string_lossy().into_owned()),
+            input,
+        };
+        let mut printed = Vec::new();
+        FlowMetaClient
+            .call_meta_138(&invocation, &mut |text| printed.push(text))
+            .unwrap();
+        (server.join().unwrap(), printed)
+    }
+
+    #[test]
+    fn a_call_in_0_138_greets_as_0_138_and_prints_a_name_free_reply_in_the_current_form() {
+        let (read, printed) = exchange_in_0_138(
+            meta_signal_flow_138::Input::Hold,
+            meta_signal_flow_138::Output::Held,
+        );
+        assert_eq!(read, meta_signal_flow_138::Input::Hold);
+        // The current codec prints the equal current reply, word for word.
+        assert_eq!(
+            printed,
+            vec![
+                meta_signal_flow::Output::Held
+                    .datomize(vec![])
+                    .protosize()
+                    .compact()
+            ]
         );
     }
 
@@ -388,13 +661,14 @@ mod tests {
         };
         let rows: Vec<_> = (0..31)
             .map(|index| ConfigureMetaflow {
-                role: flow_ethos::Role::Code(
-                    <flow_ethos::Domain as flow_ethos::OpenEnum>::named(
+                faculty: flow_ethos::Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: <flow_ethos::Domain as flow_ethos::OpenEnum>::named(
                         &format!("Printer{index}"),
                         (),
                     )
                     .unwrap(),
-                ),
+                },
                 effort: meta_signal_flow::Effort::Default,
                 root_option: None,
                 leave_outs: signal_flow::LeaveOuts(match index % 2 {

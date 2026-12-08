@@ -2,15 +2,16 @@
 //! Herdr pane both show.
 //!
 //! A flow at a faculty's Address is titled by the faculty's name as the
-//! directory holds it, its Role and its Domain as two fields in braces:
-//! `{ Design NexusOne }`, `{ Direction System }`, `{ Operation Gathering }`.
+//! directory holds it, printed by its own codec: its Role and its Domain as
+//! two fields in braces, `{ Design NexusOne }`, `{ Direction System }`,
+//! `{ Operation Gathering }`.
 //! The title is that data, so a Rename shows at the faculty's next thread.
 //! A flow at an Address no faculty holds is titled by the Address and the
 //! Flow ID claimed from its native session, `{ <Aspect> <Topic> <Model>
 //! <FlowId> }`, the topic exactly as the Address holds it:
 //! `{ Field flow Haiku 2712d3 }`. Neither form holds the native model.
 
-use flow_ethos::{Address, Aspect, FlowId, Model, Role, Topic};
+use flow_ethos::{Address, Aspect, Faculty, FlowId, Model, Topic};
 use signal_flow::LaunchProfile;
 use thiserror::Error;
 
@@ -41,24 +42,17 @@ struct AddressTitle {
     flow_id: FlowId,
 }
 
-/// A faculty's name as two words: its Role and its Domain.
-#[derive(Clone, Debug, PartialEq, Eq, datom_codec::Datomizable)]
-struct FacultyTitle {
-    role: Topic,
-    domain: Topic,
-}
-
 /// What names the faculty the directory holds at an Address: the Nexus's
 /// store, or, before one is attached, nothing.
 pub trait NamesFacultyAt: Send + Sync {
-    fn faculty_at(&self, address: &Address) -> Option<Role>;
+    fn faculty_at(&self, address: &Address) -> Option<Faculty>;
 }
 
 /// A reader that holds no faculty directory.
 pub(crate) struct NoFaculties;
 
 impl NamesFacultyAt for NoFaculties {
-    fn faculty_at(&self, _: &Address) -> Option<Role> {
+    fn faculty_at(&self, _: &Address) -> Option<Faculty> {
         None
     }
 }
@@ -90,7 +84,7 @@ pub trait TitlesFlow {
     /// launch's Address, if one does.
     fn native_title(
         &self,
-        faculty: Option<&Role>,
+        faculty: Option<&Faculty>,
         flow_id: FlowId,
     ) -> Result<NativeTitle, TitleRefused>;
 }
@@ -98,7 +92,7 @@ pub trait TitlesFlow {
 impl TitlesFlow for LaunchProfile {
     fn native_title(
         &self,
-        faculty: Option<&Role>,
+        faculty: Option<&Faculty>,
         flow_id: FlowId,
     ) -> Result<NativeTitle, TitleRefused> {
         self.address.native_title(faculty, flow_id)
@@ -108,7 +102,7 @@ impl TitlesFlow for LaunchProfile {
 impl TitlesFlow for Address {
     fn native_title(
         &self,
-        faculty: Option<&Role>,
+        faculty: Option<&Faculty>,
         flow_id: FlowId,
     ) -> Result<NativeTitle, TitleRefused> {
         if flow_id.0.len() < 6
@@ -120,13 +114,7 @@ impl TitlesFlow for Address {
             return Err(TitleRefused::InvalidFlowId);
         }
         match faculty {
-            Some(role) => {
-                use datom_codec::OpenEnum;
-                Ok(NativeTitle(translator::encode(&FacultyTitle {
-                    role: Topic(role.variant_name().to_owned()),
-                    domain: Topic(role.carried().variant_name().to_owned()),
-                })))
-            }
+            Some(faculty) => Ok(NativeTitle(translator::encode(faculty))),
             None => Ok(NativeTitle(translator::encode(&AddressTitle {
                 aspect: self.aspect.clone(),
                 topic: self.topic.clone(),
@@ -181,10 +169,11 @@ mod tests {
     #[test]
     fn a_faculty_flow_is_titled_by_its_role_and_domain() {
         use datom_codec::OpenEnum;
-        use flow_ethos::{Domain, Role};
+        use flow_ethos::{Domain, Faculty, Role};
         let launch = profile(Aspect::Psyche, Model::Fable, "claude-fable-5-1");
-        let role = |role: &str, domain: &str| {
-            Role::named(role, Domain::named(domain, ()).unwrap()).unwrap()
+        let role = |role: &str, domain: &str| Faculty {
+            role: Role::named(role, ()).unwrap(),
+            domain: Domain::named(domain, ()).unwrap(),
         };
         for (role, expected) in [
             (role("Design", "NexusOne"), "{ Design NexusOne }"),

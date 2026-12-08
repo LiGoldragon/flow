@@ -2,7 +2,7 @@
 //! own: the role Code, carrying a domain spelled from the Address, which the
 //! test registers with Configure.Domains before it declares.
 
-use flow_ethos::{Address, Domain, OpenEnum, Role, VariantName};
+use flow_ethos::{Address, Domain, Faculty, OpenEnum, Role, VariantName};
 use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow};
 
 pub(crate) trait NamesFixtureFaculty {
@@ -10,7 +10,7 @@ pub(crate) trait NamesFixtureFaculty {
     /// first, then its aspect and its model.
     fn fixture_domain(&self) -> VariantName;
     /// The fixture name: Code, carrying that domain.
-    fn fixture_role(&self) -> Role;
+    fn fixture_faculty(&self) -> Faculty;
 }
 
 impl NamesFixtureFaculty for Address {
@@ -25,9 +25,12 @@ impl NamesFixtureFaculty for Address {
         word.parse().expect("a fixture domain is a variant name")
     }
 
-    fn fixture_role(&self) -> Role {
+    fn fixture_faculty(&self) -> Faculty {
         let domain = self.fixture_domain();
-        Role::Code(Domain::named(domain.as_ref(), ()).expect("a fixture domain is a variant name"))
+        Faculty {
+            role: Role::Code,
+            domain: Domain::named(domain.as_ref(), ()).expect("a fixture domain is a variant name"),
+        }
     }
 }
 

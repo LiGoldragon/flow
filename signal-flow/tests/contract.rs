@@ -770,7 +770,7 @@ fn metaflows_query_and_listed_faculties_roundtrip() {
         .unwrap();
     assert_eq!(query, Input::Metaflows);
 
-    let text = "Listed.[ Design.System Operation.Heartbeat ]";
+    let text = "Listed.[ { Design System } { Operation Heartbeat } ]";
     let restored = Potential::<Output>::from(text)
         .actualize(&mut budget())
         .unwrap();
@@ -779,7 +779,10 @@ fn metaflows_query_and_listed_faculties_roundtrip() {
     };
     assert_eq!(
         faculties[0],
-        signal_flow::Faculty(flow_ethos::Role::Design(flow_ethos::Domain::System))
+        signal_flow::Faculty {
+            role: flow_ethos::Role::Design,
+            domain: flow_ethos::Domain::System
+        }
     );
     assert_eq!(faculties.len(), 2);
     let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&restored).unwrap();
@@ -797,7 +800,8 @@ fn metaflows_with_ids_query_and_listed_metaflows_roundtrip() {
         .unwrap();
     assert_eq!(query, Input::MetaflowsWithIds);
 
-    let text = "ListedWithIds.[ { Design.System Awake.f1c841 } { Operation.Heartbeat Asleep } ]";
+    let text =
+        "ListedWithIds.[ { { Design System } Awake.f1c841 } { { Operation Heartbeat } Asleep } ]";
     let restored = Potential::<Output>::from(text)
         .actualize(&mut budget())
         .unwrap();
@@ -807,7 +811,10 @@ fn metaflows_with_ids_query_and_listed_metaflows_roundtrip() {
     assert_eq!(rows.len(), 2);
     assert_eq!(
         rows[0].faculty,
-        signal_flow::Faculty(flow_ethos::Role::Design(flow_ethos::Domain::System))
+        signal_flow::Faculty {
+            role: flow_ethos::Role::Design,
+            domain: flow_ethos::Domain::System
+        }
     );
     assert_eq!(
         rows[0].state,
@@ -888,7 +895,7 @@ fn an_ended_metaflow_is_no_datom_of_the_contract() {
         "Ended",
         "Current.Ended",
         "Refused.Ended.{ Psyche flow Fable }",
-        "ListedWithIds.[ { Design.System Ended } ]",
+        "ListedWithIds.[ { { Design System } Ended } ]",
         "StartRejected.AddressEnded",
     ] {
         assert!(
@@ -914,7 +921,7 @@ fn no_rank_refusal_is_a_datom_of_the_contract() {
         "StartRejected.NoSecondary",
         "Refused.NoneAbove",
         "Refused.NoLayer",
-        "SendChanged.{ 11 1 req1 Code.FlowZero Direction.System Failed.NoneAbove }",
+        "SendChanged.{ 11 1 req1 { Code FlowZero } { Direction System } Failed.NoneAbove }",
     ] {
         assert!(
             Potential::<Output>::from(text)
@@ -924,7 +931,8 @@ fn no_rank_refusal_is_a_datom_of_the_contract() {
         );
     }
     // The same failure carrying a refusal the contract keeps is a datom.
-    let kept = "SendChanged.{ 11 1 req1 Code.FlowZero Direction.System Failed.NotConfigured }";
+    let kept =
+        "SendChanged.{ 11 1 req1 { Code FlowZero } { Direction System } Failed.NotConfigured }";
     let response = Potential::<Output>::from(kept)
         .actualize(&mut budget())
         .unwrap();
@@ -983,13 +991,13 @@ fn durable_admission_and_resumable_sender_outcomes_round_trip() {
     for text in [
         "SendAccepted.{ req1 1 Queued }",
         "SendAccepted.{ req4 4 Retryable.OwnerResolvedAbsent }",
-        "SendsObserved.{ store1 12 [ { 12 2 req2 Code.FlowZero Direction.System Attempting } ] }",
-        "SendChanged.{ 13 3 req3 Code.FlowZero Direction.System Delivered }",
-        "SendChanged.{ 14 4 req4 Code.FlowZero Direction.System Withdrawn }",
-        "SendChanged.{ 18 8 req8 Code.FlowZero Direction.System Abandoned }",
-        "SendChanged.{ 15 5 req5 Code.FlowZero Direction.System Retryable.WakeRefused.ContextRefused.RecordMissing }",
-        "SendsObserved.{ store1 16 [ { 16 6 req6 Code.FlowZero Direction.System Retryable.WakeRefused.Undeclared } ] }",
-        "DeliveriesObserved.{ store1 17 [ { 17 7 req7 Code.FlowZero Direction.System Delivered } ] }",
+        "SendsObserved.{ store1 12 [ { 12 2 req2 { Code FlowZero } { Direction System } Attempting } ] }",
+        "SendChanged.{ 13 3 req3 { Code FlowZero } { Direction System } Delivered }",
+        "SendChanged.{ 14 4 req4 { Code FlowZero } { Direction System } Withdrawn }",
+        "SendChanged.{ 18 8 req8 { Code FlowZero } { Direction System } Abandoned }",
+        "SendChanged.{ 15 5 req5 { Code FlowZero } { Direction System } Retryable.WakeRefused.ContextRefused.RecordMissing }",
+        "SendsObserved.{ store1 16 [ { 16 6 req6 { Code FlowZero } { Direction System } Retryable.WakeRefused.Undeclared } ] }",
+        "DeliveriesObserved.{ store1 17 [ { 17 7 req7 { Code FlowZero } { Direction System } Delivered } ] }",
         "SeatBound.6c9e08",
         "Drained.{ { Psyche flow Opus } Held }",
     ] {
@@ -1962,8 +1970,7 @@ fn a_dropped_parked_launch_has_its_own_start_rejection() {
 
 #[test]
 fn faculty_queue_uses_the_same_reading_as_the_prompt() {
-    let text =
-        "Queues.[ { Code.FlowZero [ Notice.{ Design.System k7ph «The build is green.» } ] } ]";
+    let text = "Queues.[ { { Code FlowZero } [ Notice.{ { Design System } k7ph «The build is green.» } ] } ]";
     let queue = Potential::<Output>::from(text)
         .actualize(&mut budget())
         .unwrap();

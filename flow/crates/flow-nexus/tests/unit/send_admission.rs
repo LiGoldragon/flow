@@ -198,7 +198,7 @@ fn direct_send_lease_never_materializes_a_down_address() {
     assert!(matches!(fixture.nexus.direct_send_lease(&target), Ok(None)));
     assert!(fixture.nexus.store.metaflow(&target).unwrap().is_none());
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        role: target.fixture_role(),
+        faculty: target.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,

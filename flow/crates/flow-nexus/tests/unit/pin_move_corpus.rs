@@ -5,15 +5,20 @@
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
-// archived-0.93.txt and datom-0.93.txt at the pins the source stands at, and
-// archived-0.92.txt and datom-0.92.txt, which are kept as the record of 0.92.
-// The tests name every entry whose bytes or text differ between the two, and
-// declare them; every row of a family the move upgrades is also read as its
-// frozen 0.92 record, upgraded and archived, and compared with its 0.93 golden.
-// The entries the corpus gained after the record of 0.92 was made are
-// recorded in archived-0.92-added.txt from the frozen 0.92 types.
+// archived-0.96.txt and datom-0.96.txt at the pins the source stands at,
+// archived-0.93.txt and datom-0.93.txt, which are kept as the record of 0.93
+// (extended with the entries 0.94 and 0.95 added, and the same bytes and text
+// at the faculty names of 0.95), and archived-0.92.txt and datom-0.92.txt,
+// which are kept as the record of 0.92. A move that changes an entry that is
+// already recorded keeps the record before it and adds the goldens of the
+// format it makes. The tests name every entry whose bytes or text differ
+// between two records, and declare them; every row of a family a move upgrades
+// is also read as its frozen record, upgraded and archived, and compared with
+// the golden of the format after it. The entries the corpus gained after the
+// record of 0.92 was made are recorded in archived-0.92-added.txt from the
+// frozen 0.92 types.
 //
-// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.93 goldens and the added 0.92
+// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.96 goldens and the added 0.92
 // bytes; without it the test compares every entry and fails naming every one
 // that differs.
 //
@@ -33,9 +38,15 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The goldens of the pins this source stands at: flow-nexus 0.93.
-const GOLDEN_ARCHIVED: &str = "archived-0.93.txt";
-const GOLDEN_DATOM: &str = "datom-0.93.txt";
+/// The goldens of the pins this source stands at: flow-nexus 0.96.
+const GOLDEN_ARCHIVED: &str = "archived-0.96.txt";
+const GOLDEN_DATOM: &str = "datom-0.96.txt";
+/// The record of 0.93, kept as it was written at the pins of 0.93 and
+/// extended at 0.94 and 0.95 with the entries those formats added: what the
+/// source archived and printed from 0.93 to 0.95, a faculty's name a Role
+/// carrying its Domain.
+const RECORD_ARCHIVED_093: &str = "archived-0.93.txt";
+const RECORD_DATOM_093: &str = "datom-0.93.txt";
 /// The record of 0.92, kept as it was written at the old pins: what the
 /// source at 0.92 archived and printed, for the corpus it had.
 const RECORD_ARCHIVED_092: &str = "archived-0.92.txt";
@@ -603,20 +614,18 @@ fn configure_nexus(words: &Words) -> msf::ConfigureNexus {
     }
 }
 
-/// A role of the faculty names: the word it is added by or fixed as, and
-/// its domain's.
-fn role(role_word: &str, domain_word: &str) -> fe::Role {
-    fe::Role::named(
-        role_word,
-        fe::Domain::named(domain_word, ()).expect("a domain word"),
-    )
-    .expect("a role word")
+/// A faculty name: its role word and its domain word, each added or fixed.
+fn faculty(role_word: &str, domain_word: &str) -> fe::Faculty {
+    fe::Faculty {
+        role: fe::Role::named(role_word, ()).expect("a role word"),
+        domain: fe::Domain::named(domain_word, ()).expect("a domain word"),
+    }
 }
 
 fn configure_metaflow(words: &Words) -> msf::ConfigureMetaflow {
     msf::ConfigureMetaflow {
         address: address(words),
-        role: role("Review", "Gardening"),
+        faculty: faculty("Review", "Gardening"),
         root_option: Some(msf::Root(words.text())),
         leave_outs: sf::LeaveOuts(vec![sf::LeaveOut(fe::FeatureName(words.text()))]),
         system_modules: sf::SystemModules(vec![sf::ModuleIdentity(words.text())]),
@@ -2359,11 +2368,11 @@ fn harness_features(words: &Words) -> fe::HarnessFeatures {
 /// fixed and an added word of each.
 fn faculty_records(corpus: &mut Corpus) {
     use super::super::faculties::{StoredFaculty, StoredFacultySettings};
-    let entry = |words: &Words, role: fe::Role| fe::FacultyDirectoryEntry {
+    let entry = |words: &Words, faculty: fe::Faculty| fe::FacultyDirectoryEntry {
         faculty_id: fe::FacultyId(words.text()),
         address: address(words),
-        role,
-        former: fe::Former(vec![role_of("Code", "System"), role_of("Review", "System")]),
+        faculty,
+        former: fe::Former(vec![faculty_of("Code", "System"), faculty_of("Review", "System")]),
         model: fe::Model::Fable,
         codex_server_option: Some(fe::CodexServer::First),
     };
@@ -2374,12 +2383,12 @@ fn faculty_records(corpus: &mut Corpus) {
         ("added_role_added_domain", "Review", "Gardening"),
     ] {
         corpus.row(&format!("meta_faculties/{variant}"), |words| StoredFaculty {
-            entry: entry(words, role_of(role_word, domain_word)),
+            entry: entry(words, faculty_of(role_word, domain_word)),
         });
-        corpus.row_text(&format!("faculty_role/{variant}"), |_| role_of(role_word, domain_word));
+        corpus.row_text(&format!("faculty_role/{variant}"), |_| faculty_of(role_word, domain_word));
     }
     corpus.text("meta_faculties/entry_text", |words| {
-        entry(words, role_of("Review", "Gardening"))
+        entry(words, faculty_of("Review", "Gardening"))
     });
     for word in ["System", "Gardening", "Design", "Review"] {
         corpus.row_text(&format!("faculty_variant_name/{word}"), |_| {
@@ -2432,8 +2441,8 @@ fn faculty_records(corpus: &mut Corpus) {
     });
 }
 
-fn role_of(role_word: &str, domain_word: &str) -> fe::Role {
-    role(role_word, domain_word)
+fn faculty_of(role_word: &str, domain_word: &str) -> fe::Faculty {
+    faculty(role_word, domain_word)
 }
 
 /// The Datom text Flow keeps: the DeliverCall key, and the Deliver and Send
@@ -3057,7 +3066,7 @@ fn the_frozen_0_92_records_archive_every_row_as_0_92_did() {
 #[test]
 fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries() {
     let record = record_092();
-    let now = read_golden(GOLDEN_ARCHIVED).expect("the 0.93 archived golden is recorded");
+    let now = read_golden(RECORD_ARCHIVED_093).expect("the 0.93 archived golden is recorded");
     let differing: std::collections::BTreeSet<String> = now
         .iter()
         .filter(|(name, bytes)| record.get(*name).is_some_and(|before| before != *bytes))
@@ -3082,7 +3091,7 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
     assert_eq!(new, expected_new, "the entries the corpus gained");
 
     let text_before = read_golden(RECORD_DATOM_092).expect("the 0.92 datom record is kept");
-    let text_now = read_golden(GOLDEN_DATOM).expect("the 0.93 datom golden is recorded");
+    let text_now = read_golden(RECORD_DATOM_093).expect("the 0.93 datom golden is recorded");
     let differing_text: std::collections::BTreeSet<String> = text_now
         .iter()
         .filter(|(name, text)| text_before.get(*name).is_some_and(|before| before != *text))
@@ -3121,20 +3130,23 @@ fn unhexed(hex: &str) -> Vec<u8> {
         .collect()
 }
 
-/// One row of 0.92, read as its frozen record, upgraded as the engine
-/// upgrades it, and archived as the current record.
+/// One row of a recorded format, read as its frozen record, upgraded as the
+/// engine upgrades it, and archived as the current record.
 fn upgraded_hex<Before, Now>(hex: &str) -> String
 where
     Before: rkyv::Archive + sema_engine::MemoryDefinition,
     Before::Archived: rkyv::Deserialize<Before, rkyv::api::high::HighDeserializer<rancor::Error>>
         + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rancor::Error>>,
-    Now: sema_engine::UpgradeFrom<Before, Refusal = std::convert::Infallible> + ArchivesRow,
+    Now: sema_engine::UpgradeFrom<Before> + ArchivesRow,
+    <Now as sema_engine::UpgradeFrom<Before>>::Refusal: std::fmt::Debug,
 {
     let before = rkyv::from_bytes::<Before, rancor::Error>(&unhexed(hex))
-        .expect("the 0.92 bytes read as the frozen record");
+        .expect("the recorded bytes read as the frozen record");
     match <Now as sema_engine::UpgradeFrom<Before>>::upgrade_from(before) {
         sema_engine::Decision::Ready(now) => now.archived_hex(),
-        sema_engine::Decision::Refused(never) => match never {},
+        sema_engine::Decision::Refused(refusal) => {
+            panic!("the recorded row is refused by its upgrade: {refusal:?}")
+        }
     }
 }
 
@@ -3147,7 +3159,7 @@ fn every_row_of_the_nine_families_upgrades_to_its_0_93_golden() {
     use super::super::launch_reservation_owner::LaunchClaimAttempt;
     use super::super::native_absence::NativeAbsenceRecord;
     let record = record_092();
-    let golden = read_golden(GOLDEN_ARCHIVED).expect("the 0.93 archived golden is recorded");
+    let golden = read_golden(RECORD_ARCHIVED_093).expect("the 0.93 archived golden is recorded");
     let mut upgraded_tables = std::collections::BTreeSet::new();
     let mut moved = 0;
     for (name, old_hex) in &record {
@@ -3206,4 +3218,104 @@ fn the_corpus_holds_every_typed_table() {
         missing.is_empty(),
         "tables with no entry in the corpus: {missing:?}"
     );
+}
+
+/// The entries whose archived bytes the move to 0.96 changes, each declared:
+/// a faculty's name is a Faculty of two fields where it was a Role carrying
+/// its Domain. A Role and a Domain that are both fixed words, or both added
+/// ones, or an added role with a fixed domain, archive to the same bytes in
+/// either form; a fixed role with an added domain does not. No other entry
+/// may differ: the registry of added words, the variant names and every
+/// other family are as they were.
+const CHANGED_BYTES_096: [&str; 2] = [
+    "meta_faculties/fixed_role_added_domain",
+    "faculty_role/fixed_role_added_domain",
+];
+
+/// The entries whose Datom text the move to 0.96 changes: a name prints as
+/// `{ Design System }` where it printed `Design.System`, wherever it is held.
+const CHANGED_TEXT_096: [&str; 6] = [
+    "meta_metaflow_configuration/value",
+    "faculty_role/fixed_role_fixed_domain",
+    "faculty_role/fixed_role_added_domain",
+    "faculty_role/added_role_fixed_domain",
+    "faculty_role/added_role_added_domain",
+    "meta_faculties/entry_text",
+];
+
+/// The corpus at 0.96 differs from the record of 0.93 to 0.95 in the declared
+/// entries and no other, and no entry is gone or new.
+#[test]
+fn the_0_93_record_and_the_0_96_goldens_differ_in_exactly_the_declared_entries() {
+    for (record, golden, declared, what) in [
+        (
+            RECORD_ARCHIVED_093,
+            GOLDEN_ARCHIVED,
+            &CHANGED_BYTES_096[..],
+            "bytes",
+        ),
+        (RECORD_DATOM_093, GOLDEN_DATOM, &CHANGED_TEXT_096[..], "text"),
+    ] {
+        let before = read_golden(record).expect("the record of 0.93 is kept");
+        let now = read_golden(golden).expect("the 0.96 golden is recorded");
+        let differing: std::collections::BTreeSet<String> = now
+            .iter()
+            .filter(|(name, value)| before.get(*name).is_some_and(|was| was != *value))
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert_eq!(differing, names(declared), "the entries whose {what} differ");
+        let gone: Vec<&String> = before.keys().filter(|name| !now.contains_key(*name)).collect();
+        assert!(gone.is_empty(), "entries gone from the {what}: {gone:?}");
+        let new: Vec<&String> = now.keys().filter(|name| !before.contains_key(*name)).collect();
+        assert!(new.is_empty(), "entries new in the {what}: {new:?}");
+    }
+}
+
+/// Every row of the two families, read from the bytes the record of 0.93
+/// holds for it as the frozen 0.95 record, upgraded and archived, is the
+/// bytes of the 0.96 golden: the upgrade turns each row 0.95 wrote into the
+/// row 0.96 writes.
+#[test]
+fn every_row_of_the_two_families_upgrades_to_its_0_96_golden() {
+    use super::super::faculties::StoredFaculty;
+    use super::super::faculty_struct_upgrade::{
+        StoredFacultyV1, StoredMetaMetaflowConfigurationV11,
+    };
+    let record = read_golden(RECORD_ARCHIVED_093).expect("the record of 0.93 is kept");
+    let golden = read_golden(GOLDEN_ARCHIVED).expect("the 0.96 archived golden is recorded");
+    let mut tables = std::collections::BTreeSet::new();
+    let mut moved = std::collections::BTreeSet::new();
+    for (name, old_hex) in &record {
+        let table = name.split('/').next().expect("a name has a table");
+        let upgraded = match table {
+            "meta_faculties" if name != "meta_faculties/entry_text" => {
+                upgraded_hex::<StoredFacultyV1, StoredFaculty>(old_hex)
+            }
+            "meta_metaflow_configuration" => upgraded_hex::<
+                StoredMetaMetaflowConfigurationV11,
+                m::StoredMetaMetaflowConfiguration,
+            >(old_hex),
+            _ => continue,
+        };
+        assert_eq!(
+            golden.get(name),
+            Some(&upgraded),
+            "{name}: the row 0.95 wrote upgrades to the row 0.96 writes"
+        );
+        if old_hex != &upgraded {
+            moved.insert(name.clone());
+        }
+        tables.insert(table);
+    }
+    assert_eq!(
+        tables,
+        std::collections::BTreeSet::from(["meta_faculties", "meta_metaflow_configuration"]),
+        "both families are held"
+    );
+    let declared_rows: std::collections::BTreeSet<String> = CHANGED_BYTES_096
+        .iter()
+        .filter(|name| name.starts_with("meta_"))
+        .map(|name| (*name).to_owned())
+        .collect();
+    assert_eq!(moved, declared_rows, "the rows whose bytes the upgrade changes");
 }

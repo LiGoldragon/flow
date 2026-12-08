@@ -2281,7 +2281,7 @@ fn declared_with_tools(
     tool_set: signal_flow::ToolSet,
 ) {
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        role: address(Model::Sol).fixture_role(),
+        faculty: address(Model::Sol).fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: root_option.map(meta_signal_flow::Root),
@@ -3531,7 +3531,7 @@ impl OpensSecondNexus for NexusFixture {
             ]))
             .expect("model configured");
         let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-            role: address(Model::Sol).fixture_role(),
+            faculty: address(Model::Sol).fixture_faculty(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,

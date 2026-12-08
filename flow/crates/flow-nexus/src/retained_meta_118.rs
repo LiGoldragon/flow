@@ -31,6 +31,15 @@
 //! - an accepted outcome's cursor is its delivery id, the cursor its
 //!   admission always had.
 //!
+//! A faculty's name is a Role carrying its Domain on the 0.118 wire, `Design.System`,
+//! and a Faculty now, `{ Design System }`. Every arm that holds one is
+//! projected by its type, never by archive: `Configure` (a declaration's name,
+//! a rename and the target of a rename, a model or a Codex server), the typed
+//! and vetted message (down to the sender its Reading names), and the
+//! refusals, the Configuration and the directory that answer them. The two
+//! forms cross word by word in `faculty_crossing`, and a name read in the old
+//! form is journaled as amiss.
+//!
 //! The signal-flow 0.81 types the replies reach (the leave-out, its refusal,
 //! the launch and delivery types that hold them, and the send acceptance) are
 //! projected once, in `ordinary_081::signal_types`, which this entrance and
@@ -41,8 +50,10 @@
 //! either is seen before any payload is misread.
 
 use crate::incumbent_meta::translate_variants;
+use crate::retained_meta_types::{project_meta_delivery_types, project_meta_name_types};
 use crate::retained_ordinary::{
-    ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure, project_crossing, project_type,
+    ProjectionFailure, ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure, cross,
+    project_crossing,
 };
 use ::retained_meta_118 as old;
 use meta_signal_flow as current;
@@ -67,10 +78,10 @@ impl ReadsMeta118Request for [u8] {
                     Configuration, ReadSendOutcomes, ObserveLegacyArchive, ObserveConfiguration, Hold,
                     Resume, SocketLinkConfiguration, Faculties,
                 ];
-                typed: [Configure, Remove];
+                typed: [Configure, Remove, TypeMessage, Vet];
                 payload: [
                     InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, Restart,
-                    TypeMessage, Vet, Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
+                    Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
                     ResolveQueueDelivery, Inspect, DebugDelivery, Rebind, Withdraw, SetState,
                     CrystallizeNow, Renew, Close, Unlock, Forget, HoldPermaflow,
                     ReleasePermaflow, AbandonQueueDelivery, ReleaseParkedLaunches, ForceAssign,
@@ -102,7 +113,7 @@ impl EncodesMeta118Reply for current::Output {
             ];
             typed: [
                 SendOutcomesRead, Configuration, Configured, Removed, ConfigureRefused, Inspected,
-                DeliveryDebugged, Refused,
+                DeliveryDebugged, Refused, FacultyDirectory,
             ];
             payload: [
                 ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, Restarted,
@@ -117,7 +128,6 @@ impl EncodesMeta118Reply for current::Output {
                 ResolveQueueDeliveryRejected, RebindRejected, DebugDeliveryRejected,
                 WithdrawRejected, RestartQueued, AbandonQueueDeliveryRejected,
                 ParkedLaunchReleaseRejected, ForceAssignRejected, SocketLinkRefused,
-                FacultyDirectory,
             ];
             absent: [
                 HarnessDeclarations, PermaflowDefinitions, Delivered, DeliveryFacultyUnknown,
@@ -144,14 +154,13 @@ project_crossing!(both; struct frozen::Address => flow_ethos::Address {
 });
 project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationChange {
     unit: [];
-    typed: [Metaflows];
+    typed: [Metaflows, Rename, NextModel, NextCodexServer];
     crossed: [
         ModelEffort, Models, Thresholds, HandoverPolicies, HandoverArchive, HandoverCount,
         PublicationDeadline, Nexus, SendServers, HarnessFlags, Investigation, DefaultMinutes,
         Heartbeat, ProtectedAddresses, Counters, RequestIdDraws, AnnouncementTries, HarnessHook,
         ContextWarningPolicy, HarnessHookEvents, Refresh, SuccessorRecoveryText,
-        EndedTurnRetention, Rename, NextModel, NextCodexServer, DefaultCodexServer, Roles,
-        Domains, PlainSendPriority
+        EndedTurnRetention, DefaultCodexServer, Roles, Domains, PlainSendPriority
     ];
     old_only: [CodexToolGroup];
     cur_only: [Harness, Permaflow, Amend, Wait, AncestryLimit, ReadinessLines];
@@ -184,14 +193,58 @@ project_crossing!(both; struct old::Amend_Data => current::AmendAtAddress_Data {
     typed: [change];
     crossed: [address];
 });
-project_crossing!(both; struct old::ConfigureMetaflow => current::ConfigureMetaflow {
-    typed: [leave_outs];
-    crossed: [
-        address, role, root_option, system_modules, prompt_modules, flow_kind, tool_set,
-        continuity, refresh_mode, purpose, records, effort
-    ];
-});
-project_type!(outputs; newtype old::ConfiguredMetaflows => current::ConfiguredMetaflows);
+// A declaration's name is a Role carrying its Domain in 0.118 and a Faculty
+// now: it crosses by its words, and every other field as the macro crosses it.
+impl ProjectsToCurrent for old::ConfigureMetaflow {
+    type Current = current::ConfigureMetaflow;
+    fn to_current(&self) -> Result<current::ConfigureMetaflow, ProjectionFailure> {
+        use crate::faculty_crossing::JournalsFormerName;
+        Ok(current::ConfigureMetaflow {
+            address: cross!(&self.address),
+            faculty: self.role.journal_former_name("meta 0.118")?,
+            root_option: cross!(&self.root_option),
+            leave_outs: self.leave_outs.to_current()?,
+            system_modules: cross!(&self.system_modules),
+            prompt_modules: cross!(&self.prompt_modules),
+            flow_kind: cross!(&self.flow_kind),
+            tool_set: cross!(&self.tool_set),
+            continuity: cross!(&self.continuity),
+            refresh_mode: cross!(&self.refresh_mode),
+            purpose: cross!(&self.purpose),
+            records: cross!(&self.records),
+            effort: cross!(&self.effort),
+        })
+    }
+}
+impl ProjectsToOld<old::ConfigureMetaflow> for current::ConfigureMetaflow {
+    fn to_old(&self) -> Result<old::ConfigureMetaflow, ProjectionFailure> {
+        use crate::faculty_crossing::BecomesFormerName;
+        Ok(old::ConfigureMetaflow {
+            address: cross!(&self.address),
+            role: self.faculty.former_name()?,
+            root_option: cross!(&self.root_option),
+            leave_outs: self.leave_outs.to_old()?,
+            system_modules: cross!(&self.system_modules),
+            prompt_modules: cross!(&self.prompt_modules),
+            flow_kind: cross!(&self.flow_kind),
+            tool_set: cross!(&self.tool_set),
+            continuity: cross!(&self.continuity),
+            refresh_mode: cross!(&self.refresh_mode),
+            purpose: cross!(&self.purpose),
+            records: cross!(&self.records),
+            effort: cross!(&self.effort),
+        })
+    }
+}
+// The name types the 0.118 and 0.138 declarations share, and the message a
+// peer types or vets with the Reading that names its sender.
+project_meta_name_types!(old, "meta 0.118");
+project_meta_delivery_types!(old);
+mod readings {
+    use signal_flow as current;
+    use signal_flow_081 as old;
+    crate::retained_signal_types::project_reading_types!(inputs; old);
+}
 project_crossing!(outputs; struct old::ConfigurationSnapshot => current::ConfigurationSnapshot {
     typed: [configured_metaflows];
     crossed: [
@@ -214,12 +267,11 @@ project_crossing!(outputs; enum old::ConfigureRefusal => current::ConfigureRefus
         StoreRefused, DuplicateEntry, CodexModelsOverlap, RequestIdDrawsRefused,
         AnnouncementTriesRefused, CurriculumUnavailable, EndedTurnRetentionRefused
     ];
-    typed: [UnknownFeature];
+    typed: [UnknownFeature, UnknownFaculty, NameTaken, NameDiffers];
     crossed: [
         ContextWarningConfigurationRefused, HandoverConfigurationRefused, TopicRefused,
         MinutesRefused, CountersRefused, UnknownModule, EffortModelMismatch,
-        UndeclaredModelRange, UnknownFaculty, NameTaken, NameUnregistered, NameDiffers,
-        VariantFixed
+        UndeclaredModelRange, NameUnregistered, VariantFixed
     ];
     old_only: [UnknownCodexToolGroup, CodexToolGroupNamed, CodexToolGroupNotForHarness];
     cur_only: [UnknownPermaflow, WaitRefused, AncestryLimitRefused, ReadinessLinesRefused];

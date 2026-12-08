@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.95.3"
+version = "0.96.0"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -59,6 +59,12 @@ signal-flow-079 = { path = "../signal-flow-079", features = ["datom"] }
 retained-meta-118 = { path = "../retained-meta-118", default-features = false }
 signal-flow-081 = { path = "../signal-flow-081" }
 signal-flow-087 = { path = "../signal-flow-087" }
+# Ordinary 0.88 and meta 0.138, the contracts Flow 0.95 spoke, and the flow-ethos they and ordinary 0.87
+# are built on, where a faculty's name is a Role carrying its Domain, `Design.System`: the retained
+# entrances read a name in that form by its own codec and cross it into a Faculty, `{ Design System }`.
+signal-flow-088 = { path = "../signal-flow-088" }
+meta-signal-flow-138 = { path = "../meta-signal-flow-138", default-features = false }
+retained-flow-ethos-role-names = { package = "flow-ethos-before-faculty-struct", path = "../flow-ethos-before-faculty-struct", default-features = false, features = ["datom"] }
 # Curriculum's wire: the frames Flow asks the Curriculum Nexus for a launch's context.
 signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8", features = ["datom"] }
 signal.workspace = true

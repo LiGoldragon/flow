@@ -155,7 +155,7 @@ pub(super) fn declare_seat(
     system_modules: Vec<String>,
 ) {
     let declarations = vec![ConfigureMetaflow {
-        role: seat_address().fixture_role(),
+        faculty: seat_address().fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
@@ -1641,7 +1641,7 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
         model_name: flow_ethos::ModelName(FABLE_MODEL.into()),
     });
     let declarations = vec![ConfigureMetaflow {
-        role: fable_address("core").fixture_role(),
+        faculty: fable_address("core").fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,

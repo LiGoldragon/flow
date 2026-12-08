@@ -4,24 +4,35 @@
 //! with, so its every report arrives here. Its greeting selects its own
 //! reader and writer.
 //!
-//! Ordinary 0.87 is built on the current flow-ethos, and its Ethos text is
-//! the current one's but for one change: the current `Refusal` and
-//! `VisibleRefusal` append `HeldElsewhere.Address`. Every input of 0.87 is
-//! therefore a current input, and crosses by its archive. Every output
-//! crosses by its archive too: a reply that holds no HeldElsewhere is the
-//! same value in both declarations, and one that holds it fails the 0.87
-//! declaration's validation, so its reply is not written and the peer reads
-//! a direct refusal naming why. A refusal that is HeldElsewhere itself is
-//! named before any archive is made.
+//! Ordinary 0.87 is built on the frozen flow-ethos whose faculty name is a
+//! Role carrying its Domain, `Design.System`; the current one's is a Faculty
+//! of two fields. Its Ethos text is the current one's but for one change: the
+//! current `Refusal` and `VisibleRefusal` append `HeldElsewhere.Address`.
+//!
+//! Every variant that holds a name is projected by its type, field by field
+//! (`retained_signal_types::project_ordinary_name_types`, with the leaves of
+//! `faculty_crossing`), because a name has a different layout in the two
+//! flow-ethos: the inputs Send, SendSeveral and Interrupt, and the outputs
+//! Listed, Answered, UnknownFaculty, ListedWithIds, Queues, SendsObserved,
+//! SendChanged, DeliveriesObserved and SendsSnapshotted. Every other input
+//! and output holds no name and crosses by its archive: a reply that holds no
+//! HeldElsewhere is the same value in both declarations, and one that holds
+//! it fails the 0.87 declaration's validation, so its reply is not written
+//! and the peer reads a direct refusal naming why. A refusal that is
+//! HeldElsewhere itself is named before any archive is made.
 //!
 //! The test `the_ordinary_0_87_entrance_differs_only_in_the_held_elsewhere_refusal`
 //! pins the two texts to exactly that change, so a later change to either
 //! is seen before any payload is misread.
 
 use crate::incumbent_meta::translate_variants;
+use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
+use crate::retained_signal_types::project_ordinary_name_types;
 use rkyv::rancor::Error;
 use signal_flow as current;
 use signal_flow_087 as old;
+
+project_ordinary_name_types!(old);
 
 pub(super) trait ReadsInput087 {
     fn current_input(&self) -> Result<current::Input, String>;
@@ -34,15 +45,15 @@ impl ReadsInput087 for old::Input {
         Ok(
             translate_variants!(self, From => To via to_current in "ordinary 0.87";
                 empty: [Metaflows, ClearAll, Queues, Hot, MetaflowsWithIds];
-                typed: [];
+                typed: [Send, SendSeveral, Interrupt];
                 payload: [
                     StartProfile, Refresh, ResolveRecipient, Stop, Replace, LaunchStatus, Observe,
                     ResolveCaller, Report, Lock, Bind, Identify, Deliver, Acknowledge,
-                    ArchiveRequest, Release, Current, IdentifyThread, Send, ObserveSends,
+                    ArchiveRequest, Release, Current, IdentifyThread, ObserveSends,
                     ObserveSender, ObserveDeliveries, DeliverAll, Launch, Rehearse, BindSeat,
                     Adopt, Restart, Keep, Drop, Glance, Read, Cancel, Silence, Clear, Push,
-                    Remind, Answer, CloseRequest, SnapshotSends, Start, TakeDown, SendSeveral,
-                    Interrupt, StartWithHandover,
+                    Remind, Answer, CloseRequest, SnapshotSends, Start, TakeDown,
+                    StartWithHandover,
                 ];
                 absent: [];
             ),
@@ -64,15 +75,18 @@ impl ProjectsOutput087 for current::Output {
         Ok(
             translate_variants!(self, From => To via to_old in "ordinary 0.87";
                 empty: [Reported, Acknowledged, Released, DeliverKeyReused];
-                typed: [];
+                typed: [
+                    Listed, Answered, UnknownFaculty, ListedWithIds, Queues, SendsObserved,
+                    SendChanged, DeliveriesObserved, SendsSnapshotted,
+                ];
                 payload: [
                     Started, Refreshed, RecipientResolved, Stopped, Replaced, LaunchInspected,
                     AgentObserved, CallerResolved, Locked, Bound, Identified, SendAccepted,
-                    RequestArchived, Current, Listed, ThreadIdentified, Sent,
+                    RequestArchived, Current, ThreadIdentified, Sent,
                     SendsObservedAtAddresses, SendChangedAtAddresses,
                     DeliveriesObservedAtAddresses, Drained, LaunchPending, Rehearsed, SeatBound,
                     Adopted, Restarted, Kept, Dropped, Glanced, Handover, Cancelled, Silenced,
-                    Cleared, AllCleared, Pushed, QueuesAtAddresses, Hot, Reminded, Answered,
+                    Cleared, AllCleared, Pushed, QueuesAtAddresses, Hot, Reminded,
                     RequestClosed, SendsSnapshottedAtAddresses, StartAmbiguous, StartRejected,
                     RehearseRejected, RefreshRejected, RecipientResolutionRejected, StopRejected,
                     ReplaceRejected, LaunchStatusRejected, CallerResolutionRejected,
@@ -83,9 +97,7 @@ impl ProjectsOutput087 for current::Output {
                     MetaflowChanged, MetaflowGone, CancelRejected, SilenceRejected,
                     AnswerRejected, CloseRequestRejected, RestartQueued, ReapPending,
                     HandoverPending, HandoverSuperseded, Down, TakenDown, TakeDownRejected,
-                    StartedDry, SentSeveral, UnknownFaculty, ListedWithIds, Queues,
-                    SendsObserved, SendChanged, DeliveriesObserved, SendsSnapshotted,
-                    HandoverFileRefused,
+                    StartedDry, SentSeveral, HandoverFileRefused,
                 ];
                 absent: [];
             ),

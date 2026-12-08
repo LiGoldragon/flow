@@ -8,7 +8,9 @@ use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
 use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
 use crate::ordinary_081::{self, ProjectsOutput081, ReadsInput081};
 use crate::ordinary_087::{ProjectsOutput087, ReadsInput087};
+use crate::ordinary_088::{ProjectsOutput088, ReadsInput088};
 use crate::retained_meta_118::EncodesMeta118Reply;
+use crate::retained_meta_138::{EncodesMeta138Reply, ProjectsMeta138Output, ReadsMeta138Input};
 use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
 use crate::store::caller_only::RecognizesCallerOnly;
 use crate::store::metaflow::BoundCaller;
@@ -27,6 +29,7 @@ pub(super) enum SignalEntrance {
     Tagged,
     IncumbentMeta,
     Meta118,
+    Meta138,
     Ordinary076,
     TaggedOrdinary076,
     Ordinary079,
@@ -34,6 +37,11 @@ pub(super) enum SignalEntrance {
     Ordinary081,
     TaggedOrdinary081,
     Ordinary087,
+    Ordinary088,
+    /// The tagged request Flow 0.95's flow-mcp wrote for the ordinary Signal.
+    TaggedOrdinary088,
+    /// The tagged request Flow 0.95's flow-mcp wrote for the meta Signal.
+    TaggedMeta138,
 }
 
 pub(super) trait SelectsFacultyDisplay {
@@ -42,7 +50,14 @@ pub(super) trait SelectsFacultyDisplay {
 
 impl SelectsFacultyDisplay for SignalEntrance {
     fn reads_faculties(&self) -> bool {
-        matches!(self, Self::Direct | Self::Tagged | Self::Ordinary087)
+        matches!(
+            self,
+            Self::Direct
+                | Self::Tagged
+                | Self::Ordinary087
+                | Self::Ordinary088
+                | Self::TaggedOrdinary088
+        )
     }
 }
 
@@ -98,7 +113,7 @@ impl CarriesEntranceReplies for SignalEntrance {
     ) -> Result<(), String> {
         match self {
             Self::Direct => peer.write_response(output),
-            Self::IncumbentMeta | Self::Meta118 => {
+            Self::IncumbentMeta | Self::Meta118 | Self::Meta138 | Self::TaggedMeta138 => {
                 Err("ordinary output on a meta connection".into())
             }
             Self::Tagged => peer.write_archive(&ordinary::Reply::Answered(output.clone())),
@@ -118,6 +133,10 @@ impl CarriesEntranceReplies for SignalEntrance {
                 Ok(output) => peer.write_archive(&output),
                 Err(reason) => refuse_087(peer, reason),
             },
+            Self::Ordinary088 | Self::TaggedOrdinary088 => match output.output_088() {
+                Ok(output) => self.write_088(peer, output),
+                Err(reason) => self.refuse_088(peer, reason),
+            },
         }
     }
 
@@ -130,6 +149,10 @@ impl CarriesEntranceReplies for SignalEntrance {
             Self::Direct => peer.write_meta_response(output),
             Self::IncumbentMeta => peer.write_frame(&output.incumbent_reply()?),
             Self::Meta118 => peer.write_frame(&output.meta_118_reply()?),
+            Self::Meta138 => peer.write_frame(&output.meta_138_reply()?),
+            Self::TaggedMeta138 => peer.write_archive(
+                &flow_mcp_signal::retained_0_95::meta::Reply::Answered(output.meta_138_output()?),
+            ),
             Self::Tagged => peer.write_archive(&meta::Reply::Answered(output.clone())),
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
                 Err("meta output on an ordinary 0.76 connection".into())
@@ -141,6 +164,9 @@ impl CarriesEntranceReplies for SignalEntrance {
                 Err("meta output on an ordinary 0.81 connection".into())
             }
             Self::Ordinary087 => Err("meta output on an ordinary 0.87 connection".into()),
+            Self::Ordinary088 | Self::TaggedOrdinary088 => {
+                Err("meta output on an ordinary 0.88 connection".into())
+            }
         }
     }
 
@@ -153,15 +179,19 @@ impl CarriesEntranceReplies for SignalEntrance {
         // ones the old contracts name: it is projected field by field to the
         // old VisibleNativeInput, never restored from its archive bytes.
         match self {
-            // Ordinary 0.81 and 0.87 have no kept old Answer: an Answer
+            // Ordinary 0.81, 0.87 and 0.88 have no kept old Answer: an Answer
             // arrives as the current Input it is, and its reply is projected.
             Self::Direct
             | Self::Tagged
             | Self::IncumbentMeta
             | Self::Meta118
+            | Self::Meta138
             | Self::Ordinary081
             | Self::TaggedOrdinary081
-            | Self::Ordinary087 => Err("an old answer on a contract that has none".into()),
+            | Self::Ordinary087
+            | Self::Ordinary088
+            | Self::TaggedOrdinary088
+            | Self::TaggedMeta138 => Err("an old answer on a contract that has none".into()),
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
                 match ProjectsToOld::<old::VisibleNativeInput>::to_old(input) {
                     Ok(visible) => self.write_076(peer, old::Output::Answered(visible)),
@@ -606,6 +636,42 @@ fn refuse_087(peer: &mut UnixStream, reason: String) -> Result<(), String> {
     Err(reason)
 }
 
+trait WritesOrdinary088 {
+    fn write_088(
+        self,
+        peer: &mut UnixStream,
+        output: signal_flow_088::Output,
+    ) -> Result<(), String>;
+    /// The reply an ordinary 0.88 peer reads in place of one its contract has
+    /// no form for: a direct refusal naming why.
+    fn refuse_088(self, peer: &mut UnixStream, reason: String) -> Result<(), String>;
+}
+
+impl WritesOrdinary088 for SignalEntrance {
+    fn write_088(
+        self,
+        peer: &mut UnixStream,
+        output: signal_flow_088::Output,
+    ) -> Result<(), String> {
+        match self {
+            Self::Ordinary088 => peer.write_archive(&output),
+            Self::TaggedOrdinary088 => peer.write_archive(
+                &flow_mcp_signal::retained_0_95::ordinary::Reply::Answered(output),
+            ),
+            _ => Err("ordinary 0.88 output on a different contract".into()),
+        }
+    }
+
+    fn refuse_088(self, peer: &mut UnixStream, reason: String) -> Result<(), String> {
+        self.write_088(
+            peer,
+            signal_flow_088::Output::Refused(signal_flow_088::Refusal::Direct(reason.clone())),
+        )?;
+        // The diagnostic reached the peer, not the requested reply.
+        Err(reason)
+    }
+}
+
 pub(super) trait ServesOrdinary087 {
     fn serve_direct_087(self, nexus: &RunningNexus) -> Result<(), String>;
 }
@@ -623,6 +689,95 @@ impl ServesOrdinary087 for Connection {
                     nexus.refused_input(error, self.process.as_ref(), self.peer.peer_process());
                 self.entrance.ordinary_reply(&mut self.peer, &refusal)
             }
+        }
+    }
+}
+
+pub(super) trait ServesOrdinary088 {
+    fn serve_direct_088(self, nexus: &RunningNexus) -> Result<(), String>;
+}
+
+impl ServesOrdinary088 for Connection {
+    fn serve_direct_088(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        let frame = self.peer.read_frame()?;
+        match rkyv::from_bytes::<signal_flow_088::Input, Error>(&frame) {
+            Ok(input) => match input.current_input() {
+                Ok(input) => self.serve_decoded_ordinary(nexus, input, None),
+                Err(reason) => self.entrance.refuse_088(&mut self.peer, reason),
+            },
+            Err(error) => {
+                let refusal =
+                    nexus.refused_input(error, self.process.as_ref(), self.peer.peer_process());
+                self.entrance.ordinary_reply(&mut self.peer, &refusal)
+            }
+        }
+    }
+}
+
+pub(super) trait ServesTaggedFlow095 {
+    fn serve_tagged_088(self, nexus: &RunningNexus) -> Result<(), String>;
+    fn serve_tagged_meta_138(self, nexus: &RunningNexus) -> Result<(), String>;
+}
+
+impl ServesTaggedFlow095 for Connection {
+    /// The ordinary request Flow 0.95's flow-mcp wrote: the FlowId, which is
+    /// the same bytes in the frozen flow-ethos, and a 0.88 Input whose names
+    /// are read as the current Faculty.
+    fn serve_tagged_088(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        use flow_mcp_signal::retained_0_95::ordinary::{FromFlowId, Reply};
+        let FromFlowId { flow_id, input } =
+            rkyv::from_bytes::<FromFlowId, Error>(&self.peer.read_frame()?)
+                .map_err(|error| error.to_string())?;
+        match nexus.tagged_ordinary_caller(&flow_id) {
+            Ok(TaggedOrdinaryCaller::Bound(caller)) => match input.current_input() {
+                Ok(input) => self.serve_decoded_ordinary(nexus, input, Some(caller)),
+                Err(reason) => self.entrance.refuse_088(&mut self.peer, reason),
+            },
+            Ok(TaggedOrdinaryCaller::CallerOnly(caller)) => match input.current_input() {
+                Ok(input) => self.serve_caller_only(
+                    nexus,
+                    crate::retained_ordinary::Arrival::Current(Box::new(input)),
+                    &caller,
+                ),
+                Err(reason) => self.entrance.refuse_088(&mut self.peer, reason),
+            },
+            Ok(TaggedOrdinaryCaller::Unknown) => {
+                self.peer.write_archive(&Reply::UnknownFlow(flow_id))
+            }
+            Err(error) => self.entrance.ordinary_reply(
+                &mut self.peer,
+                &signal_flow::Output::Refused(signal_flow::Refusal::Store(error.to_string())),
+            ),
+        }
+    }
+
+    /// The meta request Flow 0.95's flow-mcp wrote: the FlowId and a 0.138
+    /// Input, whose names are read as the current Faculty.
+    fn serve_tagged_meta_138(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        use flow_mcp_signal::retained_0_95::meta::{FromFlowId, Reply};
+        let FromFlowId { flow_id, input } =
+            rkyv::from_bytes::<FromFlowId, Error>(&self.peer.read_frame()?)
+                .map_err(|error| error.to_string())?;
+        match nexus
+            .store
+            .visitor_registration(&flow_id.0)
+            .and_then(|visitor| {
+                if visitor.is_some() {
+                    Ok(None)
+                } else {
+                    nexus.store.caller_binding(&flow_id)
+                }
+            }) {
+            Ok(Some(origin)) => {
+                self.serve_decoded_meta(nexus, input.current_input()?, Some(origin))
+            }
+            Ok(None) => self.peer.write_archive(&Reply::UnknownFlow(flow_id)),
+            Err(error) => self.entrance.meta_reply(
+                &mut self.peer,
+                &meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                    meta_signal_flow::StoreFailure(error.to_string()),
+                )),
+            ),
         }
     }
 }

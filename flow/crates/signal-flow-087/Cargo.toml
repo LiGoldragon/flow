@@ -17,7 +17,7 @@ datom = ["dep:datom-codec", "dep:protos", "flow-ethos/datom", "signal/datom"]
 datom-codec = { workspace = true, optional = true }
 protos = { workspace = true, optional = true }
 signal.workspace = true
-flow-ethos.workspace = true
+flow-ethos = { package = "flow-ethos-before-faculty-struct", path = "../flow-ethos-before-faculty-struct", default-features = false }
 rkyv.workspace = true
 
 [build-dependencies]

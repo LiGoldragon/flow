@@ -52,13 +52,14 @@ Library
   ; A Codex server is one of the two endpoints the Nexus configuration
   ; holds: First its first CodexEndpoint, Second its second.
   CodexServer.[ First Second ]
-  ; A faculty is one continuing thread of work, reached by its name: its
-  ; Role carrying its Domain, as Design.System, the role first. Both are
-  ; open enums: a word added while the Nexus runs is written as a fixed one,
-  ; as Operation.Commit, and the Nexus keeps the words it added (Registry).
+  ; A faculty is one continuing thread of work, reached by its name: a
+  ; struct of its Role and its Domain, as { Design System }, the role first.
+  ; Both are payloadless open enums: a word added while the Nexus runs is
+  ; written as a fixed one, as { Operation Commit }, and the Nexus keeps the
+  ; words it added (Registry).
   Domain.( System )
-  Role.( Direction.Domain Design.Domain Code.Domain Audit.Domain Operation.Domain )
-  Faculty.Role
+  Role.( Direction Design Code Audit Operation )
+  Faculty.{ Role Domain }
   ; One faculty as the directory holds it. Its id is forged once and never
   ; changes; the Address it was declared under stays its storage key. Its
   ; name is the one its declaration gives it, changed by Rename alone; every
@@ -68,8 +69,8 @@ Library
   FacultyId.String
   FacultyDirectoryEntry.{ FacultyId
                           Address
-                          Role
-                          Former.⟦ Role ⟧
+                          Faculty
+                          Former.⟦ Faculty ⟧
                           Model
                           Option<CodexServer> }
   ; A harness declares its features as configuration: each feature is a

@@ -82,6 +82,7 @@ pub mod generated;
 pub mod handover;
 pub mod handover_archive;
 mod handover_observation;
+mod faculty_crossing;
 pub mod handover_reminding;
 pub(crate) mod harness_command;
 pub mod heartbeat;
@@ -96,6 +97,7 @@ mod ordinary_076;
 mod ordinary_079;
 mod ordinary_081;
 mod ordinary_087;
+mod ordinary_088;
 pub mod overriding;
 pub mod peer;
 pub mod performing;
@@ -107,6 +109,8 @@ pub mod reporting;
 pub mod request_waking;
 pub mod rest_watching;
 mod retained_meta_118;
+mod retained_meta_138;
+mod retained_meta_types;
 mod retained_ordinary;
 mod retained_signal_types;
 pub mod seat_observation;
@@ -2580,10 +2584,10 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
         })?;
         let entry = directory
-            .holder_of(&faculty.0)
+            .holder_of(faculty)
             .ok_or_else(|| Output::DeliveryFacultyUnknown(faculty.clone()))?;
         match self.deliver_at_address(&entry.address) {
-            Ok(_) => Err(Output::Delivered(flow_ethos::Faculty(entry.role.clone()))),
+            Ok(_) => Err(Output::Delivered(entry.faculty.clone())),
             Err(Output::Refused(Refused_Data::UnknownAddress(_))) => {
                 Err(Output::DeliveryFacultyUnknown(faculty.clone()))
             }
@@ -3510,6 +3514,7 @@ impl ServesConnection for Connection {
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::tagged_entrance::{
             ServesOrdinary076, ServesOrdinary079, ServesOrdinary081, ServesOrdinary087,
+            ServesOrdinary088, ServesTaggedFlow095,
         };
         use crate::undecodable::ReadsOrdinaryFrames;
         // The greeting selects the exact request and reply types on this
@@ -3527,6 +3532,9 @@ impl ServesConnection for Connection {
             SignalEntrance::TaggedOrdinary081
                 .offer::<ordinary_081::FromFlowId>(Self::serve_tagged_081),
             SignalEntrance::Ordinary087.offer::<signal_flow_087::Input>(Self::serve_direct_087),
+            SignalEntrance::Ordinary088.offer::<signal_flow_088::Input>(Self::serve_direct_088),
+            SignalEntrance::TaggedOrdinary088
+                .offer::<flow_mcp_signal::retained_0_95::ordinary::FromFlowId>(Self::serve_tagged_088),
         ];
         match self.greet::<Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
@@ -3547,6 +3555,7 @@ impl ServesConnection for Connection {
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        use crate::tagged_entrance::ServesTaggedFlow095;
         let alternatives = [
             SignalEntrance::Tagged
                 .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
@@ -3564,6 +3573,14 @@ impl ServesConnection for Connection {
                 let input = connection.peer.read_frame()?.read_meta_118_request()?;
                 connection.serve_decoded_meta(nexus, input, None)
             }),
+            SignalEntrance::Meta138.offer::<::meta_signal_flow_138::Input>(|mut connection, nexus| {
+                use crate::retained_meta_138::ReadsMeta138Request;
+                use connection_adapter::AdaptsDecodedConnection;
+                let input = connection.peer.read_frame()?.read_meta_138_request()?;
+                connection.serve_decoded_meta(nexus, input, None)
+            }),
+            SignalEntrance::TaggedMeta138
+                .offer::<flow_mcp_signal::retained_0_95::meta::FromFlowId>(Self::serve_tagged_meta_138),
         ];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
@@ -4428,6 +4445,7 @@ mod tests {
     mod down_admission;
     mod ending;
     pub(crate) mod feature_name_upgrade;
+    mod faculty_struct_upgrade;
     mod handover;
     mod handover_archive;
     pub(crate) mod handover_configuration;
@@ -4611,7 +4629,7 @@ mod tests {
             .iter()
             .cloned()
             .map(|address| meta_signal_flow::ConfigureMetaflow {
-                role: address.fixture_role(),
+                faculty: address.fixture_faculty(),
                 address,
                 root_option: None,
                 leave_outs: signal_flow::LeaveOuts(vec![]),
@@ -9819,7 +9837,7 @@ printf 'cccccc\n'
         fs::create_dir(&own_root).unwrap();
         let declaration =
             |profile: &LaunchProfile, root_option| meta_signal_flow::ConfigureMetaflow {
-                role: profile.address.fixture_role(),
+                faculty: profile.address.fixture_faculty(),
                 effort: meta_signal_flow::Effort::Default,
                 address: profile.address.clone(),
                 root_option,
@@ -9880,7 +9898,7 @@ printf 'cccccc\n'
         let staged = fixture.staged_launch("invalid-workspace", None);
         let invalid = fixture.directory.path().join("absent-workspace");
         let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-            role: staged.profile.address.fixture_role(),
+            faculty: staged.profile.address.fixture_faculty(),
             effort: meta_signal_flow::Effort::Default,
             address: staged.profile.address.clone(),
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
@@ -11500,7 +11518,7 @@ printf 'cccccc\n'
             model: Model::Terra,
         };
         let declarations = vec![ConfigureMetaflow {
-            role: declared.fixture_role(),
+            faculty: declared.fixture_faculty(),
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,

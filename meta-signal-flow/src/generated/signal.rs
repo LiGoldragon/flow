@@ -518,7 +518,7 @@ pub enum RefreshMode {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfigureMetaflow {
     pub address: flow_ethos::Address,
-    pub role: flow_ethos::Role,
+    pub faculty: flow_ethos::Faculty,
     pub root_option: core::option::Option<Root>,
     pub leave_outs: signal_flow::LeaveOuts,
     pub system_modules: signal_flow::SystemModules,
@@ -678,7 +678,7 @@ pub struct AmendAtAddress_Data {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Rename_Data {
     pub target: flow_ethos::Target,
-    pub role: flow_ethos::Role,
+    pub faculty: flow_ethos::Faculty,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -789,11 +789,11 @@ pub struct HarnessDeclarations(pub alloc::vec::Vec<flow_ethos::HarnessFeatures>)
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeclaredName(pub flow_ethos::Role);
+pub struct DeclaredName(pub flow_ethos::Faculty);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct HeldName(pub flow_ethos::Role);
+pub struct HeldName(pub flow_ethos::Faculty);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -1008,7 +1008,7 @@ pub enum ConfigureRefusal {
     EffortModelMismatch(flow_ethos::Model),
     UndeclaredModelRange(ConfigureModel),
     UnknownFaculty(flow_ethos::Target),
-    NameTaken(flow_ethos::Role),
+    NameTaken(flow_ethos::Faculty),
     NameUnregistered(flow_ethos::VariantName),
     NameDiffers(DeclaredNameDiffers),
     VariantFixed(flow_ethos::VariantName),

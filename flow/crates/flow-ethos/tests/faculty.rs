@@ -1,16 +1,16 @@
 use flow_ethos::{
-    Domain, Model, NeverAdded, OpenEnum, OpenEnumRefusal, OpenEnumRegistering, Registry, Role,
-    VariantName,
+    Domain, Faculty, Model, NeverAdded, OpenEnum, OpenEnumRefusal, OpenEnumRegistering, Registry,
+    Role, VariantName,
 };
 
-// A directory row as Ethos Zero writes it for `Row.{ Role Model }`: the
-// derives are the generator's, so a Role field takes what a generated field
+// A directory row as Ethos Zero writes it for `Row.{ Faculty Model }`: the
+// derives are the generator's, so a Faculty field takes what a generated field
 // takes.
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Row {
-    pub role: Role,
+    pub faculty: Faculty,
     pub model: Model,
 }
 
@@ -23,24 +23,39 @@ fn domain(text: &str) -> Domain {
     Domain::named(text, ()).unwrap()
 }
 
-/// The role a word names, carrying the domain a word names.
-fn role(role: &str, domain_word: &str) -> Role {
-    Role::named(role, domain(domain_word)).unwrap()
+/// The faculty a role word and a domain word name.
+fn role(role: &str, domain_word: &str) -> Faculty {
+    Faculty {
+        role: Role::named(role, ()).unwrap(),
+        domain: domain(domain_word),
+    }
 }
 
 #[test]
 fn a_fixed_name_is_its_fixed_variants() {
-    assert_eq!(role("Direction", "System"), Role::Direction(Domain::System));
+    assert_eq!(
+        role("Direction", "System"),
+        Faculty {
+            role: Role::Direction,
+            domain: Domain::System
+        }
+    );
 }
 
 #[test]
 fn a_fixed_word_has_one_identity() {
-    assert_eq!(role("Code", "System"), Role::Code(Domain::System));
+    assert_eq!(
+        role("Code", "System"),
+        Faculty {
+            role: Role::Code,
+            domain: Domain::System
+        }
+    );
     let added = role("Gather", "Loom");
-    assert!(matches!(added, Role::Added(_)));
-    assert!(matches!(added.carried(), Domain::Added(_)));
-    assert_eq!(added.variant_name(), "Gather");
-    assert_eq!(added.carried().variant_name(), "Loom");
+    assert!(matches!(added.role, Role::Added(_)));
+    assert!(matches!(added.domain, Domain::Added(_)));
+    assert_eq!(added.role.variant_name(), "Gather");
+    assert_eq!(added.domain.variant_name(), "Loom");
 }
 
 #[test]
@@ -63,7 +78,7 @@ fn a_word_that_is_not_capitalized_letters_and_digits_is_refused() {
         Err(OpenEnumRefusal::NotLetterOrDigit("Flow Zero".into()))
     );
     assert_eq!(
-        Role::named("direction", domain("System")),
+        Role::named("direction", ()),
         Err(OpenEnumRefusal::InitialNotCapital("direction".into()))
     );
 }
@@ -108,7 +123,7 @@ fn the_registry_admits_fixed_and_added_words_and_refuses_the_rest() {
 #[test]
 fn a_row_and_a_registry_round_trip_through_their_archive() {
     let row = Row {
-        role: role("Design", "NexusOne"),
+        faculty: role("Design", "NexusOne"),
         model: Model::Fable,
     };
     let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&row).unwrap();
@@ -130,7 +145,7 @@ fn a_row_and_a_registry_round_trip_through_their_archive() {
 mod datom {
     use super::Row;
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
-    use flow_ethos::{Domain, Model, OpenEnum, Role};
+    use flow_ethos::{Domain, Faculty, Model, Role};
     use protos::{Compactable, Protosizable, ReaderBudget};
 
     fn budget() -> Budget {
@@ -151,49 +166,64 @@ mod datom {
     }
 
     #[test]
-    fn a_name_is_written_headed_and_read_back() {
-        let role: Role = read("Direction.System").unwrap();
-        assert_eq!(role, Role::Direction(Domain::System));
-        assert_eq!(written(&role), "Direction.System");
+    fn a_name_is_written_as_a_struct_and_read_back() {
+        let faculty: Faculty = read("{ Direction System }").unwrap();
+        assert_eq!(
+            faculty,
+            Faculty {
+                role: Role::Direction,
+                domain: Domain::System
+            }
+        );
+        assert_eq!(written(&faculty), "{ Direction System }");
     }
 
     #[test]
     fn a_name_prints_as_it_was_read() {
         for text in [
-            "Direction.System",
-            "Design.EthosOne",
-            "Operation.CriomOS",
-            "Research.Heartbeat",
+            "{ Direction System }",
+            "{ Design EthosOne }",
+            "{ Operation CriomOS }",
+            "{ Research Heartbeat }",
         ] {
-            let role: Role = read(text).unwrap();
-            assert_eq!(written(&role), text);
+            let faculty: Faculty = read(text).unwrap();
+            assert_eq!(written(&faculty), text);
         }
     }
 
     #[test]
     fn a_fixed_word_reads_as_its_fixed_variant_and_another_as_an_added_one() {
-        let fixed: Role = read("Code.System").unwrap();
-        assert_eq!(fixed, Role::Code(Domain::System));
-        let added: Role = read("Gather.Loom").unwrap();
-        assert!(matches!(added, Role::Added(_)));
-        assert!(matches!(added.carried(), Domain::Added(_)));
+        let fixed: Faculty = read("{ Code System }").unwrap();
+        assert_eq!(
+            fixed,
+            Faculty {
+                role: Role::Code,
+                domain: Domain::System
+            }
+        );
+        let added: Faculty = read("{ Gather Loom }").unwrap();
+        assert!(matches!(added.role, Role::Added(_)));
+        assert!(matches!(added.domain, Domain::Added(_)));
     }
 
     #[test]
     fn a_row_carrying_a_name_round_trips() {
         for text in [
-            "{ Design.NexusOne Fable }",
-            "{ Operation.CriomOS Opus }",
-            "{ Gather.System Luna }",
+            "{ { Design NexusOne } Fable }",
+            "{ { Operation CriomOS } Opus }",
+            "{ { Gather System } Luna }",
         ] {
             let row: Row = read(text).unwrap();
             assert_eq!(written(&row), text);
         }
-        let row: Row = read("{ Direction.System Opus }").unwrap();
+        let row: Row = read("{ { Direction System } Opus }").unwrap();
         assert_eq!(
             row,
             Row {
-                role: Role::Direction(Domain::System),
+                faculty: Faculty {
+                    role: Role::Direction,
+                    domain: Domain::System
+                },
                 model: Model::Opus
             }
         );
@@ -201,11 +231,11 @@ mod datom {
 
     #[test]
     fn a_name_in_an_option_and_a_vector_round_trips() {
-        let names: Vec<Option<Role>> =
-            read("[ Some.Design.System None Some.Code.FlowZero ]").unwrap();
+        let names: Vec<Option<Faculty>> =
+            read("[ Some.{ Design System } None Some.{ Code FlowZero } ]").unwrap();
         assert_eq!(
             written(&names),
-            "[ Some.Design.System None Some.Code.FlowZero ]"
+            "[ Some.{ Design System } None Some.{ Code FlowZero } ]"
         );
     }
 
@@ -218,16 +248,20 @@ mod datom {
     #[test]
     fn a_malformed_name_is_refused() {
         for text in [
+            "{ Direction }",
+            "{ direction System }",
+            "{ Direction system }",
+            "{ Direction System Extra }",
+            "{ Direction.System Extra }",
+            "{ }",
             "Direction",
-            "direction.System",
-            "Direction.system",
-            "Direction.System.Extra",
-            "Direction..System",
+            "«{ Direction System }»",
+            // The old form, a Role carrying its Domain, is no name now.
+            "Direction.System",
             "Direction.",
-            "{ Direction System }",
-            "«Direction.System»",
+            "Direction..System",
         ] {
-            assert!(read::<Role>(text).is_err(), "{text} was read");
+            assert!(read::<Faculty>(text).is_err(), "{text} was read");
         }
     }
 }

@@ -614,7 +614,10 @@ mod tests {
     /// from, and the replies that did not exist.
     #[test]
     fn the_metaflow_records_have_no_old_reply() {
-        let faculty = current::Faculty(flow_ethos::Role::Design(flow_ethos::Domain::System));
+        let faculty = current::Faculty {
+            role: flow_ethos::Role::Design,
+            domain: flow_ethos::Domain::System,
+        };
         let metaflow = flow_ethos::Metaflow {
             address: current::Address {
                 aspect: current::Aspect::Psyche,

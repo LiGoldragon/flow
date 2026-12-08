@@ -199,17 +199,20 @@ pub enum Domain {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash, datom_codec::OpenEnum)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Role {
-    Direction(Domain),
-    Design(Domain),
-    Code(Domain),
-    Audit(Domain),
-    Operation(Domain),
-    Added(datom_codec::OpenEnumAdded<Role, Domain>),
+    Direction,
+    Design,
+    Code,
+    Audit,
+    Operation,
+    Added(datom_codec::OpenEnumAdded<Role, ()>),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Faculty(pub Role);
+pub struct Faculty {
+    pub role: Role,
+    pub domain: Domain,
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -217,14 +220,14 @@ pub struct FacultyId(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Former(pub alloc::vec::Vec<Role>);
+pub struct Former(pub alloc::vec::Vec<Faculty>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct FacultyDirectoryEntry {
     pub faculty_id: FacultyId,
     pub address: Address,
-    pub role: Role,
+    pub faculty: Faculty,
     pub former: Former,
     pub model: Model,
     pub codex_server_option: core::option::Option<CodexServer>,

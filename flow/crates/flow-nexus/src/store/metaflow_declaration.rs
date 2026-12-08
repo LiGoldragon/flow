@@ -3,7 +3,8 @@
 //! its workspace, its leave-outs, the belief modules an ordinary Launch of
 //! that Address composes into the system prompt and into the first user
 //! message, its kind, tool set, continuity, purpose and records. v7 (0.55.0)
-//! carries the leave-outs; v8 adds effort.
+//! carries the leave-outs; v8 adds effort; v12 (0.96) names the faculty
+//! by a Faculty of two fields, where v11 held a Role carrying its Domain.
 
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::StoredMetaMetaflowConfiguration;
@@ -19,7 +20,7 @@ pub(super) const META_METAFLOW_CONFIGURATION_TABLE_NAME: TableName =
 pub(super) const META_METAFLOW_CONFIGURATION_FAMILY: &str =
     "flow-nexus-meta-metaflow-configuration";
 pub(super) const META_METAFLOW_CONFIGURATION_SCHEMA: &str =
-    "flow-nexus-meta-metaflow-configuration-v11";
+    "flow-nexus-meta-metaflow-configuration-v12";
 
 impl EngineRecord for StoredMetaMetaflowConfiguration {
     fn record_key(&self) -> RecordKey {
@@ -31,7 +32,7 @@ impl EngineRecord for StoredMetaMetaflowConfiguration {
 
 impl MemoryDefinition for StoredMetaMetaflowConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(11)
+        MemoryVersion::new(12)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -50,7 +51,11 @@ impl DescribesMetaflowDeclarationTable for StoredMetaMetaflowConfiguration {
             FamilyName::new(META_METAFLOW_CONFIGURATION_FAMILY),
             SchemaHash::for_label(META_METAFLOW_CONFIGURATION_SCHEMA),
         )
+        // Two predecessors: v10, which 0.78 and 0.79 wrote and the 0.80 step
+        // converts straight to this record, and v11, which 0.80 to 0.95 wrote
+        // and the 0.96 step converts. Each upgrade names the one it takes.
         .with_predecessor::<super::feature_name_upgrade::frozen::StoredMetaMetaflowConfigurationBefore>()
+        .with_predecessor::<super::faculty_struct_upgrade::StoredMetaMetaflowConfigurationV11>()
     }
 }
 

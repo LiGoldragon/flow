@@ -143,7 +143,7 @@ fn model_scoped_efforts_and_inspection_have_concrete_datoms() {
     ] {
         for change in [
             format!("ModelEffort.{{ {model} {effort} }}"),
-            format!("Amend.{{ Direction.System Effort.{effort} }}"),
+            format!("Amend.{{ {{ Direction System }} Effort.{effort} }}"),
         ] {
             let input = format!("Configure.{change}");
             let parsed = Potential::<Input>::from(input.as_str())

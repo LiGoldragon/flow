@@ -318,7 +318,7 @@ pub trait NamesSenders {
 impl NamesSenders for crate::store::FlowStore {
     fn addressed_sender(&self, address: &flow_ethos::Address) -> MessageSender {
         match self.faculty_name(address) {
-            Ok(Some(role)) => MessageSender::Named(role),
+            Ok(Some(faculty)) => MessageSender::Named(faculty),
             Ok(None) => MessageSender::Addressed(address.clone()),
             Err(error) => {
                 eprintln!("flow-nexus: a sender's name was unreadable: {error}");
@@ -527,7 +527,7 @@ trait NamesTarget {
 impl NamesTarget for FacultyDirectory {
     fn named_target(&self, address: &Address) -> Target {
         self.stored_under(address)
-            .map(|entry| Target::Named(entry.role.clone()))
+            .map(|entry| Target::Named(entry.faculty.clone()))
             .unwrap_or_else(|| Target::Addressed(address.clone()))
     }
 }

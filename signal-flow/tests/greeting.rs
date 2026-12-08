@@ -2,10 +2,13 @@ use signal_flow::{Contracted, ETHOS, Handshake, HandshakeReceipt, HandshakeRejec
 
 #[test]
 fn a_peer_built_from_this_source_is_greeted() {
+    // The contract's text and the flow-ethos text its types come from: a
+    // change to a faculty's name in the library is a change of contract.
+    let source = format!("{ETHOS}\n{}", flow_ethos::ETHOS);
     let digest = Input::contract_digest();
-    assert_eq!(digest, Handshake::of_source(ETHOS).contract_digest);
+    assert_eq!(digest, Handshake::of_source(&source).contract_digest);
     assert_eq!(
-        Input::receipt(&Handshake::of_source(ETHOS)),
+        Input::receipt(&Handshake::of_source(&source)),
         HandshakeReceipt::Greeted(digest)
     );
 }
@@ -15,6 +18,21 @@ fn a_peer_built_from_another_source_is_refused_with_this_digest() {
     let older = format!("{ETHOS}\n");
     assert_eq!(
         Input::receipt(&Handshake::of_source(&older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}
+
+/// Ordinary 0.88 had this contract's text, but wrote a faculty's name as a
+/// Role carrying its Domain, and greeted with its text alone. Its peer is
+/// refused here, so the Nexus reads it at its own retained entrance.
+#[test]
+fn an_ordinary_0_88_peer_of_the_same_text_is_refused_with_this_digest() {
+    let former = Handshake::of_source(ETHOS);
+    assert_ne!(former, Input::greeting());
+    assert_eq!(
+        Input::receipt(&former),
         HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
             Input::contract_digest()
         ))

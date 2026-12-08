@@ -175,7 +175,7 @@ fn assert_asleep_with_its_queue(
 /// `root_option`.
 fn declare(fixture: &NexusFixture, root_option: Option<String>) {
     let declarations = vec![ConfigureMetaflow {
-        role: address(Model::Sol).fixture_role(),
+        faculty: address(Model::Sol).fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: root_option.map(meta_signal_flow::Root),
@@ -412,7 +412,7 @@ fn a_launch_whose_root_cannot_be_resolved_is_refused_naming_its_predecessor() {
         .profile;
     profile.model_name = flow_ethos::ModelName("claude-fixture".into());
     let declarations = vec![ConfigureMetaflow {
-        role: profile.address.fixture_role(),
+        faculty: profile.address.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: Some(meta_signal_flow::Root(root.clone())),
@@ -1017,7 +1017,7 @@ fn one_shot_closes_without_preflighting_another_start() {
             let root = gone.path().to_string_lossy().into_owned();
             drop(gone);
             let declarations = vec![ConfigureMetaflow {
-                role: address(Model::Sol).fixture_role(),
+                faculty: address(Model::Sol).fixture_faculty(),
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 root_option: Some(meta_signal_flow::Root(root)),

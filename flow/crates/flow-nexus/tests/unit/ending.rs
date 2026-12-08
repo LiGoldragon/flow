@@ -120,7 +120,7 @@ fn after_close_the_flow_s_pane_is_closed() {
 fn declare_secondary(fixture: &NexusFixture, continuity: meta_signal_flow::Continuity) {
     use crate::store::ManagesMetaflowState;
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        role: address(Model::Sol).fixture_role(),
+        faculty: address(Model::Sol).fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,

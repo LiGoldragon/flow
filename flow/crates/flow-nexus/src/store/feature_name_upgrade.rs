@@ -123,6 +123,14 @@ impl fmt::Display for UnfaithfulRecords {
     }
 }
 
+/// A faculty name whose word the current open enums refuse is a record that
+/// cannot be read as a name.
+impl From<crate::faculty_crossing::NameRefused> for Unfaithful {
+    fn from(refused: crate::faculty_crossing::NameRefused) -> Self {
+        Self::Undecodable(refused.to_string())
+    }
+}
+
 /// An archive that does not write or read is a record that cannot be read.
 impl From<ArchiveError> for Unfaithful {
     fn from(error: ArchiveError) -> Self {

@@ -7,7 +7,12 @@ fn a_peer_built_from_this_source_is_greeted() {
     let digest = Input::contract_digest();
     assert_eq!(
         digest,
-        Handshake::of_source(&format!("{CONTRACT}\n{}", signal_flow::ETHOS)).contract_digest
+        Handshake::of_source(&format!(
+            "{CONTRACT}\n{}\n{}",
+            signal_flow::ETHOS,
+            flow_ethos::ETHOS
+        ))
+        .contract_digest
     );
     assert_eq!(
         Input::receipt(&Input::greeting()),

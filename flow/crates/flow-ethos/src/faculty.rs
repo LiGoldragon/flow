@@ -1,8 +1,10 @@
-//! A faculty's name: its role carrying its domain, written `Design.System`.
+//! A faculty's name: a struct of its role and its domain, written
+//! `{ Design System }`.
 //!
-//! Role and Domain are open enums, declared in `library.ethos` and generated
-//! with their Datom and rkyv forms: the variants held from the start are Rust
-//! variants, and a word added while the Nexus runs is the `Added` arm. A
+//! Role and Domain are payloadless open enums, declared in `library.ethos`
+//! and generated with their Datom and rkyv forms: the variants held from the
+//! start are Rust variants, and a word added while the Nexus runs is the
+//! `Added` arm. A
 //! fixed word always reads as its fixed variant. What every open enum shares,
 //! the checked word, the kept words and their refusal, is Datom Codec's.
 //!
@@ -15,7 +17,7 @@ pub use datom_codec::{
     OpenEnumVariants, VariantName,
 };
 
-use crate::{Domain, Role};
+use crate::{Domain, Faculty, Role};
 
 /// Where one word stands among the words of its open enum: the fixed variants
 /// in the order they are declared, then the added words by their spelling.
@@ -58,11 +60,11 @@ pub trait NameOrdering {
     fn listing_place(&self) -> ListingPlace;
 }
 
-impl NameOrdering for Role {
+impl NameOrdering for Faculty {
     fn listing_place(&self) -> ListingPlace {
         ListingPlace {
-            role: self.word_place(),
-            domain: self.carried().word_place(),
+            role: self.role.word_place(),
+            domain: self.domain.word_place(),
         }
     }
 }
@@ -85,11 +87,12 @@ pub struct Registry {
 impl Registry {
     /// A name whose role and domain were each fixed or added. A fixed word
     /// is always admitted, so a refusal names an added word.
-    pub fn admits(&self, role: &Role) -> Result<(), NeverAdded> {
+    pub fn admits(&self, faculty: &Faculty) -> Result<(), NeverAdded> {
+        let role = &faculty.role;
         if let (Err(_), Role::Added(added)) = (self.roles.admits(role), role) {
             return Err(NeverAdded(added.variant_name().clone()));
         }
-        let domain = role.carried();
+        let domain = &faculty.domain;
         if let (Err(_), Domain::Added(added)) = (self.domains.admits(domain), domain) {
             return Err(NeverAdded(added.variant_name().clone()));
         }

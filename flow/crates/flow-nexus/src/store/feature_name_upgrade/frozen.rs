@@ -309,7 +309,10 @@ impl BecomesCurrent for StoredMetaMetaflowConfigurationBefore {
         Ok(StoredMetaMetaflowConfiguration {
             configure_metaflow: meta_signal_flow::ConfigureMetaflow {
                 address: cross!(&old.address),
-                role: cross!(&old.role),
+                faculty: {
+                    use crate::faculty_crossing::BecomesFaculty;
+                    old.role.faculty()?
+                },
                 root_option: cross!(&old.root_option),
                 leave_outs: old.leave_outs.current_record()?,
                 system_modules: cross!(&old.system_modules),

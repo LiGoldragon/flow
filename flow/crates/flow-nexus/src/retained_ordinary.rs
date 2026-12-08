@@ -462,6 +462,14 @@ impl KeepsAnswer for frozen::RequestId {
 pub(crate) enum ProjectionFailure {
     Archive(rkyv::rancor::Error),
     NoOldReply(&'static str),
+    /// A faculty name whose word the other form refuses.
+    Name(crate::faculty_crossing::NameRefused),
+}
+
+impl From<crate::faculty_crossing::NameRefused> for ProjectionFailure {
+    fn from(refused: crate::faculty_crossing::NameRefused) -> Self {
+        Self::Name(refused)
+    }
 }
 
 impl From<rkyv::rancor::Error> for ProjectionFailure {
@@ -481,6 +489,7 @@ impl WordsProjectionFailure for ProjectionFailure {
         match self {
             Self::Archive(error) => format!("{contract} projection failed: {error}"),
             Self::NoOldReply(variant) => format!("{contract} has no {variant} reply"),
+            Self::Name(refused) => format!("{contract} projection failed: {refused}"),
         }
     }
 }

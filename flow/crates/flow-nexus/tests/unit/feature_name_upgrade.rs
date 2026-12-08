@@ -173,7 +173,7 @@ fn current_labels() -> [(&'static str, SchemaHash); 8] {
     [
         (
             "flow_nexus_meta_metaflow_configuration",
-            SchemaHash::for_label("flow-nexus-meta-metaflow-configuration-v11"),
+            SchemaHash::for_label("flow-nexus-meta-metaflow-configuration-v12"),
         ),
         (
             "flow_nexus_launch_attempts",
@@ -631,7 +631,7 @@ fn running_open_seeds_the_preserved_roles_after_either_legacy_upgrade() {
             let declared = &row.configure_metaflow;
             assert!(
                 entries.iter().any(|entry| {
-                    entry.address == declared.address && entry.role == declared.role
+                    entry.address == declared.address && entry.faculty == declared.faculty
                 })
             );
         }

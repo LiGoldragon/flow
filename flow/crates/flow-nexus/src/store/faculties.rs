@@ -19,7 +19,7 @@ use super::{
 };
 use flow_ethos::{
     Address, CodexServer, Faculty, FacultyDirectoryEntry, FacultyId, Former, Model, NameOrdering,
-    OpenEnumRegistering, Registry, Role, State, Target, VariantName,
+    OpenEnumRegistering, Registry, State, Target, VariantName,
 };
 use meta_signal_flow::{
     Change, ConfigurationChange, ConfigureMetaflow, ConfigureRefusal, Permaflow,
@@ -27,7 +27,7 @@ use meta_signal_flow::{
 
 pub(super) const TABLE: &str = "flow_nexus_meta_faculties";
 pub(super) const FAMILY: &str = "flow-nexus-meta-faculties";
-pub(super) const SCHEMA: &str = "flow-nexus-meta-faculties-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-meta-faculties-v2";
 pub(super) const SETTINGS_TABLE: &str = "flow_nexus_meta_faculty_settings";
 pub(super) const SETTINGS_FAMILY: &str = "flow-nexus-meta-faculty-settings";
 pub(super) const SETTINGS_SCHEMA: &str = "flow-nexus-meta-faculty-settings-v1";
@@ -46,7 +46,7 @@ impl EngineRecord for StoredFaculty {
 
 impl MemoryDefinition for StoredFaculty {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -89,6 +89,7 @@ impl DescribesFacultyTables for StoredFaculty {
             FamilyName::new(FAMILY),
             Self::schema_hash(),
         )
+        .with_predecessor::<super::faculty_struct_upgrade::StoredFacultyV1>()
     }
 }
 
@@ -110,7 +111,7 @@ pub(crate) trait ResolvesInDirectory {
     /// has had.
     fn resolve(&self, target: &Target) -> Option<&FacultyDirectoryEntry>;
     /// The faculty that holds `role`, as its name or a former one.
-    fn holder_of(&self, role: &Role) -> Option<&FacultyDirectoryEntry>;
+    fn holder_of(&self, role: &Faculty) -> Option<&FacultyDirectoryEntry>;
     fn stored_under(&self, address: &Address) -> Option<&FacultyDirectoryEntry>;
 }
 
@@ -122,10 +123,10 @@ impl ResolvesInDirectory for FacultyDirectory {
         }
     }
 
-    fn holder_of(&self, role: &Role) -> Option<&FacultyDirectoryEntry> {
+    fn holder_of(&self, role: &Faculty) -> Option<&FacultyDirectoryEntry> {
         self.0
             .iter()
-            .find(|entry| &entry.role == role || entry.former.0.contains(role))
+            .find(|entry| &entry.faculty == role || entry.former.0.contains(role))
     }
 
     fn stored_under(&self, address: &Address) -> Option<&FacultyDirectoryEntry> {
@@ -136,15 +137,15 @@ impl ResolvesInDirectory for FacultyDirectory {
 /// A faculty given `name` by Rename: the name it leaves is kept in Former,
 /// and a former name taken back leaves Former.
 trait TakesName {
-    fn named(&self, name: Role) -> FacultyDirectoryEntry;
+    fn named(&self, name: Faculty) -> FacultyDirectoryEntry;
 }
 
 impl TakesName for FacultyDirectoryEntry {
-    fn named(&self, name: Role) -> FacultyDirectoryEntry {
+    fn named(&self, name: Faculty) -> FacultyDirectoryEntry {
         let mut renamed = self.clone();
-        if renamed.role != name {
-            let left = std::mem::replace(&mut renamed.role, name);
-            renamed.former.0.retain(|former| former != &renamed.role);
+        if renamed.faculty != name {
+            let left = std::mem::replace(&mut renamed.faculty, name);
+            renamed.former.0.retain(|former| former != &renamed.faculty);
             renamed.former.0.push(left);
         }
         renamed
@@ -153,7 +154,7 @@ impl TakesName for FacultyDirectoryEntry {
 
 /// What the rest of the Nexus asks of the directory.
 impl crate::title::NamesFacultyAt for FlowStore {
-    fn faculty_at(&self, address: &Address) -> Option<Role> {
+    fn faculty_at(&self, address: &Address) -> Option<Faculty> {
         // An unread directory names no faculty: the flow is titled by its
         // Address, and the reason is reported.
         self.faculty_name(address).unwrap_or_else(|error| {
@@ -170,7 +171,7 @@ pub(crate) trait ReadsFaculties {
     fn resolve_target(&self, target: &Target) -> Result<Option<Address>, StoreError>;
     /// The name of the faculty stored under `address`, if a faculty is
     /// stored there.
-    fn faculty_name(&self, address: &Address) -> Result<Option<Role>, StoreError>;
+    fn faculty_name(&self, address: &Address) -> Result<Option<Faculty>, StoreError>;
     /// The model the faculty's next fresh thread runs: its own, or, for an
     /// Address with no faculty yet, the Address's.
     fn next_model(&self, address: &Address) -> Result<Model, StoreError>;
@@ -254,11 +255,11 @@ impl ReadsFaculties for FlowStore {
         })
     }
 
-    fn faculty_name(&self, address: &Address) -> Result<Option<Role>, StoreError> {
+    fn faculty_name(&self, address: &Address) -> Result<Option<Faculty>, StoreError> {
         Ok(self
             .faculty_directory()?
             .stored_under(address)
-            .map(|entry| entry.role.clone()))
+            .map(|entry| entry.faculty.clone()))
     }
 
     fn next_model(&self, address: &Address) -> Result<Model, StoreError> {
@@ -293,7 +294,7 @@ impl ReadsFaculties for FlowStore {
                     Some(declaration.named_definition(faculty))
                 })
                 .collect::<Vec<_>>();
-        definitions.sort_by_key(|definition| definition.faculty.0.listing_place());
+        definitions.sort_by_key(|definition| definition.faculty.listing_place());
         Ok(definitions)
     }
 
@@ -320,14 +321,14 @@ pub(crate) trait ListsFaculties {
 
 impl ListsFaculties for FlowStore {
     fn listed_faculties(&self) -> Result<Vec<Faculty>, StoreError> {
-        let mut names: Vec<Role> = self
+        let mut names: Vec<Faculty> = self
             .faculty_directory()?
             .0
             .into_iter()
-            .map(|entry| entry.role)
+            .map(|entry| entry.faculty)
             .collect();
         names.sort_by_key(NameOrdering::listing_place);
-        Ok(names.into_iter().map(Faculty).collect())
+        Ok(names)
     }
 
     fn listed_with_ids(&self) -> Result<Vec<signal_flow::Metaflow>, StoreError> {
@@ -337,7 +338,7 @@ impl ListsFaculties for FlowStore {
         if self.engine.current_database_marker()? != marker {
             return Err(StoreError::MetaflowReadViewChanged);
         }
-        entries.sort_by_key(|entry| entry.role.listing_place());
+        entries.sort_by_key(|entry| entry.faculty.listing_place());
         Ok(entries
             .into_iter()
             .map(|entry| signal_flow::Metaflow {
@@ -347,7 +348,7 @@ impl ListsFaculties for FlowStore {
                     .find(|stored| stored.metaflow.address == entry.address)
                     .map(|stored| stored.metaflow.state.clone())
                     .unwrap_or(State::Asleep),
-                faculty: Faculty(entry.role),
+                faculty: entry.faculty,
             })
             .collect())
     }
@@ -388,7 +389,7 @@ impl SeedsFaculties for FlowStore {
                 faculty_id,
                 model: declaration.address.model.clone(),
                 address: declaration.address,
-                role: declaration.role,
+                faculty: declaration.faculty,
                 former: Former(Vec::new()),
                 codex_server_option: None,
             };
@@ -441,7 +442,7 @@ trait AdmitsName {
     fn admits_name(
         &self,
         registry: &Registry,
-        name: &Role,
+        name: &Faculty,
         address: &Address,
     ) -> Result<(), StoreError>;
 }
@@ -450,7 +451,7 @@ impl AdmitsName for FacultyDirectory {
     fn admits_name(
         &self,
         registry: &Registry,
-        name: &Role,
+        name: &Faculty,
         address: &Address,
     ) -> Result<(), StoreError> {
         if let Err(never) = registry.admits(name) {
@@ -495,24 +496,24 @@ impl ChecksDeclaredNames for FlowStore {
         for (index, declaration) in declarations.iter().enumerate() {
             // Only Rename changes the name a declared faculty holds.
             if let Some(entry) = directory.stored_under(&declaration.address)
-                && entry.role != declaration.role
+                && entry.faculty != declaration.faculty
             {
                 return Err(
                     ConfigureRefusal::NameDiffers(meta_signal_flow::DeclaredNameDiffers {
                         address: declaration.address.clone(),
-                        declared_name: meta_signal_flow::DeclaredName(declaration.role.clone()),
-                        held_name: meta_signal_flow::HeldName(entry.role.clone()),
+                        declared_name: meta_signal_flow::DeclaredName(declaration.faculty.clone()),
+                        held_name: meta_signal_flow::HeldName(entry.faculty.clone()),
                     })
                     .refused(),
                 );
             }
-            directory.admits_name(&registry, &declaration.role, &declaration.address)?;
+            directory.admits_name(&registry, &declaration.faculty, &declaration.address)?;
             if declarations[..index]
                 .iter()
                 .chain(&retained)
-                .any(|other| other.role == declaration.role && other.address != declaration.address)
+                .any(|other| other.faculty == declaration.faculty && other.address != declaration.address)
             {
-                return Err(ConfigureRefusal::NameTaken(declaration.role.clone()).refused());
+                return Err(ConfigureRefusal::NameTaken(declaration.faculty.clone()).refused());
             }
         }
         Ok(())
@@ -582,7 +583,7 @@ impl WritesFacultyRow for FlowStore {
         let mut commit = engine.begin_atomic_commit();
         if let [stored] = declared.as_slice() {
             let mut declaration = stored.clone();
-            declaration.configure_metaflow.role = renamed.role.clone();
+            declaration.configure_metaflow.faculty = renamed.faculty.clone();
             commit = commit.mutate(tables.metaflows, declaration);
         }
         commit = commit.mutate(tables.faculties, StoredFaculty { entry: renamed });
@@ -627,9 +628,9 @@ impl ConfiguresFaculties for FlowStore {
             // Rename changes the name of a faculty that is; it makes none.
             ConfigurationChange::Rename(rename) => {
                 let entry = found(&rename.target)?;
-                let name = rename.role;
+                let name = rename.faculty;
                 directory.admits_name(&settings.registry, &name, &entry.address)?;
-                if entry.role == name {
+                if entry.faculty == name {
                     return Ok(ConfigurationCommit::Unchanged);
                 }
                 Self::write_name(engine, tables, entry.named(name))
@@ -670,7 +671,7 @@ trait NamesDefinition {
 impl NamesDefinition for ConfigureMetaflow {
     fn named_definition(self, faculty: &FacultyDirectoryEntry) -> Permaflow {
         Permaflow {
-            faculty: Faculty(faculty.role.clone()),
+            faculty: faculty.faculty.clone(),
             model: faculty.model.clone(),
             root_option: self.root_option,
             leave_outs: self.leave_outs,
@@ -695,7 +696,7 @@ impl StoresDefinition for Permaflow {
     fn stored_definition(self, faculty: &FacultyDirectoryEntry) -> ConfigureMetaflow {
         ConfigureMetaflow {
             address: faculty.address.clone(),
-            role: faculty.role.clone(),
+            faculty: faculty.faculty.clone(),
             root_option: self.root_option,
             leave_outs: self.leave_outs,
             system_modules: self.system_modules,
@@ -758,7 +759,7 @@ impl LocatesNamedPermaflow for FlowStore {
     > {
         let directory = FacultyDirectory(Self::faculty_rows(engine, tables)?);
         let unknown = || ConfigureRefusal::UnknownPermaflow(faculty.clone()).refused();
-        let entry = directory.holder_of(&faculty.0).ok_or_else(unknown)?;
+        let entry = directory.holder_of(faculty).ok_or_else(unknown)?;
         let declarations = engine.match_records(QueryPlan::key(
             tables.metaflows,
             RecordKey::new(Self::address_record_key(&entry.address)),
@@ -823,8 +824,8 @@ impl ConfiguresNamedPermaflows for FlowStore {
                 engine,
                 tables,
                 ConfigurationChange::Rename(meta_signal_flow::Rename_Data {
-                    target: Target::Named(entry.role),
-                    role: name.0,
+                    target: Target::Named(entry.faculty),
+                    faculty: name,
                 }),
             ),
             Change::Model(model) => {

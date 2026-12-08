@@ -387,3 +387,104 @@ macro_rules! project_ordinary_079_types {
     };
 }
 pub(crate) use project_ordinary_079_types;
+
+/// The types ordinary 0.87 and ordinary 0.88 hold a faculty's name in, by the
+/// name of the retained crate they are invoked with. Both are built on the
+/// frozen flow-ethos whose Role carries its Domain, so a name in one of these
+/// types is a different layout from the current Faculty and is projected by
+/// its type, never by archive: each name-bearing member is `typed`, the rest
+/// are `crossed`, declared identically at both pins. The requests a peer
+/// writes are projected to the current type, the replies the Nexus answers
+/// with to the old one.
+macro_rules! project_ordinary_name_types {
+    ($old:ident) => {
+        $crate::retained_ordinary::project_crossing!(inputs; struct $old::TargetedRequest => current::TargetedRequest {
+            typed: [target];
+            crossed: [sendable_request];
+        });
+        $crate::retained_ordinary::project_crossing!(inputs; struct $old::ToSeveral_Data => current::ToSeveral_Data {
+            typed: [target_vector];
+            crossed: [sendable_request];
+        });
+        $crate::retained_ordinary::project_crossing!(inputs; enum $old::Sending => current::Sending {
+            unit: [];
+            typed: [ToOne, ToSeveral];
+            crossed: [];
+            old_only: [];
+            cur_only: [];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::Metaflow => current::Metaflow {
+            typed: [faculty];
+            crossed: [state];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::FacultyQueue => current::FacultyQueue {
+            typed: [target, reading_vector];
+            crossed: [];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::FacultyDeliverySnapshot => current::FacultyDeliverySnapshot {
+            typed: [message_sender, target];
+            crossed: [delivery_cursor, delivery_id, request_id, visible_delivery_state];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::FacultySendObservation => current::FacultySendObservation {
+            typed: [faculty_delivery_snapshot_vector];
+            crossed: [store_identity, delivery_cursor];
+        });
+        $crate::retained_signal_types::project_reading_types!(outputs; $old);
+    };
+}
+pub(crate) use project_ordinary_name_types;
+
+/// A kept message, a Reading, as ordinary 0.81, 0.87 and 0.88 declare it and
+/// as the current ordinary contract does: every kind of it but a reminder
+/// holds the MessageSender it is from, whose name has a different layout in
+/// the frozen flow-ethos than in the current one. `inputs` where an old peer
+/// writes it, `outputs` where the Nexus answers with it. The invoking module
+/// names the current ordinary contract `current`.
+macro_rules! project_reading_types {
+    ($direction:ident; $old:ident) => {
+        $crate::retained_ordinary::project_crossing!($direction; enum $old::Reading => current::Reading {
+            unit: [];
+            typed: [Order, Question, Living, Result, Notice, Task, Done, PriorResult, PriorDone];
+            crossed: [Reminder];
+            old_only: [];
+            cur_only: [];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::Reading_Order_Data => current::Reading_Order_Data {
+            typed: [message_sender];
+            crossed: [request_id, string];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::Reading_Question_Data => current::Reading_Question_Data {
+            typed: [message_sender];
+            crossed: [request_id, string];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::Reading_Living_Data => current::Reading_Living_Data {
+            typed: [message_sender];
+            crossed: [request_id, context, verbatim];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::Reading_Result_Data => current::Reading_Result_Data {
+            typed: [message_sender];
+            crossed: [request_id, string];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::Reading_Notice_Data => current::Reading_Notice_Data {
+            typed: [message_sender];
+            crossed: [request_id, string];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::Reading_Task_Data => current::Reading_Task_Data {
+            typed: [message_sender];
+            crossed: [request_id, minutes, string];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::Reading_Done_Data => current::Reading_Done_Data {
+            typed: [message_sender];
+            crossed: [request_id, string];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::PriorResult_Data => current::PriorResult_Data {
+            typed: [message_sender];
+            crossed: [string];
+        });
+        $crate::retained_ordinary::project_crossing!($direction; struct $old::PriorDone_Data => current::PriorDone_Data {
+            typed: [message_sender];
+            crossed: [string];
+        });
+    };
+}
+pub(crate) use project_reading_types;

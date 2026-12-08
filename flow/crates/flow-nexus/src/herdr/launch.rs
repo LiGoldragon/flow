@@ -6068,17 +6068,18 @@ esac
         use crate::herdr::ConfiguresHerdrCli;
         use crate::title::NamesFacultyAt;
         use datom_codec::OpenEnum;
-        struct OneFaculty(flow_ethos::Role);
+        struct OneFaculty(flow_ethos::Faculty);
         impl NamesFacultyAt for OneFaculty {
-            fn faculty_at(&self, _: &signal_flow::Address) -> Option<flow_ethos::Role> {
+            fn faculty_at(&self, _: &signal_flow::Address) -> Option<flow_ethos::Faculty> {
                 Some(self.0.clone())
             }
         }
         let launch = launch(HarnessKind::Claude);
         let (root, adapter, _, pane) = reserved_claude(&launch);
-        let faculty =
-            flow_ethos::Role::named("Design", flow_ethos::Domain::named("NexusOne", ()).unwrap())
-                .unwrap();
+        let faculty = flow_ethos::Faculty {
+            role: flow_ethos::Role::named("Design", ()).unwrap(),
+            domain: flow_ethos::Domain::named("NexusOne", ()).unwrap(),
+        };
         let adapter = adapter.with_faculty_names(std::sync::Arc::new(OneFaculty(faculty)));
         adapter
             .start_native_harness(&launch, &pane, Some("123456"))

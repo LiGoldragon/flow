@@ -234,7 +234,7 @@ fn production_rehearse_success_and_refusal_create_nothing() {
         model: Model::Sol,
     };
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        role: address.fixture_role(),
+        faculty: address.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         address: address.clone(),
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
@@ -507,7 +507,7 @@ impl PlacesRehearsedSession for NexusFixture {
 
     fn declare_rehearsed(&self, address: &Address, native: &str) {
         let declaration = meta_signal_flow::ConfigureMetaflow {
-            role: address.fixture_role(),
+            faculty: address.fixture_faculty(),
             effort: meta_signal_flow::Effort::Default,
             address: address.clone(),
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
@@ -590,7 +590,7 @@ fn a_configured_agent_start_wait_is_rendered_by_the_next_rehearsal() {
         model: Model::Sol,
     };
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        role: address.fixture_role(),
+        faculty: address.fixture_faculty(),
         effort: meta_signal_flow::Effort::Default,
         address: address.clone(),
         leave_outs: signal_flow::LeaveOuts(Vec::new()),

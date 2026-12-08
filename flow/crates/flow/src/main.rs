@@ -1,5 +1,7 @@
 use datom_codec::Budget;
-use flow::client::{CallsFlowNexus, CallsWrittenBefore, FlowClient, TextualizesFlowReply};
+use flow::client::{
+    CallsFlowNexus, CallsOrdinary088, CallsWrittenBefore, FlowClient, TextualizesFlowReply,
+};
 use flow::written_before::{CallsAt, FlowCall, ReadsFlowInput};
 use flow_ethos::place::{NamesPlaceSockets, PlaceSockets};
 use flow_place::{CliEnvironment, ReadsCliEnvironment, ResolvesCliPlace};
@@ -162,6 +164,9 @@ fn main() {
             FlowCall::Current(invocation) => client.call(&invocation, &mut |reply| {
                 println!("{}", client.textualize_reply(&reply))
             }),
+            FlowCall::Ordinary088(invocation) => {
+                client.call_ordinary_088(&invocation, &mut |reply| println!("{reply}"))
+            }
             FlowCall::WrittenBefore(invocation) => client
                 .call_written_before(&invocation)
                 .map(|reply| println!("{reply}")),
@@ -204,7 +209,9 @@ mod tests {
             }
             match self.parse_command([query].into_iter(), &FixedPlace)? {
                 FlowCall::Current(Invocation { input, .. }) => Ok(input),
-                FlowCall::WrittenBefore(_) => Err("read in the form written before".into()),
+                FlowCall::Ordinary088(_) | FlowCall::WrittenBefore(_) => {
+                    Err("read in the form written before".into())
+                }
             }
         }
     }
@@ -377,7 +384,9 @@ mod tests {
             .expect(text)
         {
             FlowCall::WrittenBefore(invocation) => invocation.input,
-            FlowCall::Current(_) => panic!("read as current: {text}"),
+            FlowCall::Current(_) | FlowCall::Ordinary088(_) => {
+                panic!("not read as 0.79: {text}")
+            }
         };
         let old::Input::Send(soft) =
             before("Send.{ { Mind core Sol } Soft.Result.{ k7ph «Green.» } }")
@@ -423,6 +432,198 @@ mod tests {
             ),
             Ok(FlowCall::Current(_))
         ));
+    }
+
+    /// The text of a call as the current form fails to read it.
+    fn current_form_error(text: &str) -> String {
+        use datom_codec::{Actualizing, Potential};
+        let mut budget = super::Budget {
+            remaining: 65_536,
+            reader: protos::ReaderBudget::try_from(65_536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1_024,
+        };
+        let error = Potential::<signal_flow::Input>::from(text.to_owned())
+            .actualize(&mut budget)
+            .expect_err("the current form does not read it");
+        format!("invalid Flow Input: {error:?}")
+    }
+
+    #[test]
+    fn the_form_of_flow_0_95_is_read_as_ordinary_0_88() {
+        use datom_codec::Datomizable;
+        use protos::{Compactable, Protosizable};
+        let client = FlowClient;
+        let old_text = "Send.{ Design.System Notice.Landed }";
+        let FlowCall::Ordinary088(invocation) = client
+            .parse_command([old_text.to_owned()].into_iter(), &FixedPlace)
+            .expect("the form of Flow 0.95 reads")
+        else {
+            panic!("not read as ordinary 0.88");
+        };
+        assert_eq!(
+            invocation.ordinary_socket_path,
+            flow_ethos::OrdinarySocketPath("/run/user/test/nexus/main/flow.sock".into())
+        );
+        // It is the frozen contract's own Input, with a faculty named, and its
+        // own codec writes the text back.
+        assert!(matches!(
+            &invocation.input,
+            signal_flow_088::Input::Send(signal_flow_088::TargetedRequest {
+                target: signal_flow_088::Target::Named(_),
+                sendable_request: signal_flow_088::SendableRequest::Notice(_),
+            })
+        ));
+        assert_eq!(
+            invocation.input.datomize(vec![]).protosize().compact(),
+            old_text
+        );
+        // The current form of the same call reads as current.
+        assert!(matches!(
+            client.parse_command(
+                ["Send.{ { Design System } Notice.«Landed.» }".to_owned()].into_iter(),
+                &FixedPlace
+            ),
+            Ok(FlowCall::Current(_))
+        ));
+        // A form of Flow 0.95 that names no faculty is read as current.
+        assert!(matches!(
+            client.parse_command(["Metaflows".to_owned()].into_iter(), &FixedPlace),
+            Ok(FlowCall::Current(_))
+        ));
+    }
+
+    #[test]
+    fn the_form_before_a_message_named_no_priority_is_still_read_after_0_88() {
+        let client = FlowClient;
+        assert!(matches!(
+            client.parse_command(
+                ["Send.{ { Mind core Sol } Soft.Notice.«Landed.» }".to_owned()].into_iter(),
+                &FixedPlace
+            ),
+            Ok(FlowCall::WrittenBefore(_))
+        ));
+    }
+
+    #[test]
+    fn a_text_in_no_form_reports_the_current_forms_error() {
+        let client = FlowClient;
+        for text in [
+            "Send.{ nothing",
+            "Send.{ Design.System Soft.Notice.«a» }",
+            "Nonsense",
+        ] {
+            let Err(error) = client.parse_command([text.to_owned()].into_iter(), &FixedPlace)
+            else {
+                panic!("{text} reads");
+            };
+            assert_eq!(error, current_form_error(text), "{text}");
+        }
+    }
+
+    /// The fixture Nexus answers a greeting in the contract `C`, as Flow does.
+    fn greeted_as<C: signal_flow::Contracted>(peer: &mut std::os::unix::net::UnixStream) {
+        let mut length = [0_u8; 4];
+        peer.read_exact(&mut length).unwrap();
+        let mut frame = vec![0_u8; u32::from_be_bytes(length) as usize];
+        peer.read_exact(&mut frame).unwrap();
+        let greeting =
+            rkyv::from_bytes::<signal_flow::Handshake, rkyv::rancor::Error>(&frame).unwrap();
+        let receipt = rkyv::to_bytes::<rkyv::rancor::Error>(&C::receipt(&greeting)).unwrap();
+        peer.write_all(&(receipt.len() as u32).to_be_bytes())
+            .unwrap();
+        peer.write_all(&receipt).unwrap();
+    }
+
+    /// One ordinary 0.88 exchange against a fixture Nexus that greets as 0.88
+    /// and answers `reply`: the query it read, and the text printed.
+    fn exchange_in_0_88(
+        input: signal_flow_088::Input,
+        reply: signal_flow_088::Output,
+    ) -> (signal_flow_088::Input, Vec<String>) {
+        use flow::client::CallsOrdinary088;
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("ordinary.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            greeted_as::<signal_flow_088::Input>(&mut peer);
+            let mut length = [0_u8; 4];
+            peer.read_exact(&mut length).unwrap();
+            let mut query = vec![0_u8; u32::from_be_bytes(length) as usize];
+            peer.read_exact(&mut query).unwrap();
+            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&reply).unwrap();
+            peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
+            peer.write_all(&bytes).unwrap();
+            rkyv::from_bytes::<signal_flow_088::Input, rkyv::rancor::Error>(&query).unwrap()
+        });
+        let invocation = flow::written_before::Invocation088 {
+            ordinary_socket_path: flow_ethos::OrdinarySocketPath(
+                socket.to_string_lossy().into_owned(),
+            ),
+            input,
+        };
+        let mut printed = Vec::new();
+        FlowClient
+            .call_ordinary_088(&invocation, &mut |text| printed.push(text))
+            .unwrap();
+        (server.join().unwrap(), printed)
+    }
+
+    #[test]
+    fn a_call_in_0_88_greets_as_0_88_and_prints_a_name_free_reply_in_the_current_form() {
+        let accepted =
+            signal_flow_088::Output::SendAccepted(signal_flow_088::VisibleSendAcceptance {
+                request_id: signal_flow_088::RequestId("k7ph".into()),
+                delivery_id: signal_flow_088::DeliveryId(9584),
+                visible_delivery_state: signal_flow_088::VisibleDeliveryState::Queued,
+            });
+        let (read, printed) = exchange_in_0_88(signal_flow_088::Input::Metaflows, accepted);
+        assert_eq!(read, signal_flow_088::Input::Metaflows);
+        // The current codec prints the equal current reply, word for word.
+        let current = Output::SendAccepted(signal_flow::VisibleSendAcceptance {
+            request_id: flow_ethos::RequestId("k7ph".into()),
+            delivery_id: flow_ethos::DeliveryId(9584),
+            visible_delivery_state: signal_flow::VisibleDeliveryState::Queued,
+        });
+        assert_eq!(printed, vec![FlowClient.textualize_reply(&current)]);
+    }
+
+    /// A reply that holds a faculty's name is printed in the current form
+    /// where its archive reads as the current Output, and in 0.88's own codec
+    /// where it does not.
+    #[test]
+    fn a_reply_holding_a_name_prints_current_where_it_crosses_and_old_where_it_does_not() {
+        use datom_codec::{Actualizing, Datomizable, Potential};
+        use flow::client::TextualizesOrdinary088Reply;
+        use protos::{Compactable, Protosizable};
+        let old = |text: &str| {
+            let mut budget = super::Budget {
+                remaining: 65_536,
+                reader: protos::ReaderBudget::try_from(65_536).unwrap(),
+                depth: 0,
+                maximum_depth: 1_024,
+            };
+            Potential::<signal_flow_088::Output>::from(text.to_owned())
+                .actualize(&mut budget)
+                .expect(text)
+        };
+        // The one domain the frozen flow-ethos declares lays a name out as the
+        // current Faculty does, so the reply crosses and prints as `{ Design System }`.
+        assert_eq!(
+            FlowClient.textualize_ordinary_088(&old("Listed.[ Design.System ]")),
+            "Listed.[ { Design System } ]"
+        );
+        // A domain beyond it does not cross: the reply is printed as 0.88 writes it.
+        let beyond = old("Listed.[ Design.Printer ]");
+        assert_eq!(
+            FlowClient.textualize_ordinary_088(&beyond),
+            beyond.datomize(vec![]).protosize().compact()
+        );
+        assert_eq!(
+            FlowClient.textualize_ordinary_088(&beyond),
+            "Listed.[ Design.Printer ]"
+        );
     }
 
     #[test]

@@ -111,12 +111,13 @@ fn reset_outcome_round_trips_over_signal_and_datom() {
 fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot() {
     for (text, expected) in [
         (
-            "Configured.Amend.{ Design.System Add.PromptModule.vision:energy-nexus:1 }",
+            "Configured.Amend.{ { Design System } Add.PromptModule.vision:energy-nexus:1 }",
             Output::Configured(meta_signal_flow::ConfigurationChange::Amend(
                 meta_signal_flow::Amend_Data {
-                    faculty: flow_ethos::Faculty(flow_ethos::Role::Design(
-                        flow_ethos::Domain::System,
-                    )),
+                    faculty: flow_ethos::Faculty {
+                        role: flow_ethos::Role::Design,
+                        domain: flow_ethos::Domain::System,
+                    },
                     change: meta_signal_flow::Change::Add(meta_signal_flow::Element::PromptModule(
                         signal_flow::ModuleIdentity("vision:energy-nexus:1".to_string()),
                     )),
@@ -154,7 +155,7 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         );
     }
 
-    let text = "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/app-server-control/app-server-control.sock [ gpt-6.1 ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } ] [ Psyche Mind ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [ { Opus claude-opus } { Sol gpt-6.1 } ] [ { claude-opus-5-5 200000 } ] Unconfigured Unconfigured Unconfigured 60000 [ { /nix/store/codex/bin/codex /nix/store/send/bin/flow-send-mcp } ] [ { { Mind core Sol } Code.System Some./srv/core [ AgentsMd SkillListing ] [ spirit:core ] [ vision:flow ] Regular Default Maintained Automatic «Keeps Flow running.» [ flows/a68420/vision/flow.md ] Default } ] [ { { Mind core Sol } «--disallowedTools 'Artifact*'» } ] Some.{ Psyche compaction Sonnet } 30 None [] { 1 3 1 } 64 3 Configured./home/someone/.local/bin/flow-hook [] [] recovery-guidance 64 [] [] 64 50 }";
+    let text = "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/app-server-control/app-server-control.sock [ gpt-6.1 ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } ] [ Psyche Mind ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [ { Opus claude-opus } { Sol gpt-6.1 } ] [ { claude-opus-5-5 200000 } ] Unconfigured Unconfigured Unconfigured 60000 [ { /nix/store/codex/bin/codex /nix/store/send/bin/flow-send-mcp } ] [ { { Mind core Sol } { Code System } Some./srv/core [ AgentsMd SkillListing ] [ spirit:core ] [ vision:flow ] Regular Default Maintained Automatic «Keeps Flow running.» [ flows/a68420/vision/flow.md ] Default } ] [ { { Mind core Sol } «--disallowedTools 'Artifact*'» } ] Some.{ Psyche compaction Sonnet } 30 None [] { 1 3 1 } 64 3 Configured./home/someone/.local/bin/flow-hook [] [] recovery-guidance 64 [] [] 64 50 }";
 
     let response = Potential::<Output>::from(text)
         .actualize(&mut budget())
@@ -301,7 +302,10 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
     assert_eq!(
         configuration.configured_metaflows.0,
         vec![meta_signal_flow::ConfigureMetaflow {
-            role: flow_ethos::Role::Code(flow_ethos::Domain::System),
+            faculty: flow_ethos::Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::Domain::System,
+            },
             effort: meta_signal_flow::Effort::Default,
             address: signal_flow::Address {
                 aspect: meta_signal_flow::Aspect::Mind,
@@ -524,10 +528,11 @@ fn every_override_stands_at_the_root_and_its_answer_round_trips() {
         ("Renew.{ Mind core Sol }", Input::Renew(sol())),
         ("Close.d8df70", Input::Close(flow())),
         (
-            "Deliver.Code.System",
-            Input::Deliver(flow_ethos::Faculty(flow_ethos::Role::Code(
-                flow_ethos::Domain::System,
-            ))),
+            "Deliver.{ Code System }",
+            Input::Deliver(flow_ethos::Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::Domain::System,
+            }),
         ),
         (
             "DeliverAtAddress.{ Mind core Sol }",
@@ -564,10 +569,11 @@ fn every_override_stands_at_the_root_and_its_answer_round_trips() {
         ),
         ("Closed.d8df70", Output::Closed(flow())),
         (
-            "Delivered.Code.System",
-            Output::Delivered(flow_ethos::Faculty(flow_ethos::Role::Code(
-                flow_ethos::Domain::System,
-            ))),
+            "Delivered.{ Code System }",
+            Output::Delivered(flow_ethos::Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::Domain::System,
+            }),
         ),
         (
             "DeliveredAtAddress.{ Mind core Sol }",
@@ -691,11 +697,25 @@ fn typing_a_message_into_a_pane_is_type_message() {
         .is_err(),
         "Deliver takes an Address now"
     );
+    // Delivered names the faculty whose queue it handed over: a struct of
+    // two words is that name, and the old typing reply's bare outcome is not.
     assert!(
-        Potential::<Output>::from("Delivered.{ NotRequested Presented }")
+        matches!(
+            Potential::<Output>::from("Delivered.{ Design System }")
+                .actualize(&mut budget())
+                .unwrap(),
+            Output::Delivered(flow_ethos::Faculty {
+                role: flow_ethos::Role::Design,
+                domain: flow_ethos::Domain::System,
+            })
+        ),
+        "Delivered names a faculty now"
+    );
+    assert!(
+        Potential::<Output>::from("Delivered.Presented")
             .actualize(&mut budget())
             .is_err(),
-        "Delivered names an Address now"
+        "Delivered names a faculty now"
     );
 }
 
@@ -865,7 +885,7 @@ fn configure_send_servers_has_a_concrete_datom() {
 /// A metaflow declaration names the modules a Launch of its Address composes.
 #[test]
 fn configure_metaflows_has_a_concrete_datom() {
-    let text = "Configure.Metaflows.[ { { Psyche core Opus } Design.System None [ ClaudeMd GitInstructions ] [ spirit:core:0 intent:psyche:0 ] [ compensation:truth:0 ] Regular Default OneShot Automatic «» [] Default } ]";
+    let text = "Configure.Metaflows.[ { { Psyche core Opus } { Design System } None [ ClaudeMd GitInstructions ] [ spirit:core:0 intent:psyche:0 ] [ compensation:truth:0 ] Regular Default OneShot Automatic «» [] Default } ]";
     let query = Potential::<meta_signal_flow::Input>::from(text)
         .actualize(&mut budget())
         .unwrap();
@@ -883,11 +903,11 @@ fn configure_metaflows_has_a_concrete_datom() {
 #[test]
 fn one_declaration_is_configured_and_removed_alone() {
     for text in [
-        "Configure.Permaflow.{ Design.System Haiku Some./home/li/book [ ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Manual «» [] Default }",
+        "Configure.Permaflow.{ { Design System } Haiku Some./home/li/book [ ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Manual «» [] Default }",
         "Configure.HarnessProfile.{ Claude [ / ] [ Escape Escape ] [ Enter ] }",
         r#"Configure.Harness.{ Claude [ { SkillTool [ Flag.--disable-slash-commands Flag.«--disallowedTools Skill» ] } { WorkflowTool [ Environment.{ CLAUDE_CODE_DISABLE_WORKFLOWS 1 } Flag.«--disallowedTools Workflow» ] } { AttributionReminder [ Setting.{ attribution «{"commit":"","pr":""}» } ] } ] }"#,
         "Configure.Refresh.{ claude-fable-5-2 280000 }",
-        "Remove.Permaflow.Design.System",
+        "Remove.Permaflow.{ Design System }",
         "Remove.HarnessProfile.Codex",
         "Remove.Harness.Claude",
         "Remove.Refresh.claude-fable-5-2",
@@ -934,7 +954,7 @@ fn leave_outs_are_the_permaflow_s_and_a_foreign_one_is_an_unknown_feature() {
     // A permaflow without its leave-outs is no longer a ConfigureMetaflow.
     assert!(
         Potential::<Input>::from(
-            "Configure.PermaflowAtAddress.{ { Psyche book Haiku } Design.System None [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+            "Configure.PermaflowAtAddress.{ { Psyche book Haiku } { Design System } None [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }"
         )
         .actualize(&mut budget())
         .is_err()
@@ -962,20 +982,20 @@ fn leave_outs_are_the_permaflow_s_and_a_foreign_one_is_an_unknown_feature() {
 #[test]
 fn amend_changes_one_value_of_one_permaflow() {
     for text in [
-        "Configure.Amend.{ Code.FlowZero Purpose.«Alpha after» }",
-        "Configure.Amend.{ Design.System Workspace.Some./home/li/book }",
-        "Configure.Amend.{ Design.System Workspace.None }",
-        "Configure.Amend.{ Design.System Kind.Simplified }",
-        "Configure.Amend.{ Design.System Continuity.Maintained }",
-        "Configure.Amend.{ Design.System RefreshMode.Manual }",
-        "Configure.Amend.{ Design.System RefreshMode.Automatic }",
-        "Configure.Amend.{ Design.System Name.Audit.System }",
-        "Configure.Amend.{ Design.System Model.Sol }",
-        "Configure.Amend.{ Direction.System Add.PromptModule.vision:energy-nexus:1 }",
-        "Configure.Amend.{ Direction.System Add.SystemModule.spirit:core:0 }",
-        "Configure.Amend.{ Direction.System Remove.PromptModule.vision:energy-nexus:1 }",
-        "Configure.Amend.{ Direction.System Add.LeaveOut.ClaudeMd }",
-        "Configure.Amend.{ Direction.System Remove.LeaveOut.ClaudeMd }",
+        "Configure.Amend.{ { Code FlowZero } Purpose.«Alpha after» }",
+        "Configure.Amend.{ { Design System } Workspace.Some./home/li/book }",
+        "Configure.Amend.{ { Design System } Workspace.None }",
+        "Configure.Amend.{ { Design System } Kind.Simplified }",
+        "Configure.Amend.{ { Design System } Continuity.Maintained }",
+        "Configure.Amend.{ { Design System } RefreshMode.Manual }",
+        "Configure.Amend.{ { Design System } RefreshMode.Automatic }",
+        "Configure.Amend.{ { Design System } Name.{ Audit System } }",
+        "Configure.Amend.{ { Design System } Model.Sol }",
+        "Configure.Amend.{ { Direction System } Add.PromptModule.vision:energy-nexus:1 }",
+        "Configure.Amend.{ { Direction System } Add.SystemModule.spirit:core:0 }",
+        "Configure.Amend.{ { Direction System } Remove.PromptModule.vision:energy-nexus:1 }",
+        "Configure.Amend.{ { Direction System } Add.LeaveOut.ClaudeMd }",
+        "Configure.Amend.{ { Direction System } Remove.LeaveOut.ClaudeMd }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -993,7 +1013,7 @@ fn amend_changes_one_value_of_one_permaflow() {
     }
     let Input::Configure(meta_signal_flow::ConfigurationChange::Amend(amend)) =
         Potential::<Input>::from(
-            "Configure.Amend.{ Direction.System Add.PromptModule.vision:energy-nexus:1 }",
+            "Configure.Amend.{ { Direction System } Add.PromptModule.vision:energy-nexus:1 }",
         )
         .actualize(&mut budget())
         .unwrap()
@@ -1002,7 +1022,10 @@ fn amend_changes_one_value_of_one_permaflow() {
     };
     assert_eq!(
         amend.faculty,
-        flow_ethos::Faculty(flow_ethos::Role::Direction(flow_ethos::Domain::System))
+        flow_ethos::Faculty {
+            role: flow_ethos::Role::Direction,
+            domain: flow_ethos::Domain::System,
+        }
     );
     assert_eq!(
         amend.change,
@@ -1012,10 +1035,11 @@ fn amend_changes_one_value_of_one_permaflow() {
     );
     for (text, rejection) in [
         (
-            "ConfigureRefused.UnknownPermaflow.Audit.System",
-            meta_signal_flow::ConfigureRefusal::UnknownPermaflow(flow_ethos::Faculty(
-                flow_ethos::Role::Audit(flow_ethos::Domain::System),
-            )),
+            "ConfigureRefused.UnknownPermaflow.{ Audit System }",
+            meta_signal_flow::ConfigureRefusal::UnknownPermaflow(flow_ethos::Faculty {
+                role: flow_ethos::Role::Audit,
+                domain: flow_ethos::Domain::System,
+            }),
         ),
         (
             "ConfigureRefused.UnknownModule.vision:absent:0",

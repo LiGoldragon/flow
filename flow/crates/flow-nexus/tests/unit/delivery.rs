@@ -133,18 +133,14 @@ impl NexusFixture {
     }
 }
 
-/// A real working Codex delivery target whose read-only app-server is the
-/// fixture executable. This is deliberately the same store, routing and
-/// delivery path an ordinary Send uses; only the native endpoint is fake.
-fn working_codex_recipient(
+/// A working Codex seat as a Send finds it: its flow registered in a role, its
+/// standing not yet observed, B holding it by registration alone. The seat is
+/// not yet awake at its Address.
+fn registered_working_codex_seat(
     fixture: &mut NexusFixture,
     client: &std::path::Path,
-) -> signal_flow::Address {
-    use crate::generated::memory::{SeatActivity, SeatStanding};
+) -> (signal_flow::Address, signal_flow::FlowNode) {
     use crate::store::RegistersFlowIdentity as _;
-    use crate::store::current_seat::RecordsCurrentSeats as _;
-    use crate::store::metaflow::SeedsMetaflow as _;
-    use flow_ethos::Metaflow;
     use signal_flow::{Address, Aspect, CallerIdentity, Model};
 
     let address = Address {
@@ -168,6 +164,21 @@ fn working_codex_recipient(
             },
         )
         .expect("working Codex target registered");
+    (address, node)
+}
+
+/// The seat observed Working and its metaflow Awake at `address`, over the
+/// fixture Herdr's one working pane.
+fn awake_working_codex(
+    fixture: &NexusFixture,
+    address: signal_flow::Address,
+    node: signal_flow::FlowNode,
+) -> signal_flow::Address {
+    use crate::generated::memory::{SeatActivity, SeatStanding};
+    use crate::store::current_seat::RecordsCurrentSeats as _;
+    use crate::store::metaflow::SeedsMetaflow as _;
+    use flow_ethos::Metaflow;
+
     fixture
         .nexus
         .store
@@ -187,6 +198,40 @@ fn working_codex_recipient(
         PromptFixture::Prompted("w1:p3"),
     );
     address
+}
+
+/// A real working Codex delivery target whose read-only app-server is the
+/// fixture executable. This is deliberately the same store, routing and
+/// delivery path an ordinary Send uses; only the native endpoint is fake. The
+/// seat was launched by this Nexus, so it may resume the thread and a Working
+/// delivery to it takes a native receipt.
+fn working_codex_recipient(
+    fixture: &mut NexusFixture,
+    client: &std::path::Path,
+) -> signal_flow::Address {
+    let (address, node) = registered_working_codex_seat(fixture, client);
+    let signal_flow::HerdrRouteSelection::Available(route) = node.herdr_route_selection.clone()
+    else {
+        panic!("the fixture node has a route")
+    };
+    super::send_tool::launched_as(
+        fixture,
+        &node.flow_id.0,
+        &node.session_id.0,
+        &address,
+        &route,
+    );
+    awake_working_codex(fixture, address, node)
+}
+
+/// The same working target held by registration alone: this Nexus launched
+/// nothing, so it may not resume the thread.
+fn registered_working_codex_recipient(
+    fixture: &mut NexusFixture,
+    client: &std::path::Path,
+) -> signal_flow::Address {
+    let (address, node) = registered_working_codex_seat(fixture, client);
+    awake_working_codex(fixture, address, node)
 }
 
 fn codex_subscription_frames(
@@ -233,10 +278,19 @@ enum NativeReceiptFixture {
     Stale,
 }
 
+/// How this Nexus holds the working Codex seat: launched by it, so it may
+/// resume the thread, or only registered.
+#[derive(Clone, Copy)]
+enum HeldSeat {
+    Launched,
+    Registered,
+}
+
 /// Sends one ordinary MiddleAbrupt request through admission, the queue and
 /// the pane writer. The fake app-server subscribes to the bound thread
 /// before the single Herdr placement.
 fn ordinary_send_to_working_codex(
+    held: HeldSeat,
     after: NativeReceiptFixture,
 ) -> (
     signal_flow::VisibleDeliveryState,
@@ -253,7 +307,10 @@ fn ordinary_send_to_working_codex(
 
     let fake = FakeAppServer::install(vec![]);
     let mut fixture = NexusFixture::new();
-    let address = working_codex_recipient(&mut fixture, &fake.executable);
+    let address = match held {
+        HeldSeat::Launched => working_codex_recipient(&mut fixture, &fake.executable),
+        HeldSeat::Registered => registered_working_codex_recipient(&mut fixture, &fake.executable),
+    };
     let thread = fixture.node().session_id.0;
     let lease = fixture
         .nexus
@@ -334,7 +391,8 @@ fn ordinary_send_to_working_codex(
 
 #[test]
 fn a_working_codex_send_is_delivered_from_its_fresh_native_item_without_retransmission() {
-    let (state, operations, native) = ordinary_send_to_working_codex(NativeReceiptFixture::Fresh);
+    let (state, operations, native) =
+        ordinary_send_to_working_codex(HeldSeat::Launched, NativeReceiptFixture::Fresh);
     assert_eq!(state, signal_flow::VisibleDeliveryState::Delivered);
     assert_eq!(
         operations
@@ -366,9 +424,35 @@ fn a_working_codex_send_is_delivered_from_its_fresh_native_item_without_retransm
     );
 }
 
+/// A native receipt subscribes by `thread/resume`, which this Nexus never does
+/// to a thread it holds by registration: its Working delivery takes no
+/// receipt, so the one pane placement settles as the conservative transport
+/// fallback does.
+#[test]
+fn a_working_codex_seat_this_nexus_may_not_resume_takes_no_receipt_subscription() {
+    let (state, operations, native) =
+        ordinary_send_to_working_codex(HeldSeat::Registered, NativeReceiptFixture::Fresh);
+    assert_eq!(state, signal_flow::VisibleDeliveryState::Delivered);
+    assert_eq!(
+        operations
+            .lines()
+            .filter(|line| line.contains(" agent prompt "))
+            .count(),
+        1,
+        "one pane placement: {operations}"
+    );
+    assert!(
+        native
+            .iter()
+            .all(|request| request["method"] != "thread/resume"),
+        "a registered thread is never resumed: {native:?}"
+    );
+}
+
 #[test]
 fn a_stale_working_codex_item_remains_uncertain_without_retransmission() {
-    let (state, operations, native) = ordinary_send_to_working_codex(NativeReceiptFixture::Stale);
+    let (state, operations, native) =
+        ordinary_send_to_working_codex(HeldSeat::Launched, NativeReceiptFixture::Stale);
     assert_eq!(state, signal_flow::VisibleDeliveryState::Uncertain);
     assert_eq!(
         operations

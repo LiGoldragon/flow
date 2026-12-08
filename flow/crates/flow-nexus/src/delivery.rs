@@ -29,6 +29,7 @@ pub mod lease;
 
 use crate::RunningNexus;
 use crate::codex::{CodexUserItemSubscription, SubscribesCodexUserItems, WaitsForCodexUserItem};
+use crate::codex_authority::ReadsCodexAuthority;
 use crate::compacting::WatchesCompactions;
 use crate::generated::operation::{Operation, Record_Data};
 use crate::herdr::pane::{Interruption, NamesKeys, PaneAgent, Placement, Submission, WritesPane};
@@ -606,6 +607,12 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
             .ok()?
             != RegistrationPresence::Local
         {
+            return None;
+        }
+        // A receipt subscribes by `thread/resume`, which this Nexus never
+        // does to a thread it holds only by registration: that write settles
+        // without a receipt, as a visitor's does.
+        if !self.nexus.may_resume_codex(&self.target.node).ok()? {
             return None;
         }
         // The seat's own model and server, whatever its next thread is to

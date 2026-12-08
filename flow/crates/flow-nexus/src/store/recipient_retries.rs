@@ -16,9 +16,8 @@ use flow_ethos::{Address, State};
 use sema_engine::{
     DeltaKind, QueryPlan, SinkError, SubscriptionDeliveryMode, SubscriptionEvent, SubscriptionSink,
 };
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, ThreadId};
 
 #[derive(Default)]
 struct Targets {
@@ -31,84 +30,11 @@ struct Targets {
 pub(crate) struct RecipientRetries {
     targets: Mutex<Targets>,
     changes: LaunchChanges,
-    passive_commits: Mutex<HashSet<(ThreadId, String)>>,
     #[cfg(test)]
     completed: Mutex<Vec<Address>>,
     #[cfg(test)]
     completion: LaunchChanges,
 }
-/// An inline Memory sink runs in the committing thread. Suppress only the
-/// registered observation's exact seat delta, not other commits for that seat.
-struct PassiveCommit<'a> {
-    retries: &'a RecipientRetries,
-    key: Option<(ThreadId, String)>,
-}
-
-impl Drop for PassiveCommit<'_> {
-    fn drop(&mut self) {
-        if let Some(key) = self.key.take() {
-            self.retries
-                .passive_commits
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&key);
-        }
-    }
-}
-
-/// The seat a Codex status observation reads, and so whether its commit is a
-/// seat change that retries the recipient's queue.
-///
-/// A visitor's rest never reaches this Nexus any other way: its hooks and
-/// tools go to the other Nexus through the link, so the observation is the
-/// seat change, and the retry it schedules only hands over what the visitor's
-/// presence already admits (a pane hand-over, with no native receipt: that is
-/// taken for a Local presence alone). A registered thread is the one this
-/// Nexus must only read: its presence is Local, so the same retry could take
-/// a native receipt on a thread it holds no authority over, and its commit
-/// schedules nothing.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ObservedCodexSeat {
-    Registered,
-    Visitor,
-}
-
-pub(crate) trait RecordsCodexObservations {
-    fn record_codex_observation(
-        &self,
-        id: &str,
-        standing: SeatStanding,
-        seat: ObservedCodexSeat,
-    ) -> Result<(), StoreError>;
-}
-
-impl RecordsCodexObservations for FlowStore {
-    fn record_codex_observation(
-        &self,
-        id: &str,
-        standing: SeatStanding,
-        seat: ObservedCodexSeat,
-    ) -> Result<(), StoreError> {
-        match seat {
-            ObservedCodexSeat::Visitor => self.record_observation(id, Some(standing)),
-            ObservedCodexSeat::Registered => {
-                let retries = &self.recipient_retries;
-                let key = (thread::current().id(), id.to_owned());
-                let armed = retries
-                    .passive_commits
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(key.clone());
-                let _passive = PassiveCommit {
-                    retries,
-                    key: armed.then_some(key),
-                };
-                self.record_observation(id, Some(standing))
-            }
-        }
-    }
-}
-
 struct ReleasedRecipients {
     retries: Arc<RecipientRetries>,
     observers: LaunchChanges,
@@ -148,11 +74,6 @@ impl SubscriptionSink<CurrentSeat> for RecipientRetries {
                 delta.record().seat_standing_option,
                 Some(SeatStanding::Alive(_))
             )
-            && !self
-                .passive_commits
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .contains(&(thread::current().id(), delta.record().flow_id.0.clone()))
         {
             self.targets
                 .lock()
@@ -357,46 +278,39 @@ mod tests {
         (directory, store)
     }
 
-    /// What the skip protects: a registered thread is only read. Its
-    /// observed commit records the seat and schedules no retry, so no
-    /// delivery, receipt or stop can follow from reading it.
+    /// A registered thread's observation is its seat change like any other:
+    /// the first row and each later change schedule its recipient once, so a
+    /// Send queued to it drains when it comes to rest.
     #[test]
-    fn a_registered_codex_observation_does_not_schedule_a_recipient_retry() {
+    fn a_registered_codex_observation_schedules_a_recipient_retry() {
         let (_directory, store) = opened();
         let sink = &store.recipient_retries;
         let thread = "received";
+        let drained = || std::mem::take(&mut sink.targets.lock().unwrap().seats);
         for activity in [SeatActivity::Working, SeatActivity::Resting] {
             let standing = SeatStanding::Alive(activity);
             store
-                .record_codex_observation(thread, standing.clone(), ObservedCodexSeat::Registered)
+                .record_observation(thread, Some(standing.clone()))
                 .unwrap();
             assert!(matches!(
                 store.seat_decision(thread),
                 Ok(SeatDecision::Observed(state)) if state == standing
             ));
-            assert!(sink.targets.lock().unwrap().seats.is_empty());
+            assert_eq!(drained(), BTreeSet::from([thread.to_owned()]));
         }
-        store
-            .record_observation(thread, Some(SeatStanding::Alive(SeatActivity::Working)))
-            .unwrap();
-        assert!(sink.targets.lock().unwrap().seats.contains(thread));
     }
 
-    /// A visitor's observation is its seat change: the first row, with no row
-    /// before it, and each later change schedule its recipient once; a
-    /// repeated record of an unchanged standing commits nothing.
+    /// An observation is a seat change: the first row, with no row before it,
+    /// and each later change schedule its recipient once; a repeated record
+    /// of an unchanged standing commits nothing.
     #[test]
-    fn a_visitor_codex_observation_schedules_one_recipient_retry_per_change() {
+    fn a_codex_observation_schedules_one_recipient_retry_per_change() {
         let (_directory, store) = opened();
         let sink = &store.recipient_retries;
         let thread = "visitor";
         let visitor = |activity| {
             store
-                .record_codex_observation(
-                    thread,
-                    SeatStanding::Alive(activity),
-                    ObservedCodexSeat::Visitor,
-                )
+                .record_observation(thread, Some(SeatStanding::Alive(activity)))
                 .unwrap();
         };
         let drained = || std::mem::take(&mut sink.targets.lock().unwrap().seats);

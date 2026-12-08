@@ -416,7 +416,7 @@ fn accepted_text(text: &str) {
 /// none. The launch names a model no Codex server of the store lists, so it
 /// is left unpinned and the seat's own model places it, as the fixture's
 /// live endpoints say.
-fn launched_as(
+pub(super) fn launched_as(
     fixture: &NexusFixture,
     flow_id: &str,
     thread: &str,

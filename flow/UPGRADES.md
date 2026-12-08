@@ -1,3 +1,11 @@
+# Flow 0.93.7: a registered Codex thread drains its queue at rest
+
+A Soft Send to a registered Codex thread is handed over when the thread rests, and
+the native receipt is taken only where the Nexus may resume the thread. Every passive
+Codex observation commits as any observation does.
+No stored type changes, so the Matrix is the 0.93 Matrix and a store written
+by 0.93.6 opens as it did.
+
 # Flow 0.93.6: a zombie is dead
 
 Process liveness is now read through ExitProof, which maps a zombie or exited

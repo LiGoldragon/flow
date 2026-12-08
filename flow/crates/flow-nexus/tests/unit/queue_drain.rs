@@ -1507,7 +1507,6 @@ impl<'fixture> RestScenario<'fixture> {
 fn a_visitors_first_resting_observation_places_the_order_admitted_before_it() {
     use crate::generated::memory::{SeatActivity, SeatStanding};
     use crate::store::current_seat::SeatDecision;
-    use crate::store::recipient_retries::{ObservedCodexSeat, RecordsCodexObservations};
     let fixture = NexusFixture::new();
     let payload = "admitted before the visitor's first observation";
     let scenario = RestScenario::new(&fixture, payload);
@@ -1523,10 +1522,9 @@ fn a_visitors_first_resting_observation_places_the_order_admitted_before_it() {
     scenario.run(|store| {
         assert_eq!(typed_count(&fixture, payload), 0);
         store
-            .record_codex_observation(
+            .record_observation(
                 CLAUDE_SEAT,
-                SeatStanding::Alive(SeatActivity::Resting),
-                ObservedCodexSeat::Visitor,
+                Some(SeatStanding::Alive(SeatActivity::Resting)),
             )
             .unwrap();
     });
@@ -1537,9 +1535,7 @@ fn a_visitors_first_resting_observation_places_the_order_admitted_before_it() {
 #[test]
 fn a_visitor_working_at_admission_gets_the_order_at_its_rest() {
     use crate::generated::memory::{SeatActivity, SeatStanding};
-    use crate::store::recipient_retries::{
-        ObservedCodexSeat, ObservesRetryCompletion, RecordsCodexObservations,
-    };
+    use crate::store::recipient_retries::ObservesRetryCompletion;
     use std::time::{Duration, Instant};
     let fixture = NexusFixture::new();
     let payload = "queued while the visitor works";
@@ -1551,10 +1547,9 @@ fn a_visitor_working_at_admission_gets_the_order_at_its_rest() {
         .unwrap();
     scenario.run(|store| {
         store
-            .record_codex_observation(
+            .record_observation(
                 CLAUDE_SEAT,
-                SeatStanding::Alive(SeatActivity::Working),
-                ObservedCodexSeat::Visitor,
+                Some(SeatStanding::Alive(SeatActivity::Working)),
             )
             .unwrap();
         // The Working observation is itself answered, and places nothing.
@@ -1565,10 +1560,9 @@ fn a_visitor_working_at_admission_gets_the_order_at_its_rest() {
         assert_eq!(typed_count(&fixture, payload), 0);
         assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
         store
-            .record_codex_observation(
+            .record_observation(
                 CLAUDE_SEAT,
-                SeatStanding::Alive(SeatActivity::Resting),
-                ObservedCodexSeat::Visitor,
+                Some(SeatStanding::Alive(SeatActivity::Resting)),
             )
             .unwrap();
     });

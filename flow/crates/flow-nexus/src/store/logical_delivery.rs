@@ -128,9 +128,17 @@ impl RecordsQueueWrites for FlowStore {
             if !self.queue_entry_is_writable(entry)? {
                 return Ok(false);
             }
-            commit =
-                self.stage_queue_request_state(address, entry, RequestState::InFlight, commit)?;
         }
+        // From here the text may reach the seat at any moment, so the record
+        // reads Attempting until the write's outcome is observed; it never
+        // reads Queued for a request that may already be placed.
+        let (commit, _) = self.stage_queue_states(
+            commit,
+            address,
+            entries,
+            &DeliveryState::Attempting,
+            Some(&RequestState::InFlight),
+        )?;
         self.engine.commit_atomic(commit)?;
         Ok(true)
     }
@@ -226,18 +234,19 @@ impl RecordsQueueWrites for FlowStore {
                 })?
             {
                 dry.standing = DrySeatStanding::Available;
-                let mut commit = self
+                let commit = self
                     .engine
                     .begin_atomic_commit()
                     .mutate(self.logical_deliveries.dry_seats, dry);
-                for entry in queue.iter().take(ids.len()) {
-                    commit = self.stage_queue_request_state(
-                        &address,
-                        entry,
-                        RequestState::Queued,
-                        commit,
-                    )?;
-                }
+                // Nothing reached a pane: the claimed requests queue again,
+                // their records back from Attempting to Queued.
+                let (commit, _) = self.stage_queue_states(
+                    commit,
+                    &address,
+                    &queue[..ids.len()],
+                    &DeliveryState::Queued,
+                    Some(&RequestState::Queued),
+                )?;
                 self.engine.commit_atomic(commit)?;
             }
             let mut interrupted = Vec::new();

@@ -557,6 +557,10 @@ fn restart_settles_an_in_flight_request_uncertain_without_typing_it() {
     let request = from_core("in-flight across restart");
     seat(&fixture, vec![request.clone()]);
     mark(&fixture, &request);
+    assert_eq!(
+        delivery_state(&fixture, &request),
+        signal_flow::DeliveryState::Attempting
+    );
 
     reopen(&mut fixture);
     let id = request.delivery_id;
@@ -582,6 +586,131 @@ fn restart_settles_an_in_flight_request_uncertain_without_typing_it() {
         fixture.nexus.store.logical_delivery_snapshot(&id).unwrap(),
         Some(snapshot)
     );
+}
+
+fn delivery_state(fixture: &NexusFixture, request: &TestRequest) -> signal_flow::DeliveryState {
+    fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&request.delivery_id)
+        .unwrap()
+        .unwrap()
+        .delivery_state
+}
+
+fn request_state(fixture: &NexusFixture, request: &TestRequest) -> Option<RequestState> {
+    fixture
+        .nexus
+        .store
+        .queue_request_state(&request.delivery_id.record_key())
+        .unwrap()
+}
+
+#[test]
+fn a_write_in_progress_reads_attempting_and_its_outcome_settles_the_record() {
+    use signal_flow::DeliveryState;
+    let receipt = DeliveryState::Delivered(signal_flow::NativeReceipt {
+        harness_kind: signal_flow::HarnessKind::Claude,
+        native_session_id: signal_flow::NativeSessionId(CLAUDE_SESSION.into()),
+        native_prompt_id: signal_flow::NativePromptId("written-prompt".into()),
+    });
+    for outcome in [receipt, DeliveryState::Uncertain] {
+        let fixture = NexusFixture::new();
+        fixture.accept_pane_operations(
+            vec![working_claude_agent(&fixture)],
+            PromptFixture::Prompted("w1:p3"),
+        );
+        let request = from_core("written once");
+        seat(&fixture, vec![request.clone()]);
+        let entries = [queue_entry(&request)];
+
+        mark(&fixture, &request);
+        assert_eq!(
+            delivery_state(&fixture, &request),
+            DeliveryState::Attempting
+        );
+        assert_eq!(
+            request_state(&fixture, &request),
+            Some(RequestState::InFlight)
+        );
+        assert!(
+            !fixture
+                .nexus
+                .store
+                .queue_entry_is_writable(&entries[0])
+                .unwrap(),
+            "a request that may be placed is not handed over a second time"
+        );
+
+        assert!(
+            fixture
+                .nexus
+                .store
+                .finish_queue_write(
+                    &address(Model::Sol),
+                    CLAUDE_SEAT,
+                    &entries,
+                    Some(outcome.clone()),
+                )
+                .unwrap()
+        );
+        assert_eq!(delivery_state(&fixture, &request), outcome);
+        assert_eq!(
+            request_state(&fixture, &request),
+            Some(RequestState::Settled)
+        );
+        assert!(queue(&fixture).is_empty());
+    }
+}
+
+#[test]
+fn a_refused_write_reads_queued_again_and_the_next_drain_picks_it() {
+    use signal_flow::DeliveryState;
+    let fixture = NexusFixture::new();
+    fixture.accept_pane_operations(
+        vec![claude_agent(&fixture)],
+        PromptFixture::Prompted("w1:p3"),
+    );
+    let request = from_core("refused then placed");
+    seat(&fixture, vec![request.clone()]);
+    let entries = [queue_entry(&request)];
+
+    mark(&fixture, &request);
+    assert_eq!(
+        delivery_state(&fixture, &request),
+        DeliveryState::Attempting
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .finish_queue_write(&address(Model::Sol), CLAUDE_SEAT, &entries, None)
+            .unwrap()
+    );
+    assert_eq!(delivery_state(&fixture, &request), DeliveryState::Queued);
+    assert_eq!(
+        request_state(&fixture, &request),
+        Some(RequestState::Queued)
+    );
+    assert_eq!(queue(&fixture), vec![request.clone()]);
+    assert!(
+        fixture
+            .nexus
+            .store
+            .queue_entry_is_writable(&entries[0])
+            .unwrap(),
+        "nothing was placed, so the entry is writable again"
+    );
+    assert_eq!(typed_count(&fixture, "refused then placed"), 0);
+
+    append_main_rows(&fixture, &[end_turn("before")]);
+    report(&fixture, claude_stop(&fixture));
+    assert_eq!(typed_count(&fixture, "refused then placed"), 1);
+    assert!(queue(&fixture).is_empty());
+    assert!(matches!(
+        delivery_state(&fixture, &request),
+        DeliveryState::Delivered(_)
+    ));
 }
 
 #[test]

@@ -2073,7 +2073,9 @@ impl CompletesDirectSends for RunningNexus {
             }
             // If a previously running recipient stopped after admission,
             // retain the truthful receipt without starting a replacement.
-            DeliveryState::Queued | DeliveryState::Retryable(_) => {
+            // A write still in flight is answered as it stands, and is never
+            // handed over a second time.
+            DeliveryState::Queued | DeliveryState::Retryable(_) | DeliveryState::Attempting => {
                 PrivateSendResponse::SendAccepted(signal_flow::SendAcceptance {
                     delivery_state: state,
                     ..acceptance

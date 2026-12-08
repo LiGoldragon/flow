@@ -3,7 +3,7 @@ members = ["flow/crates/*", "signal-flow", "meta-signal-flow"]
 resolver = "3"
 
 [workspace.package]
-version = "0.93.3"
+version = "0.93.4"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"

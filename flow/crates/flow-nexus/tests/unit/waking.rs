@@ -2060,6 +2060,36 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
             .dry_available(&started.flow_id.0)
             .unwrap()
     );
+    use crate::store::queue_delivery::{AccountsQueueDelivery, RequestState};
+    use signal_flow::DeliveryState;
+    let reads = |fixture: &NexusFixture,
+                 entries: &[QueueEntry]|
+     -> Vec<(DeliveryState, Option<RequestState>)> {
+        entries
+            .iter()
+            .map(|entry| {
+                (
+                    fixture
+                        .nexus
+                        .store
+                        .logical_delivery_snapshot(&entry.delivery_id)
+                        .unwrap()
+                        .unwrap()
+                        .delivery_state,
+                    fixture
+                        .nexus
+                        .store
+                        .queue_request_state(&entry.delivery_id.record_key())
+                        .unwrap(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        reads(&fixture, &batch),
+        vec![(DeliveryState::Attempting, Some(RequestState::InFlight)); batch.len()],
+        "the claimed batch may reach the pane at any moment, so it never reads Queued"
+    );
     fixture.restarted();
     assert!(
         fixture
@@ -2068,6 +2098,11 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
             .dry_available(&started.flow_id.0)
             .unwrap(),
         "a pre-pane crash restores the positive Dry authority"
+    );
+    assert_eq!(
+        reads(&fixture, &batch),
+        vec![(DeliveryState::Queued, Some(RequestState::Queued)); batch.len()],
+        "the dry seat's claim returns its entries to Queued, snapshot and request state"
     );
     assert_eq!(
         fixture.nexus.store.metaflow(&at).unwrap().unwrap().queue.0,
@@ -2305,6 +2340,17 @@ fn a_crash_after_the_exact_pane_lease_is_uncertain_and_never_retypes_the_dry_bat
             lease_step: LeaseStep::Acquired,
         })
         .unwrap();
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .logical_delivery_snapshot(&accepted.delivery_id)
+            .unwrap()
+            .unwrap()
+            .delivery_state,
+        signal_flow::DeliveryState::Attempting,
+        "a possibly placed request reads Attempting until the crash settles it"
+    );
 
     fixture.restarted();
     fixture.nexus.wake_due(at.clone());
@@ -10876,7 +10922,16 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         .logical_delivery_snapshot(&first.delivery_id)
         .unwrap()
         .unwrap();
-    assert_eq!(first_before.delivery_state, DeliveryState::Queued);
+    // A write begun may already have placed the text: its record reads
+    // Attempting, never Queued.
+    assert_eq!(
+        first_before.delivery_state,
+        if in_flight {
+            DeliveryState::Attempting
+        } else {
+            DeliveryState::Queued
+        }
+    );
     if !boot || in_flight {
         store
             .record_observation(&predecessor.0, Some(SeatStanding::Ended))

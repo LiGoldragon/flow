@@ -1,3 +1,11 @@
+# Flow 0.93.4: a write in flight reads Attempting
+
+A logical delivery's record now reads Attempting from the start of its write, so a
+placed Send never reads Queued; the outcome settles it, and a refused write
+reads Queued again.
+No stored type changes, so the Matrix is the 0.93 Matrix and a store written
+by 0.93.3 opens as it did.
+
 # Flow 0.93.3: a visitor's rest hands over what was queued before it
 
 A Send queued for a visitor whose first (or Working) Codex observation came

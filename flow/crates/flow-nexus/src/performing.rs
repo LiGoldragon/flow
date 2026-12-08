@@ -1707,6 +1707,7 @@ impl LeavesOutCodexFeatures for RunningNexus {
         adapter: crate::codex::CodexAdapter,
         launch: &signal_flow::ComposedLaunch,
     ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable> {
+        use crate::codex::LeavesOutCodexSettings as _;
         use crate::store::harness_features::ReadsHarnessFeatures;
         self.store
             .launch_effects(launch)

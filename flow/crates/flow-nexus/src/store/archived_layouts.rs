@@ -113,29 +113,41 @@ impl EngineRecord for SuccessorIntentV4 {
     }
 }
 
+/// The table an archived record's family stands under, as the earlier
+/// writer registered it.
+pub(crate) trait DescribesArchivedTable: EngineRecord + Sized {
+    fn descriptor() -> TableDescriptor<Self>;
+}
+
 /// The ordered-replacement family under the identity 0.56.x gave it.
-pub(crate) fn ordered_replacements_v1() -> TableDescriptor<OrderedReplacementV1> {
-    TableDescriptor::new(
-        super::ordered_replacement::ORDERED_REPLACEMENT_TABLE_NAME,
-        FamilyName::new(super::ordered_replacement::ORDERED_REPLACEMENT_FAMILY),
-        SchemaHash::for_label(super::refresh_caller_upgrade::ORDERED_REPLACEMENT_SCHEMA_V1),
-    )
+impl DescribesArchivedTable for OrderedReplacementV1 {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            super::ordered_replacement::ORDERED_REPLACEMENT_TABLE_NAME,
+            FamilyName::new(super::ordered_replacement::ORDERED_REPLACEMENT_FAMILY),
+            SchemaHash::for_label(super::refresh_caller_upgrade::ORDERED_REPLACEMENT_SCHEMA_V1),
+        )
+    }
 }
 
 /// The successor-intent family under the identity 0.53.2 gave it.
-pub(crate) fn successor_intents_v3() -> TableDescriptor<SuccessorIntentV3> {
-    TableDescriptor::new(
-        super::successor::SUCCESSOR_INTENT_TABLE_NAME,
-        FamilyName::new(super::successor::SUCCESSOR_INTENT_FAMILY),
-        SchemaHash::for_label("flow-nexus-successor-intent-v3"),
-    )
+impl DescribesArchivedTable for SuccessorIntentV3 {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            super::successor::SUCCESSOR_INTENT_TABLE_NAME,
+            FamilyName::new(super::successor::SUCCESSOR_INTENT_FAMILY),
+            SchemaHash::for_label("flow-nexus-successor-intent-v3"),
+        )
+    }
 }
 
 /// The successor-intent family under the identity the recovery step gave it.
-pub(crate) fn successor_intents_v4() -> TableDescriptor<SuccessorIntentV4> {
-    TableDescriptor::new(
-        super::successor::SUCCESSOR_INTENT_TABLE_NAME,
-        FamilyName::new(super::successor::SUCCESSOR_INTENT_FAMILY),
-        SchemaHash::for_label(super::successor_upgrade::SUCCESSOR_INTENT_SCHEMA_V4),
-    )
+impl DescribesArchivedTable for SuccessorIntentV4 {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            super::successor::SUCCESSOR_INTENT_TABLE_NAME,
+            FamilyName::new(super::successor::SUCCESSOR_INTENT_FAMILY),
+            SchemaHash::for_label(super::successor_upgrade::SUCCESSOR_INTENT_SCHEMA_V4),
+        )
+    }
 }

@@ -111,9 +111,8 @@ mod tests {
 
     use super::super::StoreError;
     use super::super::archived_layouts::{
-        OrderedReplacementV1, ReplacementOrderV1, SuccessionCauseV3, SuccessionCauseV4,
-        SuccessorIntentV3, SuccessorIntentV4, ordered_replacements_v1, successor_intents_v3,
-        successor_intents_v4,
+        DescribesArchivedTable as _, OrderedReplacementV1, ReplacementOrderV1, SuccessionCauseV3,
+        SuccessionCauseV4, SuccessorIntentV3, SuccessorIntentV4,
     };
 
     fn order_v1(topic: &str, flow: &str, order: ReplacementOrderV1) -> OrderedReplacementV1 {
@@ -140,7 +139,9 @@ mod tests {
         earlier: EarlierIntents,
     ) {
         let mut engine = Engine::open(EngineOpen::new(path, SchemaVersion::new(1))).unwrap();
-        let order_table = engine.register_table(ordered_replacements_v1()).unwrap();
+        let order_table = engine
+            .register_table(OrderedReplacementV1::descriptor())
+            .unwrap();
         for order in orders {
             engine
                 .assert(Assertion::new(order_table, order.clone()))
@@ -148,7 +149,9 @@ mod tests {
         }
         match earlier {
             EarlierIntents::V3 => {
-                let table = engine.register_table(successor_intents_v3()).unwrap();
+                let table = engine
+                    .register_table(SuccessorIntentV3::descriptor())
+                    .unwrap();
                 for (topic, flow, request) in intents {
                     engine
                         .assert(Assertion::new(
@@ -164,7 +167,9 @@ mod tests {
                 }
             }
             EarlierIntents::V4 => {
-                let table = engine.register_table(successor_intents_v4()).unwrap();
+                let table = engine
+                    .register_table(SuccessorIntentV4::descriptor())
+                    .unwrap();
                 for (topic, flow, request) in intents {
                     engine
                         .assert(Assertion::new(

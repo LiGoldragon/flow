@@ -174,10 +174,15 @@ pub struct CodexAdapter {
     pub codex_settings: Vec<flow_ethos::Setting_Data>,
 }
 
-impl CodexAdapter {
+/// An adapter that opens and configures threads without some features.
+pub trait LeavesOutCodexSettings: Sized {
     /// This adapter, opening and configuring threads without the features
     /// whose settings are given.
-    pub fn leaving_out(self, codex_settings: Vec<flow_ethos::Setting_Data>) -> Self {
+    fn leaving_out(self, codex_settings: Vec<flow_ethos::Setting_Data>) -> Self;
+}
+
+impl LeavesOutCodexSettings for CodexAdapter {
+    fn leaving_out(self, codex_settings: Vec<flow_ethos::Setting_Data>) -> Self {
         Self {
             codex_settings,
             ..self
@@ -223,10 +228,15 @@ pub struct PinnedCodexEndpoint {
     pub socket: String,
 }
 
-impl PinnedCodexEndpoint {
+/// An endpoint pin that tells whether the slot's endpoint is still its own.
+pub trait HoldsCodexEndpoint {
     /// Whether the slot's endpoint now is the one pinned. Its model list is
     /// not part of it: a model added or removed moves no thread.
-    pub fn holds(&self, endpoint: &CodexEndpoint) -> bool {
+    fn holds(&self, endpoint: &CodexEndpoint) -> bool;
+}
+
+impl HoldsCodexEndpoint for PinnedCodexEndpoint {
+    fn holds(&self, endpoint: &CodexEndpoint) -> bool {
         self.client_path == endpoint.client_path
             && self.home == endpoint.home
             && self.socket == endpoint.socket

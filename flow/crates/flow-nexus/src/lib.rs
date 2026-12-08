@@ -1064,9 +1064,14 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         match nexus.address_registration(address).map_err(refused)? {
             RegistrationPresence::Local => {}
             RegistrationPresence::Foreign => return Ok(Current_Data::Down),
-            RegistrationPresence::Visitor | RegistrationPresence::Unverified => {
-                return Ok(Current_Data::Unknown);
+            // A visitor counts as registered here: Current names it.
+            RegistrationPresence::Visitor => {
+                return match nexus.store.current_metaflow(address).map_err(refused)? {
+                    Output::Current(Current_Data::Awake(flow)) => Ok(Current_Data::Awake(flow)),
+                    _ => Err(uncertain()),
+                };
             }
+            RegistrationPresence::Unverified => return Ok(Current_Data::Unknown),
         }
 
         if nexus
@@ -7530,6 +7535,17 @@ printf 'cccccc\n'
         }
         assert!(store.visitor_registration(&id.0).unwrap().is_some());
         assert_eq!(fs::read_link(link).unwrap(), source);
+        // A registered visitor holds its address here: Current names it.
+        use crate::store::socket_links::ConfiguresSocketLinks;
+        store
+            .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+                meta_signal_flow::SocketLinkDirectory(links.path().to_string_lossy().into_owned()),
+            )))
+            .unwrap();
+        assert_eq!(
+            visitor.nexus.dispatch(Input::Current(address)),
+            Output::Current(signal_flow::Current_Data::Awake(id))
+        );
     }
 
     #[test]

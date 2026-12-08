@@ -1,3 +1,10 @@
+# Flow 0.93.5: Current names a registered visitor
+
+Current now answers Awake with the flow id for a live registered visitor, where it
+answered Unknown. Unverified still answers Unknown, and Foreign Down.
+No stored type changes, so the Matrix is the 0.93 Matrix and a store written
+by 0.93.4 opens as it did.
+
 # Flow 0.93.4: a write in flight reads Attempting
 
 A logical delivery's record now reads Attempting from the start of its write, so a

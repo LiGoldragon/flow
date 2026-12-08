@@ -1301,13 +1301,13 @@ impl RestartsInSteps for RunningNexus {
             ChecksComposedLaunch, ConstructsHarnessCommand, NamesHerdrHarness, PreparesClaudePane,
             SpawnFailure,
         };
-        use crate::title::TitlesFlow;
+        use crate::title::TitlesLaunch;
         let refused = |category: String| RestartFailure::ResumeRefused(category);
         let resources = match launch.harness_kind {
             HarnessKind::Claude => {
-                let title = launch
-                    .launch_profile
-                    .native_title(record.flow_id.clone())
+                let title = self
+                    .herdr
+                    .launch_title(&launch.launch_profile, record.flow_id.clone())
                     .map_err(|_| refused("TitleRefused".into()))?;
                 HarnessCommandResources {
                     herdr_session: launch.launch_profile.herdr_session_name.clone().0,

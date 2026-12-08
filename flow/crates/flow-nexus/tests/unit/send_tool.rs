@@ -1329,7 +1329,7 @@ fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
                 assert!(nexus.store.record_opened_thread(id, thread).unwrap());
                 Ok(launch
                     .launch_profile
-                    .native_title(signal_flow::FlowId(flow_id.into()))
+                    .native_title(None, signal_flow::FlowId(flow_id.into()))
                     .unwrap())
             })
             .unwrap();
@@ -1672,7 +1672,7 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
         .open_thread(&launch, &mut |_| {
             Ok(launch
                 .launch_profile
-                .native_title(signal_flow::FlowId("a1a1a1".into()))
+                .native_title(None, signal_flow::FlowId("a1a1a1".into()))
                 .unwrap())
         })
         .expect("the thread opens declaring the send tool");
@@ -1879,7 +1879,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
             eprintln!("witness thread {thread} recorded before its first turn");
             Ok(launch
                 .launch_profile
-                .native_title(signal_flow::FlowId("a1a1a1".into()))
+                .native_title(None, signal_flow::FlowId("a1a1a1".into()))
                 .unwrap())
         })
         .expect("the thread opens and is named");
@@ -2013,7 +2013,7 @@ fn witness_interrupted_launch_first_half_exits_with_its_call_pending() {
             );
             Ok(launch
                 .launch_profile
-                .native_title(signal_flow::FlowId("a1a1a1".into()))
+                .native_title(None, signal_flow::FlowId("a1a1a1".into()))
                 .unwrap())
         })
         .expect("the thread opens and is named");

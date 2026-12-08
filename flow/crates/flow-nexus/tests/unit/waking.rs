@@ -4474,9 +4474,9 @@ impl SetsUpFirstTurnSend for NexusFixture {
             .prompt_part_text
             .clone();
         let title = sender
-            .native_title(signal_flow::FlowId(FRESH_CODEX_FLOW.into()))
+            .native_title(None, signal_flow::FlowId(FRESH_CODEX_FLOW.into()))
             .unwrap();
-        let title = translator::encode(&title);
+        let title = title.text().to_owned();
         let world = self.fresh_world(&title);
         // Herdr 0.8.2: `agent start` returns once the agent is idle, and
         // times out while a turn runs.
@@ -5676,9 +5676,9 @@ fn script_another_codex_thread(fixture: &NexusFixture, setup: &FirstTurnSend) {
     let next = next_refusal_connection(state);
     let title = setup
         .sender
-        .native_title(signal_flow::FlowId(NEXT_REFUSAL_FLOW.into()))
+        .native_title(None, signal_flow::FlowId(NEXT_REFUSAL_FLOW.into()))
         .unwrap();
-    let title = translator::encode(&title);
+    let title = title.text().to_owned();
     let opened = serde_json::json!({"id":2,"result":{
         "thread":{"id":NEXT_REFUSAL_THREAD}, "model":"fixture-model",
         "reasoningEffort":"medium", "instructionSources":[]

@@ -2971,6 +2971,7 @@ impl OpensPlacedNexus for RunningNexus {
             .with_source_root(&configured.source_root)
             .with_codex_endpoints(configured.codex_endpoints.clone())
             .with_codex_placements(store.clone())
+            .with_faculty_names(store.clone())
             .with_launch_effects(store.clone())
             .with_harness_hook(&harness_hook)
             .with_harness_hook_events(harness_hook_events)

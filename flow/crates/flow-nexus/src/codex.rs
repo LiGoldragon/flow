@@ -1659,7 +1659,7 @@ impl OpensCodexThread for CodexAdapter {
                 .map_err(<CodexAdapterUnavailable as EndsSubscription>::ended)
         };
         let named = title_for(&thread).and_then(|title| {
-            let title = translator::encode(&title);
+            let title = title.text().to_owned();
             ask(
                 3,
                 "thread/name/set",
@@ -2254,7 +2254,7 @@ impl NamesBoundCodexThread for CodexAdapter {
         native_session_id: &str,
         title: &NativeTitle,
     ) -> Result<(), CodexAdapterUnavailable> {
-        let name = translator::encode(title);
+        let name = title.text().to_owned();
         let mut session = self.initialize_bound_session()?;
         let result = (|| {
             session.request(
@@ -3402,7 +3402,7 @@ mod tests {
             topic: flow_ethos::Topic("flowNexus".into()),
             model: signal_flow::Model::Astra,
         }
-        .native_title(signal_flow::FlowId("123456a".into()))
+        .native_title(None, signal_flow::FlowId("123456a".into()))
         .unwrap()
     }
 
@@ -3612,7 +3612,7 @@ mod tests {
             topic: flow_ethos::Topic("flowNexus2".into()),
             model: signal_flow::Model::Sol,
         }
-        .native_title(signal_flow::FlowId("123456".into()))
+        .native_title(None, signal_flow::FlowId("123456".into()))
         .unwrap()
     }
 

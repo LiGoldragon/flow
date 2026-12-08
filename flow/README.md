@@ -528,10 +528,14 @@ recorded as plain text with no command loaded, is refused. Skill bodies are
 not pasted into the composed first prompt.
 
 After the Flow ID is claimed and registered, and before any prompt, Start
-sets the canonical native title, the seat's Datom
-`{ <Aspect> <Topic> <Model> <FlowId> }` (for example
+sets the canonical native title. A flow at a faculty's Address is titled by
+the faculty's name as the directory holds it when the launch is titled, its
+Role and its Domain as two fields in braces: `{ Design NexusOne }`,
+`{ Direction System }`, `{ Operation Gathering }`. A Rename shows at the
+faculty's next start. A flow at an Address no faculty holds is titled by its
+Datom `{ <Aspect> <Topic> <Model> <FlowId> }` (for example
 `{ Field flow Terra 2712d3 }`), built from the profile's Address and the
-claimed Flow ID; the native model never enters it. Claude is named at launch: it
+claimed Flow ID. The native model never enters either. Claude is named at launch: it
 starts with `--name <title>`, which Claude records in its transcript and shows
 in the prompt box, the resume picker and the terminal title. `/rename` is a
 slash command, and a launch leaving out the Skill tool starts with

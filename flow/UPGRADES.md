@@ -1,3 +1,25 @@
+# Flow 0.95.2: a faculty's flow is titled by its faculty name
+
+The title a started flow's chat and its Herdr pane show, set at start, is now
+its faculty's name when a faculty holds its Address: the Role and the Domain,
+two fields in braces, read from the faculty directory as the launch is
+titled. `{ Design NexusOne }`, `{ Direction System }`,
+`{ Operation Gathering }`. Claude gets it as `--name`, Codex through
+`thread/name/set`, and the pane, its workspace and its displayed agent are
+labelled with it. A restart of a Claude flow names it the same way. A flow at
+an Address no faculty holds keeps the Datom of its Address and Flow ID,
+`{ Field flow Terra 2712d3 }`.
+
+The title is data: a Rename of a faculty shows at its next start, and nothing
+in Flow holds a title of its own. A running chat keeps the title it was started
+with until it is started again, by a refresh for example. Several flows of
+one faculty share its title. Nothing identifies a flow by its title: the
+readback compares the title only with the pane and the session the start
+bound.
+
+The store's format is unchanged (0.95), so no backup is made and no client
+changes.
+
 # Flow 0.95.1: the store is backed up before its format is upgraded, and a superseded flow is closed
 
 A store an older Matrix format wrote is upgraded in place on open, and no

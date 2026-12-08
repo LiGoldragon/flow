@@ -86,7 +86,7 @@ impl RehearsalFixture for Fixture {
                 ClaudeCommandTitle::Native(
                     Self::launch(harness.clone())
                         .launch_profile
-                        .native_title(signal_flow::FlowId("abc123".into()))
+                        .native_title(None, signal_flow::FlowId("abc123".into()))
                         .unwrap(),
                 )
             }),

@@ -540,7 +540,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                                     // claimed, which names its title.
                                     use crate::herdr::launch::ClaimsNativeIdentity;
                                     use crate::store::opened_thread::RecordsOpenedThreads;
-                                    use crate::title::TitlesFlow;
+                                    use crate::title::TitlesLaunch;
                                     let refused = |detail: String| {
                                         crate::codex::CodexAdapterUnavailable::Protocol(detail)
                                     };
@@ -589,9 +589,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                                             )));
                                         }
                                     }
-                                    composed_launch
-                                        .launch_profile
-                                        .native_title(alias)
+                                    self.herdr
+                                        .launch_title(&composed_launch.launch_profile, alias)
                                         .map_err(|refusal| refused(refusal.to_string()))
                                 },
                                 &mut progress,

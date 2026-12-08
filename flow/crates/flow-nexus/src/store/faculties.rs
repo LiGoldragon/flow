@@ -152,6 +152,17 @@ impl TakesName for FacultyDirectoryEntry {
 }
 
 /// What the rest of the Nexus asks of the directory.
+impl crate::title::NamesFacultyAt for FlowStore {
+    fn faculty_at(&self, address: &Address) -> Option<Role> {
+        // An unread directory names no faculty: the flow is titled by its
+        // Address, and the reason is reported.
+        self.faculty_name(address).unwrap_or_else(|error| {
+            eprintln!("flow-nexus: the faculty at {address:?} is not read for its title: {error}");
+            None
+        })
+    }
+}
+
 pub(crate) trait ReadsFaculties {
     fn faculty_directory(&self) -> Result<FacultyDirectory, StoreError>;
     /// The Address a Target names, the faculty's storage key; None when no

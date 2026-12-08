@@ -253,6 +253,9 @@ pub struct HerdrCli {
     /// Where each Codex launch was placed: the Nexus's store.
     pub(crate) codex_placements:
         std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
+    /// The faculty each Address holds, which titles its flows: the Nexus's
+    /// store.
+    pub(crate) faculty_names: std::sync::Arc<dyn crate::title::NamesFacultyAt>,
     /// The effects each launch's thread was first opened with: the Nexus's
     /// store.
     pub(crate) launch_effects:
@@ -343,6 +346,7 @@ impl Default for HerdrCli {
             codex_placements: std::sync::Arc::new(
                 crate::store::codex_server_pin::UnpinnedCodexLaunches,
             ),
+            faculty_names: std::sync::Arc::new(crate::title::NoFaculties),
             launch_effects: std::sync::Arc::new(
                 crate::store::harness_features::UnpinnedLaunchEffects,
             ),
@@ -676,6 +680,10 @@ pub trait ConfiguresHerdrCli {
         self,
         codex_placements: std::sync::Arc<dyn crate::store::codex_server_pin::ReadsCodexPlacement>,
     ) -> Self;
+    fn with_faculty_names(
+        self,
+        faculty_names: std::sync::Arc<dyn crate::title::NamesFacultyAt>,
+    ) -> Self;
     fn with_launch_effects(
         self,
         launch_effects: std::sync::Arc<dyn crate::store::harness_features::ReadsLaunchEffects>,
@@ -762,6 +770,14 @@ impl ConfiguresHerdrCli for HerdrCli {
         self
     }
 
+    fn with_faculty_names(
+        mut self,
+        faculty_names: std::sync::Arc<dyn crate::title::NamesFacultyAt>,
+    ) -> Self {
+        self.faculty_names = faculty_names;
+        self
+    }
+
     fn with_launch_effects(
         mut self,
         launch_effects: std::sync::Arc<dyn crate::store::harness_features::ReadsLaunchEffects>,
@@ -837,6 +853,7 @@ impl ConfiguresHerdrCli for HerdrCli {
             codex_placements: std::sync::Arc::new(
                 crate::store::codex_server_pin::UnpinnedCodexLaunches,
             ),
+            faculty_names: std::sync::Arc::new(crate::title::NoFaculties),
             launch_effects: std::sync::Arc::new(
                 crate::store::harness_features::UnpinnedLaunchEffects,
             ),

@@ -33,7 +33,7 @@ use crate::herdr::session_stream::{
 };
 use crate::lean::ReadsComposedEffects;
 use crate::live::HoldsLiveValue;
-use crate::title::{NativeTitle, TitlesFlow};
+use crate::title::{NativeTitle, TitlesLaunch};
 use datom_codec::{Datomizable, Path as DatomPath};
 use flow::HookConfiguration;
 use protos::{Compactable, Protosizable};
@@ -1669,7 +1669,7 @@ impl TitlesClaudeSession for HerdrCli {
             &pane.herdr_session_name,
             HerdrSessionCommand::ReportPaneMetadata(ReportPaneMetadata_Data {
                 herdr_pane_id: pane.herdr_pane_id.clone(),
-                display_agent: crate::generated::emission::DisplayAgent(translator::encode(title)),
+                display_agent: crate::generated::emission::DisplayAgent(title.text().to_owned()),
             }),
         )
         .emit(self)
@@ -1770,7 +1770,7 @@ impl TitlesClaudeSession for HerdrCli {
         title: &NativeTitle,
     ) -> Result<(), TitleRefusal> {
         let pane = &binding.herdr_pane_binding;
-        let expected = translator::encode(title);
+        let expected = title.text().to_owned();
         // Subscribed before the first read: a change after it is a cue.
         let mut cues = self.title_cues(pane);
         self.await_claude_title_readiness(binding, &mut cues)?;
@@ -1797,7 +1797,7 @@ impl TitlesClaudeSession for HerdrCli {
     }
 
     fn label_herdr_pane(&self, pane: &HerdrPaneBinding, title: &NativeTitle) -> Result<(), String> {
-        let expected = translator::encode(title);
+        let expected = title.text().to_owned();
         HerdrCommand::in_session(
             &pane.herdr_session_name,
             HerdrSessionCommand::RenamePane(RenamePane_Data {
@@ -1844,7 +1844,7 @@ impl TitlesClaudeSession for HerdrCli {
             &pane.herdr_session_name,
             HerdrSessionCommand::RenameWorkspace(RenameWorkspace_Data {
                 herdr_workspace_id: pane.herdr_workspace_id.clone(),
-                label: Label(translator::encode(title)),
+                label: Label(title.text().to_owned()),
             }),
         )
         .emit(self)
@@ -1858,7 +1858,7 @@ impl TitlesClaudeSession for HerdrCli {
         pane: &HerdrPaneBinding,
         title: &NativeTitle,
     ) -> Result<(), String> {
-        let expected = translator::encode(title);
+        let expected = title.text().to_owned();
         HerdrCommand::in_session(
             &pane.herdr_session_name,
             HerdrSessionCommand::RenameWorkspace(RenameWorkspace_Data {
@@ -1901,9 +1901,7 @@ impl TitlesNativeFlow for HerdrCli {
         {
             return Err(TitleRefusal::ForeignBinding);
         }
-        let title = launch
-            .launch_profile
-            .native_title(binding.flow_id.clone())?;
+        let title = self.launch_title(&launch.launch_profile, binding.flow_id.clone())?;
         match binding.harness_kind {
             HarnessKind::Claude => self.title_claude_session(binding, &title)?,
             HarnessKind::Codex => crate::codex::PlacesCodexThreads::launch_codex_adapter(
@@ -2132,7 +2130,7 @@ impl ConstructsHarnessCommand for HerdrCli {
                 };
                 HarnessCommandLine::Claude(ClaudeCommandLine {
                     session_title: SessionTitle(match resources.claude_title {
-                        Some(ClaudeCommandTitle::Native(title)) => translator::encode(&title),
+                        Some(ClaudeCommandTitle::Native(title)) => title.text().to_owned(),
                         Some(ClaudeCommandTitle::Rehearsed) => "<flow-id>".into(),
                         None => {
                             return Err(SpawnFailure::NotSubmitted(
@@ -2213,9 +2211,7 @@ impl SpawnsNativeHarness for HerdrCli {
         // given as the session name and the Remote Control name alike.
         let claude_title = match (&launch.harness_kind, reserved) {
             (HarnessKind::Claude, Some(flow_id)) => Some(
-                launch
-                    .launch_profile
-                    .native_title(FlowId(flow_id.into()))
+                self.launch_title(&launch.launch_profile, FlowId(flow_id.into()))
                     .map_err(|refusal| SpawnFailure::Unattempted(refusal.to_string()))?,
             ),
             (HarnessKind::Claude, None) => {
@@ -3715,7 +3711,7 @@ printf '%s\n' "$alias"
             claude_title: Some(ClaudeCommandTitle::Native(
                 launch(HarnessKind::Claude)
                     .launch_profile
-                    .native_title(signal_flow::FlowId("123456".into()))
+                    .native_title(None, signal_flow::FlowId("123456".into()))
                     .unwrap(),
             )),
             prompt_fd: Some("/proc/1/fd/3".into()),
@@ -4464,9 +4460,9 @@ esac
         // session name; no other name is given.
         let title = launch
             .launch_profile
-            .native_title(signal_flow::FlowId("123456".into()))
+            .native_title(None, signal_flow::FlowId("123456".into()))
             .expect("a title");
-        let title = translator::encode(&title);
+        let title = title.text().to_owned();
         assert_eq!(title, "{ Field flow Sol 123456 }");
         let session = adapter
             .reserved_native_session_id(&launch)
@@ -5895,7 +5891,7 @@ esac
         let title = adapter
             .title_native_flow(&launch, &binding)
             .expect("title read back");
-        assert_eq!(translator::encode(&title), expected);
+        assert_eq!(title.text().to_owned(), expected);
         // Readback: the terminal title Herdr reports, the session's
         // transcript title record, and the Herdr pane label all equal it.
         assert_eq!(
@@ -5971,7 +5967,7 @@ esac
         let title = adapter
             .title_native_flow(&launch, &binding)
             .expect("no record yet contradicts the terminal title");
-        assert_eq!(translator::encode(&title), "{ Field flow Sol 123456 }");
+        assert_eq!(title.text().to_owned(), "{ Field flow Sol 123456 }");
 
         let (root, adapter, _, pane) = reserved_claude(&launch);
         fs::write(
@@ -6031,7 +6027,10 @@ esac
             title
         });
         assert_eq!(
-            translator::encode(&title.expect("the title read on the update")),
+            title
+                .expect("the title read on the update")
+                .text()
+                .to_owned(),
             expected
         );
         let subscription = fs::read_to_string(root.path().join("herdr-subscriptions")).unwrap();
@@ -6061,6 +6060,46 @@ esac
         assert!(!calls.contains("agent start"), "{calls}");
     }
 
+    /// A flow at a faculty's Address is titled by the faculty's name, read
+    /// from the directory as the launch is titled: the chat is named with it
+    /// and the pane is labelled with it.
+    #[test]
+    fn a_faculty_flow_is_titled_by_its_role_and_domain_on_the_chat_and_the_pane() {
+        use crate::herdr::ConfiguresHerdrCli;
+        use crate::title::NamesFacultyAt;
+        use datom_codec::OpenEnum;
+        struct OneFaculty(flow_ethos::Role);
+        impl NamesFacultyAt for OneFaculty {
+            fn faculty_at(&self, _: &signal_flow::Address) -> Option<flow_ethos::Role> {
+                Some(self.0.clone())
+            }
+        }
+        let launch = launch(HarnessKind::Claude);
+        let (root, adapter, _, pane) = reserved_claude(&launch);
+        let faculty =
+            flow_ethos::Role::named("Design", flow_ethos::Domain::named("NexusOne", ()).unwrap())
+                .unwrap();
+        let adapter = adapter.with_faculty_names(std::sync::Arc::new(OneFaculty(faculty)));
+        adapter
+            .start_native_harness(&launch, &pane, Some("123456"))
+            .unwrap();
+        let binding = adapter
+            .observe_native_binding(&launch, &pane, Some("123456"))
+            .unwrap();
+        let title = adapter
+            .title_native_flow(&launch, &binding)
+            .expect("a faculty's flow is titled");
+        assert_eq!(title.text(), "{ Design NexusOne }");
+        let calls = fs::read_to_string(root.path().join("calls")).unwrap();
+        assert!(calls.contains("{ Design NexusOne }"), "{calls}");
+        assert_eq!(
+            fs::read_to_string(root.path().join("pane-label"))
+                .unwrap()
+                .trim_end(),
+            "{ Design NexusOne }"
+        );
+    }
+
     #[test]
     fn a_model_alias_is_titled_from_the_address() {
         let mut launch = launch(HarnessKind::Claude);
@@ -6076,12 +6115,12 @@ esac
         let title = adapter
             .title_native_flow(&launch, &binding)
             .expect("an alias model is titled");
-        assert_eq!(translator::encode(&title), "{ Field flow Haiku 123456 }");
+        assert_eq!(title.text().to_owned(), "{ Field flow Haiku 123456 }");
         assert_eq!(
             fs::read_to_string(root.path().join("pane-label"))
                 .unwrap()
                 .trim_end(),
-            translator::encode(&title)
+            title.text().to_owned()
         );
     }
 
@@ -6330,7 +6369,7 @@ esac
         let title = adapter
             .title_native_flow(&launch, &binding)
             .expect("Codex title set and read back");
-        assert_eq!(translator::encode(&title), expected);
+        assert_eq!(title.text().to_owned(), expected);
         assert_eq!(
             fs::read_to_string(root.path().join("pane-label"))
                 .unwrap()
@@ -6372,13 +6411,13 @@ esac
                 let title = adapter
                     .title_native_flow(&launch, &binding)
                     .expect("titled");
-                return (root, agent_name, translator::encode(&title));
+                return (root, agent_name, title.text().to_owned());
             }
             HarnessKind::Codex => {
                 launch.launch_profile.model_name = ModelName("gpt-6-astra".into());
                 launch
                     .launch_profile
-                    .native_title(signal_flow::FlowId(alias.into()))
+                    .native_title(None, signal_flow::FlowId(alias.into()))
                     .unwrap()
             }
         };
@@ -6403,7 +6442,7 @@ esac
             frame(r#"{"id":2,"result":{}}"#),
             frame(&format!(
                 r#"{{"id":3,"result":{{"thread":{{"id":"{native_session}","name":"{}"}}}}}}"#,
-                translator::encode(&title)
+                title.text().to_owned()
             )),
         ]
         .join("");
@@ -6435,7 +6474,7 @@ esac
             .title_native_flow(&launch, &binding)
             .expect("titled");
         assert_eq!(titled, title);
-        (root, agent_name, translator::encode(&title))
+        (root, agent_name, title.text().to_owned())
     }
 
     /// What the living sees of a launch in Herdr: the workspace label, the

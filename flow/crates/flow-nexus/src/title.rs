@@ -1,14 +1,16 @@
-//! The canonical native title of a started Flow.
+//! The canonical native title of a started Flow, which its chat and its
+//! Herdr pane both show.
 //!
-//! A title is the Datom struct of the seat's Address and the Flow ID claimed
-//! from its native session, `{ <Aspect> <Topic> <Model> <FlowId> }`, the topic
-//! exactly as the metaflow's Address holds it and always shown:
-//! `{ Field flow Haiku 2712d3 }`, `{ Field flowNexus Astra 2712d3 }`.
-//! It is the seat's own datom, so the
-//! native model a seat runs never enters it, and no native model identifier
-//! can refuse it.
+//! A flow at a faculty's Address is titled by the faculty's name as the
+//! directory holds it, its Role and its Domain as two fields in braces:
+//! `{ Design NexusOne }`, `{ Direction System }`, `{ Operation Gathering }`.
+//! The title is that data, so a Rename shows at the faculty's next thread.
+//! A flow at an Address no faculty holds is titled by the Address and the
+//! Flow ID claimed from its native session, `{ <Aspect> <Topic> <Model>
+//! <FlowId> }`, the topic exactly as the Address holds it:
+//! `{ Field flow Haiku 2712d3 }`. Neither form holds the native model.
 
-use flow_ethos::{Address, Aspect, FlowId, Model, Topic};
+use flow_ethos::{Address, Aspect, FlowId, Model, Role, Topic};
 use signal_flow::LaunchProfile;
 use thiserror::Error;
 
@@ -18,28 +20,97 @@ pub enum TitleRefused {
     InvalidFlowId,
 }
 
-/// The claimed identity, in the order the Datom translator writes it.
+/// The title text a native session and its pane are given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeTitle(String);
+
+impl NativeTitle {
+    /// The title as the chat and the pane show it.
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
+/// An Address and a claimed Flow ID, in the order the Datom translator
+/// writes them.
 #[derive(Clone, Debug, PartialEq, Eq, datom_codec::Datomizable)]
-pub struct NativeTitle {
+struct AddressTitle {
     aspect: Aspect,
     topic: Topic,
     model: Model,
     flow_id: FlowId,
 }
 
+/// A faculty's name as two words: its Role and its Domain.
+#[derive(Clone, Debug, PartialEq, Eq, datom_codec::Datomizable)]
+struct FacultyTitle {
+    role: Topic,
+    domain: Topic,
+}
+
+/// What names the faculty the directory holds at an Address: the Nexus's
+/// store, or, before one is attached, nothing.
+pub trait NamesFacultyAt: Send + Sync {
+    fn faculty_at(&self, address: &Address) -> Option<Role>;
+}
+
+/// A reader that holds no faculty directory.
+pub(crate) struct NoFaculties;
+
+impl NamesFacultyAt for NoFaculties {
+    fn faculty_at(&self, _: &Address) -> Option<Role> {
+        None
+    }
+}
+
+/// The title a launch gives the Flow it starts, its faculty's name read
+/// from the directory as the launch titles it.
+pub(crate) trait TitlesLaunch {
+    fn launch_title(
+        &self,
+        profile: &LaunchProfile,
+        flow_id: FlowId,
+    ) -> Result<NativeTitle, TitleRefused>;
+}
+
+impl TitlesLaunch for crate::herdr::HerdrCli {
+    fn launch_title(
+        &self,
+        profile: &LaunchProfile,
+        flow_id: FlowId,
+    ) -> Result<NativeTitle, TitleRefused> {
+        let faculty = self.faculty_names.faculty_at(&profile.address);
+        profile.native_title(faculty.as_ref(), flow_id)
+    }
+}
+
 /// The title a launch profile gives the Flow it starts.
 pub trait TitlesFlow {
-    fn native_title(&self, flow_id: FlowId) -> Result<NativeTitle, TitleRefused>;
+    /// `faculty` is the name of the faculty the directory holds at the
+    /// launch's Address, if one does.
+    fn native_title(
+        &self,
+        faculty: Option<&Role>,
+        flow_id: FlowId,
+    ) -> Result<NativeTitle, TitleRefused>;
 }
 
 impl TitlesFlow for LaunchProfile {
-    fn native_title(&self, flow_id: FlowId) -> Result<NativeTitle, TitleRefused> {
-        self.address.native_title(flow_id)
+    fn native_title(
+        &self,
+        faculty: Option<&Role>,
+        flow_id: FlowId,
+    ) -> Result<NativeTitle, TitleRefused> {
+        self.address.native_title(faculty, flow_id)
     }
 }
 
 impl TitlesFlow for Address {
-    fn native_title(&self, flow_id: FlowId) -> Result<NativeTitle, TitleRefused> {
+    fn native_title(
+        &self,
+        faculty: Option<&Role>,
+        flow_id: FlowId,
+    ) -> Result<NativeTitle, TitleRefused> {
         if flow_id.0.len() < 6
             || !flow_id
                 .0
@@ -48,18 +119,27 @@ impl TitlesFlow for Address {
         {
             return Err(TitleRefused::InvalidFlowId);
         }
-        Ok(NativeTitle {
-            aspect: self.aspect.clone(),
-            topic: self.topic.clone(),
-            model: self.model.clone(),
-            flow_id,
-        })
+        match faculty {
+            Some(role) => {
+                use datom_codec::OpenEnum;
+                Ok(NativeTitle(translator::encode(&FacultyTitle {
+                    role: Topic(role.variant_name().to_owned()),
+                    domain: Topic(role.carried().variant_name().to_owned()),
+                })))
+            }
+            None => Ok(NativeTitle(translator::encode(&AddressTitle {
+                aspect: self.aspect.clone(),
+                topic: self.topic.clone(),
+                model: self.model.clone(),
+                flow_id,
+            }))),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{NativeTitle, TitleRefused, TitlesFlow};
+    use super::{TitleRefused, TitlesFlow};
     use signal_flow::{Aspect, FlowId, LaunchProfile, Model};
 
     fn profile(aspect: Aspect, model: Model, native: &str) -> LaunchProfile {
@@ -92,17 +172,30 @@ mod tests {
     #[test]
     fn title_is_typed_identity_not_the_native_model() {
         let launch = profile(Aspect::Field, Model::Haiku, "haiku");
-        let title = launch.native_title(FlowId("2712d3".into())).unwrap();
-        assert_eq!(
-            title,
-            NativeTitle {
-                aspect: Aspect::Field,
-                topic: flow_ethos::Topic("flow".into()),
-                model: Model::Haiku,
-                flow_id: FlowId("2712d3".into()),
-            }
-        );
-        assert_eq!(translator::encode(&title), "{ Field flow Haiku 2712d3 }");
+        let title = launch.native_title(None, FlowId("2712d3".into())).unwrap();
+        assert_eq!(title.text(), "{ Field flow Haiku 2712d3 }");
+    }
+
+    /// A faculty's flow is titled by its name alone, Role and Domain in
+    /// braces, whatever its Address and Flow ID.
+    #[test]
+    fn a_faculty_flow_is_titled_by_its_role_and_domain() {
+        use datom_codec::OpenEnum;
+        use flow_ethos::{Domain, Role};
+        let launch = profile(Aspect::Psyche, Model::Fable, "claude-fable-5-1");
+        let role = |role: &str, domain: &str| {
+            Role::named(role, Domain::named(domain, ()).unwrap()).unwrap()
+        };
+        for (role, expected) in [
+            (role("Design", "NexusOne"), "{ Design NexusOne }"),
+            (role("Direction", "System"), "{ Direction System }"),
+            (role("Operation", "Gathering"), "{ Operation Gathering }"),
+        ] {
+            let title = launch
+                .native_title(Some(&role), FlowId("38de5b".into()))
+                .unwrap();
+            assert_eq!(title.text(), expected);
+        }
     }
 
     #[test]
@@ -123,8 +216,8 @@ mod tests {
             ),
         ] {
             launch.address.topic = flow_ethos::Topic(topic.into());
-            let title = launch.native_title(FlowId(id.into())).unwrap();
-            assert_eq!(translator::encode(&title), expected);
+            let title = launch.native_title(None, FlowId(id.into())).unwrap();
+            assert_eq!(title.text(), expected);
         }
     }
 
@@ -132,7 +225,8 @@ mod tests {
     fn malformed_flow_ids_are_refused() {
         for flow_id in ["38DE5B", "38de5", "38de5g", "38de5bg", ""] {
             assert_eq!(
-                profile(Aspect::Psyche, Model::Fable, "haiku").native_title(FlowId(flow_id.into())),
+                profile(Aspect::Psyche, Model::Fable, "haiku")
+                    .native_title(None, FlowId(flow_id.into())),
                 Err(TitleRefused::InvalidFlowId)
             );
         }

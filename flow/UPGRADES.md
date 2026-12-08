@@ -1,3 +1,23 @@
+# Flow 0.95.3: a superseded visitor's pane is reaped when its old Nexus is an alias of this one
+
+A visitor, a session carried from an older Nexus, keeps the link it came with,
+to that Nexus's socket path, for example `/run/user/1001/nexus/v0670/flow.sock`.
+When such a visitor was refreshed or replaced, its reap found the link naming
+another socket path and lapsed (`ForeignRegistration`) before closing its pane,
+at every start and rest, so the reap stood Owed and the old session ran on.
+
+The reap now asks where the link reaches, through every alias. A link whose
+target resolves to this Nexus's own ordinary socket names no other Nexus, so
+the reap closes the predecessor's pane and settles as any other does. A link
+that reaches another live socket still lapses, as before. Once the reap
+settles, a visitor's link is removed when it is still the link its
+registration stamped (its target, device and inode).
+
+Reaps that stood Owed on such a link are taken up at the next start, when the
+reap workers are armed again.
+
+No format change (0.95), no request or configuration change.
+
 # Flow 0.95.2: a faculty's flow is titled by its faculty name
 
 The title a started flow's chat and its Herdr pane show, set at start, is now

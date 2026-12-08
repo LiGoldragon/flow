@@ -1402,6 +1402,10 @@ impl WatchesReapedPane for RunningNexus {
                 use crate::registering::ObservesForeignRegistration;
                 match self.observes_foreign_flow(&row.address, &node.flow_id) {
                     Ok(false) => {}
+                    // A visitor carried from an old Nexus keeps its link to
+                    // that Nexus's socket path; once the path is an alias of
+                    // this Nexus's socket, its pane is this Nexus's to close.
+                    Ok(true) if self.link_reaches_this_nexus(&node.flow_id) => {}
                     Ok(true) => return PaneWatchEnd::Lapsed(PaneWatchLapse::ForeignRegistration),
                     Err(_) => return PaneWatchEnd::Lapsed(PaneWatchLapse::StoreUnreadable),
                 }
@@ -1520,6 +1524,7 @@ impl WatchesReapedPane for RunningNexus {
         // the gate free.
         if matches!(settled, Some(Output::Replaced(_))) {
             self.archive_superseded_thread(predecessor);
+            self.remove_superseded_visitor_link(predecessor);
         }
         PaneWatchEnd::Acted
     }
@@ -1572,6 +1577,38 @@ impl ArchivesSupersededThread for RunningNexus {
             Err(error) => eprintln!(
                 "flow-nexus: the thread {thread} of superseded {flow_id} is not archived: {error}"
             ),
+        }
+    }
+}
+
+/// A superseded visitor is deregistered: once its reap settles, the link it
+/// was carried with goes, when it is still the link its registration
+/// stamped.
+pub(crate) trait RemovesSupersededVisitorLink {
+    fn remove_superseded_visitor_link(&self, flow_id: &str);
+}
+
+impl RemovesSupersededVisitorLink for RunningNexus {
+    fn remove_superseded_visitor_link(&self, flow_id: &str) {
+        use crate::socket_link::RemovesVisitorLink;
+        use crate::store::registration::RecordsRegistration;
+        use crate::store::socket_links::ConfiguresSocketLinks;
+        let Ok(Some(visitor)) = self.store.visitor_registration(flow_id) else {
+            return;
+        };
+        let removed = self
+            .store
+            .launch_sockets()
+            .map_err(|error| error.to_string())
+            .and_then(|sockets| {
+                sockets
+                    .remove_visitor_link(&signal_flow::FlowId(flow_id.into()), &visitor)
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(error) = removed {
+            eprintln!(
+                "flow-nexus: the visitor link of superseded {flow_id} is not removed: {error}"
+            );
         }
     }
 }

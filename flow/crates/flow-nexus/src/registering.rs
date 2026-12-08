@@ -299,6 +299,11 @@ pub(crate) trait ObservesForeignRegistration {
         address: &Address,
         id: &signal_flow::FlowId,
     ) -> Result<bool, StoreError>;
+
+    /// Whether the flow's link reaches this Nexus's own socket, through
+    /// whatever aliases its target is: an old Nexus's socket path made a
+    /// link to this one names no other Nexus.
+    fn link_reaches_this_nexus(&self, id: &signal_flow::FlowId) -> bool;
 }
 
 impl ObservesForeignRegistration for RunningNexus {
@@ -375,6 +380,24 @@ impl ObservesForeignRegistration for RunningNexus {
             })?;
         }
         Ok(presence != RegistrationPresence::Local)
+    }
+
+    fn link_reaches_this_nexus(&self, id: &signal_flow::FlowId) -> bool {
+        let Ok(link) = self
+            .store
+            .launch_sockets()
+            .map_err(|error| error.to_string())
+            .and_then(|sockets| sockets.existing_link(id).map_err(|error| error.to_string()))
+        else {
+            return false;
+        };
+        match (
+            std::fs::canonicalize(link.target()),
+            std::fs::canonicalize(&self.herdr.ordinary_socket),
+        ) {
+            (Ok(reached), Ok(own)) => reached == own,
+            _ => false,
+        }
     }
 }
 

@@ -3493,3 +3493,60 @@ fn a_reap_does_not_close_the_exact_predecessor_registered_elsewhere() {
     assert_eq!(world.lifecycle(SUCCESSOR), FlowLifecycle::Active);
     assert_eq!(fs::read_link(link).unwrap(), foreign);
 }
+
+/// A visitor carried from an old Nexus keeps its link to that Nexus's socket
+/// path. Once that path is an alias of this Nexus's own socket, the link
+/// names no other Nexus: the reap closes the predecessor's pane and settles,
+/// and its successor runs on.
+#[test]
+fn a_reap_closes_the_predecessor_whose_link_reaches_this_nexus_through_an_alias() {
+    use crate::socket_link::{
+        LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks, RetargetsExistingLink,
+    };
+    use crate::store::socket_links::ConfiguresSocketLinks;
+
+    let mut world = ReapWorld::staged("aliased-predecessor");
+    world.show(PaneShown::Present);
+    assert!(is_reap_pending(&world.replace(), ReapStanding::Owed));
+    let nexus = &mut world.fixture.nexus;
+    let links = tempfile::tempdir().unwrap();
+    let local = links.path().join("local.sock");
+    let old_nexus = links.path().join("old-nexus.sock");
+    let _local = UnixListener::bind(&local).unwrap();
+    std::os::unix::fs::symlink(&local, &old_nexus).unwrap();
+    nexus.herdr.ordinary_socket = local.clone();
+    nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(links.path().to_string_lossy().into_owned()),
+        )))
+        .unwrap();
+    let sockets = LaunchSockets {
+        directory: Some(links.path().to_owned()),
+        mcp: None,
+        fixed_mcp: None,
+    };
+    let id = signal_flow::FlowId(PREDECESSOR.into());
+    // The visitor's link names the old Nexus's socket path, as the old
+    // Nexus wrote it: Flow never retargets a link to an alias.
+    let link = sockets.publish_link(&id, &local).unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&old_nexus, &link).unwrap();
+    assert_eq!(sockets.existing_link(&id).unwrap().target(), old_nexus);
+
+    with_supervisor(&world.fixture, || {
+        world.until("the close", &mut || world.closes() == 1);
+        world.predecessor_pane_gone();
+        world.until("the reap settled", &mut || {
+            world
+                .fixture
+                .nexus
+                .store
+                .pending_reap(PREDECESSOR)
+                .unwrap()
+                .is_none()
+        });
+    });
+    assert_eq!(world.closes(), 1);
+    assert_eq!(world.lifecycle(SUCCESSOR), FlowLifecycle::Active);
+}

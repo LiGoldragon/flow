@@ -1,3 +1,13 @@
+# Flow 0.93.12: a visitor's process sends as the visitor
+
+A request that reaches Next's ordinary socket from a process descended from a
+visitor's proven process, the harness process RegisterVisitor recorded, is sent as
+that visitor's address, while the visitor reads as present. The nearest ancestor
+whose process id and start token match one visitor's proof names it. So a thread
+another Nexus runs reaches a moved thread with Next's `flow` from its shell, and the
+answer is delivered back to it. A visitor gains only the sender of what it sends:
+Launch, Refresh and the meta socket do not read it. The Matrix format is unchanged.
+
 # Flow 0.93.11: a thread's shell `flow` reaches the Nexus that launched it
 
 The `flow` CLI takes its ordinary socket from FLOW_SOCKET when that variable is set

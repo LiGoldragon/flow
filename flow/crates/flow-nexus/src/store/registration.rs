@@ -34,6 +34,33 @@ pub(crate) trait RecordsRegistration {
 
     fn visitor_registration(&self, id: &str) -> Result<Option<VisitorRegistration>, StoreError>;
     fn visitor_process_present(&self, registration: &VisitorRegistration) -> Option<bool>;
+    /// The flow whose visitor registration names the nearest ancestor of
+    /// `process` (the process itself first), reading every visitor row once.
+    /// None when no ancestor is a registered visitor's process, or when the
+    /// nearest such ancestor is named by more than one registration.
+    fn visitor_of_process(
+        &self,
+        process: &Process,
+    ) -> Result<Option<signal_flow::FlowId>, StoreError>;
+}
+
+/// A visitor's recorded process, compared with a live one. The process
+/// id and start token are compared here; its user, host and boot are
+/// proved by `visitor_process_present`.
+trait NamesVisitorProcess {
+    fn is_process(&self, process: &Process) -> bool;
+}
+
+impl NamesVisitorProcess for VisitorRegistration {
+    fn is_process(&self, process: &Process) -> bool {
+        let proof = &self.native_owner_proof;
+        proof.process_id.0 == process.pid.0
+            && proof
+                .process_start_token
+                .0
+                .parse::<i64>()
+                .is_ok_and(|started| started == process.started.0)
+    }
 }
 
 impl RecordsRegistration for FlowStore {
@@ -284,6 +311,38 @@ impl RecordsRegistration for FlowStore {
             .and_then(|row| row.visitor_registration_option.clone()))
     }
 
+    fn visitor_of_process(
+        &self,
+        process: &Process,
+    ) -> Result<Option<signal_flow::FlowId>, StoreError> {
+        let rows = self.engine.match_records(QueryPlan::all(self.roles))?;
+        let visitors = rows
+            .records()
+            .iter()
+            .filter_map(|row| {
+                row.visitor_registration_option
+                    .as_ref()
+                    .map(|registration| (&row.caller_identity.flow_id, registration))
+            })
+            .collect::<Vec<_>>();
+        if visitors.is_empty() {
+            return Ok(None);
+        }
+        for ancestor in FlowStore::process_lineage(process) {
+            let named = visitors
+                .iter()
+                .filter(|(_, registration)| registration.is_process(&ancestor))
+                .map(|(flow_id, _)| (*flow_id).clone())
+                .collect::<Vec<_>>();
+            match named.as_slice() {
+                [] => continue,
+                [flow_id] => return Ok(Some(flow_id.clone())),
+                _ => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
     fn visitor_process_present(&self, registration: &VisitorRegistration) -> Option<bool> {
         match registration
             .native_owner_proof
@@ -293,6 +352,35 @@ impl RecordsRegistration for FlowStore {
             NativeOwnerState::Dead => Some(false),
             NativeOwnerState::Unknown => None,
         }
+    }
+}
+
+/// Rewrites a visitor's recorded start token, for tests of a process whose
+/// pid is the registered one under another start.
+#[cfg(test)]
+pub(crate) trait SeedsVisitorStartToken {
+    fn seed_visitor_start_token(&self, id: &str, token: &str);
+}
+
+#[cfg(test)]
+impl SeedsVisitorStartToken for FlowStore {
+    fn seed_visitor_start_token(&self, id: &str, token: &str) {
+        let mut row = self
+            .engine
+            .match_records(QueryPlan::key(self.roles, RecordKey::new(id)))
+            .expect("role read")
+            .records()
+            .first()
+            .cloned()
+            .expect("a visitor role");
+        let registration = row
+            .visitor_registration_option
+            .as_mut()
+            .expect("a visitor registration");
+        registration.native_owner_proof.process_start_token =
+            meta_signal_flow::ProcessStartToken(token.into());
+        self.commit_flow_bindings(self.engine.begin_atomic_commit().mutate(self.roles, row))
+            .expect("role rewritten");
     }
 }
 

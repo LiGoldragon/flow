@@ -415,8 +415,9 @@ impl NamesRootThread for crate::codex::CodexEndpoints {
 pub enum ProcessAuthority {
     /// The peer belongs to the one live flow currently owning its Address.
     Bound(FlowOrigin),
-    /// An explicitly bound process, or a Codex launch before its native
-    /// flow is bound: it sends as this Address.
+    /// An explicitly bound process, a Codex launch before its native
+    /// flow is bound, or a descendant of a registered visitor's proven
+    /// process: it sends as this Address, and nothing more is its own.
     Sending(Address),
     /// A caller in no flow, or one whose records disagree: it sends as
     /// Unbound and is served.
@@ -431,6 +432,9 @@ pub trait AuthenticatesProcessAuthority {
 trait ResolvesProcessAuthorityEvidence {
     fn authority_for_flow(&self, flow_id: &str) -> Result<ProcessAuthority, StoreError>;
     fn bound_address(&self, origin: &FlowOrigin) -> Result<Option<Address>, StoreError>;
+    /// The Address of the registered visitor whose proven process is the
+    /// nearest ancestor of `peer`, when that visitor is present as one.
+    fn visitor_address(&self, peer: &Process) -> Result<Option<Address>, StoreError>;
 }
 
 impl ResolvesProcessAuthorityEvidence for RunningNexus {
@@ -457,6 +461,21 @@ impl ResolvesProcessAuthorityEvidence for RunningNexus {
             .metaflow_awake_as(&origin.flow_id.0)?
             .map(|metaflow| metaflow.address))
     }
+
+    fn visitor_address(&self, peer: &Process) -> Result<Option<Address>, StoreError> {
+        use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
+        use crate::store::registration::RecordsRegistration;
+        let Some(flow_id) = self.store.visitor_of_process(peer)? else {
+            return Ok(None);
+        };
+        if self.registration_presence(&flow_id)? != RegistrationPresence::Visitor {
+            return Ok(None);
+        }
+        Ok(self
+            .store
+            .metaflow_awake_as(&flow_id.0)?
+            .map(|metaflow| metaflow.address))
+    }
 }
 
 impl AuthenticatesProcessAuthority for RunningNexus {
@@ -472,6 +491,9 @@ impl AuthenticatesProcessAuthority for RunningNexus {
         let mut sending = Vec::new();
 
         if let Output::Identified(address) = self.store.identify_process(peer.clone())? {
+            sending.push(address);
+        }
+        if let Some(address) = self.visitor_address(peer)? {
             sending.push(address);
         }
         let marked_pane = process.caller_pane(&self.herdr);

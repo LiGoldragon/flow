@@ -7732,6 +7732,248 @@ printf 'cccccc\n'
         assert!(fs::symlink_metadata(&owner.link).unwrap().is_symlink());
     }
 
+    /// A visitor registered on a fixture Nexus, its proven process the one
+    /// named by `process`, as another Nexus's Claude thread would be.
+    struct VisitorWorld {
+        nexus: NexusFixture,
+        _links: tempfile::TempDir,
+        _listeners: [UnixListener; 2],
+        address: signal_flow::Address,
+        id: signal_flow::FlowId,
+        link: PathBuf,
+    }
+
+    impl VisitorWorld {
+        fn registered(process: meta_signal_flow::ProcessIdentity) -> Self {
+            use crate::registering::{ObservedRegistration, RegistrationKind};
+            use crate::socket_link::{LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks};
+            use crate::store::registration::RecordsRegistration;
+            use crate::store::socket_links::ConfiguresSocketLinks;
+
+            let nexus = NexusFixture::new();
+            configure_existing_binding_model(&nexus);
+            let links = tempfile::tempdir().unwrap();
+            let source = links.path().join("owner.sock");
+            let receiver = links.path().join("receiver.sock");
+            let listeners = [
+                UnixListener::bind(&source).unwrap(),
+                UnixListener::bind(&receiver).unwrap(),
+            ];
+            let sockets = LaunchSockets {
+                directory: Some(links.path().to_owned()),
+                mcp: None,
+                fixed_mcp: None,
+            };
+            let address = signal_flow::Address {
+                aspect: Aspect::Mind,
+                topic: flow_ethos::Topic("registerVisitor".into()),
+                model: Model::Sol,
+            };
+            let node = nexus.node();
+            let id = node.flow_id.clone();
+            let mut binding = existing_binding(&id.0, "w1:p3");
+            binding.native_session_id = signal_flow::NativeSessionId(node.session_id.0.clone());
+            binding.process_identity = process;
+            let link = sockets.publish_link(&id, &source).unwrap();
+            nexus
+                .nexus
+                .store
+                .record_running_registration(
+                    &address,
+                    ObservedRegistration {
+                        binding,
+                        node,
+                        link: sockets.existing_link(&id).unwrap(),
+                    },
+                    &receiver,
+                    RegistrationKind::Visitor,
+                )
+                .unwrap();
+            nexus
+                .nexus
+                .store
+                .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+                    meta_signal_flow::SocketLinkDirectory(
+                        links.path().to_string_lossy().into_owned(),
+                    ),
+                )))
+                .unwrap();
+            Self {
+                nexus,
+                _links: links,
+                _listeners: listeners,
+                address,
+                id,
+                link,
+            }
+        }
+
+        fn authority_of(&self, peer: &signal_flow::Process) -> crate::caller::ProcessAuthority {
+            use crate::caller::AuthenticatesProcessAuthority;
+            self.nexus.nexus.process_authority(peer).unwrap()
+        }
+
+        fn sender_of(&self, peer: &signal_flow::Process) -> signal_flow::SentBy {
+            use crate::sending::IdentifiesSender;
+            self.nexus.nexus.sender_of(peer).unwrap()
+        }
+    }
+
+    /// A process the test spawns, killed when it is dropped.
+    struct VisitorChild(std::process::Child);
+
+    impl VisitorChild {
+        fn spawned() -> Self {
+            Self(
+                std::process::Command::new("sleep")
+                    .arg("30")
+                    .spawn()
+                    .unwrap(),
+            )
+        }
+
+        fn process(&self) -> signal_flow::Process {
+            use crate::store::ReadsFlowMemory;
+            FlowStore::process_identity_for_pid(self.0.id()).unwrap()
+        }
+
+        fn identity(&self) -> meta_signal_flow::ProcessIdentity {
+            use crate::binding::ReadsProcessIdentity;
+            meta_signal_flow::ProcessIdentity::of(self.0.id()).unwrap()
+        }
+    }
+
+    impl Drop for VisitorChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// A request a visitor's process sends straight to the ordinary socket
+    /// is sent as the visitor's Address, whatever its depth below the
+    /// proven process; nothing else is the visitor's.
+    #[test]
+    fn a_descendant_of_a_visitors_proven_process_sends_as_the_visitor() {
+        use crate::caller::RecordsOriginOfProcess;
+        use crate::store::ReadsFlowMemory;
+        use crate::store::registration::RecordsRegistration;
+
+        let world = VisitorWorld::registered(current_process_identity());
+        let child = VisitorChild::spawned();
+        let peer = child.process();
+        assert_eq!(
+            world.nexus.nexus.store.visitor_of_process(&peer).unwrap(),
+            Some(world.id.clone())
+        );
+        assert_eq!(
+            world.authority_of(&peer),
+            crate::caller::ProcessAuthority::Sending(world.address.clone())
+        );
+        assert_eq!(
+            world.sender_of(&peer),
+            signal_flow::SentBy::Sender(world.address.clone())
+        );
+        // The proven process itself is the nearest ancestor.
+        let proven = FlowStore::process_identity_for_pid(std::process::id()).unwrap();
+        assert_eq!(
+            world.authority_of(&proven),
+            crate::caller::ProcessAuthority::Sending(world.address.clone())
+        );
+        // A Launch or Refresh names its origin from a Bound caller only.
+        assert_eq!(
+            world.nexus.nexus.origin_of_process(Some(&peer)),
+            Origin::Unbound
+        );
+    }
+
+    #[test]
+    fn a_visitor_withdrawn_or_unverified_leaves_its_descendants_unbound() {
+        use crate::registering::RegistrationPresence;
+        use crate::store::registration::WithdrawsLocalRegistration;
+
+        let unverified = VisitorWorld::registered(current_process_identity());
+        let child = VisitorChild::spawned();
+        let peer = child.process();
+        assert_eq!(
+            unverified.sender_of(&peer),
+            signal_flow::SentBy::Sender(unverified.address.clone())
+        );
+        // Its link no longer names the stamped foreign link: Unverified.
+        fs::remove_file(&unverified.link).unwrap();
+        assert_eq!(
+            unverified.authority_of(&peer),
+            crate::caller::ProcessAuthority::Unbound
+        );
+        assert_eq!(unverified.sender_of(&peer), signal_flow::SentBy::Unbound);
+
+        let withdrawn = VisitorWorld::registered(current_process_identity());
+        assert_eq!(
+            withdrawn
+                .nexus
+                .nexus
+                .store
+                .withdraw_if_foreign(&withdrawn.address, |_| Ok(RegistrationPresence::Foreign))
+                .unwrap(),
+            RegistrationPresence::Foreign
+        );
+        assert_eq!(
+            withdrawn.authority_of(&peer),
+            crate::caller::ProcessAuthority::Unbound
+        );
+        assert_eq!(withdrawn.sender_of(&peer), signal_flow::SentBy::Unbound);
+    }
+
+    #[test]
+    fn a_process_that_is_not_a_descendant_of_a_visitors_proven_process_is_unbound() {
+        use crate::store::ReadsFlowMemory;
+        use crate::store::registration::RecordsRegistration;
+
+        let visiting = VisitorChild::spawned();
+        let world = VisitorWorld::registered(visiting.identity());
+        let sibling = VisitorChild::spawned();
+        let peer = sibling.process();
+        assert_eq!(
+            world.nexus.nexus.store.visitor_of_process(&peer).unwrap(),
+            None
+        );
+        assert_eq!(
+            world.authority_of(&peer),
+            crate::caller::ProcessAuthority::Unbound
+        );
+        assert_eq!(world.sender_of(&peer), signal_flow::SentBy::Unbound);
+        // The test process is the visitor's parent, not its descendant.
+        let parent = FlowStore::process_identity_for_pid(std::process::id()).unwrap();
+        assert_eq!(
+            world.authority_of(&parent),
+            crate::caller::ProcessAuthority::Unbound
+        );
+    }
+
+    #[test]
+    fn an_ancestor_of_the_visitors_pid_under_another_start_token_does_not_count() {
+        use crate::store::registration::{RecordsRegistration, SeedsVisitorStartToken};
+
+        let world = VisitorWorld::registered(current_process_identity());
+        let child = VisitorChild::spawned();
+        let peer = child.process();
+        let started = current_process_identity().process_start_token.0;
+        world
+            .nexus
+            .nexus
+            .store
+            .seed_visitor_start_token(&world.id.0, &format!("{started}0"));
+        assert_eq!(
+            world.nexus.nexus.store.visitor_of_process(&peer).unwrap(),
+            None
+        );
+        assert_eq!(
+            world.authority_of(&peer),
+            crate::caller::ProcessAuthority::Unbound
+        );
+        assert_eq!(world.sender_of(&peer), signal_flow::SentBy::Unbound);
+    }
+
     #[test]
     fn meta_bind_existing_atomically_adopts_one_verified_seat() {
         let fixture = NexusFixture::new();

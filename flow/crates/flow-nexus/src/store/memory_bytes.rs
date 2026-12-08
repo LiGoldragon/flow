@@ -1066,3 +1066,9 @@ mod tests {
 mod launch_outcome_069 {
     include!("../../tests/unit/launch_outcome_069.rs");
 }
+
+// The Matrix as it is stored, bytes and text, recorded for a pin move. It
+// stands inside the store: some records' fields only the store sees.
+mod pin_move_corpus {
+    include!("../../tests/unit/pin_move_corpus.rs");
+}

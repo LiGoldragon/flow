@@ -497,9 +497,7 @@ impl AccountsQueueDelivery for FlowStore {
         commit.assert(
             self.queue_delivery.requests,
             StoredDeliveryRequest {
-                queue_request_id: meta_signal_flow::QueueRequestId(
-                    entry.delivery_id.record_key(),
-                ),
+                queue_request_id: meta_signal_flow::QueueRequestId(entry.delivery_id.record_key()),
                 address: address.clone(),
                 queue_evidence: QueueEvidence::Logical(entry),
                 request_state: RequestState::Queued,

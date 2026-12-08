@@ -27,6 +27,7 @@ pub(crate) mod counters;
 mod created_pane;
 #[cfg(test)]
 pub(crate) use created_pane::RecordsCreatedLaunchPane as FixtureRecordsCreatedLaunchPane;
+pub(crate) mod caller_only;
 pub mod delivery;
 pub(crate) mod down;
 pub(crate) mod effort_configuration;
@@ -37,7 +38,6 @@ pub(crate) mod handover;
 pub(crate) mod handover_configuration;
 pub(crate) mod handover_reminders;
 pub(crate) mod kept_answer;
-pub(crate) mod caller_only;
 pub(crate) mod launch_cleanup;
 pub(crate) mod launch_no_pane;
 pub(crate) mod launch_reservation_owner;
@@ -51,6 +51,8 @@ pub(crate) mod leave_out_upgrade;
 use effort_configuration::{
     DeclaresEffortRange, NativeEffort, RegistersModelEfforts, StoredModelEffort,
 };
+#[cfg(test)]
+pub(crate) mod archived_layouts;
 pub(crate) mod current_seat;
 mod delivery_attempt_upgrade;
 pub(crate) mod delivery_cursor_upgrade;
@@ -61,8 +63,6 @@ pub(crate) mod fresh_launch;
 pub(crate) mod living_upgrade;
 pub(crate) mod logical_delivery;
 #[cfg(test)]
-pub(crate) mod archived_layouts;
-#[cfg(test)]
 mod memory_bytes;
 #[cfg(test)]
 mod memory_digest;
@@ -71,13 +71,18 @@ pub(crate) mod metaflow_declaration;
 pub mod metaflow_watch;
 pub(crate) mod native_absence;
 use native_absence::{DescribesNativeAbsenceTable, MatchesNativeAbsenceOutcome};
+pub(crate) mod faculties;
+#[cfg(test)]
+pub(crate) mod faculty_fixture;
 pub(crate) mod force_assign;
+pub(crate) mod harness_features;
 pub(crate) mod nexus_configuration;
 pub(crate) mod opened_thread;
 pub(crate) mod ordered_replacement;
 pub(crate) mod overriding;
 pub(crate) mod pending_handover;
 pub(crate) mod pending_reap;
+pub(crate) mod plain_send_priority;
 pub(crate) mod queue_delivery;
 pub(crate) mod reap_upgrade;
 pub mod recipient_retries;
@@ -88,11 +93,6 @@ pub(crate) mod registration;
 pub(crate) mod registration_role_upgrade;
 pub mod reminder;
 pub(crate) mod repair;
-pub(crate) mod faculties;
-#[cfg(test)]
-pub(crate) mod faculty_fixture;
-pub(crate) mod harness_features;
-pub(crate) mod plain_send_priority;
 pub(crate) mod socket_links;
 use socket_links::DescribesSocketLinkSettings;
 pub(crate) mod restart;
@@ -155,6 +155,7 @@ use std::{
     sync::{Arc, Condvar, Mutex},
 };
 
+use flow_ethos::Metaflow;
 use meta_signal_flow::{
     ConfigurationChange, ConfigurationSnapshot, ConfigureCounters, ConfigureHarnessFlags,
     ConfigureMetaflow, ConfigureModel, ConfigureNexus, ConfigureSendServer, ConfigureThreshold,
@@ -170,12 +171,11 @@ use signal_flow::Request;
 use signal_flow::{
     Address, Aspect, CallerIdentity, CallerResolutionRejection, ComposedLaunch, EndpointSelection,
     FlowLifecycle, FlowNode, HarnessKind, HerdrRouteSelection, Input, LaunchAttempt,
-    LaunchAttemptPhase, LaunchAttemptReservation, LaunchProfile, Launched, LeaveOut, Lock,
-    Model, NativeLaunchBinding, NativeLaunchIntent, Origin, Output, Process,
-    PromptDeliveryIntent, PromptDeliveryResult, RecipientResolutionRejection,
-    RegistrationAcknowledgement, ReplaceRejection, Replaced, RouteReadiness, StartRejection,
+    LaunchAttemptPhase, LaunchAttemptReservation, LaunchProfile, Launched, LeaveOut, Lock, Model,
+    NativeLaunchBinding, NativeLaunchIntent, Origin, Output, Process, PromptDeliveryIntent,
+    PromptDeliveryResult, RecipientResolutionRejection, RegistrationAcknowledgement,
+    ReplaceRejection, Replaced, RouteReadiness, StartRejection,
 };
-use flow_ethos::Metaflow;
 
 const FLOW_TABLE_NAME: TableName = TableName::new("flow_nexus_flows");
 const FLOW_NATIVE_OWNER_PROOF_TABLE_NAME: TableName =
@@ -1786,7 +1786,9 @@ pub enum StoreError {
     /// The store is of another Matrix format than this Flow's: written by
     /// the Flow `writer` names, or, with none, by one whose state names no
     /// version. This Flow converts no such store and leaves it as it is.
-    #[error("store {path} was written by Flow {writer:?}, of another Matrix format; this Flow opens its own format alone")]
+    #[error(
+        "store {path} was written by Flow {writer:?}, of another Matrix format; this Flow opens its own format alone"
+    )]
     OtherMatrixFormat {
         path: String,
         writer: Option<crate::generated::memory::NexusVersion>,
@@ -2247,8 +2249,10 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             StoredMetaProtectedAddressConfiguration::descriptor();
         let meta_harness_hook_descriptor = StoredMetaHarnessHookConfiguration::descriptor();
         let socket_link_descriptor = socket_links::StoredSocketLinks::descriptor();
-        let faculties_descriptor = <faculties::StoredFaculty as faculties::DescribesFacultyTables>::descriptor();
-        let faculty_settings_descriptor = <faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor();
+        let faculties_descriptor =
+            <faculties::StoredFaculty as faculties::DescribesFacultyTables>::descriptor();
+        let faculty_settings_descriptor =
+            <faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor();
         let harness_features_descriptor = <harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor();
         let plain_send_priority_descriptor = <plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor();
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
@@ -2301,7 +2305,14 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let delivery_configuration = engine.register_table(delivery_configuration_descriptor)?;
         let nexus = engine.register_table(meta_nexus_descriptor)?;
         let meta_configuration_tables = MetaConfigurationTables {
-            context_warnings: ContextWarningConfigurationTables::register(&mut engine, if recognized { HookConfigurationOrigin::ExistingStore } else { HookConfigurationOrigin::NewStore })?,
+            context_warnings: ContextWarningConfigurationTables::register(
+                &mut engine,
+                if recognized {
+                    HookConfigurationOrigin::ExistingStore
+                } else {
+                    HookConfigurationOrigin::NewStore
+                },
+            )?,
             handover: engine.register_table(meta_handover_descriptor)?,
             nexus,
             models: engine.register_table(meta_models_descriptor)?,
@@ -2984,7 +2995,8 @@ impl OpensFlowStore for FlowStore {
         use caller_only::DeclaresCallerOnlyTables;
         let caller_only = caller_only::CallerOnlyTables::register(&mut engine)?;
         use unregistration::DescribesUnregisteredSeats;
-        let unregistered_seats = engine.register_table(unregistration::UnregisteredSeat::descriptor())?;
+        let unregistered_seats =
+            engine.register_table(unregistration::UnregisteredSeat::descriptor())?;
         let kept_answers = engine.register_table(
             <kept_answer::KeptAnswer as kept_answer::DescribesKeptAnswerTable>::descriptor(),
         )?;
@@ -3128,7 +3140,10 @@ impl OpensFlowStore for FlowStore {
         store.seed_missing_queued_deliveries()?;
         fresh_launch::TracksFreshLaunches::recover_fresh_launches(&store)?;
         logical_delivery::RecordsQueueWrites::recover_queue_writes(&store)?;
-        if !store.state()?.nexus_version.shares_format_with(&FlowStoreState::writer())
+        if !store
+            .state()?
+            .nexus_version
+            .shares_format_with(&FlowStoreState::writer())
             && let Some((table, state)) = store.engine.pending_stamp()?
         {
             let commit = store.engine.begin_atomic_commit().mutate(table, state);
@@ -3286,7 +3301,8 @@ impl OpensFlowStore for FlowStore {
         use caller_only::DeclaresCallerOnlyTables;
         let caller_only = caller_only::CallerOnlyTables::register(&mut engine)?;
         use unregistration::DescribesUnregisteredSeats;
-        let unregistered_seats = engine.register_table(unregistration::UnregisteredSeat::descriptor())?;
+        let unregistered_seats =
+            engine.register_table(unregistration::UnregisteredSeat::descriptor())?;
         let kept_answers = engine.register_table(
             <kept_answer::KeptAnswer as kept_answer::DescribesKeptAnswerTable>::descriptor(),
         )?;
@@ -4109,7 +4125,10 @@ impl RegistersBindings for FlowStore {
         flow_type: String,
         role: Option<CallerIdentity>,
     ) -> Result<FlowRegistration, StoreError> {
-        let _state = self.transitions_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         use unregistration::ParksUnregisteredSeats;
         if self.parked_flow(&flow_node.flow_id)?.is_some()
             || self.parked_native(&flow_node.session_id.0)?.is_some()
@@ -6898,18 +6917,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || before_pending_reaps
             || before_leave_outs
             || (table_key == OPTIONAL_HANDOVER_TABLE
-                && FlowStore::current_flow_family_identity(table_key).is_some_and(
-                    |(family, _)| {
-                        identity.table_name() == table_key
-                            && identity.family().as_str() == family
-                            && (identity.schema_hash()
-                                == SchemaHash::for_label("flow-nexus-handover-configuration-v1")
-                                || identity.schema_hash()
-                                    == SchemaHash::for_label(
-                                        "flow-nexus-handover-configuration-v2",
-                                    ))
-                    },
-                ))
+                && FlowStore::current_flow_family_identity(table_key).is_some_and(|(family, _)| {
+                    identity.table_name() == table_key
+                        && identity.family().as_str() == family
+                        && (identity.schema_hash()
+                            == SchemaHash::for_label("flow-nexus-handover-configuration-v1")
+                            || identity.schema_hash()
+                                == SchemaHash::for_label("flow-nexus-handover-configuration-v2"))
+                }))
     }
 
     /// The catalog of a configuration-only store or of a running store,
@@ -7011,32 +7026,30 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             path: path.display().to_string(),
             version,
         };
-        let other_format =
-            |writer: Option<crate::generated::memory::NexusVersion>| StoreError::OtherMatrixFormat {
+        let other_format = |writer: Option<crate::generated::memory::NexusVersion>| {
+            StoreError::OtherMatrixFormat {
                 path: path.display().to_string(),
                 writer,
-            };
-        let refused = |records: feature_name_upgrade::UnfaithfulRecords| {
-            StoreError::UpgradeRefused {
-                path: path.display().to_string(),
-                records,
             }
         };
+        let refused =
+            |records: feature_name_upgrade::UnfaithfulRecords| StoreError::UpgradeRefused {
+                path: path.display().to_string(),
+                records,
+            };
         // ReadOnlyDatabase refuses an active writer and never runs redb recovery.
         // In particular, do not use Database::open here: Sema's normal writer open
         // can stamp schema/layout metadata before a caller discovers this is an
         // old or foreign occupant.
         match redb::ReadOnlyDatabase::open(path) {
-            Ok(database) => {
-                FlowStore::recognize_open_memory(
-                    &database,
-                    &reject,
-                    &earlier,
-                    &other_format,
-                    &refused,
-                )
-                    .map(Some)
-            }
+            Ok(database) => FlowStore::recognize_open_memory(
+                &database,
+                &reject,
+                &earlier,
+                &other_format,
+                &refused,
+            )
+            .map(Some),
             // A writer that did not close cleanly leaves redb's recovery flag,
             // and a read-only open refuses to repair. The flagged store is
             // recognized through a repaired copy, so the original is written
@@ -7195,8 +7208,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 } else if FlowStore::is_before_feature_names_registration(table_key, &registration)
                 {
                     feature_name_families.push(table_key.to_owned());
-                } else if FlowStore::is_before_registration_role_registration(table_key, &registration)
-                {
+                } else if FlowStore::is_before_registration_role_registration(
+                    table_key,
+                    &registration,
+                ) {
                     registration_role_families.push(table_key.to_owned());
                 } else if FlowStore::is_before_refusal_shape_registration(table_key, &registration)
                 {
@@ -7316,17 +7331,22 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_closed_leave_outs = writer
             .as_ref()
             .is_some_and(feature_name_upgrade::WroteClosedLeaveOuts::wrote_closed_leave_outs);
-        let wrote_before_caller_only = writer.as_ref().is_some_and(|writer|
-            (writer.major.0, writer.subversion.0) == (0, 80));
-        let wrote_before_unregistration = writer.as_ref().is_some_and(|writer|
-            (writer.major.0, writer.subversion.0) == (0, 81));
-        let wrote_before_registration_role = writer
+        let wrote_before_caller_only = writer
             .as_ref()
-            .is_some_and(registration_role_upgrade::WroteBeforeRegistrationRole::wrote_before_registration_role);
-        let wrote_before_refusal_shape = writer
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 80));
+        let wrote_before_unregistration = writer
             .as_ref()
-            .is_some_and(refusal_shape_upgrade::WroteBeforeRefusalShape::wrote_before_refusal_shape);
-        if !wrote_before_registration_role && !wrote_before_unregistration && !wrote_before_caller_only && !wrote_closed_leave_outs
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 81));
+        let wrote_before_registration_role = writer.as_ref().is_some_and(
+            registration_role_upgrade::WroteBeforeRegistrationRole::wrote_before_registration_role,
+        );
+        let wrote_before_refusal_shape = writer.as_ref().is_some_and(
+            refusal_shape_upgrade::WroteBeforeRefusalShape::wrote_before_refusal_shape,
+        );
+        if !wrote_before_registration_role
+            && !wrote_before_unregistration
+            && !wrote_before_caller_only
+            && !wrote_closed_leave_outs
             && !wrote_before_refusal_shape
             && !writer
                 .as_ref()
@@ -8472,11 +8492,9 @@ mod tests {
         use super::logical_delivery::RecordsQueueWrites;
         use super::{ReadsFlowStore, WritesFlowStore};
         use crate::generated::overriding::RemembersOverrides;
-        use signal_flow::StartRejection;
-        use signal_flow::{
-            Address, Aspect, DeliveryState, Message, Model, Request, SentBy,
-        };
         use flow_ethos::Metaflow;
+        use signal_flow::StartRejection;
+        use signal_flow::{Address, Aspect, DeliveryState, Message, Model, Request, SentBy};
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let address = Address {
@@ -8602,8 +8620,8 @@ mod tests {
     fn heartbeat_admission_atomically_advances_and_survives_reopen() {
         use super::{StoredHeartbeatStanding, TracksHeartbeat};
         use crate::heartbeat::DeliveryPurpose;
-        use signal_flow::{Address, Aspect, Message, Model, Request, SentBy};
         use flow_ethos::Metaflow;
+        use signal_flow::{Address, Aspect, Message, Model, Request, SentBy};
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let recipient = Address {
@@ -8690,19 +8708,15 @@ mod tests {
         drop(store);
         let reopened = fixture.store();
         let standing = reopened.heartbeat_standings().unwrap().pop().unwrap();
-        assert_eq!(
-            standing.delivery_id_option,
-            Some(accepted.delivery_id)
-        );
+        assert_eq!(standing.delivery_id_option, Some(accepted.delivery_id));
     }
 
     #[test]
     fn simplified_reply_requires_consumed_input_and_queues_once_to_its_sender() {
-        use signal_flow::{
-            Address, Aspect, DeliveryState, Message, Model, NativeReceipt, Request,
-            SentBy,
-        };
         use flow_ethos::Metaflow;
+        use signal_flow::{
+            Address, Aspect, DeliveryState, Message, Model, NativeReceipt, Request, SentBy,
+        };
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let source = Address {
@@ -8805,7 +8819,11 @@ mod tests {
                     "answer"
                 )
                 .unwrap(),
-            Some(crate::store::logical_delivery::SimplifiedReplyDestination::Queued(recipient.clone()))
+            Some(
+                crate::store::logical_delivery::SimplifiedReplyDestination::Queued(
+                    recipient.clone()
+                )
+            )
         );
         assert_eq!(
             store
@@ -8888,7 +8906,11 @@ mod tests {
                     "second answer"
                 )
                 .unwrap(),
-            Some(crate::store::logical_delivery::SimplifiedReplyDestination::Queued(recipient.clone()))
+            Some(
+                crate::store::logical_delivery::SimplifiedReplyDestination::Queued(
+                    recipient.clone()
+                )
+            )
         );
         assert_eq!(
             store
@@ -8916,11 +8938,10 @@ mod tests {
 
     #[test]
     fn core_presentation_is_queued_as_is_once_and_its_sender_is_sent_nothing() {
-        use signal_flow::{
-            Address, Aspect, DeliveryState, Message, Model, NativeReceipt, Request,
-            SentBy,
-        };
         use flow_ethos::Metaflow;
+        use signal_flow::{
+            Address, Aspect, DeliveryState, Message, Model, NativeReceipt, Request, SentBy,
+        };
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let source = Address {
@@ -10929,11 +10950,15 @@ mod tests {
     const OLD_WRITER_STORES: [(&str, &[u8]); 6] = [
         (
             "4b813404/unconfigured",
-            include_bytes!("../tests/unit/historical-v1-handover/4b813404/stores/unconfigured.sema"),
+            include_bytes!(
+                "../tests/unit/historical-v1-handover/4b813404/stores/unconfigured.sema"
+            ),
         ),
         (
             "4b813404/empty-policy",
-            include_bytes!("../tests/unit/historical-v1-handover/4b813404/stores/empty-policy.sema"),
+            include_bytes!(
+                "../tests/unit/historical-v1-handover/4b813404/stores/empty-policy.sema"
+            ),
         ),
         (
             "4b813404/nonempty-policy",
@@ -10943,11 +10968,15 @@ mod tests {
         ),
         (
             "b0331a84/unconfigured",
-            include_bytes!("../tests/unit/historical-v1-handover/b0331a84/stores/unconfigured.sema"),
+            include_bytes!(
+                "../tests/unit/historical-v1-handover/b0331a84/stores/unconfigured.sema"
+            ),
         ),
         (
             "b0331a84/empty-policy",
-            include_bytes!("../tests/unit/historical-v1-handover/b0331a84/stores/empty-policy.sema"),
+            include_bytes!(
+                "../tests/unit/historical-v1-handover/b0331a84/stores/empty-policy.sema"
+            ),
         ),
         (
             "b0331a84/nonempty-policy",
@@ -10984,7 +11013,11 @@ mod tests {
                 bytes,
                 "{store}"
             );
-            assert_eq!(directory_entries(&path), entries, "{store}: no copy is left");
+            assert_eq!(
+                directory_entries(&path),
+                entries,
+                "{store}: no copy is left"
+            );
         }
     }
 
@@ -11032,7 +11065,9 @@ mod tests {
             ("the configuration open", |path| {
                 ConfigurationOnlyStore::open(path).err()
             }),
-            ("the running open", |path| FlowStore::open_configured(path).err()),
+            ("the running open", |path| {
+                FlowStore::open_configured(path).err()
+            }),
         ];
         for (opener, open) in openers {
             let directory = tempfile::tempdir().expect("temporary store directory");
@@ -11041,7 +11076,8 @@ mod tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
                 .expect("the copy is writable, so a write would show as a change");
             let inventory = directory_inventory(&path);
-            match open(&path).unwrap_or_else(|| panic!("{opener} refuses the predecessor's store")) {
+            match open(&path).unwrap_or_else(|| panic!("{opener} refuses the predecessor's store"))
+            {
                 super::StoreError::OtherMatrixFormat {
                     path: refused,
                     writer,
@@ -11085,22 +11121,38 @@ mod tests {
             fn at(path: &Path) -> Self {
                 let database = redb::ReadOnlyDatabase::open(path).expect("frozen db reads");
                 let read = database.begin_read().expect("snapshot reads");
-                let catalog: BTreeMap<_, _> = read.open_table(super::SEMA_CATALOG_TABLE)
-                    .unwrap().iter().unwrap().map(|entry| {
+                let catalog: BTreeMap<_, _> = read
+                    .open_table(super::SEMA_CATALOG_TABLE)
+                    .unwrap()
+                    .iter()
+                    .unwrap()
+                    .map(|entry| {
                         let (key, value) = entry.unwrap();
                         (key.value().to_owned(), value.value().to_vec())
-                    }).collect();
-                let physical: std::collections::BTreeSet<_> = read.list_tables().unwrap()
-                    .map(|table| table.name().to_owned()).collect();
-                let families = catalog.keys().filter(|name| physical.contains(*name))
+                    })
+                    .collect();
+                let physical: std::collections::BTreeSet<_> = read
+                    .list_tables()
+                    .unwrap()
+                    .map(|table| table.name().to_owned())
+                    .collect();
+                let families = catalog
+                    .keys()
+                    .filter(|name| physical.contains(*name))
                     .map(|name| {
-                        let rows = read.open_table(redb::TableDefinition::<String, &[u8]>::new(name))
-                            .unwrap().iter().unwrap().map(|entry| {
+                        let rows = read
+                            .open_table(redb::TableDefinition::<String, &[u8]>::new(name))
+                            .unwrap()
+                            .iter()
+                            .unwrap()
+                            .map(|entry| {
                                 let (key, value) = entry.unwrap();
                                 (key.value(), value.value().to_vec())
-                            }).collect();
+                            })
+                            .collect();
                         (name.clone(), rows)
-                    }).collect();
+                    })
+                    .collect();
                 Self { catalog, families }
             }
 
@@ -11108,8 +11160,9 @@ mod tests {
                 let mut table = self.families.remove("flow_nexus_state").unwrap();
                 assert_eq!(table.len(), 1);
                 rkyv::from_bytes::<super::FlowStoreState, rkyv::rancor::Error>(
-                    &table.remove(super::STATE_KEY).unwrap()
-                ).unwrap()
+                    &table.remove(super::STATE_KEY).unwrap(),
+                )
+                .unwrap()
             }
         }
 
@@ -11123,7 +11176,14 @@ mod tests {
         std::fs::copy(frozen, &path).expect("copy the frozen test store");
         let mut before = Rows::at(&path);
         let old = before.state();
-        assert_eq!((old.nexus_version.major.0, old.nexus_version.subversion.0, old.nexus_version.revision.0), (0, 80, 12));
+        assert_eq!(
+            (
+                old.nexus_version.major.0,
+                old.nexus_version.subversion.0,
+                old.nexus_version.revision.0
+            ),
+            (0, 80, 12)
+        );
         assert!(!before.families["flow_nexus_metaflows"].is_empty());
         assert!(!before.families[super::OPTIONAL_KEPT_ANSWER_TABLE].is_empty());
         drop(fixture.configured_store());
@@ -11132,13 +11192,27 @@ mod tests {
         let new = after.state();
         assert_eq!(old.next_flow_number, new.next_flow_number);
         assert_eq!(new.nexus_version, super::FlowStoreState::writer());
-        for family in [super::caller_only::REGISTRATION_TABLE, super::caller_only::RETURN_TABLE] {
+        for family in [
+            super::caller_only::REGISTRATION_TABLE,
+            super::caller_only::RETURN_TABLE,
+        ] {
             assert!(!before.catalog.contains_key(family));
-            after.catalog.remove(family).expect("the family was registered");
-            assert!(after.families.remove(family).is_none_or(|rows| rows.is_empty()));
+            after
+                .catalog
+                .remove(family)
+                .expect("the family was registered");
+            assert!(
+                after
+                    .families
+                    .remove(family)
+                    .is_none_or(|rows| rows.is_empty())
+            );
         }
         assert_eq!(before.catalog, after.catalog);
-        assert_eq!(before.families.keys().collect::<Vec<_>>(), after.families.keys().collect::<Vec<_>>());
+        assert_eq!(
+            before.families.keys().collect::<Vec<_>>(),
+            after.families.keys().collect::<Vec<_>>()
+        );
         for (family, rows) in before.families {
             assert_eq!(&rows, &after.families[&family], "{family} rows changed");
         }
@@ -11148,9 +11222,9 @@ mod tests {
     #[test]
     #[ignore = "FLOW_FORGET_081_MATRIX supplies the exact private 0.81 pre-upgrade Matrix"]
     fn forget_matrix_081_is_additive() {
+        use super::{VersionsState, unregistration};
         use redb::{ReadableDatabase as _, ReadableTable as _, TableHandle as _};
         use std::{collections::BTreeMap, path::Path};
-        use super::{unregistration, VersionsState};
 
         type Rows = BTreeMap<String, Vec<u8>>;
         struct Snapshot {
@@ -11162,25 +11236,47 @@ mod tests {
             fn read(path: &Path) -> Self {
                 let database = redb::ReadOnlyDatabase::open(path).unwrap();
                 let read = database.begin_read().unwrap();
-                let catalog: Rows = read.open_table(super::SEMA_CATALOG_TABLE)
-                    .unwrap().iter().unwrap().map(|entry| {
+                let catalog: Rows = read
+                    .open_table(super::SEMA_CATALOG_TABLE)
+                    .unwrap()
+                    .iter()
+                    .unwrap()
+                    .map(|entry| {
                         let (key, value) = entry.unwrap();
                         (key.value().to_owned(), value.value().to_vec())
-                    }).collect();
-                let mut families: BTreeMap<_, Rows> = read.list_tables().unwrap()
-                    .map(|table| table.name().to_owned()).filter(|name| catalog.contains_key(name))
+                    })
+                    .collect();
+                let mut families: BTreeMap<_, Rows> = read
+                    .list_tables()
+                    .unwrap()
+                    .map(|table| table.name().to_owned())
+                    .filter(|name| catalog.contains_key(name))
                     .map(|name| {
-                        let table = read.open_table(redb::TableDefinition::<String, &[u8]>::new(&name)).unwrap();
-                        let rows = table.iter().unwrap().map(|entry| {
-                            let (key, value) = entry.unwrap();
-                            (key.value(), value.value().to_vec())
-                        }).collect();
+                        let table = read
+                            .open_table(redb::TableDefinition::<String, &[u8]>::new(&name))
+                            .unwrap();
+                        let rows = table
+                            .iter()
+                            .unwrap()
+                            .map(|entry| {
+                                let (key, value) = entry.unwrap();
+                                (key.value(), value.value().to_vec())
+                            })
+                            .collect();
                         (name, rows)
-                    }).collect();
+                    })
+                    .collect();
                 let state = families.remove("flow_nexus_state").unwrap();
                 assert_eq!(state.len(), 1);
-                let state = rkyv::from_bytes::<super::FlowStoreState, rkyv::rancor::Error>(&state[super::STATE_KEY]).unwrap();
-                Self { state, catalog, families }
+                let state = rkyv::from_bytes::<super::FlowStoreState, rkyv::rancor::Error>(
+                    &state[super::STATE_KEY],
+                )
+                .unwrap();
+                Self {
+                    state,
+                    catalog,
+                    families,
+                }
             }
         }
 
@@ -11190,7 +11286,10 @@ mod tests {
         std::fs::copy(input, &path).unwrap();
         let before = Snapshot::read(&path);
         let version = &before.state.nexus_version;
-        assert_eq!((version.major.0, version.subversion.0, version.revision.0), (0, 81, 0));
+        assert_eq!(
+            (version.major.0, version.subversion.0, version.revision.0),
+            (0, 81, 0)
+        );
         assert!(!before.families[super::caller_only::REGISTRATION_TABLE].is_empty());
         assert!(!before.catalog.contains_key(unregistration::TABLE));
         drop(fixture.configured_store());
@@ -11198,7 +11297,12 @@ mod tests {
         assert_eq!(after.state.nexus_version, super::FlowStoreState::writer());
         assert_eq!(after.state.next_flow_number, before.state.next_flow_number);
         assert!(after.catalog.remove(unregistration::TABLE).is_some());
-        assert!(after.families.remove(unregistration::TABLE).is_none_or(|rows| rows.is_empty()));
+        assert!(
+            after
+                .families
+                .remove(unregistration::TABLE)
+                .is_none_or(|rows| rows.is_empty())
+        );
         assert_eq!(after.catalog, before.catalog);
         assert_eq!(after.families, before.families);
         drop(fixture.configured_store());
@@ -11394,7 +11498,11 @@ mod tests {
             ),
             {
                 let (family, schema_hash) = FlowStore::metaflow_declaration_v6_identity();
-                ("flow_nexus_meta_metaflow_configuration", family, schema_hash)
+                (
+                    "flow_nexus_meta_metaflow_configuration",
+                    family,
+                    schema_hash,
+                )
             },
             (
                 super::delivery_attempt_upgrade::TABLE,
@@ -11402,9 +11510,10 @@ mod tests {
                 SchemaHash::for_label(super::delivery_attempt_upgrade::SCHEMA_V10),
             ),
         ];
-        let handover_family = FlowStore::current_flow_family_identity(super::OPTIONAL_HANDOVER_TABLE)
-            .expect("the handover family is current")
-            .0;
+        let handover_family =
+            FlowStore::current_flow_family_identity(super::OPTIONAL_HANDOVER_TABLE)
+                .expect("the handover family is current")
+                .0;
         for label in [
             "flow-nexus-handover-configuration-v1",
             "flow-nexus-handover-configuration-v2",
@@ -11536,7 +11645,9 @@ mod tests {
                 ("the configuration open", |path| {
                     ConfigurationOnlyStore::open(path).err()
                 }),
-                ("the running open", |path| FlowStore::open_configured(path).err()),
+                ("the running open", |path| {
+                    FlowStore::open_configured(path).err()
+                }),
             ];
             for (opener, open) in openers {
                 let refused = open(&path);
@@ -11563,7 +11674,9 @@ mod tests {
     }
 
     /// The request policy rows a store holds, read apart from any Flow open.
-    fn request_policy_rows(path: &std::path::Path) -> Vec<super::StoredMetaRequestPolicyConfiguration> {
+    fn request_policy_rows(
+        path: &std::path::Path,
+    ) -> Vec<super::StoredMetaRequestPolicyConfiguration> {
         use super::DescribesRequestPolicyTable as _;
         let descriptor = super::StoredMetaRequestPolicyConfiguration::descriptor();
         let mut engine = Engine::open(
@@ -13504,8 +13617,8 @@ mod tests {
     fn message_delivery_observation_is_one_global_private_stream_across_ack_archive_and_restart() {
         use super::logical_delivery::{DeliverCallSpec, VerifiedDeliveryLock};
         use crate::store::metaflow::MutatesMetaflows;
-        use signal_flow::{DeliveryState, Lock_Data, Message, Output, Request, SentBy};
         use flow_ethos::Metaflow;
+        use signal_flow::{DeliveryState, Lock_Data, Message, Output, Request, SentBy};
 
         let fixture = StoreFixture::new();
         fixture.configured();
@@ -13595,10 +13708,7 @@ mod tests {
                 .iter()
                 .map(|snapshot| snapshot.delivery_id.clone())
                 .collect::<Vec<_>>(),
-            vec![
-                first.delivery_id.clone(),
-                second.delivery_id.clone(),
-            ],
+            vec![first.delivery_id.clone(), second.delivery_id.clone(),],
             "one stream spans senders and excludes ordinary admission"
         );
 
@@ -13646,10 +13756,13 @@ mod tests {
                 .windows(2)
                 .all(|pair| pair[0].delivery_cursor < pair[1].delivery_cursor)
         );
-        assert!(history.delivery_snapshot_vector.iter().any(
-            |snapshot| snapshot.delivery_id == first.delivery_id
-                && snapshot.delivery_state == DeliveryState::Archived
-        ));
+        assert!(
+            history
+                .delivery_snapshot_vector
+                .iter()
+                .any(|snapshot| snapshot.delivery_id == first.delivery_id
+                    && snapshot.delivery_state == DeliveryState::Archived)
+        );
         assert!(
             history
                 .delivery_snapshot_vector
@@ -13699,7 +13812,9 @@ mod tests {
             launch.launch_profile.model_name = flow_ethos::ModelName("gpt-6-luna".into());
             want_codex_server(&store, &launch.launch_profile.address, server);
             assert!(matches!(
-                store.reserve_launch_attempt(&launch, fixture.origin()).unwrap(),
+                store
+                    .reserve_launch_attempt(&launch, fixture.origin())
+                    .unwrap(),
                 LaunchAttemptReservation::Reserved(_)
             ));
             store
@@ -13790,9 +13905,14 @@ mod tests {
         // gpt-6-astra is listed by the second server alone.
         launch.launch_profile.model_name = flow_ethos::ModelName("gpt-6-astra".into());
         launch.harness_kind = HarnessKind::Codex;
-        want_codex_server(&store, &launch.launch_profile.address, Some(CodexServer::Second));
+        want_codex_server(
+            &store,
+            &launch.launch_profile.address,
+            Some(CodexServer::Second),
+        );
         store.pin_codex_launch(&launch).unwrap();
-        let CodexPlacement::Pinned(pinned) = store.codex_placement_of_launch("codex-moved").unwrap()
+        let CodexPlacement::Pinned(pinned) =
+            store.codex_placement_of_launch("codex-moved").unwrap()
         else {
             panic!("the launch is pinned")
         };
@@ -13828,7 +13948,11 @@ mod tests {
         let mut launch = fixture.composed_launch("codex-unlisted", &"4".repeat(64));
         // gpt-6-astra is listed by the second server alone.
         launch.launch_profile.model_name = flow_ethos::ModelName("gpt-6-astra".into());
-        want_codex_server(&store, &launch.launch_profile.address, Some(CodexServer::First));
+        want_codex_server(
+            &store,
+            &launch.launch_profile.address,
+            Some(CodexServer::First),
+        );
         let refused = store.reserve_launch_attempt(&launch, fixture.origin());
         want_codex_server(&store, &launch.launch_profile.address, None);
         assert!(matches!(

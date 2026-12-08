@@ -12,6 +12,7 @@
 //! types wherever the bytes are the same.
 
 use super::logical_delivery::{DeclaresLogicalDeliveryTables, LogicalDeliveryTables};
+use super::refusal_shape_upgrade::frozen::DeliveryState092;
 use super::send_call::{DescribesSendCallTable, KeysToolCall};
 use super::send_outcome::{DeclaresSendOutcomeTables, SendOutcomeTables, StoredSendOutcome};
 use super::{FlowStore, StoreError};
@@ -25,7 +26,6 @@ use sema_engine::{
     Decision, Engine, EngineRecord, MemoryDefinition, MemoryUpgrades, MemoryVersion, RecordKey,
     SchemaHash, UpgradeFrom, UpgradeOutcome,
 };
-use super::refusal_shape_upgrade::frozen::DeliveryState092;
 use signal_flow::{DeliveryCursor, SendAcceptance, SentBy};
 
 pub(super) const DELIVER_CALL_SCHEMA_V1: &str = "flow-nexus-deliver-call-v1";
@@ -323,8 +323,8 @@ impl UpgradesBeforeNoCursor for FlowStore {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::super::writer_version::VersionsState as _;
     use super::super::refusal_shape_upgrade::frozen::RetryCause092;
+    use super::super::writer_version::VersionsState as _;
     use super::*;
     use crate::generated::memory::{Major, Revision, Subversion};
     use crate::generated::send_tool::{CallId, ThreadId, TurnId};
@@ -374,7 +374,9 @@ pub(crate) mod tests {
         SendAcceptance {
             delivery_id: flow_ethos::DeliveryId(4242),
             request_id: flow_ethos::RequestId("rq9z".into()),
-            delivery_state: signal_flow::DeliveryState::Retryable(signal_flow::RetryCause::HistoryAbsent),
+            delivery_state: signal_flow::DeliveryState::Retryable(
+                signal_flow::RetryCause::HistoryAbsent,
+            ),
         }
     }
 

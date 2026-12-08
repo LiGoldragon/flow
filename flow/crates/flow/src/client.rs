@@ -160,8 +160,8 @@ impl CallsWrittenBefore for FlowClient {
         let mut peer = UnixStream::connect(&invocation.ordinary_socket_path.0)
             .map_err(|error| error.to_string())?;
         peer.greet_as::<signal_flow_079::Input>()?;
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&invocation.input)
-            .map_err(|e| e.to_string())?;
+        let bytes =
+            rkyv::to_bytes::<rkyv::rancor::Error>(&invocation.input).map_err(|e| e.to_string())?;
         peer.write_all(&(bytes.len() as u32).to_be_bytes())
             .map_err(|e| e.to_string())?;
         peer.write_all(&bytes).map_err(|e| e.to_string())?;

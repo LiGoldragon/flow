@@ -72,7 +72,8 @@ impl ReadsIncumbentRequest for [u8] {
         // one and no faculty may be declared without a name. Refused before
         // any effect.
         if let From::Configure(
-            incumbent::ConfigurationChange::Permaflow(_) | incumbent::ConfigurationChange::Metaflows(_),
+            incumbent::ConfigurationChange::Permaflow(_)
+            | incumbent::ConfigurationChange::Metaflows(_),
         ) = &input
         {
             return Err(
@@ -397,7 +398,10 @@ mod tests {
             current::Input::HoldPermaflow(current_address("core"))
         );
         assert_eq!(
-            read(&incumbent::Input::Restart(signal_flow_076::FlowId("f1".into()))).unwrap(),
+            read(&incumbent::Input::Restart(signal_flow_076::FlowId(
+                "f1".into()
+            )))
+            .unwrap(),
             current::Input::Restart(signal_flow::FlowId("f1".into()))
         );
         assert_eq!(
@@ -412,9 +416,9 @@ mod tests {
             })
         );
         assert_eq!(
-            read(&incumbent::Input::Configure(incumbent::ConfigurationChange::DefaultMinutes(
-                frozen::Minutes(45)
-            )))
+            read(&incumbent::Input::Configure(
+                incumbent::ConfigurationChange::DefaultMinutes(frozen::Minutes(45))
+            ))
             .unwrap(),
             current::Input::Configure(current::ConfigurationChange::DefaultMinutes(
                 flow_ethos::Minutes(45)

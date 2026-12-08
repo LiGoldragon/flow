@@ -29,11 +29,7 @@ pub(crate) trait JudgesContextWarnings {
 pub(crate) trait TracksContextWarnings {
     fn initial(flow_id: signal_flow::FlowId) -> Self;
     fn unreached(&self, stage: &WarningStage) -> bool;
-    fn admitted(
-        self,
-        crossing: WarningCrossing,
-        delivery_id: signal_flow::DeliveryId,
-    ) -> Self;
+    fn admitted(self, crossing: WarningCrossing, delivery_id: signal_flow::DeliveryId) -> Self;
 }
 
 trait OrdersWarningStages {
@@ -184,11 +180,7 @@ impl TracksContextWarnings for ContextWarningProgress {
         })
     }
 
-    fn admitted(
-        mut self,
-        crossing: WarningCrossing,
-        delivery_id: signal_flow::DeliveryId,
-    ) -> Self {
+    fn admitted(mut self, crossing: WarningCrossing, delivery_id: signal_flow::DeliveryId) -> Self {
         for progress in &mut self.warning_stage_progress_vector {
             if progress.warning_stage == crossing.selected {
                 progress.warning_stage_state = WarningStageState::Admitted(delivery_id.clone());

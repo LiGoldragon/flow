@@ -3,25 +3,24 @@
 //! answers every caller gets alike: the owner at a terminal and a caller in
 //! no flow are served as a flow is.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::waking::SpawnedProcess;
 use super::{ControlsHerdrSnapshot, NexusFixture};
 use crate::Dispatches;
 use crate::queue_operations::OperatesOnRequestsAndQueues;
 use crate::sending::SendsRequests;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::{MintsRequestIds, RecordsLogicalDeliveries};
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::reminder::RecordsReminders;
 use crate::store::turn_end::RecordsTurnEnds;
 use crate::store::{FlowStore, ReadsFlowMemory};
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use signal_flow::{
     Address, Aspect, DeliveredMessage, DeliveredRequest, DeliveryState, HarnessKind, Input,
-    Message, Model, NativeReceipt, Origin, Output, PrivateSendResponse, Request,
-    RequestRejection, SendAcceptance, SendRequest, SentBy, TurnEnd, VisibleNativeInput,
-    VisibleSender,
+    Message, Model, NativeReceipt, Origin, Output, PrivateSendResponse, Request, RequestRejection,
+    SendAcceptance, SendRequest, SentBy, TurnEnd, VisibleNativeInput, VisibleSender,
 };
-use flow_ethos::Metaflow;
 
 pub(super) fn at(topic: &str) -> Address {
     Address {
@@ -339,10 +338,7 @@ fn a_notice_that_reached_its_recipient_is_closed_to_cancel_and_close_request() {
     fixture
         .nexus
         .store
-        .transition_logical_delivery(
-            &uncertain_notice.delivery_id,
-            DeliveryState::Uncertain,
-        )
+        .transition_logical_delivery(&uncertain_notice.delivery_id, DeliveryState::Uncertain)
         .expect("the Notice is placed without its receipt");
     let recipient_queue = queued(&fixture, &recipient);
 
@@ -1063,18 +1059,20 @@ fn send_several_retains_a_kept_answer_and_groups_by_effective_recipient() {
     );
     delivered(&fixture, &answerer, &kept);
 
-    let batch = fixture.nexus.admit_several(
-        vec![
-            Sending::ToOne(answer_targeted(&written, &routed.request_id)),
-            Sending::ToOne(answer_targeted(&written, &kept.request_id)),
-            Sending::ToOne(signal_flow::TargetedRequest {
-                target: signal_flow::Target::Addressed(asker.clone()),
-                sendable_request: SendableRequest::Notice("Same recipient".into()),
-            }),
-        ],
-        MessageCaller::Process(None),
-    )
-    .expect("every target resolves");
+    let batch = fixture
+        .nexus
+        .admit_several(
+            vec![
+                Sending::ToOne(answer_targeted(&written, &routed.request_id)),
+                Sending::ToOne(answer_targeted(&written, &kept.request_id)),
+                Sending::ToOne(signal_flow::TargetedRequest {
+                    target: signal_flow::Target::Addressed(asker.clone()),
+                    sendable_request: SendableRequest::Notice("Same recipient".into()),
+                }),
+            ],
+            MessageCaller::Process(None),
+        )
+        .expect("every target resolves");
     let reached = batch.reached.expect("all outcomes represented");
     let [
         Reached::Sent(first),
@@ -1141,11 +1139,13 @@ fn an_answer_to_an_unbound_request_is_kept_and_read_by_answer() {
         fixture
             .nexus
             .dispatch(Input::Answer(question.request_id.clone())),
-        Output::Answered(signal_flow::Reading::Result(signal_flow::Reading_Result_Data {
-            message_sender: flow_ethos::MessageSender::Unbound,
-            request_id: question.request_id.clone(),
-            string: "Reviewed; green.".into(),
-        }))
+        Output::Answered(signal_flow::Reading::Result(
+            signal_flow::Reading_Result_Data {
+                message_sender: flow_ethos::MessageSender::Unbound,
+                request_id: question.request_id.clone(),
+                string: "Reviewed; green.".into(),
+            }
+        ))
     );
     // The request is closed: a second answer resolves nothing.
     assert_eq!(

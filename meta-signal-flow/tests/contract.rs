@@ -1252,16 +1252,18 @@ fn the_harness_declarations_are_read_whole() {
         .unwrap();
     assert_eq!(
         response,
-        Output::HarnessDeclarations(meta_signal_flow::HarnessDeclarations(vec![flow_ethos::HarnessFeatures {
-            harness_name: flow_ethos::HarnessName("Codex".to_string()),
-            feature_vector: vec![flow_ethos::Feature {
-                feature_name: flow_ethos::FeatureName("AgentsMd".to_string()),
-                effect_vector: vec![flow_ethos::Effect::Setting(flow_ethos::Setting_Data {
-                    setting_name: flow_ethos::SettingName("project_doc_max_bytes".to_string()),
-                    setting_value: flow_ethos::SettingValue("0".to_string()),
-                })],
-            }],
-        }]))
+        Output::HarnessDeclarations(meta_signal_flow::HarnessDeclarations(vec![
+            flow_ethos::HarnessFeatures {
+                harness_name: flow_ethos::HarnessName("Codex".to_string()),
+                feature_vector: vec![flow_ethos::Feature {
+                    feature_name: flow_ethos::FeatureName("AgentsMd".to_string()),
+                    effect_vector: vec![flow_ethos::Effect::Setting(flow_ethos::Setting_Data {
+                        setting_name: flow_ethos::SettingName("project_doc_max_bytes".to_string()),
+                        setting_value: flow_ethos::SettingValue("0".to_string()),
+                    })],
+                }],
+            }
+        ]))
     );
     assert_eq!(response.datomize(vec![]).protosize().compact(), text);
 }

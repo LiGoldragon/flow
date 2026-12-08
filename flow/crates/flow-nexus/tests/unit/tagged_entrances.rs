@@ -1,8 +1,8 @@
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::*;
 use crate::generated::memory::{
     NativeHistoryAnchor, NativeRequestId, QueueDeliveryAttempt, QueueDeliveryPhase, ThreadId,
 };
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::{
     RecordsFlowLifecycle,
     metaflow::{SeedsMetaflow, SleepsMetaflows},
@@ -407,42 +407,76 @@ fn caller_only_079_sends_and_pulls_without_owning_a_seat() {
         address: external.clone(),
     };
     running(&fixture, &receiver);
-    let admin = |input| exchange!(nexus, serve_meta, meta_signal_flow::Input, input, meta_signal_flow::Output);
-    let tagged = |caller: &meta_signal_flow::CallerOnlyIdentity, input| {
-        match exchange!(nexus, serve_ordinary, FromFlowId, FromFlowId {
+    let admin = |input| {
+        exchange!(
+            nexus,
+            serve_meta,
+            meta_signal_flow::Input,
+            input,
+            meta_signal_flow::Output
+        )
+    };
+    let tagged = |caller: &meta_signal_flow::CallerOnlyIdentity, input| match exchange!(
+        nexus,
+        serve_ordinary,
+        FromFlowId,
+        FromFlowId {
             flow_id: old::FlowId(caller.flow_id.0.clone()),
             input,
-        }, Reply) {
-            Reply::Answered(output) => Ok(output),
-            Reply::UnknownFlow(id) => Err(id),
-        }
+        },
+        Reply
+    ) {
+        Reply::Answered(output) => Ok(output),
+        Reply::UnknownFlow(id) => Err(id),
     };
-    let send = |address: &signal_flow::Address, request| old::Input::Send(old::SendRequest {
-        address: address.to_old().unwrap(),
-        sendable_message: old::SendableMessage::Soft(request),
-    });
+    let send = |address: &signal_flow::Address, request| {
+        old::Input::Send(old::SendRequest {
+            address: address.to_old().unwrap(),
+            sendable_message: old::SendableMessage::Soft(request),
+        })
+    };
     let answer = |id: &flow_ethos::RequestId| old::Input::Answer(old::RequestId(id.0.clone()));
-    let unknown_answer = Ok(old::Output::AnswerRejected(old::AnswerRejection::UnknownRequest));
+    let unknown_answer = Ok(old::Output::AnswerRejected(
+        old::AnswerRejection::UnknownRequest,
+    ));
     let refused = Ok(old::Output::Refused(old::Refusal::Unresolved));
 
-    assert_eq!(tagged(&caller, old::Input::Hot), Err(old::FlowId(caller.flow_id.0.clone())));
+    assert_eq!(
+        tagged(&caller, old::Input::Hot),
+        Err(old::FlowId(caller.flow_id.0.clone()))
+    );
     for identity in [&caller, &other] {
         assert_eq!(
             admin(meta_signal_flow::Input::AdmitCallerOnly(identity.clone())),
             meta_signal_flow::Output::CallerOnlyAdmitted(identity.clone())
         );
     }
-    assert!(matches!(tagged(&caller, old::Input::Hot), Ok(old::Output::Hot(_))));
-    assert!(nexus.store.caller_binding(&caller.flow_id).unwrap().is_none());
+    assert!(matches!(
+        tagged(&caller, old::Input::Hot),
+        Ok(old::Output::Hot(_))
+    ));
+    assert!(
+        nexus
+            .store
+            .caller_binding(&caller.flow_id)
+            .unwrap()
+            .is_none()
+    );
     assert!(nexus.store.metaflow(&external).unwrap().is_none());
     let admitted = |request| {
-        let Ok(old::Output::SendAccepted(accepted)) =
-            tagged(&caller, send(&receiver, request))
+        let Ok(old::Output::SendAccepted(accepted)) = tagged(&caller, send(&receiver, request))
         else {
             panic!("expected external request admission");
         };
-        let entry = nexus.store.metaflow(&receiver).unwrap().unwrap().queue.0
-            .into_iter().find(|entry| entry.request_id.0 == accepted.request_id.0)
+        let entry = nexus
+            .store
+            .metaflow(&receiver)
+            .unwrap()
+            .unwrap()
+            .queue
+            .0
+            .into_iter()
+            .find(|entry| entry.request_id.0 == accepted.request_id.0)
             .expect("accepted entry was queued at the receiver");
         assert_eq!(entry.sent_by, SentBy::Sender(external.clone()));
         signal_flow::SendAcceptance {
@@ -457,7 +491,14 @@ fn caller_only_079_sends_and_pulls_without_owning_a_seat() {
         string: "review it".into(),
     }));
     let simplified = admitted(old::SendableRequest::Question("is it shorter?".into()));
-    assert!(nexus.store.reminder(&task.delivery_id.record_key()).unwrap().is_none(), "no local reminder is owed to the external Address");
+    assert!(
+        nexus
+            .store
+            .reminder(&task.delivery_id.record_key())
+            .unwrap()
+            .is_none(),
+        "no local reminder is owed to the external Address"
+    );
     for accepted in [&question, &task, &simplified] {
         assert_eq!(
             tagged(&caller, answer(&accepted.request_id)),
@@ -465,23 +506,44 @@ fn caller_only_079_sends_and_pulls_without_owning_a_seat() {
         );
         delivered(&fixture, &receiver, accepted);
     }
-    assert_eq!(tagged(&caller, old::Input::Cancel(old::RequestId(question.request_id.0.clone()))), refused);
-    let result = || old::SendableRequest::Result(old::SendableRequest_Result_Data {
-        request_id: old::RequestId(question.request_id.0.clone()),
-        string: "yes".into(),
-    });
-    assert_eq!(tagged(&other, send(&receiver, result())),
+    assert_eq!(
+        tagged(
+            &caller,
+            old::Input::Cancel(old::RequestId(question.request_id.0.clone()))
+        ),
+        refused
+    );
+    let result = || {
+        old::SendableRequest::Result(old::SendableRequest_Result_Data {
+            request_id: old::RequestId(question.request_id.0.clone()),
+            string: "yes".into(),
+        })
+    };
+    assert_eq!(
+        tagged(&other, send(&receiver, result())),
         Ok(old::Output::SendRefused(old::VisibleRefusal::Unresolved)),
-        "no external responder");
+        "no external responder"
+    );
 
     assert_eq!(
-        admin(meta_signal_flow::Input::RemoveCallerOnly(caller.flow_id.clone())),
+        admin(meta_signal_flow::Input::RemoveCallerOnly(
+            caller.flow_id.clone()
+        )),
         meta_signal_flow::Output::CallerOnlyRemoved(caller.flow_id.clone())
     );
-    assert_eq!(tagged(&caller, answer(&question.request_id)), Err(old::FlowId(caller.flow_id.0.clone())));
+    assert_eq!(
+        tagged(&caller, answer(&question.request_id)),
+        Err(old::FlowId(caller.flow_id.0.clone()))
+    );
     let local_reply = |request, id: &flow_ethos::RequestId| {
         assert_eq!(
-            exchange!(nexus, serve_ordinary, old::Input, send(&external, request), old::Output),
+            exchange!(
+                nexus,
+                serve_ordinary,
+                old::Input,
+                send(&external, request),
+                old::Output
+            ),
             old::Output::Sent(old::VisibleSendReceipt(old::RequestId(id.0.clone())))
         );
     };
@@ -489,24 +551,48 @@ fn caller_only_079_sends_and_pulls_without_owning_a_seat() {
 
     // A local seat of the same address is also not a delivery destination.
     running(&fixture, &external);
-    local_reply(old::SendableRequest::Done(old::SendableRequest_Done_Data {
-        request_id: old::RequestId(task.request_id.0.clone()),
-        string: "reviewed".into(),
-    }), &task.request_id);
-    nexus.store.bind_simplified_reply(SimplifiedReplyBinding {
-        flow_id: FlowId("simplified".into()),
-        input_delivery_id: crate::generated::memory::InputDeliveryId(simplified.delivery_id.clone()),
-        source: crate::generated::memory::Source(receiver.clone()),
-        recipient: crate::generated::memory::Recipient(external.clone()),
-        completed: crate::generated::memory::Completed(false),
-    }).unwrap();
+    local_reply(
+        old::SendableRequest::Done(old::SendableRequest_Done_Data {
+            request_id: old::RequestId(task.request_id.0.clone()),
+            string: "reviewed".into(),
+        }),
+        &task.request_id,
+    );
+    nexus
+        .store
+        .bind_simplified_reply(SimplifiedReplyBinding {
+            flow_id: FlowId("simplified".into()),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(
+                simplified.delivery_id.clone(),
+            ),
+            source: crate::generated::memory::Source(receiver.clone()),
+            recipient: crate::generated::memory::Recipient(external.clone()),
+            completed: crate::generated::memory::Completed(false),
+        })
+        .unwrap();
     assert_eq!(
-        nexus.store.deliver_simplified_reply(
-            "simplified", &simplified.delivery_id, "operations-session", "operations-prompt", "shorter",
-        ).unwrap(),
+        nexus
+            .store
+            .deliver_simplified_reply(
+                "simplified",
+                &simplified.delivery_id,
+                "operations-session",
+                "operations-prompt",
+                "shorter",
+            )
+            .unwrap(),
         Some(SimplifiedReplyDestination::Kept)
     );
-    assert!(nexus.store.metaflow(&external).unwrap().unwrap().queue.0.is_empty());
+    assert!(
+        nexus
+            .store
+            .metaflow(&external)
+            .unwrap()
+            .unwrap()
+            .queue
+            .0
+            .is_empty()
+    );
     assert_eq!(
         admin(meta_signal_flow::Input::AdmitCallerOnly(caller.clone())),
         meta_signal_flow::Output::CallerOnlyAdmitted(caller.clone())
@@ -525,10 +611,14 @@ fn caller_only_079_sends_and_pulls_without_owning_a_seat() {
             panic!("the original FlowId pulls its answer after readmission");
         };
         let (actual_id, actual_body) = match visible.delivered_message {
-            old::DeliveredMessage::Soft(old::DeliveredRequest::Result(result)) if id != &task.request_id => {
+            old::DeliveredMessage::Soft(old::DeliveredRequest::Result(result))
+                if id != &task.request_id =>
+            {
                 (result.request_id, result.string)
             }
-            old::DeliveredMessage::Soft(old::DeliveredRequest::Done(done)) if id == &task.request_id => {
+            old::DeliveredMessage::Soft(old::DeliveredRequest::Done(done))
+                if id == &task.request_id =>
+            {
                 (done.request_id, done.string)
             }
             other => panic!("unexpected answer {other:?}"),
@@ -843,7 +933,10 @@ fn retained_refused_arms_are_refused_before_effect() {
             "ordinary 0.76 has no Observe.Metaflows reply".into()
         ))
     );
-    assert_eq!(served, Err("ordinary 0.76 has no Observe.Metaflows reply".into()));
+    assert_eq!(
+        served,
+        Err("ordinary 0.76 has no Observe.Metaflows reply".into())
+    );
 
     let (reply, served) = exchange_serving!(
         nexus,
@@ -858,7 +951,10 @@ fn retained_refused_arms_are_refused_before_effect() {
             "ordinary 0.79 has no Observe.Metaflows reply".into()
         ))
     );
-    assert_eq!(served, Err("ordinary 0.79 has no Observe.Metaflows reply".into()));
+    assert_eq!(
+        served,
+        Err("ordinary 0.79 has no Observe.Metaflows reply".into())
+    );
 
     // An incumbent Withdraw names the old delivery id: refused at the
     // projection of the request, before any query or effect.
@@ -869,9 +965,7 @@ fn retained_refused_arms_are_refused_before_effect() {
             topic: signal_flow_076::Topic("core".into()),
             model: signal_flow_076::Model::Opus,
         },
-        logical_delivery_id: retained_flow_ethos::LogicalDeliveryId(
-            "old-id".into(),
-        ),
+        logical_delivery_id: retained_flow_ethos::LogicalDeliveryId("old-id".into()),
     });
     let frame = rkyv::to_bytes::<Error>(&withdrawn).unwrap();
     assert_eq!(
@@ -912,9 +1006,8 @@ fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
                 topic: old::Topic(topic.into()),
                 model: old::Model::Opus,
             };
-            let notice = |text: &str| {
-                old::SendableMessage::Soft(old::SendableRequest::Notice(text.into()))
-            };
+            let notice =
+                |text: &str| old::SendableMessage::Soft(old::SendableRequest::Notice(text.into()));
             // The delivery id the Nexus queued the request under.
             let queued_id = |request_id: &str| {
                 nexus
@@ -967,9 +1060,13 @@ fn retained_wires_read_the_delivery_id_as_the_acceptance_cursor() {
                 },
                 sendable_message: notice("fresh deliver"),
             });
-            let old::Output::SendAccepted(delivered) =
-                exchange!(nexus, serve_ordinary, old::Input, deliver.clone(), old::Output)
-            else {
+            let old::Output::SendAccepted(delivered) = exchange!(
+                nexus,
+                serve_ordinary,
+                old::Input,
+                deliver.clone(),
+                old::Output
+            ) else {
                 panic!("a fresh Deliver is accepted");
             };
             let delivered_id = queued_id(&delivered.request_id.0);
@@ -1741,8 +1838,14 @@ fn the_retained_0_81_and_0_118_entrances_greet_and_frame_as_flow_0_78_4() {
     use crate::ordinary_081::{FromFlowId, Reply};
     use signal_flow_081 as old;
     let digest = |name: &str| pinned_0784(name).parse::<i64>().unwrap();
-    assert_eq!(old::Input::contract_digest().0, digest("direct_ordinary_digest"));
-    assert_eq!(FromFlowId::contract_digest().0, digest("tagged_ordinary_digest"));
+    assert_eq!(
+        old::Input::contract_digest().0,
+        digest("direct_ordinary_digest")
+    );
+    assert_eq!(
+        FromFlowId::contract_digest().0,
+        digest("tagged_ordinary_digest")
+    );
     assert_eq!(
         ::retained_meta_118::Input::contract_digest().0,
         digest("direct_meta_digest")
@@ -1867,7 +1970,9 @@ fn ordinary_0_81_peers_read_the_delivery_id_as_the_acceptance_cursor() {
     // Direct, as the 0.78 flow CLI and hooks greet.
     let reply = exchange_raw(
         old::Input::greeting(),
-        rkyv::to_bytes::<Error>(&send("direct 0.81")).unwrap().to_vec(),
+        rkyv::to_bytes::<Error>(&send("direct 0.81"))
+            .unwrap()
+            .to_vec(),
     );
     let old::Output::SendAccepted(direct) = rkyv::from_bytes::<old::Output, Error>(&reply).unwrap()
     else {
@@ -1875,7 +1980,9 @@ fn ordinary_0_81_peers_read_the_delivery_id_as_the_acceptance_cursor() {
     };
     assert_eq!(
         reply,
-        rkyv::to_bytes::<Error>(&expected(&direct.request_id)).unwrap().to_vec()
+        rkyv::to_bytes::<Error>(&expected(&direct.request_id))
+            .unwrap()
+            .to_vec()
     );
 
     // Tagged, as the 0.78 flow MCP beside a thread greets.

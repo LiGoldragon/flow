@@ -89,7 +89,10 @@ impl OrdersAssignmentEffects for EffectEpochs {
 
     fn when_unassigned<T>(&self, address: &Address, commit: impl FnOnce() -> T) -> Option<T> {
         let epochs = self.address_epochs.try_lock().ok()?;
-        if epochs.get(address).is_some_and(|epoch| epoch.strong_count() != 0) {
+        if epochs
+            .get(address)
+            .is_some_and(|epoch| epoch.strong_count() != 0)
+        {
             return None;
         }
         Some(commit())

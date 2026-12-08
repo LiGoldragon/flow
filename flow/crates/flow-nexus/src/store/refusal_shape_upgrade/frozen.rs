@@ -446,12 +446,9 @@ pub(crate) struct LaunchNoPaneRecord092 {
     pub(crate) replacement: Option<Replacement>,
     pub(crate) rejection: StartRejection092,
 }
-frozen_record!(
-    LaunchNoPaneRecord092,
-    2,
-    LAUNCH_NO_PANE_SCHEMA_092,
-    |row| row.request.0.clone()
-);
+frozen_record!(LaunchNoPaneRecord092, 2, LAUNCH_NO_PANE_SCHEMA_092, |row| {
+    row.request.0.clone()
+});
 upgrades_infallibly!(LaunchNoPaneRecord092 => LaunchNoPaneRecord, |before| LaunchNoPaneRecord {
     request: before.request,
     evidence: before.evidence,
@@ -509,12 +506,11 @@ upgrades_infallibly!(DeliverCall092 => DeliverCall, |before| DeliverCall {
 pub(crate) struct StoredSendOutcome092 {
     pub(crate) send_outcome_record: SendOutcomeRecord092,
 }
-frozen_record!(
-    StoredSendOutcome092,
-    10,
-    SEND_OUTCOME_SCHEMA_092,
-    |row| row.send_outcome_record.send_outcome_id.0.clone()
-);
+frozen_record!(StoredSendOutcome092, 10, SEND_OUTCOME_SCHEMA_092, |row| row
+    .send_outcome_record
+    .send_outcome_id
+    .0
+    .clone());
 upgrades_infallibly!(StoredSendOutcome092 => StoredSendOutcome, |before| StoredSendOutcome {
     send_outcome_record: before.send_outcome_record.into(),
 });

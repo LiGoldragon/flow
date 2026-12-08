@@ -7,8 +7,8 @@
 //! `Reminder.{ RequestId String }` naming the task by its id with one short
 //! line. A Done naming the task closes it.
 
-use super::delivery_record_key::KeysDeliveryRecord;
 use super::AnnouncesLaunchChanges;
+use super::delivery_record_key::KeysDeliveryRecord;
 use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
 pub(crate) use crate::generated::memory::{Due, Reminder, Sent};
@@ -322,8 +322,16 @@ mod tests {
         }
         let store = FlowStore::open(&path).unwrap();
         assert_eq!(store.due_reminders(5).unwrap(), vec![reminder]);
-        assert!(store.close_reminder(&flow_ethos::DeliveryId(1).record_key()).unwrap());
-        assert!(!store.close_reminder(&flow_ethos::DeliveryId(1).record_key()).unwrap());
+        assert!(
+            store
+                .close_reminder(&flow_ethos::DeliveryId(1).record_key())
+                .unwrap()
+        );
+        assert!(
+            !store
+                .close_reminder(&flow_ethos::DeliveryId(1).record_key())
+                .unwrap()
+        );
         assert!(store.due_reminders(9).unwrap().is_empty());
     }
 }

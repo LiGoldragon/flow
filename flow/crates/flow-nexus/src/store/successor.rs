@@ -13,13 +13,13 @@ use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, ManagesMetaflowState, ReadsFlowMemory, StoreError};
 use crate::generated::memory::SeatStanding;
 pub(crate) use crate::generated::memory::{SuccessionCause, SuccessorIntent};
+use flow_ethos::Metaflow;
 use meta_signal_flow::Continuity;
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::{Address};
-use flow_ethos::Metaflow;
+use signal_flow::Address;
 
 pub(super) const SUCCESSOR_INTENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_successor_intents");

@@ -42,7 +42,11 @@ pub(super) trait DescribesPlainSendPriorityTable: Sized {
 
 impl DescribesPlainSendPriorityTable for StoredPlainSendPriority {
     fn descriptor() -> TableDescriptor<Self> {
-        TableDescriptor::new(TableName::new(TABLE), FamilyName::new(FAMILY), Self::schema_hash())
+        TableDescriptor::new(
+            TableName::new(TABLE),
+            FamilyName::new(FAMILY),
+            Self::schema_hash(),
+        )
     }
 }
 
@@ -52,9 +56,9 @@ pub(crate) trait ReadsPlainSendPriority {
 
 impl ReadsPlainSendPriority for FlowStore {
     fn plain_send_priority(&self) -> Result<PlainPriority, StoreError> {
-        let rows = self
-            .engine
-            .match_records(QueryPlan::all(self.meta_configuration_tables.plain_send_priority))?;
+        let rows = self.engine.match_records(QueryPlan::all(
+            self.meta_configuration_tables.plain_send_priority,
+        ))?;
         match rows.records() {
             [row] => Ok(row.priority.clone()),
             _ => Err(StoreError::StateInvariant),
@@ -69,10 +73,19 @@ pub(crate) trait SeedsPlainSendPriority {
 impl SeedsPlainSendPriority for FlowStore {
     fn seed_plain_send_priority(&self) -> Result<ConfigurationCommit, StoreError> {
         let table = self.meta_configuration_tables.plain_send_priority;
-        if !self.engine.match_records(QueryPlan::all(table))?.records().is_empty() {
+        if !self
+            .engine
+            .match_records(QueryPlan::all(table))?
+            .records()
+            .is_empty()
+        {
             return Ok(ConfigurationCommit::Unchanged);
         }
-        Self::configure_plain_send_priority(&self.engine, &self.meta_configuration_tables, PlainPriority::MiddleAbrupt)
+        Self::configure_plain_send_priority(
+            &self.engine,
+            &self.meta_configuration_tables,
+            PlainPriority::MiddleAbrupt,
+        )
     }
 }
 

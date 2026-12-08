@@ -25,11 +25,12 @@ use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::send_call::KeepsSendCalls;
 use crate::store::{AnnouncesLaunchChanges, RecordsFlowLifecycle, RegistersFlowIdentity};
 use crate::title::TitlesFlow;
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use signal_flow::{
-    Address, Aspect, CallerIdentity, FlowNode, HerdrRoute, HerdrRouteSelection, Message, Model, QueueEntry, Request, SentBy,
+    Address, Aspect, CallerIdentity, FlowNode, HerdrRoute, HerdrRouteSelection, Message, Model,
+    QueueEntry, Request, SentBy,
 };
-use flow_ethos::Metaflow;
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
@@ -1107,7 +1108,9 @@ fn dynamic_send_way_is_optional_and_a_priority_is_refused() {
     use crate::generated::send_tool::{ReadsSendArguments, SendWay};
 
     let plain = tool_call(THREAD_A, "plain", "typed admission");
-    let arguments = plain.send_arguments().expect("a call without a way is valid");
+    let arguments = plain
+        .send_arguments()
+        .expect("a call without a way is valid");
     assert_eq!(arguments.send_way, SendWay::Send);
 
     let mut interrupting = plain.clone();
@@ -1121,7 +1124,10 @@ fn dynamic_send_way_is_optional_and_a_priority_is_refused() {
         .to_string(),
     );
     assert_eq!(
-        interrupting.send_arguments().expect("Interrupt is a way").send_way,
+        interrupting
+            .send_arguments()
+            .expect("Interrupt is a way")
+            .send_way,
         SendWay::Interrupt
     );
 
@@ -3159,10 +3165,10 @@ fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
 
 #[test]
 fn dynamic_result_keeps_a_caller_only_answer_with_no_local_seat() {
+    use super::queue_operations::delivered;
     use crate::store::caller_only::RecognizesCallerOnly;
     use crate::store::kept_answer::RoutesAnswers;
     use crate::store::logical_delivery::LogicalDeliveryTransition;
-    use super::queue_operations::delivered;
     let fixture = NexusFixture::new();
     fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
     fixture.awake_target();
@@ -3172,7 +3178,8 @@ fn dynamic_result_keeps_a_caller_only_answer_with_no_local_seat() {
         address: sender_b(),
     };
     nexus.store.admit_caller_only(&caller).unwrap();
-    let signal_flow::PrivateSendResponse::SendAccepted(admitted) = nexus.store
+    let signal_flow::PrivateSendResponse::SendAccepted(admitted) = nexus
+        .store
         .accept_logical_delivery_for_with_transition(
             &target(),
             SentBy::Sender(caller.address.clone()),
@@ -3186,7 +3193,8 @@ fn dynamic_result_keeps_a_caller_only_answer_with_no_local_seat() {
                 context_warning: None,
                 caller_only: Some(caller.clone()),
             },
-        ).unwrap()
+        )
+        .unwrap()
     else {
         panic!("request admitted");
     };
@@ -3201,12 +3209,21 @@ fn dynamic_result_keeps_a_caller_only_answer_with_no_local_seat() {
     // Address, which has no local (or configured) seat.
     call.arguments = crate::generated::send_tool::Arguments(arguments.to_string());
     let result = nexus.handle_send_call(call.clone());
-    assert_eq!(result, SendOutcome::Kept(crate::generated::send_tool::Kept_Data {
-        sent_by: SentBy::Sender(sender_a()),
-        request_id: admitted.request_id.clone(),
-    }));
+    assert_eq!(
+        result,
+        SendOutcome::Kept(crate::generated::send_tool::Kept_Data {
+            sent_by: SentBy::Sender(sender_a()),
+            request_id: admitted.request_id.clone(),
+        })
+    );
     assert_eq!(nexus.handle_send_call(call), result);
-    assert!(nexus.store.kept_answer(&admitted.request_id).unwrap().is_some());
+    assert!(
+        nexus
+            .store
+            .kept_answer(&admitted.request_id)
+            .unwrap()
+            .is_some()
+    );
     assert!(nexus.store.metaflow(&caller.address).unwrap().is_none());
 }
 

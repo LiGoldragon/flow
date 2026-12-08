@@ -11,9 +11,9 @@
 use super::metaflow::SleepsMetaflows;
 use super::{FlowStore, NamesLiveFlow, ReadsFlowRows, StoreError};
 pub(crate) use crate::generated::memory::StoredMetaSendServerConfiguration;
-use sema_engine::{EngineRecord, FamilyName, RecordKey, SchemaHash, TableDescriptor, TableName};
-use signal_flow::{HarnessKind};
 use flow_ethos::Metaflow;
+use sema_engine::{EngineRecord, FamilyName, RecordKey, SchemaHash, TableDescriptor, TableName};
+use signal_flow::HarnessKind;
 
 pub(super) const META_SEND_SERVER_CONFIGURATION_TABLE_NAME: TableName =
     TableName::new("flow_nexus_meta_send_server_configuration");

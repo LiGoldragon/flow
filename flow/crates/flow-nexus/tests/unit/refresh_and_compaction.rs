@@ -15,24 +15,23 @@ use crate::store::compaction::{Investigation, RecordsCompactions};
 use crate::store::context::{
     JudgesThreshold, NamesFlowModel, RecordsContextSize, ThresholdStanding,
 };
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::handover::HoldsHandovers;
 use crate::store::handover_configuration::ReadsHandoverConfiguration;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, SeedsRole};
 use crate::waking::{AtStop, SleepsAndWakesSeats};
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use meta_signal_flow::{
     ConfigurationChange, ConfigureMetaflow, ConfigureModel, ConfigureThreshold, Continuity,
 };
 use signal_flow::{
-    Address, Aspect, CallerIdentity, FlowLifecycle, Message, Model, Request, Section,
-    SentBy,
+    Address, Aspect, CallerIdentity, FlowLifecycle, Message, Model, Request, Section, SentBy,
 };
-use flow_ethos::Metaflow;
 use std::fs;
 use std::io::Write;
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 const CLAUDE_MODEL: &str = "claude-opus-5-5";
 
@@ -156,30 +155,36 @@ pub(super) fn declare_seat(
     system_modules: Vec<String>,
 ) {
     let declarations = vec![ConfigureMetaflow {
-            role: seat_address().fixture_role(),
-            effort: meta_signal_flow::Effort::Default,
-            leave_outs: signal_flow::LeaveOuts(Vec::new()),
-            root_option: None,
-            address: seat_address(),
-            system_modules: signal_flow::SystemModules(
-                system_modules
-                    .into_iter()
-                    .map(signal_flow::ModuleIdentity)
-                    .collect(),
-            ),
-            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                "knowledge:main-flow:0".into(),
-            )]),
-            flow_kind: signal_flow::FlowKind::Regular,
-            tool_set: signal_flow::ToolSet::Default,
-            continuity,
-            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-            purpose: meta_signal_flow::Purpose(String::new()),
-            records: meta_signal_flow::Records(vec![]),
-        }];
-    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        role: seat_address().fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: None,
+        address: seat_address(),
+        system_modules: signal_flow::SystemModules(
+            system_modules
+                .into_iter()
+                .map(signal_flow::ModuleIdentity)
+                .collect(),
+        ),
+        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+            "knowledge:main-flow:0".into(),
+        )]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
         .expect("fixture names are registered");
-    fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared");
     fixture
         .nexus
@@ -1636,24 +1641,24 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
         model_name: flow_ethos::ModelName(FABLE_MODEL.into()),
     });
     let declarations = vec![ConfigureMetaflow {
-            role: fable_address("core").fixture_role(),
-            effort: meta_signal_flow::Effort::Default,
-            leave_outs: signal_flow::LeaveOuts(Vec::new()),
-            root_option: None,
-            address: fable_address("core"),
-            system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
-                "spirit:core:0".into(),
-            )]),
-            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                "knowledge:main-flow:0".into(),
-            )]),
-            flow_kind: signal_flow::FlowKind::Regular,
-            tool_set: signal_flow::ToolSet::Default,
-            continuity: Continuity::OneShot,
-            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-            purpose: meta_signal_flow::Purpose(String::new()),
-            records: meta_signal_flow::Records(vec![]),
-        }];
+        role: fable_address("core").fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: None,
+        address: fable_address("core"),
+        system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
+            "spirit:core:0".into(),
+        )]),
+        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+            "knowledge:main-flow:0".into(),
+        )]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity: Continuity::OneShot,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
     fixture
         .nexus
         .store

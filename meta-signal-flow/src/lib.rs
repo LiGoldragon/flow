@@ -34,6 +34,10 @@ impl signal::Contracted for Input {
     const CONTRACT_SOURCE: &'static str = CONTRACT;
 
     fn greeting() -> Handshake {
-        Handshake::of_source(&format!("{}\n{}", Self::CONTRACT_SOURCE, signal_flow::ETHOS))
+        Handshake::of_source(&format!(
+            "{}\n{}",
+            Self::CONTRACT_SOURCE,
+            signal_flow::ETHOS
+        ))
     }
 }

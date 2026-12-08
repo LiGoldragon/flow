@@ -1,6 +1,7 @@
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
 use flow_nexus::place::{
-    FindsFlowPlace, LaysOutPlace, PlaceName, ReadsFixedMcpPair, ReadsNativePromptReceiptWait, ReportsPlaceRefusal,
+    FindsFlowPlace, LaysOutPlace, PlaceName, ReadsFixedMcpPair, ReadsNativePromptReceiptWait,
+    ReportsPlaceRefusal,
 };
 use flow_nexus::placed_socket::{PlacedSocket, PlacesSocket};
 use flow_nexus::store::recipient_retries::RetriesRecipients;

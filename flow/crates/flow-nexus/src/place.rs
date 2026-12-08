@@ -61,7 +61,8 @@ impl ReadsFixedMcpPair for PlaceName {
         if !valid(&pair.current.0)
             || !valid(&pair.next.0)
             || pair.current.0.mcp_server_name == pair.next.0.mcp_server_name
-            || Path::new(&pair.current.0.mcp_socket_path.0) == Path::new(&pair.next.0.mcp_socket_path.0)
+            || Path::new(&pair.current.0.mcp_socket_path.0)
+                == Path::new(&pair.next.0.mcp_socket_path.0)
         {
             return Err(format!(
                 "{}: expected two distinct server names and absolute socket paths",

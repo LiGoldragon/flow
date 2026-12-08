@@ -6,10 +6,10 @@ use crate::assignment_authority::StewardsAddressAuthority;
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
-use flow_ethos::CodexServer;
 use crate::submission::{NotesAppServerMessage, NothingNoted};
 use crate::title::NativeTitle;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use flow_ethos::CodexServer;
 use serde_core::de::{DeserializeSeed, MapAccess, Visitor};
 use sha1::{Digest, Sha1};
 use signal_flow::{ComposedLaunch, HarnessKind, PromptDeliveryIntent, PromptDeliveryResult};
@@ -715,7 +715,13 @@ pub(crate) trait OpensCodexThread {
         root: &Path,
         title_for: &mut dyn FnMut(&str) -> Result<NativeTitle, CodexAdapterUnavailable>,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable> {
-        self.open_thread_with_progress(launch, root, Default::default(), title_for, &mut ThreadOpenProgress::NoThread)
+        self.open_thread_with_progress(
+            launch,
+            root,
+            Default::default(),
+            title_for,
+            &mut ThreadOpenProgress::NoThread,
+        )
     }
 
     fn open_thread_with_progress(
@@ -1212,7 +1218,10 @@ trait OpensBoundCodexSession {
     ) -> Option<serde_json::Value>;
     /// The thread config a launch's Codex tool groups and effort make: each
     /// setting of a group it leaves out, as configured, and its effort.
-    fn exclusion_config(&self, launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value>;
+    fn exclusion_config(
+        &self,
+        launch: &ComposedLaunch,
+    ) -> serde_json::Map<String, serde_json::Value>;
     /// Reads back what `thread/start` or `thread/resume` answered for the
     /// thread: its id, model and reasoning effort are the launch's, and no
     /// instruction source (AGENTS.md) is loaded when the launch left
@@ -1292,7 +1301,10 @@ impl OpensBoundCodexSession for CodexAdapter {
         Some(params)
     }
 
-    fn exclusion_config(&self, launch: &ComposedLaunch) -> serde_json::Map<String, serde_json::Value> {
+    fn exclusion_config(
+        &self,
+        launch: &ComposedLaunch,
+    ) -> serde_json::Map<String, serde_json::Value> {
         let mut config = serde_json::Map::new();
         // Each setting is the literal the declaration wrote, as Codex reads
         // a `-c` value: a JSON literal is that value, any other text is the
@@ -2870,7 +2882,10 @@ mod tests {
         let pinned = pinned_to(&endpoints, CodexServer::Second);
         endpoints.next.model_names.clear();
         let endpoint = endpoints.endpoint_for(&pinned, "gpt-6-luna").unwrap();
-        assert_eq!(endpoint.client_path, PathBuf::from("/profile/bin/codex-next"));
+        assert_eq!(
+            endpoint.client_path,
+            PathBuf::from("/profile/bin/codex-next")
+        );
     }
 
     /// The slot a thread was pinned to now names another app-server: the
@@ -3405,7 +3420,8 @@ mod tests {
     #[test]
     fn a_codex_thread_is_opened_lean_and_named_with_no_turn_before_attach() {
         use crate::socket_link::{
-            DeclaresCodexSocketBinding, LaunchSockets, LinksOrdinarySocket, NamesFixtureFixedMcpPair,
+            DeclaresCodexSocketBinding, LaunchSockets, LinksOrdinarySocket,
+            NamesFixtureFixedMcpPair,
         };
         let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
         let launch = lean_codex_launch();
@@ -3431,7 +3447,10 @@ mod tests {
             directory: Some(workspace.path().to_owned()),
             mcp: Some(executable.clone()),
             fixed_mcp: Some(workspace.path().fixed_mcp_fixture()),
-        }.prepare_codex_binding().unwrap().unwrap();
+        }
+        .prepare_codex_binding()
+        .unwrap()
+        .unwrap();
         let mcp = binding.server_configs().unwrap();
         assert_eq!(
             adapter
@@ -3479,13 +3498,23 @@ mod tests {
         let next = &start["config"]["mcp_servers.flow-next"];
         assert_eq!(current["command"], executable.to_str().unwrap());
         assert_eq!(next["command"], current["command"]);
-        assert_eq!(current["args"], serde_json::json!([workspace.path().join("current.sock")]));
-        assert_eq!(next["args"], serde_json::json!([workspace.path().join("next.sock")]));
+        assert_eq!(
+            current["args"],
+            serde_json::json!([workspace.path().join("current.sock")])
+        );
+        assert_eq!(
+            next["args"],
+            serde_json::json!([workspace.path().join("next.sock")])
+        );
         assert_eq!(current["env"], next["env"]);
         let view = current["env"]["FLOW_MCP_CODEX_BINDINGS"].as_str().unwrap();
-        binding.bind("thread-lean", &signal_flow::FlowId("123456".into())).unwrap();
-        assert_eq!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(view).unwrap()).unwrap(),
-            serde_json::json!([["thread-lean", "123456"]]));
+        binding
+            .bind("thread-lean", &signal_flow::FlowId("123456".into()))
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(view).unwrap()).unwrap(),
+            serde_json::json!([["thread-lean", "123456"]])
+        );
         assert_eq!(start["config"]["project_doc_max_bytes"], 0);
         assert_eq!(start["config"]["skills.include_instructions"], false);
         // The developer-instructions leave-out empties the developer
@@ -3664,7 +3693,10 @@ mod tests {
         codex_endpoints.timeout = Duration::from_secs(5);
         codex_endpoints.workspace_root = std::env::current_dir().unwrap();
         let opened = codex_endpoints
-            .adapter_for(&CodexPlacement::ByModel, &launch.launch_profile.model_name.0)
+            .adapter_for(
+                &CodexPlacement::ByModel,
+                &launch.launch_profile.model_name.0,
+            )
             .unwrap()
             .open_thread(&launch, &mut |_| Ok(opened_title()))
             .map(|(thread, _)| thread)

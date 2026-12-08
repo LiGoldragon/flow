@@ -7,9 +7,7 @@
 //! by hand, so that the test compares the upgrade with what the rule says
 //! and not with itself.
 
-use super::feature_name_upgrade::fixtures::{
-    native_intent, pane, remove_tables, stamp, version,
-};
+use super::feature_name_upgrade::fixtures::{native_intent, pane, remove_tables, stamp, version};
 use crate::generated::memory::{
     ArchivedCursor, CurrentLogicalDelivery, DeliverCall, DeliveryAdmission, LaunchOutcome,
     LogicalDeliveryEvent, NexusVersion, Replacement, Sender, StoredLaunchOutcome,
@@ -31,11 +29,11 @@ use crate::store::native_absence::{
 use crate::store::recovery_upgrade::DescribesLaunchOutcomeTables as _;
 use crate::store::refusal_shape_upgrade::frozen::{
     Accepted092, CurrentLogicalDelivery092, DeliverCall092, DeliverySnapshot092, DeliveryState092,
-    LaunchClaimAttempt092, LaunchNoPaneRecord092, LaunchOutcome092, LogicalDeliveryEvent092,
-    NativeAbsenceRecord092, OrdinarySendOutcome092, ReplaceRejection092, RetryCause092,
-    SendAcceptance092, SendCall092, SendOutcome092, SendOutcomeRecord092, StartRejection092,
-    StoredLaunchOutcome092, StoredSendOutcome092, ToolCatalogRefusal092, Unenforceable092,
-    LeaveOutRefusal092,
+    LaunchClaimAttempt092, LaunchNoPaneRecord092, LaunchOutcome092, LeaveOutRefusal092,
+    LogicalDeliveryEvent092, NativeAbsenceRecord092, OrdinarySendOutcome092, ReplaceRejection092,
+    RetryCause092, SendAcceptance092, SendCall092, SendOutcome092, SendOutcomeRecord092,
+    StartRejection092, StoredLaunchOutcome092, StoredSendOutcome092, ToolCatalogRefusal092,
+    Unenforceable092,
 };
 use crate::store::refusal_shape_upgrade::{
     NamesIdentityBeforeRefusalShape as _, WroteBeforeRefusalShape as _,
@@ -69,28 +67,58 @@ const TABLES: [&str; 9] = [
 
 /// What 0.93 names each family: its version is in its label.
 const CURRENT_LABELS: [(&str, &str); 9] = [
-    ("flow_nexus_launch_outcomes", "flow-nexus-launch-outcome-v13"),
-    ("flow_nexus_launch_claim_attempts", "flow-nexus-launch-claim-attempt-v3"),
-    ("flow_nexus_launches_without_panes", "flow-nexus-launch-no-pane-v3"),
+    (
+        "flow_nexus_launch_outcomes",
+        "flow-nexus-launch-outcome-v13",
+    ),
+    (
+        "flow_nexus_launch_claim_attempts",
+        "flow-nexus-launch-claim-attempt-v3",
+    ),
+    (
+        "flow_nexus_launches_without_panes",
+        "flow-nexus-launch-no-pane-v3",
+    ),
     ("flow_nexus_native_absences", "flow-nexus-native-absence-v3"),
     ("flow_nexus_deliver_calls", "flow-nexus-deliver-call-v3"),
     ("flow_nexus_send_outcomes", "flow-nexus-send-outcome-v11"),
     ("flow_nexus_send_calls", "flow-nexus-send-call-v11"),
-    ("flow_nexus_logical_delivery_current", "flow-nexus-logical-delivery-current-v9"),
-    ("flow_nexus_logical_delivery_events", "flow-nexus-logical-delivery-event-v8"),
+    (
+        "flow_nexus_logical_delivery_current",
+        "flow-nexus-logical-delivery-current-v9",
+    ),
+    (
+        "flow_nexus_logical_delivery_events",
+        "flow-nexus-logical-delivery-event-v8",
+    ),
 ];
 
 /// What 0.92 named each family.
 const LABELS_092: [(&str, &str); 9] = [
-    ("flow_nexus_launch_outcomes", "flow-nexus-launch-outcome-v12"),
-    ("flow_nexus_launch_claim_attempts", "flow-nexus-launch-claim-attempt-v2"),
-    ("flow_nexus_launches_without_panes", "flow-nexus-launch-no-pane-v2"),
+    (
+        "flow_nexus_launch_outcomes",
+        "flow-nexus-launch-outcome-v12",
+    ),
+    (
+        "flow_nexus_launch_claim_attempts",
+        "flow-nexus-launch-claim-attempt-v2",
+    ),
+    (
+        "flow_nexus_launches_without_panes",
+        "flow-nexus-launch-no-pane-v2",
+    ),
     ("flow_nexus_native_absences", "flow-nexus-native-absence-v2"),
     ("flow_nexus_deliver_calls", "flow-nexus-deliver-call-v2"),
     ("flow_nexus_send_outcomes", "flow-nexus-send-outcome-v10"),
     ("flow_nexus_send_calls", "flow-nexus-send-call-v10"),
-    ("flow_nexus_logical_delivery_current", "flow-nexus-logical-delivery-current-v8"),
-    ("flow_nexus_logical_delivery_events", "flow-nexus-logical-delivery-event-v7"),
+    (
+        "flow_nexus_logical_delivery_current",
+        "flow-nexus-logical-delivery-current-v8",
+    ),
+    (
+        "flow_nexus_logical_delivery_events",
+        "flow-nexus-logical-delivery-event-v7",
+    ),
 ];
 
 // ---- the values, in 0.92's shape and in 0.93's ----
@@ -306,8 +334,16 @@ fn rows() -> (Planted, Held) {
     }
 
     for (name, evidence, (before, now)) in [
-        ("no-pane-leave-out", NoPaneEvidence::InvalidRoot, leave_out_refusal()),
-        ("no-pane-tool-catalog", NoPaneEvidence::RootNotUtf8, tool_catalog_refusal()),
+        (
+            "no-pane-leave-out",
+            NoPaneEvidence::InvalidRoot,
+            leave_out_refusal(),
+        ),
+        (
+            "no-pane-tool-catalog",
+            NoPaneEvidence::RootNotUtf8,
+            tool_catalog_refusal(),
+        ),
         ("no-pane-awake", NoPaneEvidence::AssignedElsewhere, awake()),
     ] {
         let replacement = Replacement {
@@ -331,9 +367,21 @@ fn rows() -> (Planted, Held) {
     }
 
     for (name, proof, (before, now)) in [
-        ("absence-leave-out", NativeAbsence::ClaudeShellNotSubmitted, leave_out_refusal()),
-        ("absence-tool-catalog", NativeAbsence::CodexThreadNotOpened, tool_catalog_refusal()),
-        ("absence-awake", NativeAbsence::CodexThreadNotOpened, awake()),
+        (
+            "absence-leave-out",
+            NativeAbsence::ClaudeShellNotSubmitted,
+            leave_out_refusal(),
+        ),
+        (
+            "absence-tool-catalog",
+            NativeAbsence::CodexThreadNotOpened,
+            tool_catalog_refusal(),
+        ),
+        (
+            "absence-awake",
+            NativeAbsence::CodexThreadNotOpened,
+            awake(),
+        ),
     ] {
         planted.absences.push(NativeAbsenceRecord092 {
             request: request(name),
@@ -655,8 +703,16 @@ fn assert_same_held(held: &Held, expected: &Held) {
     assert_same_rows("claim attempts", &held.claims, &expected.claims);
     assert_same_rows("launches without panes", &held.no_panes, &expected.no_panes);
     assert_same_rows("native absences", &held.absences, &expected.absences);
-    assert_same_rows("deliver calls", &held.deliver_calls, &expected.deliver_calls);
-    assert_same_rows("send outcomes", &held.send_outcomes, &expected.send_outcomes);
+    assert_same_rows(
+        "deliver calls",
+        &held.deliver_calls,
+        &expected.deliver_calls,
+    );
+    assert_same_rows(
+        "send outcomes",
+        &held.send_outcomes,
+        &expected.send_outcomes,
+    );
     assert_same_rows("send calls", &held.send_calls, &expected.send_calls);
     assert_same_rows("logical deliveries", &held.currents, &expected.currents);
     assert_same_rows("logical delivery events", &held.events, &expected.events);
@@ -717,12 +773,11 @@ fn a_store_0_92_wrote_is_upgraded_by_each_open_and_stamped_0_93_by_the_running_o
         assert!(open(&path).is_none());
         let (writer_again, labels_again) = state_at(&path);
         assert_eq!(writer_again, writer, "{opener}: a reopen stamps nothing");
-        assert_eq!(labels_again, labels, "{opener}: a reopen changes no identity");
         assert_eq!(
-            held_at(&path),
-            first,
-            "{opener}: a reopen changes no row"
+            labels_again, labels,
+            "{opener}: a reopen changes no identity"
         );
+        assert_eq!(held_at(&path), first, "{opener}: a reopen changes no row");
     }
 }
 
@@ -783,8 +838,16 @@ fn a_store_0_79_wrote_takes_the_launch_step_and_then_this_one() {
         assert_same_rows("claim attempts", &held.claims, &upgraded.claims);
         assert_same_rows("launches without panes", &held.no_panes, &upgraded.no_panes);
         assert_same_rows("native absences", &held.absences, &upgraded.absences);
-        assert_same_rows("deliver calls", &held.deliver_calls, &expected.deliver_calls);
-        assert_same_rows("send outcomes", &held.send_outcomes, &expected.send_outcomes);
+        assert_same_rows(
+            "deliver calls",
+            &held.deliver_calls,
+            &expected.deliver_calls,
+        );
+        assert_same_rows(
+            "send outcomes",
+            &held.send_outcomes,
+            &expected.send_outcomes,
+        );
         assert_same_rows("send calls", &held.send_calls, &expected.send_calls);
         assert_same_rows("logical deliveries", &held.currents, &expected.currents);
         assert_same_rows("logical delivery events", &held.events, &expected.events);
@@ -827,7 +890,9 @@ fn a_store_0_78_wrote_takes_both_delivery_steps() {
 fn only_the_writer_0_92_wrote_the_families_at_their_0_92_identities() {
     assert!(version(92, 0).wrote_before_refusal_shape());
     assert!(version(92, 5).wrote_before_refusal_shape());
-    for refused in [78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 93, 94] {
+    for refused in [
+        78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 93, 94,
+    ] {
         assert!(
             !version(refused, 0).wrote_before_refusal_shape(),
             "0.{refused}"
@@ -899,7 +964,9 @@ fn the_writers_0_82_to_0_85_and_0_87_to_0_91_stay_refused_before_any_write() {
                 Some(StoreError::OtherMatrixFormat { writer, .. }) => {
                     assert_eq!(writer, Some(version(subversion, 0)));
                 }
-                other => panic!("0.{subversion} {opener}: refused as another format, not {other:?}"),
+                other => {
+                    panic!("0.{subversion} {opener}: refused as another format, not {other:?}")
+                }
             }
             assert_eq!(
                 std::fs::read(&path).expect("store rereads"),
@@ -951,7 +1018,10 @@ fn every_start_rejection_0_92_wrote_becomes_the_rejection_of_its_name() {
             Now::MalformedHarnessFlags(current::HarnessFlagsRefusal::TrailingEscape),
         ),
         (Then::LaunchRequestConflict, Now::LaunchRequestConflict),
-        (Then::LaunchPersistenceRefused, Now::LaunchPersistenceRefused),
+        (
+            Then::LaunchPersistenceRefused,
+            Now::LaunchPersistenceRefused,
+        ),
         (
             Then::NativeLaunchRefused(current::NativeLaunchRefusal {
                 native_launch_stage: current::NativeLaunchStage::Spawn,
@@ -974,7 +1044,10 @@ fn every_start_rejection_0_92_wrote_becomes_the_rejection_of_its_name() {
                 current::NativeTargetRefusal::PaneMismatch,
             )),
         ),
-        (Then::IntentPersistenceRefused, Now::IntentPersistenceRefused),
+        (
+            Then::IntentPersistenceRefused,
+            Now::IntentPersistenceRefused,
+        ),
         (Then::OriginUnavailable, Now::OriginUnavailable),
         (Then::AddressAwake, Now::AddressAwake),
         (

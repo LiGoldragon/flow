@@ -6,9 +6,7 @@
 
 use crate::RunningNexus;
 use crate::assignment_authority::{EffectAuthority, StewardsAddressAuthority};
-use crate::codex::{
-    OpensCodexThread, SubmitsBoundCodexPart, ThreadOpenProgress,
-};
+use crate::codex::{OpensCodexThread, SubmitsBoundCodexPart, ThreadOpenProgress};
 use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::generated::operation::{
     Failed_Data, LaunchReservation, Open_Data, Operation, Outcome, PaneLaunch, Record_Data,
@@ -395,8 +393,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                 let open_requests = match profile.flow_id_option {
                     None => Vec::new(),
                     Some(_) => {
-                        use crate::store::logical_delivery::HoldsOpenRequests;
                         use crate::message_projection::ProjectsReading;
+                        use crate::store::logical_delivery::HoldsOpenRequests;
                         match self.store.open_requests(&profile.address) {
                             Ok(open) => open
                                 .iter()
@@ -484,7 +482,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                         return NativeLaunchRefusal {
                             native_launch_stage: NativeLaunchStage::Spawn,
                             native_launch_failure: NativeLaunchFailure::AdapterRefused,
-                        }.logged();
+                        }
+                        .logged();
                     }
                 };
                 let mut progress = ThreadOpenProgress::NoThread;
@@ -689,15 +688,15 @@ impl ReportsSpawnEvidence for RunningNexus {
                                 .and_then(|adapter| {
                                     self.leaving_out_codex_features(adapter, &composed_launch)
                                 })
-                                    .map_err(|_| Failed_Data::CodexRefused)
-                                    .and_then(|adapter| {
-                                        adapter
-                                            .submit_bound_codex_part(
-                                                &composed_launch,
-                                                &prompt_delivery_intent,
-                                            )
-                                            .map_err(|_| Failed_Data::CodexRefused)
-                                    })
+                                .map_err(|_| Failed_Data::CodexRefused)
+                                .and_then(|adapter| {
+                                    adapter
+                                        .submit_bound_codex_part(
+                                            &composed_launch,
+                                            &prompt_delivery_intent,
+                                        )
+                                        .map_err(|_| Failed_Data::CodexRefused)
+                                })
                             },
                         )
                         .map(|submitted| {

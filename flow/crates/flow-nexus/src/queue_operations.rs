@@ -7,12 +7,12 @@
 //! Each operation's name lives in the contract and in its one dispatch arm;
 //! the methods here are named for what they do.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::RunningNexus;
 use crate::caller::ResolvesEndedCaller;
 use crate::store::closed_request::{
-    ClosesReminders, Closer, RecordsClosedRequests, RequestBinding, RequestEnding,
+    Closer, ClosesReminders, RecordsClosedRequests, RequestBinding, RequestEnding,
 };
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::{
     MintsRequestIds, NamesDelivery, RecordsLogicalDeliveries, RequestClosure, TakesAnswer,
 };
@@ -40,7 +40,12 @@ pub trait OperatesOnRequestsAndQueues {
     fn close_request(&self, request_id: &RequestId, closer: Option<&Process>) -> Output {
         self.close_request_from(request_id, closer, &Origin::Unbound)
     }
-    fn close_request_from(&self, request_id: &RequestId, closer: Option<&Process>, caller: &Origin) -> Output;
+    fn close_request_from(
+        &self,
+        request_id: &RequestId,
+        closer: Option<&Process>,
+        caller: &Origin,
+    ) -> Output;
     /// Stops a Task's reminders; the Task stays open.
     fn silence(&self, request_id: &RequestId) -> Output;
     /// Everything queued for `address` leaves its queue.
@@ -95,10 +100,7 @@ impl EmptiesQueues for RunningNexus {
         };
         let mut withdrawn = Vec::new();
         for entry in metaflow.queue.0 {
-            if let Ok(()) = self
-                .store
-                .withdraw_queued(address, &entry.delivery_id)?
-            {
+            if let Ok(()) = self.store.withdraw_queued(address, &entry.delivery_id)? {
                 withdrawn.push(entry.request_id);
             }
         }
@@ -196,9 +198,13 @@ impl EndsRequests for RunningNexus {
             return Err(RequestRejection::UnknownRequest);
         };
         use crate::store::unregistration::ParksUnregisteredSeats;
-        let parked = self.store.parked_owner(&retained.address)
-            .map_err(|_| RequestRejection::StoreRefused)?.is_some();
-        if parked && !matches!((&retained.entry.sent_by, caller),
+        let parked = self
+            .store
+            .parked_owner(&retained.address)
+            .map_err(|_| RequestRejection::StoreRefused)?
+            .is_some();
+        if parked
+            && !matches!((&retained.entry.sent_by, caller),
             (SentBy::Sender(sender), Origin::Flow(origin))
                 if self.flow_of_address(&origin.flow_id, sender))
         {
@@ -276,12 +282,21 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         Output::Cancelled(request_id.clone())
     }
 
-    fn close_request_from(&self, request_id: &RequestId, closer: Option<&Process>, caller: &Origin) -> Output {
+    fn close_request_from(
+        &self,
+        request_id: &RequestId,
+        closer: Option<&Process>,
+        caller: &Origin,
+    ) -> Output {
         let _turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match self.end_request(request_id, &RequestEnding::Closed(Closer(closer.cloned())), caller) {
+        match self.end_request(
+            request_id,
+            &RequestEnding::Closed(Closer(closer.cloned())),
+            caller,
+        ) {
             Ok(_) => Output::RequestClosed(request_id.clone()),
             Err(rejection) => Output::CloseRequestRejected(rejection),
         }
@@ -528,12 +543,14 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
         use crate::store::caller_only::RecognizesCallerOnly;
         use crate::store::kept_answer::RoutesAnswers;
         let refused = |rejection| Output::AnswerRejected(rejection);
-        let returning = self.store.pull_only_return(request_id)
+        let returning = self
+            .store
+            .pull_only_return(request_id)
             .map_err(|_| refused(AnswerRejection::StoreRefused))?;
         match (caller, returning) {
             (None, None) => {}
-            (Some(caller), Some(returning)) if caller.flow_id == returning.flow_id
-                && caller.address == returning.address =>
+            (Some(caller), Some(returning))
+                if caller.flow_id == returning.flow_id && caller.address == returning.address =>
             {
                 match self.store.caller_only(&caller.flow_id) {
                     Ok(Some(admitted)) if &admitted == caller => {}

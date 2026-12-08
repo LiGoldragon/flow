@@ -174,7 +174,12 @@ impl MutatesMetaflows for FlowStore {
         let address = binding.address.clone();
         use super::unregistration::ParksUnregisteredSeats;
         if self.parked_owner(&address)?.is_some()
-            || launched.as_ref().map(|id| self.parked_flow(id)).transpose()?.flatten().is_some()
+            || launched
+                .as_ref()
+                .map(|id| self.parked_flow(id))
+                .transpose()?
+                .flatten()
+                .is_some()
         {
             return Ok(Output::Refused(Refusal::PermaflowHeld(address)));
         }
@@ -765,12 +770,7 @@ impl SeedsMetaflow for FlowStore {
         let existing = bindings
             .records()
             .iter()
-            .map(|binding| {
-                (
-                    binding.request_id.clone(),
-                    binding.delivered().cloned(),
-                )
-            })
+            .map(|binding| (binding.request_id.clone(), binding.delivered().cloned()))
             .collect::<std::collections::HashMap<_, _>>();
         let mut seen = existing
             .keys()

@@ -131,7 +131,11 @@ impl DigestsMemory for FlowStore {
         self.digest_table("undecodable_frames", self.undecodable_frames, lines_ref)?;
         self.digest_table("turn_ends", self.turn_ends, lines_ref)?;
         self.digest_table("kept_answers", self.kept_answers, lines_ref)?;
-        self.digest_table("caller_only.registrations", self.caller_only.registrations, lines_ref)?;
+        self.digest_table(
+            "caller_only.registrations",
+            self.caller_only.registrations,
+            lines_ref,
+        )?;
         self.digest_table("caller_only.returns", self.caller_only.returns, lines_ref)?;
         self.digest_table("scheduled_reminders", self.scheduled_reminders, lines_ref)?;
         let queue = &self.queue_delivery;

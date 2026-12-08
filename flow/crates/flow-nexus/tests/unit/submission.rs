@@ -87,7 +87,9 @@ impl NexusFixture {
     fn deliver_soft(&self, typing_idempotency_key: &str, text: &str) -> MetaResponse {
         self.nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(typing_idempotency_key.into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    typing_idempotency_key.into(),
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: Message::Soft(Letter {
                     visible_sender: signal_flow::VisibleSender::Notification,
@@ -377,7 +379,9 @@ fn a_letter_an_interrupt_put_back_is_taken_out_and_the_hard_abrupt_lands() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("hard-restored".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "hard-restored".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -418,7 +422,9 @@ fn a_letter_claudes_interrupt_put_back_is_taken_out_by_one_ctrl_c() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-restored".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "claude-restored".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -460,7 +466,9 @@ fn a_prompt_claudes_interrupt_put_back_is_submitted_again_and_the_hard_abrupt_fo
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-cancelled".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "claude-cancelled".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -500,7 +508,9 @@ fn a_cancelled_prompt_that_will_not_submit_is_left_in_place() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-stuck".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "claude-stuck".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -534,7 +544,9 @@ fn a_draft_already_in_claudes_composer_refuses_a_hard_abrupt_before_any_key() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("claude-draft".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "claude-draft".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),
@@ -580,7 +592,9 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("native-letter-shaped-prompt".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "native-letter-shaped-prompt".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message,
             })),
@@ -604,7 +618,9 @@ fn a_prompt_codexs_interrupt_put_back_is_submitted_again() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("hard-cancelled".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "hard-cancelled".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: hard_abrupt("stop"),
             })),

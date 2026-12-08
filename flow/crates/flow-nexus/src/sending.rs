@@ -13,7 +13,6 @@
 //! under, as the metaflow's flow; a Codex seat Herdr reports no session for
 //! runs the thread its pane resumes in its foreground.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::RunningNexus;
 use crate::binding::{ReadsProcessIdentity, VerifiesAdoptedSeat};
 use crate::caller::{AuthenticatesProcessAuthority, ProcessAuthority};
@@ -29,15 +28,14 @@ use crate::launching::ReadsHarnessArguments;
 use crate::performing::Performs;
 use crate::restarting::ReadsRestartCustody;
 use crate::store::address_hold::HoldsLaunchAddress;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SleepsMetaflows, TakesLaunchAddress};
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::store::successor::OwesSuccessors;
-use crate::store::{
-    ExistingSeatAdoption, NamesConfiguredModel, RegistersExistingFlow, StoreError,
-};
+use crate::store::{ExistingSeatAdoption, NamesConfiguredModel, RegistersExistingFlow, StoreError};
 #[cfg(test)]
 use crate::waking::HoldsSoftForIdle;
 use crate::waking::{HoldsWakingMetaflows, PerformsWakeAndDrain};
@@ -221,7 +219,10 @@ impl AdmitsSendPayload for Message {
 pub(crate) enum MessageCaller<'a> {
     Process(Option<&'a Process>),
     Flow(&'a Address, Option<&'a Process>),
-    CallerOnly(&'a meta_signal_flow::CallerOnlyIdentity, Option<&'a Process>),
+    CallerOnly(
+        &'a meta_signal_flow::CallerOnlyIdentity,
+        Option<&'a Process>,
+    ),
 }
 
 pub trait IdentifiesSender {
@@ -247,7 +248,9 @@ impl AttributesMessages for RunningNexus {
             MessageCaller::Process(Some(peer)) => self.process_authority(peer).map_err(refused)?,
             MessageCaller::Process(None) => ProcessAuthority::Unbound,
             MessageCaller::Flow(address, _) => ProcessAuthority::Sending(address.clone()),
-            MessageCaller::CallerOnly(caller, _) => return Ok(SentBy::Sender(caller.address.clone())),
+            MessageCaller::CallerOnly(caller, _) => {
+                return Ok(SentBy::Sender(caller.address.clone()));
+            }
         };
         Ok(match authority {
             ProcessAuthority::Bound(origin) => self
@@ -527,12 +530,12 @@ impl FindsSendRecipient for RunningNexus {
         address: &Address,
     ) -> Result<Option<flow_ethos::FlowId>, crate::store::StoreError> {
         use crate::registering::ObservesForeignRegistration;
+        use crate::registering::RegistrationPresence::{Local, Visitor};
         use crate::send_tool::KeepsLaunchEffects;
         use crate::store::RecordsLaunchOutcome;
         use crate::store::down::RecordsDown;
         use crate::store::successor::SuccessionCause;
         use crate::waking::HoldsWakingMetaflows;
-        use crate::registering::RegistrationPresence::{Local, Visitor};
         if !matches!(self.address_registration(address)?, Local | Visitor)
             || self.store.down(address)?.is_some()
         {
@@ -879,10 +882,15 @@ impl AnswersSend for RunningNexus {
                     .into();
                 }
             }
-            use crate::store::{caller_only::RecognizesCallerOnly, kept_answer::{AnswerRoute, RoutesAnswers}};
+            use crate::store::{
+                caller_only::RecognizesCallerOnly,
+                kept_answer::{AnswerRoute, RoutesAnswers},
+            };
             let pull_only_answer = match self.store.answers_pull_only(&send.sendable_message) {
                 Ok(answer) => answer,
-                Err(error) => return PrivateSendResponse::Refused(Refusal::Store(error.to_string())).into(),
+                Err(error) => {
+                    return PrivateSendResponse::Refused(Refusal::Store(error.to_string())).into();
+                }
             };
             let caller_only = match sender.caller {
                 MessageCaller::CallerOnly(caller, _) => {
@@ -891,13 +899,19 @@ impl AnswersSend for RunningNexus {
                         | SendableMessage::MiddleAbrupt(request)
                         | SendableMessage::Soft(request) => request,
                     };
-                    if matches!(request, SendableRequest::Result(_) | SendableRequest::Done(_)) {
+                    if matches!(
+                        request,
+                        SendableRequest::Result(_) | SendableRequest::Done(_)
+                    ) {
                         return PrivateSendResponse::Refused(Refusal::Unresolved).into();
                     }
                     match self.store.caller_only(&caller.flow_id) {
                         Ok(Some(admitted)) if &admitted == caller => Some(admitted),
                         Ok(_) => return PrivateSendResponse::Refused(Refusal::Unresolved).into(),
-                        Err(error) => return PrivateSendResponse::Refused(Refusal::Store(error.to_string())).into(),
+                        Err(error) => {
+                            return PrivateSendResponse::Refused(Refusal::Store(error.to_string()))
+                                .into();
+                        }
                     }
                 }
                 _ => None,
@@ -911,7 +925,8 @@ impl AnswersSend for RunningNexus {
                     Ok(Some(flow_id)) => Some(flow_id),
                     Ok(None) => return PrivateSendResponse::Down(send.address.clone()).into(),
                     Err(error) => {
-                        return PrivateSendResponse::Refused(Refusal::Store(error.to_string())).into();
+                        return PrivateSendResponse::Refused(Refusal::Store(error.to_string()))
+                            .into();
                     }
                 }
             };
@@ -1113,7 +1128,9 @@ impl AnswersSend for RunningNexus {
         let digest_text = send.datomize(Vec::new()).protosize().compact();
         let request_digest = format!("{:x}", Sha256::digest(digest_text.as_bytes()));
         let peer = match sender.caller {
-            MessageCaller::Process(peer) | MessageCaller::Flow(_, peer) | MessageCaller::CallerOnly(_, peer) => peer,
+            MessageCaller::Process(peer)
+            | MessageCaller::Flow(_, peer)
+            | MessageCaller::CallerOnly(_, peer) => peer,
         };
         match self.store.record_send_outcome(
             peer.cloned(),

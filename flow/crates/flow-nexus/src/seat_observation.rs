@@ -158,9 +158,9 @@ impl ReadsNativeStanding for RunningNexus {
                     &node.flow_id.0,
                     &role.model_name.0,
                 )
-                    .ok()?
-                    .thread_standing(&node.session_id.0)
-                    .ok()
+                .ok()?
+                .thread_standing(&node.session_id.0)
+                .ok()
             }
             HarnessKind::Claude => match self
                 .herdr

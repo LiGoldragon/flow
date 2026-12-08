@@ -101,9 +101,7 @@ fn down_keeps_no_send(fixture: &NexusFixture, at: &Address) {
             "never kept either".into(),
         )),
     ] {
-        let answer = fixture
-            .nexus
-            .dispatch(super::send_input(at, message));
+        let answer = fixture.nexus.dispatch(super::send_input(at, message));
         assert_eq!(answer, Output::Down(at.clone()));
     }
     assert_eq!(
@@ -188,10 +186,7 @@ fn implicit_start_without_attempt_reopens_fenced_with_admitted_queue() {
     let stored = fixture.nexus.store.metaflow(&at).unwrap().unwrap();
     assert_eq!(stored.state, State::Asleep);
     assert_eq!(stored.queue.0.len(), 1);
-    assert_eq!(
-        stored.queue.0[0].delivery_id,
-        accepted.delivery_id
-    );
+    assert_eq!(stored.queue.0[0].delivery_id, accepted.delivery_id);
     let delivery = fixture
         .nexus
         .store
@@ -1060,14 +1055,8 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
     let SendOutcome::Accepted(tool) = b_tool else {
         panic!("unrelated tool Send: {b_tool:?}");
     };
-    assert_ne!(
-        ordinary.delivery_id,
-        tool.send_acceptance.delivery_id
-    );
-    for id in [
-        ordinary.delivery_id,
-        tool.send_acceptance.delivery_id,
-    ] {
+    assert_ne!(ordinary.delivery_id, tool.send_acceptance.delivery_id);
+    for id in [ordinary.delivery_id, tool.send_acceptance.delivery_id] {
         let delivery = store
             .logical_delivery_snapshot(&id)
             .unwrap()

@@ -41,7 +41,10 @@ mod tests {
 
     #[test]
     fn a_delivery_id_keys_its_rows_by_its_padded_integer() {
-        assert_eq!(flow_ethos::DeliveryId(7).record_key(), "00000000000000000007");
+        assert_eq!(
+            flow_ethos::DeliveryId(7).record_key(),
+            "00000000000000000007"
+        );
     }
 
     #[test]

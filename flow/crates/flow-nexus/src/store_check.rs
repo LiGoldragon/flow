@@ -67,9 +67,9 @@ impl OpensCopy for Path {
                 CopyOpen::Opened
             }
             Err(StoreError::UnrecognizedMemory { reason, .. }) => CopyOpen::Unrecognized(reason),
-            Err(error @ (StoreError::EarlierMemory { .. } | StoreError::OtherMatrixFormat { .. })) => {
-                CopyOpen::Unrecognized(error.to_string())
-            }
+            Err(
+                error @ (StoreError::EarlierMemory { .. } | StoreError::OtherMatrixFormat { .. }),
+            ) => CopyOpen::Unrecognized(error.to_string()),
             Err(error) => CopyOpen::Failed(error.to_string()),
         }
     }

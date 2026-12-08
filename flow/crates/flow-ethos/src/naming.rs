@@ -11,9 +11,7 @@ use crate::{Address, Role};
 
 /// Whom a request is for. The Nexus resolves either form to the one faculty
 /// before it does anything with the request.
-#[derive(
-    rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash,
-)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     /// A faculty's current name, or a name it has had.
     Named(Role),
@@ -22,9 +20,7 @@ pub enum Target {
 }
 
 /// Who a delivered message is from, as its reader reads it.
-#[derive(
-    rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash,
-)]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum MessageSender {
     /// A faculty, by its current name.
     Named(Role),
@@ -42,7 +38,9 @@ pub enum MessageSender {
 mod datom {
     use super::{MessageSender, Target};
     use crate::{Address, Role};
-    use datom_codec::{Budget, Composing, Datom, Datomizable, Error, ErrorKind, ErrorRaising, Form, Path};
+    use datom_codec::{
+        Budget, Composing, Datom, Datomizable, Error, ErrorKind, ErrorRaising, Form, Path,
+    };
 
     trait RefusesForm {
         fn refused_form(&self, expected: &str) -> Error;

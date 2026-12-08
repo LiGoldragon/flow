@@ -471,7 +471,10 @@ impl PreparesClaudePane for HerdrCli {
     fn claude_flag_settings_at(&self, lean: &LeanStart, socket: Option<&Path>) -> String {
         let configuration = HookConfiguration {
             ordinary_socket_path: flow_ethos::OrdinarySocketPath(
-                socket.unwrap_or(&self.ordinary_socket).to_string_lossy().into_owned(),
+                socket
+                    .unwrap_or(&self.ordinary_socket)
+                    .to_string_lossy()
+                    .into_owned(),
             ),
         }
         .datomize(DatomPath::new())
@@ -850,9 +853,8 @@ impl CapturesTranscripts for HerdrCli {
                 use crate::codex::PlacesCodexThreads;
                 self.launch_codex_endpoint(
                     &pane.launch_request_id.0,
-                    model_name.ok_or_else(|| {
-                        "Codex transcript selection requires a model".to_owned()
-                    })?,
+                    model_name
+                        .ok_or_else(|| "Codex transcript selection requires a model".to_owned())?,
                 )
                 .map_err(|error| error.to_string())?
                 .transcript_root
@@ -1978,13 +1980,20 @@ impl StartsConfiguredNativeHerdrHarness for HerdrCli {
             None => ClaudeSession::Unchosen,
         };
         use crate::socket_link::{DeclaresClaudeMcpServers, LinksOrdinarySocket};
-        let flow_id = reserved.ok_or_else(|| SpawnFailure::NotSubmitted(
-            "a Claude start requires its reserved FlowId".into()
-        ))?;
-        let socket = sockets.publish_link(&signal_flow::FlowId(flow_id.to_owned()), &self.ordinary_socket)
-            .map_err(|error| SpawnFailure::NotSubmitted(format!("cannot publish Flow socket link: {error}")))?;
+        let flow_id = reserved.ok_or_else(|| {
+            SpawnFailure::NotSubmitted("a Claude start requires its reserved FlowId".into())
+        })?;
+        let socket = sockets
+            .publish_link(
+                &signal_flow::FlowId(flow_id.to_owned()),
+                &self.ordinary_socket,
+            )
+            .map_err(|error| {
+                SpawnFailure::NotSubmitted(format!("cannot publish Flow socket link: {error}"))
+            })?;
         let mut arguments = harness_arguments.to_vec();
-        if let Some(config) = sockets.claude_mcp_config(&socket)
+        if let Some(config) = sockets
+            .claude_mcp_config(&socket)
             .map_err(|error| SpawnFailure::NotSubmitted(error.to_string()))?
         {
             arguments.extend(["--mcp-config".into(), config.to_string()]);
@@ -2164,7 +2173,9 @@ impl SpawnsNativeHarness for HerdrCli {
             let model = &launch.launch_profile.model_name.0;
             let endpoint = match reserved {
                 Some(flow_id) => self.flow_codex_endpoint(flow_id, model),
-                None => self.launch_codex_endpoint(&launch.launch_profile.launch_request_id.0, model),
+                None => {
+                    self.launch_codex_endpoint(&launch.launch_profile.launch_request_id.0, model)
+                }
             }
             .map_err(|error| error.to_string())?;
             if !endpoint.client_path.is_absolute() || !Path::new(&endpoint.socket).is_absolute() {
@@ -3533,8 +3544,7 @@ printf '%s\n' "$alias"
             home: next.home,
             socket: next.socket,
         });
-        let adapter =
-            adapter.with_codex_placements(std::sync::Arc::new(PinnedEverywhere(pinned)));
+        let adapter = adapter.with_codex_placements(std::sync::Arc::new(PinnedEverywhere(pinned)));
         let workspace = tempfile::tempdir().expect("metaflow workspace");
         let pane = adapter
             .create_launch_pane_in(&launch, workspace.path())
@@ -3547,7 +3557,10 @@ printf '%s\n' "$alias"
             .lines()
             .find(|line| line.contains("agent start"))
             .expect("agent start call");
-        assert!(start.contains("--executable /fixture/codex-next"), "{start}");
+        assert!(
+            start.contains("--executable /fixture/codex-next"),
+            "{start}"
+        );
         assert!(
             start.contains("-- --remote unix:///tmp/next-codex.sock --model model-current"),
             "{start}"
@@ -3940,9 +3953,9 @@ esac
                 meta_signal_flow::HarnessHookEvent::Stop,
                 meta_signal_flow::HarnessHookEvent::SessionEnd,
             ]);
-        let settings: serde_json::Value = serde_json::from_str(
-            &adapter.claude_flag_settings(&launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new()))),
-        )
+        let settings: serde_json::Value = serde_json::from_str(&adapter.claude_flag_settings(
+            &launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new())),
+        ))
         .expect("settings JSON");
         for event in [
             "SessionStart",
@@ -3969,9 +3982,15 @@ esac
         let settings: serde_json::Value = serde_json::from_str(&adapter.claude_flag_settings_at(
             &launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new())),
             Some(socket),
-        )).unwrap();
+        ))
+        .unwrap();
         for handlers in settings["hooks"].as_object().unwrap().values() {
-            assert!(handlers[0]["hooks"][0]["command"].as_str().unwrap().contains(socket.to_str().unwrap()));
+            assert!(
+                handlers[0]["hooks"][0]["command"]
+                    .as_str()
+                    .unwrap()
+                    .contains(socket.to_str().unwrap())
+            );
         }
     }
 
@@ -3980,8 +3999,10 @@ esac
         use signal_flow::LeaveOut;
         let native_session = "12345678-1234-4abc-8def-123456789abc";
         let mut launch = launch(HarnessKind::Claude);
-        launch.leave_outs =
-            signal_flow::LeaveOuts(vec![LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())), LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string()))]);
+        launch.leave_outs = signal_flow::LeaveOuts(vec![
+            LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())),
+            LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
+        ]);
         let agent_name = launch.launch_agent_name();
         let (root, adapter) = fixture_herdr(
             "claude",
@@ -4102,9 +4123,14 @@ esac
         let launch = launch(HarnessKind::Claude);
         let session = HerdrCli::default()
             .with_ordinary_socket(Path::new("/fixture/run/flow-next/flow/flow.sock"))
-            .reserved_native_session_id(&launch).unwrap();
-        let (root, adapter) =
-            fixture_herdr("claude", &session, &session.replace('-', ""), &launch.launch_agent_name());
+            .reserved_native_session_id(&launch)
+            .unwrap();
+        let (root, adapter) = fixture_herdr(
+            "claude",
+            &session,
+            &session.replace('-', ""),
+            &launch.launch_agent_name(),
+        );
         let executable = root.path().join("flow-mcp");
         let sockets = LaunchSockets {
             directory: Some(root.path().to_owned()),
@@ -4112,17 +4138,34 @@ esac
             fixed_mcp: Some(root.path().fixed_mcp_fixture()),
         };
         let pane = adapter.create_launch_pane(&launch).unwrap();
-        adapter.start_configured_native_harness(&launch, &pane, Some("123456"), &sockets, &[]).unwrap();
+        adapter
+            .start_configured_native_harness(&launch, &pane, Some("123456"), &sockets, &[])
+            .unwrap();
         let calls = fs::read_to_string(root.path().join("calls")).unwrap();
-        let start = calls.lines().find(|line| line.contains("agent start")).unwrap();
+        let start = calls
+            .lines()
+            .find(|line| line.contains("agent start"))
+            .unwrap();
         assert!(start.contains(&format!(" --session-id {session} ")));
-        let config = start.split_once(" --mcp-config ").unwrap().1.split_whitespace().next().unwrap();
+        let config = start
+            .split_once(" --mcp-config ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap();
         let config: serde_json::Value = serde_json::from_str(config).unwrap();
-        assert_eq!(config, serde_json::json!({ "mcpServers": {
-            "flow": { "type": "stdio", "command": executable, "args": [root.path().join("current.sock")] },
-            "flow-next": { "type": "stdio", "command": executable, "args": [root.path().join("next.sock")] }
-        }}));
-        assert_eq!(fs::read_link(root.path().join("123456.sock")).unwrap(), adapter.ordinary_socket);
+        assert_eq!(
+            config,
+            serde_json::json!({ "mcpServers": {
+                "flow": { "type": "stdio", "command": executable, "args": [root.path().join("current.sock")] },
+                "flow-next": { "type": "stdio", "command": executable, "args": [root.path().join("next.sock")] }
+            }})
+        );
+        assert_eq!(
+            fs::read_link(root.path().join("123456.sock")).unwrap(),
+            adapter.ordinary_socket
+        );
     }
 
     #[test]

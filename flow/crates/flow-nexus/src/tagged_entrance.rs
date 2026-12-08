@@ -4,17 +4,15 @@
 use crate::caller::IdentifiesPeer;
 use crate::connection_adapter::AdaptsDecodedConnection;
 use crate::incumbent_meta::EncodesIncumbentReply;
-use crate::retained_meta_118::EncodesMeta118Reply;
 use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
 use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
 use crate::ordinary_081::{self, ProjectsOutput081, ReadsInput081};
-use crate::retained_ordinary::{
-    ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure,
-};
+use crate::retained_meta_118::EncodesMeta118Reply;
+use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
 use crate::store::caller_only::RecognizesCallerOnly;
-use crate::store::registration::RecordsRegistration;
 use crate::store::metaflow::BoundCaller;
 use crate::store::metaflow::ReadsCallerBinding;
+use crate::store::registration::RecordsRegistration;
 use crate::undecodable::ReadsOrdinaryFrames;
 use crate::{CarriesSignalFrames, Connection, RunningNexus};
 use flow_mcp_signal::{meta, ordinary};
@@ -155,9 +153,7 @@ impl CarriesEntranceReplies for SignalEntrance {
             | Self::IncumbentMeta
             | Self::Meta118
             | Self::Ordinary081
-            | Self::TaggedOrdinary081 => {
-                Err("an old answer on a contract that has none".into())
-            }
+            | Self::TaggedOrdinary081 => Err("an old answer on a contract that has none".into()),
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
                 match ProjectsToOld::<old::VisibleNativeInput>::to_old(input) {
                     Ok(visible) => self.write_076(peer, old::Output::Answered(visible)),
@@ -166,9 +162,7 @@ impl CarriesEntranceReplies for SignalEntrance {
             }
             Self::Ordinary079 | Self::TaggedOrdinary079 => {
                 match ProjectsToOld::<signal_flow_079::VisibleNativeInput>::to_old(input) {
-                    Ok(visible) => {
-                        self.write_079(peer, signal_flow_079::Output::Answered(visible))
-                    }
+                    Ok(visible) => self.write_079(peer, signal_flow_079::Output::Answered(visible)),
                     Err(error) => self.refuse_079(peer, error.worded("ordinary 0.79")),
                 }
             }
@@ -202,8 +196,11 @@ impl WritesOrdinary076 for SignalEntrance {
 }
 
 trait WritesOrdinary079 {
-    fn write_079(self, peer: &mut UnixStream, output: signal_flow_079::Output)
-    -> Result<(), String>;
+    fn write_079(
+        self,
+        peer: &mut UnixStream,
+        output: signal_flow_079::Output,
+    ) -> Result<(), String>;
     fn refuse_079(self, peer: &mut UnixStream, reason: String) -> Result<(), String>;
 }
 
@@ -231,8 +228,11 @@ impl WritesOrdinary079 for SignalEntrance {
 }
 
 trait WritesOrdinary081 {
-    fn write_081(self, peer: &mut UnixStream, output: signal_flow_081::Output)
-    -> Result<(), String>;
+    fn write_081(
+        self,
+        peer: &mut UnixStream,
+        output: signal_flow_081::Output,
+    ) -> Result<(), String>;
     fn refuse_081(self, peer: &mut UnixStream, reason: String) -> Result<(), String>;
 }
 
@@ -294,14 +294,17 @@ enum TaggedOrdinaryCaller {
 }
 
 trait ReadsTaggedOrdinaryCaller {
-    fn tagged_ordinary_caller(&self, flow_id: &signal_flow::FlowId)
-        -> Result<TaggedOrdinaryCaller, crate::store::StoreError>;
+    fn tagged_ordinary_caller(
+        &self,
+        flow_id: &signal_flow::FlowId,
+    ) -> Result<TaggedOrdinaryCaller, crate::store::StoreError>;
 }
 
 impl ReadsTaggedOrdinaryCaller for RunningNexus {
-    fn tagged_ordinary_caller(&self, flow_id: &signal_flow::FlowId)
-        -> Result<TaggedOrdinaryCaller, crate::store::StoreError>
-    {
+    fn tagged_ordinary_caller(
+        &self,
+        flow_id: &signal_flow::FlowId,
+    ) -> Result<TaggedOrdinaryCaller, crate::store::StoreError> {
         if self.store.visitor_registration(&flow_id.0)?.is_some() {
             use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
             if self.registration_presence(flow_id)? != RegistrationPresence::Visitor {
@@ -310,7 +313,10 @@ impl ReadsTaggedOrdinaryCaller for RunningNexus {
         } else if let Some(caller) = self.store.caller_only(flow_id)? {
             return Ok(TaggedOrdinaryCaller::CallerOnly(caller));
         }
-        Ok(self.store.caller_binding(flow_id)?.map_or(TaggedOrdinaryCaller::Unknown, TaggedOrdinaryCaller::Bound))
+        Ok(self
+            .store
+            .caller_binding(flow_id)?
+            .map_or(TaggedOrdinaryCaller::Unknown, TaggedOrdinaryCaller::Bound))
     }
 }
 
@@ -325,9 +331,14 @@ impl ServesTaggedEntrance for Connection {
             rkyv::from_bytes::<ordinary::FromFlowId, Error>(&self.peer.read_frame()?)
                 .map_err(|err| err.to_string())?;
         match nexus.tagged_ordinary_caller(&flow_id) {
-            Ok(TaggedOrdinaryCaller::Bound(origin)) => self.serve_decoded_ordinary(nexus, input, Some(origin)),
-            Ok(TaggedOrdinaryCaller::CallerOnly(caller)) =>
-                self.serve_caller_only(nexus, crate::retained_ordinary::Arrival::Current(input), &caller),
+            Ok(TaggedOrdinaryCaller::Bound(origin)) => {
+                self.serve_decoded_ordinary(nexus, input, Some(origin))
+            }
+            Ok(TaggedOrdinaryCaller::CallerOnly(caller)) => self.serve_caller_only(
+                nexus,
+                crate::retained_ordinary::Arrival::Current(input),
+                &caller,
+            ),
             Ok(TaggedOrdinaryCaller::Unknown) => self
                 .peer
                 .write_archive(&ordinary::Reply::UnknownFlow(flow_id)),
@@ -342,9 +353,16 @@ impl ServesTaggedEntrance for Connection {
         let meta::FromFlowId { flow_id, input } =
             rkyv::from_bytes::<meta::FromFlowId, Error>(&self.peer.read_frame()?)
                 .map_err(|err| err.to_string())?;
-        match nexus.store.visitor_registration(&flow_id.0).and_then(|visitor| {
-            if visitor.is_some() { Ok(None) } else { nexus.store.caller_binding(&flow_id) }
-        }) {
+        match nexus
+            .store
+            .visitor_registration(&flow_id.0)
+            .and_then(|visitor| {
+                if visitor.is_some() {
+                    Ok(None)
+                } else {
+                    nexus.store.caller_binding(&flow_id)
+                }
+            }) {
             Ok(Some(origin)) => self.serve_decoded_meta(nexus, input, Some(origin)),
             Ok(None) => self.peer.write_archive(&meta::Reply::UnknownFlow(flow_id)),
             Err(error) => self.entrance.meta_reply(
@@ -397,10 +415,14 @@ impl ServesOrdinary076 for Connection {
             }
         };
         match nexus.tagged_ordinary_caller(&current_flow_id) {
-            Ok(TaggedOrdinaryCaller::Bound(caller)) => self.serve_input_076(nexus, input, Some(caller)),
+            Ok(TaggedOrdinaryCaller::Bound(caller)) => {
+                self.serve_input_076(nexus, input, Some(caller))
+            }
             Ok(TaggedOrdinaryCaller::CallerOnly(caller)) => match input.arrival() {
                 Ok(arrival) => self.serve_caller_only(nexus, arrival, &caller),
-                Err(error) => self.entrance.refuse_076(&mut self.peer, error.worded("ordinary 0.76")),
+                Err(error) => self
+                    .entrance
+                    .refuse_076(&mut self.peer, error.worded("ordinary 0.76")),
             },
             Ok(TaggedOrdinaryCaller::Unknown) => self
                 .peer
@@ -467,10 +489,14 @@ impl ServesOrdinary079 for Connection {
             }
         };
         match nexus.tagged_ordinary_caller(&current_flow_id) {
-            Ok(TaggedOrdinaryCaller::Bound(caller)) => self.serve_input_079(nexus, input, Some(caller)),
+            Ok(TaggedOrdinaryCaller::Bound(caller)) => {
+                self.serve_input_079(nexus, input, Some(caller))
+            }
             Ok(TaggedOrdinaryCaller::CallerOnly(caller)) => match input.arrival() {
                 Ok(arrival) => self.serve_caller_only(nexus, arrival, &caller),
-                Err(error) => self.entrance.refuse_079(&mut self.peer, error.worded("ordinary 0.79")),
+                Err(error) => self
+                    .entrance
+                    .refuse_079(&mut self.peer, error.worded("ordinary 0.79")),
             },
             Ok(TaggedOrdinaryCaller::Unknown) => self
                 .peer
@@ -528,9 +554,15 @@ impl ServesOrdinary081 for Connection {
             rkyv::from_bytes::<ordinary_081::FromFlowId, Error>(&self.peer.read_frame()?)
                 .map_err(|error| error.to_string())?;
         match nexus.tagged_ordinary_caller(&flow_id) {
-            Ok(TaggedOrdinaryCaller::Bound(caller)) => self.serve_input_081(nexus, input, Some(caller)),
+            Ok(TaggedOrdinaryCaller::Bound(caller)) => {
+                self.serve_input_081(nexus, input, Some(caller))
+            }
             Ok(TaggedOrdinaryCaller::CallerOnly(caller)) => match input.current_input() {
-                Ok(input) => self.serve_caller_only(nexus, crate::retained_ordinary::Arrival::Current(input), &caller),
+                Ok(input) => self.serve_caller_only(
+                    nexus,
+                    crate::retained_ordinary::Arrival::Current(input),
+                    &caller,
+                ),
                 Err(reason) => self.entrance.refuse_081(&mut self.peer, reason),
             },
             Ok(TaggedOrdinaryCaller::Unknown) => self

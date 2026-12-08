@@ -16,6 +16,7 @@ use crate::generated::operation::{Operation, Outcome};
 use crate::performing::Performs;
 use crate::sending::SendsRequests;
 use crate::store::context::JudgesThreshold;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::logical_delivery::RecordsLogicalDeliveries as _;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
@@ -23,15 +24,14 @@ use crate::store::{FlowStore, ManagesMetaflowState, ReadsFlowMemory, ReadsFlowRo
 use crate::waking::{HoldsWakingMetaflows, SleepsAndWakesSeats};
 use crate::{Dispatches, DispatchesSerially};
 use flow_ethos::Delivery;
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow, Continuity};
 use signal_flow::{
     Address, FlowLifecycle, HerdrRouteSelection, Input, Message, Model, Origin, Output,
     RefreshRejection, Refusal, ReplaceRejection, Request, SendRequest, SentBy, Unknown_Data,
 };
-use flow_ethos::Metaflow;
 use std::fs;
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 fn seat_address() -> Address {
     address(Model::Sol)
@@ -1437,28 +1437,28 @@ fn declare(fixture: &NexusFixture, at: Address) {
 
 fn declare_many(fixture: &NexusFixture, addresses: Vec<Address>) {
     let declarations: Vec<ConfigureMetaflow> = addresses
-                .into_iter()
-                .map(|address| ConfigureMetaflow {
-                    role: address.fixture_role(),
-                    effort: meta_signal_flow::Effort::Default,
-                    leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                    root_option: None,
-                    address,
-                    system_modules: signal_flow::SystemModules(vec![
-                        signal_flow::ModuleIdentity("spirit:core:0".into()),
-                        signal_flow::ModuleIdentity("intent:flow:0".into()),
-                    ]),
-                    prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                        "knowledge:main-flow:0".into(),
-                    )]),
-                    flow_kind: signal_flow::FlowKind::Regular,
-                    tool_set: signal_flow::ToolSet::Default,
-                    continuity: Continuity::OneShot,
-                    refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                    purpose: meta_signal_flow::Purpose(String::new()),
-                    records: meta_signal_flow::Records(vec![]),
-                })
-                .collect();
+        .into_iter()
+        .map(|address| ConfigureMetaflow {
+            role: address.fixture_role(),
+            effort: meta_signal_flow::Effort::Default,
+            leave_outs: signal_flow::LeaveOuts(Vec::new()),
+            root_option: None,
+            address,
+            system_modules: signal_flow::SystemModules(vec![
+                signal_flow::ModuleIdentity("spirit:core:0".into()),
+                signal_flow::ModuleIdentity("intent:flow:0".into()),
+            ]),
+            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+                "knowledge:main-flow:0".into(),
+            )]),
+            flow_kind: signal_flow::FlowKind::Regular,
+            tool_set: signal_flow::ToolSet::Default,
+            continuity: Continuity::OneShot,
+            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+            purpose: meta_signal_flow::Purpose(String::new()),
+            records: meta_signal_flow::Records(vec![]),
+        })
+        .collect();
     fixture
         .nexus
         .store

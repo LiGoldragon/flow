@@ -3425,7 +3425,9 @@ fn no_gated_path_of_a_reap_calls_herdr() {
 #[test]
 fn a_reap_does_not_close_the_exact_predecessor_registered_elsewhere() {
     use crate::reaping::RunsPaneWatchHooks;
-    use crate::socket_link::{LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks, RetargetsExistingLink};
+    use crate::socket_link::{
+        LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks, RetargetsExistingLink,
+    };
     use crate::store::socket_links::ConfiguresSocketLinks;
 
     let mut world = ReapWorld::staged("registered-predecessor");
@@ -3438,21 +3440,36 @@ fn a_reap_does_not_close_the_exact_predecessor_registered_elsewhere() {
     let _local = UnixListener::bind(&local).unwrap();
     let _foreign = UnixListener::bind(&foreign).unwrap();
     nexus.herdr.ordinary_socket = local.clone();
-    nexus.store.configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
-        meta_signal_flow::SocketLinkDirectory(links.path().to_string_lossy().into_owned()),
-    ))).unwrap();
-    let sockets = LaunchSockets { directory: Some(links.path().to_owned()), mcp: None, fixed_mcp: None };
+    nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(links.path().to_string_lossy().into_owned()),
+        )))
+        .unwrap();
+    let sockets = LaunchSockets {
+        directory: Some(links.path().to_owned()),
+        mcp: None,
+        fixed_mcp: None,
+    };
     let id = signal_flow::FlowId(PREDECESSOR.into());
     let link = sockets.publish_link(&id, &local).unwrap();
-    sockets.existing_link(&id).unwrap().retarget(&foreign).unwrap();
+    sockets
+        .existing_link(&id)
+        .unwrap()
+        .retarget(&foreign)
+        .unwrap();
 
     let hooks = &world.fixture.nexus.pane_watch_hooks;
     let ends = with_supervisor(&world.fixture, || {
         assert!(hooks.workers_joined_by(1, Instant::now() + Duration::from_secs(20)));
     });
-    assert_eq!(ends, vec![(
-        PREDECESSOR.into(), PaneWatchEnd::Lapsed(PaneWatchLapse::ForeignRegistration),
-    )]);
+    assert_eq!(
+        ends,
+        vec![(
+            PREDECESSOR.into(),
+            PaneWatchEnd::Lapsed(PaneWatchLapse::ForeignRegistration),
+        )]
+    );
     assert_eq!(world.closes(), 0);
     assert_eq!(world.standing(), Some(ReapStanding::Owed));
     assert_eq!(world.lifecycle(SUCCESSOR), FlowLifecycle::Active);

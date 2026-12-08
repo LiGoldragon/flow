@@ -320,7 +320,9 @@ pub(crate) trait NamesFixtureFixedMcpPair {
 #[cfg(test)]
 impl NamesFixtureFixedMcpPair for Path {
     fn fixed_mcp_fixture(&self) -> FixedMcpPair {
-        use crate::generated::emission::{Current, McpServerName, McpSocketPath, NamedMcpSocket, Next};
+        use crate::generated::emission::{
+            Current, McpServerName, McpSocketPath, NamedMcpSocket, Next,
+        };
         let at = |name: &str, socket: &str| NamedMcpSocket {
             mcp_server_name: McpServerName(name.into()),
             mcp_socket_path: McpSocketPath(self.join(socket).to_str().unwrap().into()),

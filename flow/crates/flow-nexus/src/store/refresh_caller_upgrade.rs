@@ -11,7 +11,9 @@ mod tests {
     use super::super::ordered_replacement::{
         DescribesOrderedReplacementTable as _, OrderedReplacement, ReplacementOrder,
     };
-    use super::super::successor::{DescribesSuccessorIntentTable as _, SuccessionCause, SuccessorIntent};
+    use super::super::successor::{
+        DescribesSuccessorIntentTable as _, SuccessionCause, SuccessorIntent,
+    };
     use crate::generated::memory::{Predecessor, RefreshCaller};
     use sema_engine::{Assertion, Engine, EngineOpen, QueryPlan, SchemaVersion};
     use signal_flow::{Address, LaunchRequestId};
@@ -107,12 +109,12 @@ mod tests {
     // opener, twice, before any write: its bytes and a staged-copy sentinel
     // beside it stay as they were. Nothing upgrades either family.
 
+    use super::super::StoreError;
     use super::super::archived_layouts::{
         OrderedReplacementV1, ReplacementOrderV1, SuccessionCauseV3, SuccessionCauseV4,
         SuccessorIntentV3, SuccessorIntentV4, ordered_replacements_v1, successor_intents_v3,
         successor_intents_v4,
     };
-    use super::super::StoreError;
 
     fn order_v1(topic: &str, flow: &str, order: ReplacementOrderV1) -> OrderedReplacementV1 {
         OrderedReplacementV1 {
@@ -218,10 +220,12 @@ mod tests {
     type FlowMemoryOpener = fn(&std::path::Path) -> Result<(), StoreError>;
 
     fn real_openers() -> [(&'static str, FlowMemoryOpener); 3] {
-        use super::super::{ConfigurationOnlyStore, ConfiguresOnlyStore as _, OpensFlowStore as _};
         use super::super::FlowStore;
+        use super::super::{ConfigurationOnlyStore, ConfiguresOnlyStore as _, OpensFlowStore as _};
         [
-            ("open_configured", |path| FlowStore::open_configured(path).map(drop)),
+            ("open_configured", |path| {
+                FlowStore::open_configured(path).map(drop)
+            }),
             ("open_configured_in_place", |path| {
                 FlowStore::open_configured_in_place(path).map(drop)
             }),

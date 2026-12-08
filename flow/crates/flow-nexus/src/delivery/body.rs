@@ -432,7 +432,9 @@ mod tests {
         });
         let typed = message.pane_text();
         assert!(
-            typed.as_str().starts_with("Task.{ { Psyche flow Opus } test 40 «keep "),
+            typed
+                .as_str()
+                .starts_with("Task.{ { Psyche flow Opus } test 40 «keep "),
             "{}",
             typed.as_str()
         );
@@ -467,7 +469,10 @@ mod tests {
             .map(|entry| entry.reading(&NameDirectory(Vec::new())))
             .collect::<Vec<_>>();
         let cohort = readings.prompt_text();
-        assert!(cohort.starts_with("[ Task.{ { Psyche flow Opus } test 40 "), "{cohort}");
+        assert!(
+            cohort.starts_with("[ Task.{ { Psyche flow Opus } test 40 "),
+            "{cohort}"
+        );
         assert!(cohort.ends_with(" Notice.{ Flow test n } ]"), "{cohort}");
         assert_eq!(
             Potential::<Vec<signal_flow::Reading>>::from(cohort)

@@ -5,7 +5,6 @@
 //! own result in the commit that takes it from the queue, and nothing is
 //! typed twice.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::waking::{
     CLAUDE_SEAT, CLAUDE_SESSION, address, append_main_rows, claude_agent, claude_seat, claude_stop,
     end_turn, stored, working_claude_agent,
@@ -17,6 +16,7 @@ use crate::performing::Performs;
 use crate::reporting::RecordsReports;
 use crate::sending::SendsRequests;
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::{RecordsLogicalDeliveries, RecordsQueueWrites};
 use crate::store::metaflow::SeedsMetaflow;
 use crate::store::queue_delivery::{
@@ -25,13 +25,13 @@ use crate::store::queue_delivery::{
 };
 use crate::waking::{HoldsWakingMetaflows, SettlesStopsAtConfirmation, SleepsAndWakesSeats};
 use flow_ethos::Delivery;
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use meta_signal_flow::{ProcessIdentity, ResolverIdentity};
 use signal_flow::{
-    Address, Aspect, Event, Message, Model, NativeStop, Output, QueueEntry, Report_Data,
-    Request, SentBy,
+    Address, Aspect, Event, Message, Model, NativeStop, Output, QueueEntry, Report_Data, Request,
+    SentBy,
 };
-use flow_ethos::Metaflow;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TestRequest {

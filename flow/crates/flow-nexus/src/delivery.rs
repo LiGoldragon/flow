@@ -28,10 +28,7 @@ pub mod body;
 pub mod lease;
 
 use crate::RunningNexus;
-use crate::codex::{
-    CodexUserItemSubscription, SubscribesCodexUserItems,
-    WaitsForCodexUserItem,
-};
+use crate::codex::{CodexUserItemSubscription, SubscribesCodexUserItems, WaitsForCodexUserItem};
 use crate::compacting::WatchesCompactions;
 use crate::generated::operation::{Operation, Record_Data};
 use crate::herdr::pane::{Interruption, NamesKeys, PaneAgent, Placement, Submission, WritesPane};
@@ -145,7 +142,8 @@ impl FindsDeliveryTarget for RunningNexus {
             }
             Ok(SeatDecision::NoRecord)
                 if typing_idempotency_key
-                    .is_some_and(|key| matches!(self.store.dry_claims(flow_id, key), Ok(true))) => {}
+                    .is_some_and(|key| matches!(self.store.dry_claims(flow_id, key), Ok(true))) => {
+            }
             Ok(SeatDecision::NoRecord) => return Err(TargetRefusal::Unconfirmed),
             Err(_) => return Err(TargetRefusal::PersistenceRefused),
         }
@@ -602,7 +600,10 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
             return None;
         }
         use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
-        if self.nexus.registration_presence(&self.target.node.flow_id).ok()?
+        if self
+            .nexus
+            .registration_presence(&self.target.node.flow_id)
+            .ok()?
             != RegistrationPresence::Local
         {
             return None;
@@ -627,7 +628,10 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
     }
 
     fn refuse(&self, rejection: DeliveryRejection) -> Result<Delivery, DeliveryRejection> {
-        let _ = self.nexus.store.release_lease(&self.request.typing_idempotency_key.0);
+        let _ = self
+            .nexus
+            .store
+            .release_lease(&self.request.typing_idempotency_key.0);
         Err(rejection)
     }
 

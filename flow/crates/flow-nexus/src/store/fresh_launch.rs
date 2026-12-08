@@ -180,9 +180,7 @@ impl SelectsClaimedPrefix for FreshLaunchCohort {
         {
             return Err(StoreError::StateInvariant);
         }
-        Ok(queue
-            .drain(..self.delivery_id_vector.len())
-            .collect())
+        Ok(queue.drain(..self.delivery_id_vector.len()).collect())
     }
 }
 impl TracksFreshLaunches for FlowStore {
@@ -226,10 +224,7 @@ impl TracksFreshLaunches for FlowStore {
         let claim = FreshLaunchCohort {
             address: address.clone(),
             launch_request_id: request.clone(),
-            delivery_id_vector: prefix
-                .iter()
-                .map(|q| q.delivery_id.clone())
-                .collect(),
+            delivery_id_vector: prefix.iter().map(|q| q.delivery_id.clone()).collect(),
         };
         self.engine.commit_atomic(
             self.engine

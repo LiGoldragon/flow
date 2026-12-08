@@ -13,8 +13,8 @@ use crate::generated::overriding::{
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::{AnnouncesLaunchChanges, ManagesMetaflowState, ReadsFlowMemory, ReadsFlowRows};
 use sema_engine::{
-    AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey, SchemaHash,
-    TableDescriptor, TableName,
+    AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
+    SchemaHash, TableDescriptor, TableName,
 };
 
 pub(super) const TRANSITIONS_TABLE: &str = "flow_nexus_flow_transitions";
@@ -111,13 +111,17 @@ impl DescribesOverrideTable for StoredPermaflowHold {
 /// is held. A detached deletion and a parked binding share this record.
 pub(super) trait StagesOverrideTransition {
     fn stage_override_transition(
-        &self, commit: AtomicCommit, transitioned: Transitioned,
+        &self,
+        commit: AtomicCommit,
+        transitioned: Transitioned,
     ) -> Result<AtomicCommit, StoreError>;
 }
 
 impl StagesOverrideTransition for FlowStore {
     fn stage_override_transition(
-        &self, commit: AtomicCommit, transitioned: Transitioned,
+        &self,
+        commit: AtomicCommit,
+        transitioned: Transitioned,
     ) -> Result<AtomicCommit, StoreError> {
         let key = RecordKey::new(transitioned.seat.flow_id.0.clone());
         let held = self
@@ -200,7 +204,8 @@ impl RemembersOverrides for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let commit = self.stage_override_transition(self.engine.begin_atomic_commit(), transitioned)?;
+        let commit =
+            self.stage_override_transition(self.engine.begin_atomic_commit(), transitioned)?;
         #[cfg(test)]
         {
             use crate::test_faults::{InjectsCrashes, RefusedWrite};

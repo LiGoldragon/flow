@@ -6,9 +6,9 @@
 use super::model::{configure, seat};
 use super::{NexusFixture, pane_unopened};
 use crate::Dispatches;
+use crate::store::faculty_fixture::NamesFixtureFaculty;
 use signal_flow::{Aspect, Input, Model, Output, StartRejection};
 use std::fs;
-use crate::store::faculty_fixture::NamesFixtureFaculty;
 
 #[test]
 fn public_start_profile_does_not_start_an_initial_or_ordinary_asleep_address() {
@@ -329,8 +329,7 @@ fn launch_with_a_bad_topic_is_topic_refused() {
 fn an_explicit_claude_catalog_is_refused_publicly_before_any_native_effect() {
     use super::ControlsHerdrSnapshot;
     use signal_flow::{
-        DeclaredTools, FixedTools, HarnessKind, ToolCatalogObservation, ToolCatalogRefusal,
-        ToolSet,
+        DeclaredTools, FixedTools, HarnessKind, ToolCatalogObservation, ToolCatalogRefusal, ToolSet,
     };
 
     let fixture = NexusFixture::new();
@@ -350,16 +349,14 @@ fn an_explicit_claude_catalog_is_refused_publicly_before_any_native_effect() {
     explicit.tool_set = ToolSet::Explicit(declared.clone());
     assert_eq!(
         fixture.nexus.dispatch(Input::StartProfile(explicit)),
-        Output::StartRejected(StartRejection::ToolCatalogRefused(
-            ToolCatalogRefusal {
-                harness_kind: HarnessKind::Claude,
-                tool_catalog_observation: ToolCatalogObservation {
-                    declared_tools: DeclaredTools(declared),
-                    fixed_tools: FixedTools(vec![]),
-                    observed_tools_option: None,
-                },
-            }
-        ))
+        Output::StartRejected(StartRejection::ToolCatalogRefused(ToolCatalogRefusal {
+            harness_kind: HarnessKind::Claude,
+            tool_catalog_observation: ToolCatalogObservation {
+                declared_tools: DeclaredTools(declared),
+                fixed_tools: FixedTools(vec![]),
+                observed_tools_option: None,
+            },
+        }))
     );
     assert!(fixture.typed().is_none(), "no prompt reached a native pane");
     assert!(

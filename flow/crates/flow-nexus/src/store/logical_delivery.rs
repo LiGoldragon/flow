@@ -246,8 +246,7 @@ impl RecordsQueueWrites for FlowStore {
             let mut interrupted = Vec::new();
             let mut attempts = Vec::new();
             for entry in queue.drain(..) {
-                let stock =
-                    by_request.remove(&(address.clone(), entry.delivery_id.clone()));
+                let stock = by_request.remove(&(address.clone(), entry.delivery_id.clone()));
                 if stock.is_some()
                     || self.queue_request_state(&entry.delivery_id.record_key())?
                         == Some(RequestState::InFlight)
@@ -309,10 +308,8 @@ impl StagesDownQueue for FlowStore {
         if rejected.is_empty() {
             return Ok((commit, stored.metaflow.queue.0.is_empty()));
         }
-        let ids: std::collections::HashSet<_> = rejected
-            .iter()
-            .map(|entry| &entry.delivery_id)
-            .collect();
+        let ids: std::collections::HashSet<_> =
+            rejected.iter().map(|entry| &entry.delivery_id).collect();
         stored
             .metaflow
             .queue
@@ -444,10 +441,8 @@ impl CommitsQueueOutcomes for FlowStore {
             matches!(&stored.metaflow.state, flow_ethos::State::Awake(current) if current.0 == id)
         });
         if state != DeliveryState::Queued {
-            let ids: std::collections::HashSet<_> = handed
-                .iter()
-                .map(|entry| &entry.delivery_id)
-                .collect();
+            let ids: std::collections::HashSet<_> =
+                handed.iter().map(|entry| &entry.delivery_id).collect();
             queue.retain(|entry| !ids.contains(&entry.delivery_id));
             commit = commit.mutate(self.metaflows, stored);
         }
@@ -628,7 +623,8 @@ impl StagesQueueStates for FlowStore {
 
 const COUNTER_KEY: &str = "counter";
 const COUNTER_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_counter");
-pub(super) const CURRENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_current");
+pub(super) const CURRENT_TABLE_NAME: TableName =
+    TableName::new("flow_nexus_logical_delivery_current");
 pub(super) const EVENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_events");
 pub(super) const CURRENT_FAMILY: &str = "flow-nexus-logical-delivery-current";
 pub(super) const CURRENT_SCHEMA: &str = "flow-nexus-logical-delivery-current-v9";
@@ -1679,11 +1675,9 @@ impl RecordsLogicalDeliveries for FlowStore {
         let queue_state = self.queue_request_state(&delivery_id.record_key())?;
         use super::fresh_launch::TracksFreshLaunches;
         if queue_state == Some(RequestState::InFlight)
-            || self.fresh_cohort(&retained.address)?.is_some_and(|claim| {
-                claim
-                    .delivery_id_vector
-                    .contains(&delivery_id)
-            })
+            || self
+                .fresh_cohort(&retained.address)?
+                .is_some_and(|claim| claim.delivery_id_vector.contains(&delivery_id))
         {
             return Ok(Err(ArchiveRejection::NotYet(
                 ArchiveHold::AttemptUnfinished,
@@ -1704,9 +1698,11 @@ impl RecordsLogicalDeliveries for FlowStore {
         let replies = self
             .engine
             .match_records(QueryPlan::all(self.logical_deliveries.simplified_replies))?;
-        if replies.records().iter().any(|reply| {
-            !reply.completed.0 && reply.input_delivery_id.0 == delivery_id
-        }) {
+        if replies
+            .records()
+            .iter()
+            .any(|reply| !reply.completed.0 && reply.input_delivery_id.0 == delivery_id)
+        {
             return Ok(Err(ArchiveRejection::NotYet(
                 ArchiveHold::SimplifiedReplyOpen,
             )));
@@ -1870,10 +1866,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             commit.assert(self.logical_deliveries.counter, next_counter)
         };
         let commit = if task_reminder {
-            commit.retract(
-                self.reminders,
-                RecordKey::new(delivery_id.record_key()),
-            )
+            commit.retract(self.reminders, RecordKey::new(delivery_id.record_key()))
         } else {
             commit
         };
@@ -2165,7 +2158,11 @@ impl RecordsLogicalDeliveries for FlowStore {
             self.logical_deliveries.current,
             RecordKey::new(binding.input_delivery_id.0.record_key()),
         ))?;
-        let Some(snapshot) = input.records().first().map(|record| &record.delivery_snapshot) else {
+        let Some(snapshot) = input
+            .records()
+            .first()
+            .map(|record| &record.delivery_snapshot)
+        else {
             return Ok(None);
         };
         if !matches!(
@@ -2179,16 +2176,20 @@ impl RecordsLogicalDeliveries for FlowStore {
         use super::caller_only::RecognizesCallerOnly;
         if self.pull_only_return(&snapshot.request_id)?.is_some() {
             use super::kept_answer::{RoutesAnswers, StagesKeptAnswers};
-            let request = self.request_binding(&snapshot.request_id)?
+            let request = self
+                .request_binding(&snapshot.request_id)?
                 .ok_or(StoreError::StateInvariant)?;
             if request.delivered() != Some(input_delivery_id) {
                 return Err(StoreError::StateInvariant);
             }
-            let retained = self.retained_logical_requests()?.into_iter()
+            let retained = self
+                .retained_logical_requests()?
+                .into_iter()
                 .find(|retained| retained.entry.delivery_id == *input_delivery_id)
                 .ok_or(StoreError::StateInvariant)?;
             let original = match retained.entry.message {
-                Message::HardAbrupt(request) | Message::MiddleAbrupt(request)
+                Message::HardAbrupt(request)
+                | Message::MiddleAbrupt(request)
                 | Message::Soft(request) => request,
             };
             let answer = Message::Soft(match original {
@@ -2209,10 +2210,14 @@ impl RecordsLogicalDeliveries for FlowStore {
             });
             let answerer = SentBy::Sender(binding.source.0.clone());
             binding.completed = crate::generated::memory::Completed(true);
-            let commit = self.engine.begin_atomic_commit()
+            let commit = self
+                .engine
+                .begin_atomic_commit()
                 .mutate(self.logical_deliveries.simplified_replies, binding);
             let commit = match request.request_closure {
-                RequestClosure::Open => self.stage_kept_answer(commit, request, &answerer, &answer)?,
+                RequestClosure::Open => {
+                    self.stage_kept_answer(commit, request, &answerer, &answer)?
+                }
                 _ => commit,
             };
             self.engine.commit_atomic(commit)?;
@@ -3007,9 +3012,14 @@ impl RecordsLogicalDeliveries for FlowStore {
         };
         let commit = self.assert_logical_request(address, entry, commit);
         let commit = match &caller_only {
-            Some(caller) => commit.assert(self.caller_only.returns, crate::generated::memory::PullOnlyReturn {
-                request_id: request_id.clone(), flow_id: caller.flow_id.clone(), address: caller.address.clone(),
-            }),
+            Some(caller) => commit.assert(
+                self.caller_only.returns,
+                crate::generated::memory::PullOnlyReturn {
+                    request_id: request_id.clone(),
+                    flow_id: caller.flow_id.clone(),
+                    address: caller.address.clone(),
+                },
+            ),
             None => commit,
         };
         let commit = if let Some(mut binding) = answered_binding {

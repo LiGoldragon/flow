@@ -572,11 +572,7 @@ fn concurrent_authenticated_writes_preserve_both_sections() {
         joins.push(std::thread::spawn(move || {
             barrier.wait();
             store
-                .keep_handover_for_flow(
-                    &writer,
-                    section(title, "d", title),
-                    Touch::Unknown,
-                )
+                .keep_handover_for_flow(&writer, section(title, "d", title), Touch::Unknown)
                 .unwrap();
         }));
     }

@@ -22,6 +22,7 @@ use crate::restarting::{
     ExitDoubt, ExitEvidence, ExitProof, FencesSeatEvents, ProcFs, ProvesExit, ReadsProcessStatus,
     SeatWitness,
 };
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::metaflow::{MutatesMetaflows, SeedsMetaflow};
 use crate::store::restart::RecordsRestarts;
 use crate::store::successor::OwesSuccessors;
@@ -37,7 +38,6 @@ use signal_flow::{
     StopRejection,
 };
 use std::{fs, path::Path, time::Duration};
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 const FLOW: &str = "abc123";
 const OLD_PANE: &str = "w1:p3";
@@ -2281,30 +2281,38 @@ fn declared_with_tools(
     tool_set: signal_flow::ToolSet,
 ) {
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-                role: address(Model::Sol).fixture_role(),
-                effort: meta_signal_flow::Effort::Default,
-                leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option: root_option.map(meta_signal_flow::Root),
-                address: address(Model::Sol),
-                system_modules: signal_flow::SystemModules(
-                    system_modules
-                        .iter()
-                        .map(|&module| signal_flow::ModuleIdentity(module.into()))
-                        .collect(),
-                ),
-                prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                    "knowledge:main-flow:0".into(),
-                )]),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set,
-                continuity: meta_signal_flow::Continuity::OneShot,
-                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                purpose: meta_signal_flow::Purpose(String::new()),
-                records: meta_signal_flow::Records(vec![]),
-            }];
-    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        role: address(Model::Sol).fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: root_option.map(meta_signal_flow::Root),
+        address: address(Model::Sol),
+        system_modules: signal_flow::SystemModules(
+            system_modules
+                .iter()
+                .map(|&module| signal_flow::ModuleIdentity(module.into()))
+                .collect(),
+        ),
+        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+            "knowledge:main-flow:0".into(),
+        )]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set,
+        continuity: meta_signal_flow::Continuity::OneShot,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
         .expect("fixture names are registered");
-    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(
+            declarations,
+        ))
         .expect("metaflow declared");
 }
 
@@ -3523,28 +3531,32 @@ impl OpensSecondNexus for NexusFixture {
             ]))
             .expect("model configured");
         let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-                    role: address(Model::Sol).fixture_role(),
-                    effort: meta_signal_flow::Effort::Default,
-                    leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                    root_option: None,
-                    address: address(Model::Sol),
-                    system_modules: signal_flow::SystemModules(vec![
-                        signal_flow::ModuleIdentity("spirit:core:0".into()),
-                        signal_flow::ModuleIdentity("intent:flow:0".into()),
-                    ]),
-                    prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                        "knowledge:main-flow:0".into(),
-                    )]),
-                    flow_kind: signal_flow::FlowKind::Regular,
-                    tool_set: signal_flow::ToolSet::Default,
-                    continuity: meta_signal_flow::Continuity::Maintained,
-                    refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                    purpose: meta_signal_flow::Purpose(String::new()),
-                    records: meta_signal_flow::Records(vec![]),
-                }];
-        opened.configure_change(declarations.fixture_domains())
+            role: address(Model::Sol).fixture_role(),
+            effort: meta_signal_flow::Effort::Default,
+            leave_outs: signal_flow::LeaveOuts(Vec::new()),
+            root_option: None,
+            address: address(Model::Sol),
+            system_modules: signal_flow::SystemModules(vec![
+                signal_flow::ModuleIdentity("spirit:core:0".into()),
+                signal_flow::ModuleIdentity("intent:flow:0".into()),
+            ]),
+            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+                "knowledge:main-flow:0".into(),
+            )]),
+            flow_kind: signal_flow::FlowKind::Regular,
+            tool_set: signal_flow::ToolSet::Default,
+            continuity: meta_signal_flow::Continuity::Maintained,
+            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+            purpose: meta_signal_flow::Purpose(String::new()),
+            records: meta_signal_flow::Records(vec![]),
+        }];
+        opened
+            .configure_change(declarations.fixture_domains())
             .expect("fixture names are registered");
-        opened.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
+        opened
+            .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(
+                declarations,
+            ))
             .expect("metaflow declared");
         crate::RunningNexus {
             fixed_mcp_pair: None,

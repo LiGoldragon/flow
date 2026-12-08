@@ -1413,10 +1413,12 @@ fn every_queue_and_request_operation_round_trips_as_text() {
                             model: signal_flow::Model::Fable,
                         }),
                         delivered_message: signal_flow::DeliveredMessage::MiddleAbrupt(
-                            signal_flow::DeliveredRequest::Order(signal_flow::DeliveredRequest_Order_Data {
-                                request_id: signal_flow::RequestId("k7ph".to_string()),
-                                string: "Review the drain fix.".to_string(),
-                            }),
+                            signal_flow::DeliveredRequest::Order(
+                                signal_flow::DeliveredRequest_Order_Data {
+                                    request_id: signal_flow::RequestId("k7ph".to_string()),
+                                    string: "Review the drain fix.".to_string(),
+                                },
+                            ),
                         ),
                     },
                     signal_flow::VisibleNativeInput {

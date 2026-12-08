@@ -9,10 +9,10 @@
 //! whoever asked, marked Wake: it wakes a sleeping Address as the request
 //! its asker would have sent.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::HoldsStopRequest;
 use crate::RunningNexus;
 use crate::handover_archive::AccessesExistingGitHandoverArchive;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::queue_delivery::AccountsQueueDelivery;
 use crate::store::reminder::{AdvancesReminder, RecordsReminders};

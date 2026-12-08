@@ -48,7 +48,10 @@ impl NamesIdentityBeforeRefusalShape for FlowStore {
             logical_delivery, native_absence, send_call, send_outcome,
         };
         let (family, label) = if table_key == FLOW_LAUNCH_OUTCOME_TABLE_NAME.as_str() {
-            ("flow-nexus-launch-outcome", frozen::LAUNCH_OUTCOME_SCHEMA_092)
+            (
+                "flow-nexus-launch-outcome",
+                frozen::LAUNCH_OUTCOME_SCHEMA_092,
+            )
         } else if table_key == launch_reservation_owner::CLAIM_TABLE {
             (
                 launch_reservation_owner::CLAIM_FAMILY,
@@ -64,7 +67,10 @@ impl NamesIdentityBeforeRefusalShape for FlowStore {
                 frozen::DELIVER_CALL_SCHEMA_092,
             )
         } else if table_key == send_outcome::SEND_OUTCOME_TABLE_NAME.as_str() {
-            (send_outcome::OUTCOME_FAMILY, frozen::SEND_OUTCOME_SCHEMA_092)
+            (
+                send_outcome::OUTCOME_FAMILY,
+                frozen::SEND_OUTCOME_SCHEMA_092,
+            )
         } else if table_key == send_call::SEND_CALL_TABLE_NAME.as_str() {
             (send_call::SEND_CALL_FAMILY, frozen::SEND_CALL_SCHEMA_092)
         } else if table_key == logical_delivery::CURRENT_TABLE_NAME.as_str() {

@@ -93,9 +93,9 @@ fn main() {
 mod tests {
     use super::{AnswersVersion, ParsesFlowCommand};
     use flow::Invocation;
+    use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
     use flow::written_before::FlowCall;
     use signal_flow_079 as old;
-    use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
 
@@ -226,16 +226,24 @@ mod tests {
             FlowCall::WrittenBefore(invocation) => invocation.input,
             FlowCall::Current(_) => panic!("read as current: {text}"),
         };
-        let old::Input::Send(soft) = before("Send.{ { Mind core Sol } Soft.Result.{ k7ph «Green.» } }")
+        let old::Input::Send(soft) =
+            before("Send.{ { Mind core Sol } Soft.Result.{ k7ph «Green.» } }")
         else {
             panic!("not a Send");
         };
-        assert!(matches!(soft.sendable_message, old::SendableMessage::Soft(_)));
-        let old::Input::Send(hard) = before("Send.{ { Mind core Sol } HardAbrupt.Order.«Stop the deploy.» }")
+        assert!(matches!(
+            soft.sendable_message,
+            old::SendableMessage::Soft(_)
+        ));
+        let old::Input::Send(hard) =
+            before("Send.{ { Mind core Sol } HardAbrupt.Order.«Stop the deploy.» }")
         else {
             panic!("not a Send");
         };
-        assert!(matches!(hard.sendable_message, old::SendableMessage::HardAbrupt(_)));
+        assert!(matches!(
+            hard.sendable_message,
+            old::SendableMessage::HardAbrupt(_)
+        ));
         let old::Input::SendSeveral(several) = before(
             "SendSeveral.[ ToOne.{ { Mind core Sol } Soft.Notice.«a» } ToSeveral.{ [ { Mind core Sol } { Psyche core Opus } ] HardAbrupt.Question.«b» } ]",
         ) else {
@@ -278,12 +286,10 @@ mod tests {
         };
         assert_eq!(
             send.sendable_request,
-            SendableRequest::Result(
-                signal_flow::SendableRequest_Result_Data {
-                    request_id: flow_ethos::RequestId("k7ph".into()),
-                    string: "Reviewed; green.".into(),
-                }
-            )
+            SendableRequest::Result(signal_flow::SendableRequest_Result_Data {
+                request_id: flow_ethos::RequestId("k7ph".into()),
+                string: "Reviewed; green.".into(),
+            })
         );
     }
 

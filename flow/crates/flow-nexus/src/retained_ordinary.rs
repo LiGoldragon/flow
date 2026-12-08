@@ -73,19 +73,33 @@ macro_rules! project_rejections {
         impl RetainsArchiveHold for signal_flow::ArchiveHold {
             fn retained_hold(&self) -> $old::ArchiveHold {
                 match self {
-                    signal_flow::ArchiveHold::AdmissionPending => $old::ArchiveHold::AdmissionPending,
-                    signal_flow::ArchiveHold::AttemptUnfinished => $old::ArchiveHold::AttemptUnfinished,
-                    signal_flow::ArchiveHold::SimplifiedReplyOpen => $old::ArchiveHold::SimplifiedReplyOpen,
-                    signal_flow::ArchiveHold::AnswerUndelivered => $old::ArchiveHold::AnswerUndelivered,
-                    signal_flow::ArchiveHold::DirectSendInFlight => $old::ArchiveHold::DirectSendInFlight,
-                    signal_flow::ArchiveHold::DeliveryNotEnded => $old::ArchiveHold::DeliveryNotEnded,
+                    signal_flow::ArchiveHold::AdmissionPending => {
+                        $old::ArchiveHold::AdmissionPending
+                    }
+                    signal_flow::ArchiveHold::AttemptUnfinished => {
+                        $old::ArchiveHold::AttemptUnfinished
+                    }
+                    signal_flow::ArchiveHold::SimplifiedReplyOpen => {
+                        $old::ArchiveHold::SimplifiedReplyOpen
+                    }
+                    signal_flow::ArchiveHold::AnswerUndelivered => {
+                        $old::ArchiveHold::AnswerUndelivered
+                    }
+                    signal_flow::ArchiveHold::DirectSendInFlight => {
+                        $old::ArchiveHold::DirectSendInFlight
+                    }
+                    signal_flow::ArchiveHold::DeliveryNotEnded => {
+                        $old::ArchiveHold::DeliveryNotEnded
+                    }
                 }
             }
         }
 
         trait RetainsArchiveRejection {
             fn retained_rejection(&self) -> $old::ArchiveRejection;
-            fn archive_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+            fn archive_rejected(
+                &self,
+            ) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
                 Ok($old::Output::ArchiveRejected(self.retained_rejection()))
             }
         }
@@ -93,38 +107,54 @@ macro_rules! project_rejections {
         impl RetainsArchiveRejection for signal_flow::ArchiveRejection {
             fn retained_rejection(&self) -> $old::ArchiveRejection {
                 match self {
-                    signal_flow::ArchiveRejection::UnknownRequest => $old::ArchiveRejection::UnknownRequest,
+                    signal_flow::ArchiveRejection::UnknownRequest => {
+                        $old::ArchiveRejection::UnknownRequest
+                    }
                     signal_flow::ArchiveRejection::NotYet(hold) => {
                         $old::ArchiveRejection::NotYet(hold.retained_hold())
                     }
-                    signal_flow::ArchiveRejection::StoreRefused => $old::ArchiveRejection::StoreRefused,
+                    signal_flow::ArchiveRejection::StoreRefused => {
+                        $old::ArchiveRejection::StoreRefused
+                    }
                 }
             }
         }
 
         trait RetainsRequestRejection {
             fn retained_rejection(&self) -> $old::RequestRejection;
-            fn cancel_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+            fn cancel_rejected(
+                &self,
+            ) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
                 Ok($old::Output::CancelRejected(self.retained_rejection()))
             }
-            fn silence_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+            fn silence_rejected(
+                &self,
+            ) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
                 Ok($old::Output::SilenceRejected(self.retained_rejection()))
             }
-            fn close_request_rejected(&self) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
-                Ok($old::Output::CloseRequestRejected(self.retained_rejection()))
+            fn close_request_rejected(
+                &self,
+            ) -> Result<$old::Output, $crate::retained_ordinary::ProjectionFailure> {
+                Ok($old::Output::CloseRequestRejected(
+                    self.retained_rejection(),
+                ))
             }
         }
 
         impl RetainsRequestRejection for signal_flow::RequestRejection {
             fn retained_rejection(&self) -> $old::RequestRejection {
                 match self {
-                    signal_flow::RequestRejection::UnknownRequest => $old::RequestRejection::UnknownRequest,
+                    signal_flow::RequestRejection::UnknownRequest => {
+                        $old::RequestRejection::UnknownRequest
+                    }
                     signal_flow::RequestRejection::NotYet(hold) => {
                         $old::RequestRejection::NotYet(hold.retained_hold())
                     }
                     signal_flow::RequestRejection::Closed => $old::RequestRejection::Closed,
                     signal_flow::RequestRejection::NotTask => $old::RequestRejection::NotTask,
-                    signal_flow::RequestRejection::StoreRefused => $old::RequestRejection::StoreRefused,
+                    signal_flow::RequestRejection::StoreRefused => {
+                        $old::RequestRejection::StoreRefused
+                    }
                 }
             }
         }
@@ -188,7 +218,9 @@ impl<Old, T: ProjectsToOld<Old>> ProjectsToOld<Vec<Old>> for Vec<T> {
 
 impl<Old, T: ProjectsToOld<Old>> ProjectsToOld<Option<Old>> for Option<T> {
     fn to_old(&self) -> Result<Option<Old>, ProjectionFailure> {
-        self.as_ref().map(<T as ProjectsToOld<Old>>::to_old).transpose()
+        self.as_ref()
+            .map(<T as ProjectsToOld<Old>>::to_old)
+            .transpose()
     }
 }
 

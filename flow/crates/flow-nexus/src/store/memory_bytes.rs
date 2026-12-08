@@ -617,9 +617,7 @@ mod tests {
                 lease_step: frozen_step,
             }
             .archives_alike(&generated::PaneLease {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
-                    "delivery-1".into(),
-                ),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("delivery-1".into()),
                 flow_id: signal_flow::FlowId("flow-1".into()),
                 herdr_pane_id: signal_flow::HerdrPaneId("pane-7".into()),
                 lease_step: step,
@@ -667,9 +665,7 @@ mod tests {
     #[test]
     fn queue_delivery_records_archive_as_they_did() {
         use crate::generated::memory as generated;
-        use crate::store::archived_layouts::{
-            QueueDeliveryAttemptV10, QueueDeliveryPhaseV10,
-        };
+        use crate::store::archived_layouts::{QueueDeliveryAttemptV10, QueueDeliveryPhaseV10};
         use meta_signal_flow::QueueEvidence;
         for (frozen_state, state) in [
             (

@@ -939,7 +939,9 @@ fn every_end_of_the_successor_reassigns_what_it_owed() {
                     .nexus
                     .dispatch_meta(meta_signal_flow::Input::TypeMessage(
                         meta_signal_flow::DeliveryRequest {
-                            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("to-the-gone-pane".into()),
+                            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                                "to-the-gone-pane".into(),
+                            ),
                             flow_id: FlowId(SUCCESSOR.into()),
                             message: super::middle_abrupt("are you there"),
                         },
@@ -1398,15 +1400,12 @@ fn delivery_to_a_new_successor_is_never_held_by_a_predecessor_reap() {
             world.fixture.nexus.dispatch_gate.try_lock().is_ok(),
             "{point}: the gate is free while the worker waits"
         );
-        let sent = world
-            .fixture
-            .nexus
-            .dispatch(super::send_input(
-                &world.address(),
-                signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(format!(
-                    "at {point}"
-                ))),
-            ));
+        let sent = world.fixture.nexus.dispatch(super::send_input(
+            &world.address(),
+            signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(format!(
+                "at {point}"
+            ))),
+        ));
         assert!(matches!(sent, Output::SendAccepted(_)), "{point}: {sent:?}");
     };
     with_supervisor(&world.fixture, || {

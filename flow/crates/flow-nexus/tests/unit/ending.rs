@@ -9,13 +9,13 @@ use super::waking::{CLAUDE_SEAT, CLAUDE_SESSION, address, claude_agent, claude_s
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
 use crate::Dispatches;
 use crate::reporting::RecordsReports;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{NamesLiveFlow, ReadsFlowRows};
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use signal_flow::{Event, FlowLifecycle, Model, Output, Report_Data};
-use flow_ethos::Metaflow;
 use std::fs;
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 /// The session the harness goes on in after /clear.
 const CLEARED_SUCCESSOR_SESSION: &str = "c1a0de00-0000-4000-8000-000000000002";
@@ -120,26 +120,34 @@ fn after_close_the_flow_s_pane_is_closed() {
 fn declare_secondary(fixture: &NexusFixture, continuity: meta_signal_flow::Continuity) {
     use crate::store::ManagesMetaflowState;
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-                role: address(Model::Sol).fixture_role(),
-                effort: meta_signal_flow::Effort::Default,
-                leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option: None,
-                address: address(Model::Sol),
-                system_modules: signal_flow::SystemModules(vec![
-                    signal_flow::ModuleIdentity("spirit:core:0".into()),
-                    signal_flow::ModuleIdentity("intent:flow:0".into()),
-                ]),
-                prompt_modules: signal_flow::PromptModules(vec![]),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set: signal_flow::ToolSet::Default,
-                continuity,
-                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                purpose: meta_signal_flow::Purpose(String::new()),
-                records: meta_signal_flow::Records(vec![]),
-            }];
-    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        role: address(Model::Sol).fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: None,
+        address: address(Model::Sol),
+        system_modules: signal_flow::SystemModules(vec![
+            signal_flow::ModuleIdentity("spirit:core:0".into()),
+            signal_flow::ModuleIdentity("intent:flow:0".into()),
+        ]),
+        prompt_modules: signal_flow::PromptModules(vec![]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
         .expect("fixture names are registered");
-    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(
+            declarations,
+        ))
         .expect("metaflow declared");
 }
 

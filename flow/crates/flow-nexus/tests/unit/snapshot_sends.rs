@@ -84,9 +84,10 @@ fn snapshot_sends_is_a_cursor_filtered_public_snapshot_and_then_eof() {
             && row.message_sender == flow_ethos::MessageSender::Addressed(sender.clone())
     }));
 
-    let Output::SendsSnapshotted(after_first) =
-        snapshot_over_socket(&fixture, Some(signal_flow::DeliveryCursor(first.delivery_id.0)))
-    else {
+    let Output::SendsSnapshotted(after_first) = snapshot_over_socket(
+        &fixture,
+        Some(signal_flow::DeliveryCursor(first.delivery_id.0)),
+    ) else {
         panic!("cursor snapshot answers SendsSnapshotted")
     };
     assert_eq!(

@@ -2,17 +2,17 @@
 //! task, and to no one else. No model is chosen by rank, and nothing a
 //! reminder queues is a task of its own: no reminder follows a reminder.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::NexusFixture;
 use crate::reminding::RemindsCallers;
 use crate::store::ManagesMetaflowState;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::queue_delivery::AccountsQueueDelivery;
 use crate::store::reminder::{RecordsReminders, TASK_REMINDERS};
+use flow_ethos::Metaflow;
 use flow_ethos::{Address, Aspect, Model, Request};
 use signal_flow::{Message, PrivateSendResponse, QueueEntry, SentBy};
-use flow_ethos::Metaflow;
 
 fn at(aspect: Aspect, topic: &str, model: Model) -> Address {
     Address {
@@ -366,7 +366,12 @@ fn a_task_a_seat_sent_itself_is_reminded_once_with_no_loop() {
         panic!("the task is admitted")
     };
     let key = acceptance.delivery_id;
-    let mut reminder = fixture.nexus.store.reminder(&key.record_key()).unwrap().unwrap();
+    let mut reminder = fixture
+        .nexus
+        .store
+        .reminder(&key.record_key())
+        .unwrap()
+        .unwrap();
     reminder.sent = crate::generated::memory::Sent(TASK_REMINDERS - 1);
     reminder.due_option = Some(crate::generated::memory::Due(0));
     fixture.nexus.store.hold_reminder(reminder).unwrap();

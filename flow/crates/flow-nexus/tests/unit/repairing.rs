@@ -13,15 +13,16 @@ use crate::store::metaflow::{MutatesMetaflows, SeedsMetaflow, SleepsMetaflows};
 use crate::store::{ManagesMetaflowState, ReadsFlowRoles, ReadsFlowRows, RegistersFlowIdentity};
 use crate::waking::HoldsWakingMetaflows;
 use crate::{Dispatches, DispatchesSerially};
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use meta_signal_flow::{
     Input as MetaQuery, Output as MetaResponse, Rebind_Data, RebindRejected_Data, Rebinding,
     VisibleAttempt, Withdraw_Data, WithdrawRejected_Data,
 };
 use signal_flow::{
-    Address, Aspect, DeliveryState, HerdrRoute, HerdrRouteSelection, Lock_Data, Message, Model, Output, QueueEntry, Request, SentBy,
+    Address, Aspect, DeliveryState, HerdrRoute, HerdrRouteSelection, Lock_Data, Message, Model,
+    Output, QueueEntry, Request, SentBy,
 };
-use flow_ethos::Metaflow;
 use std::fs;
 
 fn seat_address() -> Address {
@@ -90,7 +91,10 @@ fn herdr_closed_anything(fixture: &NexusFixture) -> bool {
 #[test]
 fn inspect_answers_the_metaflow_whole() {
     let fixture = NexusFixture::new();
-    awake_seat(&fixture, vec![entry("inspect-1", 101), entry("inspect-2", 102)]);
+    awake_seat(
+        &fixture,
+        vec![entry("inspect-1", 101), entry("inspect-2", 102)],
+    );
     let sender = Address {
         aspect: Aspect::Psyche,
         topic: flow_ethos::Topic("core".into()),
@@ -393,7 +397,10 @@ fn rebind_flow_makes_another_flow_current() {
         metaflow.past,
         flow_ethos::Past(vec![flow_ethos::FlowId(CLAUDE_SEAT.to_owned())])
     );
-    assert_eq!(metaflow.queue, flow_ethos::Queue(vec![entry("rebind-1", 103)]));
+    assert_eq!(
+        metaflow.queue,
+        flow_ethos::Queue(vec![entry("rebind-1", 103)])
+    );
     assert!(!herdr_closed_anything(&fixture));
     assert!(fixture.typed().is_none());
 

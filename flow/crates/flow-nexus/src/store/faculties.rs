@@ -488,9 +488,7 @@ impl ChecksDeclaredNames for FlowStore {
                     return Err(ConfigureRefusal::NameDiffers(
                         meta_signal_flow::DeclaredNameDiffers {
                             address: declaration.address.clone(),
-                            declared_name: meta_signal_flow::DeclaredName(
-                                declaration.role.clone(),
-                            ),
+                            declared_name: meta_signal_flow::DeclaredName(declaration.role.clone()),
                             held_name: meta_signal_flow::HeldName(entry.role.clone()),
                         },
                     )

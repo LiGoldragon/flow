@@ -80,21 +80,23 @@ impl ReadsInput081 for old::Input {
     fn current_input(&self) -> Result<current::Input, String> {
         use current::Input as To;
         use old::Input as From;
-        Ok(translate_variants!(self, From => To via to_current in "ordinary 0.81";
-            empty: [
-                Metaflows, ClearAll, Queues, Hot, MetaflowsWithIds,
-            ];
-            typed: [StartProfile, Replace];
-            payload: [
-                Refresh, ResolveRecipient, Stop, LaunchStatus, Observe,
-                ResolveCaller, Report, Lock, Bind, Identify, Deliver, Acknowledge, ArchiveRequest,
-                Release, Current, IdentifyThread, Send, ObserveSends, ObserveSender,
-                ObserveDeliveries, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Restart, Keep,
-                Drop, Glance, Read, Cancel, Silence, Clear, Push, Remind, Answer, CloseRequest,
-                SnapshotSends, Start, TakeDown, SendSeveral, Interrupt,
-            ];
-            absent: [];
-        ))
+        Ok(
+            translate_variants!(self, From => To via to_current in "ordinary 0.81";
+                empty: [
+                    Metaflows, ClearAll, Queues, Hot, MetaflowsWithIds,
+                ];
+                typed: [StartProfile, Replace];
+                payload: [
+                    Refresh, ResolveRecipient, Stop, LaunchStatus, Observe,
+                    ResolveCaller, Report, Lock, Bind, Identify, Deliver, Acknowledge, ArchiveRequest,
+                    Release, Current, IdentifyThread, Send, ObserveSends, ObserveSender,
+                    ObserveDeliveries, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Restart, Keep,
+                    Drop, Glance, Read, Cancel, Silence, Clear, Push, Remind, Answer, CloseRequest,
+                    SnapshotSends, Start, TakeDown, SendSeveral, Interrupt,
+                ];
+                absent: [];
+            ),
+        )
     }
 }
 

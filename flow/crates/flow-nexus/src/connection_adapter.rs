@@ -5,8 +5,8 @@
 use super::*;
 use crate::peer::NamesResolverProcess;
 use crate::sending::{
-    AdmitsOrdinarySend, AdmitsSeveralSends, AdmitsTargeted, AnswersUnadmitted,
-    AttributesMessages, CompletesAdmittedSends, MessageCaller, SendCompletion, SendWay,
+    AdmitsOrdinarySend, AdmitsSeveralSends, AdmitsTargeted, AnswersUnadmitted, AttributesMessages,
+    CompletesAdmittedSends, MessageCaller, SendCompletion, SendWay,
 };
 use crate::store::metaflow::BoundCaller;
 
@@ -149,12 +149,12 @@ impl YieldsAdmittedReply for crate::sending::BatchSend {
 impl YieldsAdmittedReply for crate::sending::SendAnswer {
     fn admitted_reply(self) -> Serving {
         let completion = match self.pending {
-            Some(pending) => Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(vec![
-                SendCompletion {
+            Some(pending) => {
+                Completion::AfterAnyWrite(PostReplyOperation::SendsAdmitted(vec![SendCompletion {
                     pending,
                     pending_answer: self._pending_answer,
-                },
-            ])),
+                }]))
+            }
             None => Completion::NoPostReplyWork,
         };
         self.response.reply(completion)
@@ -308,13 +308,17 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
             }
             Input::Send(written) => {
                 return match written.admitted(&SendWay::Send, nexus.store.as_ref()) {
-                    Ok(send) => nexus.admit_send_from(send, caller.message()).admitted_reply(),
+                    Ok(send) => nexus
+                        .admit_send_from(send, caller.message())
+                        .admitted_reply(),
                     Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
                 };
             }
             Input::Interrupt(written) => {
                 return match written.admitted(&SendWay::Interrupt, nexus.store.as_ref()) {
-                    Ok(send) => nexus.admit_send_from(send, caller.message()).admitted_reply(),
+                    Ok(send) => nexus
+                        .admit_send_from(send, caller.message())
+                        .admitted_reply(),
                     Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
                 };
             }
@@ -415,7 +419,9 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 | meta_signal_flow::Input::RemoveCallerOnly(_)
                 | meta_signal_flow::Input::Forget(_)
         ) {
-            return self.nexus.dispatch_meta_serially(envelope.input, None)
+            return self
+                .nexus
+                .dispatch_meta_serially(envelope.input, None)
                 .reply(Completion::NoPostReplyWork);
         }
         let resolver = envelope.caller.resolver(self.nexus);
@@ -631,7 +637,9 @@ impl LimitsVisitorToTaggedSend for Connection {
         match nexus.store.visitor_registration(&caller.origin.flow_id.0) {
             Ok(Some(_)) => Some(Output::Refused(signal_flow::Refusal::Unresolved)),
             Ok(None) => None,
-            Err(error) => Some(Output::Refused(signal_flow::Refusal::Store(error.to_string()))),
+            Err(error) => Some(Output::Refused(signal_flow::Refusal::Store(
+                error.to_string(),
+            ))),
         }
     }
 }
@@ -649,44 +657,65 @@ impl AdaptsDecodedConnection for Connection {
         let sender = MessageCaller::CallerOnly(caller, self.process.as_ref());
         let serving = match arrival {
             Arrival::AsWritten(send) => nexus.admit_send_from(send, sender).admitted_reply(),
-            Arrival::AsWrittenSeveral(sends) => nexus.admit_several_as_written(sends, sender).admitted_reply(),
+            Arrival::AsWrittenSeveral(sends) => nexus
+                .admit_several_as_written(sends, sender)
+                .admitted_reply(),
             Arrival::Current(Input::Send(written)) => {
                 match written.admitted(&SendWay::Send, nexus.store.as_ref()) {
                     Ok(send) => nexus.admit_send_from(send, sender).admitted_reply(),
                     Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
                 }
             }
-            Arrival::Current(Input::SendSeveral(written)) => match nexus.admit_several(written, sender) {
-                Ok(batch) => batch.admitted_reply(),
-                Err(refused) => refused.reply(Completion::NoPostReplyWork),
-            },
+            Arrival::Current(Input::SendSeveral(written)) => {
+                match nexus.admit_several(written, sender) {
+                    Ok(batch) => batch.admitted_reply(),
+                    Err(refused) => refused.reply(Completion::NoPostReplyWork),
+                }
+            }
             Arrival::Current(Input::Interrupt(written)) => {
                 match written.admitted(&SendWay::Interrupt, nexus.store.as_ref()) {
                     Ok(send) => nexus.admit_send_from(send, sender).admitted_reply(),
                     Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
                 }
             }
-            Arrival::AnswerAsWritten(request_id) => match nexus.kept_answer_for(&request_id, Some(caller)) {
-                Ok(input) => Serving::Reply(Box::new(Reply {
-                    output: ReplyOutput::AnsweredAsWritten(input),
-                    completion: Completion::NoPostReplyWork,
-                })),
-                Err(output) => output.reply(Completion::NoPostReplyWork),
-            },
-            Arrival::Current(Input::Answer(request_id)) => match nexus.kept_answer_for(&request_id, Some(caller)) {
-                Ok(input) => Output::Answered(input.reading(nexus.store.as_ref()))
-                    .reply(Completion::NoPostReplyWork),
-                Err(output) => output.reply(Completion::NoPostReplyWork),
-            },
+            Arrival::AnswerAsWritten(request_id) => {
+                match nexus.kept_answer_for(&request_id, Some(caller)) {
+                    Ok(input) => Serving::Reply(Box::new(Reply {
+                        output: ReplyOutput::AnsweredAsWritten(input),
+                        completion: Completion::NoPostReplyWork,
+                    })),
+                    Err(output) => output.reply(Completion::NoPostReplyWork),
+                }
+            }
+            Arrival::Current(Input::Answer(request_id)) => {
+                match nexus.kept_answer_for(&request_id, Some(caller)) {
+                    Ok(input) => Output::Answered(input.reading(nexus.store.as_ref()))
+                        .reply(Completion::NoPostReplyWork),
+                    Err(output) => output.reply(Completion::NoPostReplyWork),
+                }
+            }
             // Only observations that do not confer any ownership. Do not
             // send through the generic dispatcher with this caller as Origin.
-            Arrival::Current(query @ (Input::Current(_) | Input::Metaflows
-                | Input::MetaflowsWithIds | Input::Hot | Input::Queues
-                | Input::ResolveRecipient(_) | Input::LaunchStatus(_))) => {
-                let _turn = nexus.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                nexus.dispatch_from(query, Origin::Unbound).reply(Completion::NoPostReplyWork)
+            Arrival::Current(
+                query @ (Input::Current(_)
+                | Input::Metaflows
+                | Input::MetaflowsWithIds
+                | Input::Hot
+                | Input::Queues
+                | Input::ResolveRecipient(_)
+                | Input::LaunchStatus(_)),
+            ) => {
+                let _turn = nexus
+                    .dispatch_gate
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                nexus
+                    .dispatch_from(query, Origin::Unbound)
+                    .reply(Completion::NoPostReplyWork)
             }
-            _ => Output::Refused(signal_flow::Refusal::Unresolved).reply(Completion::NoPostReplyWork),
+            _ => {
+                Output::Refused(signal_flow::Refusal::Unresolved).reply(Completion::NoPostReplyWork)
+            }
         };
         self.serve_adapted(nexus, serving)
     }
@@ -737,8 +766,12 @@ impl AdaptsDecodedConnection for Connection {
         if let Some(refusal) = self.visitor_send_refusal(
             nexus,
             bound.as_ref(),
-            matches!(&arrival, Arrival::AsWritten(_) | Arrival::AsWrittenSeveral(_)
-                | Arrival::Current(Input::Send(_) | Input::SendSeveral(_))),
+            matches!(
+                &arrival,
+                Arrival::AsWritten(_)
+                    | Arrival::AsWrittenSeveral(_)
+                    | Arrival::Current(Input::Send(_) | Input::SendSeveral(_))
+            ),
         ) {
             return self.serve_adapted(nexus, refusal.reply(Completion::NoPostReplyWork));
         }

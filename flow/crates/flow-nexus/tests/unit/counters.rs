@@ -14,9 +14,9 @@ use crate::store::ManagesMetaflowState;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::SeedsMetaflow;
 use crate::store::send_outcome::RecordsSendOutcomes;
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use signal_flow::{Message, Model, Request, SendAcceptance, SentBy};
-use flow_ethos::Metaflow;
 
 fn ask(fixture: &NexusFixture, text: &str) -> String {
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
@@ -211,27 +211,22 @@ fn declared_counters_name_the_next_ids_and_a_record_ends_the_empty_store() {
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
-    let signal_flow::PrivateSendResponse::SendAccepted(SendAcceptance {
-        delivery_id,
-        ..
-    }) = fixture
-        .nexus
-        .store
-        .accept_logical_delivery(
-            &seat,
-            SentBy::Unknown,
-            flow_ethos::Delivery::Queue,
-            Message::Soft(Request::Notice("counted".into())),
-            None,
-        )
-        .expect("admission reads")
+    let signal_flow::PrivateSendResponse::SendAccepted(SendAcceptance { delivery_id, .. }) =
+        fixture
+            .nexus
+            .store
+            .accept_logical_delivery(
+                &seat,
+                SentBy::Unknown,
+                flow_ethos::Delivery::Queue,
+                Message::Soft(Request::Notice("counted".into())),
+                None,
+            )
+            .expect("admission reads")
     else {
         panic!("the request is queued")
     };
-    assert_eq!(
-        delivery_id,
-        flow_ethos::DeliveryId(130)
-    );
+    assert_eq!(delivery_id, flow_ethos::DeliveryId(130));
 
     // The logical delivery counter is the delivery cursor every lifecycle
     // event draws from: the admission took 130.

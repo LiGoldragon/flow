@@ -19,6 +19,7 @@ use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::store::ManagesMetaflowState as _;
 use crate::store::RecordsLaunchOutcome as _;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::handover::HoldsHandovers as _;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows as _};
 use flow_ethos::State;
@@ -29,7 +30,6 @@ use signal_flow::{
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 /// The handover the tests leave: markdown with a heading, non-ASCII text,
 /// blank lines, indentation and a trailing blank line, so a trimmed or
@@ -175,28 +175,34 @@ fn assert_asleep_with_its_queue(
 /// `root_option`.
 fn declare(fixture: &NexusFixture, root_option: Option<String>) {
     let declarations = vec![ConfigureMetaflow {
-            role: address(Model::Sol).fixture_role(),
-            effort: meta_signal_flow::Effort::Default,
-            leave_outs: signal_flow::LeaveOuts(Vec::new()),
-            root_option: root_option.map(meta_signal_flow::Root),
-            address: address(Model::Sol),
-            system_modules: signal_flow::SystemModules(vec![
-                signal_flow::ModuleIdentity("spirit:core:0".into()),
-                signal_flow::ModuleIdentity("intent:flow:0".into()),
-            ]),
-            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                "knowledge:main-flow:0".into(),
-            )]),
-            flow_kind: signal_flow::FlowKind::Regular,
-            tool_set: signal_flow::ToolSet::Default,
-            continuity: Continuity::Maintained,
-            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-            purpose: meta_signal_flow::Purpose(String::new()),
-            records: meta_signal_flow::Records(vec![]),
-        }];
-    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        role: address(Model::Sol).fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: root_option.map(meta_signal_flow::Root),
+        address: address(Model::Sol),
+        system_modules: signal_flow::SystemModules(vec![
+            signal_flow::ModuleIdentity("spirit:core:0".into()),
+            signal_flow::ModuleIdentity("intent:flow:0".into()),
+        ]),
+        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+            "knowledge:main-flow:0".into(),
+        )]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity: Continuity::Maintained,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
         .expect("fixture names are registered");
-    fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared");
 }
 
@@ -406,23 +412,29 @@ fn a_launch_whose_root_cannot_be_resolved_is_refused_naming_its_predecessor() {
         .profile;
     profile.model_name = flow_ethos::ModelName("claude-fixture".into());
     let declarations = vec![ConfigureMetaflow {
-            role: profile.address.fixture_role(),
-            effort: meta_signal_flow::Effort::Default,
-            leave_outs: signal_flow::LeaveOuts(Vec::new()),
-            root_option: Some(meta_signal_flow::Root(root.clone())),
-            address: profile.address.clone(),
-            system_modules: profile.system_modules.clone(),
-            prompt_modules: profile.prompt_modules.clone(),
-            flow_kind: signal_flow::FlowKind::Regular,
-            tool_set: signal_flow::ToolSet::Default,
-            continuity: Continuity::Maintained,
-            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-            purpose: meta_signal_flow::Purpose(String::new()),
-            records: meta_signal_flow::Records(vec![]),
-        }];
-    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        role: profile.address.fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: Some(meta_signal_flow::Root(root.clone())),
+        address: profile.address.clone(),
+        system_modules: profile.system_modules.clone(),
+        prompt_modules: profile.prompt_modules.clone(),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity: Continuity::Maintained,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
         .expect("fixture names are registered");
-    fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::Metaflows(declarations))
         .expect("metaflow declared");
     assert_eq!(
         fixture.nexus.perform(Operation::Compose(profile.clone())),
@@ -762,7 +774,8 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
     let register = |flow_id: &str| {
         let mut flow = fixture.node();
         flow.flow_id = flow_ethos::FlowId(flow_id.into());
-        flow.session_id = signal_flow::SessionId(format!("01a0b22c-e24f-7452-9940-644908{flow_id}"));
+        flow.session_id =
+            signal_flow::SessionId(format!("01a0b22c-e24f-7452-9940-644908{flow_id}"));
         flow.origin = signal_flow::Origin::Unbound;
         assert!(matches!(
             store.register_flow(flow).unwrap(),
@@ -773,7 +786,9 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
         assert!(store.judged_flow(flow_id).unwrap().is_some());
         use crate::registering::RegistrationPresence::{Foreign, Local};
         assert_eq!(
-            store.withdraw_if_foreign(&at, |id| Ok(if id.0 == flow_id { Foreign } else { Local })).unwrap(),
+            store
+                .withdraw_if_foreign(&at, |id| Ok(if id.0 == flow_id { Foreign } else { Local }))
+                .unwrap(),
             Foreign,
         );
         assert!(store.judged_flow(flow_id).unwrap().is_none());
@@ -1002,28 +1017,34 @@ fn one_shot_closes_without_preflighting_another_start() {
             let root = gone.path().to_string_lossy().into_owned();
             drop(gone);
             let declarations = vec![ConfigureMetaflow {
-                    role: address(Model::Sol).fixture_role(),
-                    effort: meta_signal_flow::Effort::Default,
-                    leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                    root_option: Some(meta_signal_flow::Root(root)),
-                    address: address(Model::Sol),
-                    system_modules: signal_flow::SystemModules(vec![
-                        signal_flow::ModuleIdentity("spirit:core:0".into()),
-                        signal_flow::ModuleIdentity("intent:flow:0".into()),
-                    ]),
-                    prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                        "knowledge:main-flow:0".into(),
-                    )]),
-                    flow_kind: signal_flow::FlowKind::Regular,
-                    tool_set: signal_flow::ToolSet::Default,
-                    continuity: Continuity::OneShot,
-                    refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                    purpose: meta_signal_flow::Purpose(String::new()),
-                    records: meta_signal_flow::Records(vec![]),
-                }];
-            fixture.nexus.store.configure_change(declarations.fixture_domains())
+                role: address(Model::Sol).fixture_role(),
+                effort: meta_signal_flow::Effort::Default,
+                leave_outs: signal_flow::LeaveOuts(Vec::new()),
+                root_option: Some(meta_signal_flow::Root(root)),
+                address: address(Model::Sol),
+                system_modules: signal_flow::SystemModules(vec![
+                    signal_flow::ModuleIdentity("spirit:core:0".into()),
+                    signal_flow::ModuleIdentity("intent:flow:0".into()),
+                ]),
+                prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+                    "knowledge:main-flow:0".into(),
+                )]),
+                flow_kind: signal_flow::FlowKind::Regular,
+                tool_set: signal_flow::ToolSet::Default,
+                continuity: Continuity::OneShot,
+                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+                purpose: meta_signal_flow::Purpose(String::new()),
+                records: meta_signal_flow::Records(vec![]),
+            }];
+            fixture
+                .nexus
+                .store
+                .configure_change(declarations.fixture_domains())
                 .expect("fixture names are registered");
-            fixture.nexus.store.configure_change(ConfigurationChange::Metaflows(declarations))
+            fixture
+                .nexus
+                .store
+                .configure_change(ConfigurationChange::Metaflows(declarations))
                 .expect("metaflow declared");
         } else {
             leave(

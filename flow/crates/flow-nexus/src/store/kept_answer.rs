@@ -4,16 +4,16 @@
 //! to: its answer is kept with it, the request closed in the same commit,
 //! and `Answer` reads it by the request's id.
 
-use super::delivery_record_key::KeysDeliveryRecord;
 use super::caller_only::RecognizesCallerOnly;
+use super::delivery_record_key::KeysDeliveryRecord;
 use super::logical_delivery::{MintsRequestIds, NamesDelivery, RequestClosure, RequestIdBinding};
 use super::queue_delivery::AccountsQueueDelivery;
 use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, StoreError};
 pub(crate) use crate::generated::memory::KeptAnswer;
 use sema_engine::{
-    EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey, SchemaHash,
-    AtomicCommit, TableDescriptor, TableName,
+    AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
+    SchemaHash, TableDescriptor, TableName,
 };
 use signal_flow::{Address, Message, Request, RequestId, SendableMessage, SentBy};
 
@@ -86,7 +86,8 @@ impl RoutesAnswers for FlowStore {
     fn answers_pull_only(&self, message: &SendableMessage) -> Result<bool, StoreError> {
         use signal_flow::SendableRequest;
         let request = match message {
-            SendableMessage::HardAbrupt(request) | SendableMessage::MiddleAbrupt(request)
+            SendableMessage::HardAbrupt(request)
+            | SendableMessage::MiddleAbrupt(request)
             | SendableMessage::Soft(request) => request,
         };
         let id = match request {
@@ -137,7 +138,8 @@ impl RoutesAnswers for FlowStore {
             .write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let commit = self.stage_kept_answer(self.engine.begin_atomic_commit(), binding, answerer, answer)?;
+        let commit =
+            self.stage_kept_answer(self.engine.begin_atomic_commit(), binding, answerer, answer)?;
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(())

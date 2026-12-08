@@ -12,7 +12,6 @@
 //! its own effects after interruption; this is not permission to create a
 //! new seat from a queued request or an ended predecessor.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::RunningNexus;
 use crate::assignment_authority::{
     EffectAuthority, OrdersAssignmentEffects, StewardsAddressAuthority,
@@ -38,6 +37,7 @@ use crate::store::NamesConfiguredModel;
 use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::context::JudgesThreshold;
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::effort_configuration::ReadsEffort;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
@@ -60,12 +60,12 @@ use crate::store::pending_reap::RecordsPendingReaps;
 use crate::store::queue_delivery::{AccountsQueueDelivery, RequestState};
 use crate::store::successor::{OwesSuccessors, ReadsContinuity, SuccessionCause, SuccessorIntent};
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
+use flow_ethos::Metaflow;
 use meta_signal_flow::Continuity;
 use signal_flow::{
     Address, DeliveryId, FlowId, FlowNode, HarnessKind, HerdrRouteSelection, LaunchProfile,
     NativePrompt, Origin, Output, QueueEntry,
 };
-use flow_ethos::Metaflow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
 
@@ -820,7 +820,10 @@ pub(crate) enum SimplifiedAnswer {
     /// The seat owes no answer.
     NoneOwed,
     /// The answer to `input` was queued to `recipient`, its binding complete.
-    Queued { input: DeliveryId, recipient: Address },
+    Queued {
+        input: DeliveryId,
+        recipient: Address,
+    },
     /// The caller-only origin pulls this answer; there is no seat to wake.
     Kept { input: DeliveryId },
     /// The bound input is not yet Delivered.
@@ -886,7 +889,9 @@ impl QueuesSimplifiedAnswers for RunningNexus {
             &receipt.native_prompt_id.0,
             &answer,
         ) {
-            Ok(Some(crate::store::logical_delivery::SimplifiedReplyDestination::Queued(recipient))) => {
+            Ok(Some(crate::store::logical_delivery::SimplifiedReplyDestination::Queued(
+                recipient,
+            ))) => {
                 self.defer_wake(recipient.clone());
                 SimplifiedAnswer::Queued { input, recipient }
             }
@@ -1315,7 +1320,9 @@ impl SleepsAndWakesSeats for RunningNexus {
                 use crate::store::down::RecordsDown;
                 // The native rest was observed; any refresh, restart, or
                 // OneShot close it could cause is a new effect here.
-                match self.observes_foreign_flow(&metaflow.address, &flow_ethos::FlowId(flow_id.into())) {
+                match self
+                    .observes_foreign_flow(&metaflow.address, &flow_ethos::FlowId(flow_id.into()))
+                {
                     Ok(false) => {}
                     Ok(true) => return AtStop::Kept(KeptAtStop::NotAwake),
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
@@ -2804,7 +2811,14 @@ impl DrainsHeldSeats for RunningNexus {
             ) {
                 return Outcome::Failed(Failed_Data::StoreRefused);
             }
-            (flow_id, node, cohort, typing_idempotency_key, digest, request)
+            (
+                flow_id,
+                node,
+                cohort,
+                typing_idempotency_key,
+                digest,
+                request,
+            )
         };
         let state = match self.deliver_while_waking(request, lease) {
             meta_signal_flow::Output::MessageTyped(delivery) => {
@@ -3586,13 +3600,17 @@ impl ResumesReleasedPermaflow for RunningNexus {
 pub(crate) trait ParksForgetBinding {
     /// The caller holds dispatch from exact FlowId lookup through commit.
     fn park_forget_binding(
-        &self, address: &Address, id: &signal_flow::FlowId,
+        &self,
+        address: &Address,
+        id: &signal_flow::FlowId,
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output>;
 }
 
 impl ParksForgetBinding for RunningNexus {
     fn park_forget_binding(
-        &self, address: &Address, id: &signal_flow::FlowId,
+        &self,
+        address: &Address,
+        id: &signal_flow::FlowId,
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
         use crate::assignment_authority::OrdersAssignmentEffects;
         use crate::store::unregistration::{ParkResult, ParksUnregisteredSeats};
@@ -3605,11 +3623,14 @@ impl ParksForgetBinding for RunningNexus {
         if effects.contains_key(address) {
             return Err(busy());
         }
-        match self.store.effect_epochs.when_unassigned(address, || {
-            self.store.park_forget_binding(address, id)
-        }).ok_or_else(busy)?
-            .map_err(|error| Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string()))))?
-        {
+        match self
+            .store
+            .effect_epochs
+            .when_unassigned(address, || self.store.park_forget_binding(address, id))
+            .ok_or_else(busy)?
+            .map_err(|error| {
+                Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
+            })? {
             ParkResult::Parked => Ok(id.clone()),
             ParkResult::NotCurrent => Err(Output::Refused(Refused_Data::UnknownFlow(id.clone()))),
             ParkResult::Competing => Err(busy()),

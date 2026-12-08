@@ -666,9 +666,9 @@ fn a_registered_address_process_is_answered_as_any_caller() {
     use crate::store::handover::HoldsHandovers;
     use crate::store::metaflow::SeedsMetaflow;
     use crate::store::{ReadsFlowRows, RegistersFlowIdentity};
+    use flow_ethos::Metaflow;
     use flow_ethos::State;
     use signal_flow::{FlowLifecycle, HarnessKind, Input, Origin, Section, SentBy};
-    use flow_ethos::Metaflow;
 
     let fixture = NexusFixture::new();
     let address = super::waking::address(Model::Terra);

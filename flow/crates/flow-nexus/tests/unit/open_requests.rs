@@ -5,7 +5,6 @@
 //! after one line naming the predecessor, and the same Result or Done
 //! answers it. A Task's minutes keep running across the refresh.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::NexusFixture;
 use super::waking::{
     FreshWorld, ReadsFreshWorld, WORKING_CODEX_THREAD, WakesFreshClaude, address,
@@ -15,6 +14,7 @@ use crate::Dispatches;
 use crate::handover::FramesOpenRequests;
 use crate::store::FlowStore;
 use crate::store::RecordsLaunchOutcome as _;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::{HoldsOpenRequests, RecordsLogicalDeliveries};
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::reminder::RecordsReminders;
@@ -378,7 +378,10 @@ fn a_closed_request_is_not_carried_to_the_successors_first_prompt() {
         .expect("the successor's first turn");
     let line = FlowId("abc123".into()).open_requests_line();
     assert!(
-        first.ends_with(&format!("{HANDOVER}\n\n{line}\n{}", super::prompt_of(&open))),
+        first.ends_with(&format!(
+            "{HANDOVER}\n\n{line}\n{}",
+            super::prompt_of(&open)
+        )),
         "the open Question alone follows the handover: {first}"
     );
     assert!(

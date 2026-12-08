@@ -157,12 +157,12 @@ impl BecomesCurrent for ordinary_0_81::StartRejection {
             // The old refusal is an enum of one variant over its payload; the
             // current one is that payload as a struct, so it is built field by
             // field, each field of a declaration the two pins share.
-            Then::ToolCatalogRefused(ordinary_0_81::ToolCatalogRefusal::Unenforceable(
-                refusal,
-            )) => Now::ToolCatalogRefused(current::ToolCatalogRefusal {
-                harness_kind: cross!(&refusal.harness_kind),
-                tool_catalog_observation: cross!(&refusal.tool_catalog_observation),
-            }),
+            Then::ToolCatalogRefused(ordinary_0_81::ToolCatalogRefusal::Unenforceable(refusal)) => {
+                Now::ToolCatalogRefused(current::ToolCatalogRefusal {
+                    harness_kind: cross!(&refusal.harness_kind),
+                    tool_catalog_observation: cross!(&refusal.tool_catalog_observation),
+                })
+            }
             Then::ParkedLaunchDropped => Now::ParkedLaunchDropped,
             Then::StartRequired => Now::StartRequired,
         })

@@ -2,7 +2,6 @@
 //! work stays durable until native history receipts it; a down address is
 //! never started by that work.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
 use crate::composition::ComposesLaunch;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
@@ -15,6 +14,7 @@ use crate::reporting::RecordsReports;
 use crate::store::ManagesMetaflowState;
 use crate::store::context::RecordsContextSize;
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::{RecordsLogicalDeliveries, RecordsQueueWrites};
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{
@@ -25,13 +25,13 @@ use crate::waking::{
     AtStop, HoldsWakingMetaflows, IdentifiesWakingLease, KeptAtStop, PerformsWakeAndDrain,
     SleepsAndWakesSeats,
 };
+use flow_ethos::Metaflow;
 use flow_ethos::{Delivery, State};
 use signal_flow::{
     Address, Aspect, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind,
     HerdrRoute, HerdrRouteSelection, LaunchProfile, Message, Model, NativeLaunchBinding,
     NativeLaunchIntent, Origin, QueueEntry, Request, SentBy,
 };
-use flow_ethos::Metaflow;
 use std::fs;
 
 pub(super) fn address(model: Model) -> Address {
@@ -128,31 +128,39 @@ fn maintain_at_root(
     with_prompt: bool,
 ) {
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-                role: address.fixture_role(),
-                effort: meta_signal_flow::Effort::Default,
-                leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option,
-                address,
-                system_modules: signal_flow::SystemModules(vec![
-                    signal_flow::ModuleIdentity("spirit:core:0".into()),
-                    signal_flow::ModuleIdentity("intent:flow:0".into()),
-                ]),
-                prompt_modules: signal_flow::PromptModules(
-                    with_prompt
-                        .then(|| signal_flow::ModuleIdentity("knowledge:main-flow:0".into()))
-                        .into_iter()
-                        .collect(),
-                ),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::Maintained,
-                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                purpose: meta_signal_flow::Purpose(String::new()),
-                records: meta_signal_flow::Records(vec![]),
-            }];
-    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        role: address.fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option,
+        address,
+        system_modules: signal_flow::SystemModules(vec![
+            signal_flow::ModuleIdentity("spirit:core:0".into()),
+            signal_flow::ModuleIdentity("intent:flow:0".into()),
+        ]),
+        prompt_modules: signal_flow::PromptModules(
+            with_prompt
+                .then(|| signal_flow::ModuleIdentity("knowledge:main-flow:0".into()))
+                .into_iter()
+                .collect(),
+        ),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity: meta_signal_flow::Continuity::Maintained,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
         .expect("fixture names are registered");
-    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(
+            declarations,
+        ))
         .expect("metaflow declared Maintained");
 }
 
@@ -160,26 +168,29 @@ fn maintain_at_root(
 /// beside every other declaration.
 pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
     let declaration = meta_signal_flow::ConfigureMetaflow {
-                role: address.fixture_role(),
-                effort: meta_signal_flow::Effort::Default,
-                leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option: None,
-                address,
-                system_modules: signal_flow::SystemModules(vec![
-                    signal_flow::ModuleIdentity("spirit:core:0".into()),
-                    signal_flow::ModuleIdentity("intent:flow:0".into()),
-                ]),
-                prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                    "knowledge:main-flow:0".into(),
-                )]),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::OneShot,
-                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                purpose: meta_signal_flow::Purpose(String::new()),
-                records: meta_signal_flow::Records(vec![]),
-            };
-    fixture.nexus.store.configure_change(std::slice::from_ref(&declaration).fixture_domains())
+        role: address.fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: None,
+        address,
+        system_modules: signal_flow::SystemModules(vec![
+            signal_flow::ModuleIdentity("spirit:core:0".into()),
+            signal_flow::ModuleIdentity("intent:flow:0".into()),
+        ]),
+        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+            "knowledge:main-flow:0".into(),
+        )]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity: meta_signal_flow::Continuity::OneShot,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    };
+    fixture
+        .nexus
+        .store
+        .configure_change(std::slice::from_ref(&declaration).fixture_domains())
         .expect("fixture names are registered");
     fixture
         .nexus
@@ -202,29 +213,32 @@ pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) 
         return;
     }
     let declaration = meta_signal_flow::ConfigureMetaflow {
-                role: profile.address.fixture_role(),
-                effort: meta_signal_flow::Effort::Default,
-                leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option: None,
-                address: profile.address.clone(),
-                system_modules: profile.system_modules.clone(),
-                prompt_modules: profile.prompt_modules.clone(),
-                flow_kind: profile.flow_kind.clone(),
-                // The launch-of-record fixture preserves the historical
-                // explicit empty set required by its stored zero-part intent.
-                // Fresh Simplified behavior is exercised with Default; exact
-                // explicit Claude denial has separate Start/Restart tests.
-                tool_set: if profile.flow_kind == signal_flow::FlowKind::Simplified {
-                    signal_flow::ToolSet::Default
-                } else {
-                    profile.tool_set.clone()
-                },
-                continuity: meta_signal_flow::Continuity::OneShot,
-                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                purpose: meta_signal_flow::Purpose(String::new()),
-                records: meta_signal_flow::Records(vec![]),
-            };
-    fixture.nexus.store.configure_change(std::slice::from_ref(&declaration).fixture_domains())
+        role: profile.address.fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: None,
+        address: profile.address.clone(),
+        system_modules: profile.system_modules.clone(),
+        prompt_modules: profile.prompt_modules.clone(),
+        flow_kind: profile.flow_kind.clone(),
+        // The launch-of-record fixture preserves the historical
+        // explicit empty set required by its stored zero-part intent.
+        // Fresh Simplified behavior is exercised with Default; exact
+        // explicit Claude denial has separate Start/Restart tests.
+        tool_set: if profile.flow_kind == signal_flow::FlowKind::Simplified {
+            signal_flow::ToolSet::Default
+        } else {
+            profile.tool_set.clone()
+        },
+        continuity: meta_signal_flow::Continuity::OneShot,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    };
+    fixture
+        .nexus
+        .store
+        .configure_change(std::slice::from_ref(&declaration).fixture_domains())
         .expect("fixture names are registered");
     fixture
         .nexus
@@ -2283,7 +2297,9 @@ fn a_crash_after_the_exact_pane_lease_is_uncertain_and_never_retypes_the_dry_bat
         .nexus
         .store
         .record_lease_step(PaneLease {
-            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(accepted.delivery_id.record_key()),
+            typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                accepted.delivery_id.record_key(),
+            ),
             flow_id: started.flow_id.clone(),
             herdr_pane_id: route.herdr_pane_id,
             lease_step: LeaseStep::Acquired,
@@ -2351,7 +2367,9 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
         .store
         .bind_simplified_reply(SimplifiedReplyBinding {
             flow_id: flow_ethos::FlowId("abc123".into()),
-            input_delivery_id: crate::generated::memory::InputDeliveryId(flow_ethos::DeliveryId(101)),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(flow_ethos::DeliveryId(
+                101,
+            )),
             source: crate::generated::memory::Source(at.clone()),
             recipient: crate::generated::memory::Recipient(Address {
                 aspect: Aspect::Mind,
@@ -2450,7 +2468,9 @@ fn a_direct_send_acceptance_reads_its_delivery_id_as_the_old_cursor() {
         .store
         .bind_simplified_reply(SimplifiedReplyBinding {
             flow_id: flow_ethos::FlowId("abc123".into()),
-            input_delivery_id: crate::generated::memory::InputDeliveryId(flow_ethos::DeliveryId(101)),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(flow_ethos::DeliveryId(
+                101,
+            )),
             source: crate::generated::memory::Source(at.clone()),
             recipient: crate::generated::memory::Recipient(Address {
                 aspect: Aspect::Mind,
@@ -4626,10 +4646,12 @@ fn take_down_custody(fixture: &NexusFixture, at: &Address, flow: &str) -> String
     let nexus = &fixture.nexus;
     let store = &nexus.store;
     let node = store.flow_node(flow).ok().flatten();
-    let route = node.as_ref().and_then(|node| match &node.herdr_route_selection {
-        HerdrRouteSelection::Available(route) => Some(route.clone()),
-        _ => None,
-    });
+    let route = node
+        .as_ref()
+        .and_then(|node| match &node.herdr_route_selection {
+            HerdrRouteSelection::Available(route) => Some(route.clone()),
+            _ => None,
+        });
     let shown = match (&node, &route) {
         (Some(node), Some(route)) => Some(nexus.herdr.harness_process(route, &node.session_id.0)),
         _ => None,
@@ -4649,10 +4671,18 @@ fn take_down_custody(fixture: &NexusFixture, at: &Address, flow: &str) -> String
         store.down_has_competing_launch(at).ok(),
         store.address_hold(flow).ok().map(|hold| hold.is_some()),
         store.down(at).ok().map(|down| down.is_some()),
-        store.metaflow(at).ok().flatten().map(|metaflow| metaflow.state),
+        store
+            .metaflow(at)
+            .ok()
+            .flatten()
+            .map(|metaflow| metaflow.state),
         node.as_ref().map(|node| node.session_id.0.clone()),
         node.as_ref().map(|node| node.flow_lifecycle.clone()),
-        store.seat_birth(flow).ok().flatten().map(|birth| birth.process),
+        store
+            .seat_birth(flow)
+            .ok()
+            .flatten()
+            .map(|birth| birth.process),
         store.bound_process(at).ok().flatten(),
         node.as_ref().map(|node| nexus.herdr.pane_presence(node)),
     )
@@ -4727,9 +4757,9 @@ fn declare_live_codex_servers(fixture: &NexusFixture) {
 fn a_codex_thread_moves_to_the_second_server_and_back() {
     use super::send_tool::ReadsClientFrames;
     use crate::Dispatches;
+    use crate::codex::CodexPlacement;
     use crate::herdr::ConfiguresHerdrCli;
     use crate::store::codex_server_pin::ReadsCodexPlacement;
-    use crate::codex::CodexPlacement;
     use flow_ethos::CodexServer;
     use signal_flow::{Input, Output};
     let mut fixture = NexusFixture::new();
@@ -4760,19 +4790,30 @@ fn a_codex_thread_moves_to_the_second_server_and_back() {
         path: second_app_server.clone(),
     }
     .install(
-        &fs::read_to_string(root.join("fresh-codex")).unwrap().replace(
-            &first_state.display().to_string(),
-            &second_state.display().to_string(),
-        ),
+        &fs::read_to_string(root.join("fresh-codex"))
+            .unwrap()
+            .replace(
+                &first_state.display().to_string(),
+                &second_state.display().to_string(),
+            ),
     );
-    let second_socket = root.join("second-codex.sock").to_string_lossy().into_owned();
+    let second_socket = root
+        .join("second-codex.sock")
+        .to_string_lossy()
+        .into_owned();
     {
         let endpoints = fixture.nexus.codex_endpoints.edit();
         endpoints.next.client_path = second_app_server;
         endpoints.next.socket = second_socket.clone();
         endpoints.next.model_names = endpoints.stable.model_names.clone();
     }
-    let first_socket = fixture.nexus.codex_endpoints.current().stable.socket.clone();
+    let first_socket = fixture
+        .nexus
+        .codex_endpoints
+        .current()
+        .stable
+        .socket
+        .clone();
     let endpoints = (*fixture.nexus.codex_endpoints.current()).clone();
     let herdr = std::mem::replace(
         &mut fixture.nexus.herdr,
@@ -8514,28 +8555,36 @@ fn a_start_starts_no_other_models_seat_first() {
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
     let world = fixture.fresh_claude_world();
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-                role: address(Model::Sol).fixture_role(),
-                effort: meta_signal_flow::Effort::Default,
-                leave_outs: signal_flow::LeaveOuts(Vec::new()),
-                root_option: None,
-                address: address(Model::Sol),
-                system_modules: signal_flow::SystemModules(vec![
-                    signal_flow::ModuleIdentity("spirit:core:0".into()),
-                    signal_flow::ModuleIdentity("intent:flow:0".into()),
-                ]),
-                prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
-                    "knowledge:main-flow:0".into(),
-                )]),
-                flow_kind: signal_flow::FlowKind::Regular,
-                tool_set: signal_flow::ToolSet::Default,
-                continuity: meta_signal_flow::Continuity::OneShot,
-                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                purpose: meta_signal_flow::Purpose(String::new()),
-                records: meta_signal_flow::Records(vec![]),
-            }];
-    fixture.nexus.store.configure_change(declarations.fixture_domains())
+        role: address(Model::Sol).fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: None,
+        address: address(Model::Sol),
+        system_modules: signal_flow::SystemModules(vec![
+            signal_flow::ModuleIdentity("spirit:core:0".into()),
+            signal_flow::ModuleIdentity("intent:flow:0".into()),
+        ]),
+        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+            "knowledge:main-flow:0".into(),
+        )]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: signal_flow::ToolSet::Default,
+        continuity: meta_signal_flow::Continuity::OneShot,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    }];
+    fixture
+        .nexus
+        .store
+        .configure_change(declarations.fixture_domains())
         .expect("fixture names are registered");
-    fixture.nexus.store.configure_change(meta_signal_flow::ConfigurationChange::Metaflows(declarations))
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::Metaflows(
+            declarations,
+        ))
         .expect("the Sol metaflow is declared");
     let mut primary = crate::composition::tests::fixture_profile();
     primary.launch_request_id = signal_flow::LaunchRequestId("primary-request".into());
@@ -8744,9 +8793,7 @@ fn a_simplified_answer_uses_bound_transcript_b_and_never_hook_a() {
         .store
         .bind_simplified_reply(SimplifiedReplyBinding {
             flow_id: flow_ethos::FlowId("abc123".into()),
-            input_delivery_id: crate::generated::memory::InputDeliveryId(
-                input.delivery_id.clone(),
-            ),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(input.delivery_id.clone()),
             source: crate::generated::memory::Source(at.clone()),
             recipient: crate::generated::memory::Recipient(sender.clone()),
             completed: crate::generated::memory::Completed(false),
@@ -10568,7 +10615,11 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
             assert_eq!(after.state, State::Asleep);
             assert!(after.queue.0.is_empty(), "owed queue was not rejected");
             assert_eq!(
-                fixture.nexus.store.queue_request_state(&queued.record_key()).unwrap(),
+                fixture
+                    .nexus
+                    .store
+                    .queue_request_state(&queued.record_key())
+                    .unwrap(),
                 Some(crate::generated::memory::RequestState::Parked)
             );
             assert!(
@@ -10802,10 +10853,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
     let store = &fixture.nexus.store;
     let queued = store.metaflow(&at).unwrap().unwrap().queue.0;
     assert_eq!(
-        queued
-            .iter()
-            .map(|q| &q.delivery_id)
-            .collect::<Vec<_>>(),
+        queued.iter().map(|q| &q.delivery_id).collect::<Vec<_>>(),
         [&first.delivery_id, &second.delivery_id]
     );
     if in_flight {
@@ -10936,9 +10984,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
             Some(RequestState::InFlight)
         );
         assert_eq!(
-            store
-                .logical_delivery_snapshot(&first.delivery_id)
-                .unwrap(),
+            store.logical_delivery_snapshot(&first.delivery_id).unwrap(),
             Some(first_before)
         );
         assert_eq!(store.successor_intent(&at).unwrap(), Some(intent.clone()));

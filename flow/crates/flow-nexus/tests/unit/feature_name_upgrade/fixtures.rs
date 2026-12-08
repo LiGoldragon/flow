@@ -122,7 +122,10 @@ pub(super) fn profiles(
     (before, now)
 }
 
-pub(crate) fn native_intent(request: &str, harness: flow_ethos::HarnessKind) -> current::NativeLaunchIntent {
+pub(crate) fn native_intent(
+    request: &str,
+    harness: flow_ethos::HarnessKind,
+) -> current::NativeLaunchIntent {
     current::NativeLaunchIntent {
         launch_request_id: current::LaunchRequestId(request.into()),
         prompt_sha256: current::PromptSha256("prompt-sha".into()),
@@ -273,9 +276,7 @@ pub(super) fn needs_workflow(out: old::LeaveOut) -> old::StartRejection {
 }
 
 pub(super) fn unknown_feature(name: &str) -> current::StartRejection {
-    current::StartRejection::LeaveOutRefused(current::LeaveOutRefusal(feature(
-        name,
-    )))
+    current::StartRejection::LeaveOutRefused(current::LeaveOutRefusal(feature(name)))
 }
 
 pub(super) fn outcome(

@@ -29,10 +29,17 @@ impl NexusFixture {
         self.deliver_to("908786", typing_idempotency_key, message)
     }
 
-    fn deliver_to(&self, flow_id: &str, typing_idempotency_key: &str, message: Message) -> MetaResponse {
+    fn deliver_to(
+        &self,
+        flow_id: &str,
+        typing_idempotency_key: &str,
+        message: Message,
+    ) -> MetaResponse {
         self.nexus
             .dispatch_meta(MetaQuery::TypeMessage(DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(typing_idempotency_key.into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    typing_idempotency_key.into(),
+                ),
                 flow_id: flow_ethos::FlowId(flow_id.into()),
                 message,
             }))
@@ -137,8 +144,8 @@ fn working_codex_recipient(
     use crate::store::RegistersFlowIdentity as _;
     use crate::store::current_seat::RecordsCurrentSeats as _;
     use crate::store::metaflow::SeedsMetaflow as _;
-    use signal_flow::{Address, Aspect, CallerIdentity, Model};
     use flow_ethos::Metaflow;
+    use signal_flow::{Address, Aspect, CallerIdentity, Model};
 
     let address = Address {
         aspect: Aspect::Mind,
@@ -1135,7 +1142,9 @@ fn a_deliver_into_a_flow_past_its_threshold_reaches_the_pane() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(meta_signal_flow::DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("delivery-past".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "delivery-past".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: middle_abrupt("one more thing"),
             })),
@@ -1146,7 +1155,9 @@ fn a_deliver_into_a_flow_past_its_threshold_reaches_the_pane() {
         fixture
             .nexus
             .dispatch_meta(MetaQuery::TypeMessage(meta_signal_flow::DeliveryRequest {
-                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("warning-past".into()),
+                typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                    "warning-past".into()
+                ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: Message::HardAbrupt(letter("warning")),
             })),
@@ -1337,7 +1348,9 @@ fn public_direct_delivery_finishes_before_a_concurrent_existing_bind() {
             let delivering = scope.spawn(move || {
                 let response = delivery_fixture.nexus.dispatch_meta_serially(
                     MetaQuery::TypeMessage(DeliveryRequest {
-                        typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey("public-serial-delivery".into()),
+                        typing_idempotency_key: meta_signal_flow::TypingIdempotencyKey(
+                            "public-serial-delivery".into(),
+                        ),
                         flow_id: flow_ethos::FlowId("908786".into()),
                         message: middle_abrupt("serialized delivery"),
                     }),

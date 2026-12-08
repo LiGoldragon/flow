@@ -176,10 +176,10 @@ impl InterruptsRunningTurns for RunningNexus {
                     &seat.flow_id.0,
                     &model.0,
                 )
-                    .and_then(|adapter| {
-                        adapter.interrupt_thread(CodexThread(node.session_id.0.clone()))
-                    })
-                    .unwrap_or_else(|error| TurnInterruption::AppServerRefused(error.to_string()))
+                .and_then(|adapter| {
+                    adapter.interrupt_thread(CodexThread(node.session_id.0.clone()))
+                })
+                .unwrap_or_else(|error| TurnInterruption::AppServerRefused(error.to_string()))
             }
         }
     }

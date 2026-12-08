@@ -59,12 +59,10 @@ impl CallsAt for ReadInput {
                 ordinary_socket_path,
                 input,
             }),
-            ReadInput::WrittenBefore(input) => {
-                FlowCall::WrittenBefore(InvocationWrittenBefore {
-                    ordinary_socket_path,
-                    input,
-                })
-            }
+            ReadInput::WrittenBefore(input) => FlowCall::WrittenBefore(InvocationWrittenBefore {
+                ordinary_socket_path,
+                input,
+            }),
         }
     }
 }

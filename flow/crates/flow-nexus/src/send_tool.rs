@@ -36,7 +36,8 @@
 use crate::assignment_authority::StewardsAddressAuthority;
 use crate::caller::NamesRootThread;
 use crate::codex::{
-    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread, SubscriptionEnd, ThreadConnection, ThreadSubscription,
+    CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread,
+    SubscriptionEnd, ThreadConnection, ThreadSubscription,
 };
 use crate::codex_turns::{
     ReadsLedgerEvents, ReadsThreadCut, SettlesRestingCodexSeats, TracksCodexTurns,
@@ -45,8 +46,8 @@ use crate::compacting::{ReadsCodexContextSignal, WatchesCompactions};
 use crate::event_wait::{NameWatch, WatchesName};
 use crate::generated::send_tool::{
     AnswersToolCall, DeclaresSendTool, HandlesSendCall, ParamsCarrying, ReadsSendArguments,
-    ReadsToolCall, SendArguments, SendCall, SendInvocation, SendKind, SendOutcome, SendWay,
-    SendRefusal, ToolCall, ToolCallCarrying, ToolCallKey, ToolName,
+    ReadsToolCall, SendArguments, SendCall, SendInvocation, SendKind, SendOutcome, SendRefusal,
+    SendWay, ToolCall, ToolCallCarrying, ToolCallKey, ToolName,
 };
 use crate::generated::turn_ledger::{LedgerEvent, ThreadStanding};
 use crate::launching::ChecksLaunchEffect;
@@ -280,10 +281,7 @@ impl ReadsSendFields for ToolCall {
 impl ReadsSendArguments for ToolCall {
     fn send_arguments(&self) -> Option<SendArguments> {
         let arguments = serde_json::from_str::<serde_json::Value>(&self.arguments.0).ok()?;
-        if !Self::only_fields(
-            &arguments,
-            &["target", "way", "kind", "body", "request"],
-        ) {
+        if !Self::only_fields(&arguments, &["target", "way", "kind", "body", "request"]) {
             return None;
         }
         let target = arguments.get("target")?;

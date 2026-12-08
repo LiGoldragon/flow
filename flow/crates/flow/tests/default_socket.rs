@@ -548,9 +548,7 @@ fn the_configured_endpoint_is_the_only_place_used() {
             Some(Output::Current(Current::Down)),
             Some("Current.Down"),
         ),
-        (
-            "Current.{ Psyche assistance Opus }", current, None, None,
-        ),
+        ("Current.{ Psyche assistance Opus }", current, None, None),
         (
             "Send.{ { Psyche assistance Opus } Notice.«configured endpoint only» }",
             send,
@@ -571,16 +569,21 @@ fn the_configured_endpoint_is_the_only_place_used() {
         std::fs::write(
             new.join("flow-incumbent.datom"),
             format!("{{ {} 1000 }}\n", old_socket.display()),
-        ).unwrap();
+        )
+        .unwrap();
         let local_socket = UnixListener::bind(new.join("flow.sock")).unwrap();
         let old_listener = UnixListener::bind(&old_socket).unwrap();
         let done = AtomicBool::new(false);
         let (observed, local_calls, old_calls) = std::thread::scope(|scope| {
             let done = &done;
             let local = scope.spawn(move || answer_current_fixture(local_socket, done, local));
-            let old = scope.spawn(move || answer_current_fixture(
-                old_listener, done, Some(Output::Current(Current::Awake(FlowId("old456".into()))))
-            ));
+            let old = scope.spawn(move || {
+                answer_current_fixture(
+                    old_listener,
+                    done,
+                    Some(Output::Current(Current::Awake(FlowId("old456".into())))),
+                )
+            });
             let observed = client(root.path(), &config, &old_socket, &[datom]);
             done.store(true, Ordering::Release);
             (observed, local.join().unwrap(), old.join().unwrap())

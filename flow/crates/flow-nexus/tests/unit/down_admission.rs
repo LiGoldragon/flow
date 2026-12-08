@@ -6,12 +6,12 @@ use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::{CarriesSignalFrames, Connection, ServesConnection};
+use flow_ethos::Metaflow;
 use flow_ethos::{Aspect, Delivery, Model, Past, Queue, State, Topic};
 use signal_flow::{
-    Address, Deliver_Data, FlowLifecycle, Input, Message, Output, Request,
-    SendableMessage, SendableRequest, SentBy,
+    Address, Deliver_Data, FlowLifecycle, Input, Message, Output, Request, SendableMessage,
+    SendableRequest, SentBy,
 };
-use flow_ethos::Metaflow;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 

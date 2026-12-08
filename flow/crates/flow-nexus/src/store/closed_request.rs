@@ -3,10 +3,11 @@
 //! in 0.60.0: a store written before holds none and is opened with it
 //! registered empty.
 
-use super::delivery_record_key::KeysClosedRequest;
 use super::FlowStore;
 #[cfg(test)]
 use super::StoreError;
+use super::delivery_record_key::KeysClosedRequest;
+use super::logical_delivery::RequestClosure;
 pub(crate) use crate::generated::memory::{ClosedRequest, Closer, RequestBinding};
 #[cfg(test)]
 use sema_engine::QueryPlan;
@@ -14,7 +15,6 @@ use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, RecordKey, SchemaHash,
     TableDescriptor, TableName,
 };
-use super::logical_delivery::RequestClosure;
 use signal_flow::RequestId;
 
 pub(super) const CLOSED_REQUEST_TABLE: &str = "flow_nexus_closed_requests";

@@ -3,7 +3,6 @@
 //! Nexus's clocks, deliveries and launches while every query still answers,
 //! and Resume takes up what is owed.
 
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use super::refreshing::refreshable_with_successor;
 use super::waking::{
     CLAUDE_SEAT, ReadsFreshWorld, WORKING_CODEX_THREAD, WakesFreshClaude, address,
@@ -15,16 +14,17 @@ use crate::Dispatches;
 use crate::generated::memory::{Cause, Transition};
 use crate::generated::overriding::{Holding, RemembersOverrides};
 use crate::reminding::RemindsCallers;
+use crate::store::delivery_record_key::KeysDeliveryRecord;
+use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::reminder::RecordsReminders;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows};
 use crate::waking::{AtStop, SleepsAndWakesSeats};
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use meta_signal_flow as meta;
 use signal_flow::{FlowLifecycle, Message, Model, PrivateSendResponse, Request, SentBy};
-use flow_ethos::Metaflow;
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 
 /// One override, an input at the root of the meta Signal, and its answer.
 fn overridden(fixture: &NexusFixture, input: meta::Input) -> meta::Output {
@@ -933,9 +933,7 @@ fn sends_at_all_priorities_are_admitted_but_never_typed_while_permaflow_held() {
             "hard".into(),
         )),
     ] {
-        let answer = fixture
-            .nexus
-            .dispatch(super::send_input(&at, message));
+        let answer = fixture.nexus.dispatch(super::send_input(&at, message));
         assert!(
             matches!(answer, signal_flow::Output::SendAccepted(_)),
             "{answer:?}"
@@ -2553,23 +2551,29 @@ fn refused_parked_launch_is_terminal_and_never_reexecuted_after_release_or_resta
         let mut profile = seat.profile;
         profile.launch_request_id = signal_flow::LaunchRequestId("refused-parked-launch".into());
         let declarations = vec![meta::ConfigureMetaflow {
-                    role: at.fixture_role(),
-                    effort: meta_signal_flow::Effort::Default,
-                    address: at.clone(),
-                    root_option: None,
-                    leave_outs: signal_flow::LeaveOuts(vec![]),
-                    system_modules: profile.system_modules.clone(),
-                    prompt_modules: profile.prompt_modules.clone(),
-                    flow_kind: profile.flow_kind.clone(),
-                    tool_set: profile.tool_set.clone(),
-                    continuity: meta::Continuity::OneShot,
-                    refresh_mode: meta_signal_flow::RefreshMode::Automatic,
-                    purpose: meta::Purpose(String::new()),
-                    records: meta::Records(vec![]),
-                }];
-        fixture.nexus.store.configure_change(declarations.fixture_domains())
+            role: at.fixture_role(),
+            effort: meta_signal_flow::Effort::Default,
+            address: at.clone(),
+            root_option: None,
+            leave_outs: signal_flow::LeaveOuts(vec![]),
+            system_modules: profile.system_modules.clone(),
+            prompt_modules: profile.prompt_modules.clone(),
+            flow_kind: profile.flow_kind.clone(),
+            tool_set: profile.tool_set.clone(),
+            continuity: meta::Continuity::OneShot,
+            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+            purpose: meta::Purpose(String::new()),
+            records: meta::Records(vec![]),
+        }];
+        fixture
+            .nexus
+            .store
+            .configure_change(declarations.fixture_domains())
             .unwrap();
-        fixture.nexus.store.configure_change(meta::ConfigurationChange::Metaflows(declarations))
+        fixture
+            .nexus
+            .store
+            .configure_change(meta::ConfigurationChange::Metaflows(declarations))
             .unwrap();
         overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
         assert!(matches!(
@@ -3317,7 +3321,10 @@ fn held_socket_admissions_survive_disconnect_and_reopen_with_the_same_receipt_id
             });
             client.greet_ordinary();
             client
-                .write_query(&super::send_input(&address, super::sendable_message(message)))
+                .write_query(&super::send_input(
+                    &address,
+                    super::sendable_message(message),
+                ))
                 .unwrap();
             let response = read_reply.then(|| client.read_response().unwrap());
             drop(client);

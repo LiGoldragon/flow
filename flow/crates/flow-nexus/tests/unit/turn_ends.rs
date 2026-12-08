@@ -15,12 +15,12 @@ use crate::reporting::RecordsReports;
 use crate::store::metaflow::SeedsMetaflow;
 use crate::store::{FlowStore, ReadsFlowRows};
 use crate::turn_ends::ObservesTurnEnds;
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use signal_flow::{
-    BackgroundTaskKind, Event, HarnessKind, HerdrRouteSelection, Input, Model,
-    NativeStop, ObserveSelection, Output, Report_Data, TurnEnd,
+    BackgroundTaskKind, Event, HarnessKind, HerdrRouteSelection, Input, Model, NativeStop,
+    ObserveSelection, Output, Report_Data, TurnEnd,
 };
-use flow_ethos::Metaflow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 

@@ -52,24 +52,26 @@ impl ProjectsInput079 for old::Input {
     fn arrival(&self) -> Result<Arrival, ProjectionFailure> {
         use current::Input as To;
         use old::Input as From;
-        Ok(Arrival::Current(project_variants!(self, From => To via to_current;
-            unit: [ClearAll, Queues, Hot];
-            typed: [
-                StartProfile, Refresh, ResolveRecipient, Stop, Replace, ResolveCaller, Report, Lock,
-                Bind, Identify, Deliver, ArchiveRequest, Release, Current, IdentifyThread,
-                ObserveSender, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Restart, Keep, Drop,
-                Glance, Read, Cancel, Silence, Clear, Push, Remind, CloseRequest, Start, TakeDown,
-            ];
-            payload: [
-                LaunchStatus, Acknowledge, ObserveSends, ObserveDeliveries, SnapshotSends,
-            ];
-            projected: [Observe.observe];
-            kept: [Send.as_written, SendSeveral.as_written, Answer.answer_as_written];
-            // The old Metaflows read, and the old Observe of the Metaflows
-            // selection, are refused: the retained contract has no answer
-            // to give them.
-            absent: [Metaflows];
-        )))
+        Ok(Arrival::Current(
+            project_variants!(self, From => To via to_current;
+                unit: [ClearAll, Queues, Hot];
+                typed: [
+                    StartProfile, Refresh, ResolveRecipient, Stop, Replace, ResolveCaller, Report, Lock,
+                    Bind, Identify, Deliver, ArchiveRequest, Release, Current, IdentifyThread,
+                    ObserveSender, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Restart, Keep, Drop,
+                    Glance, Read, Cancel, Silence, Clear, Push, Remind, CloseRequest, Start, TakeDown,
+                ];
+                payload: [
+                    LaunchStatus, Acknowledge, ObserveSends, ObserveDeliveries, SnapshotSends,
+                ];
+                projected: [Observe.observe];
+                kept: [Send.as_written, SendSeveral.as_written, Answer.answer_as_written];
+                // The old Metaflows read, and the old Observe of the Metaflows
+                // selection, are refused: the retained contract has no answer
+                // to give them.
+                absent: [Metaflows];
+            ),
+        ))
     }
 }
 
@@ -421,7 +423,9 @@ mod tests {
             old::Input::ObserveSends(Some(old::DeliveryCursor(12)))
                 .arrival()
                 .unwrap(),
-            Arrival::Current(current::Input::ObserveSends(Some(current::DeliveryCursor(12))))
+            Arrival::Current(current::Input::ObserveSends(Some(current::DeliveryCursor(
+                12
+            ))))
         );
         assert_eq!(
             old::Input::Acknowledge(vec![old::DeliverKey {
@@ -454,9 +458,7 @@ mod tests {
             old::Input::Observe(old::ObserveSelection::TurnEnds)
                 .arrival()
                 .unwrap(),
-            Arrival::Current(current::Input::Observe(
-                current::ObserveSelection::TurnEnds
-            ))
+            Arrival::Current(current::Input::Observe(current::ObserveSelection::TurnEnds))
         );
         assert_eq!(
             old::Input::Observe(old::ObserveSelection::Agent(old::FlowId("flow3".into())))
@@ -487,7 +489,9 @@ mod tests {
             old::Output::Stopped(old::FlowId("flow1".into()))
         );
         assert_eq!(
-            current::Output::Locked(current_lock()).output_079().unwrap(),
+            current::Output::Locked(current_lock())
+                .output_079()
+                .unwrap(),
             old::Output::Locked(old_lock())
         );
         assert_eq!(
@@ -673,9 +677,15 @@ mod tests {
                 }]),
                 "ListedWithIds",
             ),
-            (current::Output::MetaflowsObserved(vec![metaflow.clone()]), "MetaflowsObserved"),
-            (current::Output::MetaflowChanged(metaflow), "MetaflowChanged"),
-                    ] {
+            (
+                current::Output::MetaflowsObserved(vec![metaflow.clone()]),
+                "MetaflowsObserved",
+            ),
+            (
+                current::Output::MetaflowChanged(metaflow),
+                "MetaflowChanged",
+            ),
+        ] {
             assert!(matches!(
                 output.output_079(),
                 Err(ProjectionFailure::NoOldReply(named)) if named == variant
@@ -781,9 +791,7 @@ mod tests {
             vec![
                 current::SendRequest {
                     address: current_address("messageForm"),
-                    sendable_message: current::SendableMessage::HardAbrupt(current_notice(
-                        "first"
-                    )),
+                    sendable_message: current::SendableMessage::HardAbrupt(current_notice("first")),
                 },
                 current::SendRequest {
                     address: current_address("messageForm"),

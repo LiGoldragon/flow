@@ -6,9 +6,9 @@ use super::NexusFixture;
 use crate::Dispatches;
 use crate::observe_metaflows::ObservesMetaflows;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
+use flow_ethos::Metaflow;
 use flow_ethos::State;
 use signal_flow::{Address, Aspect, Input, Model, ObserveSelection, Output};
-use flow_ethos::Metaflow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 

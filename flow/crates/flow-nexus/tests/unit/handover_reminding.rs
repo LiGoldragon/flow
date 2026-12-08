@@ -542,9 +542,9 @@ fn runtime_discovery_warns_once_across_later_ticks_and_window_reopening() {
     use crate::store::handover::HoldsHandovers;
     use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
     use crate::store::{ManagesMetaflowState, SeedsRole};
+    use flow_ethos::Metaflow;
     use meta_signal_flow::{ConfigurationChange, ConfigureThreshold, HandoverPolicy};
     use signal_flow::{Address, Aspect, CallerIdentity, Model};
-    use flow_ethos::Metaflow;
     let fixture = NexusFixture::new();
     let address = Address {
         aspect: Aspect::Mind,
@@ -660,9 +660,9 @@ fn green_keep_preserves_the_once_only_warning_witness() {
     use crate::store::handover::{HandoverWriter, HoldsHandovers};
     use crate::store::metaflow::SeedsMetaflow;
     use crate::store::{ManagesMetaflowState, SeedsRole};
+    use flow_ethos::Metaflow;
     use meta_signal_flow::{ConfigurationChange, ConfigureThreshold, HandoverPolicy};
     use signal_flow::{Address, Aspect, CallerIdentity, Known_Data, Model, Touch};
-    use flow_ethos::Metaflow;
     let fixture = NexusFixture::new();
     let address = Address {
         aspect: Aspect::Mind,

@@ -3,8 +3,8 @@
 //! later use of the thread reads it. A launch with no pin, every launch made
 //! before this family, is placed by its model as it was then. This running
 //! family starts empty.
-use super::*;
 use super::faculties::ReadsFaculties;
+use super::*;
 use crate::codex::{
     CodexEndpoints, CodexPlacement, CodexServerUnserved, PinnedCodexEndpoint, SelectsCodexEndpoint,
 };
@@ -57,8 +57,10 @@ impl DescribesCodexServerPin for CodexServerPin {
 
 /// Where a launch or a thread runs on Codex.
 pub trait ReadsCodexPlacement: Send + Sync {
-    fn codex_placement_of_launch(&self, launch_request_id: &str)
-    -> Result<CodexPlacement, StoreError>;
+    fn codex_placement_of_launch(
+        &self,
+        launch_request_id: &str,
+    ) -> Result<CodexPlacement, StoreError>;
     /// A thread is where the launch that bound it was pinned.
     fn codex_placement_of_flow(&self, flow_id: &str) -> Result<CodexPlacement, StoreError>;
 }
@@ -90,7 +92,10 @@ impl PinsCodexLaunches for FlowStore {
             return Ok(());
         }
         let launch_request_id = &launch.launch_profile.launch_request_id;
-        if self.stored_codex_server_pin(&launch_request_id.0)?.is_some() {
+        if self
+            .stored_codex_server_pin(&launch_request_id.0)?
+            .is_some()
+        {
             return Ok(());
         }
         let configuration = self.runtime_configuration()?;

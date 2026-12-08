@@ -11,12 +11,12 @@
 use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::{OrderedLaunch, OrderedReplacement, ReplacementOrder};
+use flow_ethos::Metaflow;
 use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
 use signal_flow::{Address, LaunchAttempt, LaunchAttemptPhase};
-use flow_ethos::Metaflow;
 
 pub(super) const ORDERED_REPLACEMENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_ordered_replacements");

@@ -196,14 +196,18 @@ trait DeliversRequest {
 impl DeliversRequest for Request {
     fn delivered_request(&self, request_id: &flow_ethos::RequestId) -> DeliveredRequest {
         match self {
-            Request::Order(value) => DeliveredRequest::Order(signal_flow::DeliveredRequest_Order_Data {
-                request_id: request_id.clone(),
-                string: value.clone(),
-            }),
-            Request::Question(value) => DeliveredRequest::Question(signal_flow::DeliveredRequest_Question_Data {
-                request_id: request_id.clone(),
-                string: value.clone(),
-            }),
+            Request::Order(value) => {
+                DeliveredRequest::Order(signal_flow::DeliveredRequest_Order_Data {
+                    request_id: request_id.clone(),
+                    string: value.clone(),
+                })
+            }
+            Request::Question(value) => {
+                DeliveredRequest::Question(signal_flow::DeliveredRequest_Question_Data {
+                    request_id: request_id.clone(),
+                    string: value.clone(),
+                })
+            }
             Request::Living(value) => {
                 DeliveredRequest::Living(signal_flow::DeliveredRequest_Living_Data {
                     request_id: request_id.clone(),
@@ -220,15 +224,19 @@ impl DeliversRequest for Request {
             Request::Result(ResultPayload::Historical(value)) => {
                 DeliveredRequest::PriorResult(value.clone())
             }
-            Request::Notice(value) => DeliveredRequest::Notice(signal_flow::DeliveredRequest_Notice_Data {
-                request_id: request_id.clone(),
-                string: value.clone(),
-            }),
-            Request::Task(value) => DeliveredRequest::Task(signal_flow::DeliveredRequest_Task_Data {
-                request_id: request_id.clone(),
-                minutes: value.minutes,
-                string: value.string.clone(),
-            }),
+            Request::Notice(value) => {
+                DeliveredRequest::Notice(signal_flow::DeliveredRequest_Notice_Data {
+                    request_id: request_id.clone(),
+                    string: value.clone(),
+                })
+            }
+            Request::Task(value) => {
+                DeliveredRequest::Task(signal_flow::DeliveredRequest_Task_Data {
+                    request_id: request_id.clone(),
+                    minutes: value.minutes,
+                    string: value.string.clone(),
+                })
+            }
             Request::Done(DonePayload::Answered(value)) => {
                 DeliveredRequest::Done(signal_flow::DeliveredRequest_Done_Data {
                     request_id: value.request_id.clone(),
@@ -396,9 +404,9 @@ pub trait CarriesRequest {
 impl CarriesRequest for Message {
     fn request(&self) -> &Request {
         match self {
-            Message::HardAbrupt(request) | Message::MiddleAbrupt(request) | Message::Soft(request) => {
-                request
-            }
+            Message::HardAbrupt(request)
+            | Message::MiddleAbrupt(request)
+            | Message::Soft(request) => request,
         }
     }
 }
@@ -914,8 +922,8 @@ mod tests {
         use super::{NameDirectory, ProjectsReading};
         use datom_codec::Datomizable;
         use flow_ethos::{
-            Address, Aspect, Delivery, DeliveryId, Message, Model, QueueEntry, Request,
-            RequestId, SentBy, Topic,
+            Address, Aspect, Delivery, DeliveryId, Message, Model, QueueEntry, Request, RequestId,
+            SentBy, Topic,
         };
         use protos::{Compactable, Protosizable};
         let direction = Address {
@@ -944,54 +952,92 @@ mod tests {
         };
         for (entry, text) in [
             (
-                entry("r123", from_direction.clone(), Message::MiddleAbrupt(Request::Notice("It's landed.".into()))),
+                entry(
+                    "r123",
+                    from_direction.clone(),
+                    Message::MiddleAbrupt(Request::Notice("It's landed.".into())),
+                ),
                 "Notice.{ { Psyche direction Opus } r123 «It's landed.» }",
             ),
             (
-                entry("m2x9", from_direction.clone(), Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                    minutes: flow_ethos::Minutes(30),
-                    string: "Review the fix.".into(),
-                }))),
+                entry(
+                    "m2x9",
+                    from_direction.clone(),
+                    Message::Soft(Request::Task(flow_ethos::AnswerableTask {
+                        minutes: flow_ethos::Minutes(30),
+                        string: "Review the fix.".into(),
+                    })),
+                ),
                 "Task.{ { Psyche direction Opus } m2x9 30 «Review the fix.» }",
             ),
             (
-                entry("q4ta", from_direction.clone(), Message::HardAbrupt(Request::Order("Stop the deploy.".into()))),
+                entry(
+                    "q4ta",
+                    from_direction.clone(),
+                    Message::HardAbrupt(Request::Order("Stop the deploy.".into())),
+                ),
                 "Order.{ { Psyche direction Opus } q4ta «Stop the deploy.» }",
             ),
             (
-                entry("x0x0", from_direction.clone(), Message::MiddleAbrupt(Request::Result(
-                    flow_ethos::ResultPayload::Answered(flow_ethos::ResultPayload_Answered_Data {
-                        delivery_id: DeliveryId(101),
-                        request_id: RequestId("czm2".into()),
-                        string: "Agreed.".into(),
-                    }),
-                ))),
+                entry(
+                    "x0x0",
+                    from_direction.clone(),
+                    Message::MiddleAbrupt(Request::Result(flow_ethos::ResultPayload::Answered(
+                        flow_ethos::ResultPayload_Answered_Data {
+                            delivery_id: DeliveryId(101),
+                            request_id: RequestId("czm2".into()),
+                            string: "Agreed.".into(),
+                        },
+                    ))),
+                ),
                 "Result.{ { Psyche direction Opus } czm2 Agreed. }",
             ),
             (
-                entry("518l", from_direction.clone(), Message::MiddleAbrupt(Request::Living(flow_ethos::Living_Data {
-                    context: flow_ethos::Context("The form a message has.".into()),
-                    verbatim: flow_ethos::Verbatim("So it should just say result first, dot.".into()),
-                }))),
+                entry(
+                    "518l",
+                    from_direction.clone(),
+                    Message::MiddleAbrupt(Request::Living(flow_ethos::Living_Data {
+                        context: flow_ethos::Context("The form a message has.".into()),
+                        verbatim: flow_ethos::Verbatim(
+                            "So it should just say result first, dot.".into(),
+                        ),
+                    })),
+                ),
                 "Living.{ { Psyche direction Opus } 518l «The form a message has.» «So it should just say result first, dot.» }",
             ),
             (
-                entry("zom7", SentBy::Flow, Message::Soft(Request::Reminder(flow_ethos::Reminder_Data {
-                    request_id: RequestId("zom7".into()),
-                    string: "No Done after 20 minutes.".into(),
-                }))),
+                entry(
+                    "zom7",
+                    SentBy::Flow,
+                    Message::Soft(Request::Reminder(flow_ethos::Reminder_Data {
+                        request_id: RequestId("zom7".into()),
+                        string: "No Done after 20 minutes.".into(),
+                    })),
+                ),
                 "Reminder.{ zom7 «No Done after 20 minutes.» }",
             ),
             (
-                entry("h3rt", SentBy::Flow, Message::Soft(Request::Notice("Two threads rest cold.".into()))),
+                entry(
+                    "h3rt",
+                    SentBy::Flow,
+                    Message::Soft(Request::Notice("Two threads rest cold.".into())),
+                ),
                 "Notice.{ Flow h3rt «Two threads rest cold.» }",
             ),
             (
-                entry("sh3l", SentBy::Unbound, Message::MiddleAbrupt(Request::Question("Green?".into()))),
+                entry(
+                    "sh3l",
+                    SentBy::Unbound,
+                    Message::MiddleAbrupt(Request::Question("Green?".into())),
+                ),
                 "Question.{ Unbound sh3l Green? }",
             ),
             (
-                entry("0ld0", SentBy::Unknown, Message::Soft(Request::Notice("kept".into()))),
+                entry(
+                    "0ld0",
+                    SentBy::Unknown,
+                    Message::Soft(Request::Notice("kept".into())),
+                ),
                 "Notice.{ Unknown 0ld0 kept }",
             ),
         ] {

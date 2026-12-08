@@ -21,9 +21,11 @@ use crate::{CarriesSignalFrames, Connection, RunningNexus};
 use flow_mcp_signal::{meta, ordinary};
 use rkyv::rancor::Error;
 use signal_flow_076 as old;
+use std::collections::HashSet;
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SignalEntrance {
     Direct,
     Tagged,
@@ -42,6 +44,75 @@ pub(super) enum SignalEntrance {
     TaggedOrdinary088,
     /// The tagged request Flow 0.95's flow-mcp wrote for the meta Signal.
     TaggedMeta138,
+}
+
+impl SignalEntrance {
+    /// An entrance kept for a client of an earlier contract: every one but
+    /// the current contract's, direct or tagged.
+    pub(super) fn retained(&self) -> bool {
+        !matches!(self, Self::Direct | Self::Tagged)
+    }
+}
+
+/// Each retained entrance, and each client executable that greeted
+/// through it since this Nexus started. The journal says each pair once,
+/// with the flow it first came from. A retained entrance absent from the
+/// journal since a deploy is unused and can be retired (15ni).
+#[derive(Default)]
+pub(crate) struct EntranceGreetings(pub(super) std::sync::Mutex<HashSet<EntranceGreeting>>);
+
+/// A retained entrance and the executable that greeted through it, when
+/// its path could be read.
+pub(super) type EntranceGreeting = (SignalEntrance, Option<PathBuf>);
+
+pub(super) trait JournalsEntranceGreetings {
+    /// Journals the first greeting through `entrance` by the executable
+    /// of `caller`, when the entrance is retained.
+    fn greeted_through(
+        &self,
+        entrance: SignalEntrance,
+        process: Option<&signal_flow::Process>,
+        caller: Option<crate::caller::CallerProcess>,
+    );
+}
+
+impl JournalsEntranceGreetings for RunningNexus {
+    fn greeted_through(
+        &self,
+        entrance: SignalEntrance,
+        process: Option<&signal_flow::Process>,
+        caller: Option<crate::caller::CallerProcess>,
+    ) {
+        use crate::undecodable::ReadsRefusedCaller;
+        if !entrance.retained() {
+            return;
+        }
+        let executable = caller
+            .and_then(|caller| std::fs::read_link(format!("/proc/{}/exe", caller.process_id)).ok());
+        let first = self
+            .entrance_greetings
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert((entrance, executable.clone()));
+        if !first {
+            return;
+        }
+        let executable = executable.map_or_else(
+            || "an executable not read".to_owned(),
+            |path| path.display().to_string(),
+        );
+        let from = match self.refused_caller(process, caller).flow_id_option {
+            Some(flow) => format!("flow {}", flow.0),
+            None => match caller {
+                Some(caller) => format!("process {}, of no flow found", caller.process_id),
+                None => "a process not read".to_owned(),
+            },
+        };
+        eprintln!(
+            "flow-nexus: the retained entrance {entrance:?} was greeted by {executable}, first from {from}"
+        );
+    }
 }
 
 pub(super) trait SelectsFacultyDisplay {

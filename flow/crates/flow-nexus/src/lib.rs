@@ -73,6 +73,7 @@ use metaflow::DispatchesMetaflowPeer;
 mod claude_changes;
 #[cfg(test)]
 mod exec_witness;
+mod faculty_crossing;
 #[cfg(test)]
 mod fixture_executable;
 /// Generated from the operation and startup Ethos roots; `build.rs` keeps
@@ -82,7 +83,6 @@ pub mod generated;
 pub mod handover;
 pub mod handover_archive;
 mod handover_observation;
-mod faculty_crossing;
 pub mod handover_reminding;
 pub(crate) mod harness_command;
 pub mod heartbeat;
@@ -238,6 +238,9 @@ pub struct RunningNexus {
     /// Announced each time a Configure replaces a family, and at a stop;
     /// see `observe_configuration`.
     pub configuration_changes: store::LaunchChanges,
+    /// The retained entrances greeted since this Nexus started, and by
+    /// what; see `tagged_entrance::EntranceGreetings`.
+    pub(crate) entrance_greetings: tagged_entrance::EntranceGreetings,
 }
 
 /// The handover source for fresh successors: the predecessor's sections in
@@ -3004,6 +3007,7 @@ impl OpensPlacedNexus for RunningNexus {
             stopped_at_confirmation: waking::StoppedAtConfirmation::default(),
             refresh_refusals: waking::RefreshRefusals::default(),
             pane_watch_rearms: Default::default(),
+            entrance_greetings: Default::default(),
             pending_rests: Default::default(),
             #[cfg(test)]
             pane_watch_hooks: Default::default(),
@@ -3534,7 +3538,9 @@ impl ServesConnection for Connection {
             SignalEntrance::Ordinary087.offer::<signal_flow_087::Input>(Self::serve_direct_087),
             SignalEntrance::Ordinary088.offer::<signal_flow_088::Input>(Self::serve_direct_088),
             SignalEntrance::TaggedOrdinary088
-                .offer::<flow_mcp_signal::retained_0_95::ordinary::FromFlowId>(Self::serve_tagged_088),
+                .offer::<flow_mcp_signal::retained_0_95::ordinary::FromFlowId>(
+                    Self::serve_tagged_088,
+                ),
         ];
         match self.greet::<Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
@@ -3573,14 +3579,18 @@ impl ServesConnection for Connection {
                 let input = connection.peer.read_frame()?.read_meta_118_request()?;
                 connection.serve_decoded_meta(nexus, input, None)
             }),
-            SignalEntrance::Meta138.offer::<::meta_signal_flow_138::Input>(|mut connection, nexus| {
-                use crate::retained_meta_138::ReadsMeta138Request;
-                use connection_adapter::AdaptsDecodedConnection;
-                let input = connection.peer.read_frame()?.read_meta_138_request()?;
-                connection.serve_decoded_meta(nexus, input, None)
-            }),
+            SignalEntrance::Meta138.offer::<::meta_signal_flow_138::Input>(
+                |mut connection, nexus| {
+                    use crate::retained_meta_138::ReadsMeta138Request;
+                    use connection_adapter::AdaptsDecodedConnection;
+                    let input = connection.peer.read_frame()?.read_meta_138_request()?;
+                    connection.serve_decoded_meta(nexus, input, None)
+                },
+            ),
             SignalEntrance::TaggedMeta138
-                .offer::<flow_mcp_signal::retained_0_95::meta::FromFlowId>(Self::serve_tagged_meta_138),
+                .offer::<flow_mcp_signal::retained_0_95::meta::FromFlowId>(
+                    Self::serve_tagged_meta_138,
+                ),
         ];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
@@ -4355,6 +4365,14 @@ impl GreetsPeers for Connection {
         match receipt {
             signal::HandshakeReceipt::Greeted(_) => {
                 self.entrance = alternative.map_or(SignalEntrance::Direct, |offer| offer.replies);
+                {
+                    use crate::tagged_entrance::JournalsEntranceGreetings;
+                    nexus.greeted_through(
+                        self.entrance,
+                        self.process.as_ref(),
+                        self.peer.peer_process(),
+                    );
+                }
                 Ok(alternative.map(|offer| offer.serve))
             }
             signal::HandshakeReceipt::GreetingRefused(_) => {
@@ -4444,8 +4462,8 @@ mod tests {
     mod delivery;
     mod down_admission;
     mod ending;
-    pub(crate) mod feature_name_upgrade;
     mod faculty_struct_upgrade;
+    pub(crate) mod feature_name_upgrade;
     mod handover;
     mod handover_archive;
     pub(crate) mod handover_configuration;
@@ -6373,6 +6391,7 @@ printf 'cccccc\n'
                 stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
                 refresh_refusals: crate::waking::RefreshRefusals::default(),
                 pane_watch_rearms: Default::default(),
+                entrance_greetings: Default::default(),
                 pending_rests: Default::default(),
                 pane_watch_hooks: Default::default(),
                 stopping: crate::Stopping::default(),

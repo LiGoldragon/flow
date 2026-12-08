@@ -143,10 +143,11 @@ fn notices(fixture: &NexusFixture, address: &Address) -> Vec<String> {
         .collect()
 }
 
-/// Cancel archives a delivered Question and notifies only its receiver.
+/// Cancel archives a delivered Question and tells no flow: the answer
+/// Cancelled is the whole of what its caller is told (vision:flow-nexus:0).
 /// A second Cancel names no request.
 #[test]
-fn cancel_closes_a_delivered_question_and_notifies_its_receiver() {
+fn cancel_closes_a_delivered_question_and_tells_no_flow() {
     let fixture = NexusFixture::new();
     let sender = at("cancelSender");
     let recipient = at("cancelRecipient");
@@ -175,9 +176,8 @@ fn cancel_closes_a_delivered_question_and_notifies_its_receiver() {
         None,
         "the request's id is closed"
     );
-    let told = format!("Request {} was cancelled.", order.request_id.0);
     assert!(notices(&fixture, &sender).is_empty());
-    assert_eq!(notices(&fixture, &recipient), vec![told]);
+    assert!(notices(&fixture, &recipient).is_empty());
     assert_eq!(
         fixture
             .nexus
@@ -186,10 +186,10 @@ fn cancel_closes_a_delivered_question_and_notifies_its_receiver() {
     );
 }
 
-/// The cancelling sender already has Cancelled as its answer, while the
-/// other flow whose request was reached still receives its notice.
+/// The cancelling sender has Cancelled as its answer, and the recipient
+/// the request reached is told nothing.
 #[test]
-fn cancel_does_not_notice_its_sender_flow_but_tells_the_recipient() {
+fn cancel_by_the_sender_only_replies_to_the_call() {
     let fixture = NexusFixture::new();
     let sender = at("selfCancelSender");
     let recipient = at("selfCancelRecipient");
@@ -211,9 +211,8 @@ fn cancel_does_not_notice_its_sender_flow_but_tells_the_recipient() {
         ),
         Output::Cancelled(order.request_id.clone())
     );
-    let notice = format!("Request {} was cancelled.", order.request_id.0);
     assert!(notices(&fixture, &sender).is_empty());
-    assert_eq!(notices(&fixture, &recipient), vec![notice]);
+    assert!(notices(&fixture, &recipient).is_empty());
 }
 
 /// The receiver gets the typed reply when it cancels its own request.
@@ -244,9 +243,10 @@ fn cancel_by_the_receiver_only_replies_to_the_call() {
     assert!(notices(&fixture, &recipient).is_empty());
 }
 
-/// A third party gets the reply; only the receiver gets a prompt.
+/// A third party gets the reply; neither the sender nor the receiver is
+/// told.
 #[test]
-fn cancel_by_a_third_flow_only_notifies_the_receiver() {
+fn cancel_by_a_third_flow_only_replies_to_the_call() {
     let fixture = NexusFixture::new();
     let sender = at("thirdCancelSender");
     let recipient = at("thirdCancelRecipient");
@@ -270,10 +270,9 @@ fn cancel_by_a_third_flow_only_notifies_the_receiver() {
         ),
         Output::Cancelled(order.request_id.clone())
     );
-    let notice = format!("Request {} was cancelled.", order.request_id.0);
     assert!(notices(&fixture, &sender).is_empty());
     assert!(notices(&fixture, &caller).is_empty());
-    assert_eq!(notices(&fixture, &recipient), vec![notice]);
+    assert!(notices(&fixture, &recipient).is_empty());
 }
 
 /// A flow that cancels the reminder it asked for is told nothing beyond
@@ -559,9 +558,9 @@ fn cancel_takes_a_queued_task_out_with_its_reminder() {
     assert!(notices(&fixture, &recipient).is_empty());
 }
 
-/// A Task handed over Uncertain counts as reached for cancellation.
+/// A Task handed over Uncertain is cancelled, and no flow is told.
 #[test]
-fn cancel_of_an_uncertain_task_notifies_only_its_receiver() {
+fn cancel_of_an_uncertain_task_tells_no_flow() {
     let fixture = NexusFixture::new();
     let sender = at("uncertainCancelSender");
     let recipient = at("uncertainCancelRecipient");
@@ -589,10 +588,7 @@ fn cancel_of_an_uncertain_task_notifies_only_its_receiver() {
         Output::Cancelled(task.request_id.clone())
     );
     assert!(queued(&fixture, &sender).is_empty());
-    assert_eq!(
-        notices(&fixture, &recipient),
-        vec![format!("Request {} was cancelled.", task.request_id.0)]
-    );
+    assert!(notices(&fixture, &recipient).is_empty());
     assert!(fixture.typed().is_none());
     assert!(store.request_binding(&task.request_id).unwrap().is_none());
 }
@@ -1030,6 +1026,77 @@ fn a_result_goes_to_the_requests_sender_whatever_address_it_names() {
             .dispatch(Input::Answer(question.request_id.clone())),
         Output::AnswerRejected(signal_flow::AnswerRejection::Routed)
     );
+}
+
+/// A request is the permaflow's, not the flow's (vision:flow-nexus:0): a
+/// Done to a Task whose sending flow was refreshed reaches the flow now at
+/// the sender's Address, its successor.
+#[test]
+fn a_done_reaches_the_successor_of_the_flow_that_sent_the_task() {
+    let fixture = NexusFixture::new();
+    let asker = at("successorAsker");
+    let answerer = at("successorAnswerer");
+    running(&fixture, &asker);
+    running(&fixture, &answerer);
+    let predecessor = flow_ethos::FlowId(asker.topic.0.clone());
+    let task = admitted(
+        &fixture,
+        &answerer,
+        SentBy::Sender(asker.clone()),
+        Request::Task(flow_ethos::AnswerableTask {
+            minutes: flow_ethos::Minutes(30),
+            string: "Review the fix.".into(),
+        }),
+    );
+    delivered(&fixture, &answerer, &task);
+    let successor = flow_ethos::FlowId("successorAskerNext".into());
+    {
+        use crate::store::{FlowRegistration, RegistersFlowIdentity};
+        let mut node = fixture.node();
+        node.flow_id = successor.clone();
+        node.session_id = signal_flow::SessionId(successor.0.clone());
+        assert!(matches!(
+            fixture.nexus.store.register_flow(node),
+            Ok(FlowRegistration::Registered(_))
+        ));
+    }
+    fixture.nexus.store.seed_metaflow(Metaflow {
+        address: asker.clone(),
+        state: State::Awake(successor.clone()),
+        past: flow_ethos::Past(vec![predecessor]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+
+    let done = fixture.nexus.send_request(
+        SendRequest {
+            address: asker.clone(),
+            sendable_message: signal_flow::SendableMessage::Soft(
+                signal_flow::SendableRequest::Done(signal_flow::SendableRequest_Done_Data {
+                    request_id: task.request_id.clone(),
+                    string: "Reviewed.".into(),
+                }),
+            ),
+        },
+        None,
+    );
+    assert!(
+        matches!(done.response, Output::SendAccepted(_) | Output::Sent(_)),
+        "{:?}",
+        done.response
+    );
+    let metaflow = fixture
+        .nexus
+        .store
+        .metaflow(&asker)
+        .expect("metaflow reads")
+        .expect("metaflow held");
+    assert_eq!(metaflow.state, State::Awake(successor));
+    assert_eq!(metaflow.queue.0.len(), 1);
+    assert!(matches!(
+        &metaflow.queue.0[0].message,
+        Message::Soft(Request::Done(flow_ethos::DonePayload::Answered(answered)))
+            if answered.request_id == task.request_id
+    ));
 }
 
 #[test]

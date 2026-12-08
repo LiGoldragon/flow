@@ -508,11 +508,9 @@ impl ChecksDeclaredNames for FlowStore {
                 );
             }
             directory.admits_name(&registry, &declaration.faculty, &declaration.address)?;
-            if declarations[..index]
-                .iter()
-                .chain(&retained)
-                .any(|other| other.faculty == declaration.faculty && other.address != declaration.address)
-            {
+            if declarations[..index].iter().chain(&retained).any(|other| {
+                other.faculty == declaration.faculty && other.address != declaration.address
+            }) {
                 return Err(ConfigureRefusal::NameTaken(declaration.faculty.clone()).refused());
             }
         }

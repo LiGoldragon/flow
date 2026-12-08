@@ -3788,3 +3788,46 @@ mod flow_0_95_flow_mcp {
         );
     }
 }
+
+/// A greeting through a retained entrance is kept once for each client
+/// executable, so the journal says each pair once; the current contract's
+/// entrances are not kept (15ni).
+#[test]
+fn a_retained_entrance_greeting_is_kept_once_for_each_executable() {
+    use crate::caller::CallerProcess;
+    use crate::tagged_entrance::{JournalsEntranceGreetings, SignalEntrance};
+    let fixture = NexusFixture::new();
+    let nexus = &fixture.nexus;
+    let this = Some(CallerProcess {
+        process_id: std::process::id(),
+    });
+    let kept = || {
+        nexus
+            .entrance_greetings
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+
+    nexus.greeted_through(SignalEntrance::Direct, None, this);
+    nexus.greeted_through(SignalEntrance::Tagged, None, this);
+    assert!(kept().is_empty());
+
+    nexus.greeted_through(SignalEntrance::Ordinary088, None, this);
+    nexus.greeted_through(SignalEntrance::Ordinary088, None, this);
+    nexus.greeted_through(SignalEntrance::TaggedMeta138, None, this);
+    let mut greeted = kept();
+    greeted.sort_by_key(|(entrance, _)| format!("{entrance:?}"));
+    let executable = std::fs::read_link(format!("/proc/{}/exe", std::process::id())).ok();
+    assert!(executable.is_some());
+    assert_eq!(
+        greeted,
+        vec![
+            (SignalEntrance::Ordinary088, executable.clone()),
+            (SignalEntrance::TaggedMeta138, executable),
+        ]
+    );
+}

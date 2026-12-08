@@ -76,6 +76,7 @@ use native_absence::{DescribesNativeAbsenceTable, MatchesNativeAbsenceOutcome};
 pub(crate) mod faculties;
 #[cfg(test)]
 pub(crate) mod faculty_fixture;
+pub(crate) mod faculty_struct_upgrade;
 pub(crate) mod force_assign;
 pub(crate) mod harness_features;
 pub(crate) mod nexus_configuration;
@@ -90,7 +91,6 @@ pub(crate) mod reap_upgrade;
 pub mod recipient_retries;
 pub(crate) mod recovery_upgrade;
 pub(crate) mod refresh_caller_upgrade;
-pub(crate) mod faculty_struct_upgrade;
 pub(crate) mod refusal_shape_upgrade;
 pub(crate) mod registration;
 pub(crate) mod registration_role_upgrade;

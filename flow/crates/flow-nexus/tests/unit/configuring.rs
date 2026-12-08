@@ -2885,7 +2885,10 @@ mod faculty_directory {
         );
         configures(
             &nexus,
-            rename(Target::Named(name("{ Design Trial }")), name("{ Code Trial }")),
+            rename(
+                Target::Named(name("{ Design Trial }")),
+                name("{ Code Trial }"),
+            ),
         );
         let renamed = faculty_at(&nexus, &beta.address);
         assert_eq!(renamed.faculty_id, id);
@@ -2917,7 +2920,10 @@ mod faculty_directory {
         }
         refused(
             &nexus,
-            rename(Target::Named(name("{ Audit Trial }")), name("{ Design System }")),
+            rename(
+                Target::Named(name("{ Audit Trial }")),
+                name("{ Design System }"),
+            ),
             ConfigureRefusal::UnknownFaculty(Target::Named(name("{ Audit Trial }"))),
         );
         refused(
@@ -2944,12 +2950,18 @@ mod faculty_directory {
         );
         configures(
             &reopened,
-            rename(Target::Named(name("{ Code Trial }")), name("{ Design Trial }")),
+            rename(
+                Target::Named(name("{ Code Trial }")),
+                name("{ Design Trial }"),
+            ),
         );
         let back = faculty_at(&reopened, &beta.address);
         assert_eq!(back.faculty_id, id);
         assert_eq!(back.faculty, name("{ Design Trial }"));
-        assert_eq!(back.former.0, vec![beta.faculty.clone(), name("{ Code Trial }")]);
+        assert_eq!(
+            back.former.0,
+            vec![beta.faculty.clone(), name("{ Code Trial }")]
+        );
         {
             use datom_codec::Datomizable;
             use protos::{Compactable, Protosizable};
@@ -2959,8 +2971,8 @@ mod faculty_directory {
                     domain: Domain::System
                 }
                 .datomize(vec![])
-                    .protosize()
-                    .compact(),
+                .protosize()
+                .compact(),
                 "{ Design System }",
                 "a fixed name prints as written"
             );
@@ -3087,12 +3099,20 @@ mod faculty_directory {
         refused(
             &nexus,
             ConfigurationChange::PermaflowAtAddress(renaming.clone()),
-            differs(&beta.address, name("{ Audit System }"), beta.faculty.clone()),
+            differs(
+                &beta.address,
+                name("{ Audit System }"),
+                beta.faculty.clone(),
+            ),
         );
         refused(
             &nexus,
             ConfigurationChange::Metaflows(vec![alpha.clone(), renaming, gamma.clone()]),
-            differs(&beta.address, name("{ Audit System }"), beta.faculty.clone()),
+            differs(
+                &beta.address,
+                name("{ Audit System }"),
+                beta.faculty.clone(),
+            ),
         );
         assert!(
             super::store_bytes(&fixture) == before.0,
@@ -3363,10 +3383,7 @@ fn harness_features_are_configured_as_datom_and_read_at_launch() {
             "the declarations read back {name}: {declared}"
         );
     }
-    let alpha_faculty = alpha.faculty.clone()
-        .datomize(vec![])
-        .protosize()
-        .compact();
+    let alpha_faculty = alpha.faculty.clone().datomize(vec![]).protosize().compact();
     assert_eq!(
         ask(
             &nexus,

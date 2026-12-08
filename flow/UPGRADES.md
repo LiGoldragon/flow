@@ -1,3 +1,24 @@
+# Flow 0.96.1: a cancel tells only its caller, and the journal names each retained entrance in use
+
+Cancel answered its caller `Cancelled`, and then queued a Soft Notice from Flow,
+«Request … was cancelled.», for the recipient that the request had reached.
+vision:flow-nexus:0 says the Flow Nexus sends no notification unasked, and that
+the answer to a call is all its caller is told. Cancel now answers the caller
+alone and queues nothing for any other flow, as CloseRequest already did.
+
+A Result or Done already goes to the request's sender Address, whatever flow
+now runs there, so a refreshed sender's successor receives it. A test now pins
+this.
+
+The journal now names each retained entrance that a client greets through,
+once for each client executable, with the flow it first came from:
+`flow-nexus: the retained entrance Ordinary088 was greeted by
+/nix/store/…/bin/flow-hook, first from flow 8b2ff0`. A retained entrance the
+journal does not name since a deploy is spoken by no running thread, and the
+next contract change retires it (15ni).
+
+No format change (0.96), no request or configuration change.
+
 # Flow 0.96.0: the Matrix holds a faculty's name as a Faculty of two fields
 
 A faculty's name was a Role, an open enum whose variants carry a Domain,

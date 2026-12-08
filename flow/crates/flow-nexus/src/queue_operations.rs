@@ -31,7 +31,7 @@ use signal_flow::{
 pub trait OperatesOnRequestsAndQueues {
     /// Closes an open request: one still queued leaves its queue, it is
     /// archived with its id and a Task's reminder. Cancelled answers the
-    /// caller. Only a distinct receiver of reached work gets a Soft Notice.
+    /// caller, and no other flow is told.
     fn cancel(&self, request_id: &RequestId, caller: &Origin) -> Output;
     /// Closes an open request with no answer and tells no one: one still
     /// queued leaves its queue, it is archived with its id and a Task's
@@ -87,8 +87,6 @@ trait EmptiesQueues {
     /// Takes every request queued for `address` out of its queue, answering
     /// the ids that left. Called under the dispatch gate.
     fn withdraw_all(&self, address: &Address) -> Result<Vec<RequestId>, StoreError>;
-    /// Queues a Soft Notice from Flow for `address`.
-    fn notify(&self, address: &Address, text: String) -> Result<(), StoreError>;
     /// The request ids queued for `address` now.
     fn queued_ids(&self, address: &Address) -> Result<Vec<RequestId>, StoreError>;
 }
@@ -105,18 +103,6 @@ impl EmptiesQueues for RunningNexus {
             }
         }
         Ok(withdrawn)
-    }
-
-    fn notify(&self, address: &Address, text: String) -> Result<(), StoreError> {
-        self.store
-            .accept_logical_delivery(
-                address,
-                SentBy::Flow,
-                flow_ethos::Delivery::Queue,
-                Message::Soft(Request::Notice(text)),
-                None,
-            )
-            .map(|_| ())
     }
 
     fn queued_ids(&self, address: &Address) -> Result<Vec<RequestId>, StoreError> {
@@ -143,15 +129,16 @@ trait EndsRequests {
     /// where it waits; any other request still queued that never reached
     /// its seat leaves its queue, and it is archived with its id and a
     /// Task's reminder. A closed request's closer is recorded in the same
-    /// commit. Returns the receiver if the work reached it. A request
-    /// that takes no answer and reached its recipient is finished, and is
-    /// refused Closed.
+    /// commit. No flow is told: the answer to the call is the whole of
+    /// what its caller is told (vision:flow-nexus:0). A request that takes
+    /// no answer and reached its recipient is finished, and is refused
+    /// Closed.
     fn end_request(
         &self,
         request_id: &RequestId,
         ending: &RequestEnding,
         caller: &Origin,
-    ) -> Result<Option<Address>, RequestRejection>;
+    ) -> Result<(), RequestRejection>;
 }
 
 impl EndsRequests for RunningNexus {
@@ -160,7 +147,7 @@ impl EndsRequests for RunningNexus {
         request_id: &RequestId,
         ending: &RequestEnding,
         caller: &Origin,
-    ) -> Result<Option<Address>, RequestRejection> {
+    ) -> Result<(), RequestRejection> {
         use crate::store::scheduled_reminder::SchedulesReminders;
         // A reminder not yet sent is ended where it waits.
         match self.store.scheduled_reminder(request_id) {
@@ -171,7 +158,7 @@ impl EndsRequests for RunningNexus {
                 self.store
                     .commit_retire_scheduled_reminder(&reminder, ending.reminder_closure(), commit)
                     .map_err(|_| RequestRejection::StoreRefused)?;
-                return Ok(None);
+                return Ok(());
             }
             Ok(None) => {}
             Err(_) => return Err(RequestRejection::StoreRefused),
@@ -244,42 +231,20 @@ impl EndsRequests for RunningNexus {
                 return Err(RequestRejection::StoreRefused);
             }
         }
-        Ok((reached && !parked).then_some(retained.address))
+        Ok(())
     }
 }
 
 impl OperatesOnRequestsAndQueues for RunningNexus {
     fn cancel(&self, request_id: &RequestId, caller: &Origin) -> Output {
-        let notified = {
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let receiver = match self.end_request(request_id, &RequestEnding::Cancelled, caller) {
-                Ok(receiver) => receiver,
-                Err(rejection) => return Output::CancelRejected(rejection),
-            };
-            receiver
-                .filter(|address| match caller {
-                    Origin::Flow(flow) => !self.flow_of_address(&flow.flow_id, address),
-                    Origin::Unbound => true,
-                })
-                .and_then(|address| {
-                    match self.notify(&address, format!("Request {} was cancelled.", request_id.0)) {
-                        Ok(()) => Some(address),
-                        Err(error) => {
-                            eprintln!(
-                                "flow-nexus: a cancellation notice for {address:?} was not queued: {error}"
-                            );
-                            None
-                        }
-                    }
-                })
-        };
-        if let Some(address) = notified {
-            self.wake_due(address);
+        let _turn = self
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match self.end_request(request_id, &RequestEnding::Cancelled, caller) {
+            Ok(()) => Output::Cancelled(request_id.clone()),
+            Err(rejection) => Output::CancelRejected(rejection),
         }
-        Output::Cancelled(request_id.clone())
     }
 
     fn close_request_from(
@@ -297,7 +262,7 @@ impl OperatesOnRequestsAndQueues for RunningNexus {
             &RequestEnding::Closed(Closer(closer.cloned())),
             caller,
         ) {
-            Ok(_) => Output::RequestClosed(request_id.clone()),
+            Ok(()) => Output::RequestClosed(request_id.clone()),
             Err(rejection) => Output::CloseRequestRejected(rejection),
         }
     }

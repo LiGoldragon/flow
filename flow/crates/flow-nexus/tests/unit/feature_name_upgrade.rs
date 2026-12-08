@@ -629,11 +629,9 @@ fn running_open_seeds_the_preserved_roles_after_either_legacy_upgrade() {
         assert!(!entries.is_empty());
         for row in &expected.upgraded.configurations {
             let declared = &row.configure_metaflow;
-            assert!(
-                entries.iter().any(|entry| {
-                    entry.address == declared.address && entry.faculty == declared.faculty
-                })
-            );
+            assert!(entries.iter().any(|entry| {
+                entry.address == declared.address && entry.faculty == declared.faculty
+            }));
         }
     }
 }

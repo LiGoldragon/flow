@@ -47,7 +47,7 @@ pub trait ReadsOrdinaryFrames {
 /// The record a refused frame leaves, metadata alone: the calling process
 /// and its seat as Flow read them from the kernel and Herdr, and the flow
 /// bound to that seat when there is one. Nothing of the frame is kept.
-trait ReadsRefusedCaller {
+pub(crate) trait ReadsRefusedCaller {
     fn refused_caller(
         &self,
         process: Option<&Process>,

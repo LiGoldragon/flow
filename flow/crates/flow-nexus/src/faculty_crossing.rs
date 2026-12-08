@@ -160,7 +160,9 @@ macro_rules! projects_names_of {
         }
 
         impl crate::retained_ordinary::ProjectsToOld<$frozen::Target> for flow_ethos::Target {
-            fn to_old(&self) -> Result<$frozen::Target, crate::retained_ordinary::ProjectionFailure> {
+            fn to_old(
+                &self,
+            ) -> Result<$frozen::Target, crate::retained_ordinary::ProjectionFailure> {
                 use crate::retained_ordinary::cross;
                 Ok(match self {
                     flow_ethos::Target::Named(faculty) => {
@@ -177,10 +179,11 @@ macro_rules! projects_names_of {
             type Current = flow_ethos::MessageSender;
             fn to_current(
                 &self,
-            ) -> Result<flow_ethos::MessageSender, crate::retained_ordinary::ProjectionFailure> {
+            ) -> Result<flow_ethos::MessageSender, crate::retained_ordinary::ProjectionFailure>
+            {
                 use crate::retained_ordinary::cross;
-                use $frozen::MessageSender as Then;
                 use flow_ethos::MessageSender as Now;
+                use $frozen::MessageSender as Then;
                 Ok(match self {
                     Then::Named(role) => Now::Named(role.journal_former_name(RETAINED_ENTRANCE)?),
                     Then::Addressed(address) => Now::Addressed(cross!(address)),
@@ -198,8 +201,8 @@ macro_rules! projects_names_of {
                 &self,
             ) -> Result<$frozen::MessageSender, crate::retained_ordinary::ProjectionFailure> {
                 use crate::retained_ordinary::cross;
-                use $frozen::MessageSender as Then;
                 use flow_ethos::MessageSender as Now;
+                use $frozen::MessageSender as Then;
                 Ok(match self {
                     Now::Named(faculty) => Then::Named(faculty.former_name()?),
                     Now::Addressed(address) => Then::Addressed(cross!(address)),

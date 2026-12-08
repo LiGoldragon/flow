@@ -3448,7 +3448,7 @@ rec {
       };
       "sema-engine" = rec {
         crateName = "sema-engine";
-        version = "0.19.3";
+        version = "0.19.4";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../../memory-engine; };
         libName = "sema_engine";

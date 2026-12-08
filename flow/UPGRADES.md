@@ -1,3 +1,19 @@
+# Flow 0.94.10: an ended Codex flow leaves no link
+
+The start sweep of 0.94.8 removed nothing on Next. It held the flow claimed
+for each Codex thread a launch opened, unless that launch's refusal was
+cleaned up. A launch that started has no cleanup, and its claim file stays
+for good, so every Codex flow Next ever launched stayed held, and so did its
+link and its binding file.
+
+An opened thread now holds its claimed flow only while its launch has
+neither started nor completed its cleanup. Once a launch has started, its
+flow is held by its row or its seat alone, as a Claude flow is. So at start
+the sweep removes the link and the binding file of a Codex flow that ended,
+whether its row reads Stopped or was forgotten. A launch under way, and a
+refusal whose cleanup is not done, keep theirs. No contract and no Matrix
+format changes.
+
 # Flow 0.94.9: each thread's flow tool is built from Next's own source
 
 The flow tool, the MCP server a thread calls Flow through, is now the crate

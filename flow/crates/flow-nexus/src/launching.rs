@@ -2287,15 +2287,6 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
     }
 }
 
-/// A crash between a launch's link and its refusal leaves the link, and a
-/// Codex launch's binding file, in the link directory. At start, after the
-/// interrupted launches are reconciled and before anything is served, each
-/// link to this Nexus's socket whose FlowId it no longer holds goes, with its
-/// binding file. A FlowId is held while the Memory names it: a flow's row in
-/// any lifecycle, a seat's Awake or Past, a Claude launch's reservation owner
-/// or held claim, or the claim of a Codex launch's opened thread whose
-/// cleanup is not complete, on which a harness may still run. A Hold, or a
-/// held set that cannot be read whole, sweeps nothing.
 /// Says at start that a flow tool path stored through OrdinaryMcp is not
 /// read (`socket_link::NamesFlowTool`).
 pub trait ReportsIgnoredFlowTool {
@@ -2317,6 +2308,15 @@ impl ReportsIgnoredFlowTool for RunningNexus {
     }
 }
 
+/// A crash between a launch's link and its refusal leaves the link, and a
+/// Codex launch's binding file, in the link directory. At start, after the
+/// interrupted launches are reconciled and before anything is served, each
+/// link to this Nexus's socket whose FlowId it no longer holds goes, with its
+/// binding file. A FlowId is held while the Memory names it: a flow's row in
+/// a live lifecycle, a seat's Awake flow, a Claude launch's reservation owner
+/// or held claim, or the claim of a Codex launch's opened thread that has
+/// neither started nor completed its cleanup, on which a harness may still
+/// run. A Hold, or a held set that cannot be read whole, sweeps nothing.
 pub trait SweepsLaunchLeftovers {
     fn sweep_launch_leftovers(&self);
 }
@@ -2324,8 +2324,9 @@ pub trait SweepsLaunchLeftovers {
 trait NamesHeldFlowIds {
     /// The flows that may still reach this Nexus through their link: each
     /// flow whose row is live, each seat's Awake flow, each launch under way,
-    /// and each opened thread whose launch is not cleaned up. A flow that
-    /// has ended is held by none of them, a seat's Past among them.
+    /// and the flow claimed for each opened thread whose launch has neither
+    /// started nor been cleaned up. A flow that has ended is held by none of
+    /// them, a seat's Past among them.
     fn held_flow_ids(&self) -> Result<std::collections::BTreeSet<String>, String>;
 }
 
@@ -2361,12 +2362,25 @@ impl NamesHeldFlowIds for RunningNexus {
             }
         }
         for opened in self.store.opened_threads().map_err(text)? {
+            // A launch that started is settled: its claim stays for good, so
+            // from then on its flow is held by its row or its seat alone.
+            let started = self
+                .store
+                .launch_outcome(&opened.launch_request_id.0)
+                .map_err(text)?
+                .is_some_and(|outcome| {
+                    !matches!(
+                        outcome,
+                        LaunchOutcome::StartRejected(_) | LaunchOutcome::ReplaceRejected(_)
+                    )
+                });
             let cleaned = self
                 .store
                 .launch_cleanup(&opened.launch_request_id.0)
                 .map_err(text)?
                 .is_some_and(|cleanup| cleanup.is_complete());
-            if !cleaned
+            if !started
+                && !cleaned
                 && let Some((flow_id, _)) = self
                     .herdr
                     .existing_claim(&opened.native_session_id.0)

@@ -3850,6 +3850,10 @@ pub(super) struct FreshWorld {
 }
 
 const FRESH_THREAD: &str = "01a0b22c-f00d-7000-8000-00000000f7e5";
+/// The threads of two Codex launches the start sweep meets: one started, one
+/// under way.
+const STARTED_THREAD: &str = "01a0b22c-f00d-7000-8000-0000007b8c9d";
+const UNDER_WAY_THREAD: &str = "01a0b22c-f00d-7000-8000-0000008c9d0e";
 const FRESH_CODEX_FLOW: &str = "f7e5a1";
 
 /// One server-to-client WebSocket text frame, as `printf %b` octal escapes.
@@ -5168,9 +5172,10 @@ fn a_thread_flow_tool_is_the_one_beside_this_nexus() {
 }
 
 /// A crash between a launch's link and its refusal left the link and the
-/// binding file, and flows that ended left theirs: the next start's sweep
-/// takes them away, and leaves the link of a live flow and another Nexus's
-/// link.
+/// binding file, and flows that ended left theirs, a started Codex flow's
+/// among them, whose claim stays for good: the next start's sweep takes them
+/// away, and leaves the link of a live flow, of a launch under way and
+/// another Nexus's link.
 #[test]
 fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_and_ended_flows_left() {
     use crate::Dispatches;
@@ -5270,6 +5275,59 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_and_ended_flows_left() {
     let stopped_link = link_of("6a7b8c");
     let awake_link = link_of("4e5f6a");
     let live_link = link_of("5f6a7b");
+    // Two Codex launches opened their threads and claimed their flows. One
+    // started, and its flow has since ended and been forgotten: no row and
+    // no seat names it, and its claim stays. The other is under way.
+    {
+        use crate::live::HoldsLiveValue;
+        use crate::store::opened_thread::RecordsOpenedThreads;
+        use crate::store::{LaunchOutcome, LaunchedRecord, RecordsLaunchOutcome};
+        let flows_root = fixture.nexus.herdr.flows_root.current().to_path_buf();
+        fs::create_dir_all(&flows_root).unwrap();
+        for (launch, thread, flow_id) in [
+            ("launch-started", STARTED_THREAD, "7b8c9d"),
+            ("launch-under-way", UNDER_WAY_THREAD, "8c9d0e"),
+        ] {
+            let identity: String = thread.chars().filter(|byte| *byte != '-').collect();
+            fs::write(
+                flows_root.join(format!(".{flow_id}.flow-id")),
+                format!("version=1\nharness=codex\nidentity={identity}\nalias={flow_id}\n"),
+            )
+            .unwrap();
+            assert!(
+                fixture
+                    .nexus
+                    .store
+                    .record_opened_thread(launch, thread)
+                    .unwrap()
+            );
+        }
+        let session = signal_flow::SessionId(STARTED_THREAD.into());
+        let flow_id = flow_ethos::FlowId("7b8c9d".into());
+        fixture
+            .nexus
+            .store
+            .record_launch_outcome(
+                "launch-started",
+                LaunchOutcome::Started(LaunchedRecord {
+                    flow_id: flow_id.clone(),
+                    session_id: session.clone(),
+                    origin: signal_flow::Origin::Flow(signal_flow::FlowOrigin {
+                        flow_id,
+                        session_id: session,
+                    }),
+                }),
+            )
+            .unwrap();
+    }
+    let started_link = link_of("7b8c9d");
+    let started_binding = sockets
+        .prepare_codex_binding()
+        .unwrap()
+        .unwrap()
+        .bind(STARTED_THREAD, &signal_flow::FlowId("7b8c9d".into()))
+        .unwrap();
+    let under_way_link = link_of("8c9d0e");
     let other = links.path().join("other.sock");
     let _other = std::os::unix::net::UnixListener::bind(&other).unwrap();
     let foreign = sockets
@@ -5283,6 +5341,8 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_and_ended_flows_left() {
         &ended_link,
         &ended_binding,
         &stopped_link,
+        &started_link,
+        &started_binding,
     ] {
         assert!(
             fs::symlink_metadata(gone).is_err(),
@@ -5290,7 +5350,7 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_and_ended_flows_left() {
             gone.display()
         );
     }
-    for kept in [&awake_link, &live_link] {
+    for kept in [&awake_link, &live_link, &under_way_link] {
         assert_eq!(fs::read_link(kept).unwrap(), ordinary);
     }
     assert_eq!(fs::read_link(&foreign).unwrap(), other);

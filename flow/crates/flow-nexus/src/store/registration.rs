@@ -334,6 +334,7 @@ impl WithdrawsLocalRegistration for FlowStore {
             }
         };
         let key = RecordKey::new(id.0.clone());
+        let visitor = self.visitor_registration(&id.0)?;
         let mut update = self.engine.begin_atomic_commit();
         if self.flow(&id.0)?.is_some() {
             update = update.retract(self.flows, key.clone());
@@ -349,10 +350,31 @@ impl WithdrawsLocalRegistration for FlowStore {
         }
         use super::responder_authority::StagesResponderAuthority;
         let update = self.stage_authority_revocation(update, &id.0)?;
+        let withdrawn = id.clone();
         row.metaflow.state = MetaflowState::Asleep;
         row.metaflow.past.0.retain(|old| old != &id);
         row.metaflow.past.0.push(id);
         self.commit_flow_bindings(update.mutate(self.metaflows, row))?;
+        if let Some(visitor) = visitor {
+            // The visitor's own link goes with it; a failure here never
+            // undoes the withdrawal.
+            use super::socket_links::ConfiguresSocketLinks;
+            use crate::socket_link::RemovesVisitorLink;
+            if let Err(error) = self
+                .launch_sockets()
+                .map_err(|error| error.to_string())
+                .and_then(|sockets| {
+                    sockets
+                        .remove_visitor_link(&withdrawn, &visitor)
+                        .map_err(|error| error.to_string())
+                })
+            {
+                eprintln!(
+                    "flow-nexus: could not remove the withdrawn visitor link of {}: {error}",
+                    withdrawn.0
+                );
+            }
+        }
         self.metaflow_changes.announce();
         Ok(RegistrationPresence::Foreign)
     }

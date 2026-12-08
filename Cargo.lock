@@ -295,7 +295,7 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "flow"
-version = "0.93.9"
+version = "0.93.10"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "flow-defaults"
-version = "0.93.9"
+version = "0.93.10"
 
 [[package]]
 name = "flow-ethos"
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "flow-meta"
-version = "0.93.9"
+version = "0.93.10"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -386,14 +386,14 @@ dependencies = [
 
 [[package]]
 name = "flow-native"
-version = "0.93.9"
+version = "0.93.10"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "flow-nexus"
-version = "0.93.9"
+version = "0.93.10"
 dependencies = [
  "base64",
  "datom-codec 0.35.0",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "flow-place"
-version = "0.93.9"
+version = "0.93.10"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",

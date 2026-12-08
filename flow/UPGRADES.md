@@ -1,3 +1,12 @@
+# Flow 0.93.10: a withdrawn visitor's link goes with it
+
+When Next withdraws a visitor whose process is gone, it removes the visitor's own
+socket link, `<link directory>/<flowid>.sock`, if that path is still the symlink the
+visitor was registered with: the same target, device and inode. A link replaced
+since, or a flow that was never a visitor, keeps its link. Before, the stale link made
+the address read as the other Nexus's and refused its start until it was removed by
+hand. The Matrix format is unchanged.
+
 # Flow 0.93.9: registration finds the pane by its session
 
 Register and RegisterVisitor find the thread's Herdr pane by its session: the pane whose

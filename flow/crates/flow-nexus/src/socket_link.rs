@@ -1,6 +1,6 @@
 //! A new launch publishes the stable path. Register alone can retarget an
 //! existing link, and neither operation changes the running harness.
-use crate::generated::emission::FixedMcpPair;
+use crate::generated::{emission::FixedMcpPair, memory::VisitorRegistration};
 use flow_ethos::{FlowId, socket_link::NamesSocketLink};
 use std::{
     collections::BTreeMap,
@@ -200,6 +200,55 @@ impl ObservesSocketLinks for LaunchSockets {
             ));
         }
         Ok(ExistingSocketLink { path, target })
+    }
+}
+
+pub(crate) trait RemovesVisitorLink {
+    /// Removes the stable path only while it is still the symlink the
+    /// visitor was registered with: the same target and the same device and
+    /// inode of the symlink itself. The target need not be live. A path that
+    /// differs, or is already missing, is left as it is.
+    fn remove_visitor_link(
+        &self,
+        flow_id: &FlowId,
+        registration: &VisitorRegistration,
+    ) -> io::Result<()>;
+}
+
+impl RemovesVisitorLink for LaunchSockets {
+    fn remove_visitor_link(
+        &self,
+        flow_id: &FlowId,
+        registration: &VisitorRegistration,
+    ) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        let Some(path) = self
+            .directory
+            .as_deref()
+            .and_then(|directory| flow_id.socket_link_in(directory))
+        else {
+            return Ok(());
+        };
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let registered = metadata.is_symlink()
+            && i64::try_from(metadata.dev())
+                .is_ok_and(|device| device == registration.visitor_link_device.0)
+            && i64::try_from(metadata.ino())
+                .is_ok_and(|inode| inode == registration.visitor_link_inode.0)
+            && fs::read_link(&path).is_ok_and(|target| {
+                target.to_str() == Some(registration.visitor_link_target.0.as_str())
+            });
+        if !registered {
+            return Ok(());
+        }
+        match fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 }
 

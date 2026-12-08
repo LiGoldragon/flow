@@ -7549,6 +7549,189 @@ printf 'cccccc\n'
         );
     }
 
+    /// A visitor registered on a receiving Nexus whose link directory is
+    /// configured, with the other Nexus's socket still live.
+    struct RegisteredVisitor {
+        receiving: NexusFixture,
+        links: tempfile::TempDir,
+        address: signal_flow::Address,
+        id: flow_ethos::FlowId,
+        link: PathBuf,
+        source: PathBuf,
+        _listeners: [UnixListener; 2],
+    }
+
+    impl RegisteredVisitor {
+        fn registered(kind: crate::registering::RegistrationKind) -> Self {
+            use crate::registering::ObservedRegistration;
+            use crate::socket_link::{LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks};
+            use crate::store::registration::RecordsRegistration;
+            use crate::store::socket_links::ConfiguresSocketLinks;
+
+            let other = NexusFixture::new();
+            let mut receiving = NexusFixture::new();
+            configure_existing_binding_model(&receiving);
+            let links = tempfile::tempdir().unwrap();
+            let source = links.path().join("other.sock");
+            let receiver = links.path().join("receiver.sock");
+            let listeners = [
+                UnixListener::bind(&source).unwrap(),
+                UnixListener::bind(&receiver).unwrap(),
+            ];
+            receiving.nexus.herdr.ordinary_socket = receiver.clone();
+            receiving
+                .nexus
+                .store
+                .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+                    meta_signal_flow::SocketLinkDirectory(
+                        links.path().to_string_lossy().into_owned(),
+                    ),
+                )))
+                .unwrap();
+            let sockets = LaunchSockets {
+                directory: Some(links.path().to_owned()),
+                mcp: None,
+                fixed_mcp: None,
+            };
+            let address = signal_flow::Address {
+                aspect: Aspect::Mind,
+                topic: flow_ethos::Topic("withdrawVisitor".into()),
+                model: Model::Sol,
+            };
+            let mut node = other.node();
+            node.flow_lifecycle = FlowLifecycle::Active;
+            let id = node.flow_id.clone();
+            let mut binding = existing_binding(&id.0, "w1:p3");
+            binding.native_session_id = signal_flow::NativeSessionId(node.session_id.0.clone());
+            let link = sockets.publish_link(&id, &source).unwrap();
+            receiving
+                .nexus
+                .store
+                .record_running_registration(
+                    &address,
+                    ObservedRegistration {
+                        binding,
+                        node,
+                        link: sockets.existing_link(&id).unwrap(),
+                    },
+                    &receiver,
+                    kind,
+                )
+                .unwrap();
+            Self {
+                receiving,
+                links,
+                address,
+                id,
+                link,
+                source,
+                _listeners: listeners,
+            }
+        }
+
+        fn withdraw(&self) -> crate::registering::RegistrationPresence {
+            use crate::registering::RegistrationPresence::{Foreign, Local};
+            use crate::store::registration::WithdrawsLocalRegistration;
+            self.receiving
+                .nexus
+                .store
+                .withdraw_if_foreign(&self.address, |id| {
+                    Ok(if *id == self.id { Foreign } else { Local })
+                })
+                .unwrap()
+        }
+
+        fn address_presence(&self) -> crate::registering::RegistrationPresence {
+            use crate::registering::ObservesForeignRegistration;
+            self.receiving
+                .nexus
+                .address_registration(&self.address)
+                .unwrap()
+        }
+    }
+
+    #[test]
+    fn withdrawing_a_visitor_removes_its_own_link_and_the_address_reads_local() {
+        use crate::registering::{RegistrationKind, RegistrationPresence};
+        use crate::store::registration::RecordsRegistration;
+
+        let visitor = RegisteredVisitor::registered(RegistrationKind::Visitor);
+        assert!(
+            visitor
+                .receiving
+                .nexus
+                .store
+                .visitor_registration(&visitor.id.0)
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(visitor.withdraw(), RegistrationPresence::Foreign);
+        assert!(fs::symlink_metadata(&visitor.link).is_err());
+        assert_eq!(visitor.address_presence(), RegistrationPresence::Local);
+        // The other Nexus's own socket is never touched.
+        assert!(fs::symlink_metadata(&visitor.source).is_ok());
+    }
+
+    #[test]
+    fn withdrawing_a_visitor_keeps_a_link_replaced_since_registration() {
+        use crate::registering::{RegistrationKind, RegistrationPresence};
+        use std::os::unix::fs::{MetadataExt, symlink};
+
+        let visitor = RegisteredVisitor::registered(RegistrationKind::Visitor);
+        let registered = fs::symlink_metadata(&visitor.link).unwrap().ino();
+        // The replacement exists beside the original, so its inode differs.
+        let staged = visitor.links.path().join("replacement");
+        symlink(&visitor.source, &staged).unwrap();
+        fs::rename(&staged, &visitor.link).unwrap();
+        assert_ne!(
+            fs::symlink_metadata(&visitor.link).unwrap().ino(),
+            registered
+        );
+        assert_eq!(visitor.withdraw(), RegistrationPresence::Foreign);
+        assert_eq!(fs::read_link(&visitor.link).unwrap(), visitor.source);
+        assert_eq!(visitor.address_presence(), RegistrationPresence::Foreign);
+    }
+
+    #[test]
+    fn withdrawing_a_visitor_keeps_a_path_that_is_no_longer_a_link() {
+        use crate::registering::{RegistrationKind, RegistrationPresence};
+
+        let visitor = RegisteredVisitor::registered(RegistrationKind::Visitor);
+        fs::remove_file(&visitor.link).unwrap();
+        fs::write(&visitor.link, b"not a link").unwrap();
+        assert_eq!(visitor.withdraw(), RegistrationPresence::Foreign);
+        assert_eq!(fs::read(&visitor.link).unwrap(), b"not a link");
+    }
+
+    #[test]
+    fn withdrawing_a_visitor_whose_link_is_already_gone_still_withdraws() {
+        use crate::registering::{RegistrationKind, RegistrationPresence};
+
+        let visitor = RegisteredVisitor::registered(RegistrationKind::Visitor);
+        fs::remove_file(&visitor.link).unwrap();
+        assert_eq!(visitor.withdraw(), RegistrationPresence::Foreign);
+        assert_eq!(visitor.address_presence(), RegistrationPresence::Local);
+    }
+
+    #[test]
+    fn withdrawing_an_owner_registration_keeps_the_link_another_nexus_retargeted() {
+        use crate::registering::{RegistrationKind, RegistrationPresence};
+        use crate::store::registration::RecordsRegistration;
+
+        let owner = RegisteredVisitor::registered(RegistrationKind::Owner);
+        assert!(
+            owner
+                .receiving
+                .nexus
+                .store
+                .visitor_registration(&owner.id.0)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(owner.withdraw(), RegistrationPresence::Foreign);
+        assert!(fs::symlink_metadata(&owner.link).unwrap().is_symlink());
+    }
+
     #[test]
     fn meta_bind_existing_atomically_adopts_one_verified_seat() {
         let fixture = NexusFixture::new();

@@ -4367,6 +4367,7 @@ mod tests {
     mod refresh_and_compaction;
     mod refreshing;
     mod refusal_shape_upgrade;
+    mod registering;
     mod rehearsing;
     mod reminding;
     mod repairing;

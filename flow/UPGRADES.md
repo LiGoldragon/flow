@@ -1,3 +1,11 @@
+# Flow 0.93.9: registration finds the pane by its session
+
+Register and RegisterVisitor find the thread's Herdr pane by its session: the pane whose
+agent reports it, or, for a Codex agent that reports none, whose foreground process
+resumes it. They no longer read the pane label, so a pane with no label or a label unlike
+the flow title registers. The Matrix format is unchanged: no stored type changes, so the
+Matrix is the 0.93 Matrix and a store written by 0.93.8 opens as it did.
+
 # Flow 0.93.8: Rehearse names the configured Herdr session
 
 A rehearsal now composes its command in the configured Herdr session, where it used

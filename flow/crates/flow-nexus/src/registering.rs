@@ -12,10 +12,9 @@ use crate::{
         NamesConfiguredModel, ReadsFlowRows, StoreError, registration::RecordsRegistration,
         socket_links::ConfiguresSocketLinks,
     },
-    title::TitlesFlow,
 };
 use meta_signal_flow::{FlowBinding, ProcessIdentity, Session};
-use signal_flow::{Address, FlowNode, HarnessKind};
+use signal_flow::{Address, FlowNode, HarnessKind, HerdrRoute};
 
 pub(crate) struct ObservedRegistration {
     pub(crate) binding: FlowBinding,
@@ -37,6 +36,108 @@ pub(crate) trait ObservesRegistration {
         flow_id: signal_flow::FlowId,
         harness: HarnessKind,
     ) -> Result<(FlowBinding, FlowNode), String>;
+}
+
+/// Finds the Herdr pane that runs a native session.
+pub(crate) trait FindsSessionPane {
+    /// The one pane, over every session the configured Herdr holds, whose agent
+    /// of `harness` reports `session`; an agent that reports none runs it when
+    /// its pane's foreground process does. The pane's label is never read.
+    fn session_pane(
+        &self,
+        session: &Session,
+        harness: &HarnessKind,
+    ) -> Result<(HerdrRoute, serde_json::Value), String>;
+}
+
+/// Whether the foreground of a pane, whose agent reports no session, runs one.
+pub(crate) trait RunsSessionInPane {
+    fn runs_session_in_pane(
+        &self,
+        route: &HerdrRoute,
+        harness: &HarnessKind,
+        session: &Session,
+    ) -> bool;
+}
+
+impl RunsSessionInPane for RunningNexus {
+    fn runs_session_in_pane(
+        &self,
+        route: &HerdrRoute,
+        harness: &HarnessKind,
+        session: &Session,
+    ) -> bool {
+        match harness {
+            // A remote-resumed Codex TUI reports no session; its command line
+            // names the thread it resumes.
+            HarnessKind::Codex => self
+                .herdr
+                .foreground_processes(route)
+                .unwrap_or_default()
+                .iter()
+                .any(|process| {
+                    process
+                        .arguments
+                        .windows(2)
+                        .any(|pair| pair[0] == "resume" && pair[1] == session.0)
+                }),
+            // A Claude process that Claude keeps a session file for.
+            HarnessKind::Claude => self
+                .claude_process(route, None)
+                .is_some_and(|(_, exact)| exact == session.0),
+        }
+    }
+}
+
+impl FindsSessionPane for RunningNexus {
+    fn session_pane(
+        &self,
+        session: &Session,
+        harness: &HarnessKind,
+    ) -> Result<(HerdrRoute, serde_json::Value), String> {
+        use crate::herdr::launch::NamesHerdrHarness;
+        let servers = self
+            .herdr
+            .herdr_sessions()
+            .ok_or("configured Herdr is unreadable")?;
+        let mut shown = None;
+        for server in servers {
+            let snapshot = self
+                .herdr
+                .session_snapshot(&server.name)
+                .ok_or("Herdr snapshot is unreadable")?;
+            let agents = snapshot
+                .pointer("/result/snapshot/agents")
+                .and_then(serde_json::Value::as_array)
+                .ok_or("Herdr snapshot does not name its agents")?;
+            for agent in agents {
+                if agent.get("agent").and_then(serde_json::Value::as_str)
+                    != Some(harness.expected_harness())
+                {
+                    continue;
+                }
+                let route = agent.agent_route(&server.name);
+                if route.herdr_pane_id.0.is_empty() {
+                    continue;
+                }
+                let runs = match agent
+                    .pointer("/agent_session/value")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    Some(reported) => reported == session.0,
+                    None => self.runs_session_in_pane(&route, harness, session),
+                };
+                if !runs {
+                    continue;
+                }
+                if shown.is_some() {
+                    return Err("the native session runs in more than one Herdr pane".into());
+                }
+                shown = Some((route, agent.clone()));
+            }
+        }
+        shown.ok_or_else(|| "no Herdr pane runs the native session".into())
+    }
 }
 
 impl ObservesRegistration for RunningNexus {
@@ -71,52 +172,12 @@ impl ObservesRegistration for RunningNexus {
         flow_id: signal_flow::FlowId,
         harness: HarnessKind,
     ) -> Result<(FlowBinding, FlowNode), String> {
-        use crate::herdr::launch::{CorroboratesPaneTitle, NamesHerdrHarness};
         let model = self
             .store
             .configured_model(address)
             .map_err(|error| error.to_string())?
             .ok_or("the address's native model is not configured")?;
-        let title = address
-            .native_title(flow_id.clone())
-            .map_err(|error| error.to_string())?;
-        let servers = self
-            .herdr
-            .herdr_sessions()
-            .ok_or("configured Herdr is unreadable")?;
-        let mut shown = None;
-        for server in servers {
-            let snapshot = self
-                .herdr
-                .session_snapshot(&server.name)
-                .ok_or("Herdr snapshot is unreadable")?;
-            let agents = snapshot
-                .pointer("/result/snapshot/agents")
-                .and_then(serde_json::Value::as_array)
-                .ok_or("Herdr snapshot does not name its agents")?;
-            for agent in agents {
-                if agent.get("agent").and_then(serde_json::Value::as_str)
-                    != Some(harness.expected_harness())
-                {
-                    continue;
-                }
-                let route = agent.agent_route(&server.name);
-                if route.herdr_pane_id.0.is_empty()
-                    || !self.herdr.pane_shows_native_title(
-                        &server.name,
-                        &route.herdr_pane_id.0,
-                        &title,
-                    )
-                {
-                    continue;
-                }
-                if shown.is_some() {
-                    return Err("the address and alias name more than one Herdr pane".into());
-                }
-                shown = Some((route, agent.clone()));
-            }
-        }
-        let (route, agent) = shown.ok_or("no Herdr pane corroborates the address and alias")?;
+        let (route, agent) = self.session_pane(session, &harness)?;
         let text = |field: &str| {
             agent
                 .get(field)

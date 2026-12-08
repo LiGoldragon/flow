@@ -49,6 +49,14 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
     let source = path("seed.sock");
     let _seed = UnixListener::bind(&source).unwrap();
     symlink(&source, &link).unwrap();
+    // A second claimed session that no pane runs.
+    let absent_session = "019ad2f1-7c3e-7000-8a1b-c2d3e4f5a6b8";
+    fs::write(
+        flows.join(".9a7e2c4.flow-id"),
+        "version=1\nharness=codex\nidentity=019ad2f17c3e70008a1bc2d3e4f5a6b8\nalias=9a7e2c4\n",
+    )
+    .unwrap();
+    symlink(&source, links.join("9a7e2c4.sock")).unwrap();
 
     // An idle real fixture process; no provider or harness is invoked.
     let script = path("seat");
@@ -91,8 +99,8 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
         "agent_session": {"value": session}, "workspace_id": "w1", "tab_id": "tab1",
         "pane_id": expected_pane, "terminal_id": "term1"
     }],"panes":[{"pane_id":expected_pane,"terminal_id":"term1"}]}}});
-    let pane =
-        json!({"result":{"pane":{"label":format!("{{ Mind registerWitness Sol {alias} }}")}}});
+    // A label unlike the flow title: registration reads no label.
+    let pane = json!({"result":{"pane":{"label":"Design Register Witness"}}});
     let processes = json!({"result":{"process_info":{"pane_id":expected_pane,"foreground_processes":[{"pid":worker}]}}});
     let log = path("herdr.log");
     let herdr = tools.join("herdr");
@@ -137,7 +145,7 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
     };
     let mut old = setup(&a);
     let mut new = setup(&b);
-    let register = |place: &Place, address| {
+    let register = |place: &Place, address, session: &str| {
         meta_call(
             place,
             &Input::Register(Register_Data {
@@ -146,12 +154,10 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
             }),
         )
     };
-    let mut different = address.clone();
-    different.topic.0 = "absentPane".into();
-    let refused = register(&b, different);
+    let refused = register(&b, address.clone(), absent_session);
     assert!(
         matches!(&refused, Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(failure))
-        if failure.0.contains("no Herdr pane corroborates the address and alias")),
+        if failure.0.contains("no Herdr pane runs the native session")),
         "{refused:?}"
     );
     assert_eq!(fs::read_link(&link).unwrap(), source);
@@ -160,7 +166,7 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
         || Output::ReadEventsRejected(meta_signal_flow::ReadEventsRejected_Data::UnknownFlow);
     assert_eq!(events(&b), absent());
     assert_eq!(
-        register(&a, address.clone()),
+        register(&a, address.clone(), session),
         Output::Registered(flow_id.clone())
     );
     assert_eq!(fs::read_link(&link).unwrap(), a.ordinary_socket());
@@ -234,12 +240,12 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
     assert_eq!(events(&b), absent());
 
     assert_eq!(
-        register(&b, address.clone()),
+        register(&b, address.clone(), session),
         Output::Registered(flow_id.clone())
     );
     assert_eq!(fs::read_link(&link).unwrap(), b.ordinary_socket());
     assert_eq!(
-        register(&b, address.clone()),
+        register(&b, address.clone(), session),
         Output::Registered(flow_id.clone())
     );
     assert_eq!(
@@ -527,9 +533,8 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
         "agent_session":{"value":session}, "workspace_id":"w1", "tab_id":"tab1",
         "pane_id":pane_id, "terminal_id":"term1"
     }],"panes":[{"pane_id":pane_id,"terminal_id":"term1"}]}}});
-    let pane = json!({"result":{"pane":{
-        "label":format!("{{ Mind passiveRegisterWitness Sol {alias} }}")
-    }}});
+    // A pane with no label: registration reads no label.
+    let pane = json!({"result":{"pane":{}}});
     let processes = json!({"result":{"process_info":{
         "pane_id":pane_id,"foreground_processes":[{"pid":seat.child().id()}]
     }}});

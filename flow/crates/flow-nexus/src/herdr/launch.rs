@@ -7,7 +7,7 @@
 //! typed through Herdr's socket API, one JSON request line, never as a
 //! process argument.
 
-use super::{DecodesFlowClaim, FlowClaim, HerdrCli, ReadsHerdrPanes, claude_paste};
+use super::{DecodesFlowClaim, FlowClaim, HerdrCli, claude_paste};
 use crate::codex::NamesBoundCodexThread;
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply, SpeaksHarness};
 use crate::generated::emission::{
@@ -1509,18 +1509,6 @@ impl AwaitsTitleCue for TitleCues {
             events.next_change(&[], Some(self.deadline), None),
             Ok(SessionCue::Changed)
         )
-    }
-}
-
-/// Reads the pane's displayed Datom without changing it.
-pub(crate) trait CorroboratesPaneTitle {
-    fn pane_shows_native_title(&self, session: &str, pane: &str, title: &NativeTitle) -> bool;
-}
-
-impl CorroboratesPaneTitle for HerdrCli {
-    fn pane_shows_native_title(&self, session: &str, pane: &str, title: &NativeTitle) -> bool {
-        self.pane_label(session, pane)
-            .is_some_and(|shown| shown == translator::encode(title))
     }
 }
 
@@ -6370,23 +6358,6 @@ esac
             // One seat, one internal agent name: only the title tells them apart.
             assert!(!first_labels.concat().contains(&first_agent));
         }
-    }
-
-    #[test]
-    fn a_pane_corroborates_only_the_exact_native_title_bytes() {
-        use super::CorroboratesPaneTitle;
-
-        let launch = launch(HarnessKind::Claude);
-        let (root, adapter, _, _) = reserved_claude(&launch);
-        let title = launch
-            .launch_profile
-            .native_title(signal_flow::FlowId("123456".into()))
-            .unwrap();
-        let pane_label = root.path().join("pane-label");
-        fs::write(&pane_label, "{ Field flow Sol 123456 }").unwrap();
-        assert!(adapter.pane_shows_native_title("fixture", "w7:p1", &title));
-        fs::write(&pane_label, "{ Field  flow Sol 123456 }").unwrap();
-        assert!(!adapter.pane_shows_native_title("fixture", "w7:p1", &title));
     }
 
     #[test]

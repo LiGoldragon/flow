@@ -13,7 +13,9 @@ use std::{env, ffi::OsString, path::PathBuf};
 /// file the Nexus reads, and the ordinary socket lies in the Runtime it holds.
 /// With no place file the CLI is refused, naming it; no place is typed.
 /// When `FLOW_SOCKET` is set and not empty, that path is the ordinary socket
-/// instead, and the place configuration is not read.
+/// instead, and the place configuration is not read. A Codex thread's shell
+/// names its link instead: its launch's binding, `FLOW_CODEX_BINDING`, and
+/// the link directory, `FLOW_SOCKET_LINKS`.
 trait ParsesFlowCommand {
     fn parse_command(
         &self,
@@ -28,21 +30,40 @@ trait ResolvesOrdinarySocket {
 }
 
 /// What the process names of its ordinary socket: `FLOW_SOCKET` when set and
-/// not empty, else the place its configuration names.
+/// not empty, else the link a Codex thread's shell names, else the place its
+/// configuration names.
 struct ProcessSocket {
     socket: Option<OsString>,
+    codex: Option<CodexShellLink>,
     place: CliEnvironment,
 }
 
+/// A Codex thread's shell, which the Nexus that started the thread names in
+/// the thread's own start configuration, before the thread has a FlowId: the
+/// launch's private binding file, holding the one pair of the thread and its
+/// FlowId once it is bound, and the directory holding the FlowId's link.
+struct CodexShellLink {
+    binding: PathBuf,
+    links: PathBuf,
+}
+
 trait ReadsProcessSocket {
-    /// `FLOW_SOCKET`, `XDG_CONFIG_HOME` and `HOME` of this process.
+    /// `FLOW_SOCKET`, `FLOW_CODEX_BINDING`, `FLOW_SOCKET_LINKS`,
+    /// `XDG_CONFIG_HOME` and `HOME` of this process.
     fn of_process() -> Self;
 }
 
 impl ReadsProcessSocket for ProcessSocket {
     fn of_process() -> Self {
+        let named = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
         Self {
             socket: env::var_os("FLOW_SOCKET"),
+            codex: named("FLOW_CODEX_BINDING")
+                .zip(named("FLOW_SOCKET_LINKS"))
+                .map(|(binding, links)| CodexShellLink {
+                    binding: binding.into(),
+                    links: links.into(),
+                }),
             place: CliEnvironment::of_process(),
         }
     }
@@ -50,10 +71,39 @@ impl ReadsProcessSocket for ProcessSocket {
 
 impl ResolvesOrdinarySocket for ProcessSocket {
     fn ordinary_socket(&self) -> Result<PathBuf, String> {
-        match &self.socket {
-            Some(socket) if !socket.is_empty() => Ok(PathBuf::from(socket)),
+        match (&self.socket, &self.codex) {
+            (Some(socket), _) if !socket.is_empty() => Ok(PathBuf::from(socket)),
+            (_, Some(codex)) => codex.ordinary_socket(),
             _ => Ok(PlaceSockets::ordinary_in(&self.place.place_runtime()?)),
         }
+    }
+}
+
+/// The link of the one FlowId the binding file names. A subagent's command
+/// carries its own thread, so the pair is taken whole, not looked up by the
+/// thread; a file holding none or several names no link.
+impl ResolvesOrdinarySocket for CodexShellLink {
+    fn ordinary_socket(&self) -> Result<PathBuf, String> {
+        use flow_ethos::socket_link::NamesSocketLink;
+        let binding = self.binding.display();
+        let text = std::fs::read_to_string(&self.binding)
+            .map_err(|error| format!("FLOW_CODEX_BINDING {binding}: {error}"))?;
+        let pairs = serde_json::from_str::<Vec<(String, String)>>(&text)
+            .map_err(|error| format!("FLOW_CODEX_BINDING {binding}: {error}"))?;
+        let [(_, flow_id)] = pairs.as_slice() else {
+            return Err(format!(
+                "FLOW_CODEX_BINDING {binding} binds {} threads, not one",
+                pairs.len()
+            ));
+        };
+        flow_ethos::FlowId(flow_id.clone())
+            .socket_link_in(&self.links)
+            .ok_or_else(|| {
+                format!(
+                    "FLOW_SOCKET_LINKS {} holds no link for the FlowId {flow_id}",
+                    self.links.display()
+                )
+            })
     }
 }
 
@@ -189,6 +239,7 @@ mod tests {
         };
         let named = ProcessSocket {
             socket: Some("/run/user/test/links/5a4d0b.sock".into()),
+            codex: None,
             place: place.clone(),
         };
         assert_eq!(
@@ -198,11 +249,52 @@ mod tests {
         for unnamed in [None, Some(std::ffi::OsString::new())] {
             let refused = ProcessSocket {
                 socket: unnamed,
+                codex: None,
                 place: place.clone(),
             }
             .ordinary_socket()
             .expect_err("the place configuration decides and holds nothing");
             assert!(refused.contains("/nonexistent/configuration"), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_codex_shell_reaches_the_link_of_the_one_flow_its_binding_names() {
+        let root = tempfile::tempdir().unwrap();
+        let binding = root.path().join(".tmpbinding");
+        let place = flow_place::CliEnvironment {
+            configuration_home: Some("/nonexistent/configuration".into()),
+            home: None,
+        };
+        let shell = |socket: Option<&str>| ProcessSocket {
+            socket: socket.map(Into::into),
+            codex: Some(super::CodexShellLink {
+                binding: binding.clone(),
+                links: root.path().to_owned(),
+            }),
+            place: place.clone(),
+        };
+        // Before the thread is bound its binding file is empty.
+        std::fs::write(&binding, b"").unwrap();
+        assert!(shell(None).ordinary_socket().is_err());
+        std::fs::write(&binding, br#"[["019ad2f1-7c3e", "5f1e47"]]"#).unwrap();
+        assert_eq!(
+            shell(None).ordinary_socket(),
+            Ok(root.path().join("5f1e47.sock"))
+        );
+        // FLOW_SOCKET, named, still decides.
+        assert_eq!(
+            shell(Some("/run/user/test/flow.sock")).ordinary_socket(),
+            Ok("/run/user/test/flow.sock".into())
+        );
+        for unusable in [
+            r#"[]"#,
+            r#"[["a", "5f1e47"], ["b", "0a1b2c"]]"#,
+            r#"[["a", "../5f1e47"]]"#,
+        ] {
+            std::fs::write(&binding, unusable).unwrap();
+            let refused = shell(None).ordinary_socket().expect_err(unusable);
+            assert!(!refused.contains("/nonexistent/configuration"), "{refused}");
         }
     }
 

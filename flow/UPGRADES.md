@@ -1,3 +1,14 @@
+# Flow 0.93.14: a Codex thread's shell reaches the Nexus that started it
+
+A Codex thread's start configuration names how its shell reaches this Nexus, one
+key each under shell_environment_policy.set, so the shared configuration's own set
+entries stay: PATH, this Nexus's own directory before the app-server's PATH, and
+FLOW_CODEX_BINDING and FLOW_SOCKET_LINKS, the launch's binding file and the link
+directory. The flow CLI, given no FLOW_SOCKET, reaches the link of the one FlowId that
+binding names. Before, these reached the thread only on the resume at Submit, which
+leaves a loaded thread's environment as it is, so the thread's shell flow was the
+app-server's and reached the other Nexus. The Matrix format is unchanged.
+
 # Flow 0.93.13: a Codex start waits for its pane; a refused start leaves nothing
 
 A Codex start proves its fresh pane is at its shell, as a Claude start does: a line

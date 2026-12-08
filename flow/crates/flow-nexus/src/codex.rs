@@ -759,7 +759,7 @@ pub(crate) trait OpensCodexThread {
         &self,
         launch: &ComposedLaunch,
         root: &Path,
-        flow_mcp: crate::socket_link::CodexMcpServers,
+        start_config: crate::socket_link::CodexStartConfig,
         title_for: &mut dyn FnMut(&str) -> Result<NativeTitle, CodexAdapterUnavailable>,
         progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable>;
@@ -1240,9 +1240,12 @@ trait NamesShellReach {
     /// app-server, as it started; none when that process or its environment
     /// cannot be read.
     fn app_server_path(&self) -> Option<String>;
-    /// `FLOW_SOCKET`, and `PATH` as the directory of this Nexus's own
-    /// executable followed by the app-server's PATH; empty when no socket is
-    /// named. A PATH that cannot be composed is left out and one line says so.
+    /// The directory of this Nexus's own executable followed by the
+    /// app-server's PATH; none, and one line saying so, when either is
+    /// unknown.
+    fn shell_path(&self) -> Option<String>;
+    /// `FLOW_SOCKET`, and `PATH` as `shell_path` names it; empty when no
+    /// socket is named.
     fn shell_reach(&self) -> serde_json::Map<String, serde_json::Value>;
 }
 
@@ -1255,8 +1258,33 @@ impl NamesShellReach for CodexAdapter {
             .environment_mark("PATH")
     }
 
-    fn shell_reach(&self) -> serde_json::Map<String, serde_json::Value> {
+    fn shell_path(&self) -> Option<String> {
         use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
+        match (NexusExecutable.flow_cli_directory(), self.app_server_path()) {
+            (Some(directory), Some(path)) => {
+                Some(format!("{}:{path}", directory.to_string_lossy()))
+            }
+            (directory, path) => {
+                eprintln!(
+                    "flow-nexus: the shell PATH of a Codex thread is left as it is: \
+                 the Nexus's executable directory is {}, the app-server's PATH is {}",
+                    if directory.is_some() {
+                        "known"
+                    } else {
+                        "unknown"
+                    },
+                    if path.is_some() {
+                        "known"
+                    } else {
+                        "unreadable"
+                    },
+                );
+                None
+            }
+        }
+    }
+
+    fn shell_reach(&self) -> serde_json::Map<String, serde_json::Value> {
         let mut reach = serde_json::Map::new();
         let Some(socket) = &self.shell_socket else {
             return reach;
@@ -1265,27 +1293,8 @@ impl NamesShellReach for CodexAdapter {
             "FLOW_SOCKET".into(),
             socket.to_string_lossy().into_owned().into(),
         );
-        match (NexusExecutable.flow_cli_directory(), self.app_server_path()) {
-            (Some(directory), Some(path)) => {
-                reach.insert(
-                    "PATH".into(),
-                    format!("{}:{path}", directory.to_string_lossy()).into(),
-                );
-            }
-            (directory, path) => eprintln!(
-                "flow-nexus: the shell PATH of a Codex thread is left as it is: \
-                 the Nexus's executable directory is {}, the app-server's PATH is {}",
-                if directory.is_some() {
-                    "known"
-                } else {
-                    "unknown"
-                },
-                if path.is_some() {
-                    "known"
-                } else {
-                    "unreadable"
-                },
-            ),
+        if let Some(path) = self.shell_path() {
+            reach.insert("PATH".into(), path.into());
         }
         reach
     }
@@ -1515,7 +1524,7 @@ impl OpensCodexThread for CodexAdapter {
         &self,
         launch: &ComposedLaunch,
         root: &Path,
-        flow_mcp: crate::socket_link::CodexMcpServers,
+        start_config: crate::socket_link::CodexStartConfig,
         title_for: &mut dyn FnMut(&str) -> Result<NativeTitle, CodexAdapterUnavailable>,
         progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable> {
@@ -1558,7 +1567,12 @@ impl OpensCodexThread for CodexAdapter {
         // conceal a real thread. Do not derive absence from its error.
         *progress = ThreadOpenProgress::MayHaveOpened;
         let mut config = self.exclusion_config(launch);
-        config.extend(flow_mcp.0);
+        config.extend(start_config.0);
+        // The thread's own start configuration is the one its commands keep:
+        // a later resume of the loaded thread leaves its environment as it is.
+        if let Some(path) = self.shell_path() {
+            config.insert("shell_environment_policy.set.PATH".into(), path.into());
+        }
         let started = ask(
             2,
             "thread/start",
@@ -3557,7 +3571,14 @@ mod tests {
         ];
         let (_directory, executable, record) = RecordingFakeProxy.install_probed(&frames);
         let workspace = tempfile::tempdir().expect("metaflow workspace");
-        let adapter = lean_adapter_at(executable, &launch);
+        // This process listens: it is the app-server whose PATH the
+        // thread's shell keeps after this Nexus's own directory.
+        let served = workspace.path().join("app-server.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&served).expect("listener binds");
+        let adapter = CodexAdapter {
+            socket: served.to_string_lossy().into_owned(),
+            ..lean_adapter_at(executable, &launch)
+        };
         let mut given = Vec::new();
         let executable = workspace.path().join("flow-mcp");
         let binding = LaunchSockets {
@@ -3568,7 +3589,7 @@ mod tests {
         .prepare_codex_binding()
         .unwrap()
         .unwrap();
-        let mcp = binding.server_configs().unwrap();
+        let mcp = binding.start_config().unwrap();
         assert_eq!(
             adapter
                 .open_thread_with_progress(
@@ -3625,6 +3646,34 @@ mod tests {
         );
         assert_eq!(current["env"], next["env"]);
         let view = current["env"]["FLOW_MCP_CODEX_BINDINGS"].as_str().unwrap();
+        // The thread's own start configuration carries how its shell reaches
+        // this Nexus, one key each: this Nexus's `flow` first on PATH, and
+        // the binding and link directory that name its link.
+        {
+            use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
+            let own_path = std::fs::read("/proc/self/environ")
+                .expect("own environment")
+                .split(|byte| *byte == 0)
+                .find_map(|entry| entry.strip_prefix(b"PATH=".as_slice()))
+                .map(|path| String::from_utf8(path.to_vec()).expect("UTF-8 PATH"))
+                .expect("the test process has a PATH");
+            let directory = NexusExecutable
+                .flow_cli_directory()
+                .expect("the test executable's directory");
+            assert_eq!(
+                start["config"]["shell_environment_policy.set.PATH"],
+                format!("{}:{own_path}", directory.display()).as_str()
+            );
+            assert_eq!(
+                start["config"]["shell_environment_policy.set.FLOW_CODEX_BINDING"],
+                view
+            );
+            assert_eq!(
+                start["config"]["shell_environment_policy.set.FLOW_SOCKET_LINKS"],
+                workspace.path().to_string_lossy().as_ref()
+            );
+            assert!(start["config"]["shell_environment_policy"].is_null());
+        }
         binding
             .bind("thread-lean", &signal_flow::FlowId("123456".into()))
             .unwrap();

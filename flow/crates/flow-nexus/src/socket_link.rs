@@ -28,8 +28,10 @@ struct McpServers {
     entries: Vec<(String, McpSocket)>,
 }
 
+/// What a Codex launch gives its thread's start configuration: the Flow MCP
+/// servers, and how the thread's shell reaches its link.
 #[derive(Default)]
-pub(crate) struct CodexMcpServers(pub(crate) BTreeMap<String, serde_json::Value>);
+pub(crate) struct CodexStartConfig(pub(crate) BTreeMap<String, serde_json::Value>);
 
 trait NamesMcpServers {
     fn mcp_servers(&self, legacy: McpSocket) -> io::Result<Option<McpServers>>;
@@ -163,6 +165,7 @@ impl LinksOrdinarySocket for LaunchSockets {
             .map(|servers| {
                 Ok(CodexSocketBinding {
                     servers,
+                    directory: directory.clone(),
                     view: tempfile::NamedTempFile::new_in(directory)?,
                 })
             })
@@ -362,21 +365,29 @@ impl RetargetsExistingLink for ExistingSocketLink {
 /// place's live Codex binding view and of either Nexus process.
 pub(crate) struct CodexSocketBinding {
     servers: McpServers,
+    directory: PathBuf,
     view: tempfile::NamedTempFile,
 }
 
 pub(crate) trait DeclaresCodexSocketBinding {
-    fn server_configs(&self) -> io::Result<CodexMcpServers>;
+    /// The MCP servers, each naming the binding file, and the thread's shell
+    /// environment naming the same file and the link directory: the shared
+    /// app-server runs the thread's commands, and the thread has no FlowId
+    /// yet, so its shell `flow` finds its link through the binding.
+    fn start_config(&self) -> io::Result<CodexStartConfig>;
     /// Writes the binding and keeps the file; its path is the file's.
     fn bind(self, native: &str, flow_id: &FlowId) -> io::Result<PathBuf>;
 }
 
 impl DeclaresCodexSocketBinding for CodexSocketBinding {
-    fn server_configs(&self) -> io::Result<CodexMcpServers> {
-        let view = self.view.path().to_str().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, "Flow MCP paths must be UTF-8")
-        })?;
-        let entries = self
+    fn start_config(&self) -> io::Result<CodexStartConfig> {
+        let text = |path: &Path| {
+            path.to_str().map(str::to_owned).ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "Flow MCP paths must be UTF-8")
+            })
+        };
+        let view = text(self.view.path())?;
+        let mut entries = self
             .servers
             .stdio_configs()?
             .into_iter()
@@ -384,8 +395,17 @@ impl DeclaresCodexSocketBinding for CodexSocketBinding {
                 entry["env"] = serde_json::json!({ "FLOW_MCP_CODEX_BINDINGS": view });
                 (format!("mcp_servers.{name}"), entry)
             })
-            .collect();
-        Ok(CodexMcpServers(entries))
+            .collect::<BTreeMap<_, _>>();
+        // One key each, so the shared configuration's own `set` entries stay.
+        entries.insert(
+            "shell_environment_policy.set.FLOW_CODEX_BINDING".into(),
+            view.into(),
+        );
+        entries.insert(
+            "shell_environment_policy.set.FLOW_SOCKET_LINKS".into(),
+            text(&self.directory)?.into(),
+        );
+        Ok(CodexStartConfig(entries))
     }
 
     fn bind(mut self, native: &str, flow_id: &FlowId) -> io::Result<PathBuf> {
@@ -561,11 +581,20 @@ mod tests {
             fixed_mcp: None,
         };
         let binding = links.prepare_codex_binding().unwrap().unwrap();
-        let configs = binding.server_configs().unwrap();
+        let configs = binding.start_config().unwrap();
         let config = &configs.0["mcp_servers.flow"];
         let view = PathBuf::from(config["env"]["FLOW_MCP_CODEX_BINDINGS"].as_str().unwrap());
         assert_eq!(config["args"][0], "--socket-links");
         assert_eq!(view.parent(), Some(root.path()));
+        // The thread's shell names the same binding and the link directory.
+        assert_eq!(
+            configs.0["shell_environment_policy.set.FLOW_CODEX_BINDING"],
+            view.to_str().unwrap()
+        );
+        assert_eq!(
+            configs.0["shell_environment_policy.set.FLOW_SOCKET_LINKS"],
+            root.path().to_str().unwrap()
+        );
         assert!(fs::read(&view).unwrap().is_empty());
         let native = "019ad2f1-7c3e-7000-8a1b-c2d3e4f5a6b7";
         binding.bind(native, &FlowId("019ad2f".into())).unwrap();

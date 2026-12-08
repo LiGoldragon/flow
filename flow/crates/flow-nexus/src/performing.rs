@@ -522,7 +522,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                             let refused = |error: std::io::Error|
                                 crate::codex::CodexAdapterUnavailable::Protocol(error.to_string());
                             let mut binding = sockets.prepare_codex_binding().map_err(refused)?;
-                            let config = binding.as_ref().map(|binding| binding.server_configs())
+                            let config = binding.as_ref().map(|binding| binding.start_config())
                                 .transpose().map_err(refused)?.unwrap_or_default();
                             adapter.open_thread_with_progress(
                                 &composed_launch,

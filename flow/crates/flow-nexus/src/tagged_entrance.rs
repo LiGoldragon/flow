@@ -7,6 +7,7 @@ use crate::incumbent_meta::EncodesIncumbentReply;
 use crate::ordinary_076::{self, ProjectsOldInput, ProjectsOldOutput};
 use crate::ordinary_079::{self, ProjectsInput079, ProjectsOutput079};
 use crate::ordinary_081::{self, ProjectsOutput081, ReadsInput081};
+use crate::ordinary_087::{ProjectsOutput087, ReadsInput087};
 use crate::retained_meta_118::EncodesMeta118Reply;
 use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
 use crate::store::caller_only::RecognizesCallerOnly;
@@ -32,6 +33,7 @@ pub(super) enum SignalEntrance {
     TaggedOrdinary079,
     Ordinary081,
     TaggedOrdinary081,
+    Ordinary087,
 }
 
 pub(super) trait SelectsFacultyDisplay {
@@ -40,7 +42,7 @@ pub(super) trait SelectsFacultyDisplay {
 
 impl SelectsFacultyDisplay for SignalEntrance {
     fn reads_faculties(&self) -> bool {
-        matches!(self, Self::Direct | Self::Tagged)
+        matches!(self, Self::Direct | Self::Tagged | Self::Ordinary087)
     }
 }
 
@@ -112,6 +114,10 @@ impl CarriesEntranceReplies for SignalEntrance {
                 Ok(output) => self.write_081(peer, output),
                 Err(reason) => self.refuse_081(peer, reason),
             },
+            Self::Ordinary087 => match output.output_087() {
+                Ok(output) => peer.write_archive(&output),
+                Err(reason) => refuse_087(peer, reason),
+            },
         }
     }
 
@@ -134,6 +140,7 @@ impl CarriesEntranceReplies for SignalEntrance {
             Self::Ordinary081 | Self::TaggedOrdinary081 => {
                 Err("meta output on an ordinary 0.81 connection".into())
             }
+            Self::Ordinary087 => Err("meta output on an ordinary 0.87 connection".into()),
         }
     }
 
@@ -146,14 +153,15 @@ impl CarriesEntranceReplies for SignalEntrance {
         // ones the old contracts name: it is projected field by field to the
         // old VisibleNativeInput, never restored from its archive bytes.
         match self {
-            // Ordinary 0.81 has no kept old Answer: its Answer arrives as the
-            // current Input it is, and its reply is projected.
+            // Ordinary 0.81 and 0.87 have no kept old Answer: an Answer
+            // arrives as the current Input it is, and its reply is projected.
             Self::Direct
             | Self::Tagged
             | Self::IncumbentMeta
             | Self::Meta118
             | Self::Ordinary081
-            | Self::TaggedOrdinary081 => Err("an old answer on a contract that has none".into()),
+            | Self::TaggedOrdinary081
+            | Self::Ordinary087 => Err("an old answer on a contract that has none".into()),
             Self::Ordinary076 | Self::TaggedOrdinary076 => {
                 match ProjectsToOld::<old::VisibleNativeInput>::to_old(input) {
                     Ok(visible) => self.write_076(peer, old::Output::Answered(visible)),
@@ -584,6 +592,37 @@ impl ServesOrdinary081 for Connection {
         match input.current_input() {
             Ok(input) => self.serve_decoded_ordinary(nexus, input, caller),
             Err(reason) => self.entrance.refuse_081(&mut self.peer, reason),
+        }
+    }
+}
+
+/// The reply an ordinary 0.87 peer reads in place of one its contract has no
+/// form for: a direct refusal naming why.
+fn refuse_087(peer: &mut UnixStream, reason: String) -> Result<(), String> {
+    peer.write_archive(&signal_flow_087::Output::Refused(
+        signal_flow_087::Refusal::Direct(reason.clone()),
+    ))?;
+    // The diagnostic reached the peer, not the requested reply.
+    Err(reason)
+}
+
+pub(super) trait ServesOrdinary087 {
+    fn serve_direct_087(self, nexus: &RunningNexus) -> Result<(), String>;
+}
+
+impl ServesOrdinary087 for Connection {
+    fn serve_direct_087(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        let frame = self.peer.read_frame()?;
+        match rkyv::from_bytes::<signal_flow_087::Input, Error>(&frame) {
+            Ok(input) => match input.current_input() {
+                Ok(input) => self.serve_decoded_ordinary(nexus, input, None),
+                Err(reason) => refuse_087(&mut self.peer, reason),
+            },
+            Err(error) => {
+                let refusal =
+                    nexus.refused_input(error, self.process.as_ref(), self.peer.peer_process());
+                self.entrance.ordinary_reply(&mut self.peer, &refusal)
+            }
         }
     }
 }

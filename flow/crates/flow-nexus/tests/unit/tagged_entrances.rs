@@ -2707,3 +2707,95 @@ fn vzip2_native_delivery_readouts_name_the_faculties_but_081_keeps_its_addresses
         old::VisibleSender::Sender(restored!(&sender))
     );
 }
+
+/// Ordinary 0.87 is the current text but for `HeldElsewhere.Address`,
+/// appended to Refusal and VisibleRefusal with the comment that names it,
+/// and it greets with a digest of its own.
+#[test]
+fn the_ordinary_0_87_entrance_differs_only_in_the_held_elsewhere_refusal() {
+    assert_eq!(
+        <signal_flow_087::Input as Contracted>::contract_digest(),
+        signal::Handshake::of_source(signal_flow_087::ETHOS).contract_digest
+    );
+    assert_ne!(
+        <signal_flow_087::Input as Contracted>::contract_digest(),
+        Input::contract_digest()
+    );
+    let without = signal_flow::ETHOS
+        .replace(
+            "  ; HeldElsewhere is an address whose flow this Nexus does not hold: its\n  \
+             ; socket link reaches another Flow Nexus, or its registration here is not\n  \
+             ; verified. A control at that address is refused with it.\n",
+            "",
+        )
+        .replace(
+            "            PermaflowHeld.Address\n            HeldElsewhere.Address ]",
+            "            PermaflowHeld.Address ]",
+        )
+        .replace(
+            "                   PermaflowHeld.Address\n                   HeldElsewhere.Address ]",
+            "                   PermaflowHeld.Address ]",
+        );
+    assert_eq!(without, signal_flow_087::ETHOS);
+}
+
+/// A peer built on ordinary 0.87, as the flow CLI and the hooks of Flow
+/// 0.93.2 to 0.94.2 are, is greeted and answered in its own contract.
+#[test]
+fn an_ordinary_0_87_peer_is_greeted_and_answered() {
+    use signal_flow_087 as old;
+    let fixture = NexusFixture::new();
+    let at = signal_flow::Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("core".into()),
+        model: Model::Opus,
+    };
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        address: at.clone(),
+        state: flow_ethos::State::Asleep,
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let (reply, served) = exchange_serving!(
+        &fixture.nexus,
+        serve_ordinary,
+        old::Input,
+        old::Input::Current(at.clone()),
+        old::Output
+    );
+    served.unwrap();
+    let old::Output::Current(_) = reply else {
+        panic!("an ordinary 0.87 Current is answered Current: {reply:?}");
+    };
+}
+
+/// A reply that holds HeldElsewhere has no 0.87 form: the refusal itself is
+/// named, and one nested in another reply fails the 0.87 declaration. Every
+/// other reply crosses whole.
+#[test]
+fn ordinary_0_87_has_no_form_for_a_held_elsewhere_reply() {
+    use crate::ordinary_087::ProjectsOutput087;
+    use signal_flow_087 as old;
+    let at = signal_flow::Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("core".into()),
+        model: Model::Opus,
+    };
+    assert_eq!(
+        signal_flow::Output::Refused(signal_flow::Refusal::HeldElsewhere(at.clone())).output_087(),
+        Err("ordinary 0.87 has no Refusal.HeldElsewhere reply".to_owned())
+    );
+    assert!(
+        signal_flow::Output::SendRefused(signal_flow::VisibleRefusal::HeldElsewhere(at.clone()))
+            .output_087()
+            .is_err()
+    );
+    assert_eq!(
+        signal_flow::Output::Refused(signal_flow::Refusal::PermaflowHeld(at.clone())).output_087(),
+        Ok(old::Output::Refused(old::Refusal::PermaflowHeld(at)))
+    );
+    assert_eq!(
+        signal_flow::Output::Refused(signal_flow::Refusal::NotConfigured).output_087(),
+        Ok(old::Output::Refused(old::Refusal::NotConfigured))
+    );
+}

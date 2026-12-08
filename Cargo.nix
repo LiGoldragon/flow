@@ -233,6 +233,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "signal-flow-087" = rec {
+      packageId = "signal-flow-087";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "signal-flow-087";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "signal-flow-60" = rec {
       packageId = "signal-flow-60";
       build = internal.buildRustCrateWithFeatures {
@@ -1169,7 +1179,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.94.4";
+        version = "0.94.5";
         edition = "2024";
         crateBin = [
           {
@@ -1254,7 +1264,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.94.4";
+        version = "0.94.5";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1452,7 +1462,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.94.4";
+        version = "0.94.5";
         edition = "2024";
         crateBin = [
           {
@@ -1528,7 +1538,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.94.4";
+        version = "0.94.5";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-native; };
         libName = "flow_native";
@@ -1542,7 +1552,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.94.4";
+        version = "0.94.5";
         edition = "2024";
         crateBin = [
           {
@@ -1711,6 +1721,10 @@ rec {
             packageId = "signal-flow-081";
           }
           {
+            name = "signal-flow-087";
+            packageId = "signal-flow-087";
+          }
+          {
             name = "signal-flow-before-request-ids";
             packageId = "signal-flow-before-request-ids";
             features = [ "datom" ];
@@ -1758,7 +1772,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.94.4";
+        version = "0.94.5";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-place; };
         libName = "flow_place";
@@ -4013,6 +4027,53 @@ rec {
           {
             name = "ethos-zero";
             packageId = "ethos-zero 27.0.0";
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
+        };
+        resolvedDefaultFeatures = [ "datom" "default" ];
+      };
+      "signal-flow-087" = rec {
+        crateName = "signal-flow-087";
+        version = "0.87.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-087; };
+        libName = "signal_flow_087";
+        dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec 0.35.0";
+            optional = true;
+            features = [ "rkyv" ];
+          }
+          {
+            name = "flow-ethos";
+            packageId = "flow-ethos";
+            usesDefaultFeatures = false;
+            features = [ "datom" ];
+          }
+          {
+            name = "protos";
+            packageId = "protos 0.34.2";
+            optional = true;
+            features = [ "rkyv" ];
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "ethos-zero";
+            packageId = "ethos-zero 32.4.0";
           }
         ];
         features = {

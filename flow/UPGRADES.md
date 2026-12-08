@@ -1,3 +1,19 @@
+# Flow 0.94.5: peers on ordinary 0.87 are still answered
+
+0.94.3 moved the ordinary contract to signal-flow 0.88.0, whose greeting is
+not 0.87's. A thread keeps the hook and the shell `flow` it was started
+with, and every thread Flow 0.93.2 to 0.94.2 started has them at ordinary
+0.87, so after a restart onto 0.94.3 each of its hook reports would have been
+refused at the greeting. The Nexus now offers ordinary 0.87 beside the
+current contract, as it offers 0.76, 0.79 and 0.81: the new crate
+signal-flow-087 0.87.1 holds that contract whole, and `ordinary_087` crosses
+each input and reply by its archive, since 0.87 differs from 0.88 only by the
+appended `HeldElsewhere`. A reply that holds HeldElsewhere has no 0.87 form,
+and the peer reads `Refused.Direct` naming why. That is also what a peer on
+0.76, 0.79 or 0.81 reads for it, and not no reply, as 0.94.3's note said. The
+0.87 entrance is direct only: no flow tool speaks the tagged form of 0.87.
+No contract and no Matrix format changes.
+
 # Flow 0.94.4: the clippy gate reaches every crate
 
 `cargo clippy --workspace --all-targets -- -D warnings` passes. It stopped at

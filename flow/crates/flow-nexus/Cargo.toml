@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.94.4"
+version = "0.94.5"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -58,6 +58,7 @@ signal-flow-079 = { path = "../signal-flow-079", features = ["datom"] }
 # (meta-signal-flow 4530588a and signal-flow 5141bf4c at these paths): the retained meta 0.118 entrance.
 retained-meta-118 = { path = "../retained-meta-118", default-features = false }
 signal-flow-081 = { path = "../signal-flow-081" }
+signal-flow-087 = { path = "../signal-flow-087" }
 # Curriculum's wire: the frames Flow asks the Curriculum Nexus for a launch's context.
 signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8", features = ["datom"] }
 signal.workspace = true

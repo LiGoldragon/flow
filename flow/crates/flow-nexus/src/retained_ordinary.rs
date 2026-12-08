@@ -433,7 +433,7 @@ project_type!(both; newtype frozen::Verbatim => flow_ethos::Verbatim);
 /// timing.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Arrival {
-    Current(current::Input),
+    Current(Box<current::Input>),
     AsWritten(current::SendRequest),
     /// One request per address, in the order written.
     AsWrittenSeveral(Vec<current::SendRequest>),

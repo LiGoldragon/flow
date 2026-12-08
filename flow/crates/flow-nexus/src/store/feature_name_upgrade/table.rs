@@ -10,7 +10,7 @@
 //! `codex.rs` (`exclusion_config`) at Flow 0.79.0, commit 6705cc00, each
 //! variant written as the feature of its name, the six Codex ones without
 //! their `Codex` prefix. A test holds the table equal to the effects of the
-//! seed's declarations, in `capsule/configure.datom`.
+//! seed's declarations, in `crates/flow-nexus/capsule/configure.datom`.
 
 use flow_ethos::{
     Effect, Environment_Data, EnvironmentName, EnvironmentValue, Feature, FeatureName,

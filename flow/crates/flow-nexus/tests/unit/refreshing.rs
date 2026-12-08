@@ -1548,7 +1548,7 @@ fn an_explicit_refresh_starts_an_on_demand_successor_for_notices() {
     let (fixture, _) = refreshable_with_queue(
         Continuity::OneShot,
         vec![signal_flow::QueueEntry {
-            delivery_id: notice_id.clone(),
+            delivery_id: notice_id,
             request_id: notice_request.clone(),
             sent_by: SentBy::Unknown,
             delivery: Delivery::Queue,
@@ -2178,7 +2178,7 @@ fn an_abrupt_wake_send_to_a_busy_seat_is_queued_never_refused() {
                     let typed = fixture.typed().expect("post-threshold cohort reached pane");
                     assert!(typed.contains("Already waiting."), "{typed}");
                     assert!(typed.contains("Arrived while busy."), "{typed}");
-                    for delivery_id in [flow_ethos::DeliveryId(100), receipt.delivery_id.clone()] {
+                    for delivery_id in [flow_ethos::DeliveryId(100), receipt.delivery_id] {
                         let snapshot = fixture
                             .nexus
                             .store

@@ -189,7 +189,7 @@ impl RecordsRegistration for FlowStore {
             generation: parked
                 .as_ref()
                 .filter(|row| row.flow_id == id)
-                .map_or(Generation(1), |row| row.generation.clone()),
+                .map_or(Generation(1), |row| row.generation),
         };
         let mut metaflow = prior
             .as_ref()

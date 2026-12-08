@@ -11,12 +11,11 @@ use super::delivery_record_key::KeysDeliveryRecord;
 use super::logical_delivery::{DeliveryRecipient, RecordsLogicalDeliveries};
 use super::writer_version::StampsWrites as _;
 use super::*;
-pub(crate) use crate::generated::memory::{
-    AbsenceRecord, DeliveryCounter, NativeDeliveryReceipt, NativeHistoryAnchor,
-    NativeTranscriptCursor, QueueDeliveryAttempt, QueueDeliveryPhase, Read_Data, RequestState,
-    StoredDeliveryRequest,
-};
 pub(crate) use crate::generated::memory::{Answer, LateReceipt, NextAttempt, NextRequest};
+pub(crate) use crate::generated::memory::{
+    DeliveryCounter, NativeDeliveryReceipt, QueueDeliveryAttempt, QueueDeliveryPhase, Read_Data,
+    RequestState, StoredDeliveryRequest,
+};
 use meta_signal_flow::{
     AbandonQueueDeliveryRejected_Data, AbandonmentRecord, QueueDelivery, QueueDeliveryStanding,
     QueueEvidence, QueueResolutionOutcome, QueueResolutionRecord, ResolveQueueDeliveryRejection,
@@ -622,7 +621,7 @@ impl AccountsQueueDelivery for FlowStore {
             return Ok(commit);
         }
         let mut unfinished = self
-            .delivery_attempts_for(&delivery_id)?
+            .delivery_attempts_for(delivery_id)?
             .into_iter()
             .filter(|attempt| !attempt.queue_delivery_phase.is_finished());
         // A hand-over recorded Uncertain from its pane writer's result holds
@@ -721,7 +720,7 @@ impl AccountsQueueDelivery for FlowStore {
         let QueueEvidence::Logical(logical_entry) = &attempt.queue_evidence else {
             return Ok(false);
         };
-        let logical_id = logical_entry.delivery_id.clone();
+        let logical_id = logical_entry.delivery_id;
         let native_receipt = NativeReceipt {
             harness_kind: attempt.harness_kind.clone(),
             native_session_id: signal_flow::NativeSessionId(attempt.thread_id.0.clone()),

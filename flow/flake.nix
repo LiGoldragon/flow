@@ -677,7 +677,7 @@ EOF
               cat ${./capsule/flow-capsule.clj}
             } > "$out/libexec/flow-capsule/flow-capsule"
             chmod +x "$out/libexec/flow-capsule/flow-capsule"
-            cp ${./capsule/configure.datom} "$out/libexec/flow-capsule/configure.datom"
+            cp ${./crates/flow-nexus/capsule/configure.datom} "$out/libexec/flow-capsule/configure.datom"
             {
               echo "#!${pkgs.runtimeShell}"
               echo "export FLOW_CAPSULE_INOTIFYWAIT=${pkgs.inotify-tools}/bin/inotifywait"

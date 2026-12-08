@@ -224,7 +224,7 @@ impl TracksFreshLaunches for FlowStore {
         let claim = FreshLaunchCohort {
             address: address.clone(),
             launch_request_id: request.clone(),
-            delivery_id_vector: prefix.iter().map(|q| q.delivery_id.clone()).collect(),
+            delivery_id_vector: prefix.iter().map(|q| q.delivery_id).collect(),
         };
         self.engine.commit_atomic(
             self.engine
@@ -443,7 +443,7 @@ impl TracksFreshLaunches for FlowStore {
         {
             let reply = SimplifiedReplyBinding {
                 flow_id: binding.flow_id.clone(),
-                input_delivery_id: InputDeliveryId(entry.delivery_id.clone()),
+                input_delivery_id: InputDeliveryId(entry.delivery_id),
                 source: Source(claim.address),
                 recipient: Recipient(to.clone()),
                 completed: Completed(false),

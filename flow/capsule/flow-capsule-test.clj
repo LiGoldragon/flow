@@ -528,15 +528,16 @@
              (and (= 1 (count @calls)) (str/starts-with? reply "StartedDry."))))))
 
 ;; and configure.datom declares scenario 20's seat so, where the file is
-;; beside this one (the Nix check holds each file alone, so there it is not).
-(let [datoms (fs/file (fs/parent (fs/canonicalize *file*)) "configure.datom")]
+;; in the flow-nexus crate that holds it (the Nix check holds each file alone,
+;; so there it is not).
+(let [datoms (fs/file (fs/parent (fs/canonicalize *file*)) ".." "crates" "flow-nexus" "capsule" "configure.datom")]
   (if (fs/exists? datoms)
     (check "scenario 20's seat is declared Regular OneShot in configure.datom"
            (= ["Regular" "OneShot"]
               (flow-capsule/seat-declaration (first (filter #(str/starts-with? % "Configure.Metaflows.")
                                                             (str/split-lines (slurp datoms))))
                                              flow-capsule/down-seat)))
-    (println "skip | scenario 20's seat in configure.datom: no configure.datom beside this file")))
+    (println "skip | scenario 20's seat in configure.datom: no configure.datom in the flow-nexus crate beside this file")))
 
 (let [before (str "Configure.Metaflows.["
                   " { { Psyche test Sonnet } Design.TestSonnet None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] Default }"

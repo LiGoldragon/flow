@@ -485,7 +485,7 @@ pub(crate) mod seeded {
     use datom_codec::{Actualizing, Budget, Potential};
     use protos::ReaderBudget;
 
-    const CAPSULE_SEED: &str = include_str!("../../../../capsule/configure.datom");
+    const CAPSULE_SEED: &str = include_str!("../../capsule/configure.datom");
 
     pub(crate) trait ReadsSeededHarnesses {
         /// Every `Configure.Harness` line of the seed, as the declaration it

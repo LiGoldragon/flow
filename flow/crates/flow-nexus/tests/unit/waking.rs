@@ -93,9 +93,9 @@ impl Unsent for Vec<Request> {
             .enumerate()
             .map(|(index, request)| {
                 let mut entry = request.unsent();
-                if !ids.insert(entry.delivery_id.clone()) {
+                if !ids.insert(entry.delivery_id) {
                     entry.delivery_id.0 += (index as i64 + 1) << 32;
-                    ids.insert(entry.delivery_id.clone());
+                    ids.insert(entry.delivery_id);
                     use sha2::Digest;
                     entry.request_id = flow_ethos::RequestId(
                         format!(
@@ -2100,7 +2100,7 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
     };
     assert_eq!(
         binding.input_delivery_id,
-        crate::generated::memory::InputDeliveryId(accepted.delivery_id.clone())
+        crate::generated::memory::InputDeliveryId(accepted.delivery_id)
     );
     assert_eq!(receipt.native_session_id.0, world.session());
     assert!(
@@ -2418,7 +2418,7 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
         queued
             .0
             .iter()
-            .map(|entry| entry.delivery_id.clone())
+            .map(|entry| entry.delivery_id)
             .collect::<Vec<_>>(),
         accepted
     );
@@ -7895,7 +7895,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
         accepted.sent_by,
         signal_flow::SentBy::Sender(setup.sender.address.clone())
     );
-    let delivery_id = accepted.send_acceptance.delivery_id.clone();
+    let delivery_id = accepted.send_acceptance.delivery_id;
     assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
 
     // The Nexus exits: the store as it lies on disk opens in a new one.
@@ -8793,7 +8793,7 @@ fn a_simplified_answer_uses_bound_transcript_b_and_never_hook_a() {
         .store
         .bind_simplified_reply(SimplifiedReplyBinding {
             flow_id: flow_ethos::FlowId("abc123".into()),
-            input_delivery_id: crate::generated::memory::InputDeliveryId(input.delivery_id.clone()),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(input.delivery_id),
             source: crate::generated::memory::Source(at.clone()),
             recipient: crate::generated::memory::Recipient(sender.clone()),
             completed: crate::generated::memory::Completed(false),
@@ -10497,7 +10497,7 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
             },
             vec![Request::Order("owed pending work".into())],
         );
-        let queued = before.queue.0[0].delivery_id.clone();
+        let queued = before.queue.0[0].delivery_id;
         fixture.nexus.store.seed_metaflow(before.clone());
         let mut profile = seat.profile;
         profile.launch_request_id = signal_flow::LaunchRequestId("owed-ended-order".into());

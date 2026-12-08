@@ -421,7 +421,7 @@ mod tests {
             visible_sender: signal_flow::VisibleSender::Notification,
             content: Content::Waking(vec![
                 signal_flow::QueueEntry {
-                    delivery_id: input.delivery_id.clone(),
+                    delivery_id: input.delivery_id,
                     request_id: flow_ethos::RequestId("test".into()),
                     sent_by: input.sent_by.clone(),
                     delivery: flow_ethos::Delivery::Wake,

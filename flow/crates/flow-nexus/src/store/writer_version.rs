@@ -63,7 +63,7 @@ impl NamesMatrixFormat for NexusVersion {
 
 // All normal Flow writes go through this view. Opening/upgrading uses the
 // engine directly while it exclusively owns the private opening generation.
-pub(super) struct WritingEngine {
+pub(crate) struct WritingEngine {
     engine: Engine,
     identity: Option<TableReference<FlowStoreState>>,
     writes: Mutex<()>,
@@ -139,7 +139,7 @@ impl StampsWrites for WritingEngine {
             });
         };
         let writer = FlowStoreState::writer();
-        Ok((state.nexus_version != writer).then(|| {
+        Ok((state.nexus_version != writer).then_some({
             (
                 table,
                 FlowStoreState {

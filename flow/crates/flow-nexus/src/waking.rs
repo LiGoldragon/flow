@@ -862,7 +862,7 @@ impl QueuesSimplifiedAnswers for RunningNexus {
             Ok(SimplifiedReplyStanding::Received(binding, receipt)) => (binding, receipt),
             Err(_) => return SimplifiedAnswer::StoreRefused,
         };
-        let input = binding.input_delivery_id.0.clone();
+        let input = binding.input_delivery_id.0;
         let answer = self
             .store
             .flow_node(flow_id)
@@ -2733,14 +2733,14 @@ impl DrainsHeldSeats for RunningNexus {
                 let binding = SimplifiedReplyBinding {
                     flow_id: flow_id.clone(),
                     input_delivery_id: crate::generated::memory::InputDeliveryId(
-                        response_input.delivery_id.clone(),
+                        response_input.delivery_id,
                     ),
                     source: crate::generated::memory::Source(address.clone()),
                     recipient: crate::generated::memory::Recipient(recipient.clone()),
                     completed: crate::generated::memory::Completed(false),
                 };
                 if self.store.bind_simplified_reply(binding).is_err() {
-                    return Outcome::WaitingForTurn(response_input.delivery_id.clone());
+                    return Outcome::WaitingForTurn(response_input.delivery_id);
                 }
             }
             // One Waking carries the whole cohort, each a Reading under its own

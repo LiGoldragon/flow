@@ -74,7 +74,7 @@ fn a_tasks_last_reminder_goes_alone_to_the_tasks_own_sender() {
     else {
         panic!("the task is admitted")
     };
-    let key = acceptance.delivery_id.clone();
+    let key = acceptance.delivery_id;
     let mut reminder = fixture
         .nexus
         .store
@@ -226,7 +226,7 @@ fn a_task_is_reminded_once_when_its_minutes_pass() {
     else {
         panic!("the task is admitted")
     };
-    let key = acceptance.delivery_id.clone();
+    let key = acceptance.delivery_id;
     let mut reminder = fixture
         .nexus
         .store

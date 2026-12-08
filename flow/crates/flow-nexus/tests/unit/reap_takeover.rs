@@ -28,7 +28,7 @@ use crate::store::metaflow::{ReadsSuccession, SleepsMetaflows, Succession};
 use crate::store::pending_reap::{ReapOwner, RecordsPendingReaps};
 use crate::store::{
     AltersFlowRowsForTests, AnnouncesLaunchChanges, ConfirmsStartedFlow, LaunchOutcome,
-    OpensFlowStore, ReadsFlowRows, RecordsLaunchOutcome, RecordsReplacement, RegistersExistingFlow,
+    OpensFlowStore, RecordsLaunchOutcome, RecordsReplacement, RegistersExistingFlow,
 };
 use crate::test_faults::{CrashPoint, InjectsCrashes, RefusedWrite};
 use crate::waking::SleepsAndWakesSeats;

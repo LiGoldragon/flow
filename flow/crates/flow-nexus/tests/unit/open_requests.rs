@@ -149,7 +149,7 @@ fn done(request_id: &str) -> SendableMessage {
 /// The queue entry a Soft request from `sender` was admitted as.
 fn entry(accepted: &SendAcceptance, sender: &Address, request: Request) -> QueueEntry {
     QueueEntry {
-        delivery_id: accepted.delivery_id.clone(),
+        delivery_id: accepted.delivery_id,
         request_id: accepted.request_id.clone(),
         sent_by: SentBy::Sender(sender.clone()),
         delivery: flow_ethos::Delivery::Queue,
@@ -620,9 +620,9 @@ fn a_flow_s_result_to_its_own_question_writes_its_metaflow_once() {
         queue
             .0
             .iter()
-            .map(|entry| entry.delivery_id.clone())
+            .map(|entry| entry.delivery_id)
             .collect::<Vec<_>>(),
-        vec![answer.delivery_id.clone()],
+        vec![answer.delivery_id],
         "the Question left the queue and the Result is queued"
     );
     assert_eq!(

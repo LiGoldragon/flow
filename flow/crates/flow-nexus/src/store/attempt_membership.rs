@@ -155,7 +155,7 @@ impl BelongsToOwners for QueueDeliveryAttempt {
         if let QueueEvidence::Logical(entry) = &self.queue_evidence {
             memberships.push(AttemptMembership::ByLogicalDelivery(
                 ByLogicalDelivery_Data {
-                    delivery_id: entry.delivery_id.clone(),
+                    delivery_id: entry.delivery_id,
                     queue_attempt_id: self.queue_attempt_id.clone(),
                 },
             ));

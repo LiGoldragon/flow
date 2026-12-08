@@ -1996,7 +1996,7 @@ fn restart_failed_settles_send_admitted_in_native_gap() {
         };
         let entries = stored(&fixture, Model::Sol).queue.0;
         assert_eq!(entries.len(), 1);
-        let delivery_id = entries[0].delivery_id.clone();
+        let delivery_id = entries[0].delivery_id;
         fs::remove_file(world.fresh.state.join("hold-start")).unwrap();
         release_start.release();
         assert_eq!(starting.join().unwrap(), resume_refused("SpawnRefused"));

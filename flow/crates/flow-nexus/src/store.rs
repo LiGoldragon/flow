@@ -8693,10 +8693,7 @@ mod tests {
             standing.baseline_queue,
             crate::generated::memory::BaselineQueue(7)
         );
-        assert_eq!(
-            standing.delivery_id_option,
-            Some(accepted.delivery_id.clone())
-        );
+        assert_eq!(standing.delivery_id_option, Some(accepted.delivery_id));
         assert!(store.delivery_purposes().unwrap().iter().any(|row| {
             row.delivery_id == accepted.delivery_id
                 && row.delivery_purpose == DeliveryPurpose::Heartbeat
@@ -8778,9 +8775,7 @@ mod tests {
         store
             .bind_simplified_reply(SimplifiedReplyBinding {
                 flow_id: flow_ethos::FlowId("simplified".into()),
-                input_delivery_id: crate::generated::memory::InputDeliveryId(
-                    input.delivery_id.clone(),
-                ),
+                input_delivery_id: crate::generated::memory::InputDeliveryId(input.delivery_id),
                 source: crate::generated::memory::Source(source.clone()),
                 recipient: crate::generated::memory::Recipient(recipient.clone()),
                 completed: crate::generated::memory::Completed(false),
@@ -8879,7 +8874,7 @@ mod tests {
             .bind_simplified_reply(SimplifiedReplyBinding {
                 flow_id: flow_ethos::FlowId("simplified".into()),
                 input_delivery_id: crate::generated::memory::InputDeliveryId(
-                    second_input.delivery_id.clone(),
+                    second_input.delivery_id,
                 ),
                 source: crate::generated::memory::Source(second_sender.clone()),
                 recipient: crate::generated::memory::Recipient(recipient.clone()),
@@ -8982,9 +8977,7 @@ mod tests {
         store
             .bind_simplified_reply(SimplifiedReplyBinding {
                 flow_id: flow_ethos::FlowId("simplified-core-primary".into()),
-                input_delivery_id: crate::generated::memory::InputDeliveryId(
-                    input.delivery_id.clone(),
-                ),
+                input_delivery_id: crate::generated::memory::InputDeliveryId(input.delivery_id),
                 source: crate::generated::memory::Source(source.clone()),
                 recipient: crate::generated::memory::Recipient(sender.clone()),
                 completed: crate::generated::memory::Completed(false),
@@ -11061,7 +11054,8 @@ mod tests {
         .join("flow.sema");
         let written = std::fs::read(&witness).expect("the predecessor's store reads");
         assert!(!written.is_empty(), "the predecessor's store is not empty");
-        let openers: [(&str, fn(&std::path::Path) -> Option<super::StoreError>); 2] = [
+        type Opener = fn(&std::path::Path) -> Option<super::StoreError>;
+        let openers: [(&str, Opener); 2] = [
             ("the configuration open", |path| {
                 ConfigurationOnlyStore::open(path).err()
             }),
@@ -11641,7 +11635,8 @@ mod tests {
             }
             let before = std::fs::read(&path).expect("store reads");
             let inventory = directory_inventory(&path);
-            let openers: [(&str, fn(&std::path::Path) -> Option<super::StoreError>); 2] = [
+            type Opener = fn(&std::path::Path) -> Option<super::StoreError>;
+            let openers: [(&str, Opener); 2] = [
                 ("the configuration open", |path| {
                     ConfigurationOnlyStore::open(path).err()
                 }),
@@ -13050,7 +13045,7 @@ mod tests {
                 .expect("Question binding reads")
                 .expect("Question binding remains")
                 .request_closure,
-            RequestClosure::Answered(answer.delivery_id.clone())
+            RequestClosure::Answered(answer.delivery_id)
         );
         let debugged = store
             .debug_delivery(&question.request_id)
@@ -13063,7 +13058,7 @@ mod tests {
         );
         assert_eq!(
             debugged.read_by,
-            meta_signal_flow::ReadBy(Some(answer.delivery_id.clone())),
+            meta_signal_flow::ReadBy(Some(answer.delivery_id)),
             "the answer is referenced by its logical id, never its reusable request id"
         );
         assert_eq!(
@@ -13088,7 +13083,7 @@ mod tests {
                 .expect("reopened Question binding reads")
                 .expect("reopened Question binding remains")
                 .request_closure,
-            RequestClosure::Answered(answer.delivery_id.clone())
+            RequestClosure::Answered(answer.delivery_id)
         );
         let reopened_answer = store
             .logical_delivery_snapshot(&answer.delivery_id)
@@ -13182,7 +13177,7 @@ mod tests {
                 .expect("reused binding reads")
                 .expect("reused binding remains")
                 .request_binding,
-            crate::generated::memory::RequestBinding::Delivered(reused.delivery_id.clone())
+            crate::generated::memory::RequestBinding::Delivered(reused.delivery_id)
         );
 
         let first_replay = store
@@ -13533,7 +13528,7 @@ mod tests {
                     .expect("binding reopens")
                     .expect("internal request remains held")
                     .request_binding,
-                crate::generated::memory::RequestBinding::Delivered(delivery_id.clone())
+                crate::generated::memory::RequestBinding::Delivered(delivery_id)
             );
             assert!(matches!(
                 reopened
@@ -13706,9 +13701,9 @@ mod tests {
             opening
                 .delivery_snapshot_vector
                 .iter()
-                .map(|snapshot| snapshot.delivery_id.clone())
+                .map(|snapshot| snapshot.delivery_id)
                 .collect::<Vec<_>>(),
-            vec![first.delivery_id.clone(), second.delivery_id.clone(),],
+            vec![first.delivery_id, second.delivery_id,],
             "one stream spans senders and excludes ordinary admission"
         );
 

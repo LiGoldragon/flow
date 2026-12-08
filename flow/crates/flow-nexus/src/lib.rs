@@ -11,7 +11,6 @@ use crate::store::ReadsFlowMemory;
 use crate::store::context::RecordsContextSize;
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::force_assign::PlacesForcedSeats;
-use crate::store::metaflow::SleepsMetaflows;
 use crate::store::send_outcome::RecordsSendOutcomes;
 // The generated roots name this crate's types by its name: Operation names
 // the Memory root's `flow_nexus::LaunchOutcome`, and Memory the starter's
@@ -5174,7 +5173,7 @@ printf 'cccccc\n'
         use crate::registering::ObservedRegistration;
         use crate::socket_link::{LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks};
         use crate::store::logical_delivery::{MintsRequestIds, RequestClosure};
-        use crate::store::metaflow::{MutatesMetaflows, SeedsMetaflow, SleepsMetaflows};
+        use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
         use crate::store::registration::RecordsRegistration;
         use crate::store::unregistration::ParksUnregisteredSeats;
         use crate::store::{ReadsFlowRows, RecordsLogicalDeliveries};
@@ -5189,7 +5188,7 @@ printf 'cccccc\n'
         let address = assignment_address("parkedOwner");
         let sender = assignment_address("originalSender");
         let unrelated = assignment_address("unrelatedOwner");
-        declared_assignment_fixture(&fixture, &[address.clone()]);
+        declared_assignment_fixture(&fixture, std::slice::from_ref(&address));
         let node = fixture.node();
         let id = node.flow_id.clone();
         let target_process = MarkedProcess::spawn("sleep", &["60"], "w1:p3");

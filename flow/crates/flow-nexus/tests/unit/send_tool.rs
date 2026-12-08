@@ -2429,7 +2429,7 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
         panic!("tool Send accepted")
     };
     let request_id = accepted.send_acceptance.request_id.clone();
-    let logical_id = accepted.send_acceptance.delivery_id.clone();
+    let logical_id = accepted.send_acceptance.delivery_id;
     assert_eq!(
         fixture
             .nexus
@@ -2467,7 +2467,7 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
             .expect("binding reads")
             .expect("request stays held")
             .request_binding,
-        crate::generated::memory::RequestBinding::Delivered(logical_id.clone())
+        crate::generated::memory::RequestBinding::Delivered(logical_id)
     );
 
     fixture
@@ -2498,7 +2498,7 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
             .expect("binding reads after failed archive")
             .expect("failed archive keeps the binding")
             .request_binding,
-        crate::generated::memory::RequestBinding::Delivered(logical_id.clone())
+        crate::generated::memory::RequestBinding::Delivered(logical_id)
     );
     assert!(
         fixture

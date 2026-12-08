@@ -483,17 +483,17 @@ impl ChecksDeclaredNames for FlowStore {
         };
         for (index, declaration) in declarations.iter().enumerate() {
             // Only Rename changes the name a declared faculty holds.
-            if let Some(entry) = directory.stored_under(&declaration.address) {
-                if entry.role != declaration.role {
-                    return Err(ConfigureRefusal::NameDiffers(
-                        meta_signal_flow::DeclaredNameDiffers {
-                            address: declaration.address.clone(),
-                            declared_name: meta_signal_flow::DeclaredName(declaration.role.clone()),
-                            held_name: meta_signal_flow::HeldName(entry.role.clone()),
-                        },
-                    )
-                    .refused());
-                }
+            if let Some(entry) = directory.stored_under(&declaration.address)
+                && entry.role != declaration.role
+            {
+                return Err(
+                    ConfigureRefusal::NameDiffers(meta_signal_flow::DeclaredNameDiffers {
+                        address: declaration.address.clone(),
+                        declared_name: meta_signal_flow::DeclaredName(declaration.role.clone()),
+                        held_name: meta_signal_flow::HeldName(entry.role.clone()),
+                    })
+                    .refused(),
+                );
             }
             directory.admits_name(&registry, &declaration.role, &declaration.address)?;
             if declarations[..index]

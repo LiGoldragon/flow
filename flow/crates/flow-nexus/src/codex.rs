@@ -3902,10 +3902,11 @@ mod tests {
         let launch = lean_codex_launch();
         let intent = attached_intent(&launch, 1);
         let fake = FakeProxy;
-        for (answer, refusal) in [(
-            r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-sol","reasoningEffort":"medium","instructionSources":[]}}"#,
-            "model or effort",
-        )] {
+        {
+            let (answer, refusal) = (
+                r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-sol","reasoningEffort":"medium","instructionSources":[]}}"#,
+                "model or effort",
+            );
             let frames = [
                 fake.websocket_frame(r#"{"id":1,"result":{}}"#),
                 fake.websocket_frame(answer),

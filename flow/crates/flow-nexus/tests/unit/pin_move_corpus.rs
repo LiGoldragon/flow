@@ -68,6 +68,10 @@ const TEXTS: [&str; 14] = [
 
 const NUMBERS: [i64; 8] = [0, 1, 7, 255, 65_536, 1_800_000_000, -1, i64::MAX];
 
+/// One variant of an enum under test: its name, and how it is built from the
+/// words an entry draws.
+type Case<Variant> = (&'static str, fn(&Words) -> Variant);
+
 /// The strings and numbers one entry draws, in turn. Each entry starts at a
 /// place its own name fixes, so adding an entry moves no other entry's values.
 struct Words {
@@ -1241,7 +1245,7 @@ fn launch_tables(corpus: &mut Corpus) {
     );
     {
         use super::super::launch_reservation_owner::{ClaimAttemptPhase, LaunchClaimAttempt};
-        let phases: [(&str, fn(&Words) -> ClaimAttemptPhase); 5] = [
+        let phases: [Case<ClaimAttemptPhase>; 5] = [
             ("Begun", |_| ClaimAttemptPhase::Begun),
             ("Held", |words| ClaimAttemptPhase::Held(flow_id(words))),
             ("Returning", |words| ClaimAttemptPhase::Returning(flow_id(words))),
@@ -1254,7 +1258,7 @@ fn launch_tables(corpus: &mut Corpus) {
                 native_session_id: native_session_id(words),
                 flows_root: words.text(),
                 phase: phase(words),
-                refusal: (variant == "NotClaimed").then(|| sf::StartRejection::AddressAwake),
+                refusal: (variant == "NotClaimed").then_some(sf::StartRejection::AddressAwake),
             });
         }
         // A claim attempt refused by each of the two refusals the move reshapes.
@@ -1355,7 +1359,7 @@ fn launch_tables(corpus: &mut Corpus) {
             ],
         }
     });
-    let phases: Vec<(&str, fn(&Words) -> msf::RestartPhase)> = vec![
+    let phases: Vec<Case<msf::RestartPhase>> = vec![
         ("Closing", |_| msf::RestartPhase::Closing),
         ("Closed", |_| msf::RestartPhase::Closed),
         ("Opening", |_| msf::RestartPhase::Opening),
@@ -1687,7 +1691,7 @@ fn delivery_tables(corpus: &mut Corpus) {
             }
         });
     }
-    let refusals: Vec<(&str, fn(&Words) -> st::SendRefusal)> = vec![
+    let refusals: Vec<Case<st::SendRefusal>> = vec![
         ("UnknownTool", |_| st::SendRefusal::UnknownTool),
         ("Malformed", |_| st::SendRefusal::Malformed),
         ("ThreadUnowned", |_| st::SendRefusal::ThreadUnowned),
@@ -1720,7 +1724,7 @@ fn delivery_tables(corpus: &mut Corpus) {
     corpus.row_text("send_outcome_counter/value", |words| m::SendOutcomeCounter {
         next_id: m::NextId(words.number()),
     });
-    let outcomes: Vec<(&str, fn(&Words) -> msf::OrdinarySendOutcome)> = vec![
+    let outcomes: Vec<Case<msf::OrdinarySendOutcome>> = vec![
         ("Accepted", |words| msf::OrdinarySendOutcome::Accepted(send_acceptance(words))),
         ("Refused", |words| {
             msf::OrdinarySendOutcome::Refused(sf::Refusal::Taken(address(words)))
@@ -1830,7 +1834,7 @@ fn delivery_tables(corpus: &mut Corpus) {
             });
         }
     }
-    let closures: Vec<(&str, fn(&Words) -> m::RequestClosure)> = vec![
+    let closures: Vec<Case<m::RequestClosure>> = vec![
         ("Open", |_| m::RequestClosure::Open),
         ("Answered", |words| m::RequestClosure::Answered(delivery_id(words))),
         ("Kept", |_| m::RequestClosure::Kept),
@@ -2005,7 +2009,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
             investigation,
         });
     }
-    let causes: Vec<(&str, fn(&Words) -> m::SuccessionCause)> = vec![
+    let causes: Vec<Case<m::SuccessionCause>> = vec![
         ("Refresh", |_| m::SuccessionCause::Refresh),
         ("Exit", |_| m::SuccessionCause::Exit),
         ("Ordered", |words| {
@@ -2546,7 +2550,7 @@ impl Formerly for sf::SendAcceptance {
     type Before = before::SendAcceptance092;
     fn formerly(&self) -> Self::Before {
         before::SendAcceptance092 {
-            delivery_id: self.delivery_id.clone(),
+            delivery_id: self.delivery_id,
             request_id: self.request_id.clone(),
             delivery_state: self.delivery_state.formerly(),
         }
@@ -2557,8 +2561,8 @@ impl Formerly for sf::DeliverySnapshot {
     type Before = before::DeliverySnapshot092;
     fn formerly(&self) -> Self::Before {
         before::DeliverySnapshot092 {
-            delivery_cursor: self.delivery_cursor.clone(),
-            delivery_id: self.delivery_id.clone(),
+            delivery_cursor: self.delivery_cursor,
+            delivery_id: self.delivery_id,
             request_id: self.request_id.clone(),
             sent_by: self.sent_by.clone(),
             address: self.address.clone(),

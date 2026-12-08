@@ -119,11 +119,8 @@ impl RecordsQueueWrites for FlowStore {
                 return Ok(false);
             };
             dry.standing = DrySeatStanding::Claimed {
-                delivery_id: first_ask.delivery_id.clone(),
-                delivery_ids: entries
-                    .iter()
-                    .map(|entry| entry.delivery_id.clone())
-                    .collect(),
+                delivery_id: first_ask.delivery_id,
+                delivery_ids: entries.iter().map(|entry| entry.delivery_id).collect(),
             };
             commit = commit.mutate(self.logical_deliveries.dry_seats, dry);
         }
@@ -187,7 +184,7 @@ impl RecordsQueueWrites for FlowStore {
         for attempt in self.unfinished_queue_attempts()? {
             if let meta_signal_flow::QueueEvidence::Logical(entry) = &attempt.queue_evidence {
                 by_request
-                    .entry((attempt.address.clone(), entry.delivery_id.clone()))
+                    .entry((attempt.address.clone(), entry.delivery_id))
                     .or_default()
                     .push(attempt);
             }
@@ -246,7 +243,7 @@ impl RecordsQueueWrites for FlowStore {
             let mut interrupted = Vec::new();
             let mut attempts = Vec::new();
             for entry in queue.drain(..) {
-                let stock = by_request.remove(&(address.clone(), entry.delivery_id.clone()));
+                let stock = by_request.remove(&(address.clone(), entry.delivery_id));
                 if stock.is_some()
                     || self.queue_request_state(&entry.delivery_id.record_key())?
                         == Some(RequestState::InFlight)
@@ -433,7 +430,7 @@ impl CommitsQueueOutcomes for FlowStore {
             dry.standing = if state == DeliveryState::Queued {
                 DrySeatStanding::Available
             } else {
-                DrySeatStanding::Consumed(delivery_id.clone())
+                DrySeatStanding::Consumed(*delivery_id)
             };
             commit = commit.mutate(self.logical_deliveries.dry_seats, dry);
         }
@@ -557,7 +554,7 @@ impl StagesQueueStates for FlowStore {
                 // exact prefix position is still taken by this hand-over.
                 continue;
             };
-            if !seen.insert(entry.delivery_id.clone()) {
+            if !seen.insert(entry.delivery_id) {
                 return Err(StoreError::StateInvariant);
             }
             if records.records().len() != 1 {
@@ -1932,7 +1929,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             .records()
             .iter()
             .filter(|row| row.delivery_snapshot.address == *address)
-            .map(|row| row.delivery_snapshot.delivery_id.clone())
+            .map(|row| row.delivery_snapshot.delivery_id)
             .collect();
         Ok(meta_signal_flow::DebugSnapshot {
             address: address.clone(),
@@ -2196,14 +2193,14 @@ impl RecordsLogicalDeliveries for FlowStore {
                 Request::Task(_) => Request::Done(flow_ethos::DonePayload::Answered(
                     flow_ethos::DonePayload_Answered_Data {
                         request_id: snapshot.request_id.clone(),
-                        delivery_id: input_delivery_id.clone(),
+                        delivery_id: *input_delivery_id,
                         string: body.to_owned(),
                     },
                 )),
                 _ => Request::Result(flow_ethos::ResultPayload::Answered(
                     flow_ethos::ResultPayload_Answered_Data {
                         request_id: snapshot.request_id.clone(),
-                        delivery_id: input_delivery_id.clone(),
+                        delivery_id: *input_delivery_id,
                         string: body.to_owned(),
                     },
                 )),
@@ -2222,10 +2219,9 @@ impl RecordsLogicalDeliveries for FlowStore {
             };
             self.engine.commit_atomic(commit)?;
             self.launch_changes.announce();
-            return Ok(match self.kept_answer(&snapshot.request_id)? {
-                Some(_) => Some(SimplifiedReplyDestination::Kept),
-                None => None,
-            });
+            return Ok(self
+                .kept_answer(&snapshot.request_id)?
+                .map(|_| SimplifiedReplyDestination::Kept));
         }
         let core_presentation = binding.source.0.is_core_presentation();
         let destination = if core_presentation {
@@ -2248,7 +2244,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         let id = DeliveryId(cursor);
         let source = binding.source.0.clone();
         target.metaflow.queue.0.push(QueueEntry {
-            delivery_id: id.clone(),
+            delivery_id: id,
             request_id: request_id.clone(),
             sent_by: SentBy::Sender(source.clone()),
             delivery: flow_ethos::Delivery::Wake,
@@ -2301,7 +2297,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                     self.logical_deliveries.request_ids,
                     RequestIdBinding {
                         request_id,
-                        request_binding: RequestBinding::Delivered(snapshot.delivery_id.clone()),
+                        request_binding: RequestBinding::Delivered(snapshot.delivery_id),
                         request_closure: RequestClosure::Open,
                     },
                 ),
@@ -2431,7 +2427,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             message.queued_delivery()
         };
         let entry = QueueEntry {
-            delivery_id: id.clone(),
+            delivery_id: id,
             request_id: request_id.clone(),
             sent_by: sender.clone(),
             delivery,
@@ -2440,18 +2436,18 @@ impl RecordsLogicalDeliveries for FlowStore {
         stored.metaflow.queue.0.push(entry.clone());
         let snapshot = DeliverySnapshot {
             delivery_cursor: signal_flow::DeliveryCursor(cursor),
-            delivery_id: id.clone(),
+            delivery_id: id,
             request_id: request_id.clone(),
             sent_by: sender.clone(),
             address: stored.metaflow.address.clone(),
             delivery_state: DeliveryState::Queued,
         };
         let acceptance = SendAcceptance {
-            delivery_id: id.clone(),
+            delivery_id: id,
             request_id: request_id.clone(),
             delivery_state: DeliveryState::Queued,
         };
-        let accepted_logical_id = acceptance.delivery_id.clone();
+        let accepted_logical_id = acceptance.delivery_id;
         let outcome = ToolSendOutcome::Accepted(Accepted_Data {
             sent_by: sender.clone(),
             target: target.clone(),
@@ -2489,7 +2485,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             if current.archived_cursor.0.is_some() {
                 return Err(StoreError::StateInvariant);
             }
-            binding.request_closure = RequestClosure::Answered(accepted_logical_id.clone());
+            binding.request_closure = RequestClosure::Answered(accepted_logical_id);
             let commit = commit.mutate(self.logical_deliveries.request_ids, binding);
             if answered_uncertain {
                 let mut read = current.clone();
@@ -2637,7 +2633,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         let mut present = current
             .records()
             .iter()
-            .map(|row| row.delivery_snapshot.delivery_id.clone())
+            .map(|row| row.delivery_snapshot.delivery_id)
             .collect::<std::collections::HashSet<_>>();
         let allocation = self.allocate_logical_cursor()?;
         let mut cursor = allocation.cursor;
@@ -2645,12 +2641,12 @@ impl RecordsLogicalDeliveries for FlowStore {
         let mut snapshots = Vec::new();
         for metaflow in metaflows.records() {
             for entry in &metaflow.metaflow.queue.0 {
-                if !present.insert(entry.delivery_id.clone()) {
+                if !present.insert(entry.delivery_id) {
                     continue;
                 }
                 snapshots.push(DeliverySnapshot {
                     delivery_cursor: signal_flow::DeliveryCursor(cursor),
-                    delivery_id: entry.delivery_id.clone(),
+                    delivery_id: entry.delivery_id,
                     request_id: entry.request_id.clone(),
                     sent_by: entry.sent_by.clone(),
                     address: metaflow.metaflow.address.clone(),
@@ -2691,7 +2687,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                     self.logical_deliveries.request_ids,
                     RequestIdBinding {
                         request_id: snapshot.request_id.clone(),
-                        request_binding: RequestBinding::Delivered(snapshot.delivery_id.clone()),
+                        request_binding: RequestBinding::Delivered(snapshot.delivery_id),
                         request_closure: RequestClosure::Open,
                     },
                 );
@@ -2932,7 +2928,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         let create = !allocation.existing;
         let id = DeliveryId(next);
         let entry = QueueEntry {
-            delivery_id: id.clone(),
+            delivery_id: id,
             request_id: request_id.clone(),
             sent_by: sent_by.clone(),
             delivery,
@@ -2941,7 +2937,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         stored.metaflow.queue.0.push(entry.clone());
         let snapshot = DeliverySnapshot {
             delivery_cursor: signal_flow::DeliveryCursor(next),
-            delivery_id: id.clone(),
+            delivery_id: id,
             request_id: request_id.clone(),
             sent_by,
             address: stored.metaflow.address.clone(),
@@ -2980,7 +2976,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             .assert(
                 self.logical_deliveries.purposes,
                 LogicalDeliveryPurpose {
-                    delivery_id: id.clone(),
+                    delivery_id: id,
                     address: address.clone(),
                     delivery_purpose: purpose.clone(),
                 },
@@ -2989,7 +2985,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                 self.logical_deliveries.request_ids,
                 RequestIdBinding {
                     request_id: request_id.clone(),
-                    request_binding: RequestBinding::Delivered(id.clone()),
+                    request_binding: RequestBinding::Delivered(id),
                     request_closure: RequestClosure::Open,
                 },
             );
@@ -3001,7 +2997,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                     sender: crate::generated::memory::Sender(call.sender),
                     request_digest: meta_signal_flow::RequestDigest(call.digest),
                     send_acceptance: SendAcceptance {
-                        delivery_id: id.clone(),
+                        delivery_id: id,
                         request_id: request_id.clone(),
                         delivery_state: DeliveryState::Queued,
                     },
@@ -3037,7 +3033,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             if current.archived_cursor.0.is_some() {
                 return Err(StoreError::StateInvariant);
             }
-            binding.request_closure = RequestClosure::Answered(id.clone());
+            binding.request_closure = RequestClosure::Answered(id);
             let commit = commit.mutate(self.logical_deliveries.request_ids, binding);
             if answered_uncertain {
                 let mut read = current.clone();
@@ -3067,7 +3063,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                 commit.assert(
                     self.reminders,
                     super::reminder::Reminder {
-                        delivery_id: id.clone(),
+                        delivery_id: id,
                         address: reminded,
                         recipient: crate::generated::memory::Recipient(address.clone()),
                         minutes: task.minutes,
@@ -3104,7 +3100,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                     BaselineWorkingComplete(next.latest_working_complete.0);
                 next.baseline_sent = BaselineSent(next.latest_sent.0);
                 next.baseline_queue = BaselineQueue(next.latest_queue.0);
-                next.delivery_id_option = Some(id.clone());
+                next.delivery_id_option = Some(id);
                 commit.mutate(self.heartbeat_standings, next)
             } else {
                 commit
@@ -3127,7 +3123,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         };
         let commit = if let Some(prepared) = warning {
             use super::context_warnings::PreparesContextWarningAdmission;
-            self.commit_context_warning(prepared, id.clone(), commit)
+            self.commit_context_warning(prepared, id, commit)
         } else {
             commit
         };
@@ -3382,7 +3378,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             .records()
             .iter()
             .filter(|row| row.delivery_admission == DeliveryAdmission::Message)
-            .map(|row| row.delivery_snapshot.delivery_id.clone())
+            .map(|row| row.delivery_snapshot.delivery_id)
             .collect();
         let mut snapshots: Vec<DeliverySnapshot> = if let Some(cursor) = after_cursor {
             events

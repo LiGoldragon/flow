@@ -11,6 +11,7 @@ use super::waking::{
 };
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
 use crate::DispatchesSerially;
+use crate::generated::memory::NativeHistoryAnchor;
 use crate::generated::operation::{Failed_Data, Operation, Outcome};
 use crate::performing::Performs;
 use crate::reporting::RecordsReports;
@@ -20,8 +21,8 @@ use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::{RecordsLogicalDeliveries, RecordsQueueWrites};
 use crate::store::metaflow::SeedsMetaflow;
 use crate::store::queue_delivery::{
-    AccountsQueueDelivery, NativeHistoryAnchor, QueueDeliveryAttempt, QueueDeliveryPhase,
-    RequestState, SeedsStockQueueAttempts,
+    AccountsQueueDelivery, QueueDeliveryAttempt, QueueDeliveryPhase, RequestState,
+    SeedsStockQueueAttempts,
 };
 use crate::waking::{HoldsWakingMetaflows, SettlesStopsAtConfirmation, SleepsAndWakesSeats};
 use flow_ethos::Delivery;
@@ -62,7 +63,7 @@ fn from_core(body: &str) -> TestRequest {
 
 fn queue_entry(request: &TestRequest) -> QueueEntry {
     QueueEntry {
-        delivery_id: request.delivery_id.clone(),
+        delivery_id: request.delivery_id,
         request_id: flow_ethos::RequestId(request.request_id.clone()),
         sent_by: request.sent_by.clone(),
         delivery: request.delivery.clone(),

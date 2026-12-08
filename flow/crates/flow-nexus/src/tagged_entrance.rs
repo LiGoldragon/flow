@@ -336,7 +336,7 @@ impl ServesTaggedEntrance for Connection {
             }
             Ok(TaggedOrdinaryCaller::CallerOnly(caller)) => self.serve_caller_only(
                 nexus,
-                crate::retained_ordinary::Arrival::Current(input),
+                crate::retained_ordinary::Arrival::Current(Box::new(input)),
                 &caller,
             ),
             Ok(TaggedOrdinaryCaller::Unknown) => self
@@ -560,7 +560,7 @@ impl ServesOrdinary081 for Connection {
             Ok(TaggedOrdinaryCaller::CallerOnly(caller)) => match input.current_input() {
                 Ok(input) => self.serve_caller_only(
                     nexus,
-                    crate::retained_ordinary::Arrival::Current(input),
+                    crate::retained_ordinary::Arrival::Current(Box::new(input)),
                     &caller,
                 ),
                 Err(reason) => self.entrance.refuse_081(&mut self.peer, reason),

@@ -372,7 +372,7 @@ impl AnswersCompletedDirectSend for signal_flow::DeliveryState {
             signal_flow::DeliveryState::Delivered(_) | signal_flow::DeliveryState::Read
         ) {
             Some(PrivateSendResponse::Sent(signal_flow::SendReceipt {
-                delivery_id: acceptance.delivery_id.clone(),
+                delivery_id: acceptance.delivery_id,
                 request_id: acceptance.request_id.clone(),
             }))
         } else {
@@ -2017,7 +2017,7 @@ impl CompletesDirectSends for RunningNexus {
         lease: &crate::waking::WakingLease,
     ) -> SendAnswer {
         use signal_flow::{DeliveryState, SendFailure, SendFailureReason};
-        let logical_id = acceptance.delivery_id.clone();
+        let logical_id = acceptance.delivery_id;
         let outcome = crate::waking::DrainsHeldSeats::drain_all_held(self, address.clone(), lease);
         let state = match self.store.logical_delivery_snapshot(&logical_id) {
             Ok(Some(snapshot)) => snapshot.delivery_state,
@@ -2037,7 +2037,7 @@ impl CompletesDirectSends for RunningNexus {
         let failed = |send_failure_reason| -> SendAnswer {
             PrivateSendResponse::Failed(SendFailure::Admitted(
                 signal_flow::SendFailure_Admitted_Data {
-                    delivery_id: logical_id.clone(),
+                    delivery_id: logical_id,
                     request_id: acceptance.request_id.clone(),
                     send_failure_reason,
                 },

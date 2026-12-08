@@ -183,7 +183,7 @@ impl TracksContextWarnings for ContextWarningProgress {
     fn admitted(mut self, crossing: WarningCrossing, delivery_id: signal_flow::DeliveryId) -> Self {
         for progress in &mut self.warning_stage_progress_vector {
             if progress.warning_stage == crossing.selected {
-                progress.warning_stage_state = WarningStageState::Admitted(delivery_id.clone());
+                progress.warning_stage_state = WarningStageState::Admitted(delivery_id);
             } else if crossing.passed.contains(&progress.warning_stage)
                 && progress.warning_stage_state == WarningStageState::Unreached
             {

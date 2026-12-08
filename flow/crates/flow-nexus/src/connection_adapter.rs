@@ -92,7 +92,7 @@ enum PostReplyOperation {
     SettleStops,
     AttributedReport {
         flow_id: signal_flow::FlowId,
-        event: signal_flow::Event,
+        event: Box<signal_flow::Event>,
         attribution: crate::reporting::ReportAttribution,
     },
     SendsAdmitted(Vec<SendCompletion>),
@@ -244,7 +244,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 let (response, attribution) = nexus.report_with_attribution(report);
                 let operation = PostReplyOperation::AttributedReport {
                     flow_id,
-                    event,
+                    event: Box::new(event),
                     attribution,
                 };
                 let completion = if response == Output::Reported {
@@ -660,24 +660,6 @@ impl AdaptsDecodedConnection for Connection {
             Arrival::AsWrittenSeveral(sends) => nexus
                 .admit_several_as_written(sends, sender)
                 .admitted_reply(),
-            Arrival::Current(Input::Send(written)) => {
-                match written.admitted(&SendWay::Send, nexus.store.as_ref()) {
-                    Ok(send) => nexus.admit_send_from(send, sender).admitted_reply(),
-                    Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
-                }
-            }
-            Arrival::Current(Input::SendSeveral(written)) => {
-                match nexus.admit_several(written, sender) {
-                    Ok(batch) => batch.admitted_reply(),
-                    Err(refused) => refused.reply(Completion::NoPostReplyWork),
-                }
-            }
-            Arrival::Current(Input::Interrupt(written)) => {
-                match written.admitted(&SendWay::Interrupt, nexus.store.as_ref()) {
-                    Ok(send) => nexus.admit_send_from(send, sender).admitted_reply(),
-                    Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
-                }
-            }
             Arrival::AnswerAsWritten(request_id) => {
                 match nexus.kept_answer_for(&request_id, Some(caller)) {
                     Ok(input) => Serving::Reply(Box::new(Reply {
@@ -687,35 +669,50 @@ impl AdaptsDecodedConnection for Connection {
                     Err(output) => output.reply(Completion::NoPostReplyWork),
                 }
             }
-            Arrival::Current(Input::Answer(request_id)) => {
-                match nexus.kept_answer_for(&request_id, Some(caller)) {
-                    Ok(input) => Output::Answered(input.reading(nexus.store.as_ref()))
-                        .reply(Completion::NoPostReplyWork),
-                    Err(output) => output.reply(Completion::NoPostReplyWork),
+            Arrival::Current(input) => match *input {
+                Input::Send(written) => {
+                    match written.admitted(&SendWay::Send, nexus.store.as_ref()) {
+                        Ok(send) => nexus.admit_send_from(send, sender).admitted_reply(),
+                        Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
+                    }
                 }
-            }
-            // Only observations that do not confer any ownership. Do not
-            // send through the generic dispatcher with this caller as Origin.
-            Arrival::Current(
+                Input::SendSeveral(written) => match nexus.admit_several(written, sender) {
+                    Ok(batch) => batch.admitted_reply(),
+                    Err(refused) => refused.reply(Completion::NoPostReplyWork),
+                },
+                Input::Interrupt(written) => {
+                    match written.admitted(&SendWay::Interrupt, nexus.store.as_ref()) {
+                        Ok(send) => nexus.admit_send_from(send, sender).admitted_reply(),
+                        Err(unadmitted) => unadmitted.output().reply(Completion::NoPostReplyWork),
+                    }
+                }
+                Input::Answer(request_id) => {
+                    match nexus.kept_answer_for(&request_id, Some(caller)) {
+                        Ok(input) => Output::Answered(input.reading(nexus.store.as_ref()))
+                            .reply(Completion::NoPostReplyWork),
+                        Err(output) => output.reply(Completion::NoPostReplyWork),
+                    }
+                }
+                // Only observations that do not confer any ownership. Do not
+                // send through the generic dispatcher with this caller as Origin.
                 query @ (Input::Current(_)
                 | Input::Metaflows
                 | Input::MetaflowsWithIds
                 | Input::Hot
                 | Input::Queues
                 | Input::ResolveRecipient(_)
-                | Input::LaunchStatus(_)),
-            ) => {
-                let _turn = nexus
-                    .dispatch_gate
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                nexus
-                    .dispatch_from(query, Origin::Unbound)
-                    .reply(Completion::NoPostReplyWork)
-            }
-            _ => {
-                Output::Refused(signal_flow::Refusal::Unresolved).reply(Completion::NoPostReplyWork)
-            }
+                | Input::LaunchStatus(_)) => {
+                    let _turn = nexus
+                        .dispatch_gate
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    nexus
+                        .dispatch_from(query, Origin::Unbound)
+                        .reply(Completion::NoPostReplyWork)
+                }
+                _ => Output::Refused(signal_flow::Refusal::Unresolved)
+                    .reply(Completion::NoPostReplyWork),
+            },
         };
         self.serve_adapted(nexus, serving)
     }
@@ -766,12 +763,13 @@ impl AdaptsDecodedConnection for Connection {
         if let Some(refusal) = self.visitor_send_refusal(
             nexus,
             bound.as_ref(),
-            matches!(
-                &arrival,
-                Arrival::AsWritten(_)
-                    | Arrival::AsWrittenSeveral(_)
-                    | Arrival::Current(Input::Send(_) | Input::SendSeveral(_))
-            ),
+            match &arrival {
+                Arrival::AsWritten(_) | Arrival::AsWrittenSeveral(_) => true,
+                Arrival::Current(input) => {
+                    matches!(**input, Input::Send(_) | Input::SendSeveral(_))
+                }
+                Arrival::AnswerAsWritten(_) => false,
+            },
         ) {
             return self.serve_adapted(nexus, refusal.reply(Completion::NoPostReplyWork));
         }
@@ -781,9 +779,10 @@ impl AdaptsDecodedConnection for Connection {
             bound,
         };
         let serving = match arrival {
-            Arrival::Current(input) => {
-                FlowConnectionAdapter { nexus }.ordinary(OrdinaryEnvelope { input, caller })
-            }
+            Arrival::Current(input) => FlowConnectionAdapter { nexus }.ordinary(OrdinaryEnvelope {
+                input: *input,
+                caller,
+            }),
             Arrival::AsWritten(send) => nexus
                 .admit_send_from(send, caller.message())
                 .admitted_reply(),

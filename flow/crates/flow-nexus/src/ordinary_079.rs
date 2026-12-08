@@ -52,7 +52,7 @@ impl ProjectsInput079 for old::Input {
     fn arrival(&self) -> Result<Arrival, ProjectionFailure> {
         use current::Input as To;
         use old::Input as From;
-        Ok(Arrival::Current(
+        Ok(Arrival::Current(Box::new(
             project_variants!(self, From => To via to_current;
                 unit: [ClearAll, Queues, Hot];
                 typed: [
@@ -71,7 +71,7 @@ impl ProjectsInput079 for old::Input {
                 // to give them.
                 absent: [Metaflows];
             ),
-        ))
+        )))
     }
 }
 
@@ -294,14 +294,14 @@ mod tests {
         });
         assert_eq!(
             request.arrival().unwrap(),
-            Arrival::Current(current::Input::Report(current::Report_Data {
+            Arrival::Current(Box::new(current::Input::Report(current::Report_Data {
                 flow_id: current::FlowId("019ad2f1".into()),
                 event: current::Event::Started(Some(current::NativeSessionId(session.into()))),
                 process_option: Some(current::Process {
                     pid: flow_ethos::Pid(41),
                     started: flow_ethos::Started(1_700_000_000),
                 }),
-            }))
+            })))
         );
         assert_eq!(
             current::Output::Reported.output_079().unwrap(),
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn old_inputs_project_field_by_field_to_the_current_ones() {
         let arrives = |input: old::Input| match input.arrival().unwrap() {
-            Arrival::Current(input) => input,
+            Arrival::Current(input) => *input,
             other => panic!("not a current input: {other:?}"),
         };
         assert_eq!(
@@ -415,16 +415,16 @@ mod tests {
             old::Input::LaunchStatus(old::LaunchRequestId("launch".into()))
                 .arrival()
                 .unwrap(),
-            Arrival::Current(current::Input::LaunchStatus(current::LaunchRequestId(
-                "launch".into()
+            Arrival::Current(Box::new(current::Input::LaunchStatus(
+                current::LaunchRequestId("launch".into())
             )))
         );
         assert_eq!(
             old::Input::ObserveSends(Some(old::DeliveryCursor(12)))
                 .arrival()
                 .unwrap(),
-            Arrival::Current(current::Input::ObserveSends(Some(current::DeliveryCursor(
-                12
+            Arrival::Current(Box::new(current::Input::ObserveSends(Some(
+                current::DeliveryCursor(12)
             ))))
         );
         assert_eq!(
@@ -434,10 +434,12 @@ mod tests {
             }])
             .arrival()
             .unwrap(),
-            Arrival::Current(current::Input::Acknowledge(vec![current::DeliverKey {
-                namespace: current::Namespace("space".into()),
-                counter: current::Counter(9),
-            }]))
+            Arrival::Current(Box::new(current::Input::Acknowledge(vec![
+                current::DeliverKey {
+                    namespace: current::Namespace("space".into()),
+                    counter: current::Counter(9),
+                }
+            ])))
         );
     }
 
@@ -458,23 +460,25 @@ mod tests {
             old::Input::Observe(old::ObserveSelection::TurnEnds)
                 .arrival()
                 .unwrap(),
-            Arrival::Current(current::Input::Observe(current::ObserveSelection::TurnEnds))
+            Arrival::Current(Box::new(current::Input::Observe(
+                current::ObserveSelection::TurnEnds
+            )))
         );
         assert_eq!(
             old::Input::Observe(old::ObserveSelection::Agent(old::FlowId("flow3".into())))
                 .arrival()
                 .unwrap(),
-            Arrival::Current(current::Input::Observe(current::ObserveSelection::Agent(
-                current::FlowId("flow3".into())
+            Arrival::Current(Box::new(current::Input::Observe(
+                current::ObserveSelection::Agent(current::FlowId("flow3".into()))
             )))
         );
         assert_eq!(
             old::Input::Observe(old::ObserveSelection::Retirement(old_address("core")))
                 .arrival()
                 .unwrap(),
-            Arrival::Current(current::Input::Observe(
+            Arrival::Current(Box::new(current::Input::Observe(
                 current::ObserveSelection::Retirement(current_address("core"))
-            ))
+            )))
         );
     }
 

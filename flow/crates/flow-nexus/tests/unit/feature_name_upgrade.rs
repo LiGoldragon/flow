@@ -81,7 +81,7 @@ fn by_name(declared: &HarnessFeatures) -> Vec<Feature> {
 }
 
 /// The frozen 0.79 table is the effects of the seed's declarations, in
-/// `capsule/configure.datom`, for both harnesses: every feature, every
+/// `crates/flow-nexus/capsule/configure.datom`, for both harnesses: every feature, every
 /// effect, every value.
 #[test]
 fn the_frozen_table_holds_the_effects_of_the_seeds_declarations() {

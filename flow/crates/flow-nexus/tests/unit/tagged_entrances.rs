@@ -562,9 +562,7 @@ fn caller_only_079_sends_and_pulls_without_owning_a_seat() {
         .store
         .bind_simplified_reply(SimplifiedReplyBinding {
             flow_id: FlowId("simplified".into()),
-            input_delivery_id: crate::generated::memory::InputDeliveryId(
-                simplified.delivery_id.clone(),
-            ),
+            input_delivery_id: crate::generated::memory::InputDeliveryId(simplified.delivery_id),
             source: crate::generated::memory::Source(receiver.clone()),
             recipient: crate::generated::memory::Recipient(external.clone()),
             completed: crate::generated::memory::Completed(false),

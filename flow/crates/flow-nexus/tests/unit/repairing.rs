@@ -440,7 +440,7 @@ fn withdraw_takes_one_request_out_and_leaves_the_rest() {
         fixture.nexus.dispatch_meta_serially(
             MetaQuery::Withdraw(Withdraw_Data {
                 address: at,
-                delivery_id: id.clone(),
+                delivery_id: *id,
             }),
             None,
         )

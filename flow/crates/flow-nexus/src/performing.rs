@@ -1567,6 +1567,43 @@ impl ReleasesLaunchReservations for RunningNexus {
     }
 }
 
+/// The Codex adapter of a launch, leaving out what the launch's leave-outs
+/// compose from the Codex declaration: the settings of its effects, as
+/// pinned when the launch first opened its thread, or composed now.
+pub(crate) trait LeavesOutCodexFeatures {
+    fn leaving_out_codex_features(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+        launch: &signal_flow::ComposedLaunch,
+    ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable>;
+}
+
+impl LeavesOutCodexFeatures for RunningNexus {
+    fn leaving_out_codex_features(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+        launch: &signal_flow::ComposedLaunch,
+    ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable> {
+        use crate::codex::LeavesOutCodexSettings as _;
+        use crate::store::harness_features::ReadsHarnessFeatures;
+        self.store
+            .launch_effects(launch)
+            .map(|effects| {
+                adapter.leaving_out(
+                    effects
+                        .0
+                        .into_iter()
+                        .filter_map(|effect| match effect {
+                            flow_ethos::Effect::Setting(setting) => Some(setting),
+                            _ => None,
+                        })
+                        .collect(),
+                )
+            })
+            .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod failure_tests {
     use super::{ClassifiesNativeLaunchFailure, RefusesNativeLaunch};
@@ -1687,42 +1724,5 @@ mod failure_tests {
         assert!(!line.contains("/private/socket"));
         assert!(line.len() <= 96, "bounded fixed diagnostic");
         assert!(!format!("{failure:?}").contains("secret="));
-    }
-}
-
-/// The Codex adapter of a launch, leaving out what the launch's leave-outs
-/// compose from the Codex declaration: the settings of its effects, as
-/// pinned when the launch first opened its thread, or composed now.
-pub(crate) trait LeavesOutCodexFeatures {
-    fn leaving_out_codex_features(
-        &self,
-        adapter: crate::codex::CodexAdapter,
-        launch: &signal_flow::ComposedLaunch,
-    ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable>;
-}
-
-impl LeavesOutCodexFeatures for RunningNexus {
-    fn leaving_out_codex_features(
-        &self,
-        adapter: crate::codex::CodexAdapter,
-        launch: &signal_flow::ComposedLaunch,
-    ) -> Result<crate::codex::CodexAdapter, crate::codex::CodexAdapterUnavailable> {
-        use crate::codex::LeavesOutCodexSettings as _;
-        use crate::store::harness_features::ReadsHarnessFeatures;
-        self.store
-            .launch_effects(launch)
-            .map(|effects| {
-                adapter.leaving_out(
-                    effects
-                        .0
-                        .into_iter()
-                        .filter_map(|effect| match effect {
-                            flow_ethos::Effect::Setting(setting) => Some(setting),
-                            _ => None,
-                        })
-                        .collect(),
-                )
-            })
-            .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))
     }
 }

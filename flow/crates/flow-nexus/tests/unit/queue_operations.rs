@@ -1283,7 +1283,7 @@ fn closed_record(
 ) -> Option<crate::store::closed_request::ClosedRequest> {
     closed_record_of(
         fixture,
-        &crate::store::closed_request::RequestBinding::Delivered(delivery_id.clone()),
+        &crate::store::closed_request::RequestBinding::Delivered(*delivery_id),
         request_id,
     )
 }
@@ -1352,7 +1352,7 @@ fn close_request_closes_a_delivered_question_and_tells_no_one() {
         closed_record(&fixture, &order.delivery_id, &order.request_id),
         Some(crate::store::closed_request::ClosedRequest {
             request_binding: crate::store::closed_request::RequestBinding::Delivered(
-                order.delivery_id.clone()
+                order.delivery_id
             ),
             request_id: order.request_id.clone(),
             closer: crate::store::closed_request::Closer(None),

@@ -2279,8 +2279,52 @@ fn the_real_0_78_4_meta_leave_out_bytes_read_as_current_names_and_current_replie
     // The rest of the snapshot is declared identically at both pins: it
     // crosses by its archive, with no permaflow to carry a leave-out.
     snapshot.configured_metaflows = old::ConfiguredMetaflows(vec![]);
-    let mut current_snapshot: meta_signal_flow::ConfigurationSnapshot =
-        rkyv::from_bytes::<_, Error>(&rkyv::to_bytes::<Error>(&snapshot).unwrap()).unwrap();
+    // Each field crosses by its archive; the two a later Flow added are the
+    // seeds, which the 0.118 reply does not carry.
+    fn crossed<Old, Now>(value: &Old) -> Now
+    where
+        Old: for<'a> rkyv::Serialize<
+                rkyv::api::high::HighSerializer<
+                    rkyv::util::AlignedVec,
+                    rkyv::ser::allocator::ArenaHandle<'a>,
+                    Error,
+                >,
+            >,
+        Now: rkyv::Archive,
+        Now::Archived: rkyv::Deserialize<Now, rkyv::api::high::HighDeserializer<Error>>
+            + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, Error>>,
+    {
+        rkyv::from_bytes::<Now, Error>(&rkyv::to_bytes::<Error>(value).unwrap()).unwrap()
+    }
+    let mut current_snapshot = meta_signal_flow::ConfigurationSnapshot {
+        configured_nexus: crossed(&snapshot.configured_nexus),
+        configured_models: crossed(&snapshot.configured_models),
+        configured_thresholds: crossed(&snapshot.configured_thresholds),
+        configured_handover_policies: crossed(&snapshot.configured_handover_policies),
+        configured_handover_archive: crossed(&snapshot.configured_handover_archive),
+        configured_handover_count: crossed(&snapshot.configured_handover_count),
+        configured_publication_deadline: crossed(&snapshot.configured_publication_deadline),
+        configured_send_servers: crossed(&snapshot.configured_send_servers),
+        configured_harness_flags: crossed(&snapshot.configured_harness_flags),
+        configured_investigation: crossed(&snapshot.configured_investigation),
+        configured_default_minutes: crossed(&snapshot.configured_default_minutes),
+        configured_heartbeat: crossed(&snapshot.configured_heartbeat),
+        configured_protected_addresses: crossed(&snapshot.configured_protected_addresses),
+        configured_counters: crossed(&snapshot.configured_counters),
+        configured_request_id_draws: crossed(&snapshot.configured_request_id_draws),
+        configured_announcement_tries: crossed(&snapshot.configured_announcement_tries),
+        configured_harness_hook: crossed(&snapshot.configured_harness_hook),
+        configured_context_warning_policies: crossed(&snapshot.configured_context_warning_policies),
+        configured_harness_hook_events: crossed(&snapshot.configured_harness_hook_events),
+        successor_recovery_text: crossed(&snapshot.successor_recovery_text),
+        configured_ended_turn_retention: crossed(&snapshot.configured_ended_turn_retention),
+        configured_model_efforts: crossed(&snapshot.configured_model_efforts),
+        configured_metaflows: meta_signal_flow::ConfiguredMetaflows(vec![]),
+        configured_waits: meta_signal_flow::ConfiguredWaits(vec![]),
+        configured_ancestry_limit: meta_signal_flow::ConfiguredAncestryLimit(
+            meta_signal_flow::AncestorBound(64),
+        ),
+    };
     current_snapshot.configured_metaflows = meta_signal_flow::ConfiguredMetaflows(vec![permaflow]);
     assert_eq!(
         meta_signal_flow::Output::Configuration(current_snapshot)

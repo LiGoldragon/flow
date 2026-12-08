@@ -341,7 +341,8 @@ impl CodexCliWorld {
         );
         let process = FlowStore::process_identity_for_pid(wrapper_pid).unwrap();
         let app_servers = self.fixture.nexus.store.codex_app_servers().unwrap();
-        let codex_thread = cli.codex_thread(&app_servers);
+        let codex_thread =
+            cli.codex_thread(&app_servers, crate::store::SEEDED_ANCESTRY_LIMIT as usize);
         let sending_address = match self.fixture.nexus.sender_of(&process) {
             Ok(signal_flow::SentBy::Sender(address)) => Some(address),
             _ => None,

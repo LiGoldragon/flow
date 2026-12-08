@@ -154,7 +154,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         Domains, PlainSendPriority
     ];
     old_only: [CodexToolGroup];
-    cur_only: [Harness, Permaflow, Amend];
+    cur_only: [Harness, Permaflow, Amend, Wait, AncestryLimit];
     renamed: [Harness => HarnessProfile];
     renamed_typed: [Permaflow => PermaflowAtAddress, Amend => AmendAtAddress];
 });
@@ -222,7 +222,7 @@ project_crossing!(outputs; enum old::ConfigureRefusal => current::ConfigureRefus
         VariantFixed
     ];
     old_only: [UnknownCodexToolGroup, CodexToolGroupNamed, CodexToolGroupNotForHarness];
-    cur_only: [UnknownPermaflow];
+    cur_only: [UnknownPermaflow, WaitRefused, AncestryLimitRefused];
     renamed: [UnknownPermaflow => UnknownPermaflowAtAddress];
 });
 project_crossing!(outputs; struct old::Inspected_Data => current::Inspected_Data {

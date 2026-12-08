@@ -35,12 +35,14 @@ pub(crate) trait RecordsRegistration {
     fn visitor_registration(&self, id: &str) -> Result<Option<VisitorRegistration>, StoreError>;
     fn visitor_process_present(&self, registration: &VisitorRegistration) -> Option<bool>;
     /// The flow whose visitor registration names the nearest ancestor of
-    /// `process` (the process itself first), reading every visitor row once.
+    /// `process` (the process itself first, then at most `ancestry_limit`
+    /// processes in all), reading every visitor row once.
     /// None when no ancestor is a registered visitor's process, or when the
     /// nearest such ancestor is named by more than one registration.
     fn visitor_of_process(
         &self,
         process: &Process,
+        ancestry_limit: usize,
     ) -> Result<Option<signal_flow::FlowId>, StoreError>;
 }
 
@@ -314,6 +316,7 @@ impl RecordsRegistration for FlowStore {
     fn visitor_of_process(
         &self,
         process: &Process,
+        ancestry_limit: usize,
     ) -> Result<Option<signal_flow::FlowId>, StoreError> {
         let rows = self.engine.match_records(QueryPlan::all(self.roles))?;
         let visitors = rows
@@ -328,7 +331,7 @@ impl RecordsRegistration for FlowStore {
         if visitors.is_empty() {
             return Ok(None);
         }
-        for ancestor in FlowStore::process_lineage(process) {
+        for ancestor in FlowStore::process_lineage(process, ancestry_limit) {
             let named = visitors
                 .iter()
                 .filter(|(_, registration)| registration.is_process(&ancestor))

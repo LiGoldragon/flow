@@ -2941,6 +2941,13 @@ impl OpensPlacedNexus for RunningNexus {
         let harness_hook_events = snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
             snapshot.configured_harness_hook_events.0.clone()
         });
+        let launch_waits = snapshot
+            .as_ref()
+            .map_or_else(Vec::new, |snapshot| snapshot.configured_waits.0.clone());
+        let ancestry_limit = snapshot.as_ref().map_or(
+            meta_signal_flow::AncestorBound(store::SEEDED_ANCESTRY_LIMIT),
+            |snapshot| snapshot.configured_ancestry_limit.0,
+        );
         // The socket this Nexus serves is its place's, never the store's.
         let herdr = herdr::HerdrCli::default()
             .with_source_root(&configured.source_root)
@@ -2949,6 +2956,8 @@ impl OpensPlacedNexus for RunningNexus {
             .with_launch_effects(store.clone())
             .with_harness_hook(&harness_hook)
             .with_harness_hook_events(harness_hook_events)
+            .with_launch_waits(&launch_waits)
+            .with_ancestry_limit(ancestry_limit)
             .with_ordinary_socket(&ordinary_socket);
         herdr.place_herdr(configured.herdr_target.clone());
         Ok(Self {
@@ -3162,6 +3171,17 @@ impl AppliesConfiguration for RunningNexus {
         }) {
             self.herdr
                 .configure_harness_hook_events(&now.configured_harness_hook_events.0);
+        }
+        // The next launch waits the configured time on each step, and the
+        // next call walks the configured ancestors.
+        if before.is_none_or(|before| before.configured_waits != now.configured_waits) {
+            self.herdr.configure_launch_waits(&now.configured_waits.0);
+        }
+        if before
+            .is_none_or(|before| before.configured_ancestry_limit != now.configured_ancestry_limit)
+        {
+            self.herdr
+                .configure_ancestry_limit(now.configured_ancestry_limit.0);
         }
         if before.is_none_or(|before| {
             before.configured_nexus.0.herdr_config_root != now.configured_nexus.0.herdr_config_root
@@ -3661,6 +3681,16 @@ impl ConfiguresFromMeta for RunningNexus {
             Err(store::StoreError::EndedTurnRetentionRefused) => {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::EndedTurnRetentionRefused,
+                )
+            }
+            Err(store::StoreError::WaitRefused(wait_name)) => {
+                meta_signal_flow::Output::ConfigureRefused(
+                    meta_signal_flow::ConfigureRefusal::WaitRefused(wait_name),
+                )
+            }
+            Err(store::StoreError::AncestryLimitRefused) => {
+                meta_signal_flow::Output::ConfigureRefused(
+                    meta_signal_flow::ConfigureRefusal::AncestryLimitRefused,
                 )
             }
             Err(store::StoreError::AnnouncementTriesRefused) => {
@@ -7850,6 +7880,44 @@ printf 'cccccc\n'
         }
     }
 
+    /// The ancestors a walk reads are the configured ones, read at each call:
+    /// a Configure.AncestryLimit takes effect for the next call, with no
+    /// restart.
+    #[test]
+    fn a_configured_ancestry_limit_bounds_the_next_walk() {
+        let world = VisitorWorld::registered(current_process_identity());
+        let child = VisitorChild::spawned();
+        let peer = child.process();
+        let sends_as_visitor = crate::caller::ProcessAuthority::Sending(world.address.clone());
+        let configure = |limit: i64| {
+            assert_eq!(
+                world
+                    .nexus
+                    .nexus
+                    .dispatch_meta(meta_signal_flow::Input::Configure(
+                        meta_signal_flow::ConfigurationChange::AncestryLimit(
+                            meta_signal_flow::AncestorBound(limit)
+                        )
+                    )),
+                meta_signal_flow::Output::Configured(
+                    meta_signal_flow::ConfigurationChange::AncestryLimit(
+                        meta_signal_flow::AncestorBound(limit)
+                    )
+                )
+            );
+        };
+        assert_eq!(world.authority_of(&peer), sends_as_visitor);
+        // One ancestor is the peer alone, a child of the visitor's process.
+        configure(1);
+        assert_ne!(world.authority_of(&peer), sends_as_visitor);
+        configure(2);
+        assert_eq!(world.authority_of(&peer), sends_as_visitor);
+        configure(0);
+        assert_ne!(world.authority_of(&peer), sends_as_visitor);
+        configure(i64::from(64u8));
+        assert_eq!(world.authority_of(&peer), sends_as_visitor);
+    }
+
     /// A request a visitor's process sends straight to the ordinary socket
     /// is sent as the visitor's Address, whatever its depth below the
     /// proven process; nothing else is the visitor's.
@@ -7863,7 +7931,12 @@ printf 'cccccc\n'
         let child = VisitorChild::spawned();
         let peer = child.process();
         assert_eq!(
-            world.nexus.nexus.store.visitor_of_process(&peer).unwrap(),
+            world
+                .nexus
+                .nexus
+                .store
+                .visitor_of_process(&peer, crate::store::SEEDED_ANCESTRY_LIMIT as usize)
+                .unwrap(),
             Some(world.id.clone())
         );
         assert_eq!(
@@ -7934,7 +8007,12 @@ printf 'cccccc\n'
         let sibling = VisitorChild::spawned();
         let peer = sibling.process();
         assert_eq!(
-            world.nexus.nexus.store.visitor_of_process(&peer).unwrap(),
+            world
+                .nexus
+                .nexus
+                .store
+                .visitor_of_process(&peer, crate::store::SEEDED_ANCESTRY_LIMIT as usize)
+                .unwrap(),
             None
         );
         assert_eq!(
@@ -7964,7 +8042,12 @@ printf 'cccccc\n'
             .store
             .seed_visitor_start_token(&world.id.0, &format!("{started}0"));
         assert_eq!(
-            world.nexus.nexus.store.visitor_of_process(&peer).unwrap(),
+            world
+                .nexus
+                .nexus
+                .store
+                .visitor_of_process(&peer, crate::store::SEEDED_ANCESTRY_LIMIT as usize)
+                .unwrap(),
             None
         );
         assert_eq!(

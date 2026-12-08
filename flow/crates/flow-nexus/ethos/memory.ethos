@@ -21,7 +21,7 @@ Matrix
 [ signal_flow:[ LaunchRequestId StartRejection ReplaceRejection FlowId HerdrRoute Process NativeSessionId TranscriptPath BackgroundWork NativePrompt Address ReapStanding HandoverCloseRefusal HandoverOwner Successor ]
   flow_nexus:[ LaunchedRecord ReplacedRecord ]
   signal_flow:[ DeliveryId Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy VisibleNativeInput Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
-  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
+  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound AncestorBound StepWait RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
   :meta_signal_flow:generated:signal:[ Path State ]
   :std:boxed:[ Box ]
   flow_ethos:[ Minutes SourceRoot CodexEndpoint Metaflow ] ]
@@ -102,6 +102,12 @@ Matrix
   ; The ended Codex turn ids one thread's turn ledger keeps, as Configure
   ; declared it; a Memory with no row holds the seed.
   StoredMetaTurnRetentionConfiguration.{ TurnRetentionBound }
+  ; How long each step of a launch is waited on, one row per WaitName; a
+  ; Memory opened holds the seeds until Configure declares one.
+  StoredMetaWaitConfiguration.{ StepWait }
+  ; The ancestors of a calling process read, one row; a Memory opened holds
+  ; the seed until Configure declares one.
+  StoredMetaAncestryConfiguration.{ AncestorBound }
   ; One protected Address, one row per Address; none by default.
   StoredMetaProtectedAddressConfiguration.{ Address }
   StoredHandoverConfiguration.{ HandoverPoliciesConfiguration

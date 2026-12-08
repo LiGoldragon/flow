@@ -151,6 +151,12 @@
 ; its own: the Minutes a migrated Order takes. A new Memory holds the
 ; constant Flow seeds it with until a DefaultMinutes is declared.
 ;
+; Wait replaces the wait of one step of a launch, and AncestryLimit the
+; ancestors of a calling process that are read. A new Memory holds the
+; values the code held until one is declared: AgentStart 30000, PaneReady
+; 5000, 64 ancestors. Each is read while the Nexus runs: a launch or a call
+; after the Configure uses the new value. A negative value is refused.
+;
 ; A model's refresh threshold is the context, in tokens, past which a flow
 ; running that model is refreshed: it is given no new message, Flow keeps
 ; the metaflow's next messages for its next flow, and the flow is replaced
@@ -585,7 +591,7 @@ Signal
   HandoverArchiveConfiguration.[ Configured.Path Unconfigured ]
   HandoverCountConfiguration.[ Configured.Integer Unconfigured ]
   HarnessHookConfiguration.[ Configured.Path Unconfigured ]
-  ; Whole handover archive publication budget, in milliseconds.
+  ; A span of time, in milliseconds.
   Duration.Integer
   CurriculumNexusPath.String
   ; Optional presentation guidance preserved exactly as configured, including
@@ -677,6 +683,15 @@ Signal
   ; The ended Codex turn ids one thread's turn ledger keeps, 0 or more; a
   ; new Memory seeds 64.
   TurnRetentionBound.Integer
+  ; The ancestors of a calling process read to find its pane, its Codex
+  ; thread or the visitor it runs for, 0 or more; a new Memory seeds 64.
+  AncestorBound.Integer
+  ; A step of a launch the Nexus waits on: AgentStart, Herdr starting the
+  ; harness in its pane; PaneReady, the launch pane's shell printing its
+  ; readiness marker. A new Memory seeds AgentStart 30000 and PaneReady 5000.
+  WaitName.[ AgentStart PaneReady ]
+  ; How long one step is waited on, in milliseconds, 0 or more.
+  StepWait.{ WaitName Duration }
   HeartbeatPeriodSeconds.Integer
   HeartbeatRecipients.⟦ Address ⟧
   HeartbeatConfig.{ HeartbeatPeriodSeconds HeartbeatRecipients }
@@ -709,6 +724,8 @@ Signal
                          AmendAtAddress.{ Address Change }          ; one value of one permaflow
                          SuccessorRecoveryText              ; emergency successor guidance, one value
                          EndedTurnRetention.TurnRetentionBound    ; one value, replaces the committed one
+                         Wait.StepWait                      ; one wait, replaces the committed one
+                         AncestryLimit.AncestorBound        ; one value, replaces the committed one
                          ; A faculty is reached by its present Address, its name or a name it
                          ; has had. Rename gives it a new name, one atomic write; the name it
                          ; leaves stays its own. NextModel and NextCodexServer take effect at
@@ -747,7 +764,7 @@ Signal
   DeclaredNameDiffers.{ Address DeclaredName.Role HeldName.Role }
   ; A plain Send is never an Escape: only an Interrupt is HardAbrupt.
   PlainPriority.[ MiddleAbrupt Soft ]
-  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Address> ConfiguredDefaultMinutes.Minutes ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedAddresses.⟦ Address ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ }
+  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Address> ConfiguredDefaultMinutes.Minutes ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedAddresses.⟦ Address ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound }
   IdempotencyKey.String
   CreditId.String
   CreditSelection.[ Next
@@ -755,7 +772,7 @@ Signal
   ResetRequest.{ IdempotencyKey CreditSelection }
   ResetOutcome.[ Reset NothingToReset NoCredit AlreadyRedeemed ]
   HandoverConfigurationRefusal.[ InvalidWarningShareLeft InvalidEveryMinutes InvalidHandoverCount NegativeHandoverCount InvalidPublicationDeadline DuplicatePolicy DuplicateArchive StoreRefused ]
-  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap TopicRefused.Topic MinutesRefused.MinutesRefusal CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownPermaflowAtAddress.Address UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Target NameTaken.Role NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers VariantFixed.VariantName UnknownPermaflow.Faculty ]
+  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap TopicRefused.Topic MinutesRefused.MinutesRefusal CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownPermaflowAtAddress.Address UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Target NameTaken.Role NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers VariantFixed.VariantName UnknownPermaflow.Faculty ]
   ResetRejection.[ AdapterUnavailable ProtocolRefused ]
   FlowRegistrationRejection.[ StoreRefused UnknownOrUnclaimedIdentity ConflictingBinding ]
   ProcessId.Integer

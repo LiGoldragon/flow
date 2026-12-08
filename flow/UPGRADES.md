@@ -1,3 +1,27 @@
+# Flow 0.94.0: the start-path waits and the ancestry limit are configuration
+
+Two families join the Configure vocabulary (meta-signal-flow 0.136.0), set one
+value at a time and read back in the Configuration snapshot. `Wait` replaces
+the wait of one step of a launch: `AgentStart`, Herdr starting the harness in
+its pane (before, the fixed `agent start --timeout 30000`), and `PaneReady`,
+the launch pane's shell printing its readiness marker (before, a fixed 5000
+milliseconds, shared by the Codex and Claude starts). `AncestryLimit` replaces
+the ancestors of a calling process that are read to find its pane, its Codex
+thread or the visitor it runs for (before, 64 in three places). A new Memory,
+and an older one on its first open, is seeded with those values: AgentStart
+30000, PaneReady 5000, 64 ancestors. Each is read while the Nexus runs, so a
+launch or a call after the Configure uses the new value, with no restart; a
+launch already under way keeps the wait it began with. A negative value is
+refused (`WaitRefused`, naming the step; `AncestryLimitRefused`) and changes
+nothing. The `flow-hook` client's own 64-ancestor walk is not configuration.
+
+The Matrix format changes: two new families, `flow_nexus_meta_wait_configuration`
+(one row per step) and `flow_nexus_meta_ancestry_configuration` (one row), are
+registered and seeded on open. A Matrix Flow 0.93 wrote opens, running or for
+configuration only, holds the seeds after it, and is stamped 0.94. A 0.93 binary
+does not open a 0.94 Matrix: it is of another Matrix format to it, refused before
+any write, so a Matrix stays with the Flow that opened it last.
+
 # Flow 0.93.15: a crash in the middle of a refusal leaves no link behind
 
 At start, after the interrupted launches are reconciled and before anything is

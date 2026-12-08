@@ -71,6 +71,9 @@ pub trait KnowsHerdrServers {
     /// Every session Herdr lists, running or not; None when Herdr cannot
     /// be read.
     fn herdr_sessions(&self) -> Option<Vec<HerdrSession>>;
+    /// The ancestors of a calling process read before giving up, as the
+    /// configuration declares them now.
+    fn ancestry_limit(&self) -> usize;
 }
 
 /// Names the process at the other end of a connection, as the kernel knows it.
@@ -183,16 +186,14 @@ impl ReadsProcess for CallerProcess {
 /// Finds the pane a process runs in: its own marks, else its nearest
 /// marked ancestor's.
 pub trait LocatesCallerPane: ReadsProcess {
-    /// Ancestors read before giving up; a pane's process tree is shallow.
-    const ANCESTRY_LIMIT: usize = 64;
-
-    /// The pane of the nearest process carrying both Herdr marks.
-    fn marked_caller_pane(&self) -> Option<CallerPane> {
+    /// The pane of the nearest process carrying both Herdr marks, reading
+    /// at most `ancestry_limit` ancestors.
+    fn marked_caller_pane(&self, ancestry_limit: usize) -> Option<CallerPane> {
         if let Some(pane) = self.marked_pane() {
             return Some(pane);
         }
         let mut ancestor = self.parent()?;
-        for _ in 0..Self::ANCESTRY_LIMIT {
+        for _ in 0..ancestry_limit {
             if let Some(pane) = ancestor.marked_pane() {
                 return Some(pane);
             }
@@ -213,7 +214,7 @@ pub trait LocatesCallerPane: ReadsProcess {
         let mut pane_id = self.marked_pane_id();
         let mut sessions = None;
         let mut ancestor = self.parent()?;
-        for _ in 0..Self::ANCESTRY_LIMIT {
+        for _ in 0..herdr.ancestry_limit() {
             if let Some(pane_id) = &pane_id {
                 if sessions.is_none() {
                     sessions = Some(ListedSessions::read(herdr)?);
@@ -313,23 +314,35 @@ impl LocatesCallerPane for CallerProcess {}
 /// thread is read from the nearest ancestor whose parent is a configured
 /// Codex app-server, never from the caller's own environment.
 pub trait LocatesCodexThread: ReadsProcess {
-    /// Ancestors read before giving up.
-    const THREAD_ANCESTRY_LIMIT: usize = 64;
+    /// The thread of the nearest ancestor below a configured app-server,
+    /// reading at most `ancestry_limit` ancestors.
+    fn codex_thread(
+        &self,
+        app_servers: &BTreeSet<PathBuf>,
+        ancestry_limit: usize,
+    ) -> Option<String>;
 
-    fn codex_thread(&self, app_servers: &BTreeSet<PathBuf>) -> Option<String>;
-
-    /// Whether a configured Codex app-server is an ancestor, independently
-    /// of whether its child carries a usable thread.
-    fn has_codex_app_server_ancestor(&self, app_servers: &BTreeSet<PathBuf>) -> bool;
+    /// Whether a configured Codex app-server is an ancestor within
+    /// `ancestry_limit` ancestors, independently of whether its child
+    /// carries a usable thread.
+    fn has_codex_app_server_ancestor(
+        &self,
+        app_servers: &BTreeSet<PathBuf>,
+        ancestry_limit: usize,
+    ) -> bool;
 }
 
 impl LocatesCodexThread for CallerProcess {
-    fn codex_thread(&self, app_servers: &BTreeSet<PathBuf>) -> Option<String> {
+    fn codex_thread(
+        &self,
+        app_servers: &BTreeSet<PathBuf>,
+        ancestry_limit: usize,
+    ) -> Option<String> {
         if app_servers.is_empty() {
             return None;
         }
         let mut process = *self;
-        for _ in 0..Self::THREAD_ANCESTRY_LIMIT {
+        for _ in 0..ancestry_limit {
             let parent = process.parent()?;
             if parent
                 .executable()
@@ -342,12 +355,16 @@ impl LocatesCodexThread for CallerProcess {
         None
     }
 
-    fn has_codex_app_server_ancestor(&self, app_servers: &BTreeSet<PathBuf>) -> bool {
+    fn has_codex_app_server_ancestor(
+        &self,
+        app_servers: &BTreeSet<PathBuf>,
+        ancestry_limit: usize,
+    ) -> bool {
         if app_servers.is_empty() {
             return false;
         }
         let mut process = *self;
-        for _ in 0..Self::THREAD_ANCESTRY_LIMIT {
+        for _ in 0..ancestry_limit {
             let Some(parent) = process.parent() else {
                 return false;
             };
@@ -465,7 +482,10 @@ impl ResolvesProcessAuthorityEvidence for RunningNexus {
     fn visitor_address(&self, peer: &Process) -> Result<Option<Address>, StoreError> {
         use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
         use crate::store::registration::RecordsRegistration;
-        let Some(flow_id) = self.store.visitor_of_process(peer)? else {
+        let Some(flow_id) = self
+            .store
+            .visitor_of_process(peer, self.herdr.ancestry_limit())?
+        else {
             return Ok(None);
         };
         if self.registration_presence(&flow_id)? != RegistrationPresence::Visitor {
@@ -490,7 +510,10 @@ impl AuthenticatesProcessAuthority for RunningNexus {
         let mut bound = Vec::new();
         let mut sending = Vec::new();
 
-        if let Output::Identified(address) = self.store.identify_process(peer.clone())? {
+        if let Output::Identified(address) = self
+            .store
+            .identify_process(peer.clone(), self.herdr.ancestry_limit())?
+        {
             sending.push(address);
         }
         if let Some(address) = self.visitor_address(peer)? {
@@ -515,8 +538,9 @@ impl AuthenticatesProcessAuthority for RunningNexus {
         }
 
         let app_servers = self.store.codex_app_servers()?;
-        if process.has_codex_app_server_ancestor(&app_servers)
-            && let Some(thread) = process.codex_thread(&app_servers)
+        let ancestry_limit = self.herdr.ancestry_limit();
+        if process.has_codex_app_server_ancestor(&app_servers, ancestry_limit)
+            && let Some(thread) = process.codex_thread(&app_servers, ancestry_limit)
         {
             let root_thread = self.codex_endpoints.current().root_thread(&thread);
             let live = self
@@ -625,8 +649,9 @@ impl ResolvesEndedCaller for RunningNexus {
             _ => None,
         };
         let app_servers = self.store.codex_app_servers().ok()?;
-        if process.has_codex_app_server_ancestor(&app_servers)
-            && let Some(thread) = process.codex_thread(&app_servers)
+        let ancestry_limit = self.herdr.ancestry_limit();
+        if process.has_codex_app_server_ancestor(&app_servers, ancestry_limit)
+            && let Some(thread) = process.codex_thread(&app_servers, ancestry_limit)
         {
             let root_thread = self.codex_endpoints.current().root_thread(&thread);
             let flows = self

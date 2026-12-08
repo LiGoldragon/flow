@@ -578,3 +578,78 @@ fn a_rehearsal_names_the_configured_herdr_session_under_a_named_herdr() {
         assert!(!command.0.contains("<session>"), "{model:?}: {}", command.0);
     }
 }
+
+/// The Agent start wait a Rehearse renders is the configured one, read at
+/// each use: a Configure.Wait takes effect for the next rehearsal.
+#[test]
+fn a_configured_agent_start_wait_is_rendered_by_the_next_rehearsal() {
+    let fixture = NexusFixture::new();
+    let address = Address {
+        aspect: Aspect::Field,
+        topic: flow_ethos::Topic("rehearseWait".into()),
+        model: Model::Sol,
+    };
+    let declaration = meta_signal_flow::ConfigureMetaflow {
+        role: address.fixture_role(),
+        effort: meta_signal_flow::Effort::Default,
+        address: address.clone(),
+        leave_outs: signal_flow::LeaveOuts(Vec::new()),
+        root_option: None,
+        system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
+            "spirit:core:0".into(),
+        )]),
+        prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+            "knowledge:main-flow:0".into(),
+        )]),
+        flow_kind: signal_flow::FlowKind::Regular,
+        tool_set: ToolSet::Default,
+        continuity: meta_signal_flow::Continuity::OneShot,
+        refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+        purpose: meta_signal_flow::Purpose(String::new()),
+        records: meta_signal_flow::Records(vec![]),
+    };
+    fixture
+        .nexus
+        .store
+        .configure_change(std::slice::from_ref(&declaration).fixture_domains())
+        .unwrap();
+    for change in [
+        meta_signal_flow::ConfigurationChange::Metaflows(vec![declaration]),
+        meta_signal_flow::ConfigurationChange::Models(vec![meta_signal_flow::ConfigureModel {
+            model: Model::Sol,
+            native: meta_signal_flow::Native("fixture-model".into()),
+        }]),
+    ] {
+        fixture.nexus.store.configure_change(change).unwrap();
+    }
+    let request = signal_flow::LaunchRequest {
+        address,
+        remembering: Remembering::Predecessors(signal_flow::RememberingDepth(0)),
+        instruction_prompt: signal_flow::InstructionPrompt("Rehearse only.".into()),
+    };
+    let rehearsed = |fixture: &NexusFixture| {
+        let signal_flow::Output::Rehearsed(command) = fixture
+            .nexus
+            .dispatch(signal_flow::Input::Rehearse(request.clone()))
+        else {
+            panic!("a valid rehearsal answers its command")
+        };
+        command.0
+    };
+    let seeded = rehearsed(&fixture);
+    assert!(seeded.contains("'--timeout' '30000'"), "{seeded}");
+    let wait = meta_signal_flow::ConfigurationChange::Wait(meta_signal_flow::StepWait {
+        wait_name: meta_signal_flow::WaitName::AgentStart,
+        duration: meta_signal_flow::Duration(45_000),
+    });
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::Configure(wait.clone())),
+        meta_signal_flow::Output::Configured(wait)
+    );
+    assert_eq!(
+        rehearsed(&fixture),
+        seeded.replace("'--timeout' '30000'", "'--timeout' '45000'")
+    );
+}

@@ -618,6 +618,24 @@ pub struct TurnRetentionBound(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct AncestorBound(pub i64);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum WaitName {
+    AgentStart,
+    PaneReady,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct StepWait {
+    pub wait_name: WaitName,
+    pub duration: Duration,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct HeartbeatPeriodSeconds(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -704,6 +722,8 @@ pub enum ConfigurationChange {
     AmendAtAddress(AmendAtAddress_Data),
     SuccessorRecoveryText(SuccessorRecoveryText),
     EndedTurnRetention(TurnRetentionBound),
+    Wait(StepWait),
+    AncestryLimit(AncestorBound),
     Rename(Rename_Data),
     NextModel(NextModel_Data),
     NextCodexServer(NextCodexServer_Data),
@@ -869,6 +889,14 @@ pub struct ConfiguredModelEfforts(pub alloc::vec::Vec<ModelEffort>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredWaits(pub alloc::vec::Vec<StepWait>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredAncestryLimit(pub AncestorBound);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfigurationSnapshot {
     pub configured_nexus: ConfiguredNexus,
     pub configured_models: ConfiguredModels,
@@ -893,6 +921,8 @@ pub struct ConfigurationSnapshot {
     pub successor_recovery_text: SuccessorRecoveryText,
     pub configured_ended_turn_retention: ConfiguredEndedTurnRetention,
     pub configured_model_efforts: ConfiguredModelEfforts,
+    pub configured_waits: ConfiguredWaits,
+    pub configured_ancestry_limit: ConfiguredAncestryLimit,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -957,6 +987,8 @@ pub enum ConfigureRefusal {
     UnknownModule(signal_flow::ModuleIdentity),
     CurriculumUnavailable,
     EndedTurnRetentionRefused,
+    WaitRefused(WaitName),
+    AncestryLimitRefused,
     EffortModelMismatch(flow_ethos::Model),
     UndeclaredModelRange(ConfigureModel),
     UnknownFaculty(flow_ethos::Target),

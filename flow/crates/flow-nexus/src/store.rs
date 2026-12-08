@@ -122,11 +122,12 @@ pub(crate) use crate::generated::memory::{
 };
 pub(crate) use crate::generated::memory::{
     FlowStoreConfiguration, FlowStoreState, NextFlowNumber, StoredLaunchAttempt,
-    StoredMetaDefaultMinutesConfiguration, StoredMetaHarnessFlagsConfiguration,
-    StoredMetaHarnessHookConfiguration, StoredMetaHeartbeatConfiguration,
-    StoredMetaInvestigationConfiguration, StoredMetaModelConfiguration,
-    StoredMetaProtectedAddressConfiguration, StoredMetaRequestPolicyConfiguration,
-    StoredMetaThresholdConfiguration, StoredMetaTurnRetentionConfiguration, StoredMetaflow,
+    StoredMetaAncestryConfiguration, StoredMetaDefaultMinutesConfiguration,
+    StoredMetaHarnessFlagsConfiguration, StoredMetaHarnessHookConfiguration,
+    StoredMetaHeartbeatConfiguration, StoredMetaInvestigationConfiguration,
+    StoredMetaModelConfiguration, StoredMetaProtectedAddressConfiguration,
+    StoredMetaRequestPolicyConfiguration, StoredMetaThresholdConfiguration,
+    StoredMetaTurnRetentionConfiguration, StoredMetaWaitConfiguration, StoredMetaflow,
     StoredMetaflowLock, StoredRole,
 };
 use address_hold::HoldsLaunchAddress;
@@ -292,6 +293,24 @@ const META_TURN_RETENTION_CONFIGURATION_SCHEMA: &str =
 /// The ended Codex turn ids one thread's turn ledger keeps until Configure
 /// declares otherwise.
 pub(crate) const SEEDED_ENDED_TURN_RETENTION: i64 = 64;
+/// Added in 0.94.0: a store written before declares no launch wait and no
+/// ancestry limit, and is opened with each family registered and seeded.
+const OPTIONAL_WAIT_TABLE: &str = "flow_nexus_meta_wait_configuration";
+const OPTIONAL_ANCESTRY_TABLE: &str = "flow_nexus_meta_ancestry_configuration";
+const META_WAIT_CONFIGURATION_TABLE_NAME: TableName =
+    TableName::new("flow_nexus_meta_wait_configuration");
+const META_WAIT_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-wait-configuration";
+const META_WAIT_CONFIGURATION_SCHEMA: &str = "flow-nexus-meta-wait-configuration-v1";
+const META_ANCESTRY_CONFIGURATION_TABLE_NAME: TableName =
+    TableName::new("flow_nexus_meta_ancestry_configuration");
+const META_ANCESTRY_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-ancestry-configuration";
+const META_ANCESTRY_CONFIGURATION_SCHEMA: &str = "flow-nexus-meta-ancestry-configuration-v1";
+/// The milliseconds a Memory is seeded to wait for Herdr to start a harness
+/// in its pane, and for a launch pane's shell to print its readiness marker.
+pub(crate) const SEEDED_AGENT_START_WAIT: i64 = 30_000;
+pub(crate) const SEEDED_PANE_READY_WAIT: i64 = 5_000;
+/// The ancestors of a calling process a Memory is seeded to read.
+pub(crate) const SEEDED_ANCESTRY_LIMIT: i64 = 64;
 const OPTIONAL_REQUEST_ID_TABLE: &str = "flow_nexus_request_ids";
 const OPTIONAL_STORE_IDENTITY_TABLE: &str = "flow_nexus_store_identity";
 const OPTIONAL_DELIVER_CALL_TABLE: &str = "flow_nexus_deliver_calls";
@@ -330,6 +349,8 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     harness_features::TABLE,
     plain_send_priority::TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
+    OPTIONAL_WAIT_TABLE,
+    OPTIONAL_ANCESTRY_TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -404,6 +425,8 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_PENDING_REAP_TABLE,
     OPTIONAL_PENDING_HANDOVER_TABLE,
     OPTIONAL_TURN_RETENTION_TABLE,
+    OPTIONAL_WAIT_TABLE,
+    OPTIONAL_ANCESTRY_TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -1078,6 +1101,69 @@ impl DescribesTurnRetentionTable for StoredMetaTurnRetentionConfiguration {
             META_TURN_RETENTION_CONFIGURATION_TABLE_NAME,
             FamilyName::new(META_TURN_RETENTION_CONFIGURATION_FAMILY),
             SchemaHash::for_label(META_TURN_RETENTION_CONFIGURATION_SCHEMA),
+        )
+    }
+}
+
+impl EngineRecord for StoredMetaWaitConfiguration {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(match self.step_wait.wait_name {
+            meta_signal_flow::WaitName::AgentStart => "agent-start",
+            meta_signal_flow::WaitName::PaneReady => "pane-ready",
+        })
+    }
+}
+
+impl MemoryDefinition for StoredMetaWaitConfiguration {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(META_WAIT_CONFIGURATION_SCHEMA)
+    }
+}
+
+trait DescribesWaitTable {
+    fn descriptor() -> TableDescriptor<StoredMetaWaitConfiguration>;
+}
+
+impl DescribesWaitTable for StoredMetaWaitConfiguration {
+    fn descriptor() -> TableDescriptor<StoredMetaWaitConfiguration> {
+        TableDescriptor::new(
+            META_WAIT_CONFIGURATION_TABLE_NAME,
+            FamilyName::new(META_WAIT_CONFIGURATION_FAMILY),
+            SchemaHash::for_label(META_WAIT_CONFIGURATION_SCHEMA),
+        )
+    }
+}
+
+impl EngineRecord for StoredMetaAncestryConfiguration {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new("ancestry-limit")
+    }
+}
+
+impl MemoryDefinition for StoredMetaAncestryConfiguration {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(META_ANCESTRY_CONFIGURATION_SCHEMA)
+    }
+}
+
+trait DescribesAncestryTable {
+    fn descriptor() -> TableDescriptor<StoredMetaAncestryConfiguration>;
+}
+
+impl DescribesAncestryTable for StoredMetaAncestryConfiguration {
+    fn descriptor() -> TableDescriptor<StoredMetaAncestryConfiguration> {
+        TableDescriptor::new(
+            META_ANCESTRY_CONFIGURATION_TABLE_NAME,
+            FamilyName::new(META_ANCESTRY_CONFIGURATION_FAMILY),
+            SchemaHash::for_label(META_ANCESTRY_CONFIGURATION_SCHEMA),
         )
     }
 }
@@ -1770,6 +1856,10 @@ pub enum StoreError {
     NexusUnconfigured,
     #[error("a negative ended-turn retention is refused")]
     EndedTurnRetentionRefused,
+    #[error("a negative wait is refused: {0:?}")]
+    WaitRefused(meta_signal_flow::WaitName),
+    #[error("a negative ancestry limit is refused")]
+    AncestryLimitRefused,
     #[error("context warning configuration refused: {0:?}")]
     ContextWarningConfigurationRefused(meta_signal_flow::ContextWarningConfigurationRefusal),
     #[error("store {path} is held by another open; its lock cannot be acquired")]
@@ -1816,6 +1906,8 @@ pub(crate) struct MetaConfigurationTables {
     harness_features: TableReference<harness_features::StoredHarnessFeatures>,
     plain_send_priority: TableReference<plain_send_priority::StoredPlainSendPriority>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
+    waits: TableReference<StoredMetaWaitConfiguration>,
+    ancestry: TableReference<StoredMetaAncestryConfiguration>,
 }
 
 trait RegistersMetaConfigurationTables: Sized {
@@ -1854,6 +1946,8 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             plain_send_priority: engine.register_table(<plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor())?,
             turn_retention: engine
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
+            waits: engine.register_table(StoredMetaWaitConfiguration::descriptor())?,
+            ancestry: engine.register_table(StoredMetaAncestryConfiguration::descriptor())?,
             metaflows: engine.register_table(
                 <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor(),
             )?,
@@ -2023,6 +2117,75 @@ impl ReadsRequestPolicy for FlowStore {
     }
 }
 
+/// The launch waits and the ancestry limit a Memory holds once opened: each
+/// row Configure has not declared is written with the value the code held
+/// before it was configuration.
+trait SeedsLaunchConfiguration {
+    /// The one commit that seeds every row the Memory lacks, none when it
+    /// holds them all.
+    fn launch_seed(
+        engine: &Engine,
+        tables: &MetaConfigurationTables,
+    ) -> Result<Option<sema_engine::AtomicCommit>, StoreError>;
+    fn seed_launch_configuration(&self) -> Result<(), StoreError>;
+}
+
+impl SeedsLaunchConfiguration for FlowStore {
+    fn launch_seed(
+        engine: &Engine,
+        tables: &MetaConfigurationTables,
+    ) -> Result<Option<sema_engine::AtomicCommit>, StoreError> {
+        let wait_rows = engine.match_records(QueryPlan::all(tables.waits))?;
+        let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
+        let mut commit = engine.begin_atomic_commit();
+        let mut seeded = false;
+        for (wait_name, milliseconds) in [
+            (
+                meta_signal_flow::WaitName::AgentStart,
+                SEEDED_AGENT_START_WAIT,
+            ),
+            (
+                meta_signal_flow::WaitName::PaneReady,
+                SEEDED_PANE_READY_WAIT,
+            ),
+        ] {
+            if !wait_rows
+                .records()
+                .iter()
+                .any(|stored| stored.step_wait.wait_name == wait_name)
+            {
+                commit = commit.assert(
+                    tables.waits,
+                    StoredMetaWaitConfiguration {
+                        step_wait: meta_signal_flow::StepWait {
+                            wait_name,
+                            duration: meta_signal_flow::Duration(milliseconds),
+                        },
+                    },
+                );
+                seeded = true;
+            }
+        }
+        if ancestry_rows.records().is_empty() {
+            commit = commit.assert(
+                tables.ancestry,
+                StoredMetaAncestryConfiguration {
+                    ancestor_bound: meta_signal_flow::AncestorBound(SEEDED_ANCESTRY_LIMIT),
+                },
+            );
+            seeded = true;
+        }
+        Ok(seeded.then_some(commit))
+    }
+
+    fn seed_launch_configuration(&self) -> Result<(), StoreError> {
+        if let Some(commit) = Self::launch_seed(&self.engine, &self.meta_configuration_tables)? {
+            self.engine.commit_atomic(commit)?;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) trait TracksHeartbeat {
     fn heartbeat_standings(&self) -> Result<Vec<StoredHeartbeatStanding>, StoreError>;
     fn replace_heartbeat_standings(
@@ -2121,6 +2284,8 @@ pub struct ConfiguredFamilies {
     pub request_id_draws: meta_signal_flow::DrawBound,
     pub announcement_tries: meta_signal_flow::TryBound,
     pub ended_turn_retention: meta_signal_flow::TurnRetentionBound,
+    pub waits: Vec<meta_signal_flow::StepWait>,
+    pub ancestry_limit: meta_signal_flow::AncestorBound,
 }
 
 pub trait CompletesSnapshot {
@@ -2177,6 +2342,10 @@ impl CompletesSnapshot for ConfiguredFamilies {
             ),
             configured_ended_turn_retention: meta_signal_flow::ConfiguredEndedTurnRetention(
                 self.ended_turn_retention,
+            ),
+            configured_waits: meta_signal_flow::ConfiguredWaits(self.waits),
+            configured_ancestry_limit: meta_signal_flow::ConfiguredAncestryLimit(
+                self.ancestry_limit,
             ),
         }
     }
@@ -2255,6 +2424,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let harness_features_descriptor = <harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor();
         let plain_send_priority_descriptor = <plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor();
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
+        let meta_waits_descriptor = StoredMetaWaitConfiguration::descriptor();
+        let meta_ancestry_descriptor = StoredMetaAncestryConfiguration::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2283,6 +2454,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&harness_features_descriptor)
                 .with_family(&plain_send_priority_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
+                .with_family(&meta_waits_descriptor)
+                .with_family(&meta_ancestry_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2331,6 +2504,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             harness_features: engine.register_table(harness_features_descriptor)?,
             plain_send_priority: engine.register_table(plain_send_priority_descriptor)?,
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
+            waits: engine.register_table(meta_waits_descriptor)?,
+            ancestry: engine.register_table(meta_ancestry_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -2362,6 +2537,12 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 if stored.draw_bound >= meta_signal_flow::DrawBound(1)
                     && stored.try_bound >= meta_signal_flow::TryBound(1) => {}
             _ => return Err(StoreError::StateInvariant),
+        }
+        if let Some(commit) = <FlowStore as SeedsLaunchConfiguration>::launch_seed(
+            &engine,
+            &meta_configuration_tables,
+        )? {
+            engine.commit_atomic(commit)?;
         }
         Ok(Self {
             engine: WritingEngine::new(engine, Some(state)),
@@ -3130,6 +3311,7 @@ impl OpensFlowStore for FlowStore {
         store.state()?;
         store.validate_startup()?;
         store.seed_request_policy()?;
+        store.seed_launch_configuration()?;
         faculties::SeedsFaculties::seed_faculties(&store)?;
         plain_send_priority::SeedsPlainSendPriority::seed_plain_send_priority(&store)?;
         attempt_membership::KeepsAttemptMemberships::build_attempt_memberships(&store)?;
@@ -3429,6 +3611,7 @@ impl OpensFlowStore for FlowStore {
             recipient_retries: Arc::default(),
         };
         store.seed_request_policy()?;
+        store.seed_launch_configuration()?;
         faculties::SeedsFaculties::seed_faculties(&store)?;
         plain_send_priority::SeedsPlainSendPriority::seed_plain_send_priority(&store)?;
         attempt_membership::KeepsAttemptMemberships::build_attempt_memberships(&store)?;
@@ -3599,7 +3782,11 @@ pub(crate) trait ManagesMetaflowState: Sized {
     fn bound_process(&self, address: &Address) -> Result<Option<Process>, StoreError>;
     fn current_metaflow(&self, address: &Address) -> Result<Output, StoreError>;
     fn list_metaflows(&self) -> Result<Vec<Metaflow>, StoreError>;
-    fn identify_process(&self, process: Process) -> Result<Output, StoreError>;
+    fn identify_process(
+        &self,
+        process: Process,
+        ancestry_limit: usize,
+    ) -> Result<Output, StoreError>;
     fn release_metaflow_lock(
         &self,
         lock: Lock,
@@ -3828,8 +4015,12 @@ impl ManagesMetaflowState for FlowStore {
         Ok(metaflows)
     }
 
-    fn identify_process(&self, process: Process) -> Result<Output, StoreError> {
-        let lineage = FlowStore::process_lineage(&process);
+    fn identify_process(
+        &self,
+        process: Process,
+        ancestry_limit: usize,
+    ) -> Result<Output, StoreError> {
+        let lineage = FlowStore::process_lineage(&process, ancestry_limit);
         if lineage.is_empty() {
             return Ok(Output::Refused(
                 <signal_flow::Refusal as crate::sending::RefusesUnidentified>::unidentified(
@@ -6319,11 +6510,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         })
     }
 
-    fn process_lineage(process: &Process) -> Vec<Process> {
-        const ANCESTRY_LIMIT: usize = 64;
+    fn process_lineage(process: &Process, ancestry_limit: usize) -> Vec<Process> {
         let mut lineage = Vec::new();
         let mut pid = process.pid;
-        for depth in 0..ANCESTRY_LIMIT {
+        for depth in 0..ancestry_limit {
             let Some((parent, started)) = FlowStore::process_start(pid.0) else {
                 break;
             };
@@ -6443,6 +6633,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             "flow_nexus_meta_turn_retention_configuration" => (
                 META_TURN_RETENTION_CONFIGURATION_FAMILY,
                 META_TURN_RETENTION_CONFIGURATION_SCHEMA,
+            ),
+            "flow_nexus_meta_wait_configuration" => (
+                META_WAIT_CONFIGURATION_FAMILY,
+                META_WAIT_CONFIGURATION_SCHEMA,
+            ),
+            "flow_nexus_meta_ancestry_configuration" => (
+                META_ANCESTRY_CONFIGURATION_FAMILY,
+                META_ANCESTRY_CONFIGURATION_SCHEMA,
             ),
             socket_links::TABLE => (socket_links::FAMILY, socket_links::SCHEMA),
             faculties::TABLE => (faculties::FAMILY, faculties::SCHEMA),
@@ -6981,6 +7179,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == harness_features::TABLE
                     || *name == plain_send_priority::TABLE
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
+                    || *name == OPTIONAL_WAIT_TABLE
+                    || *name == OPTIONAL_ANCESTRY_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7355,7 +7555,13 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_before_refusal_shape = writer.as_ref().is_some_and(
             refusal_shape_upgrade::WroteBeforeRefusalShape::wrote_before_refusal_shape,
         );
+        // Flow 0.93 wrote every family this one does but the launch waits
+        // and the ancestry limit, which the open registers and seeds.
+        let wrote_before_launch_configuration = writer
+            .as_ref()
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 93));
         if !wrote_before_registration_role
+            && !wrote_before_launch_configuration
             && !wrote_before_unregistration
             && !wrote_before_caller_only
             && !wrote_closed_leave_outs
@@ -7387,9 +7593,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         // A family under the identity 0.92 gave it is upgraded on open for
         // every writer this guard admits but one of this format, whose stamp
         // says every family is current.
-        if writer
-            .as_ref()
-            .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
+        if wrote_before_launch_configuration
+            || writer
+                .as_ref()
+                .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
         {
             earlier_families.extend(refusal_shape_families);
         }
@@ -7443,6 +7650,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             engine.match_records(QueryPlan::all(tables.protected_addresses))?;
         let harness_hook_rows = engine.match_records(QueryPlan::all(tables.harness_hook))?;
         let turn_retention_rows = engine.match_records(QueryPlan::all(tables.turn_retention))?;
+        let wait_rows = engine.match_records(QueryPlan::all(tables.waits))?;
+        let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
         let handover = handover_rows
             .records()
             .first()
@@ -7462,6 +7671,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || protected_address_rows.database_marker() != marker
             || harness_hook_rows.database_marker() != marker
             || turn_retention_rows.database_marker() != marker
+            || wait_rows.database_marker() != marker
+            || ancestry_rows.database_marker() != marker
             || policy_rows.database_marker() != marker
             || hook_event_rows.database_marker() != marker
             || engine.current_database_marker()? != marker
@@ -7492,6 +7703,32 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let ended_turn_retention = match turn_retention_rows.records() {
             [] => meta_signal_flow::TurnRetentionBound(SEEDED_ENDED_TURN_RETENTION),
             [stored] if stored.turn_retention_bound.0 >= 0 => stored.turn_retention_bound,
+            _ => return Err(StoreError::StateInvariant),
+        };
+        // An opened Memory holds each wait and the ancestry limit, seeded or
+        // declared; one missing or doubled is a fault.
+        let mut waits = wait_rows
+            .records()
+            .iter()
+            .map(|stored| stored.step_wait.clone())
+            .collect::<Vec<_>>();
+        if waits.iter().any(|wait| wait.duration.0 < 0)
+            || [
+                meta_signal_flow::WaitName::AgentStart,
+                meta_signal_flow::WaitName::PaneReady,
+            ]
+            .iter()
+            .any(|name| waits.iter().filter(|wait| &wait.wait_name == name).count() != 1)
+            || waits.len() != 2
+        {
+            return Err(StoreError::StateInvariant);
+        }
+        waits.sort_by_key(|wait| match wait.wait_name {
+            meta_signal_flow::WaitName::AgentStart => 0,
+            meta_signal_flow::WaitName::PaneReady => 1,
+        });
+        let ancestry_limit = match ancestry_rows.records() {
+            [stored] if stored.ancestor_bound.0 >= 0 => stored.ancestor_bound,
             _ => return Err(StoreError::StateInvariant),
         };
         let harness_hook = match harness_hook_rows.records() {
@@ -7585,6 +7822,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             request_id_draws: meta_signal_flow::DrawBound(request_id_draws),
             announcement_tries: meta_signal_flow::TryBound(announcement_tries),
             ended_turn_retention,
+            waits,
+            ancestry_limit,
         }))
     }
 
@@ -8321,6 +8560,28 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     tables.turn_retention,
                     vec![StoredMetaTurnRetentionConfiguration {
                         turn_retention_bound: bound,
+                    }],
+                )
+            }
+            ConfigurationChange::Wait(step_wait) => {
+                if step_wait.duration.0 < 0 {
+                    return Err(StoreError::WaitRefused(step_wait.wait_name));
+                }
+                FlowStore::declare_configuration_entry(
+                    engine,
+                    tables.waits,
+                    StoredMetaWaitConfiguration { step_wait },
+                )
+            }
+            ConfigurationChange::AncestryLimit(bound) => {
+                if bound < meta_signal_flow::AncestorBound(0) {
+                    return Err(StoreError::AncestryLimitRefused);
+                }
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.ancestry,
+                    vec![StoredMetaAncestryConfiguration {
+                        ancestor_bound: bound,
                     }],
                 )
             }
@@ -11460,6 +11721,103 @@ mod tests {
             version.revision.0 += 7;
         });
         FlowStore::open_configured(&fixture.path()).expect("its own format reopens");
+    }
+
+    /// A Matrix Flow 0.93 wrote holds every family this Flow does but the
+    /// launch waits and the ancestry limit: each open, running or for
+    /// configuration only, registers them and writes their seeds, and stamps
+    /// the Matrix with this Flow's version.
+    #[test]
+    fn a_0_93_matrix_without_the_launch_families_opens_and_holds_the_seeds() {
+        use super::VersionsState as _;
+        use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
+        let drop_family = |path: &std::path::Path, table: &str| {
+            let database = redb::Database::open(path).expect("store opens raw");
+            let write = database.begin_write().expect("write starts");
+            {
+                let mut catalog = write
+                    .open_table(super::SEMA_CATALOG_TABLE)
+                    .expect("catalog opens");
+                assert!(catalog.remove(table).expect("entry removes").is_some());
+            }
+            write
+                .delete_table(redb::TableDefinition::<String, &[u8]>::new(table))
+                .expect("family table drops");
+            write.commit().expect("strip commits");
+        };
+        let older = |path: &std::path::Path| {
+            drop_family(path, super::OPTIONAL_WAIT_TABLE);
+            drop_family(path, super::OPTIONAL_ANCESTRY_TABLE);
+            stamp_writer_version(path, |version| {
+                *version = NexusVersion {
+                    major: Major(0),
+                    subversion: Subversion(93),
+                    revision: Revision(15),
+                };
+            });
+        };
+        let seeded = |waits: Vec<meta_signal_flow::StepWait>,
+                      limit: meta_signal_flow::AncestorBound| {
+            assert_eq!(
+                waits,
+                vec![
+                    meta_signal_flow::StepWait {
+                        wait_name: meta_signal_flow::WaitName::AgentStart,
+                        duration: meta_signal_flow::Duration(30_000),
+                    },
+                    meta_signal_flow::StepWait {
+                        wait_name: meta_signal_flow::WaitName::PaneReady,
+                        duration: meta_signal_flow::Duration(5_000),
+                    },
+                ]
+            );
+            assert_eq!(limit, meta_signal_flow::AncestorBound(64));
+        };
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        let path = fixture.path();
+
+        older(&path);
+        let running = FlowStore::open_configured(&path).expect("a 0.93 Matrix opens running");
+        let snapshot = running
+            .configuration_snapshot()
+            .expect("snapshot reads")
+            .expect("configured");
+        seeded(
+            snapshot.configured_waits.0,
+            snapshot.configured_ancestry_limit.0,
+        );
+        drop(running);
+        assert_eq!(
+            read_state(&path).nexus_version,
+            super::FlowStoreState::writer()
+        );
+
+        older(&path);
+        let only =
+            ConfigurationOnlyStore::open(&path).expect("a 0.93 Matrix opens for configuration");
+        let families = only
+            .configuration_snapshot()
+            .expect("snapshot reads")
+            .expect("configured");
+        seeded(families.waits, families.ancestry_limit);
+        drop(only);
+    }
+
+    fn read_state(path: &std::path::Path) -> super::FlowStoreState {
+        use redb::ReadableDatabase as _;
+        let database = redb::ReadOnlyDatabase::open(path).expect("store opens read-only");
+        let read = database.begin_read().expect("read starts");
+        let table = read
+            .open_table(super::FLOW_STATE_RAW_TABLE)
+            .expect("state table opens");
+        let value = table
+            .get(super::STATE_KEY.to_owned())
+            .expect("state reads")
+            .expect("state is present");
+        rkyv::from_bytes::<super::FlowStoreState, rkyv::rancor::Error>(value.value())
+            .expect("state decodes")
     }
 
     /// A Memory v3 store holding a family under the identity an earlier

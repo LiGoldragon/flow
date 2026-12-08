@@ -455,7 +455,7 @@ impl ProvesPaneReady for HerdrCli {
                 output_match: OutputMatch(marker.to_owned()),
                 output_source: OutputSource::RecentUnwrapped,
                 line_count: LineCount(50),
-                milliseconds: Milliseconds(5000),
+                milliseconds: self.launch_waits.current().pane_ready,
             }),
         )
         .emit(self)
@@ -2183,7 +2183,7 @@ impl ConstructsHarnessCommand for HerdrCli {
                 herdr_agent_name: signal_flow::HerdrAgentName(resources.agent),
                 harness_kind: launch.harness_kind.clone(),
                 herdr_pane_id: signal_flow::HerdrPaneId(resources.pane),
-                milliseconds: Milliseconds(30_000),
+                milliseconds: self.launch_waits.current().agent_start,
                 codex_executable_option: (launch.harness_kind == HarnessKind::Codex)
                     .then_some(CodexExecutable(resources.program)),
                 harness_command_line: command_line,

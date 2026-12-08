@@ -1,3 +1,13 @@
+## 0.136.0: the start-path waits and the ancestry limit are configuration
+
+`Configure.Wait` replaces the wait of one step of a launch, a `StepWait` of a
+`WaitName` (`AgentStart`, `PaneReady`) and its milliseconds, and
+`Configure.AncestryLimit` the ancestors of a calling process that are read.
+The `Configuration` snapshot ends with `ConfiguredWaits` and
+`ConfiguredAncestryLimit`, and `ConfigureRefused` gains `WaitRefused`, naming
+the step, and `AncestryLimitRefused`, for a negative value. The Ethos text
+changes, so the greeting digest does: use matched callers.
+
 ## 0.135.1: built in the repository workspace
 
 The contract is as 0.135.0 was. The crate is a member of the repository's one

@@ -281,6 +281,10 @@ pub struct HerdrCli {
     title_wait: std::time::Duration,
     /// How long Herdr's `agent wait` may take before a bind or a first prompt.
     rest_wait: std::time::Duration,
+    /// The steps of a launch the Nexus waits on, as Configure declares them.
+    pub(crate) launch_waits: Live<LaunchWaits>,
+    /// The ancestors of a calling process read, as Configure declares them.
+    pub(crate) ancestry_limit: Live<meta_signal_flow::AncestorBound>,
     /// How long a seat's own word of a submission is waited for once Flow
     /// typed into its pane.
     submission_wait: std::time::Duration,
@@ -361,9 +365,55 @@ impl Default for HerdrCli {
             held_system_prompts: Default::default(),
             title_wait: std::time::Duration::from_secs(10),
             rest_wait: std::time::Duration::from_secs(30),
+            // The configured values replace these seeds when the Nexus opens.
+            launch_waits: Live::holding(LaunchWaits::seeded()),
+            ancestry_limit: Live::holding(meta_signal_flow::AncestorBound(
+                crate::store::SEEDED_ANCESTRY_LIMIT,
+            )),
             submission_wait: std::time::Duration::from_secs(5),
             render_wait: std::time::Duration::from_secs(1),
         }
+    }
+}
+
+/// How long each step of a launch is waited on, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LaunchWaits {
+    /// Herdr starting the harness in its pane.
+    pub(crate) agent_start: Milliseconds,
+    /// The launch pane's shell printing its readiness marker.
+    pub(crate) pane_ready: Milliseconds,
+}
+
+pub(crate) trait HoldsLaunchWaits: Sized {
+    /// The waits a new Memory is seeded with.
+    fn seeded() -> Self;
+    /// The waits the configuration declares; a step it names no wait for
+    /// keeps its seed.
+    fn declared(waits: &[meta_signal_flow::StepWait]) -> Self;
+}
+
+impl HoldsLaunchWaits for LaunchWaits {
+    fn seeded() -> Self {
+        Self {
+            agent_start: Milliseconds(crate::store::SEEDED_AGENT_START_WAIT),
+            pane_ready: Milliseconds(crate::store::SEEDED_PANE_READY_WAIT),
+        }
+    }
+
+    fn declared(waits: &[meta_signal_flow::StepWait]) -> Self {
+        let mut declared = Self::seeded();
+        for wait in waits {
+            match wait.wait_name {
+                meta_signal_flow::WaitName::AgentStart => {
+                    declared.agent_start = Milliseconds(wait.duration.0)
+                }
+                meta_signal_flow::WaitName::PaneReady => {
+                    declared.pane_ready = Milliseconds(wait.duration.0)
+                }
+            }
+        }
+        declared
     }
 }
 
@@ -591,6 +641,13 @@ pub trait ConfiguresHerdrCli {
     fn with_harness_hook(self, configured: &meta_signal_flow::HarnessHookConfiguration) -> Self;
     fn with_harness_hook_events(self, events: Vec<meta_signal_flow::HarnessHookEvent>) -> Self;
     fn configure_harness_hook_events(&self, events: &[meta_signal_flow::HarnessHookEvent]);
+    /// The waits and the ancestry limit the configuration declares, held at
+    /// open; `configure_launch_waits` and `configure_ancestry_limit` replace
+    /// them, and each next launch or call reads the new value.
+    fn with_launch_waits(self, waits: &[meta_signal_flow::StepWait]) -> Self;
+    fn configure_launch_waits(&self, waits: &[meta_signal_flow::StepWait]);
+    fn with_ancestry_limit(self, limit: meta_signal_flow::AncestorBound) -> Self;
+    fn configure_ancestry_limit(&self, limit: meta_signal_flow::AncestorBound);
     /// Takes a changed configuration at once: the Codex endpoints, the
     /// flows directory under the source root and the hook command each
     /// next use reads.
@@ -616,6 +673,24 @@ impl ConfiguresHerdrCli for HerdrCli {
 
     fn configure_harness_hook_events(&self, events: &[meta_signal_flow::HarnessHookEvent]) {
         self.harness_hook_events.replace(events.to_vec());
+    }
+
+    fn with_launch_waits(mut self, waits: &[meta_signal_flow::StepWait]) -> Self {
+        self.launch_waits = Live::holding(LaunchWaits::declared(waits));
+        self
+    }
+
+    fn configure_launch_waits(&self, waits: &[meta_signal_flow::StepWait]) {
+        self.launch_waits.replace(LaunchWaits::declared(waits));
+    }
+
+    fn with_ancestry_limit(mut self, limit: meta_signal_flow::AncestorBound) -> Self {
+        self.ancestry_limit = Live::holding(limit);
+        self
+    }
+
+    fn configure_ancestry_limit(&self, limit: meta_signal_flow::AncestorBound) {
+        self.ancestry_limit.replace(limit);
     }
 
     fn with_codex_endpoints(mut self, codex_endpoints: CodexEndpoints) -> Self {
@@ -726,6 +801,10 @@ impl ConfiguresHerdrCli for HerdrCli {
             held_system_prompts: Default::default(),
             title_wait: std::time::Duration::from_secs(2),
             rest_wait: std::time::Duration::from_secs(1),
+            launch_waits: Live::holding(LaunchWaits::seeded()),
+            ancestry_limit: Live::holding(meta_signal_flow::AncestorBound(
+                crate::store::SEEDED_ANCESTRY_LIMIT,
+            )),
             submission_wait: std::time::Duration::from_secs(2),
             render_wait: std::time::Duration::from_millis(1),
         }
@@ -1090,6 +1169,10 @@ impl crate::caller::KnowsHerdrServers for HerdrCli {
             #[cfg(test)]
             HerdrTarget::Fixture => Some(sessions),
         }
+    }
+
+    fn ancestry_limit(&self) -> usize {
+        usize::try_from(self.ancestry_limit.current().0).unwrap_or(usize::MAX)
     }
 }
 

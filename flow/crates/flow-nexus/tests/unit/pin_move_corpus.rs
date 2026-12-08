@@ -2226,6 +2226,22 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             turn_retention_bound: msf::TurnRetentionBound(words.number()),
         }
     });
+    for (name, wait_name) in [
+        ("meta_wait_configuration/AgentStart", msf::WaitName::AgentStart),
+        ("meta_wait_configuration/PaneReady", msf::WaitName::PaneReady),
+    ] {
+        corpus.row_text(name, |words| m::StoredMetaWaitConfiguration {
+            step_wait: msf::StepWait {
+                wait_name: wait_name.clone(),
+                duration: msf::Duration(words.number()),
+            },
+        });
+    }
+    corpus.row_text("meta_ancestry_configuration/value", |words| {
+        m::StoredMetaAncestryConfiguration {
+            ancestor_bound: msf::AncestorBound(words.number()),
+        }
+    });
     corpus.row_text("meta_protected_address_configuration/value", |words| {
         m::StoredMetaProtectedAddressConfiguration {
             address: address(words),
@@ -2943,6 +2959,14 @@ const ADDED_ENTRIES: [&str; 15] = [
     "logical_delivery_events/WakeRefused/ToolCatalogRefused",
 ];
 
+/// The entries the corpus gained at 0.94 for the launch waits and the
+/// ancestry limit, two families no earlier Matrix holds.
+const ADDED_AT_0_94: [&str; 3] = [
+    "meta_wait_configuration/AgentStart",
+    "meta_wait_configuration/PaneReady",
+    "meta_ancestry_configuration/value",
+];
+
 /// The 0.92 record: the bytes the source archived at the old pins, and those
 /// of the entries gained since, as the frozen 0.92 types archive them.
 fn record_092() -> BTreeMap<String, String> {
@@ -3004,7 +3028,11 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
         .filter(|name| !base.contains_key(*name))
         .cloned()
         .collect();
-    assert_eq!(new, names(&ADDED_ENTRIES), "the entries the corpus gained");
+    let expected_new: std::collections::BTreeSet<String> = names(&ADDED_ENTRIES)
+        .union(&names(&ADDED_AT_0_94))
+        .cloned()
+        .collect();
+    assert_eq!(new, expected_new, "the entries the corpus gained");
 
     let text_before = read_golden(RECORD_DATOM_092).expect("the 0.92 datom record is kept");
     let text_now = read_golden(GOLDEN_DATOM).expect("the 0.93 datom golden is recorded");
@@ -3026,11 +3054,16 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
         .collect();
     let expected_new_text: std::collections::BTreeSet<String> = ADDED_ENTRIES
         .iter()
+        .chain(ADDED_AT_0_94.iter())
         .filter(|name| text_now.contains_key(**name))
         .map(|name| (*name).to_owned())
         .collect();
     assert_eq!(new_text, expected_new_text, "the entries that gained text");
-    assert_eq!(new_text.len(), 10, "ten of the added entries have text");
+    assert_eq!(
+        new_text.len(),
+        13,
+        "ten of the entries added for the move and the three of 0.94 have text"
+    );
 }
 
 fn unhexed(hex: &str) -> Vec<u8> {

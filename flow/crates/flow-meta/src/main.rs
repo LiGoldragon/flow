@@ -495,6 +495,19 @@ mod tests {
             configured_ended_turn_retention: meta_signal_flow::ConfiguredEndedTurnRetention(
                 meta_signal_flow::TurnRetentionBound(64),
             ),
+            configured_waits: meta_signal_flow::ConfiguredWaits(vec![
+                meta_signal_flow::StepWait {
+                    wait_name: meta_signal_flow::WaitName::AgentStart,
+                    duration: meta_signal_flow::Duration(30_000),
+                },
+                meta_signal_flow::StepWait {
+                    wait_name: meta_signal_flow::WaitName::PaneReady,
+                    duration: meta_signal_flow::Duration(5_000),
+                },
+            ]),
+            configured_ancestry_limit: meta_signal_flow::ConfiguredAncestryLimit(
+                meta_signal_flow::AncestorBound(64),
+            ),
         };
         let printed = Output::Configuration(snapshot)
             .datomize(vec![])

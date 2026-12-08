@@ -596,6 +596,7 @@ impl PlacesForcedSeats for FlowStore {
                 aspect: address.aspect.clone(),
                 model_name: model,
             },
+            visitor_registration_option: None,
         };
         commit = if previous.is_some() {
             commit.mutate(self.flows, record)

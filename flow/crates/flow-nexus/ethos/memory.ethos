@@ -117,7 +117,11 @@ Memory
   StoredMetaflowLock.{ Lock }
   ; A flow's role: its aspect and model, keyed by its FlowId. It is exactly
   ; what ResolveCaller answers, so the CallerIdentity is stored as it is.
-  StoredRole.{ CallerIdentity }
+  StoredRole.{ CallerIdentity Option<VisitorRegistration> }
+  VisitorRegistration.{ VisitorLinkTarget.String
+                         VisitorLinkDevice.Integer
+                         VisitorLinkInode.Integer
+                         NativeOwnerProof }
   StoredLaunchAttempt.{ LaunchAttempt }
   StoredRestart.{ RestartRecord }
   StoredSendOutcome.{ SendOutcomeRecord }

@@ -1,3 +1,16 @@
+# Flow 0.92.0: visitor registration and online export
+
+An owner may register a corroborated running seat as a visitor on the
+receiving Nexus. Its exact foreign link is left in place and it has no
+native ownership or refresh/idle-close authority there. Its normal tagged
+Send uses its registered FlowId. A successor is never added automatically.
+
+The role family now also holds the visitor evidence when present. On
+open, .86 role records retain their identities with no visitor evidence.
+The new direct Meta contract is .134; ordinary Signal remains .85.
+This source also carries the unchanged accepted online Database Export
+from .86.7.
+
 # Flow 0.86.0: Forget without touching the harness
 
 On the owner socket, `Forget.FlowId` removes the exact current binding and

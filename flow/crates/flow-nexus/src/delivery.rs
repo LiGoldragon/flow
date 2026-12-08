@@ -601,6 +601,12 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         {
             return None;
         }
+        use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
+        if self.nexus.registration_presence(&self.target.node.flow_id).ok()?
+            != RegistrationPresence::Local
+        {
+            return None;
+        }
         // The seat's own model and server, whatever its next thread is to
         // run on.
         let model = self

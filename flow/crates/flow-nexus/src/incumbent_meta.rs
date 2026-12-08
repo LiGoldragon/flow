@@ -145,7 +145,7 @@ impl EncodesIncumbentReply for current::Output {
                 SocketLinkConfigured, SocketLinkConfiguration, SocketLinkRefused, Registered,
                 FacultyDirectory, HarnessDeclarations, PermaflowDefinitions, Delivered, DeliveryFacultyUnknown,
                 CallerOnlyAdmitted, CallerOnlyRemoved, CallerOnlyRejected,
-                DatabaseExported, DatabaseExportRefused,
+                DatabaseExported, DatabaseExportRefused, VisitorRegistered,
             ];
             renamed: [DeliveredAtAddress => Delivered];
         );

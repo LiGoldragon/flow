@@ -5,26 +5,44 @@
 use super::*;
 use crate::{
     binding::ChecksProcessIdentity,
-    registering::ObservedRegistration,
+    generated::memory::{
+        VisitorLinkDevice, VisitorLinkInode, VisitorLinkTarget, VisitorRegistration,
+    },
+    registering::{ObservedRegistration, RegistrationKind, RegistrationPresence},
     socket_link::RetargetsExistingLink,
     store::{down::RecordsDown, metaflow::SleepsMetaflows, unregistration::ParksUnregisteredSeats},
 };
 
 pub(crate) trait RecordsRegistration {
+    #[cfg(test)]
     fn record_and_retarget(
         &self,
         address: &Address,
         observed: ObservedRegistration,
         target: &Path,
+    ) -> Result<signal_flow::FlowId, String> {
+        self.record_running_registration(address, observed, target, RegistrationKind::Owner)
+    }
+
+    fn record_running_registration(
+        &self,
+        address: &Address,
+        observed: ObservedRegistration,
+        target: &Path,
+        kind: RegistrationKind,
     ) -> Result<signal_flow::FlowId, String>;
+
+    fn visitor_registration(&self, id: &str) -> Result<Option<VisitorRegistration>, StoreError>;
+    fn visitor_process_present(&self, registration: &VisitorRegistration) -> Option<bool>;
 }
 
 impl RecordsRegistration for FlowStore {
-    fn record_and_retarget(
+    fn record_running_registration(
         &self,
         address: &Address,
         observed: ObservedRegistration,
         target: &Path,
+        kind: RegistrationKind,
     ) -> Result<signal_flow::FlowId, String> {
         let state_error = |error: StoreError| error.to_string();
         let _gate = self
@@ -61,16 +79,57 @@ impl RecordsRegistration for FlowStore {
             aspect: binding.aspect.clone(),
             model_name: binding.model_name.clone(),
         };
+        let process_proof = || {
+            let environment = self
+                .native_owner_environment()
+                .ok_or("native process provenance is unreadable")?;
+            NativeOwnerProof::from_binding(&binding, &environment)
+                .ok_or("the pane has no exact process provenance")
+        };
+        let visitor = if kind == RegistrationKind::Visitor {
+            if link.target() == target {
+                return Err("the visitor link must name its other Nexus".into());
+            }
+            let (target, device, inode) =
+                link.visitor_stamp().map_err(|error| error.to_string())?;
+            Some(VisitorRegistration {
+                visitor_link_target: VisitorLinkTarget(target),
+                visitor_link_device: VisitorLinkDevice(device),
+                visitor_link_inode: VisitorLinkInode(inode),
+                native_owner_proof: process_proof()?,
+            })
+        } else {
+            None
+        };
         let prior = self.stored_metaflow(address).map_err(state_error)?;
         let previous = self.flow_node(&id.0).map_err(state_error)?;
         let prior_role = self.role(&id.0).map_err(state_error)?;
         let parked = self.parked_owner(address).map_err(state_error)?;
-        if self.parked_flow(&id).map_err(state_error)?.is_some_and(|row|
-                row.address != *address || row.session.0 != node.session_id.0)
-            || self.parked_native(&node.session_id.0).map_err(state_error)?.is_some_and(|row|
-                row.address != *address || row.flow_id != id)
+        if self
+            .parked_flow(&id)
+            .map_err(state_error)?
+            .is_some_and(|row| row.address != *address || row.session.0 != node.session_id.0)
+            || self
+                .parked_native(&node.session_id.0)
+                .map_err(state_error)?
+                .is_some_and(|row| row.address != *address || row.flow_id != id)
         {
             return Err("this native seat is parked at another binding".into());
+        }
+        if let Some(visitor) = &visitor
+            && parked.is_none()
+            && self
+                .visitor_registration(&id.0)
+                .map_err(state_error)?
+                .as_ref()
+                == Some(visitor)
+            && previous.as_ref() == Some(&node)
+            && prior_role.as_ref() == Some(&role)
+            && prior
+                .as_ref()
+                .is_some_and(|row| row.metaflow.state == MetaflowState::Awake(id.clone()))
+        {
+            return Ok(id);
         }
         if link.target() == target && parked.is_none() {
             // The already-completed operation is idempotent; a link alone is
@@ -110,16 +169,15 @@ impl RecordsRegistration for FlowStore {
         let signal_flow::HerdrRouteSelection::Available(route) = node.herdr_route_selection else {
             return Err("the registered seat does not have an exact Herdr route".into());
         };
-        if self.parked_route(&route).map_err(state_error)? && !parked.as_ref().is_some_and(|row|
-            row.flow_id == id && row.session.0 == node.session_id.0 && row.route.as_ref() == Some(&route))
+        if self.parked_route(&route).map_err(state_error)?
+            && !parked.as_ref().is_some_and(|row| {
+                row.flow_id == id
+                    && row.session.0 == node.session_id.0
+                    && row.route.as_ref() == Some(&route)
+            })
         {
             return Err("the observed pane is reserved for a parked binding".into());
         }
-        let environment = self
-            .native_owner_environment()
-            .ok_or("native process provenance is unreadable")?;
-        let owner = NativeOwnerProof::from_binding(&binding, &environment)
-            .ok_or("the pane has no exact process provenance")?;
         let record = FlowRecord {
             flow_id: id.clone(),
             flow_type: signal_flow::FlowType(format!("{:?}:{}", role.aspect, role.model_name.0)),
@@ -128,7 +186,9 @@ impl RecordsRegistration for FlowStore {
             harness_kind: node.harness_kind,
             endpoint_selection: node.endpoint_selection,
             flow_lifecycle: FlowLifecycle::Active,
-            generation: parked.as_ref().filter(|row| row.flow_id == id)
+            generation: parked
+                .as_ref()
+                .filter(|row| row.flow_id == id)
                 .map_or(Generation(1), |row| row.generation.clone()),
         };
         let mut metaflow = prior
@@ -157,15 +217,20 @@ impl RecordsRegistration for FlowStore {
                 self.roles,
                 StoredRole {
                     caller_identity: role,
+                    visitor_registration_option: visitor.clone(),
                 },
-            )
-            .assert(
+            );
+        let commit = if visitor.is_none() {
+            commit.assert(
                 self.native_owner_proofs,
                 NativeOwnerProofRecord {
                     flow_id: id.clone(),
-                    native_owner_proof: owner,
+                    native_owner_proof: process_proof()?,
                 },
-            );
+            )
+        } else {
+            commit
+        };
         let commit = if prior.is_some() {
             commit.mutate(self.metaflows, StoredMetaflow { metaflow })
         } else {
@@ -177,6 +242,9 @@ impl RecordsRegistration for FlowStore {
             commit
         };
         self.commit_flow_bindings(commit).map_err(state_error)?;
+        if visitor.is_some() {
+            return Ok(id);
+        }
         if let Err(error) = link.retarget(target) {
             // Restore this exact draft, never a foreign or previous seat.
             let key = RecordKey::new(id.0.clone());
@@ -205,37 +273,65 @@ impl RecordsRegistration for FlowStore {
         }
         Ok(id)
     }
+
+    fn visitor_registration(&self, id: &str) -> Result<Option<VisitorRegistration>, StoreError> {
+        let rows = self
+            .engine
+            .match_records(QueryPlan::key(self.roles, RecordKey::new(id)))?;
+        Ok(rows
+            .records()
+            .first()
+            .and_then(|row| row.visitor_registration_option.clone()))
+    }
+
+    fn visitor_process_present(&self, registration: &VisitorRegistration) -> Option<bool> {
+        match registration
+            .native_owner_proof
+            .current_process_state(self.native_owner_environment().as_ref())
+        {
+            NativeOwnerState::Live => Some(true),
+            NativeOwnerState::Dead => Some(false),
+            NativeOwnerState::Unknown => None,
+        }
+    }
 }
 
 pub(crate) trait WithdrawsLocalRegistration {
     fn withdraw_if_foreign(
         &self,
         address: &Address,
-        is_foreign: impl Fn(&signal_flow::FlowId) -> bool,
-    ) -> Result<bool, StoreError>;
+        presence: impl Fn(&signal_flow::FlowId) -> Result<RegistrationPresence, StoreError>,
+    ) -> Result<RegistrationPresence, StoreError>;
 }
 
 impl WithdrawsLocalRegistration for FlowStore {
     fn withdraw_if_foreign(
         &self,
         address: &Address,
-        is_foreign: impl Fn(&signal_flow::FlowId) -> bool,
-    ) -> Result<bool, StoreError> {
+        presence: impl Fn(&signal_flow::FlowId) -> Result<RegistrationPresence, StoreError>,
+    ) -> Result<RegistrationPresence, StoreError> {
         let _gate = self
             .transitions_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let Some(mut row) = self.stored_metaflow(address)? else {
-            return Ok(false);
+            return Ok(RegistrationPresence::Local);
         };
         let id = match &row.metaflow.state {
-            MetaflowState::Awake(id) if is_foreign(id) => id.clone(),
+            MetaflowState::Awake(id) => match presence(id)? {
+                RegistrationPresence::Foreign => id.clone(),
+                other => return Ok(other),
+            },
             MetaflowState::Asleep => {
                 // Keep historical queues from waking an address the old
                 // Nexus has withdrawn, without another ownership marker.
-                return Ok(row.metaflow.past.0.last().is_some_and(is_foreign));
+                return row
+                    .metaflow
+                    .past
+                    .0
+                    .last()
+                    .map_or(Ok(RegistrationPresence::Local), presence);
             }
-            _ => return Ok(false),
         };
         let key = RecordKey::new(id.0.clone());
         let mut update = self.engine.begin_atomic_commit();
@@ -258,6 +354,6 @@ impl WithdrawsLocalRegistration for FlowStore {
         row.metaflow.past.0.push(id);
         self.commit_flow_bindings(update.mutate(self.metaflows, row))?;
         self.metaflow_changes.announce();
-        Ok(true)
+        Ok(RegistrationPresence::Foreign)
     }
 }

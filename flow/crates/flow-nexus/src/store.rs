@@ -84,6 +84,7 @@ pub mod recipient_retries;
 pub(crate) mod recovery_upgrade;
 pub(crate) mod refresh_caller_upgrade;
 pub(crate) mod registration;
+pub(crate) mod registration_role_upgrade;
 pub mod reminder;
 pub(crate) mod repair;
 pub(crate) mod faculties;
@@ -1221,6 +1222,7 @@ impl SeedsRole for FlowStore {
                 self.roles,
                 StoredRole {
                     caller_identity: role,
+                    visitor_registration_option: None,
                 },
             ))
             .expect("role seeded");
@@ -1719,6 +1721,8 @@ pub enum StoreError {
     DeliveryCursorUpgrade(String),
     #[error("0.79 feature-name Memory upgrade failed: {0}")]
     FeatureNameUpgrade(String),
+    #[error("0.86 registration-role Memory upgrade failed: {0}")]
+    RegistrationRoleUpgrade(String),
     /// The store holds records that 0.80 has no faithful mapping for: the
     /// open is refused before anything is written, and the store is left as
     /// it is. Each record is named by its table and key, with the refusal
@@ -2282,6 +2286,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         <FlowStore as feature_name_upgrade::UpgradesBeforeFeatureNames>::upgrade_before_feature_names(
             &mut engine,
         )?;
+        <FlowStore as registration_role_upgrade::UpgradesBeforeRegistrationRole>::upgrade_before_registration_role(
+            &mut engine,
+        )?;
         let state = engine.register_table(state_descriptor)?;
         let configuration = engine.register_table(configuration_descriptor)?;
         let runtime_configuration = engine.register_table(runtime_configuration_descriptor)?;
@@ -2785,11 +2792,8 @@ impl OpensFlowStore for FlowStore {
             FamilyName::new("flow-nexus-replacement"),
             SchemaHash::for_label("flow-nexus-replacement-v1"),
         );
-        let roles_descriptor = TableDescriptor::<StoredRole>::new(
-            FLOW_ROLE_TABLE_NAME,
-            FamilyName::new("flow-nexus-role"),
-            SchemaHash::for_label("flow-nexus-role-v1"),
-        );
+        let roles_descriptor =
+            <FlowStore as registration_role_upgrade::DescribesRegistrationRoleTable>::registration_role_descriptor();
         let delivery_descriptor = TableDescriptor::<delivery::StoredDelivery>::new(
             delivery::DELIVERY_TABLE_NAME,
             FamilyName::new("flow-nexus-delivery"),
@@ -2899,6 +2903,9 @@ impl OpensFlowStore for FlowStore {
         let mut engine = Engine::open(engine_open)?;
         // What 0.78 and 0.79 stored is upgraded before anything is registered.
         <FlowStore as feature_name_upgrade::UpgradesBeforeFeatureNames>::upgrade_before_feature_names(
+            &mut engine,
+        )?;
+        <FlowStore as registration_role_upgrade::UpgradesBeforeRegistrationRole>::upgrade_before_registration_role(
             &mut engine,
         )?;
         let flows = engine.register_table(flows_descriptor)?;
@@ -3193,11 +3200,9 @@ impl OpensFlowStore for FlowStore {
             FamilyName::new("flow-nexus-replacement"),
             SchemaHash::for_label("flow-nexus-replacement-v1"),
         ))?;
-        let roles = engine.register_table(TableDescriptor::new(
-            FLOW_ROLE_TABLE_NAME,
-            FamilyName::new("flow-nexus-role"),
-            SchemaHash::for_label("flow-nexus-role-v1"),
-        ))?;
+        let roles = engine.register_table(
+            <FlowStore as registration_role_upgrade::DescribesRegistrationRoleTable>::registration_role_descriptor(),
+        )?;
         let launch_attempts = engine.register_table(TableDescriptor::new(
             FLOW_LAUNCH_ATTEMPT_TABLE_NAME,
             FamilyName::new("flow-nexus-launch-attempt"),
@@ -4145,6 +4150,7 @@ impl RegistersBindings for FlowStore {
                             self.roles,
                             StoredRole {
                                 caller_identity: role,
+                                visitor_registration_option: None,
                             },
                         ))?;
                     }
@@ -4179,6 +4185,7 @@ impl RegistersBindings for FlowStore {
                 self.roles,
                 StoredRole {
                     caller_identity: role,
+                    visitor_registration_option: None,
                 },
             ),
             None => commit,
@@ -4531,6 +4538,7 @@ impl RegistersExistingFlow for FlowStore {
                 self.roles,
                 StoredRole {
                     caller_identity: role,
+                    visitor_registration_option: None,
                 },
             );
         }
@@ -6346,7 +6354,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 ));
             }
             "flow_nexus_replacements" => ("flow-nexus-replacement", "flow-nexus-replacement-v1"),
-            "flow_nexus_roles" => ("flow-nexus-role", "flow-nexus-role-v1"),
+            "flow_nexus_roles" => (
+                registration_role_upgrade::ROLE_FAMILY,
+                registration_role_upgrade::ROLE_SCHEMA_V2,
+            ),
             "flow_nexus_metaflows" => ("flow-nexus-metaflow", "flow-nexus-metaflow-v9"),
             "flow_nexus_metaflow_processes" => (
                 "flow-nexus-metaflow-process",
@@ -6708,6 +6719,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     /// format holding an earlier identity is refused as unrecognized.
     fn is_current_flow_registration(table_key: &str, registration: &TableRegistration) -> bool {
         FlowStore::is_exact_current_flow_registration(table_key, registration)
+            || FlowStore::is_before_registration_role_registration(table_key, registration)
             || FlowStore::is_earlier_flow_registration(table_key, registration)
     }
 
@@ -6746,6 +6758,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     ) -> bool {
         let identity = registration.identity();
         <FlowStore as feature_name_upgrade::NamesIdentityBeforeFeatureNames>::identity_before_feature_names(
+            table_key,
+        )
+        .is_some_and(|(family, schema_hash)| {
+            identity.table_name() == table_key
+                && identity.family().as_str() == family
+                && identity.schema_hash() == schema_hash
+        })
+    }
+
+    /// The role family identity the accepted 0.86-format chain wrote,
+    /// before a role could hold an exact visitor registration.
+    fn is_before_registration_role_registration(
+        table_key: &str,
+        registration: &TableRegistration,
+    ) -> bool {
+        let identity = registration.identity();
+        <FlowStore as registration_role_upgrade::NamesIdentityBeforeRegistrationRole>::identity_before_registration_role(
             table_key,
         )
         .is_some_and(|(family, schema_hash)| {
@@ -7094,6 +7123,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             mut earlier_families,
             no_cursor_families,
             feature_name_families,
+            registration_role_families,
+            role_table_present,
         ) = {
             let catalog = read
                 .open_table(SEMA_CATALOG_TABLE)
@@ -7105,6 +7136,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             let mut earlier_families = Vec::new();
             let mut no_cursor_families = Vec::new();
             let mut feature_name_families = Vec::new();
+            let mut registration_role_families = Vec::new();
             for entry in catalog.iter().map_err(|error| reject(error.to_string()))? {
                 let (table_key, bytes) = entry.map_err(|error| reject(error.to_string()))?;
                 let table_key = table_key.value();
@@ -7131,6 +7163,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 } else if FlowStore::is_before_feature_names_registration(table_key, &registration)
                 {
                     feature_name_families.push(table_key.to_owned());
+                } else if FlowStore::is_before_registration_role_registration(table_key, &registration)
+                {
+                    registration_role_families.push(table_key.to_owned());
                 } else if FlowStore::is_earlier_flow_registration(table_key, &registration) {
                     earlier_families.push(table_key.to_owned());
                 }
@@ -7196,6 +7231,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 earlier_families,
                 no_cursor_families,
                 feature_name_families,
+                registration_role_families,
+                registered_tables.contains(FLOW_ROLE_TABLE_NAME.as_str()),
             )
         };
 
@@ -7247,7 +7284,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             (writer.major.0, writer.subversion.0) == (0, 80));
         let wrote_before_unregistration = writer.as_ref().is_some_and(|writer|
             (writer.major.0, writer.subversion.0) == (0, 81));
-        if !wrote_before_unregistration && !wrote_before_caller_only && !wrote_closed_leave_outs
+        let wrote_before_registration_role = writer
+            .as_ref()
+            .is_some_and(registration_role_upgrade::WroteBeforeRegistrationRole::wrote_before_registration_role);
+        if !wrote_before_registration_role && !wrote_before_unregistration && !wrote_before_caller_only && !wrote_closed_leave_outs
             && !writer
                 .as_ref()
                 .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
@@ -7259,6 +7299,18 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         }
         if !wrote_closed_leave_outs {
             earlier_families.extend(feature_name_families);
+        }
+        if wrote_before_registration_role {
+            // A configuration-only store has no role table. A running store
+            // by one of these writers must hold exactly role v1; role v2 under
+            // an old stamp is not an authored intermediate format.
+            if role_table_present && registration_role_families.is_empty() {
+                return Err(reject(
+                    "a 0.86-format writer holds the registration role under a non-predecessor identity".into(),
+                ));
+            }
+        } else {
+            earlier_families.extend(registration_role_families);
         }
         // A store of this format holds every family under its current
         // identity: one under an earlier identity is refused, read-only,

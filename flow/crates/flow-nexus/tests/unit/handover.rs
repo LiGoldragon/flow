@@ -771,7 +771,11 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
     };
     let remove = |flow_id: &str| {
         assert!(store.judged_flow(flow_id).unwrap().is_some());
-        assert!(store.withdraw_if_foreign(&at, |id| id.0 == flow_id).unwrap());
+        use crate::registering::RegistrationPresence::{Foreign, Local};
+        assert_eq!(
+            store.withdraw_if_foreign(&at, |id| Ok(if id.0 == flow_id { Foreign } else { Local })).unwrap(),
+            Foreign,
+        );
         assert!(store.judged_flow(flow_id).unwrap().is_none());
     };
 

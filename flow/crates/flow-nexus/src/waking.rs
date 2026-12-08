@@ -2623,7 +2623,8 @@ impl DrainsHeldSeats for RunningNexus {
                 Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
             }
             use crate::registering::ObservesForeignRegistration;
-            if !matches!(self.observes_foreign_registration(&address), Ok(false)) {
+            use crate::registering::RegistrationPresence::{Local, Visitor};
+            if !matches!(self.address_registration(&address), Ok(Local | Visitor)) {
                 return Outcome::Failed(Failed_Data::NotAwake);
             }
             if self.permaflow_held(address.clone()) || self.held() {

@@ -169,7 +169,10 @@ impl PlansCodexObservations for RunningNexus {
         let sockets = self.store.launch_sockets().ok()?;
         let link_path = node.flow_id.socket_link_in(sockets.directory.as_deref()?)?;
         let link = sockets.existing_link(&node.flow_id).ok()?;
-        if link.target() != self.herdr.ordinary_socket {
+        use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
+        if link.target() != self.herdr.ordinary_socket
+            && self.registration_presence(&node.flow_id).ok()? != RegistrationPresence::Visitor
+        {
             return None;
         }
         let awake = self.store.metaflow_awake_as(&node.flow_id.0).ok()??;

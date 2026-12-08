@@ -435,6 +435,10 @@ trait ResolvesProcessAuthorityEvidence {
 
 impl ResolvesProcessAuthorityEvidence for RunningNexus {
     fn authority_for_flow(&self, flow_id: &str) -> Result<ProcessAuthority, StoreError> {
+        use crate::store::registration::RecordsRegistration;
+        if self.store.visitor_registration(flow_id)?.is_some() {
+            return Ok(ProcessAuthority::Unbound);
+        }
         let Some(node) = self.store.flow_node(flow_id)? else {
             return Ok(ProcessAuthority::Unbound);
         };

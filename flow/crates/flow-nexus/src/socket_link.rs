@@ -205,12 +205,34 @@ impl ObservesSocketLinks for LaunchSockets {
 
 pub(crate) trait RetargetsExistingLink {
     fn target(&self) -> &Path;
+    fn visitor_stamp(&self) -> io::Result<(String, i64, i64)>;
     fn retarget(self, receiving_socket: &Path) -> io::Result<()>;
 }
 
 impl RetargetsExistingLink for ExistingSocketLink {
     fn target(&self) -> &Path {
         &self.target
+    }
+
+    fn visitor_stamp(&self) -> io::Result<(String, i64, i64)> {
+        use std::os::unix::fs::{FileTypeExt, MetadataExt};
+        let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+        let before = fs::symlink_metadata(&self.path)?;
+        if !before.is_symlink()
+            || fs::read_link(&self.path)? != self.target
+            || !fs::symlink_metadata(&self.target)?.file_type().is_socket()
+        {
+            return Err(invalid());
+        }
+        let after = fs::symlink_metadata(&self.path)?;
+        if (before.dev(), before.ino()) != (after.dev(), after.ino()) {
+            return Err(invalid());
+        }
+        Ok((
+            self.target.to_str().ok_or_else(invalid)?.to_owned(),
+            i64::try_from(after.dev()).map_err(|_| invalid())?,
+            i64::try_from(after.ino()).map_err(|_| invalid())?,
+        ))
     }
 
     fn retarget(self, receiving_socket: &Path) -> io::Result<()> {

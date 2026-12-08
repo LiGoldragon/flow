@@ -1038,8 +1038,13 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
             ))
         };
         use crate::registering::ObservesForeignRegistration;
-        if nexus.observes_foreign_registration(address).map_err(refused)? {
-            return Ok(Current_Data::Down);
+        use crate::registering::RegistrationPresence;
+        match nexus.address_registration(address).map_err(refused)? {
+            RegistrationPresence::Local => {}
+            RegistrationPresence::Foreign => return Ok(Current_Data::Down),
+            RegistrationPresence::Visitor | RegistrationPresence::Unverified => {
+                return Ok(Current_Data::Unknown);
+            }
         }
 
         if nexus
@@ -1458,11 +1463,19 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         &self,
         register: &meta_signal_flow::Register_Data,
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
-        use crate::registering::RegistersRunningSession;
-        match self.nexus.register_running_session(&register.address, &register.session) {
+        use crate::registering::{RegistrationKind, RegistersRunningSession};
+        match self.nexus.register_running_session(&register.address, &register.session, RegistrationKind::Owner) {
             meta_signal_flow::Output::Registered(id) => Ok(id),
             refusal => Err(refusal),
         }
+    }
+
+    fn register_visitor(
+        &self,
+        register: &meta_signal_flow::RegisterVisitor_Data,
+    ) -> Result<meta_signal_flow::DeliveryRejection, meta_signal_flow::Output> {
+        use crate::registering::{RegistrationKind, RegistersRunningSession};
+        Err(self.nexus.register_running_session(&register.address, &register.session, RegistrationKind::Visitor))
     }
 
     fn export_database(
@@ -4009,6 +4022,7 @@ impl DispatchesSerially for RunningNexus {
                 | meta_signal_flow::Input::ConfigureSocketLink(_)
                 | meta_signal_flow::Input::SocketLinkConfiguration
                 | meta_signal_flow::Input::Register(_)
+                | meta_signal_flow::Input::RegisterVisitor(_)
                 | meta_signal_flow::Input::ExportDatabase(_)
                 | meta_signal_flow::Input::Forget(_)
         ) {
@@ -7222,6 +7236,48 @@ printf 'cccccc\n'
         assert!(new.nexus.store.flow_node(&id.0).unwrap().is_some());
         assert_eq!(fs::read_link(&path).unwrap(), target);
         assert!(process.is_live_process());
+    }
+
+    #[test]
+    fn verified_visitor_preserves_exact_role_and_foreign_link() {
+        use crate::registering::{ObservedRegistration, RegistrationKind};
+        use crate::socket_link::{LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks};
+        use crate::store::ReadsFlowRows;
+        use crate::store::registration::RecordsRegistration;
+
+        let owner = NexusFixture::new();
+        let visitor = NexusFixture::new();
+        configure_existing_binding_model(&visitor);
+        let links = tempfile::tempdir().unwrap();
+        let source = links.path().join("owner.sock");
+        let receiver = links.path().join("receiver.sock");
+        let _owner_listener = UnixListener::bind(&source).unwrap();
+        let _receiver_listener = UnixListener::bind(&receiver).unwrap();
+        let sockets = LaunchSockets { directory: Some(links.path().to_owned()), mcp: None, fixed_mcp: None };
+        let address = signal_flow::Address {
+            aspect: Aspect::Mind,
+            topic: flow_ethos::Topic("registerVisitor".into()),
+            model: Model::Sol,
+        };
+        let mut node = owner.node();
+        node.flow_lifecycle = FlowLifecycle::Active;
+        let id = node.flow_id.clone();
+        let mut binding = existing_binding(&id.0, "w1:p3");
+        binding.native_session_id = signal_flow::NativeSessionId(node.session_id.0.clone());
+        let link = sockets.publish_link(&id, &source).unwrap();
+        let observe = || ObservedRegistration {
+            binding: binding.clone(),
+            node: node.clone(),
+            link: sockets.existing_link(&id).unwrap(),
+        };
+        let store = &visitor.nexus.store;
+        assert!(store.record_running_registration(&address, observe(), &source, RegistrationKind::Visitor).is_err());
+        assert!(store.flow_node(&id.0).unwrap().is_none());
+        for _ in [(), ()] {
+            assert_eq!(store.record_running_registration(&address, observe(), &receiver, RegistrationKind::Visitor).unwrap(), id);
+        }
+        assert!(store.visitor_registration(&id.0).unwrap().is_some());
+        assert_eq!(fs::read_link(link).unwrap(), source);
     }
 
     #[test]

@@ -8,7 +8,8 @@ use crate::{
     herdr::{FindsExistingClaim, ReadsHerdrPanes},
     sending::{ReadsClaudeSeat, RoutesAgent},
     socket_link::{ExistingSocketLink, ObservesSocketLinks, RetargetsExistingLink},
-    store::{NamesConfiguredModel, socket_links::ConfiguresSocketLinks},
+    store::{NamesConfiguredModel, ReadsFlowRows, StoreError,
+        registration::RecordsRegistration, socket_links::ConfiguresSocketLinks},
     title::TitlesFlow,
 };
 use meta_signal_flow::{FlowBinding, ProcessIdentity, Session};
@@ -205,11 +206,104 @@ impl ObservesRegistration for RunningNexus {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RegistrationKind {
+    Owner,
+    Visitor,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RegistrationPresence {
+    Local,
+    Visitor,
+    Foreign,
+    Unverified,
+}
+
+pub(crate) trait ObservesForeignRegistration {
+    fn registration_presence(&self, id: &signal_flow::FlowId)
+        -> Result<RegistrationPresence, StoreError>;
+    fn address_registration(&self, address: &Address)
+        -> Result<RegistrationPresence, StoreError>;
+
+    fn observes_foreign_registration(&self, address: &Address) -> Result<bool, StoreError> {
+        Ok(self.address_registration(address)? != RegistrationPresence::Local)
+    }
+
+    fn observes_foreign_flow(&self, address: &Address, id: &signal_flow::FlowId)
+        -> Result<bool, StoreError>;
+}
+
+impl ObservesForeignRegistration for RunningNexus {
+    fn registration_presence(&self, id: &signal_flow::FlowId)
+        -> Result<RegistrationPresence, StoreError>
+    {
+        let sockets = self.store.launch_sockets()?;
+        let link = sockets.existing_link(id);
+        let Some(visitor) = self.store.visitor_registration(&id.0)? else {
+            return Ok(if link.is_ok_and(|link| link.target() != self.herdr.ordinary_socket) {
+                RegistrationPresence::Foreign
+            } else {
+                RegistrationPresence::Local
+            });
+        };
+        match self.store.visitor_process_present(&visitor) {
+            Some(false) => return Ok(RegistrationPresence::Foreign),
+            None => return Ok(RegistrationPresence::Unverified),
+            Some(true) => {}
+        }
+        let Some(node) = self.store.flow_node(&id.0)? else {
+            return Ok(RegistrationPresence::Unverified);
+        };
+        let proof = &visitor.native_owner_proof;
+        let exact_link = link.is_ok_and(|link| {
+            link.target() != self.herdr.ordinary_socket
+                && link.visitor_stamp().is_ok_and(|(target, device, inode)| {
+                    target == visitor.visitor_link_target.0
+                        && device == visitor.visitor_link_device.0
+                        && inode == visitor.visitor_link_inode.0
+                })
+        });
+        let exact = node.flow_lifecycle == signal_flow::FlowLifecycle::Active
+            && node.session_id.0 == proof.native_session_id.0
+            && node.harness_kind == proof.harness_kind
+            && exact_link
+            && self.herdr.existing_claim(&node.session_id.0).is_ok_and(|claim| {
+                claim == Some((node.flow_id.clone(), node.harness_kind.clone()))
+            });
+        Ok(if exact { RegistrationPresence::Visitor } else { RegistrationPresence::Unverified })
+    }
+
+    fn address_registration(&self, address: &Address)
+        -> Result<RegistrationPresence, StoreError>
+    {
+        use crate::store::registration::WithdrawsLocalRegistration;
+        self.store.withdraw_if_foreign(address, |id| self.registration_presence(id))
+    }
+
+    fn observes_foreign_flow(&self, address: &Address, id: &signal_flow::FlowId)
+        -> Result<bool, StoreError>
+    {
+        use crate::store::registration::WithdrawsLocalRegistration;
+        let presence = self.registration_presence(id)?;
+        if presence == RegistrationPresence::Foreign {
+            // A historical reap never displaces its unrelated successor.
+            self.store.withdraw_if_foreign(address, |current| Ok(if current == id {
+                presence
+            } else {
+                RegistrationPresence::Local
+            }))?;
+        }
+        Ok(presence != RegistrationPresence::Local)
+    }
+}
+
 pub(crate) trait RegistersRunningSession {
     fn register_running_session(
         &self,
         address: &Address,
         session: &Session,
+        kind: RegistrationKind,
     ) -> meta_signal_flow::Output;
 }
 
@@ -218,8 +312,8 @@ impl RegistersRunningSession for RunningNexus {
         &self,
         address: &Address,
         session: &Session,
+        kind: RegistrationKind,
     ) -> meta_signal_flow::Output {
-        use crate::store::registration::RecordsRegistration;
         use meta_signal_flow::{Output, Refused_Data, StoreFailure};
         let registered = (|| {
             let mut observed = self.observe_registration(address, session)?;
@@ -237,64 +331,17 @@ impl RegistersRunningSession for RunningNexus {
                 return Err("the exact socket link changed during native observation".into());
             }
             observed.link = current;
-            self.store
-                .record_and_retarget(address, observed, &self.herdr.ordinary_socket)
+            if kind == RegistrationKind::Visitor {
+                // An explicitly admitted successor may occupy the same address
+                // only after the earlier registration's process is known gone.
+                self.address_registration(address).map_err(|error| error.to_string())?;
+            }
+            self.store.record_running_registration(address, observed, &self.herdr.ordinary_socket, kind)
         })();
         match registered {
+            Ok(id) if kind == RegistrationKind::Visitor => Output::VisitorRegistered(id),
             Ok(id) => Output::Registered(id),
             Err(error) => Output::Refused(Refused_Data::StoreRefused(StoreFailure(error))),
         }
-    }
-}
-
-pub(crate) trait ObservesForeignRegistration {
-    /// A foreign target is custody evidence for a local binding, not a
-    /// request to stop a harness or to wait on the effect already using it.
-    fn observes_foreign_registration(
-        &self,
-        address: &Address,
-    ) -> Result<bool, crate::store::StoreError>;
-    /// A native effect naming a specific historical flow (a reap) needs
-    /// that flow's link, not the current recipient's link.
-    fn observes_foreign_flow(
-        &self,
-        address: &Address,
-        flow_id: &signal_flow::FlowId,
-    ) -> Result<bool, crate::store::StoreError>;
-}
-
-impl ObservesForeignRegistration for RunningNexus {
-    fn observes_foreign_registration(
-        &self,
-        address: &Address,
-    ) -> Result<bool, crate::store::StoreError> {
-        use crate::store::registration::WithdrawsLocalRegistration;
-        let sockets = self.store.launch_sockets()?;
-        if sockets.directory.is_none() {
-            return Ok(false);
-        }
-        self.store.withdraw_if_foreign(address, |flow_id| {
-            sockets
-                .existing_link(flow_id)
-                .is_ok_and(|link| link.target() != self.herdr.ordinary_socket)
-        })
-    }
-
-    fn observes_foreign_flow(
-        &self,
-        address: &Address,
-        flow_id: &signal_flow::FlowId,
-    ) -> Result<bool, crate::store::StoreError> {
-        use crate::store::registration::WithdrawsLocalRegistration;
-        let sockets = self.store.launch_sockets()?;
-        let foreign = sockets
-            .existing_link(flow_id)
-            .is_ok_and(|link| link.target() != self.herdr.ordinary_socket);
-        if foreign {
-            // Withdraw the receiving record only if it is this exact flow.
-            // A historical reap never displaces its unrelated successor.
-            self.store.withdraw_if_foreign(address, |id| id == flow_id)?;
-        }
-        Ok(foreign)
     }
 }

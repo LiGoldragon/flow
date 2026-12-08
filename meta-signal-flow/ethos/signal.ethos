@@ -420,7 +420,8 @@ Signal
   PermaflowDefinitions
   Deliver.Faculty                    ; drain only the already-running seat
   AdmitCallerOnly.CallerOnlyIdentity
-  RemoveCallerOnly.FlowId ]
+  RemoveCallerOnly.FlowId
+  RegisterVisitor.{ Address Session } ]
 [ Configuration.ConfigurationSnapshot
   ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
@@ -504,7 +505,8 @@ Signal
   CallerOnlyAdmitted.CallerOnlyIdentity
   CallerOnlyRemoved.FlowId
   CallerOnlyRejected.CallerOnlyRejection
-  DatabaseExportRefused.StoreFailure ]
+  DatabaseExportRefused.StoreFailure
+  VisitorRegistered.FlowId ]
 [ Session.String
   ; A trusted-host caller recognized under its own Address, with no seat.
   CallerOnlyIdentity.{ FlowId Address }

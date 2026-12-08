@@ -409,6 +409,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
             meta_signal_flow::Input::ConfigureSocketLink(_)
                 | meta_signal_flow::Input::SocketLinkConfiguration
                 | meta_signal_flow::Input::Register(_)
+                | meta_signal_flow::Input::RegisterVisitor(_)
                 | meta_signal_flow::Input::ExportDatabase(_)
                 | meta_signal_flow::Input::AdmitCallerOnly(_)
                 | meta_signal_flow::Input::RemoveCallerOnly(_)
@@ -606,6 +607,35 @@ pub(super) trait AdaptsDecodedConnection {
     ) -> Result<(), String>;
 }
 
+trait LimitsVisitorToTaggedSend {
+    fn visitor_send_refusal(
+        &self,
+        nexus: &RunningNexus,
+        caller: Option<&BoundCaller>,
+        sends: bool,
+    ) -> Option<Output>;
+}
+
+impl LimitsVisitorToTaggedSend for Connection {
+    fn visitor_send_refusal(
+        &self,
+        nexus: &RunningNexus,
+        caller: Option<&BoundCaller>,
+        sends: bool,
+    ) -> Option<Output> {
+        if sends {
+            return None;
+        }
+        use crate::store::registration::RecordsRegistration;
+        let caller = caller?;
+        match nexus.store.visitor_registration(&caller.origin.flow_id.0) {
+            Ok(Some(_)) => Some(Output::Refused(signal_flow::Refusal::Unresolved)),
+            Ok(None) => None,
+            Err(error) => Some(Output::Refused(signal_flow::Refusal::Store(error.to_string()))),
+        }
+    }
+}
+
 impl AdaptsDecodedConnection for Connection {
     fn serve_caller_only(
         self,
@@ -666,6 +696,13 @@ impl AdaptsDecodedConnection for Connection {
         input: Input,
         bound: Option<BoundCaller>,
     ) -> Result<(), String> {
+        if let Some(refusal) = self.visitor_send_refusal(
+            nexus,
+            bound.as_ref(),
+            matches!(&input, Input::Send(_) | Input::SendSeveral(_)),
+        ) {
+            return self.serve_adapted(nexus, refusal.reply(Completion::NoPostReplyWork));
+        }
         let caller = ConnectionCaller {
             process: self.process.clone(),
             peer: self.peer.peer_process(),
@@ -697,6 +734,14 @@ impl AdaptsDecodedConnection for Connection {
         bound: Option<BoundCaller>,
     ) -> Result<(), String> {
         use crate::retained_ordinary::Arrival;
+        if let Some(refusal) = self.visitor_send_refusal(
+            nexus,
+            bound.as_ref(),
+            matches!(&arrival, Arrival::AsWritten(_) | Arrival::AsWrittenSeveral(_)
+                | Arrival::Current(Input::Send(_) | Input::SendSeveral(_))),
+        ) {
+            return self.serve_adapted(nexus, refusal.reply(Completion::NoPostReplyWork));
+        }
         let caller = ConnectionCaller {
             process: self.process.clone(),
             peer: self.peer.peer_process(),

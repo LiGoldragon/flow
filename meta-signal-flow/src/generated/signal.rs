@@ -1712,6 +1712,13 @@ pub struct Register_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct RegisterVisitor_Data {
+    pub address: flow_ethos::Address,
+    pub session: Session,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Input {
     Configuration,
     InspectModelEffort(flow_ethos::Model),
@@ -1760,6 +1767,7 @@ pub enum Input {
     Deliver(flow_ethos::Faculty),
     AdmitCallerOnly(CallerOnlyIdentity),
     RemoveCallerOnly(signal_flow::FlowId),
+    RegisterVisitor(RegisterVisitor_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2009,6 +2017,7 @@ pub enum Output {
     CallerOnlyRemoved(signal_flow::FlowId),
     CallerOnlyRejected(CallerOnlyRejection),
     DatabaseExportRefused(StoreFailure),
+    VisitorRegistered(signal_flow::FlowId),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2170,6 +2179,10 @@ pub trait Answering {
         &self,
         flow_id: &signal_flow::FlowId,
     ) -> std::result::Result<signal_flow::Refusal, Output>;
+    fn register_visitor(
+        &self,
+        register_visitor: &RegisterVisitor_Data,
+    ) -> std::result::Result<DeliveryRejection, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -2381,6 +2394,11 @@ impl Answerable for Input {
                 nexus
                     .remove_caller_only(carried)
                     .map_or_else(|refusal| refusal, Output::OrdinaryRefused)
+            }
+            Input::RegisterVisitor(carried) => {
+                nexus
+                    .register_visitor(carried)
+                    .map_or_else(|refusal| refusal, Output::DeliveryRejected)
             }
         }
     }

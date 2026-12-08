@@ -532,7 +532,10 @@ impl FindsSendRecipient for RunningNexus {
         use crate::store::down::RecordsDown;
         use crate::store::successor::SuccessionCause;
         use crate::waking::HoldsWakingMetaflows;
-        if self.observes_foreign_registration(address)? || self.store.down(address)?.is_some() {
+        use crate::registering::RegistrationPresence::{Local, Visitor};
+        if !matches!(self.address_registration(address)?, Local | Visitor)
+            || self.store.down(address)?.is_some()
+        {
             return Ok(None);
         }
         let running = self.confirmed_running_recipient(address)?;

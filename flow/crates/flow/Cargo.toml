@@ -1,0 +1,31 @@
+[package]
+name = "flow"
+version.workspace = true
+edition.workspace = true
+build = "build.rs"
+[features]
+default = ["datom"]
+datom = []
+[[bin]]
+name = "flow"
+path = "src/main.rs"
+[[bin]]
+name = "flow-hook"
+path = "src/hook.rs"
+[dependencies]
+flow-ethos = { path = "../flow-ethos", default-features = false, features = ["datom"] }
+flow-place = { path = "../flow-place" }
+flow-native = { path = "../flow-native" }
+datom-codec.workspace = true
+protos.workspace = true
+rkyv.workspace = true
+serde_json.workspace = true
+signal-flow = { workspace = true, features = ["datom"] }
+# Ordinary 0.79, the form written before a message named no priority: signal-flow 5bb4953c at this path.
+signal-flow-079 = { path = "../signal-flow-079", features = ["datom"] }
+[dev-dependencies]
+tempfile.workspace = true
+# The place files a CLI test writes, as the Nexus reads them.
+translator = { workspace = true, features = ["datom"] }
+[build-dependencies]
+ethos-zero.workspace = true

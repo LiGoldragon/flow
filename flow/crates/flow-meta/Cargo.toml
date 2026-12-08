@@ -1,0 +1,26 @@
+[package]
+name = "flow-meta"
+version.workspace = true
+edition.workspace = true
+build = "build.rs"
+[features]
+default = ["datom"]
+datom = []
+[[bin]]
+name = "flow-meta"
+path = "src/main.rs"
+[dependencies]
+flow-ethos = { path = "../flow-ethos", default-features = false, features = ["datom"] }
+flow-place = { path = "../flow-place" }
+datom-codec.workspace = true
+meta-signal-flow = { workspace = true, features = ["datom"] }
+protos.workspace = true
+rkyv.workspace = true
+signal-flow.workspace = true
+signal.workspace = true
+[dev-dependencies]
+tempfile.workspace = true
+# The place files a CLI test writes, as the Nexus reads them.
+translator = { workspace = true, features = ["datom"] }
+[build-dependencies]
+ethos-zero.workspace = true

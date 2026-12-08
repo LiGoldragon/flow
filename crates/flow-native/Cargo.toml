@@ -1,7 +1,0 @@
-[package]
-name = "flow-native"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-sha2 = "0.10"

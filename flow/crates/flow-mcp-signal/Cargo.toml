@@ -1,0 +1,18 @@
+[package]
+name = "flow-mcp-signal"
+version = "0.4.1"
+edition.workspace = true
+
+[features]
+datom = ["dep:datom-codec", "dep:protos", "signal-flow/datom", "meta-signal-flow/datom"]
+
+[dependencies]
+signal-flow.workspace = true
+flow-ethos.workspace = true
+meta-signal-flow.workspace = true
+signal.workspace = true
+rkyv.workspace = true
+datom-codec = { workspace = true, optional = true }
+protos = { workspace = true, optional = true }
+[build-dependencies]
+ethos-zero.workspace = true

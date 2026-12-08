@@ -1,0 +1,132 @@
+; The direct-text starter: a launch names its flow's context by module
+; identity; the context composer composes it and Flow verifies it; the
+; first USER message is the composed USER text then the brief, sent whole
+; through Herdr's socket or the Codex app-server, so that a flow's start is
+; one model call. The system prompt holds spirit and intent; when the USER
+; text and the brief do not fit one message, the first message is sent in
+; as many parts as it takes, one right after another. A simplified flow
+; keeps all its modules in its own system prompt. The receipt is the
+; message seen, then the flow's first answer.
+;
+; A capability takes traits, never concrete values: each value a starter
+; capability reads (a text, a profile, a request, a transcript row) reaches
+; it through the trait that yields it, which the concrete type implements.
+;
+; VerifiedContext is the guard: its fields are private and its one
+; constructor is VerifiesContext.verified, so no text but the composer's
+; verified answer reaches a prompt. It stays a Rust type of its own because
+; a generated type's fields are public.
+
+Library
+[ signal_flow:[ Address HarnessKind LaunchProfile
+                 PromptDeliveryIntent NativeTargetReceipt FlowId
+                 SessionId Origin SystemModules PromptModules
+                 HerdrSessionName LeaveOuts FlowKind ToolSet
+                 ComposedLaunch
+                 ContextRefusal SystemPrompt
+                 PromptDeliveryResult Output Launched
+                 NativeLaunchFailure ]
+  flow_nexus:[ StartupSelection StartupComposition ContextProvenance CompositionError VerifiedContext OperationOutcome CallerProcess ]
+  flow_ethos:[ Effect ]
+  serde_json:JsonValue.Value ]
+[ ; The flows a launch remembers, as Flow resolved its Remembering: their
+  ; raw vision and notion records are composed into its first message.
+  RememberedFlows.⟦ FlowId ⟧
+  ; What a launch asks of the context composer.
+  ContextRequest.{ Address HarnessKind SystemModules PromptModules RememberedFlows }
+  ; A launch profile with the harness the Nexus derived for its model and
+  ; the flows its Remembering resolved to.
+  HarnessedProfile.{ LaunchProfile HarnessKind RememberedFlows }
+  ; What a fresh wake takes from the metaflow's declaration, else its last
+  ; launch: the purpose is the declaration's, composed ahead of the brief.
+  FreshContext.{ HerdrSessionName SystemModules PromptModules Option<LeaveOuts> FlowKind ToolSet Purpose.String }
+  ; A Started launch as its outcome row keeps it; the flow's route is read
+  ; from the flow's own row when the reply is made.
+  LaunchedRecord.{ FlowId SessionId Origin }
+  ReplacedRecord.{ FlowId LaunchedRecord }
+  ; What the native transcript shows of a first USER message: Received is
+  ; every part in order then the first answer; Waiting is not yet; and
+  ; PartAnswered is every submitted part seen, the last answered, and parts
+  ; left to send.
+  StartupProgress.[ Received.NativeTargetReceipt
+                    Waiting.PromptDeliveryIntent
+                    PartAnswered.PromptDeliveryIntent ]
+  ; Where one reading of the transcript stands.
+  SeenParts.Integer
+  LastPartAnswered.Boolean
+  NativeTurn.String
+  PartTurn.String
+  ; The effects a launch's leave-outs compose from its harness's declaration:
+  ; the flags merged by word, each environment variable and each setting
+  ; once, in the order the leave-outs name them. A launch pins them under its
+  ; launch request id when its thread is first opened.
+  ComposedEffects.⟦ Effect ⟧
+  StartupReading.{ SeenParts LastPartAnswered Option<NativeTurn> Option<PartTurn> ComposedEffects }
+  ; A harness start and the parts it leaves out, with the effects they compose.
+  LeanStart.{ HarnessKind LeaveOuts ToolSet ComposedEffects } ]
+[ ; The values capabilities read, each through the trait that yields it.
+  Textual.[ text.[ String ] ]
+  Profiled.[ profile.[ LaunchProfile ]
+             harness_kind.[ HarnessKind ]
+             remembered_flows.[ RememberedFlows ] ]
+  LeaveOutListing.[ leave_outs.[ LeaveOuts ] ]
+  ContextRequesting.[ context_request.[ ContextRequest ] ]
+  StartupComposing.[ composition.[ StartupComposition ] ]
+  ProvenanceListing.[ provenance.[ ⟦ ContextProvenance ⟧ ] ]
+  SegmentListing.[ segments.[ ⟦ String ⟧ ] ]
+  PartNumbering.[ part_number.[ Integer ]
+                  part_count.[ Integer ] ]
+  SystemPrompted.[ system_prompt.[ SystemPrompt ] ]
+  JsonRow.[ row.[ JsonValue ] ]
+  DeliveryIntended.[ intent.[ PromptDeliveryIntent ] ]
+  Progressing.[ progress.[ StartupProgress ] ]
+  OutcomeCarrying.[ outcome.[ OperationOutcome ] ]
+  LaunchedRecording.[ launched_record.[ LaunchedRecord ] ]
+  CallerProcessing.[ caller_process.[ Option<CallerProcess> ] ]
+  ; The starter's capabilities.
+  ComposesFlowContext.[ compose_flow_context.{ [ ContextRequesting ] [ Result<StartupComposition ContextRefusal> ] } ]
+  OpensCurriculumComposer.[ at:{ [ Textual ] [ Self ] } ]
+  ; Canonical textual configuration meets the typed Curriculum wire here.
+  ParsesCurriculumIdentity.[ curriculum_identity.[ Option<:signal_curriculum_nexus:ModuleIdentity> ] ]
+  RendersCurriculumIdentity.[ identity_text.[ String ]
+                              matches_binding.{ [ Textual ] [ Boolean ] } ]
+  SelectsStartup.[ startup_selection.[ Result<StartupSelection ContextRefusal> ] ]
+  VerifiesContext.[ verified:{ [ ContextRequesting StartupComposing ] [ Result<Self ContextRefusal> ] } ]
+  ReadsVerifiedContext.[ address.[ Address ]
+                         system_text.[ String ]
+                         user_segments.[ ⟦ String ⟧ ]
+                         records_text.[ String ] ]
+  CutsRenderedText.[ rendered_segments.{ [ ProvenanceListing ] [ Option<⟦ String ⟧> ] } ]
+  FitsOneMessage.[ fits_one_message.{ [ Textual ] [ Boolean ] } ]
+  SplitsStartupMessage.[ part_header:{ [ PartNumbering ] [ String ] }
+                         startup_parts.{ [ SegmentListing Textual ] [ Result<⟦ String ⟧ ContextRefusal> ] } ]
+  JoinsContextAndBrief.[ joined_with.{ [ Textual ] [ ⟦ String ⟧ ] } ]
+  RendersBrief.[ brief.[ String ] ]
+  ResolvesLeaveOuts.[ effective_leave_outs.{ [ LeaveOutListing ] [ Result<LeaveOuts CompositionError> ] } ]
+  ComposesVerifiedContext.[ verified_context.{ [ Profiled ] [ Result<VerifiedContext CompositionError> ] }
+                            launch_system_prompt.{ [ Profiled ReadsVerifiedContext SegmentListing ] [ Result<SystemPrompt CompositionError> ] } ]
+  AssemblesComposedLaunch.[ assembled:{ [ Profiled SystemPrompted Textual SegmentListing LeaveOutListing ] [ ComposedLaunch ] } ]
+  ComposesLaunch.[ compose.{ [ Profiled LeaveOutListing ] [ Result<ComposedLaunch CompositionError> ] } ]
+  ; A launch whose FlowId is claimed before its harness starts carries its
+  ; exact Address and FlowId in one inherited system-prompt fact.
+  CarriesFlowId.[ carrying_flow_id.{ [ Textual ] [ ComposedLaunch ] } ]
+  ProfilesFreshSeat.[ fresh_profile.[ LaunchProfile ] ]
+  PromptsThroughHerdrSocket.[ herdr_session_socket.{ [ Textual ] [ Result<String String> ] } ]
+  ReadsStartupRecord.[ read_record!{ [ JsonRow DeliveryIntended ] [ Result<Option<String> NativeLaunchFailure> ] }
+                       read_part!{ [ Textual DeliveryIntended ] [ Result<Integer NativeLaunchFailure> ] } ]
+  ReadsTypedUserText.[ claude_typed_text.[ Option<String> ] ]
+  RendersLeanStart.[ arguments.[ ⟦ String ⟧ ]
+                     environment.[ ⟦ String ⟧ ] ]
+  SettlesStartupProgress.[ settle_progress.{ [ Profiled DeliveryIntended Progressing ] [ Output ] }
+                           advance_startup.{ [ Profiled DeliveryIntended ] [ Output ] }
+                           stops_reported.{ [ Textual ] [ Integer ] }
+                           composition_refused:{ [ OutcomeCarrying ] [ Output ] } ]
+  NamesLaunchedRoute.[ launched.{ [ LaunchedRecording ] [ Launched ] } ]
+  DerivesOrigin.[ origin_of.{ [ CallerProcessing ] [ Origin ] } ]
+  ; A model a launch names runs on the harness derived for it; it is
+  ; launched only when it is exact on that harness: a Codex model by the
+  ; endpoint that lists it, a Claude model as the full name the native
+  ; transcript records, `claude-` then lowercase letters, digits and hyphens.
+  DerivesHarness.[ harness_for.{ [ Textual ] [ HarnessKind ] }
+                   launches_exactly.{ [ Textual ] [ Boolean ] } ] ]
+[]

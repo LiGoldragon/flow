@@ -1,3 +1,16 @@
+# Flow 0.94.1: a visitor ended here is withdrawn when its address is next read
+
+A visitor's end can be recorded by this Nexus before it reads the visitor gone:
+its harness's exit, seen in the shared Claude session registry, or its address
+put to sleep as an ended seat. The visitor's registration and its own link then
+outlived its process, and its address, Asleep with the visitor last among its
+past flows, read as another Nexus's at every read: a Start or StartWithHandover
+by hand was refused NotConfigured, and the link stayed in the link directory.
+Now the next read of such an address withdraws what is left of the visitor, its
+rows and its own link, as an Awake visitor's are withdrawn, and reads the
+address again; a Start by hand is then admitted. A link replaced since the
+visitor registered is still left as it is. The Matrix format is unchanged.
+
 # Flow 0.94.0: the start-path waits and the ancestry limit are configuration
 
 Two families join the Configure vocabulary (meta-signal-flow 0.136.0), set one

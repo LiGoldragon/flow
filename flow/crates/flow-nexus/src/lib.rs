@@ -7743,6 +7743,68 @@ printf 'cccccc\n'
         assert_eq!(visitor.address_presence(), RegistrationPresence::Local);
     }
 
+    /// A visitor whose end this Nexus recorded, by its exit or by its
+    /// address's sleep, before reading it gone, is withdrawn at the next
+    /// read of its address once its process is gone: its registration and
+    /// its own link go, and a Start by hand is admitted.
+    #[test]
+    fn a_visitor_ended_here_before_it_was_read_gone_is_withdrawn_at_the_next_read() {
+        use crate::generated::overriding::{AdmitsPermaflowControl, Subject};
+        use crate::registering::{RegistrationKind, RegistrationPresence};
+        use crate::store::RecordsFlowLifecycle;
+        use crate::store::metaflow::SleepsMetaflows;
+        use crate::store::registration::{RecordsRegistration, SeedsVisitorStartToken};
+
+        let ends: [fn(&RegisteredVisitor) -> bool; 2] = [
+            |visitor| {
+                visitor
+                    .receiving
+                    .nexus
+                    .store
+                    .record_exited(&visitor.id.0)
+                    .unwrap()
+            },
+            |visitor| {
+                visitor
+                    .receiving
+                    .nexus
+                    .store
+                    .sleep_metaflow(&visitor.address, &visitor.id.0)
+                    .unwrap()
+            },
+        ];
+        for end in ends {
+            let visitor = RegisteredVisitor::registered(RegistrationKind::Visitor);
+            assert!(end(&visitor));
+            // Its process is gone: the pid it was proven by runs another start.
+            visitor
+                .receiving
+                .nexus
+                .store
+                .seed_visitor_start_token(&visitor.id.0, "another start");
+            assert!(
+                visitor
+                    .receiving
+                    .nexus
+                    .ordinary_control(Subject::Permaflow(visitor.address.clone()))
+                    .is_ok()
+            );
+            assert!(fs::symlink_metadata(&visitor.link).is_err());
+            assert!(
+                visitor
+                    .receiving
+                    .nexus
+                    .store
+                    .visitor_registration(&visitor.id.0)
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(visitor.address_presence(), RegistrationPresence::Local);
+            // The other Nexus's own socket is never touched.
+            assert!(fs::symlink_metadata(&visitor.source).is_ok());
+        }
+    }
+
     #[test]
     fn withdrawing_an_owner_registration_keeps_the_link_another_nexus_retargeted() {
         use crate::registering::{RegistrationKind, RegistrationPresence};

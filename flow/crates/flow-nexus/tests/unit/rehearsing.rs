@@ -480,3 +480,101 @@ fn all_model_efforts_render_once_and_harness_default_is_omitted() {
         }
     }
 }
+
+/// A fixture nexus whose Herdr is placed under the one configured session,
+/// as a running Nexus has it, and one declared address to rehearse.
+trait PlacesRehearsedSession {
+    fn place_named_herdr(&self) -> signal_flow::HerdrSessionName;
+    fn declare_rehearsed(&self, address: &Address, native: &str);
+}
+
+impl PlacesRehearsedSession for NexusFixture {
+    fn place_named_herdr(&self) -> signal_flow::HerdrSessionName {
+        use crate::herdr::{HerdrTarget, NamedHerdr, PlacesHerdr};
+        use crate::launching::NamesLaunchSession;
+        let session = self.nexus.launch_session().unwrap();
+        let root = self.directory.path().join("dedicated");
+        self.nexus.herdr.place_herdr(HerdrTarget::Named(NamedHerdr {
+            socket: root
+                .join("herdr/sessions")
+                .join(&session.0)
+                .join("herdr.sock"),
+            root,
+            session: session.0.clone(),
+        }));
+        session
+    }
+
+    fn declare_rehearsed(&self, address: &Address, native: &str) {
+        let declaration = meta_signal_flow::ConfigureMetaflow {
+            role: address.fixture_role(),
+            effort: meta_signal_flow::Effort::Default,
+            address: address.clone(),
+            leave_outs: signal_flow::LeaveOuts(Vec::new()),
+            root_option: None,
+            system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
+                "spirit:core:0".into(),
+            )]),
+            prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
+                "knowledge:main-flow:0".into(),
+            )]),
+            flow_kind: signal_flow::FlowKind::Regular,
+            tool_set: ToolSet::Default,
+            continuity: meta_signal_flow::Continuity::OneShot,
+            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+            purpose: meta_signal_flow::Purpose(String::new()),
+            records: meta_signal_flow::Records(vec![]),
+        };
+        let store = &self.nexus.store;
+        store
+            .configure_change(std::slice::from_ref(&declaration).fixture_domains())
+            .unwrap();
+        for change in [
+            meta_signal_flow::ConfigurationChange::Metaflows(vec![declaration]),
+            meta_signal_flow::ConfigurationChange::Models(vec![meta_signal_flow::ConfigureModel {
+                model: address.model.clone(),
+                native: meta_signal_flow::Native(native.into()),
+            }]),
+        ] {
+            store.configure_change(change).unwrap();
+        }
+    }
+}
+
+/// Every launch opens in the one configured session, so a rehearsal names
+/// that session, and its command line passes the Named Herdr's own check,
+/// which refuses a command naming any other session.
+#[test]
+fn a_rehearsal_names_the_configured_herdr_session_under_a_named_herdr() {
+    for (model, native) in [
+        (Model::Opus, "claude-opus-5-5"),
+        (Model::Sol, "fixture-model"),
+    ] {
+        let fixture = NexusFixture::new();
+        let session = fixture.place_named_herdr();
+        assert_ne!(session.0, "<session>");
+        let address = Address {
+            aspect: Aspect::Field,
+            topic: flow_ethos::Topic("rehearseNamed".into()),
+            model: model.clone(),
+        };
+        fixture.declare_rehearsed(&address, native);
+        let request = signal_flow::LaunchRequest {
+            address,
+            remembering: Remembering::Predecessors(signal_flow::RememberingDepth(0)),
+            instruction_prompt: signal_flow::InstructionPrompt("Rehearse only.".into()),
+        };
+        let signal_flow::Output::Rehearsed(command) = fixture
+            .nexus
+            .dispatch(signal_flow::Input::Rehearse(request))
+        else {
+            panic!("{model:?} rehearsal under a Named Herdr answers its command")
+        };
+        assert!(
+            command.0.contains(&format!("'--session' '{}'", session.0)),
+            "{model:?}: {}",
+            command.0
+        );
+        assert!(!command.0.contains("<session>"), "{model:?}: {}", command.0);
+    }
+}

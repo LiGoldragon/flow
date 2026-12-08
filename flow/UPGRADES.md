@@ -1,3 +1,10 @@
+# Flow 0.93.8: Rehearse names the configured Herdr session
+
+A rehearsal now composes its command in the configured Herdr session, where it used
+the placeholder session and every Rehearse was refused.
+No stored type changes, so the Matrix is the 0.93 Matrix and a store written
+by 0.93.7 opens as it did.
+
 # Flow 0.93.7: a registered Codex thread drains its queue at rest
 
 A Soft Send to a registered Codex thread is handed over when the thread rests, and

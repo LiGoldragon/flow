@@ -1213,10 +1213,9 @@ impl LaunchesDeclared for RunningNexus {
             .confirmed_running_recipient(&address)
             .map_err(store_refused)?
             .map(|flow_id| flow_id.0);
-        // Every launch opens in the one configured session, whoever asks.
-        let herdr_session_name = if rehearsal {
-            "<session>".to_owned()
-        } else {
+        // Every launch opens in the one configured session, whoever asks; a
+        // rehearsal shows that session, as the launch would name it.
+        let herdr_session_name = {
             use crate::launching::NamesLaunchSession;
             self.launch_session().map_err(store_refused)?.0
         };
@@ -1276,6 +1275,7 @@ impl RehearsesDeclared for RunningNexus {
             Ok(arguments) => arguments,
             Err(rejection) => return Output::RehearseRejected(rejection),
         };
+        let herdr_session = profile.herdr_session_name.0.clone();
         let composed = match self.perform(Operation::Compose(profile)) {
             Outcome::Composed(composed) => composed,
             Outcome::Failed(Failed_Data::ContextRefused(refusal)) => {
@@ -1292,6 +1292,7 @@ impl RehearsesDeclared for RunningNexus {
             }
         };
         let mut resources = HarnessCommandResources::rehearsal(&composed.harness_kind);
+        resources.herdr_session = herdr_session;
         // A rehearsal pins nothing: it shows the effects as the declaration
         // stands now.
         resources.composed_effects = {

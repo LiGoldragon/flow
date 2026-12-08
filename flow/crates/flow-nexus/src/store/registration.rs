@@ -3,7 +3,6 @@
 //! launch. It is written before the stable path can reach it.
 
 use super::*;
-use sema_engine::AtomicCommit;
 use crate::{
     binding::ChecksProcessIdentity,
     generated::memory::{
@@ -13,6 +12,7 @@ use crate::{
     socket_link::RetargetsExistingLink,
     store::{down::RecordsDown, metaflow::SleepsMetaflows, unregistration::ParksUnregisteredSeats},
 };
+use sema_engine::AtomicCommit;
 
 pub(crate) trait RecordsRegistration {
     #[cfg(test)]

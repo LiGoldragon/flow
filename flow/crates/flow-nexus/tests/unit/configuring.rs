@@ -3750,3 +3750,40 @@ fn a_new_memory_holds_the_seeded_waits_and_ancestry_limit_and_configure_replaces
         crate::herdr::LaunchWaits::seeded()
     );
 }
+
+/// A commit anywhere in the store, landing while the configuration is read
+/// table by table, never refuses the read: it is read again, in one view.
+#[test]
+fn a_configuration_snapshot_read_under_concurrent_commits_is_never_refused() {
+    use crate::store::metaflow::SeedsMetaflow;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let store = nexus.store.clone();
+    let stop = std::sync::Arc::new(AtomicBool::new(false));
+    let writer = {
+        let (store, stop) = (store.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut written = 0u64;
+            while !stop.load(Ordering::Acquire) {
+                store.seed_metaflow(flow_ethos::Metaflow {
+                    address: Address {
+                        aspect: Aspect::Field,
+                        topic: flow_ethos::Topic(format!("busy{}", written % 8)),
+                        model: Model::Sol,
+                    },
+                    state: flow_ethos::State::Asleep,
+                    past: flow_ethos::Past(vec![]),
+                    queue: flow_ethos::Queue(vec![]),
+                });
+                written += 1;
+            }
+            written
+        })
+    };
+    for _ in 0..200 {
+        assert!(store.configuration_snapshot().unwrap().is_some());
+    }
+    stop.store(true, Ordering::Release);
+    assert!(writer.join().unwrap() > 0);
+}

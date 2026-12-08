@@ -1,3 +1,15 @@
+# Flow 0.94.2: a configuration read is never refused for a write elsewhere
+
+The configuration is read table by table, and a commit anywhere in the store
+between those reads made the read answer that its view changed. Every reader
+then failed: a queued delivery among them, refused PersistenceRefused and left
+queued with nothing to retry it while its seat rested (the committer 4312cd's
+task 55z3, at 07:18:35). The read is now made again until one view holds every
+table, so the delivery goes once the write that crossed it has landed. Each
+store failure a delivery answers PersistenceRefused is now written to the
+journal with its cause and the step it stopped, since the refusal carries
+neither. The Matrix format is unchanged.
+
 # Flow 0.94.1: a visitor ended here is withdrawn when its address is next read
 
 A visitor's end can be recorded by this Nexus before it reads the visitor gone:

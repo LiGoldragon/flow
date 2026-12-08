@@ -109,6 +109,18 @@ pub struct DeliveryTarget {
     pub dry_typing_idempotency_key_option: Option<meta_signal_flow::TypingIdempotencyKey>,
 }
 
+/// A store failure under a delivery is answered PersistenceRefused, which
+/// carries no cause: the failure itself is written to the journal.
+trait JournalsStoreFailure {
+    fn journaled(&self, step: &str);
+}
+
+impl JournalsStoreFailure for crate::store::StoreError {
+    fn journaled(&self, step: &str) {
+        eprintln!("flow-nexus: a delivery's {step} was refused by the store: {self}");
+    }
+}
+
 /// Finds the live, routable flow a write is for.
 pub trait FindsDeliveryTarget {
     fn delivery_target(
@@ -127,7 +139,10 @@ impl FindsDeliveryTarget for RunningNexus {
         let node = match self.store.flow_node(flow_id) {
             Ok(Some(node)) => node,
             Ok(None) => return Err(TargetRefusal::UnknownFlow),
-            Err(_) => return Err(TargetRefusal::PersistenceRefused),
+            Err(error) => {
+                error.journaled("reading its flow row");
+                return Err(TargetRefusal::PersistenceRefused);
+            }
         };
         use crate::generated::memory::SeatStanding;
         use crate::store::current_seat::SeatDecision;
@@ -146,7 +161,10 @@ impl FindsDeliveryTarget for RunningNexus {
                     .is_some_and(|key| matches!(self.store.dry_claims(flow_id, key), Ok(true))) => {
             }
             Ok(SeatDecision::NoRecord) => return Err(TargetRefusal::Unconfirmed),
-            Err(_) => return Err(TargetRefusal::PersistenceRefused),
+            Err(error) => {
+                error.journaled("reading its seat");
+                return Err(TargetRefusal::PersistenceRefused);
+            }
         }
         // Which flow an Address receives as is read from the record its
         // launch writes at confirmation, never from a pending reap or
@@ -155,12 +173,18 @@ impl FindsDeliveryTarget for RunningNexus {
             Ok(Succession::Receiving | Succession::Unseated) => {}
             Ok(Succession::Superseded { by, .. }) => return Err(TargetRefusal::Superseded(by)),
             Ok(Succession::Unconfirmed) => return Err(TargetRefusal::Unconfirmed),
-            Err(_) => return Err(TargetRefusal::PersistenceRefused),
+            Err(error) => {
+                error.journaled("reading its succession");
+                return Err(TargetRefusal::PersistenceRefused);
+            }
         }
         let profile = self
             .store
             .delivery_configuration()
-            .map_err(|_| TargetRefusal::PersistenceRefused)?
+            .map_err(|error| {
+                error.journaled("reading the delivery configuration");
+                TargetRefusal::PersistenceRefused
+            })?
             .profile(&node.harness_kind);
         let HerdrRouteSelection::Available(route) = node.herdr_route_selection.clone() else {
             return Err(TargetRefusal::RouteUnavailable);
@@ -275,7 +299,8 @@ impl DeliversMessages for RunningNexus {
                 );
             }
             Ok(None) => {}
-            Err(_) => {
+            Err(error) => {
+                error.journaled("reading its delivery record");
                 return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
             }
         }
@@ -288,7 +313,10 @@ impl DeliversMessages for RunningNexus {
                 None => return Output::DeliveryRejected(DeliveryRejection::RouteUnavailable),
             },
             Ok(None) => None,
-            Err(_) => return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused),
+            Err(error) => {
+                error.journaled("reading its address");
+                return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
+            }
         };
         self.deliver_inner(request, lease.as_ref())
     }
@@ -428,7 +456,8 @@ impl DeliversUnderLease for RunningNexus {
                 );
             }
             Ok(None) => {}
-            Err(_) => {
+            Err(error) => {
+                error.journaled("reading its delivery record");
                 return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
             }
         }
@@ -440,7 +469,8 @@ impl DeliversUnderLease for RunningNexus {
         ) {
             Ok(None) => {}
             Ok(Some(_)) => return Output::DeliveryRejected(DeliveryRejection::RouteUnavailable),
-            Err(_) => {
+            Err(error) => {
+                error.journaled("reading its restart record");
                 return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
             }
         }
@@ -455,7 +485,10 @@ impl DeliversUnderLease for RunningNexus {
             &request.flow_id.0,
         ) {
             Ok(metaflow) => metaflow,
-            Err(_) => return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused),
+            Err(error) => {
+                error.journaled("reading its address");
+                return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
+            }
         };
         match (lease, metaflow) {
             (Some(_), None) => {
@@ -591,7 +624,10 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
                 herdr_pane_id: self.target.route.herdr_pane_id.clone(),
                 lease_step,
             })
-            .map_err(|_| DeliveryRejection::PersistenceRefused)
+            .map_err(|error| {
+                error.journaled("recording its lease step");
+                DeliveryRejection::PersistenceRefused
+            })
     }
 
     fn codex_receipt_subscription(&self) -> Option<CodexUserItemSubscription> {
@@ -813,13 +849,19 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
             {
                 Ok(true) => {}
                 Ok(false) => return Err(DeliveryRejection::RouteUnavailable),
-                Err(_) => return Err(DeliveryRejection::PersistenceRefused),
+                Err(error) => {
+                    error.journaled("acquiring its dry lease");
+                    return Err(DeliveryRejection::PersistenceRefused);
+                }
             }
         } else {
             self.nexus
                 .store
                 .record_lease_step(acquired)
-                .map_err(|_| DeliveryRejection::PersistenceRefused)?;
+                .map_err(|error| {
+                    error.journaled("recording its lease");
+                    DeliveryRejection::PersistenceRefused
+                })?;
         }
         let mut interrupt_witness = InterruptWitness::NotRequested;
         if hard && agent_state == AgentState::Working {

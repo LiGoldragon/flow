@@ -7620,7 +7620,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         Ok(catalog_era)
     }
 
+    /// The configuration is read table by table; a commit anywhere in the
+    /// store between those reads changes the view they were made in. The
+    /// reads are made again until one view holds them all, so no reader is
+    /// refused for a write elsewhere.
     fn meta_configuration_snapshot(
+        engine: &Engine,
+        tables: &MetaConfigurationTables,
+    ) -> Result<Option<ConfiguredFamilies>, StoreError> {
+        loop {
+            match Self::meta_configuration_view(engine, tables) {
+                Err(StoreError::ConfigurationReadViewChanged) => continue,
+                read => return read,
+            }
+        }
+    }
+
+    fn meta_configuration_view(
         engine: &Engine,
         tables: &MetaConfigurationTables,
     ) -> Result<Option<ConfiguredFamilies>, StoreError> {

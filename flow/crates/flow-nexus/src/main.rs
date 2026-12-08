@@ -8,8 +8,11 @@ use flow_nexus::store::recipient_retries::RetriesRecipients;
 use flow_nexus::{
     AnnouncesReadiness, OpensRunningNexus, Readiness, ReportsDisputedClaims, RunningNexus,
     ServesMeta, ServesOrdinary, StopsNexus, TerminationSignals, WatchesTerminationSignals,
-    launching::ReconcilesInterruptedLaunches, send_tool::ServesSendTool, store::StoreError,
-    store::delivery_retirement::SettlesRetiredDeliveries, waking::SleepsAndWakesSeats,
+    launching::{ReconcilesInterruptedLaunches, SweepsLaunchLeftovers},
+    send_tool::ServesSendTool,
+    store::StoreError,
+    store::delivery_retirement::SettlesRetiredDeliveries,
+    waking::SleepsAndWakesSeats,
 };
 use protos::{Compactable, Protosizable, ReaderBudget};
 use std::{
@@ -182,6 +185,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     nexus.reconcile_interrupted_launches();
+    nexus.sweep_launch_leftovers();
     if let Err(error) = Readiness::announce_ready() {
         eprintln!("flow-nexus: readiness not announced: {error}");
     }

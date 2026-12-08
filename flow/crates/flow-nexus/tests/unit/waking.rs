@@ -5120,6 +5120,69 @@ fn configure_launch_links(fixture: &NexusFixture, directory: &std::path::Path) {
         .unwrap();
 }
 
+/// A crash between a launch's link and its refusal left the link and the
+/// binding file: the next start's sweep takes both away, and leaves the link
+/// of a flow the Memory holds and another Nexus's link.
+#[test]
+fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_left() {
+    use crate::Dispatches;
+    use crate::launching::SweepsLaunchLeftovers;
+    use crate::socket_link::{DeclaresCodexSocketBinding, LinksOrdinarySocket};
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    let mut fixture = NexusFixture::new();
+    let recipient = address(Model::Astra);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Astra, State::Asleep, vec![], vec![]));
+    let setup = fixture.first_turn_send(recipient.clone());
+    let links = tempfile::tempdir().unwrap();
+    configure_launch_links(&fixture, links.path());
+    fs::write(setup.world.state.join("start-refused"), "").unwrap();
+    fs::write(setup.world.state.join("restart-world"), "").unwrap();
+    fs::remove_file(setup.world.state.join("first-call")).unwrap();
+    let response = fixture
+        .nexus
+        .dispatch(signal_flow::Input::StartProfile(setup.sender.clone()));
+    assert!(
+        matches!(
+            &response,
+            signal_flow::Output::StartRejected(signal_flow::StartRejection::HarnessSpawnRefused(_))
+        ),
+        "the start is refused: {response:?}"
+    );
+    // A flow this Nexus ran before, named in its seat's Past, is held.
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["2c3d4e"], vec![]));
+    let ordinary = fixture.nexus.herdr.ordinary_socket.clone();
+    let sockets = fixture.nexus.store.launch_sockets().unwrap();
+    let held = signal_flow::FlowId("2c3d4e".into());
+    // What the refused start would have left had it crashed before taking
+    // its leftovers away: its link and its bound binding file.
+    let dead = signal_flow::FlowId("0a1b2c".into());
+    let dead_link = sockets.publish_link(&dead, &ordinary).unwrap();
+    let dead_binding = sockets
+        .prepare_codex_binding()
+        .unwrap()
+        .unwrap()
+        .bind(FRESH_THREAD, &dead)
+        .unwrap();
+    let held_link = sockets.publish_link(&held, &ordinary).unwrap();
+    let other = links.path().join("other.sock");
+    let _other = std::os::unix::net::UnixListener::bind(&other).unwrap();
+    let foreign = sockets
+        .publish_link(&signal_flow::FlowId("3d4e5f".into()), &other)
+        .unwrap();
+    fixture.restarted();
+    fixture.nexus.sweep_launch_leftovers();
+    assert!(fs::symlink_metadata(&dead_link).is_err());
+    assert!(fs::symlink_metadata(&dead_binding).is_err());
+    assert_eq!(fs::read_link(&held_link).unwrap(), ordinary);
+    assert_eq!(fs::read_link(&foreign).unwrap(), other);
+}
+
 /// Herdr refuses the start: the launch is refused, and the thread it
 /// opened, named and idle, is accounted for and archived; no turn was
 /// ever started on it, and nothing was queued from it.

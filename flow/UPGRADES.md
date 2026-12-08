@@ -1,3 +1,17 @@
+# Flow 0.93.15: a crash in the middle of a refusal leaves no link behind
+
+At start, after the interrupted launches are reconciled and before anything is
+served, the Nexus sweeps its link directory: each link that is a symlink to its own
+ordinary socket and whose FlowId it no longer holds is removed, after the binding
+file naming that FlowId. A FlowId is held while the Memory names it: a flow's row in
+any lifecycle, a seat's Awake or Past, a Claude launch's reservation owner or held
+claim, or the claim of a Codex launch's opened thread whose cleanup is not complete.
+A Hold, or a held set that cannot be read whole, sweeps nothing. Another Nexus's
+link, and a binding file with no link of this Nexus's, stay. A refused launch now
+removes its binding file before its link, so a crash between them leaves the link,
+which the sweep finds. Before, a crash between a launch's link and its refusal left
+both for good. The Matrix format is unchanged.
+
 # Flow 0.93.14: a Codex thread's shell reaches the Nexus that started it
 
 A Codex thread's start configuration names how its shell reaches this Nexus, one

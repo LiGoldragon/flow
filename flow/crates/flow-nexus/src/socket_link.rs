@@ -453,6 +453,18 @@ impl RemembersLaunchLeftovers for LaunchLeftovers {
     }
 
     fn remove(&mut self, ordinary_socket: &Path) {
+        // The binding file goes before the link: a crash between them leaves
+        // the link, which names its Nexus and its FlowId, so the next start's
+        // sweep finds it; a binding file names neither.
+        if let Some(binding) = self.binding.take()
+            && let Err(error) = fs::remove_file(&binding)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!(
+                "flow-nexus: launch binding file {} not removed: {error}",
+                binding.display()
+            );
+        }
         if let Some(link) = self.link.take() {
             // Only a symlink to this Nexus's socket is this launch's own.
             let ours = fs::symlink_metadata(&link).is_ok_and(|metadata| metadata.is_symlink())
@@ -467,15 +479,85 @@ impl RemembersLaunchLeftovers for LaunchLeftovers {
                 );
             }
         }
-        if let Some(binding) = self.binding.take()
-            && let Err(error) = fs::remove_file(&binding)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            eprintln!(
-                "flow-nexus: launch binding file {} not removed: {error}",
-                binding.display()
-            );
+    }
+}
+
+/// What a crash left in the link directory: a launch that died between its
+/// link and its refusal leaves both behind. At start, before anything is
+/// served, each link that is a symlink to this Nexus's ordinary socket and
+/// whose FlowId this Nexus no longer holds is removed, after the binding
+/// file naming that FlowId. A binding file is known as this Nexus's only
+/// through its link: an empty one, or one whose link is gone or another
+/// Nexus's, stays.
+pub(crate) trait SweepsLinkDirectory {
+    /// The paths removed; nothing when no link directory is configured.
+    fn sweep_unheld(
+        &self,
+        ordinary_socket: &Path,
+        held: &std::collections::BTreeSet<String>,
+    ) -> io::Result<Vec<PathBuf>>;
+}
+
+impl SweepsLinkDirectory for LaunchSockets {
+    fn sweep_unheld(
+        &self,
+        ordinary_socket: &Path,
+        held: &std::collections::BTreeSet<String>,
+    ) -> io::Result<Vec<PathBuf>> {
+        let Some(directory) = &self.directory else {
+            return Ok(Vec::new());
+        };
+        let entries = match fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error),
+        };
+        let mut links = BTreeMap::new();
+        let mut bindings = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let metadata = fs::symlink_metadata(&path)?;
+            if metadata.is_symlink() {
+                if let Some(flow_id) = name.strip_suffix(".sock")
+                    && FlowId(flow_id.to_owned())
+                        .socket_link_in(directory)
+                        .as_ref()
+                        == Some(&path)
+                    && fs::read_link(&path).is_ok_and(|target| target == ordinary_socket)
+                {
+                    links.insert(flow_id.to_owned(), path);
+                }
+            } else if metadata.is_file()
+                && name.starts_with(".tmp")
+                && let Ok(text) = fs::read(&path)
+                && let Ok(pairs) = serde_json::from_slice::<Vec<(String, String)>>(&text)
+                && let [(_, flow_id)] = pairs.as_slice()
+            {
+                bindings.push((flow_id.clone(), path));
+            }
         }
+        let mut removed = Vec::new();
+        let mut remove = |path: PathBuf| match fs::remove_file(&path) {
+            Ok(()) => {
+                removed.push(path);
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+        };
+        for (flow_id, link) in links
+            .into_iter()
+            .filter(|(flow_id, _)| !held.contains(flow_id))
+        {
+            for (_, binding) in bindings.iter().filter(|(bound, _)| *bound == flow_id) {
+                remove(binding.clone())?;
+            }
+            remove(link)?;
+        }
+        Ok(removed)
     }
 }
 
@@ -601,6 +683,70 @@ mod tests {
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&fs::read(&view).unwrap()).unwrap(),
             serde_json::json!([[native, "019ad2f"]])
+        );
+    }
+
+    #[test]
+    fn the_start_sweep_takes_away_only_unheld_links_to_this_nexus_and_their_bindings() {
+        let root = tempfile::tempdir().unwrap();
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            mcp: Some(root.path().join("flow-mcp")),
+            fixed_mcp: None,
+        };
+        let ordinary = root.path().join("flow.sock");
+        let _listener = UnixListener::bind(&ordinary).unwrap();
+        let other = root.path().join("other.sock");
+        let _other = UnixListener::bind(&other).unwrap();
+        let link = |flow_id: &str, target: &Path| {
+            links.publish_link(&FlowId(flow_id.into()), target).unwrap()
+        };
+        let bound = |flow_id: &str| {
+            links
+                .prepare_codex_binding()
+                .unwrap()
+                .unwrap()
+                .bind("thread", &FlowId(flow_id.into()))
+                .unwrap()
+        };
+        // A crash between the link and the refusal left both.
+        let dead = link("0a1b2c", &ordinary);
+        let dead_binding = bound("0a1b2c");
+        // A Claude launch's link has no binding.
+        let dead_claude = link("1b2c3d", &ordinary);
+        // A held flow keeps its link and binding.
+        let live = link("2c3d4e", &ordinary);
+        let live_binding = bound("2c3d4e");
+        // Another Nexus's link, and a binding whose link is not this
+        // Nexus's, are never taken.
+        let foreign = link("3d4e5f", &other);
+        let foreign_binding = bound("3d4e5f");
+        // A binding before its thread was bound names nothing.
+        let unbound = links.prepare_codex_binding().unwrap().unwrap();
+        let (_, unbound) = unbound.view.keep().unwrap();
+        // A retarget's staging directory is no binding.
+        let staging = tempfile::Builder::new().tempdir_in(root.path()).unwrap();
+        let held = ["2c3d4e".to_owned()].into_iter().collect();
+        let mut removed = links.sweep_unheld(&ordinary, &held).unwrap();
+        removed.sort();
+        let mut expected = vec![dead.clone(), dead_binding.clone(), dead_claude.clone()];
+        expected.sort();
+        assert_eq!(removed, expected);
+        for gone in [&dead, &dead_binding, &dead_claude] {
+            assert!(fs::symlink_metadata(gone).is_err(), "{}", gone.display());
+        }
+        for kept in [&live, &live_binding, &foreign, &foreign_binding, &unbound] {
+            assert!(fs::symlink_metadata(kept).is_ok(), "{}", kept.display());
+        }
+        assert!(staging.path().is_dir());
+        // Swept again, nothing is left to take.
+        assert!(links.sweep_unheld(&ordinary, &held).unwrap().is_empty());
+        // No link directory: nothing is swept.
+        assert!(
+            LaunchSockets::default()
+                .sweep_unheld(&ordinary, &held)
+                .unwrap()
+                .is_empty()
         );
     }
 

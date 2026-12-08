@@ -2287,6 +2287,101 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
     }
 }
 
+/// A crash between a launch's link and its refusal leaves the link, and a
+/// Codex launch's binding file, in the link directory. At start, after the
+/// interrupted launches are reconciled and before anything is served, each
+/// link to this Nexus's socket whose FlowId it no longer holds goes, with its
+/// binding file. A FlowId is held while the Memory names it: a flow's row in
+/// any lifecycle, a seat's Awake or Past, a Claude launch's reservation owner
+/// or held claim, or the claim of a Codex launch's opened thread whose
+/// cleanup is not complete, on which a harness may still run. A Hold, or a
+/// held set that cannot be read whole, sweeps nothing.
+pub trait SweepsLaunchLeftovers {
+    fn sweep_launch_leftovers(&self);
+}
+
+trait NamesHeldFlowIds {
+    fn held_flow_ids(&self) -> Result<std::collections::BTreeSet<String>, String>;
+}
+
+impl NamesHeldFlowIds for RunningNexus {
+    fn held_flow_ids(&self) -> Result<std::collections::BTreeSet<String>, String> {
+        use crate::herdr::FindsExistingClaim;
+        use crate::store::ReadsFlowRows;
+        use crate::store::launch_reservation_owner::{
+            ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
+        };
+        use crate::store::opened_thread::RecordsOpenedThreads;
+        let text = |error: StoreError| error.to_string();
+        let mut held = std::collections::BTreeSet::new();
+        for node in self.store.flow_nodes().map_err(text)? {
+            held.insert(node.flow_id.0);
+        }
+        for seat in self.store.list_metaflows().map_err(text)? {
+            if let flow_ethos::State::Awake(flow_id) = seat.state {
+                held.insert(flow_id.0);
+            }
+            held.extend(seat.past.0.into_iter().map(|flow_id| flow_id.0));
+        }
+        for request in self.store.launch_claim_requests().map_err(text)? {
+            if let Some(owner) = self.store.reservation_for_launch(&request).map_err(text)? {
+                held.insert(owner.flow_id.0);
+            }
+            if let Some(claim) = self.store.launch_claim(&request).map_err(text)?
+                && let ClaimAttemptPhase::Held(flow_id) | ClaimAttemptPhase::Returning(flow_id) =
+                    claim.phase
+            {
+                held.insert(flow_id.0);
+            }
+        }
+        for opened in self.store.opened_threads().map_err(text)? {
+            let cleaned = self
+                .store
+                .launch_cleanup(&opened.launch_request_id.0)
+                .map_err(text)?
+                .is_some_and(|cleanup| cleanup.is_complete());
+            if !cleaned
+                && let Some((flow_id, _)) = self
+                    .herdr
+                    .existing_claim(&opened.native_session_id.0)
+                    .map_err(|error| error.to_string())?
+            {
+                held.insert(flow_id.0);
+            }
+        }
+        Ok(held)
+    }
+}
+
+impl SweepsLaunchLeftovers for RunningNexus {
+    fn sweep_launch_leftovers(&self) {
+        use crate::generated::overriding::HeedsOverrides;
+        use crate::socket_link::SweepsLinkDirectory;
+        use crate::store::socket_links::ConfiguresSocketLinks;
+        if self.held() {
+            return;
+        }
+        let swept = self
+            .store
+            .launch_sockets()
+            .map_err(|error| error.to_string())
+            .and_then(|sockets| {
+                let held = self.held_flow_ids()?;
+                sockets
+                    .sweep_unheld(&self.herdr.ordinary_socket, &held)
+                    .map_err(|error| error.to_string())
+            });
+        match swept {
+            Ok(removed) => {
+                for path in removed {
+                    eprintln!("flow-nexus: removed the leftover {}", path.display());
+                }
+            }
+            Err(error) => eprintln!("flow-nexus: the link directory was not swept: {error}"),
+        }
+    }
+}
+
 /// What taking down a refused launch came to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchTeardown {

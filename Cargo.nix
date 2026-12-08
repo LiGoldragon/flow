@@ -1169,7 +1169,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.93.14";
+        version = "0.93.15";
         edition = "2024";
         crateBin = [
           {
@@ -1254,7 +1254,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.93.14";
+        version = "0.93.15";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1452,7 +1452,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.93.14";
+        version = "0.93.15";
         edition = "2024";
         crateBin = [
           {
@@ -1528,7 +1528,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.93.14";
+        version = "0.93.15";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-native; };
         libName = "flow_native";
@@ -1542,7 +1542,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.93.14";
+        version = "0.93.15";
         edition = "2024";
         crateBin = [
           {
@@ -1758,7 +1758,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.93.14";
+        version = "0.93.15";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-place; };
         libName = "flow_place";

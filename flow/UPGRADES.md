@@ -1,3 +1,14 @@
+# Flow 0.93.11: a thread's shell `flow` reaches the Nexus that launched it
+
+The `flow` CLI takes its ordinary socket from FLOW_SOCKET when that variable is set
+and not empty, and reads no place configuration then. Next gives every thread it
+launches FLOW_SOCKET, the flow's own socket link, and puts the directory of its own
+executable, where its `flow` lies, first on the thread's PATH: a Claude thread
+through the line typed into its pane before the harness, a Codex thread through the
+shell environment of its thread on the app-server, whose PATH is the app-server's own
+after that directory. A `flow` command in a thread's shell so reaches Next whatever
+else is on PATH. The Matrix format is unchanged.
+
 # Flow 0.93.10: a withdrawn visitor's link goes with it
 
 When Next withdraws a visitor whose process is gone, it removes the visitor's own

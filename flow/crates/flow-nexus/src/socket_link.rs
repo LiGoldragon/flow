@@ -170,6 +170,40 @@ impl LinksOrdinarySocket for LaunchSockets {
     }
 }
 
+/// The path a flow's shell commands connect to as `FLOW_SOCKET`.
+pub(crate) trait NamesShellSocket {
+    /// The flow's link when a link directory is configured, else the
+    /// ordinary socket itself, as `publish_link` answers.
+    fn shell_socket(&self, flow_id: &FlowId, ordinary: &Path) -> PathBuf;
+}
+
+impl NamesShellSocket for LaunchSockets {
+    fn shell_socket(&self, flow_id: &FlowId, ordinary: &Path) -> PathBuf {
+        self.directory
+            .as_deref()
+            .and_then(|directory| flow_id.socket_link_in(directory))
+            .unwrap_or_else(|| ordinary.to_owned())
+    }
+}
+
+/// This Nexus as its own executable names it: the directory beside the
+/// daemon, which holds the `flow` CLI built from the same source.
+pub(crate) struct NexusExecutable;
+
+pub(crate) trait NamesFlowCliDirectory {
+    /// The parent of this process's executable, read at run time; none when
+    /// the operating system does not name it.
+    fn flow_cli_directory(&self) -> Option<PathBuf>;
+}
+
+impl NamesFlowCliDirectory for NexusExecutable {
+    fn flow_cli_directory(&self) -> Option<PathBuf> {
+        std::env::current_exe()
+            .ok()
+            .and_then(|executable| executable.parent().map(Path::to_owned))
+    }
+}
+
 /// The observed stable path and its target. This is a snapshot, not an
 /// interprocess lease: a different Nexus may still have effects in flight.
 #[derive(Debug, PartialEq, Eq)]

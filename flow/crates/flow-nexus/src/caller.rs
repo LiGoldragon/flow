@@ -103,8 +103,8 @@ pub trait ReadsProcess: Sized {
     fn listening_sockets(&self) -> Vec<PathBuf>;
 }
 
-/// One `HERDR_*` mark in a process's environment.
-trait ReadsEnvironmentMark {
+/// One named variable in a process's environment, as it started.
+pub(crate) trait ReadsEnvironmentMark {
     fn environment_mark(&self, name: &str) -> Option<String>;
 }
 

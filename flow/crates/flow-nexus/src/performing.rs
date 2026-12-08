@@ -688,6 +688,12 @@ impl ReportsSpawnEvidence for RunningNexus {
                                 .and_then(|adapter| {
                                     self.leaving_out_codex_features(adapter, &composed_launch)
                                 })
+                                .map(|adapter| {
+                                    self.reaching_nexus_from_codex_shell(
+                                        adapter,
+                                        &prompt_delivery_intent.flow_id,
+                                    )
+                                })
                                 .map_err(|_| Failed_Data::CodexRefused)
                                 .and_then(|adapter| {
                                     adapter
@@ -1601,6 +1607,39 @@ impl LeavesOutCodexFeatures for RunningNexus {
                 )
             })
             .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))
+    }
+}
+
+/// A Codex flow's shell commands reach this Nexus: the adapter that
+/// configures the flow's thread is given the socket they connect to.
+pub(crate) trait ReachesNexusFromCodexShell {
+    fn reaching_nexus_from_codex_shell(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+        flow_id: &signal_flow::FlowId,
+    ) -> crate::codex::CodexAdapter;
+}
+
+impl ReachesNexusFromCodexShell for RunningNexus {
+    /// The flow's link when a link directory is configured; with none, or
+    /// when the settings cannot be read, this Nexus's ordinary socket.
+    fn reaching_nexus_from_codex_shell(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+        flow_id: &signal_flow::FlowId,
+    ) -> crate::codex::CodexAdapter {
+        use crate::codex::ReachesNexusFromShell as _;
+        use crate::socket_link::NamesShellSocket as _;
+        use crate::store::socket_links::ConfiguresSocketLinks as _;
+        match self.store.launch_sockets() {
+            Ok(sockets) => {
+                adapter.shelling_to(sockets.shell_socket(flow_id, &self.herdr.ordinary_socket))
+            }
+            Err(error) => {
+                eprintln!("flow-nexus: cannot read launch socket settings: {error}");
+                adapter.shelling_to(self.herdr.ordinary_socket.clone())
+            }
+        }
     }
 }
 

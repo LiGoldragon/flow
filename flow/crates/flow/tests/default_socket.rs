@@ -3,7 +3,9 @@
 //! `$XDG_CONFIG_HOME/nexus/flow-nexus.datom`; the place itself is read from
 //! that place's place file, `$XDG_CONFIG_HOME/nexus/<place>/flow-nexus.signal`,
 //! and the CLI reaches the ordinary socket in the Runtime that file holds and
-//! no other, whatever else the environment names, `XDG_RUNTIME_DIR` included.
+//! no other, whatever else the environment names, `XDG_RUNTIME_DIR` included,
+//! unless `FLOW_SOCKET` is set and not empty: that path is then the ordinary
+//! socket and the place configuration is not read.
 //! With no place file it is refused, naming the file.
 use std::{
     io::{Read, Write},
@@ -34,12 +36,11 @@ fn write_place_file(configuration_home: &Path, place_name: &str, runtime: &Path)
         .expect("the place file is written");
 }
 
-fn client(runtime: &Path, configuration_home: &Path, other: &Path, arguments: &[&str]) -> Output {
+fn client(runtime: &Path, configuration_home: &Path, arguments: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_flow"))
         .env_clear()
         .env("XDG_RUNTIME_DIR", runtime)
         .env("XDG_CONFIG_HOME", configuration_home)
-        .env("FLOW_SOCKET", other)
         .args(arguments)
         .output()
         .expect("client runs")
@@ -96,12 +97,7 @@ fn observe_client_case(reply_bytes: Vec<u8>) -> Output {
         );
         peer.write_all(&reply_bytes).unwrap();
     });
-    let output = client(
-        runtime.path(),
-        configuration.path(),
-        &runtime.path().join("unused.sock"),
-        &["Observe.Metaflows"],
-    );
+    let output = client(runtime.path(), configuration.path(), &["Observe.Metaflows"]);
     server.join().unwrap();
     output
 }
@@ -169,7 +165,7 @@ fn the_client_reaches_only_the_socket_of_the_place_its_configuration_names() {
             .and_then(|_| peer.write_all(&reply))
             .expect("reply written");
     });
-    let output = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
+    let output = client(runtime.path(), configuration.path(), &["Metaflows"]);
     assert!(output.status.success(), "{output:?}");
     answering.join().expect("selected fixture answered");
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Listed.[]");
@@ -177,7 +173,7 @@ fn the_client_reaches_only_the_socket_of_the_place_its_configuration_names() {
     // A place typed before the datom is a second argument, and refused:
     // no place is ever typed, and nothing is sent anywhere.
     for typed in [&["main", "Metaflows"][..], &["next", "Metaflows"][..]] {
-        let refused = client(runtime.path(), configuration.path(), &other, typed);
+        let refused = client(runtime.path(), configuration.path(), typed);
         assert_eq!(refused.status.code(), Some(2), "{typed:?}: {refused:?}");
         assert!(
             String::from_utf8_lossy(&refused.stderr).starts_with("usage: flow '"),
@@ -205,9 +201,8 @@ fn a_missing_configuration_is_refused_naming_its_path() {
     main_listener
         .set_nonblocking(true)
         .expect("nonblocking fixture");
-    let other = runtime.path().join("other.sock");
     let path = configuration.path().join("nexus/flow-nexus.datom");
-    let refused = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
+    let refused = client(runtime.path(), configuration.path(), &["Metaflows"]);
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
@@ -235,7 +230,7 @@ fn a_missing_configuration_is_refused_naming_its_path() {
     // A configuration naming no place is refused, naming the file too.
     std::fs::create_dir_all(path.parent().expect("nexus directory")).expect("nexus directory");
     std::fs::write(&path, "{ «../main» }\n").expect("an invalid configuration");
-    let refused = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
+    let refused = client(runtime.path(), configuration.path(), &["Metaflows"]);
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
@@ -272,9 +267,8 @@ fn a_missing_place_file_is_refused_naming_it_and_the_default_runtime_is_not_trie
     default_listener
         .set_nonblocking(true)
         .expect("nonblocking fixture");
-    let other = runtime.path().join("other.sock");
     let file = configuration.path().join("nexus/main/flow-nexus.signal");
-    let refused = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
+    let refused = client(runtime.path(), configuration.path(), &["Metaflows"]);
     assert_eq!(refused.status.code(), Some(2), "{refused:?}");
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(
@@ -318,7 +312,6 @@ fn the_flow_cli_stops_at_a_refused_greeting() {
     std::fs::create_dir_all(&main).expect("the place's runtime directory");
     write_place_file(configuration.path(), "main", &main);
     let listener = UnixListener::bind(main.join("flow.sock")).expect("fixture binds");
-    let other = runtime.path().join("other.sock");
     let refusing = std::thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("the client connects");
         assert!(answer_greeting(&mut peer, false));
@@ -327,7 +320,7 @@ fn the_flow_cli_stops_at_a_refused_greeting() {
         peer.read_to_end(&mut rest).expect("the client closes");
         rest
     });
-    let output = client(runtime.path(), configuration.path(), &other, &["Metaflows"]);
+    let output = client(runtime.path(), configuration.path(), &["Metaflows"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("ordinary greeting refused"),
@@ -355,7 +348,6 @@ fn close_request_round_trips_through_the_cli() {
     std::fs::create_dir_all(&main).expect("the place's runtime directory");
     write_place_file(configuration.path(), "main", &main);
     let listener = UnixListener::bind(main.join("flow.sock")).expect("fixture binds");
-    let other = runtime.path().join("other.sock");
     let answering = std::thread::spawn(move || {
         let (mut peer, _) = listener.accept().expect("the client connects");
         assert!(answer_greeting(&mut peer, true), "the client greets first");
@@ -374,12 +366,7 @@ fn close_request_round_trips_through_the_cli() {
             .expect("reply written");
         query
     });
-    let output = client(
-        runtime.path(),
-        configuration.path(),
-        &other,
-        &["CloseRequest.k7ph"],
-    );
+    let output = client(runtime.path(), configuration.path(), &["CloseRequest.k7ph"]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         answering.join().expect("fixture answered"),
@@ -455,7 +442,6 @@ fn send_several_round_trips_through_the_cli() {
     let result = client(
         root.path(),
         &config,
-        &root.path().join("unused.sock"),
         &[
             "SendSeveral.[ ToOne.{ { Mind target Sol } Notice.«first» } ToSeveral.{ [ { Mind absent Sol } { Mind BadTopic Sol } ] Notice.«second» } ]",
         ],
@@ -584,7 +570,7 @@ fn the_configured_endpoint_is_the_only_place_used() {
                     Some(Output::Current(Current::Awake(FlowId("old456".into())))),
                 )
             });
-            let observed = client(root.path(), &config, &old_socket, &[datom]);
+            let observed = client(root.path(), &config, &[datom]);
             done.store(true, Ordering::Release);
             (observed, local.join().unwrap(), old.join().unwrap())
         });
@@ -601,4 +587,67 @@ fn the_configured_endpoint_is_the_only_place_used() {
         assert_eq!(local_calls, [request]);
         assert!(old_calls.is_empty());
     }
+}
+
+/// `FLOW_SOCKET`, set and not empty, is the ordinary socket the client
+/// connects to, and the place configuration is not read: the process has no
+/// configuration home and its HOME holds none, while a decoy place listens
+/// under XDG_RUNTIME_DIR. Empty, it names nothing and the place decides.
+#[test]
+fn a_flow_socket_in_the_environment_is_the_ordinary_socket() {
+    let runtime = tempfile::tempdir().expect("temporary runtime directory");
+    let home = tempfile::tempdir().expect("temporary home");
+    let decoy = runtime.path().join("nexus/main");
+    std::fs::create_dir_all(&decoy).expect("the decoy place's runtime directory");
+    let decoy_listener = UnixListener::bind(decoy.join("flow.sock")).expect("decoy binds");
+    decoy_listener
+        .set_nonblocking(true)
+        .expect("nonblocking fixture");
+    let link = runtime.path().join("link.sock");
+    let listener = UnixListener::bind(&link).expect("the named socket binds");
+    let answering = std::thread::spawn(move || {
+        let (mut peer, _) = listener.accept().expect("the client connects");
+        assert!(answer_greeting(&mut peer, true), "the client greets first");
+        let mut length = [0; 4];
+        peer.read_exact(&mut length).expect("query length");
+        let mut query = vec![0; u32::from_be_bytes(length) as usize];
+        peer.read_exact(&mut query).expect("query");
+        let reply = rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Output::Listed(vec![]))
+            .expect("reply encodes");
+        peer.write_all(&(reply.len() as u32).to_be_bytes())
+            .and_then(|_| peer.write_all(&reply))
+            .expect("reply written");
+    });
+    let output = Command::new(env!("CARGO_BIN_EXE_flow"))
+        .env_clear()
+        .env("XDG_RUNTIME_DIR", runtime.path())
+        .env("HOME", home.path())
+        .env("FLOW_SOCKET", &link)
+        .arg("Metaflows")
+        .output()
+        .expect("client runs");
+    assert!(output.status.success(), "{output:?}");
+    answering.join().expect("the named socket answered");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "Listed.[]");
+
+    let empty = Command::new(env!("CARGO_BIN_EXE_flow"))
+        .env_clear()
+        .env("XDG_RUNTIME_DIR", runtime.path())
+        .env("HOME", home.path())
+        .env("FLOW_SOCKET", "")
+        .arg("Metaflows")
+        .output()
+        .expect("client runs");
+    assert_eq!(empty.status.code(), Some(2), "{empty:?}");
+    assert!(
+        String::from_utf8_lossy(&empty.stderr).starts_with("Missing."),
+        "{empty:?}"
+    );
+    assert_eq!(
+        decoy_listener
+            .accept()
+            .expect_err("the decoy place is not reached")
+            .kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }

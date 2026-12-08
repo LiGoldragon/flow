@@ -53,10 +53,15 @@ Emission
                         ReadAgent.{ HerdrPaneId OutputSource LineCount }
                         PromptAgent.{ HerdrPaneId PromptText.String Option<AgentWait> } ]
   ; Claude's environment, the shell line typed into a pane before its
-  ; harness runs: the Flow ID Reserve gave the launch, if any, the parts its
-  ; lean start leaves out by environment, and the marker the line prints
-  ; once it has run.
-  ClaudeEnvironment.{ Option<FlowId> LeanStart ReadinessMarker.String }
+  ; harness runs: the Flow ID Reserve gave the launch, if any, how the
+  ; harness's shell reaches this Nexus, the parts its lean start leaves out
+  ; by environment, and the marker the line prints once it has run.
+  ClaudeEnvironment.{ Option<FlowId> Option<FlowShell> LeanStart ReadinessMarker.String }
+  ; How a flow's shell commands reach this Nexus: the socket a `flow` there
+  ; connects to, and the directory of the `flow` CLI built with this Nexus,
+  ; put first on the shell's PATH when its path can be read.
+  FlowShell.{ FlowSocketPath.String Option<FlowCliDirectory> }
+  FlowCliDirectory.String
   ; Which of a pane's output a read or a wait looks at.
   OutputSource.[ Visible RecentUnwrapped ]
   LineCount.Integer

@@ -4,7 +4,7 @@ use flow::written_before::{CallsAt, FlowCall, ReadsFlowInput};
 use flow_ethos::place::{NamesPlaceSockets, PlaceSockets};
 use flow_place::{CliEnvironment, ReadsCliEnvironment, ResolvesCliPlace};
 use protos::ReaderBudget;
-use std::env;
+use std::{env, ffi::OsString, path::PathBuf};
 
 /// The CLI is `flow '<Input>'`: the component's name, taking the datom
 /// and nothing else. The place name is its configuration's,
@@ -12,19 +12,56 @@ use std::env;
 /// place's place file, `$XDG_CONFIG_HOME/nexus/<place>/flow-nexus.signal`, the
 /// file the Nexus reads, and the ordinary socket lies in the Runtime it holds.
 /// With no place file the CLI is refused, naming it; no place is typed.
+/// When `FLOW_SOCKET` is set and not empty, that path is the ordinary socket
+/// instead, and the place configuration is not read.
 trait ParsesFlowCommand {
     fn parse_command(
         &self,
         arguments: impl Iterator<Item = String>,
-        place: &dyn ResolvesCliPlace,
+        socket: &dyn ResolvesOrdinarySocket,
     ) -> Result<FlowCall, String>;
+}
+
+/// The ordinary socket a CLI call connects to.
+trait ResolvesOrdinarySocket {
+    fn ordinary_socket(&self) -> Result<PathBuf, String>;
+}
+
+/// What the process names of its ordinary socket: `FLOW_SOCKET` when set and
+/// not empty, else the place its configuration names.
+struct ProcessSocket {
+    socket: Option<OsString>,
+    place: CliEnvironment,
+}
+
+trait ReadsProcessSocket {
+    /// `FLOW_SOCKET`, `XDG_CONFIG_HOME` and `HOME` of this process.
+    fn of_process() -> Self;
+}
+
+impl ReadsProcessSocket for ProcessSocket {
+    fn of_process() -> Self {
+        Self {
+            socket: env::var_os("FLOW_SOCKET"),
+            place: CliEnvironment::of_process(),
+        }
+    }
+}
+
+impl ResolvesOrdinarySocket for ProcessSocket {
+    fn ordinary_socket(&self) -> Result<PathBuf, String> {
+        match &self.socket {
+            Some(socket) if !socket.is_empty() => Ok(PathBuf::from(socket)),
+            _ => Ok(PlaceSockets::ordinary_in(&self.place.place_runtime()?)),
+        }
+    }
 }
 
 impl ParsesFlowCommand for FlowClient {
     fn parse_command(
         &self,
         mut arguments: impl Iterator<Item = String>,
-        place: &dyn ResolvesCliPlace,
+        socket: &dyn ResolvesOrdinarySocket,
     ) -> Result<FlowCall, String> {
         let usage = || {
             "usage: flow '<one inline Input datom>'; the place is the one $XDG_CONFIG_HOME/nexus/flow-nexus.datom names, read from its place file".to_owned()
@@ -32,7 +69,7 @@ impl ParsesFlowCommand for FlowClient {
         let (Some(value), None) = (arguments.next(), arguments.next()) else {
             return Err(usage());
         };
-        let runtime = place.place_runtime()?;
+        let socket = socket.ordinary_socket()?;
         let mut budget = Budget {
             remaining: 65_536,
             reader: ReaderBudget::try_from(65_536).expect("a constant reader budget"),
@@ -41,9 +78,7 @@ impl ParsesFlowCommand for FlowClient {
         };
         let query = value.flow_input(&mut budget)?;
         Ok(query.call_at(flow_ethos::OrdinarySocketPath(
-            PlaceSockets::ordinary_in(&runtime)
-                .to_string_lossy()
-                .into_owned(),
+            socket.to_string_lossy().into_owned(),
         )))
     }
 }
@@ -72,7 +107,7 @@ fn main() {
     }
     let client = FlowClient;
     match client
-        .parse_command(arguments.into_iter(), &CliEnvironment::of_process())
+        .parse_command(arguments.into_iter(), &ProcessSocket::of_process())
         .and_then(|call| match call {
             FlowCall::Current(invocation) => client.call(&invocation, &mut |reply| {
                 println!("{}", client.textualize_reply(&reply))
@@ -127,11 +162,12 @@ mod tests {
     /// The place a test's configuration names, read from no file.
     struct FixedPlace;
 
-    impl flow_place::ResolvesCliPlace for FixedPlace {
-        fn place_runtime(&self) -> Result<std::path::PathBuf, String> {
-            Ok("/run/user/test/nexus/main".into())
+    impl super::ResolvesOrdinarySocket for FixedPlace {
+        fn ordinary_socket(&self) -> Result<std::path::PathBuf, String> {
+            Ok("/run/user/test/nexus/main/flow.sock".into())
         }
     }
+    use super::{ProcessSocket, ResolvesOrdinarySocket};
     use signal_flow::{
         Address, Aspect, Input, Model, ObserveSelection, Output, SendableRequest, Target,
         TargetedRequest,
@@ -142,6 +178,31 @@ mod tests {
             aspect: Aspect::Mind,
             topic: flow_ethos::Topic("core".into()),
             model: Model::Sol,
+        }
+    }
+
+    #[test]
+    fn a_flow_socket_that_is_set_and_not_empty_is_the_ordinary_socket() {
+        let place = flow_place::CliEnvironment {
+            configuration_home: Some("/nonexistent/configuration".into()),
+            home: None,
+        };
+        let named = ProcessSocket {
+            socket: Some("/run/user/test/links/5a4d0b.sock".into()),
+            place: place.clone(),
+        };
+        assert_eq!(
+            named.ordinary_socket(),
+            Ok("/run/user/test/links/5a4d0b.sock".into())
+        );
+        for unnamed in [None, Some(std::ffi::OsString::new())] {
+            let refused = ProcessSocket {
+                socket: unnamed,
+                place: place.clone(),
+            }
+            .ordinary_socket()
+            .expect_err("the place configuration decides and holds nothing");
+            assert!(refused.contains("/nonexistent/configuration"), "{refused}");
         }
     }
 

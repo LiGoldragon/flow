@@ -237,7 +237,9 @@ pub(crate) trait SpeaksShell {
 }
 
 /// Claude's environment line removes inherited Claude identity and, when
-/// Reserve gave the launch a FlowId, exports it as FLOW_ID; it exports each
+/// Reserve gave the launch a FlowId, exports it as FLOW_ID and how its shell
+/// reaches this Nexus, FLOW_SOCKET and the directory of this Nexus's `flow`
+/// first on PATH; it exports each
 /// variable the lean start sets, then prints its marker. The hook's typed
 /// configuration in Claude's flag settings carries the Nexus socket
 /// separately.
@@ -250,6 +252,26 @@ impl SpeaksShell for ClaudeEnvironment {
             .as_ref()
             .map(|flow_id| format!(" && export FLOW_ID={}", flow_id.0))
             .unwrap_or_default();
+        // The shell commands of the thread reach this Nexus whatever else is
+        // on its PATH: `flow` reads FLOW_SOCKET, and the directory holding
+        // this Nexus's own `flow` goes first, `$PATH` left to the shell.
+        let flow_shell = self
+            .flow_shell_option
+            .as_ref()
+            .map(|shell| {
+                let directory = shell
+                    .flow_cli_directory_option
+                    .as_ref()
+                    .map(|directory| {
+                        format!(" && export PATH={}:\"$PATH\"", directory.0.shell_quoted())
+                    })
+                    .unwrap_or_default();
+                format!(
+                    " && export FLOW_SOCKET={}{directory}",
+                    shell.flow_socket_path.0.shell_quoted()
+                )
+            })
+            .unwrap_or_default();
         let leave_outs = self
             .lean_start
             .environment()
@@ -257,7 +279,7 @@ impl SpeaksShell for ClaudeEnvironment {
             .map(|variable| format!(" && export {}", variable.shell_quoted()))
             .collect::<String>();
         format!(
-            "unset {}{flow_id}{leave_outs} && printf 'FLOW_CLAUDE_ENV_READY_%s\\n' {}",
+            "unset {}{flow_id}{flow_shell}{leave_outs} && printf 'FLOW_CLAUDE_ENV_READY_%s\\n' {}",
             <HerdrCli as PreparesClaudePane>::CLAUDE_INHERITED_ENVIRONMENT.join(" "),
             self.readiness_marker.0
         )

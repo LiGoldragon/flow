@@ -172,6 +172,26 @@ pub struct CodexAdapter {
     /// declaration, each as the harness spells it; none until
     /// `leaving_out` names them.
     pub codex_settings: Vec<flow_ethos::Setting_Data>,
+    /// The socket the shell commands of the thread it configures connect to
+    /// as `FLOW_SOCKET`: the flow's link, as this Nexus publishes it; none
+    /// until `shelling_to` names it.
+    pub shell_socket: Option<PathBuf>,
+}
+
+/// An adapter whose configured threads reach this Nexus from their shells.
+pub trait ReachesNexusFromShell: Sized {
+    /// This adapter, setting `FLOW_SOCKET` to the socket given in the
+    /// environment of the shell commands of the threads it configures.
+    fn shelling_to(self, shell_socket: PathBuf) -> Self;
+}
+
+impl ReachesNexusFromShell for CodexAdapter {
+    fn shelling_to(self, shell_socket: PathBuf) -> Self {
+        Self {
+            shell_socket: Some(shell_socket),
+            ..self
+        }
+    }
 }
 
 /// An adapter that opens and configures threads without some features.
@@ -371,6 +391,7 @@ impl SelectsCodexEndpoint for CodexEndpoints {
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
             codex_settings: Vec::new(),
+            shell_socket: None,
         }
     }
 }
@@ -1211,6 +1232,65 @@ impl LocatesFlowDirectory for CodexAdapter {
     }
 }
 
+/// What the shell commands of a thread are given so that `flow` there
+/// reaches this Nexus: the shared app-server runs them, so the thread's own
+/// `shell_environment_policy.set` is the one place that carries it.
+trait NamesShellReach {
+    /// The PATH of the process listening on this adapter's socket, the
+    /// app-server, as it started; none when that process or its environment
+    /// cannot be read.
+    fn app_server_path(&self) -> Option<String>;
+    /// `FLOW_SOCKET`, and `PATH` as the directory of this Nexus's own
+    /// executable followed by the app-server's PATH; empty when no socket is
+    /// named. A PATH that cannot be composed is left out and one line says so.
+    fn shell_reach(&self) -> serde_json::Map<String, serde_json::Value>;
+}
+
+impl NamesShellReach for CodexAdapter {
+    fn app_server_path(&self) -> Option<String> {
+        use crate::caller::{IdentifiesPeer, ReadsEnvironmentMark};
+        std::os::unix::net::UnixStream::connect(&self.socket)
+            .ok()?
+            .peer_process()?
+            .environment_mark("PATH")
+    }
+
+    fn shell_reach(&self) -> serde_json::Map<String, serde_json::Value> {
+        use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
+        let mut reach = serde_json::Map::new();
+        let Some(socket) = &self.shell_socket else {
+            return reach;
+        };
+        reach.insert(
+            "FLOW_SOCKET".into(),
+            socket.to_string_lossy().into_owned().into(),
+        );
+        match (NexusExecutable.flow_cli_directory(), self.app_server_path()) {
+            (Some(directory), Some(path)) => {
+                reach.insert(
+                    "PATH".into(),
+                    format!("{}:{path}", directory.to_string_lossy()).into(),
+                );
+            }
+            (directory, path) => eprintln!(
+                "flow-nexus: the shell PATH of a Codex thread is left as it is: \
+                 the Nexus's executable directory is {}, the app-server's PATH is {}",
+                if directory.is_some() {
+                    "known"
+                } else {
+                    "unknown"
+                },
+                if path.is_some() {
+                    "known"
+                } else {
+                    "unreadable"
+                },
+            ),
+        }
+        reach
+    }
+}
+
 trait OpensBoundCodexSession {
     fn initialize_bound_session(&self) -> Result<ProxySession, CodexAdapterUnavailable> {
         self.initialize_session(serde_json::Value::Null)
@@ -1389,12 +1469,16 @@ impl OpensBoundCodexSession for CodexAdapter {
         intent: &PromptDeliveryIntent,
     ) -> Result<(), CodexAdapterUnavailable> {
         let mut config = self.exclusion_config(launch);
+        let mut set = serde_json::json!({
+            "FLOW_ID": intent.flow_id.0,
+            "FLOW_DIRECTORY": self.flow_directory(&intent.flow_id.0)
+        });
+        set.as_object_mut()
+            .expect("an object")
+            .extend(self.shell_reach());
         config.insert(
             "shell_environment_policy".into(),
-            serde_json::json!({ "inherit": "core", "set": {
-                "FLOW_ID": intent.flow_id.0,
-                "FLOW_DIRECTORY": self.flow_directory(&intent.flow_id.0)
-            }}),
+            serde_json::json!({ "inherit": "core", "set": set }),
         );
         let response = session.request(
             request_id,
@@ -2756,6 +2840,7 @@ mod tests {
             workspace_root: std::env::current_dir().unwrap(),
             nonces: Arc::new(SampleNonce),
             codex_settings: Vec::new(),
+            shell_socket: None,
         }
     }
 
@@ -3892,6 +3977,80 @@ mod tests {
             resume["config"]["shell_environment_policy"]["set"]["FLOW_ID"],
             intent.flow_id.0
         );
+        // An adapter that was given no socket leaves the shell as it is.
+        assert!(resume["config"]["shell_environment_policy"]["set"]["FLOW_SOCKET"].is_null());
+        assert!(resume["config"]["shell_environment_policy"]["set"]["PATH"].is_null());
+    }
+
+    /// The shell commands of a Codex thread are run by the shared
+    /// app-server, so the thread's own environment policy carries how they
+    /// reach this Nexus: `FLOW_SOCKET`, and `PATH` as the directory of this
+    /// Nexus's executable followed by the PATH of the process listening on
+    /// the endpoint's socket, read from that process. With that process
+    /// unreadable the PATH is left out and `FLOW_SOCKET` stays.
+    #[test]
+    fn a_codex_thread_resume_carries_how_its_shell_reaches_this_nexus() {
+        use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
+        let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
+        let launch = lean_codex_launch();
+        let intent = attached_intent(&launch, 1);
+        let fake = FakeProxy;
+        let frames = [
+            fake.websocket_frame(r#"{"id":1,"result":{}}"#),
+            fake.websocket_frame(
+                r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-astra","reasoningEffort":"medium","instructionSources":[]}}"#,
+            ),
+            fake.websocket_frame(r#"{"id":3,"result":{}}"#),
+            fake.websocket_frame(
+                r#"{"id":4,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}"#,
+            ),
+        ];
+        let sockets = tempfile::tempdir().expect("socket directory");
+        // This process listens: it is the app-server the adapter reads.
+        let served = sockets.path().join("app-server.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&served).expect("listener binds");
+        let own_path = std::fs::read("/proc/self/environ")
+            .expect("own environment")
+            .split(|byte| *byte == 0)
+            .find_map(|entry| entry.strip_prefix(b"PATH=".as_slice()))
+            .map(|path| String::from_utf8(path.to_vec()).expect("UTF-8 PATH"))
+            .expect("the test process has a PATH");
+        let directory = NexusExecutable
+            .flow_cli_directory()
+            .expect("the test executable's directory");
+        let link = sockets.path().join("123456.sock");
+        for (socket, expected_path) in [
+            (
+                served.to_string_lossy().into_owned(),
+                Some(format!("{}:{own_path}", directory.display())),
+            ),
+            (
+                sockets
+                    .path()
+                    .join("no-app-server.sock")
+                    .to_string_lossy()
+                    .into_owned(),
+                None,
+            ),
+        ] {
+            let (_directory, executable, record) = RecordingFakeProxy.install(&frames);
+            let adapter = CodexAdapter {
+                socket,
+                ..lean_adapter_at(executable, &launch)
+            }
+            .shelling_to(link.clone());
+            adapter
+                .submit_bound_codex_part(&launch, &intent)
+                .expect("the part is submitted");
+            let requests = record.requests(5);
+            let set = &requests[2]["params"]["config"]["shell_environment_policy"]["set"];
+            assert_eq!(set["FLOW_ID"], intent.flow_id.0);
+            assert_eq!(set["FLOW_SOCKET"], link.to_string_lossy().as_ref());
+            match expected_path {
+                Some(path) => assert_eq!(set["PATH"], path.as_str()),
+                None => assert!(set["PATH"].is_null(), "{set}"),
+            }
+        }
     }
 
     /// A readback after attach that differs from the launch refuses the

@@ -13,12 +13,12 @@ use crate::emission::{AddressesHerdrSession, ReadsProcessReply, SpeaksHarness};
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeCommandLine, ClaudeEnvironment, ClaudeSessionStart,
     ClaudeSettings, CodexCommandLine, CodexExecutable, CodexSocket, ConfiguredHarnessArguments,
-    CreateWorkspace_Data, Emittable, FlowIdentityClaim, FlowsRoot, Focus, HarnessCommandLine,
-    HerdrCommand, HerdrSessionCommand, HerdrSocketCall, HerdrSocketReply, Label, LineCount,
-    Milliseconds, OutputMatch, OutputSource, ProcessReply, PromptAgentByName, PromptText,
-    ReadinessMarker, RenamePane_Data, RenameWorkspace_Data, ReportPaneMetadata_Data,
-    RunInPane_Data, SessionTitle, StartAgent_Data, SystemPromptFile, WaitForAgent_Data,
-    WaitForPaneOutput_Data, WorkingDirectory,
+    CreateWorkspace_Data, Emittable, FlowCliDirectory, FlowIdentityClaim, FlowShell,
+    FlowSocketPath, FlowsRoot, Focus, HarnessCommandLine, HerdrCommand, HerdrSessionCommand,
+    HerdrSocketCall, HerdrSocketReply, Label, LineCount, Milliseconds, OutputMatch, OutputSource,
+    ProcessReply, PromptAgentByName, PromptText, ReadinessMarker, RenamePane_Data,
+    RenameWorkspace_Data, ReportPaneMetadata_Data, RunInPane_Data, SessionTitle, StartAgent_Data,
+    SystemPromptFile, WaitForAgent_Data, WaitForPaneOutput_Data, WorkingDirectory,
 };
 pub use crate::generated::starter::StartupProgress;
 use crate::generated::starter::{
@@ -433,12 +433,15 @@ pub(crate) trait PreparesClaudePane {
     /// `/rename` is propagated to every process on that job directory.
     /// `FLOW_ID` is among them: the harness hook reports under the FLOW_ID
     /// in its environment, and a new flow must never report as another.
-    const CLAUDE_INHERITED_ENVIRONMENT: [&'static str; 5] = [
+    /// `FLOW_SOCKET` is among them as well: the `flow` CLI connects to it,
+    /// and a new flow must never reach another Nexus through it.
+    const CLAUDE_INHERITED_ENVIRONMENT: [&'static str; 6] = [
         Self::CLAUDE_CHILD_SESSION_ENVIRONMENT,
         "CLAUDE_JOB_DIR",
         "CLAUDE_CODE_SESSION_ID",
         "CLAUDE_CODE_SESSION_KIND",
         "FLOW_ID",
+        "FLOW_SOCKET",
     ];
     /// The installed `claude` (CriomOS-home's claude-code package) already
     /// execs `.claude-wrapped --dangerously-skip-permissions "$@"`, and
@@ -459,11 +462,15 @@ pub(crate) trait PreparesClaudePane {
         self.claude_flag_settings_at(lean, None)
     }
     fn claude_flag_settings_at(&self, lean: &LeanStart, socket: Option<&Path>) -> String;
+    /// `socket` is the path the launch's shell commands reach this Nexus
+    /// by, the flow's link; none names this Nexus's ordinary socket, as the
+    /// hook's configuration does.
     fn prepare_claude_pane_environment(
         &self,
         launch: &ComposedLaunch,
         pane: &HerdrPaneBinding,
         reserved: Option<&str>,
+        socket: Option<&Path>,
     ) -> Result<(), String>;
 }
 
@@ -537,7 +544,28 @@ impl PreparesClaudePane for HerdrCli {
         launch: &ComposedLaunch,
         pane: &HerdrPaneBinding,
         reserved: Option<&str>,
+        socket: Option<&Path>,
     ) -> Result<(), String> {
+        use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
+        let flow_shell = reserved.map(|_| {
+            let directory = NexusExecutable.flow_cli_directory();
+            if directory.is_none() {
+                eprintln!(
+                    "flow-nexus: the directory of the Nexus's own executable is unknown: \
+                     the thread's PATH is left as it is"
+                );
+            }
+            FlowShell {
+                flow_socket_path: FlowSocketPath(
+                    socket
+                        .unwrap_or(&self.ordinary_socket)
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                flow_cli_directory_option: directory
+                    .map(|directory| FlowCliDirectory(directory.to_string_lossy().into_owned())),
+            }
+        });
         let marker_suffix = format!(
             "{:x}",
             Sha256::digest(
@@ -555,6 +583,7 @@ impl PreparesClaudePane for HerdrCli {
                 herdr_pane_id: pane.herdr_pane_id.clone(),
                 claude_environment: ClaudeEnvironment {
                     flow_id_option: reserved.map(|flow_id| signal_flow::FlowId(flow_id.to_owned())),
+                    flow_shell_option: flow_shell,
                     lean_start: self.lean_start_of(launch)?,
                     readiness_marker: ReadinessMarker(marker_suffix.clone()),
                 },
@@ -2148,7 +2177,7 @@ impl SpawnsNativeHarness for HerdrCli {
         if launch.harness_kind == HarnessKind::Claude {
             // The environment commands only prepare and read the shell.
             // Even a lost marker cannot have submitted Agent.Start.
-            self.prepare_claude_pane_environment(launch, pane, reserved)
+            self.prepare_claude_pane_environment(launch, pane, reserved, hook_socket)
                 .map_err(SpawnFailure::NotSubmitted)?;
         }
         // The program Herdr types first: Herdr's own name for the kind, or
@@ -4032,15 +4061,22 @@ esac
     struct EnvironmentLine;
 
     trait RendersEnvironmentLine {
-        fn environment_preparation(reserved: Option<&str>) -> String;
+        fn environment_preparation(
+            reserved: Option<&str>,
+            flow_shell: Option<crate::generated::emission::FlowShell>,
+        ) -> String;
     }
 
     impl RendersEnvironmentLine for EnvironmentLine {
-        fn environment_preparation(reserved: Option<&str>) -> String {
+        fn environment_preparation(
+            reserved: Option<&str>,
+            flow_shell: Option<crate::generated::emission::FlowShell>,
+        ) -> String {
             use crate::emission::SpeaksShell;
             use crate::generated::emission::{ClaudeEnvironment, ReadinessMarker};
             ClaudeEnvironment {
                 flow_id_option: reserved.map(|flow_id| signal_flow::FlowId(flow_id.to_owned())),
+                flow_shell_option: flow_shell,
                 lean_start: crate::generated::starter::LeanStart {
                     harness_kind: HarnessKind::Claude,
                     leave_outs: signal_flow::LeaveOuts(Vec::new()),
@@ -4064,7 +4100,7 @@ esac
         let mut command = std::process::Command::new("sh");
         command.arg("-c").arg(format!(
             "{}; {checks}",
-            EnvironmentLine::environment_preparation(None),
+            EnvironmentLine::environment_preparation(None, None),
         ));
         for name in HerdrCli::CLAUDE_INHERITED_ENVIRONMENT {
             command.env(name, "/home/li/.claude/jobs/108ab020");
@@ -4091,7 +4127,7 @@ esac
             .arg("-c")
             .arg(format!(
                 "{}; sh -c 'printf %s \"$FLOW_ID\"'",
-                EnvironmentLine::environment_preparation(Some("5a4d0b")),
+                EnvironmentLine::environment_preparation(Some("5a4d0b"), None),
             ))
             .env("FLOW_ID", "0a0a0a")
             .output()
@@ -4100,6 +4136,55 @@ esac
         assert_eq!(
             String::from_utf8(output.stdout).expect("UTF-8"),
             "FLOW_CLAUDE_ENV_READY_test-marker\n5a4d0b"
+        );
+    }
+
+    /// The shell the harness starts from reaches this Nexus: the line
+    /// exports the flow's socket as FLOW_SOCKET, replacing an inherited one,
+    /// and puts the directory of this Nexus's own `flow` first on PATH, the
+    /// pane's PATH following it, whatever the quoting the paths need.
+    #[test]
+    fn claude_environment_preparation_exports_how_the_shell_reaches_this_nexus() {
+        use crate::generated::emission::{FlowCliDirectory, FlowShell, FlowSocketPath};
+        let flow_shell = |directory: Option<&str>| FlowShell {
+            flow_socket_path: FlowSocketPath("/run/flow links/5a4d0b's.sock".into()),
+            flow_cli_directory_option: directory.map(|path| FlowCliDirectory(path.into())),
+        };
+        let pane_path = std::env::var("PATH").expect("the test process has a PATH");
+        let witness = |flow_shell: Option<FlowShell>| {
+            let output = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!(
+                    "{}; sh -c 'printf \"%s\\n%s\" \"$FLOW_SOCKET\" \"$PATH\"'",
+                    EnvironmentLine::environment_preparation(Some("5a4d0b"), flow_shell),
+                ))
+                .env("FLOW_SOCKET", "/run/other/flow.sock")
+                .output()
+                .expect("shell environment witness");
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).expect("UTF-8")
+        };
+        assert_eq!(
+            witness(Some(flow_shell(Some("/nix/store/a b-flow/bin")))),
+            format!(
+                "FLOW_CLAUDE_ENV_READY_test-marker\n/run/flow links/5a4d0b's.sock\n/nix/store/a b-flow/bin:{pane_path}"
+            )
+        );
+        // With no directory the PATH is the pane's own; with no shell at all
+        // an inherited FLOW_SOCKET does not survive.
+        assert_eq!(
+            witness(Some(flow_shell(None))),
+            format!(
+                "FLOW_CLAUDE_ENV_READY_test-marker\n/run/flow links/5a4d0b's.sock\n{pane_path}"
+            )
+        );
+        assert_eq!(
+            witness(None),
+            format!("FLOW_CLAUDE_ENV_READY_test-marker\n\n{pane_path}")
         );
     }
 
@@ -4154,6 +4239,16 @@ esac
             fs::read_link(root.path().join("123456.sock")).unwrap(),
             adapter.ordinary_socket
         );
+        // The shell reaches this Nexus by the flow's link, not by its
+        // ordinary socket, so an upgrade can retarget it.
+        let prepared = calls
+            .lines()
+            .find(|line| line.contains("pane run"))
+            .expect("pane prepared");
+        assert!(prepared.contains(&format!(
+            "export FLOW_SOCKET='{}'",
+            root.path().join("123456.sock").display()
+        )));
     }
 
     #[test]
@@ -4181,6 +4276,9 @@ esac
             .find(|line| line.contains("pane run"))
             .expect("pane prepared");
         assert!(prepared.contains("export FLOW_ID=123456"));
+        assert!(prepared.contains("export FLOW_SOCKET='/fixture/run/flow-next/flow/flow.sock'"));
+        assert!(prepared.contains("export PATH='"));
+        assert!(prepared.contains(":\"$PATH\""));
         assert!(prepared.contains("FLOW_CLAUDE_ENV_READY_"));
         assert!(!prepared.contains("CLAUDE_CODE_ARTIFACT"));
         let start = calls
@@ -4453,7 +4551,7 @@ esac
             fs::write(root.path().join("pane-width"), width.to_string()).unwrap();
             let pane = adapter.create_launch_pane(&launch).unwrap();
             adapter
-                .prepare_claude_pane_environment(&launch, &pane, None)
+                .prepare_claude_pane_environment(&launch, &pane, None, None)
                 .unwrap();
             let unwrapped = fs::read_to_string(root.path().join("marker-unwrapped")).unwrap();
             let visible = fs::read_to_string(root.path().join("marker-visible")).unwrap();
@@ -4485,7 +4583,7 @@ esac
             fs::write(root.path().join("pane-width"), "54").unwrap();
             let pane = adapter.create_launch_pane(&launch).unwrap();
             adapter
-                .prepare_claude_pane_environment(&launch, &pane, None)
+                .prepare_claude_pane_environment(&launch, &pane, None, None)
                 .unwrap();
             let refusal = adapter
                 .observe_native_binding(&launch, &pane, None)

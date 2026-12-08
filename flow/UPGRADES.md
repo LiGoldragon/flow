@@ -1,3 +1,14 @@
+# Flow 0.94.6: a visitor stays verified when its Nexus's socket path is a link
+
+A visitor's link names the socket path of the Nexus that started it, such as
+A's /run/user/1001/nexus/v0670/flow.sock. When A stops and that path is made
+a link to Next's socket, the stamp read the target without following it,
+found a link and not a socket, and the visitor read Unverified: its flow tool
+was answered UnknownFlow and nothing was delivered to it. The stamp now
+follows the target to the socket it names, so the visitor stays a visitor
+and reaches Next unchanged. A target path that names nothing still stamps
+nothing. No contract and no Matrix format changes.
+
 # Flow 0.94.5: peers on ordinary 0.87 are still answered
 
 0.94.3 moved the ordinary contract to signal-flow 0.88.0, whose greeting is

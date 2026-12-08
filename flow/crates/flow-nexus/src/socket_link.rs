@@ -306,7 +306,9 @@ impl RetargetsExistingLink for ExistingSocketLink {
         let before = fs::symlink_metadata(&self.path)?;
         if !before.is_symlink()
             || fs::read_link(&self.path)? != self.target
-            || !fs::symlink_metadata(&self.target)?.file_type().is_socket()
+            // The target is followed: A's socket path may be made a link to
+            // another Nexus's socket, and the visitor it held stays verified.
+            || !fs::metadata(&self.target)?.file_type().is_socket()
         {
             return Err(invalid());
         }
@@ -617,6 +619,35 @@ mod tests {
         fs::write(&regular, b"not a link").unwrap();
         assert!(links.publish_link(&second, &target).is_err());
         assert_eq!(fs::read(&regular).unwrap(), b"not a link");
+    }
+
+    /// A visitor's link names A's socket path. When A stops and that path is
+    /// made a link to another Nexus's socket, the stamp is the one held
+    /// before: the target is followed to the socket it now names. A path
+    /// that names nothing stamps nothing.
+    #[test]
+    fn a_visitor_stamp_follows_a_target_made_a_link_to_another_socket() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("v0670-flow.sock");
+        let next = root.path().join("v0810-flow.sock");
+        let a_socket = UnixListener::bind(&a).unwrap();
+        let _next_socket = UnixListener::bind(&next).unwrap();
+        let id = FlowId("935cb9".into());
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            ..LaunchSockets::default()
+        };
+        links.publish_link(&id, &a).unwrap();
+        let held = links.existing_link(&id).unwrap().visitor_stamp().unwrap();
+        drop(a_socket);
+        fs::remove_file(&a).unwrap();
+        std::os::unix::fs::symlink(&next, &a).unwrap();
+        assert_eq!(
+            links.existing_link(&id).unwrap().visitor_stamp().unwrap(),
+            held
+        );
+        fs::remove_file(&a).unwrap();
+        assert!(links.existing_link(&id).unwrap().visitor_stamp().is_err());
     }
 
     #[test]

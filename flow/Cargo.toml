@@ -28,3 +28,8 @@ incumbent-meta = { path = "crates/incumbent-meta", default-features = false, fea
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "da0352941e31ec1f6551332ec2fc4504790ae627" }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f", features = ["rkyv"] }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb", features = ["rkyv"] }
+
+# memory-engine takes sema from the memory repository by git revision; the
+# sibling memory checkout stands in for it, so the build has one sema.
+[patch."https://github.com/LiGoldragon/memory.git"]
+sema = { path = "../../memory" }

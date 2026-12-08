@@ -3967,8 +3967,8 @@ case "$*" in
     printf '{{"result":{{"workspace":{{"workspace_id":"w%s"}},"root_pane":{{"pane_id":"w%s:p1","terminal_id":"%s"}}}}}}\n' "$ws" "$ws" "$term" ;;
   *"pane run"*) sh -c "$6" > "$S/marker" ;;
   *"pane wait-output"*)
-    line=$(grep -F FLOW_CLAUDE_ENV_READY_ "$S/marker")
-    if [ -f "$S/wrong-claude-readiness" ]; then
+    line=$(grep -e FLOW_CLAUDE_ENV_READY_ -e FLOW_PANE_READY_ "$S/marker")
+    if [ -f "$S/wrong-claude-readiness" ] || [ -f "$S/pane-not-ready" ]; then
       : > "$S/observed-wrong-claude-readiness"; line=unrelated-readiness
     fi
     printf '{{"result":{{"pane_id":"%s","matched_line":"%s"}}}}\n' "$pane" "$line" ;;
@@ -4248,10 +4248,18 @@ esac
         ]
         .concat();
         let turn = websocket_frame(r#"{"id":4,"result":{"turn":{"id":"turn-fresh"}}}"#);
+        let initialized_again = initialized.clone();
         let account = [
             initialized,
             websocket_frame(r#"{"id":2,"result":{"data":[]}}"#),
             websocket_frame(r#"{"id":3,"result":{}}"#),
+        ]
+        .concat();
+        // The thread of a refused start, once archived, is deleted on a
+        // connection of its own.
+        let deleted = [
+            initialized_again,
+            websocket_frame(r#"{"id":2,"result":{}}"#),
         ]
         .concat();
         let app_server = root.join("fresh-codex");
@@ -4259,7 +4267,7 @@ esac
             path: app_server.clone(),
         }
         .install(&format!(
-            "#!/bin/sh\nS='{state}'\nn=$(cat '{counter}' 2>/dev/null || printf 0); n=$((n + 1)); printf '%s' \"$n\" > '{counter}'\nprintf 'app-server connection %s\\n' \"$n\" >> \"$S/calls\"\nwhile IFS= read -r line; do line=$(printf '%s' \"$line\" | tr -d '\\r'); [ -z \"$line\" ] && break; done\nexec 3<&0; cat <&3 > \"$S/record-$n\" &\nprintf '%b' 'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n'\ncase \"$n\" in\n  1) printf '%b' '{probe}' ;;\n  2) printf '%b' '{opening}' ;;\n  3) if [ -f \"$S/start-refused\" ]; then printf '%b' '{account}'; else printf '%b' '{naming}'; fi ;;\n  4) printf '%b' '{readback}{turn}' ;;\n  *) exit 1 ;;\nesac\nwait\n",
+            "#!/bin/sh\nS='{state}'\nn=$(cat '{counter}' 2>/dev/null || printf 0); n=$((n + 1)); printf '%s' \"$n\" > '{counter}'\nprintf 'app-server connection %s\\n' \"$n\" >> \"$S/calls\"\nwhile IFS= read -r line; do line=$(printf '%s' \"$line\" | tr -d '\\r'); [ -z \"$line\" ] && break; done\nexec 3<&0; cat <&3 > \"$S/record-$n\" &\nprintf '%b' 'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n'\ncase \"$n\" in\n  1) printf '%b' '{probe}' ;;\n  2) printf '%b' '{opening}' ;;\n  3) if [ -f \"$S/start-refused\" ]; then printf '%b' '{account}'; else printf '%b' '{naming}'; fi ;;\n  4) if [ -f \"$S/start-refused\" ]; then printf '%b' '{deleted}'; else printf '%b' '{readback}{turn}'; fi ;;\n  *) exit 1 ;;\nesac\nwait\n",
             state = state.display(),
             counter = invocations.display(),
         ));
@@ -5090,6 +5098,28 @@ fn resume_leaves_a_live_codex_launch_between_open_and_bind() {
     }
 }
 
+/// The directory a launch's link and binding file are made in, and an MCP
+/// executable, so that a Codex launch declares a private binding file.
+fn configure_launch_links(fixture: &NexusFixture, directory: &std::path::Path) {
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    fixture
+        .nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(directory.to_string_lossy().into_owned()),
+        )))
+        .unwrap();
+    fixture
+        .nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::OrdinaryMcp(Some(
+            meta_signal_flow::OrdinaryMcpExecutable(
+                directory.join("flow-mcp").to_string_lossy().into_owned(),
+            ),
+        )))
+        .unwrap();
+}
+
 /// Herdr refuses the start: the launch is refused, and the thread it
 /// opened, named and idle, is accounted for and archived; no turn was
 /// ever started on it, and nothing was queued from it.
@@ -5106,6 +5136,9 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
         .store
         .seed_metaflow(metaflow(Model::Astra, State::Asleep, vec![], vec![]));
     let setup = fixture.first_turn_send(recipient.clone());
+    // The start publishes a link and keeps a binding file in this directory.
+    let links = tempfile::tempdir().unwrap();
+    configure_launch_links(&fixture, links.path());
     fs::write(setup.world.state.join("start-refused"), "").unwrap();
     fs::write(setup.world.state.join("restart-world"), "").unwrap();
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
@@ -5146,6 +5179,30 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
         }),
         "{account:?}"
     );
+    // The archived thread never ran a turn, so it is deleted, on its own
+    // connection and after the archive.
+    let deletion = setup.world.state.join("record-4").client_messages();
+    let delete = deletion
+        .iter()
+        .find(|message| message["method"] == "thread/delete")
+        .unwrap_or_else(|| panic!("the thread is deleted: {deletion:?}"));
+    assert_eq!(delete["params"]["threadId"], FRESH_THREAD);
+    // No link and no binding file stay in the link directory.
+    let left = fs::read_dir(links.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect::<Vec<_>>();
+    assert!(left.is_empty(), "the link directory is clean: {left:?}");
+    // The pane was proved ready before the thread was opened.
+    let calls = fs::read_to_string(setup.world.state.join("calls")).unwrap();
+    let at = |needle: &str| {
+        calls
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle}: {calls}"))
+    };
+    assert!(at("pane run") < at("pane wait-output"));
+    assert!(at("pane wait-output") < at("app-server connection 1"));
+    assert!(at("app-server connection 1") < at("agent start"));
     for n in 1..=4 {
         let record = setup
             .world
@@ -5310,10 +5367,9 @@ fn recorded_codex_method(state: &std::path::Path, method: &str, thread: &str) ->
 }
 
 fn next_refusal_connection(state: &std::path::Path) -> u64 {
+    // No connection is made until one is counted.
     fs::read_to_string(state.join("codex-invocations"))
-        .unwrap()
-        .parse::<u64>()
-        .unwrap()
+        .map_or(0, |count| count.parse::<u64>().unwrap())
         + 1
 }
 
@@ -5676,6 +5732,9 @@ enum NoNativeFixture {
     ClaudeSystemPromptFdRefused,
     ClaudeStartReplyUnreadable,
     CodexInitializationRefused,
+    /// The pane's shell does not answer the readiness line, so the start
+    /// is refused before any thread is opened.
+    CodexPaneNotReady,
     CodexThreadStartReply {
         ephemeral: bool,
         reply: CodexThreadStartReply,
@@ -6015,6 +6074,7 @@ fn refusal_before_native_launch_with_inventory(
     let codex = matches!(
         kind,
         NoNativeFixture::CodexInitializationRefused
+            | NoNativeFixture::CodexPaneNotReady
             | NoNativeFixture::CodexThreadStartReply { .. }
             | NoNativeFixture::CodexThreadStartDisconnected
     )
@@ -6078,6 +6138,11 @@ fn refusal_before_native_launch_with_inventory(
                 websocket_frame(r#"{"id":1,"error":{"code":-32603,"message":"fixture initialization refused"}}"#),
             )
             .unwrap();
+        }
+        NoNativeFixture::CodexPaneNotReady => {
+            install_codex_refusal_proof_controls(&fixture);
+            fs::remove_file(state.join("first-call")).unwrap();
+            fs::write(state.join("pane-not-ready"), "").unwrap();
         }
         NoNativeFixture::CodexThreadStartReply { ephemeral, reply } => {
             install_codex_refusal_proof_controls(&fixture);
@@ -6313,6 +6378,13 @@ fi
             !world.session().is_empty(),
             "native start appeared before reply"
         );
+    }
+    if matches!(kind, NoNativeFixture::CodexPaneNotReady) {
+        // Nothing was created: no app-server connection, so no thread, no
+        // link and no binding file, and Agent.Start was never submitted.
+        assert_eq!(next_refusal_connection(state), 1);
+        assert!(!state.join("record-1").exists());
+        assert!(world.calls().contains("pane wait-output"));
     }
     if matches!(kind, NoNativeFixture::CodexInitializationRefused) {
         assert_eq!(next_refusal_connection(state), 2);
@@ -6572,6 +6644,9 @@ fi
         terminal
     );
     if let Some(setup) = &codex {
+        if matches!(kind, NoNativeFixture::CodexPaneNotReady) {
+            fs::remove_file(state.join("pane-not-ready")).unwrap();
+        }
         script_another_codex_thread(&fixture, setup);
     } else {
         match kind {
@@ -6733,6 +6808,11 @@ fn incomplete_session_snapshot_cannot_complete_bare_pane_close() {
 #[test]
 fn codex_pre_thread_init_refusal_replays_until_release_proves_close() {
     refusal_before_native_launch(NoNativeFixture::CodexInitializationRefused);
+}
+
+#[test]
+fn codex_pane_not_ready_opens_no_thread_and_replays_until_release_proves_close() {
+    refusal_before_native_launch(NoNativeFixture::CodexPaneNotReady);
 }
 
 #[test]

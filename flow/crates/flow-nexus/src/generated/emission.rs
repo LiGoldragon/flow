@@ -29,6 +29,13 @@ pub struct RunInPane_Data {
     pub claude_environment: ClaudeEnvironment,
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct RunReadinessInPane_Data {
+    pub herdr_pane_id: signal_flow::HerdrPaneId,
+    pub readiness_marker: ReadinessMarker,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct OutputMatch(pub alloc::string::String);
@@ -140,6 +147,7 @@ pub enum HerdrSessionCommand {
     GetPane(signal_flow::HerdrPaneId),
     ReadPaneProcesses(signal_flow::HerdrPaneId),
     RunInPane(RunInPane_Data),
+    RunReadinessInPane(RunReadinessInPane_Data),
     WaitForPaneOutput(WaitForPaneOutput_Data),
     RenamePane(RenamePane_Data),
     ReportPaneMetadata(ReportPaneMetadata_Data),

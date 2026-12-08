@@ -470,7 +470,9 @@ impl ReportsSpawnEvidence for RunningNexus {
                 // and named with its title, then the TUI attaches to it while
                 // it is idle; its first turn is started at Submit, once the
                 // pane is bound.
-                use crate::socket_link::{DeclaresCodexSocketBinding, LinksOrdinarySocket};
+                use crate::socket_link::{
+                    DeclaresCodexSocketBinding, LinksOrdinarySocket, RemembersLaunchLeftovers,
+                };
                 use crate::store::socket_links::ConfiguresSocketLinks;
                 let sockets = match self.store.launch_sockets() {
                     Ok(sockets) => crate::socket_link::LaunchSockets {
@@ -486,6 +488,28 @@ impl ReportsSpawnEvidence for RunningNexus {
                         .logged();
                     }
                 };
+                // A Codex start proves its pane's shell ready before it
+                // creates anything: a thread, a link or a binding file would
+                // outlive a start Herdr then refuses.
+                if composed_launch.harness_kind == HarnessKind::Codex {
+                    use crate::herdr::launch::ProvesPaneReady;
+                    if let Err(error) = self
+                        .herdr
+                        .prove_codex_pane_ready(&composed_launch, &herdr_pane_binding)
+                    {
+                        eprintln!(
+                            "flow-nexus: launch {} Codex pane not ready: {error}",
+                            composed_launch.launch_profile.launch_request_id.0
+                        );
+                        *spawn_absence = Some(NativeAbsence::CodexThreadNotOpened);
+                        return NativeLaunchRefusal {
+                            native_launch_stage: NativeLaunchStage::CodexThread,
+                            native_launch_failure: NativeLaunchFailure::from_adapter_error(&error),
+                        }
+                        .logged();
+                    }
+                }
+                let mut leftovers = crate::socket_link::LaunchLeftovers::default();
                 let mut progress = ThreadOpenProgress::NoThread;
                 let opened = match composed_launch.harness_kind {
                     HarnessKind::Codex => match crate::codex::PlacesCodexThreads::launch_codex_adapter(
@@ -533,11 +557,15 @@ impl ReportsSpawnEvidence for RunningNexus {
                                         .claim_flow_identity(&HarnessKind::Codex, thread)
                                         .map_err(refused)?;
                                     let alias = signal_flow::FlowId(flow_id);
-                                    sockets.publish_link(&alias, &self.herdr.ordinary_socket)
-                                        .map_err(|error| refused(error.to_string()))?;
+                                    leftovers.linked(
+                                        sockets.publish_link(&alias, &self.herdr.ordinary_socket)
+                                            .map_err(|error| refused(error.to_string()))?,
+                                    );
                                     if let Some(binding) = binding.take() {
-                                        binding.bind(thread, &alias)
-                                            .map_err(|error| refused(error.to_string()))?;
+                                        leftovers.bound(
+                                            binding.bind(thread, &alias)
+                                                .map_err(|error| refused(error.to_string()))?,
+                                        );
                                     }
                                     composed_launch
                                         .launch_profile
@@ -561,6 +589,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                                 "flow-nexus: launch {} Codex thread startup refused: {error}",
                                 composed_launch.launch_profile.launch_request_id.0
                             );
+                            leftovers.remove(&self.herdr.ordinary_socket);
                             *spawn_absence = (progress == ThreadOpenProgress::NoThread)
                                 .then_some(NativeAbsence::CodexThreadNotOpened);
                             return NativeLaunchRefusal {
@@ -600,6 +629,22 @@ impl ReportsSpawnEvidence for RunningNexus {
                         Err(SpawnFailure::RefusedBeforeSubmit(_) | SpawnFailure::NotSubmitted(_))
                     ))
                 .then_some(NativeAbsence::ClaudeShellNotSubmitted);
+                // A start that was refused, or not submitted at all, leaves
+                // no link and no binding file behind; one whose reply is
+                // unknown may be running on them, so they stay.
+                if matches!(
+                    &started,
+                    Err(SpawnFailure::Refused(_)
+                        | SpawnFailure::RefusedBeforeSubmit(_)
+                        | SpawnFailure::NotSubmitted(_))
+                ) {
+                    if composed_launch.harness_kind == HarnessKind::Claude
+                        && let Some(flow_id) = &flow_id_option
+                    {
+                        leftovers.expects_link(&sockets, flow_id);
+                    }
+                    leftovers.remove(&self.herdr.ordinary_socket);
+                }
                 match started {
                     Ok(()) => Outcome::Spawned(opened.map(signal_flow::NativeSessionId)),
                     // A refused start keeps its cause, and the thread a

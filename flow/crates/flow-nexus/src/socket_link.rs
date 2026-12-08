@@ -367,7 +367,8 @@ pub(crate) struct CodexSocketBinding {
 
 pub(crate) trait DeclaresCodexSocketBinding {
     fn server_configs(&self) -> io::Result<CodexMcpServers>;
-    fn bind(self, native: &str, flow_id: &FlowId) -> io::Result<()>;
+    /// Writes the binding and keeps the file; its path is the file's.
+    fn bind(self, native: &str, flow_id: &FlowId) -> io::Result<PathBuf>;
 }
 
 impl DeclaresCodexSocketBinding for CodexSocketBinding {
@@ -387,11 +388,74 @@ impl DeclaresCodexSocketBinding for CodexSocketBinding {
         Ok(CodexMcpServers(entries))
     }
 
-    fn bind(mut self, native: &str, flow_id: &FlowId) -> io::Result<()> {
+    fn bind(mut self, native: &str, flow_id: &FlowId) -> io::Result<PathBuf> {
         serde_json::to_writer(&mut self.view, &[(native, flow_id.0.as_str())])?;
         self.view.flush()?;
-        self.view.keep().map_err(|error| error.error)?;
-        Ok(())
+        let (_file, path) = self.view.keep().map_err(|error| error.error)?;
+        Ok(path)
+    }
+}
+
+/// What a launch left in the link directory: its link, and the private
+/// binding file a Codex launch kept. A launch that ends refused takes both
+/// away; neither is anything a later start reads.
+#[derive(Default)]
+pub(crate) struct LaunchLeftovers {
+    link: Option<PathBuf>,
+    binding: Option<PathBuf>,
+}
+
+pub(crate) trait RemembersLaunchLeftovers {
+    fn linked(&mut self, link: PathBuf);
+    /// The link a launch of this FlowId publishes, in the link directory.
+    fn expects_link(&mut self, sockets: &LaunchSockets, flow_id: &FlowId);
+    fn bound(&mut self, binding: PathBuf);
+    /// Removes the link when it is a symlink to Next's own ordinary socket,
+    /// and the binding file. A failure is written to stderr; it changes no
+    /// refusal.
+    fn remove(&mut self, ordinary_socket: &Path);
+}
+
+impl RemembersLaunchLeftovers for LaunchLeftovers {
+    fn linked(&mut self, link: PathBuf) {
+        self.link = Some(link);
+    }
+
+    fn expects_link(&mut self, sockets: &LaunchSockets, flow_id: &FlowId) {
+        self.link = sockets
+            .directory
+            .as_deref()
+            .and_then(|directory| flow_id.socket_link_in(directory));
+    }
+
+    fn bound(&mut self, binding: PathBuf) {
+        self.binding = Some(binding);
+    }
+
+    fn remove(&mut self, ordinary_socket: &Path) {
+        if let Some(link) = self.link.take() {
+            // Only a symlink to this Nexus's socket is this launch's own.
+            let ours = fs::symlink_metadata(&link).is_ok_and(|metadata| metadata.is_symlink())
+                && fs::read_link(&link).is_ok_and(|target| target == ordinary_socket);
+            if ours
+                && let Err(error) = fs::remove_file(&link)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                eprintln!(
+                    "flow-nexus: launch link {} not removed: {error}",
+                    link.display()
+                );
+            }
+        }
+        if let Some(binding) = self.binding.take()
+            && let Err(error) = fs::remove_file(&binding)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            eprintln!(
+                "flow-nexus: launch binding file {} not removed: {error}",
+                binding.display()
+            );
+        }
     }
 }
 
@@ -509,5 +573,46 @@ mod tests {
             serde_json::from_slice::<serde_json::Value>(&fs::read(&view).unwrap()).unwrap(),
             serde_json::json!([[native, "019ad2f"]])
         );
+    }
+
+    #[test]
+    fn a_refused_launch_takes_away_its_link_and_binding_file_and_only_those() {
+        let root = tempfile::tempdir().unwrap();
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            mcp: Some(root.path().join("flow-mcp")),
+            fixed_mcp: None,
+        };
+        let ordinary = root.path().join("flow.sock");
+        let _listener = UnixListener::bind(&ordinary).unwrap();
+        let mut leftovers = LaunchLeftovers::default();
+        let own = links
+            .publish_link(&FlowId("0a1b2c".into()), &ordinary)
+            .unwrap();
+        leftovers.linked(own.clone());
+        let binding = links.prepare_codex_binding().unwrap().unwrap();
+        leftovers.bound(binding.bind("thread", &FlowId("0a1b2c".into())).unwrap());
+        // A link another Nexus owns, with the same FlowId's name, is never
+        // taken away.
+        let other = root.path().join("other.sock");
+        let _other = UnixListener::bind(&other).unwrap();
+        let foreign = links
+            .publish_link(&FlowId("3d4e5f".into()), &other)
+            .unwrap();
+        let mut foreigner = LaunchLeftovers::default();
+        foreigner.linked(foreign.clone());
+
+        leftovers.remove(&ordinary);
+        foreigner.remove(&ordinary);
+
+        assert!(fs::symlink_metadata(&own).is_err());
+        assert!(fs::symlink_metadata(&foreign).is_ok());
+        let left = fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(left.len(), 3, "{left:?}");
+        // Removing again, with nothing left, changes nothing and does not fail.
+        leftovers.remove(&ordinary);
     }
 }

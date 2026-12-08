@@ -2787,7 +2787,7 @@ impl CleansOpenedCodexLaunches for RunningNexus {
         model: &str,
         replay: bool,
     ) -> Option<signal_flow::OpenedThread> {
-        use crate::codex::AccountsOpenedThread;
+        use crate::codex::{AccountsOpenedThread, DeletesUnrunThread};
         use crate::send_tool::RefusesInterruptedCalls;
         let request = &cleanup.launch_request_id.0;
         let thread = &cleanup.native_session_id.0;
@@ -2810,6 +2810,16 @@ impl CleansOpenedCodexLaunches for RunningNexus {
             if read.native_session_id.0 == *thread
                 && read.thread_archive == signal_flow::ThreadArchive::Archived
             {
+                // A launch that never delivered a prompt ran no turn the
+                // user saw, so its archived thread holds nothing: it is
+                // deleted. A replayed launch (a prompt may have been sent)
+                // and a thread with a turn stay archived.
+                if !replay
+                    && read.first_turn == signal_flow::FirstTurn::Unread
+                    && let Err(error) = adapter.delete_unrun_thread(thread)
+                {
+                    eprintln!("flow-nexus: launch {request} thread {thread} not deleted: {error}");
+                }
                 let _ = EffectAuthority::while_current(|| {
                     self.store.finish_cleanup_step(request, CleanupPart::Thread)
                 });

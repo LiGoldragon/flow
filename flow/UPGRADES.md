@@ -1,3 +1,14 @@
+# Flow 0.93.13: a Codex start waits for its pane; a refused start leaves nothing
+
+A Codex start proves its fresh pane is at its shell, as a Claude start does: a line
+that prints a marker is run in the pane and the marker is awaited, with the same wait
+Claude's uses, before the binding file, the thread or the link is made. A pane that
+does not answer refuses the start before anything was opened. A refused start
+removes its socket link and its binding file, and a Codex thread it opened and never
+ran is deleted from the app-server after it is archived. Before, the first start into
+a fresh pane could be refused agent_pane_busy, and each refused start left an
+archived thread, a link and a binding file behind. The Matrix format is unchanged.
+
 # Flow 0.93.12: a visitor's process sends as the visitor
 
 A request that reaches Next's ordinary socket from a process descended from a

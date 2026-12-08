@@ -17,8 +17,9 @@ use crate::generated::emission::{
     FlowSocketPath, FlowsRoot, Focus, HarnessCommandLine, HerdrCommand, HerdrSessionCommand,
     HerdrSocketCall, HerdrSocketReply, Label, LineCount, Milliseconds, OutputMatch, OutputSource,
     ProcessReply, PromptAgentByName, PromptText, ReadinessMarker, RenamePane_Data,
-    RenameWorkspace_Data, ReportPaneMetadata_Data, RunInPane_Data, SessionTitle, StartAgent_Data,
-    SystemPromptFile, WaitForAgent_Data, WaitForPaneOutput_Data, WorkingDirectory,
+    RenameWorkspace_Data, ReportPaneMetadata_Data, RunInPane_Data, RunReadinessInPane_Data,
+    SessionTitle, StartAgent_Data, SystemPromptFile, WaitForAgent_Data, WaitForPaneOutput_Data,
+    WorkingDirectory,
 };
 pub use crate::generated::starter::StartupProgress;
 use crate::generated::starter::{
@@ -425,6 +426,82 @@ impl PromptsThroughHerdrSocket for HerdrCli {
     }
 }
 
+/// A pane's shell is proven ready by a line typed into it that prints a
+/// marker, and Herdr's proof that the marker came back. The same wait serves
+/// Claude's environment line and the readiness line of a Codex start.
+pub(crate) trait ProvesPaneReady {
+    /// The text the readiness line prints before its marker.
+    const PANE_READY_PREFIX: &'static str = "FLOW_PANE_READY_";
+    /// Waits for the marker to be printed in the pane: `Ok(true)` when
+    /// Herdr proved it there, `Ok(false)` when it did not.
+    fn pane_printed_marker(&self, pane: &HerdrPaneBinding, marker: &str) -> Result<bool, String>;
+    /// Types the readiness line into the pane and waits for its marker, so
+    /// nothing a Codex start creates exists while the pane's shell is not
+    /// ready to take `agent start`. The marker comes from the launch request
+    /// id.
+    fn prove_codex_pane_ready(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+    ) -> Result<(), String>;
+}
+
+impl ProvesPaneReady for HerdrCli {
+    fn pane_printed_marker(&self, pane: &HerdrPaneBinding, marker: &str) -> Result<bool, String> {
+        let response = HerdrCommand::in_session(
+            &pane.herdr_session_name,
+            HerdrSessionCommand::WaitForPaneOutput(WaitForPaneOutput_Data {
+                herdr_pane_id: pane.herdr_pane_id.clone(),
+                output_match: OutputMatch(marker.to_owned()),
+                output_source: OutputSource::RecentUnwrapped,
+                line_count: LineCount(50),
+                milliseconds: Milliseconds(5000),
+            }),
+        )
+        .emit(self)
+        .json()?;
+        let observed_pane = response
+            .pointer("/result/pane_id")
+            .and_then(serde_json::Value::as_str);
+        let matched_line = response
+            .pointer("/result/matched_line")
+            .and_then(serde_json::Value::as_str);
+        Ok(observed_pane == Some(pane.herdr_pane_id.0.as_str()) && matched_line == Some(marker))
+    }
+
+    fn prove_codex_pane_ready(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+    ) -> Result<(), String> {
+        let marker_suffix = format!(
+            "{:x}",
+            Sha256::digest(
+                format!(
+                    "flow-codex-pane-ready-v1\0{}",
+                    launch.launch_profile.launch_request_id.0
+                )
+                .as_bytes()
+            )
+        );
+        let marker = format!("{}{marker_suffix}", Self::PANE_READY_PREFIX);
+        HerdrCommand::in_session(
+            &pane.herdr_session_name,
+            HerdrSessionCommand::RunReadinessInPane(RunReadinessInPane_Data {
+                herdr_pane_id: pane.herdr_pane_id.clone(),
+                readiness_marker: ReadinessMarker(marker_suffix),
+            }),
+        )
+        .emit(self)
+        .status()?;
+        if self.pane_printed_marker(pane, &marker)? {
+            Ok(())
+        } else {
+            Err("Herdr did not prove the launch pane's shell was ready".into())
+        }
+    }
+}
+
 pub(crate) trait PreparesClaudePane {
     const CLAUDE_CHILD_SESSION_ENVIRONMENT: &'static str = "CLAUDE_CODE_CHILD_SESSION";
     /// Inherited Claude identity that a new Flow must not carry. A shared
@@ -591,27 +668,7 @@ impl PreparesClaudePane for HerdrCli {
         )
         .emit(self)
         .status()?;
-        let response = HerdrCommand::in_session(
-            &pane.herdr_session_name,
-            HerdrSessionCommand::WaitForPaneOutput(WaitForPaneOutput_Data {
-                herdr_pane_id: pane.herdr_pane_id.clone(),
-                output_match: OutputMatch(marker.clone()),
-                output_source: OutputSource::RecentUnwrapped,
-                line_count: LineCount(50),
-                milliseconds: Milliseconds(5000),
-            }),
-        )
-        .emit(self)
-        .json()?;
-        let observed_pane = response
-            .pointer("/result/pane_id")
-            .and_then(serde_json::Value::as_str);
-        let matched_line = response
-            .pointer("/result/matched_line")
-            .and_then(serde_json::Value::as_str);
-        if observed_pane != Some(pane.herdr_pane_id.0.as_str())
-            || matched_line != Some(marker.as_str())
-        {
+        if !self.pane_printed_marker(pane, &marker)? {
             return Err(
                 "Herdr did not prove the Claude environment was prepared in the launch pane".into(),
             );

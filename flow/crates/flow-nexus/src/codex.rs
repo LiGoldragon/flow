@@ -2611,6 +2611,28 @@ impl AccountsOpenedThread for CodexAdapter {
     }
 }
 
+/// Removes a thread that was archived and never ran a turn: Flow opened it
+/// for a launch that was refused or abandoned before its first prompt, so it
+/// holds nothing and its archived row is only clutter on the app-server. The
+/// app-server's `thread/delete` takes the thread id and answers empty.
+pub trait DeletesUnrunThread {
+    fn delete_unrun_thread(&self, thread: &str) -> Result<(), CodexAdapterUnavailable>;
+}
+
+impl DeletesUnrunThread for CodexAdapter {
+    fn delete_unrun_thread(&self, thread: &str) -> Result<(), CodexAdapterUnavailable> {
+        let mut session = self.initialize_bound_session()?;
+        let deleted = session.request(
+            2,
+            "thread/delete",
+            serde_json::json!({ "threadId": thread }),
+            self.timeout,
+        );
+        session.stop_proxy();
+        deleted.map(|_| ())
+    }
+}
+
 impl ConsumesResetCredit for CodexAdapter {
     fn consume_reset_credit(
         &self,
@@ -3840,6 +3862,30 @@ mod tests {
         assert_eq!(binding.native_session_id.0, thread);
         assert_eq!(binding.flow_id, flow_ethos::FlowId("123456".into()));
         assert_eq!(binding.herdr_pane_binding, pane);
+    }
+
+    /// A thread archived without ever running a turn is deleted through the
+    /// app-server by its id.
+    #[test]
+    fn an_unrun_thread_is_deleted_through_the_app_server() {
+        let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
+        let launch = lean_codex_launch();
+        let fake = FakeProxy;
+        let frames = [
+            fake.websocket_frame(r#"{"id":1,"result":{}}"#),
+            fake.websocket_frame(r#"{"id":2,"result":{}}"#),
+        ];
+        let (_directory, executable, record) = RecordingFakeProxy.install(&frames);
+        lean_adapter_at(executable, &launch)
+            .delete_unrun_thread("thread-opened")
+            .expect("the app-server deletes the thread");
+        let requests = record.requests(3);
+        let methods = requests
+            .iter()
+            .map(|request| request["method"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(methods, ["initialize", "initialized", "thread/delete"]);
+        assert_eq!(requests[2]["params"]["threadId"], "thread-opened");
     }
 
     /// A thread opened before a refused harness start is accounted for: its

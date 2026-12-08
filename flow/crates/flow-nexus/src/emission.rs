@@ -7,7 +7,7 @@ use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeEnvironment, ClaudeSessionStart, CurriculumExchange,
     Emittable, FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
     HerdrSessionCommand, HerdrSocketCall, HerdrSocketReply, OutputSource, Printout, ProcessReply,
-    PromptAgentByName, Stderr, Stdout,
+    PromptAgentByName, RunReadinessInPane_Data, Stderr, Stdout,
 };
 use crate::herdr::HerdrCli;
 use crate::herdr::launch::NamesHerdrHarness;
@@ -55,6 +55,12 @@ impl SpeaksHerdr for HerdrSessionCommand {
                 "run".into(),
                 run.herdr_pane_id.0.clone(),
                 run.claude_environment.shell_text(),
+            ],
+            HerdrSessionCommand::RunReadinessInPane(run) => vec![
+                "pane".into(),
+                "run".into(),
+                run.herdr_pane_id.0.clone(),
+                run.shell_text(),
             ],
             HerdrSessionCommand::WaitForPaneOutput(wait) => vec![
                 "pane".into(),
@@ -281,6 +287,18 @@ impl SpeaksShell for ClaudeEnvironment {
         format!(
             "unset {}{flow_id}{flow_shell}{leave_outs} && printf 'FLOW_CLAUDE_ENV_READY_%s\\n' {}",
             <HerdrCli as PreparesClaudePane>::CLAUDE_INHERITED_ENVIRONMENT.join(" "),
+            self.readiness_marker.0
+        )
+    }
+}
+
+/// The readiness line only prints its marker: the pane's shell took it.
+impl SpeaksShell for RunReadinessInPane_Data {
+    fn shell_text(&self) -> String {
+        use crate::herdr::launch::ProvesPaneReady;
+        format!(
+            "printf '{}%s\\n' {}",
+            <HerdrCli as ProvesPaneReady>::PANE_READY_PREFIX,
             self.readiness_marker.0
         )
     }

@@ -3744,7 +3744,7 @@ fn a_new_memory_holds_the_seeded_waits_and_ancestry_limit_and_configure_replaces
         crate::caller::KnowsHerdrServers::ancestry_limit(&reopened.herdr),
         7
     );
-    let _ = reopened.herdr.configure_launch_waits(&[]);
+    reopened.herdr.configure_launch_waits(&[]);
     assert_eq!(
         *reopened.herdr.launch_waits.current(),
         crate::herdr::LaunchWaits::seeded()

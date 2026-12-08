@@ -541,9 +541,12 @@ mod tests {
         }
     }
 
-    /// A process tree: pid, its parent, its start, its command line, and
+    /// One process: its pid, its parent, its start, its command line, and
     /// the session its Claude record names.
-    struct Table(Vec<(u32, u32, i64, &'static [&'static str], Option<&'static str>)>);
+    type ProcessRow = (u32, u32, i64, &'static [&'static str], Option<&'static str>);
+
+    /// A process tree, one row per process.
+    struct Table(Vec<ProcessRow>);
 
     impl ReadsProcessTable for Table {
         fn parent_and_start(&self, pid: u32) -> Option<(u32, i64)> {

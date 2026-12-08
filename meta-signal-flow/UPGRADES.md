@@ -1,3 +1,8 @@
+## 0.137.1: the build script names its one source
+
+The contract is as 0.137.0 was. The build script checks the one generated
+module without a loop over a single name.
+
 ## 0.137.0: the nested ordinary refusal names a held address
 
 The meta Ethos text is unchanged. The ordinary source it nests, signal-flow

@@ -1,3 +1,14 @@
+# Flow 0.94.4: the clippy gate reaches every crate
+
+`cargo clippy --workspace --all-targets -- -D warnings` passes. It stopped at
+line 5 of the build scripts of meta-signal-flow, incumbent-meta and
+retained-meta-118 (`single_element_loop`), so it never reached flow-nexus.
+Each build script now names its one source directly. Beyond them the gate
+showed two findings in tests, a unit let-binding in flow-nexus's configuring
+tests and an unnamed tuple type in flow's hook tests, and both are mended.
+meta-signal-flow 0.137.1, incumbent-meta 0.109.2 and retained-meta-118 0.118.3
+change in their build scripts alone; no contract and no Matrix format changes.
+
 # Flow 0.94.3: a refusal names its own cause
 
 A Start, StartWithHandover, TakeDown, Stop or restart at an address another

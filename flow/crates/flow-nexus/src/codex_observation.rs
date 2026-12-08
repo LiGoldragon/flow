@@ -11,7 +11,7 @@ use crate::send_tool::AwaitsAppServerSocket;
 use crate::socket_link::{ObservesSocketLinks, RetargetsExistingLink};
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::metaflow_watch::WatchesMetaflows;
-use crate::store::recipient_retries::RecordsPassiveCodexObservations;
+use crate::store::recipient_retries::{ObservedCodexSeat, RecordsCodexObservations};
 use crate::store::socket_links::ConfiguresSocketLinks;
 use crate::store::{
     AnnouncesLaunchChanges, LaunchChanges, NamesLiveFlow, ReadsFlowRoles, ReadsFlowRows,
@@ -53,6 +53,7 @@ struct ObservedSeat {
     node: FlowNode,
     address: Address,
     link_path: PathBuf,
+    kind: ObservedCodexSeat,
 }
 
 struct EndpointObservation {
@@ -170,16 +171,19 @@ impl PlansCodexObservations for RunningNexus {
         let link_path = node.flow_id.socket_link_in(sockets.directory.as_deref()?)?;
         let link = sockets.existing_link(&node.flow_id).ok()?;
         use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
-        if link.target() != self.herdr.ordinary_socket
-            && self.registration_presence(&node.flow_id).ok()? != RegistrationPresence::Visitor
-        {
+        let kind = if link.target() == self.herdr.ordinary_socket {
+            ObservedCodexSeat::Registered
+        } else if self.registration_presence(&node.flow_id).ok()? == RegistrationPresence::Visitor {
+            ObservedCodexSeat::Visitor
+        } else {
             return None;
-        }
+        };
         let awake = self.store.metaflow_awake_as(&node.flow_id.0).ok()??;
         Some(ObservedSeat {
             node: node.clone(),
             address: awake.address,
             link_path,
+            kind,
         })
     }
 
@@ -303,7 +307,10 @@ impl FollowsCodexEndpoint for RunningNexus {
             }
         }
         // An absent or unreadable thread is not a new working/resting
-        // observation. Never run a stop or delivery operation on this path.
+        // observation. Never run a stop, resume or delivery operation on this
+        // path. What follows the commit is the Memory's: a visitor's seat
+        // change retries its queue (its rest reaches this Nexus only here), a
+        // registered thread's schedules nothing.
         let Ok(standing @ SeatStanding::Alive(_)) =
             adapter.thread_standing(&seat.node.session_id.0)
         else {
@@ -311,11 +318,11 @@ impl FollowsCodexEndpoint for RunningNexus {
         };
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         if still_holds()
-            && let Err(error) = self
-                .store
-                .record_passive_codex_observation(&seat.node.flow_id.0, standing)
+            && let Err(error) =
+                self.store
+                    .record_codex_observation(&seat.node.flow_id.0, standing, seat.kind)
         {
-            eprintln!("flow-nexus: could not record passive Codex observation: {error}");
+            eprintln!("flow-nexus: could not record Codex observation: {error}");
         }
     }
 }

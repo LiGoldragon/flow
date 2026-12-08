@@ -1,3 +1,13 @@
+# Flow 0.93.3: a visitor's rest hands over what was queued before it
+
+A Send queued for a visitor whose first (or Working) Codex observation came
+after admission stayed queued: the Nexus read the visitor only through its
+passive observer, and a passive observation scheduled no retry. A visitor's
+observation is now its seat change and retries its recipient once, as any
+seat change does; a registered thread's observation still schedules nothing.
+No stored type changes, so the Matrix is the 0.93 Matrix and a store written
+by 0.93.2 opens as it did.
+
 # Flow 0.93.2: Start with a handover file
 
 The ordinary Signal 0.87.0 appends the input

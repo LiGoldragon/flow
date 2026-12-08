@@ -1320,3 +1320,157 @@ fn a_hookless_claude_transcript_rest_delivers_queued_soft_exactly_once() {
         );
     });
 }
+
+/// How one queued Soft Order meets its seat's rest: the Nexus is started with
+/// its retry worker, the seat is put in `before`, then `rest` runs, and the
+/// Order is handed over once the seat rests.
+struct RestScenario<'fixture> {
+    fixture: &'fixture NexusFixture,
+    payload: &'static str,
+}
+
+impl<'fixture> RestScenario<'fixture> {
+    fn new(fixture: &'fixture NexusFixture, payload: &'static str) -> Self {
+        fixture.accept_pane_operations(
+            vec![claude_agent(fixture)],
+            PromptFixture::Prompted("w1:p3"),
+        );
+        seat(fixture, vec![from_core(payload)]);
+        append_main_rows(fixture, &[end_turn("rested")]);
+        Self { fixture, payload }
+    }
+
+    /// Runs `act` against the started retry worker, then waits for the Order.
+    fn run(&self, act: impl FnOnce(&crate::store::FlowStore)) {
+        use crate::HoldsStopRequest;
+        use crate::store::AnnouncesLaunchChanges;
+        use crate::store::recipient_retries::RetriesRecipients;
+        use std::time::{Duration, Instant};
+        struct Stop<'a>(&'a crate::RunningNexus);
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                self.0.stopping.request();
+            }
+        }
+        let store = &self.fixture.nexus.store;
+        self.fixture.nexus.watch_recipient_retries().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| self.fixture.nexus.serve_recipient_retries());
+            let _stop = Stop(&self.fixture.nexus);
+            act(store);
+            assert!(
+                store
+                    .launch_changes
+                    .until_holds(Instant::now() + Duration::from_secs(8), &mut || {
+                        stored(self.fixture, Model::Sol).queue.0.is_empty()
+                    }),
+                "the Order stayed queued at the seat's rest"
+            );
+        });
+        assert_eq!(typed_count(self.fixture, self.payload), 1);
+    }
+}
+
+/// A visitor with no seat row when the Order is admitted: B first reads it
+/// resting, and that observation, by whoever recorded it, hands the Order
+/// over.
+#[test]
+fn a_visitors_first_resting_observation_places_the_order_admitted_before_it() {
+    use crate::generated::memory::{SeatActivity, SeatStanding};
+    use crate::store::current_seat::SeatDecision;
+    use crate::store::recipient_retries::{ObservedCodexSeat, RecordsCodexObservations};
+    let fixture = NexusFixture::new();
+    let payload = "admitted before the visitor's first observation";
+    let scenario = RestScenario::new(&fixture, payload);
+    fixture
+        .nexus
+        .store
+        .record_observation(CLAUDE_SEAT, None)
+        .unwrap();
+    assert!(matches!(
+        fixture.nexus.store.seat_decision(CLAUDE_SEAT).unwrap(),
+        SeatDecision::NoRecord
+    ));
+    scenario.run(|store| {
+        assert_eq!(typed_count(&fixture, payload), 0);
+        store
+            .record_codex_observation(
+                CLAUDE_SEAT,
+                SeatStanding::Alive(SeatActivity::Resting),
+                ObservedCodexSeat::Visitor,
+            )
+            .unwrap();
+    });
+}
+
+/// A visitor Working at admission: its Working observation hands nothing
+/// over, its later rest does.
+#[test]
+fn a_visitor_working_at_admission_gets_the_order_at_its_rest() {
+    use crate::generated::memory::{SeatActivity, SeatStanding};
+    use crate::store::recipient_retries::{
+        ObservedCodexSeat, ObservesRetryCompletion, RecordsCodexObservations,
+    };
+    use std::time::{Duration, Instant};
+    let fixture = NexusFixture::new();
+    let payload = "queued while the visitor works";
+    let scenario = RestScenario::new(&fixture, payload);
+    fixture
+        .nexus
+        .store
+        .record_observation(CLAUDE_SEAT, None)
+        .unwrap();
+    scenario.run(|store| {
+        store
+            .record_codex_observation(
+                CLAUDE_SEAT,
+                SeatStanding::Alive(SeatActivity::Working),
+                ObservedCodexSeat::Visitor,
+            )
+            .unwrap();
+        // The Working observation is itself answered, and places nothing.
+        assert!(store.completed_by(
+            &[address(Model::Sol)],
+            Instant::now() + Duration::from_secs(5)
+        ));
+        assert_eq!(typed_count(&fixture, payload), 0);
+        assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
+        store
+            .record_codex_observation(
+                CLAUDE_SEAT,
+                SeatStanding::Alive(SeatActivity::Resting),
+                ObservedCodexSeat::Visitor,
+            )
+            .unwrap();
+    });
+}
+
+/// An owned seat's one rest is both observed (its commit retries the
+/// recipient) and settled by its harness (`settle_native_rest`). The two
+/// drains meet at the same queue: the Order is handed over once.
+#[test]
+fn one_rest_hook_settled_and_observed_hands_the_order_over_once() {
+    use crate::generated::memory::{SeatActivity, SeatStanding};
+    let fixture = NexusFixture::new();
+    let payload = "handed over once at one rest";
+    let scenario = RestScenario::new(&fixture, payload);
+    fixture
+        .nexus
+        .store
+        .record_observation(
+            CLAUDE_SEAT,
+            Some(SeatStanding::Alive(SeatActivity::Working)),
+        )
+        .unwrap();
+    scenario.run(|store| {
+        store
+            .record_observation(
+                CLAUDE_SEAT,
+                Some(SeatStanding::Alive(SeatActivity::Resting)),
+            )
+            .unwrap();
+        fixture
+            .nexus
+            .settle_native_rest(CLAUDE_SEAT, CLAUDE_SESSION);
+    });
+}

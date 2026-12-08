@@ -32,6 +32,7 @@ pub use signal_curriculum_nexus::{
 };
 // The Memory root names the hand-kept transcript cursor by the crate's name.
 use crate::herdr::ConfiguresHerdrCli;
+use crate::herdr::HoldsStepWaits as _;
 use crate::herdr::ReadsHerdrPanes;
 use crate::live::{HoldsLiveValue, Live};
 use crate::store::AnnouncesLaunchChanges;
@@ -189,6 +190,10 @@ pub struct RunningNexus {
     /// Composes through the Curriculum socket and presentation prompt the
     /// configuration names; a Configure replaces it at once.
     pub composer: Live<LaunchComposer>,
+    /// How long one exchange on the Curriculum socket may take, as Configure
+    /// declares it; each composer holds this same value, so a Configure
+    /// reaches the composer already built.
+    pub(crate) curriculum_exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
     /// Serializes dispatch; see `dispatch_serially`.
     pub dispatch_gate: Mutex<()>,
     /// The exclusive hold on each pane Flow is writing; see
@@ -2946,13 +2951,20 @@ impl OpensPlacedNexus for RunningNexus {
         let harness_hook_events = snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
             snapshot.configured_harness_hook_events.0.clone()
         });
-        let launch_waits = snapshot
+        let step_waits = snapshot
             .as_ref()
             .map_or_else(Vec::new, |snapshot| snapshot.configured_waits.0.clone());
         let ancestry_limit = snapshot.as_ref().map_or(
             meta_signal_flow::AncestorBound(store::SEEDED_ANCESTRY_LIMIT),
             |snapshot| snapshot.configured_ancestry_limit.0,
         );
+        let readiness_lines = snapshot.as_ref().map_or(
+            meta_signal_flow::LineBound(store::SEEDED_READINESS_LINES),
+            |snapshot| snapshot.configured_readiness_lines.0,
+        );
+        let curriculum_exchange_wait = Arc::new(Live::holding(
+            herdr::StepWaits::declared(&step_waits).curriculum_exchange,
+        ));
         // The socket this Nexus serves is its place's, never the store's.
         let herdr = herdr::HerdrCli::default()
             .with_source_root(&configured.source_root)
@@ -2961,8 +2973,9 @@ impl OpensPlacedNexus for RunningNexus {
             .with_launch_effects(store.clone())
             .with_harness_hook(&harness_hook)
             .with_harness_hook_events(harness_hook_events)
-            .with_launch_waits(&launch_waits)
+            .with_step_waits(&step_waits)
             .with_ancestry_limit(ancestry_limit)
+            .with_readiness_lines(readiness_lines)
             .with_ordinary_socket(&ordinary_socket);
         herdr.place_herdr(configured.herdr_target.clone());
         Ok(Self {
@@ -2973,7 +2986,10 @@ impl OpensPlacedNexus for RunningNexus {
             fixed_mcp_pair: None,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
-            composer: Live::holding(configured.composer(store.clone())),
+            composer: Live::holding(
+                configured.composer(store.clone(), curriculum_exchange_wait.clone()),
+            ),
+            curriculum_exchange_wait,
             dispatch_gate: Mutex::new(()),
             pane_leases: delivery::lease::PaneLeases::default(),
             waking: waking::WakingMetaflows::default(),
@@ -3108,16 +3124,26 @@ impl StartsUnconfigured for ConfiguredRunner {
 }
 
 trait ComposesFromConfiguration {
-    fn composer(&self, store: Arc<FlowStore>) -> LaunchComposer;
+    fn composer(
+        &self,
+        store: Arc<FlowStore>,
+        exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
+    ) -> LaunchComposer;
 }
 
 impl ComposesFromConfiguration for ConfiguredRunner {
-    fn composer(&self, store: Arc<FlowStore>) -> LaunchComposer {
+    fn composer(
+        &self,
+        store: Arc<FlowStore>,
+        exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
+    ) -> LaunchComposer {
+        use context::WaitsOnCurriculum as _;
         let handover_source = Arc::new(MemoryHandoverSource(store));
         LaunchComposer::with_presentation_prompt(
-            context::ContextComposer(std::sync::Arc::new(CurriculumComposer::at(
-                &self.curriculum_nexus_path,
-            ))),
+            context::ContextComposer(std::sync::Arc::new(
+                CurriculumComposer::at(&self.curriculum_nexus_path)
+                    .with_exchange_wait(exchange_wait),
+            )),
             self.presentation_prompt_option.clone(),
             handover_source.clone(),
         )
@@ -3177,16 +3203,25 @@ impl AppliesConfiguration for RunningNexus {
             self.herdr
                 .configure_harness_hook_events(&now.configured_harness_hook_events.0);
         }
-        // The next launch waits the configured time on each step, and the
-        // next call walks the configured ancestors.
+        // The next step waits the configured time, the next call walks the
+        // configured ancestors, and the next readiness check reads the
+        // configured lines.
         if before.is_none_or(|before| before.configured_waits != now.configured_waits) {
-            self.herdr.configure_launch_waits(&now.configured_waits.0);
+            self.herdr.configure_step_waits(&now.configured_waits.0);
+            self.curriculum_exchange_wait
+                .replace(herdr::StepWaits::declared(&now.configured_waits.0).curriculum_exchange);
         }
         if before
             .is_none_or(|before| before.configured_ancestry_limit != now.configured_ancestry_limit)
         {
             self.herdr
                 .configure_ancestry_limit(now.configured_ancestry_limit.0);
+        }
+        if before.is_none_or(|before| {
+            before.configured_readiness_lines != now.configured_readiness_lines
+        }) {
+            self.herdr
+                .configure_readiness_lines(now.configured_readiness_lines.0);
         }
         if before.is_none_or(|before| {
             before.configured_nexus.0.herdr_config_root != now.configured_nexus.0.herdr_config_root
@@ -3197,8 +3232,9 @@ impl AppliesConfiguration for RunningNexus {
             self.herdr.place_herdr(configured.herdr_target.clone());
         }
         if composing_changed {
-            self.composer
-                .replace(configured.composer(self.store.clone()));
+            self.composer.replace(
+                configured.composer(self.store.clone(), self.curriculum_exchange_wait.clone()),
+            );
         }
         // Every Codex thread's ledger keeps the configured retention from
         // now on.
@@ -3699,6 +3735,11 @@ impl ConfiguresFromMeta for RunningNexus {
             Err(store::StoreError::AncestryLimitRefused) => {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::AncestryLimitRefused,
+                )
+            }
+            Err(store::StoreError::ReadinessLinesRefused) => {
+                meta_signal_flow::Output::ConfigureRefused(
+                    meta_signal_flow::ConfigureRefusal::ReadinessLinesRefused,
                 )
             }
             Err(store::StoreError::AnnouncementTriesRefused) => {
@@ -6298,6 +6339,11 @@ printf 'cccccc\n'
                         ][..],
                     ))),
                     Arc::new(crate::composition::FixtureSuccessorRecovery::default()),
+                )),
+                curriculum_exchange_wait: Arc::new(Live::holding(
+                    crate::generated::emission::Milliseconds(
+                        crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
+                    ),
                 )),
                 dispatch_gate: std::sync::Mutex::new(()),
                 pane_leases: crate::delivery::lease::PaneLeases::default(),

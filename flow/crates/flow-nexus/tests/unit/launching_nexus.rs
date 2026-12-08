@@ -155,7 +155,7 @@ fn the_hook_settings_name_the_main_place_socket() {
     let socket = directory.path().join("run/nexus/main/flow.sock");
     for command in hook_commands(&nexus) {
         assert!(
-            command.ends_with(&format!("'{{ {} }}'", socket.display())),
+            command.ends_with(&format!("'{{ {} 64 }}'", socket.display())),
             "{command}"
         );
     }

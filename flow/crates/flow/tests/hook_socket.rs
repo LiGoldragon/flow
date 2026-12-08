@@ -65,7 +65,10 @@ fn the_hook_reports_only_to_its_typed_socket_configuration() {
             .expect("reply written");
     });
     let mut hook = Command::new(env!("CARGO_BIN_EXE_flow-hook"))
-        .arg(format!("{{ {} }}", launching.join("flow.sock").display()))
+        .arg(format!(
+            "{{ {} 64 }}",
+            launching.join("flow.sock").display()
+        ))
         .env_clear()
         .env("XDG_RUNTIME_DIR", &runtime)
         .env("FLOW_ID", "5a4d0b")
@@ -125,7 +128,10 @@ fn an_undecodable_stop_is_refused_visibly_and_reaches_no_nexus() {
         UnixListener::bind(launching.join("flow.sock")).expect("fixture launching Nexus binds");
     listener.set_nonblocking(true).expect("nonblocking fixture");
     let mut hook = Command::new(env!("CARGO_BIN_EXE_flow-hook"))
-        .arg(format!("{{ {} }}", launching.join("flow.sock").display()))
+        .arg(format!(
+            "{{ {} 64 }}",
+            launching.join("flow.sock").display()
+        ))
         .env_clear()
         .env("FLOW_ID", "5a4d0b")
         .stdin(Stdio::piped())
@@ -188,7 +194,7 @@ fn assistant_content_is_transport_only_for_every_diagnostic_outcome() {
             let configuration = if outcome == "invalid-configuration" {
                 "invalid".to_owned()
             } else {
-                format!("{{ {} }}", socket.display())
+                format!("{{ {} 64 }}", socket.display())
             };
             let mut child = Command::new(env!("CARGO_BIN_EXE_flow-hook"))
                 .arg(configuration)
@@ -263,7 +269,7 @@ fn the_hook_stops_at_a_refused_greeting() {
         rest
     });
     let mut hook = Command::new(env!("CARGO_BIN_EXE_flow-hook"))
-        .arg(format!("{{ {} }}", socket.display()))
+        .arg(format!("{{ {} 64 }}", socket.display()))
         .env_clear()
         .env("FLOW_ID", "5a4d0b")
         .stdin(Stdio::piped())
@@ -298,7 +304,7 @@ fn subsequent_hook_calls_follow_the_same_link_after_its_target_changes() {
         UnixListener::bind(&b).unwrap(),
     ];
     std::os::unix::fs::symlink(&a, &link).unwrap();
-    let configuration = format!("{{ {} }}", link.display());
+    let configuration = format!("{{ {} 64 }}", link.display());
 
     for (index, listener) in listeners.into_iter().enumerate() {
         if index == 1 {

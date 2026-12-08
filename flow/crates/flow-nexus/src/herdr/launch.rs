@@ -454,8 +454,8 @@ impl ProvesPaneReady for HerdrCli {
                 herdr_pane_id: pane.herdr_pane_id.clone(),
                 output_match: OutputMatch(marker.to_owned()),
                 output_source: OutputSource::RecentUnwrapped,
-                line_count: LineCount(50),
-                milliseconds: self.launch_waits.current().pane_ready,
+                line_count: LineCount(self.readiness_lines.current().0),
+                milliseconds: self.step_waits.current().pane_ready,
             }),
         )
         .emit(self)
@@ -560,6 +560,9 @@ impl PreparesClaudePane for HerdrCli {
                     .to_string_lossy()
                     .into_owned(),
             ),
+            // The hook reads the ancestors the Nexus reads when it launches
+            // the thread; a later Configure reaches the thread's next flow.
+            ancestor_bound: flow::AncestorBound(self.ancestry_limit.current().0),
         }
         .datomize(DatomPath::new())
         .protosize()
@@ -1674,7 +1677,8 @@ impl TitlesClaudeSession for HerdrCli {
     }
 
     fn title_wait(&self) -> Duration {
-        self.title_wait
+        use crate::herdr::SpansMilliseconds as _;
+        self.step_waits.current().pane_title.duration()
     }
 
     fn title_cues(&self, pane: &HerdrPaneBinding) -> TitleCues {
@@ -2183,7 +2187,7 @@ impl ConstructsHarnessCommand for HerdrCli {
                 herdr_agent_name: signal_flow::HerdrAgentName(resources.agent),
                 harness_kind: launch.harness_kind.clone(),
                 herdr_pane_id: signal_flow::HerdrPaneId(resources.pane),
-                milliseconds: self.launch_waits.current().agent_start,
+                milliseconds: self.step_waits.current().agent_start,
                 codex_executable_option: (launch.harness_kind == HarnessKind::Codex)
                     .then_some(CodexExecutable(resources.program)),
                 harness_command_line: command_line,
@@ -2572,7 +2576,8 @@ pub(crate) trait WaitsForPaneRest {
 
 impl WaitsForPaneRest for HerdrCli {
     fn rest_wait(&self) -> Duration {
-        self.rest_wait
+        use crate::herdr::SpansMilliseconds as _;
+        self.step_waits.current().agent_rest.duration()
     }
 
     fn await_pane_rest(&self, pane: &HerdrPaneBinding) -> Result<(), String> {
@@ -4042,7 +4047,7 @@ esac
                 .as_str()
                 .expect("hook command");
             assert!(
-                command.ends_with("'{ /fixture/run/flow-next/flow/flow.sock }'"),
+                command.ends_with("'{ /fixture/run/flow-next/flow/flow.sock 64 }'"),
                 "{event}: {command}"
             );
         }

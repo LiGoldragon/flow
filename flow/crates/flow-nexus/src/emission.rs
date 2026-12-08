@@ -9,8 +9,9 @@ use crate::generated::emission::{
     HerdrSessionCommand, HerdrSocketCall, HerdrSocketReply, OutputSource, Printout, ProcessReply,
     PromptAgentByName, RunReadinessInPane_Data, Stderr, Stdout,
 };
-use crate::herdr::HerdrCli;
 use crate::herdr::launch::NamesHerdrHarness;
+use crate::herdr::{HerdrCli, SpansMilliseconds as _};
+use crate::live::HoldsLiveValue as _;
 use crate::observation_lifetime::{ObservationCancellation, ObservationCancellationCause};
 use std::process::Command;
 
@@ -729,8 +730,6 @@ impl AddressesHerdrSession for HerdrCommand {
     }
 }
 
-/// How long one exchange may take on the Curriculum socket.
-const CURRICULUM_EXCHANGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// The largest Curriculum answer frame read: generous for two texts.
 const CURRICULUM_ANSWER_FRAME_LIMIT: usize = 64 * 1024 * 1024;
 
@@ -738,7 +737,10 @@ const CURRICULUM_ANSWER_FRAME_LIMIT: usize = 64 * 1024 * 1024;
 /// rkyv `Query` frame out on a fresh connection, one `Outcome` frame back.
 impl Emittable<crate::context::CurriculumComposer> for crate::CurriculumQuery {
     fn emit(&self, composer: &crate::context::CurriculumComposer) -> CurriculumExchange {
-        match self.framed_exchange(&composer.socket) {
+        // How long one exchange may take on the Curriculum socket, as
+        // Configure declares it now.
+        let exchange_wait = composer.exchange_wait.current().duration();
+        match self.framed_exchange(&composer.socket, exchange_wait) {
             Ok(outcome) => CurriculumExchange::Answered(outcome),
             Err(error) => CurriculumExchange::Unexchanged(error),
         }
@@ -748,14 +750,18 @@ impl Emittable<crate::context::CurriculumComposer> for crate::CurriculumQuery {
 /// The frames of one Curriculum exchange, written and read on the socket;
 /// the error is the transport's own account of the step that failed.
 trait ExchangesCurriculumFrame {
-    fn framed_exchange(&self, socket: &std::path::Path)
-    -> Result<crate::CurriculumOutcome, String>;
+    fn framed_exchange(
+        &self,
+        socket: &std::path::Path,
+        exchange_wait: std::time::Duration,
+    ) -> Result<crate::CurriculumOutcome, String>;
 }
 
 impl ExchangesCurriculumFrame for crate::CurriculumQuery {
     fn framed_exchange(
         &self,
         socket: &std::path::Path,
+        exchange_wait: std::time::Duration,
     ) -> Result<crate::CurriculumOutcome, String> {
         use std::io::{Read, Write};
         let request = rkyv::to_bytes::<rkyv::rancor::Error>(self)
@@ -764,8 +770,8 @@ impl ExchangesCurriculumFrame for crate::CurriculumQuery {
         let mut stream = std::os::unix::net::UnixStream::connect(socket)
             .map_err(|error| format!("Curriculum socket unreachable: {error}"))?;
         stream
-            .set_read_timeout(Some(CURRICULUM_EXCHANGE_TIMEOUT))
-            .and_then(|_| stream.set_write_timeout(Some(CURRICULUM_EXCHANGE_TIMEOUT)))
+            .set_read_timeout(Some(exchange_wait))
+            .and_then(|_| stream.set_write_timeout(Some(exchange_wait)))
             .map_err(|error| error.to_string())?;
         stream
             .write_all(&length.to_be_bytes())
@@ -893,9 +899,6 @@ impl Emittable<ArchiveGit<'_>> for GitCommand {
     }
 }
 
-/// How long Herdr is given to answer one socket request.
-const HERDR_SOCKET_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
 /// Herdr's socket API, spoken directly: one JSON request line out, one JSON
 /// reply line back, on the socket `herdr session list` names for the
 /// session. Herdr 0.8.2 reads a request line up to 1 MiB.
@@ -925,9 +928,12 @@ impl ExchangesHerdrSocketLine for HerdrSocketCall {
         let socket = herdr.herdr_session_socket(&self.herdr_session_name.0)?;
         let mut stream = std::os::unix::net::UnixStream::connect(&socket)
             .map_err(|error| format!("Herdr socket unreachable: {error}"))?;
+        // How long Herdr is given to answer one socket request, as Configure
+        // declares it now.
+        let reply_wait = herdr.step_waits.current().herdr_reply.duration();
         stream
-            .set_read_timeout(Some(HERDR_SOCKET_REPLY_TIMEOUT))
-            .and_then(|_| stream.set_write_timeout(Some(HERDR_SOCKET_REPLY_TIMEOUT)))
+            .set_read_timeout(Some(reply_wait))
+            .and_then(|_| stream.set_write_timeout(Some(reply_wait)))
             .map_err(|error| error.to_string())?;
         // A later startup part cannot enter Herdr after ForceAssign.
         // Like an app-server frame, an admitted exchange may finish.

@@ -19,6 +19,7 @@ use crate::generated::emission::{
 use crate::herdr::ReadsHerdrAgent;
 use crate::herdr::ReadsHerdrPanes;
 use crate::herdr::ReadsPromptReply;
+use crate::live::HoldsLiveValue as _;
 use signal_flow::{AgentState, FlowNode, HarnessKind, HerdrRoute, HerdrRouteSelection};
 
 /// What a fresh Herdr snapshot shows of a flow's bound agent.
@@ -188,11 +189,13 @@ pub enum Submission {
 
 impl WritesPane for HerdrCli {
     fn submission_wait(&self) -> std::time::Duration {
-        self.submission_wait
+        use crate::herdr::SpansMilliseconds as _;
+        self.step_waits.current().prompt_submission.duration()
     }
 
     fn render_wait(&self) -> std::time::Duration {
-        self.render_wait
+        use crate::herdr::SpansMilliseconds as _;
+        self.step_waits.current().pane_render.duration()
     }
 
     fn pane_agent(&self, node: &FlowNode) -> PaneAgent {

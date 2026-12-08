@@ -495,18 +495,29 @@ mod tests {
             configured_ended_turn_retention: meta_signal_flow::ConfiguredEndedTurnRetention(
                 meta_signal_flow::TurnRetentionBound(64),
             ),
-            configured_waits: meta_signal_flow::ConfiguredWaits(vec![
-                meta_signal_flow::StepWait {
-                    wait_name: meta_signal_flow::WaitName::AgentStart,
-                    duration: meta_signal_flow::Duration(30_000),
-                },
-                meta_signal_flow::StepWait {
-                    wait_name: meta_signal_flow::WaitName::PaneReady,
-                    duration: meta_signal_flow::Duration(5_000),
-                },
-            ]),
+            configured_waits: meta_signal_flow::ConfiguredWaits(
+                [
+                    (meta_signal_flow::WaitName::AgentStart, 30_000),
+                    (meta_signal_flow::WaitName::PaneReady, 5_000),
+                    (meta_signal_flow::WaitName::HerdrReply, 30_000),
+                    (meta_signal_flow::WaitName::CurriculumExchange, 30_000),
+                    (meta_signal_flow::WaitName::PaneTitle, 10_000),
+                    (meta_signal_flow::WaitName::AgentRest, 30_000),
+                    (meta_signal_flow::WaitName::PromptSubmission, 5_000),
+                    (meta_signal_flow::WaitName::PaneRender, 1_000),
+                ]
+                .into_iter()
+                .map(|(wait_name, milliseconds)| meta_signal_flow::StepWait {
+                    wait_name,
+                    duration: meta_signal_flow::Duration(milliseconds),
+                })
+                .collect(),
+            ),
             configured_ancestry_limit: meta_signal_flow::ConfiguredAncestryLimit(
                 meta_signal_flow::AncestorBound(64),
+            ),
+            configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
+                meta_signal_flow::LineBound(50),
             ),
         };
         let printed = Output::Configuration(snapshot)

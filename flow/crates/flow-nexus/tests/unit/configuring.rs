@@ -713,6 +713,9 @@ fn each_family_is_its_last_declaration() {
             configured_ancestry_limit: meta_signal_flow::ConfiguredAncestryLimit(
                 meta_signal_flow::AncestorBound(crate::store::SEEDED_ANCESTRY_LIMIT)
             ),
+            configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
+                meta_signal_flow::LineBound(crate::store::SEEDED_READINESS_LINES)
+            ),
         }
     );
     // An empty declaration empties the family.
@@ -1109,7 +1112,7 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let seeded = ask(&nexus, "Configuration");
     assert!(
         seeded.ends_with(&format!(
-            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} ] 64 }}"
+            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
         )),
         "seeded at 30: {seeded}"
     );
@@ -1140,7 +1143,7 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let declared = ask(&nexus, "Configuration");
     assert!(
         declared.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} ] 64 }}"
+            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
         )),
         "{declared}"
     );
@@ -1149,7 +1152,7 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} ] 64 }}"
+            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -1188,7 +1191,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} ] 64 }}"
+            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -3640,16 +3643,28 @@ mod send_ways {
 
 /// The waits a new Memory is seeded with, in the order of their names.
 fn seeded_waits() -> meta_signal_flow::ConfiguredWaits {
-    meta_signal_flow::ConfiguredWaits(vec![
-        meta_signal_flow::StepWait {
-            wait_name: meta_signal_flow::WaitName::AgentStart,
-            duration: meta_signal_flow::Duration(crate::store::SEEDED_AGENT_START_WAIT),
-        },
-        meta_signal_flow::StepWait {
-            wait_name: meta_signal_flow::WaitName::PaneReady,
-            duration: meta_signal_flow::Duration(crate::store::SEEDED_PANE_READY_WAIT),
-        },
-    ])
+    use meta_signal_flow::WaitName::{
+        AgentRest, AgentStart, CurriculumExchange, HerdrReply, PaneReady, PaneRender, PaneTitle,
+        PromptSubmission,
+    };
+    meta_signal_flow::ConfiguredWaits(
+        [
+            (AgentStart, 30_000),
+            (PaneReady, 5_000),
+            (HerdrReply, 30_000),
+            (CurriculumExchange, 30_000),
+            (PaneTitle, 10_000),
+            (AgentRest, 30_000),
+            (PromptSubmission, 5_000),
+            (PaneRender, 1_000),
+        ]
+        .into_iter()
+        .map(|(wait_name, milliseconds)| meta_signal_flow::StepWait {
+            wait_name,
+            duration: meta_signal_flow::Duration(milliseconds),
+        })
+        .collect(),
+    )
 }
 
 fn wait(name: meta_signal_flow::WaitName, milliseconds: i64) -> ConfigurationChange {
@@ -3660,9 +3675,13 @@ fn wait(name: meta_signal_flow::WaitName, milliseconds: i64) -> ConfigurationCha
 }
 
 #[test]
-fn a_new_memory_holds_the_seeded_waits_and_ancestry_limit_and_configure_replaces_each() {
-    use crate::herdr::{ConfiguresHerdrCli as _, HoldsLaunchWaits as _};
-    use meta_signal_flow::WaitName::{AgentStart, PaneReady};
+fn a_new_memory_holds_the_seeded_waits_ancestry_limit_and_readiness_lines_and_configure_replaces_each()
+ {
+    use crate::herdr::{ConfiguresHerdrCli as _, HoldsStepWaits as _, SpansMilliseconds as _};
+    use meta_signal_flow::WaitName::{
+        AgentRest, AgentStart, CurriculumExchange, HerdrReply, PaneReady, PaneRender, PaneTitle,
+        PromptSubmission,
+    };
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
     let before = snapshot(&nexus);
@@ -3672,26 +3691,60 @@ fn a_new_memory_holds_the_seeded_waits_and_ancestry_limit_and_configure_replaces
         meta_signal_flow::ConfiguredAncestryLimit(meta_signal_flow::AncestorBound(64))
     );
     assert_eq!(
-        *nexus.herdr.launch_waits.current(),
-        crate::herdr::LaunchWaits::seeded()
+        before.configured_readiness_lines,
+        meta_signal_flow::ConfiguredReadinessLines(meta_signal_flow::LineBound(50))
+    );
+    assert_eq!(
+        *nexus.herdr.step_waits.current(),
+        crate::herdr::StepWaits::seeded()
     );
     assert_eq!(
         (
             crate::caller::KnowsHerdrServers::ancestry_limit(&nexus.herdr),
-            nexus.herdr.launch_waits.current().agent_start.0,
+            nexus.herdr.step_waits.current().agent_start.0,
+            nexus.herdr.readiness_lines.current().0,
+            nexus.curriculum_exchange_wait.current().0,
         ),
-        (64, 30_000)
+        (64, 30_000, 50, 30_000)
     );
 
-    // One wait at a time; the other keeps its value; the Nexus reads it now.
+    // One wait at a time; the others keep their values; the Nexus reads it now.
     configures(&nexus, wait(AgentStart, 45_000));
     let after = snapshot(&nexus);
     assert_eq!(after.configured_waits.0[0].duration.0, 45_000);
     assert_eq!(after.configured_waits.0[1].duration.0, 5_000);
-    assert_eq!(nexus.herdr.launch_waits.current().agent_start.0, 45_000);
-    assert_eq!(nexus.herdr.launch_waits.current().pane_ready.0, 5_000);
+    assert_eq!(nexus.herdr.step_waits.current().agent_start.0, 45_000);
+    assert_eq!(nexus.herdr.step_waits.current().pane_ready.0, 5_000);
     configures(&nexus, wait(PaneReady, 0));
-    assert_eq!(nexus.herdr.launch_waits.current().pane_ready.0, 0);
+    assert_eq!(nexus.herdr.step_waits.current().pane_ready.0, 0);
+    for (name, milliseconds) in [
+        (HerdrReply, 31_000),
+        (CurriculumExchange, 32_000),
+        (PaneTitle, 11_000),
+        (AgentRest, 33_000),
+        (PromptSubmission, 6_000),
+        (PaneRender, 2_000),
+    ] {
+        configures(&nexus, wait(name.clone(), milliseconds));
+        assert_eq!(
+            snapshot(&nexus)
+                .configured_waits
+                .0
+                .iter()
+                .find(|stored| stored.wait_name == name)
+                .map(|stored| stored.duration.0),
+            Some(milliseconds)
+        );
+    }
+    let waits = *nexus.herdr.step_waits.current();
+    assert_eq!(waits.herdr_reply.duration().as_millis(), 31_000);
+    assert_eq!(waits.pane_title.duration().as_millis(), 11_000);
+    assert_eq!(waits.agent_rest.duration().as_millis(), 33_000);
+    assert_eq!(waits.prompt_submission.duration().as_millis(), 6_000);
+    assert_eq!(waits.pane_render.duration().as_millis(), 2_000);
+    assert_eq!(waits.agent_start.0, 45_000);
+    // The Curriculum composer, already built, reads the new wait.
+    assert_eq!(nexus.curriculum_exchange_wait.current().0, 32_000);
     configures(
         &nexus,
         ConfigurationChange::AncestryLimit(meta_signal_flow::AncestorBound(7)),
@@ -3704,6 +3757,19 @@ fn a_new_memory_holds_the_seeded_waits_and_ancestry_limit_and_configure_replaces
         crate::caller::KnowsHerdrServers::ancestry_limit(&nexus.herdr),
         7
     );
+    configures(
+        &nexus,
+        ConfigurationChange::ReadinessLines(meta_signal_flow::LineBound(0)),
+    );
+    configures(
+        &nexus,
+        ConfigurationChange::ReadinessLines(meta_signal_flow::LineBound(120)),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_readiness_lines,
+        meta_signal_flow::ConfiguredReadinessLines(meta_signal_flow::LineBound(120))
+    );
+    assert_eq!(nexus.herdr.readiness_lines.current().0, 120);
 
     // A negative value is refused and nothing changes.
     let held = snapshot(&nexus);
@@ -3718,8 +3784,36 @@ fn a_new_memory_holds_the_seeded_waits_and_ancestry_limit_and_configure_replaces
             ConfigureRefusal::WaitRefused(PaneReady),
         ),
         (
+            wait(HerdrReply, -1),
+            ConfigureRefusal::WaitRefused(HerdrReply),
+        ),
+        (
+            wait(CurriculumExchange, -1),
+            ConfigureRefusal::WaitRefused(CurriculumExchange),
+        ),
+        (
+            wait(PaneTitle, -1),
+            ConfigureRefusal::WaitRefused(PaneTitle),
+        ),
+        (
+            wait(AgentRest, -1),
+            ConfigureRefusal::WaitRefused(AgentRest),
+        ),
+        (
+            wait(PromptSubmission, -1),
+            ConfigureRefusal::WaitRefused(PromptSubmission),
+        ),
+        (
+            wait(PaneRender, -1),
+            ConfigureRefusal::WaitRefused(PaneRender),
+        ),
+        (
             ConfigurationChange::AncestryLimit(meta_signal_flow::AncestorBound(-1)),
             ConfigureRefusal::AncestryLimitRefused,
+        ),
+        (
+            ConfigurationChange::ReadinessLines(meta_signal_flow::LineBound(-1)),
+            ConfigureRefusal::ReadinessLinesRefused,
         ),
     ] {
         assert_eq!(
@@ -3732,22 +3826,26 @@ fn a_new_memory_holds_the_seeded_waits_and_ancestry_limit_and_configure_replaces
         store_bytes(&fixture) == held_bytes,
         "a refusal writes nothing"
     );
-    assert_eq!(nexus.herdr.launch_waits.current().agent_start.0, 45_000);
+    assert_eq!(nexus.herdr.step_waits.current().agent_start.0, 45_000);
+    assert_eq!(nexus.herdr.readiness_lines.current().0, 120);
 
     // The declaration is the Memory's, across a restart.
     configures_nothing(&fixture, &nexus, wait(AgentStart, 45_000));
     drop(nexus);
     let reopened = fixture.open();
     assert_eq!(snapshot(&reopened), held);
-    assert_eq!(reopened.herdr.launch_waits.current().agent_start.0, 45_000);
+    assert_eq!(reopened.herdr.step_waits.current().agent_start.0, 45_000);
+    assert_eq!(reopened.herdr.step_waits.current().pane_render.0, 2_000);
+    assert_eq!(reopened.curriculum_exchange_wait.current().0, 32_000);
+    assert_eq!(reopened.herdr.readiness_lines.current().0, 120);
     assert_eq!(
         crate::caller::KnowsHerdrServers::ancestry_limit(&reopened.herdr),
         7
     );
-    reopened.herdr.configure_launch_waits(&[]);
+    reopened.herdr.configure_step_waits(&[]);
     assert_eq!(
-        *reopened.herdr.launch_waits.current(),
-        crate::herdr::LaunchWaits::seeded()
+        *reopened.herdr.step_waits.current(),
+        crate::herdr::StepWaits::seeded()
     );
 }
 

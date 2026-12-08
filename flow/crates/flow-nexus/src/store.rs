@@ -128,9 +128,9 @@ pub(crate) use crate::generated::memory::{
     StoredMetaHarnessFlagsConfiguration, StoredMetaHarnessHookConfiguration,
     StoredMetaHeartbeatConfiguration, StoredMetaInvestigationConfiguration,
     StoredMetaModelConfiguration, StoredMetaProtectedAddressConfiguration,
-    StoredMetaRequestPolicyConfiguration, StoredMetaThresholdConfiguration,
-    StoredMetaTurnRetentionConfiguration, StoredMetaWaitConfiguration, StoredMetaflow,
-    StoredMetaflowLock, StoredRole,
+    StoredMetaReadinessConfiguration, StoredMetaRequestPolicyConfiguration,
+    StoredMetaThresholdConfiguration, StoredMetaTurnRetentionConfiguration,
+    StoredMetaWaitConfiguration, StoredMetaflow, StoredMetaflowLock, StoredRole,
 };
 use address_hold::HoldsLaunchAddress;
 use context_warnings::{
@@ -313,6 +313,27 @@ pub(crate) const SEEDED_AGENT_START_WAIT: i64 = 30_000;
 pub(crate) const SEEDED_PANE_READY_WAIT: i64 = 5_000;
 /// The ancestors of a calling process a Memory is seeded to read.
 pub(crate) const SEEDED_ANCESTRY_LIMIT: i64 = 64;
+/// Added in 0.95.0: a store written before declares no wait for the six steps
+/// after the first two and no readiness line window, and is opened with each
+/// seeded; the wait family and its table are those of 0.94.
+const OPTIONAL_READINESS_TABLE: &str = "flow_nexus_meta_readiness_configuration";
+const META_READINESS_CONFIGURATION_TABLE_NAME: TableName =
+    TableName::new("flow_nexus_meta_readiness_configuration");
+const META_READINESS_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-readiness-configuration";
+const META_READINESS_CONFIGURATION_SCHEMA: &str = "flow-nexus-meta-readiness-configuration-v1";
+/// The milliseconds a Memory is seeded to wait for Herdr to answer one socket
+/// request, for one exchange on the Curriculum socket, for a launch's title,
+/// for Herdr's agent wait, for a seat's word of a submission and for a
+/// composer to show keys.
+pub(crate) const SEEDED_HERDR_REPLY_WAIT: i64 = 30_000;
+pub(crate) const SEEDED_CURRICULUM_EXCHANGE_WAIT: i64 = 30_000;
+pub(crate) const SEEDED_PANE_TITLE_WAIT: i64 = 10_000;
+pub(crate) const SEEDED_AGENT_REST_WAIT: i64 = 30_000;
+pub(crate) const SEEDED_PROMPT_SUBMISSION_WAIT: i64 = 5_000;
+pub(crate) const SEEDED_PANE_RENDER_WAIT: i64 = 1_000;
+/// The recent lines of a launch pane a Memory is seeded to read for its
+/// readiness marker.
+pub(crate) const SEEDED_READINESS_LINES: i64 = 50;
 const OPTIONAL_REQUEST_ID_TABLE: &str = "flow_nexus_request_ids";
 const OPTIONAL_STORE_IDENTITY_TABLE: &str = "flow_nexus_store_identity";
 const OPTIONAL_DELIVER_CALL_TABLE: &str = "flow_nexus_deliver_calls";
@@ -353,6 +374,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     OPTIONAL_TURN_RETENTION_TABLE,
     OPTIONAL_WAIT_TABLE,
     OPTIONAL_ANCESTRY_TABLE,
+    OPTIONAL_READINESS_TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -430,6 +452,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_TURN_RETENTION_TABLE,
     OPTIONAL_WAIT_TABLE,
     OPTIONAL_ANCESTRY_TABLE,
+    OPTIONAL_READINESS_TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -1108,12 +1131,56 @@ impl DescribesTurnRetentionTable for StoredMetaTurnRetentionConfiguration {
     }
 }
 
-impl EngineRecord for StoredMetaWaitConfiguration {
-    fn record_key(&self) -> RecordKey {
-        RecordKey::new(match self.step_wait.wait_name {
+/// What a step's row holds: its key, and the milliseconds a new Memory seeds.
+pub(crate) trait NamesWaitRow {
+    /// Every step that has a row, in the order the snapshot lists them.
+    const EVERY: [meta_signal_flow::WaitName; 8];
+    fn record_key(&self) -> &'static str;
+    fn seeded_milliseconds(&self) -> i64;
+}
+
+impl NamesWaitRow for meta_signal_flow::WaitName {
+    const EVERY: [meta_signal_flow::WaitName; 8] = [
+        meta_signal_flow::WaitName::AgentStart,
+        meta_signal_flow::WaitName::PaneReady,
+        meta_signal_flow::WaitName::HerdrReply,
+        meta_signal_flow::WaitName::CurriculumExchange,
+        meta_signal_flow::WaitName::PaneTitle,
+        meta_signal_flow::WaitName::AgentRest,
+        meta_signal_flow::WaitName::PromptSubmission,
+        meta_signal_flow::WaitName::PaneRender,
+    ];
+
+    fn record_key(&self) -> &'static str {
+        match self {
             meta_signal_flow::WaitName::AgentStart => "agent-start",
             meta_signal_flow::WaitName::PaneReady => "pane-ready",
-        })
+            meta_signal_flow::WaitName::HerdrReply => "herdr-reply",
+            meta_signal_flow::WaitName::CurriculumExchange => "curriculum-exchange",
+            meta_signal_flow::WaitName::PaneTitle => "pane-title",
+            meta_signal_flow::WaitName::AgentRest => "agent-rest",
+            meta_signal_flow::WaitName::PromptSubmission => "prompt-submission",
+            meta_signal_flow::WaitName::PaneRender => "pane-render",
+        }
+    }
+
+    fn seeded_milliseconds(&self) -> i64 {
+        match self {
+            meta_signal_flow::WaitName::AgentStart => SEEDED_AGENT_START_WAIT,
+            meta_signal_flow::WaitName::PaneReady => SEEDED_PANE_READY_WAIT,
+            meta_signal_flow::WaitName::HerdrReply => SEEDED_HERDR_REPLY_WAIT,
+            meta_signal_flow::WaitName::CurriculumExchange => SEEDED_CURRICULUM_EXCHANGE_WAIT,
+            meta_signal_flow::WaitName::PaneTitle => SEEDED_PANE_TITLE_WAIT,
+            meta_signal_flow::WaitName::AgentRest => SEEDED_AGENT_REST_WAIT,
+            meta_signal_flow::WaitName::PromptSubmission => SEEDED_PROMPT_SUBMISSION_WAIT,
+            meta_signal_flow::WaitName::PaneRender => SEEDED_PANE_RENDER_WAIT,
+        }
+    }
+}
+
+impl EngineRecord for StoredMetaWaitConfiguration {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new(NamesWaitRow::record_key(&self.step_wait.wait_name))
     }
 }
 
@@ -1167,6 +1234,36 @@ impl DescribesAncestryTable for StoredMetaAncestryConfiguration {
             META_ANCESTRY_CONFIGURATION_TABLE_NAME,
             FamilyName::new(META_ANCESTRY_CONFIGURATION_FAMILY),
             SchemaHash::for_label(META_ANCESTRY_CONFIGURATION_SCHEMA),
+        )
+    }
+}
+
+impl EngineRecord for StoredMetaReadinessConfiguration {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new("readiness-lines")
+    }
+}
+
+impl MemoryDefinition for StoredMetaReadinessConfiguration {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(META_READINESS_CONFIGURATION_SCHEMA)
+    }
+}
+
+trait DescribesReadinessTable {
+    fn descriptor() -> TableDescriptor<StoredMetaReadinessConfiguration>;
+}
+
+impl DescribesReadinessTable for StoredMetaReadinessConfiguration {
+    fn descriptor() -> TableDescriptor<StoredMetaReadinessConfiguration> {
+        TableDescriptor::new(
+            META_READINESS_CONFIGURATION_TABLE_NAME,
+            FamilyName::new(META_READINESS_CONFIGURATION_FAMILY),
+            SchemaHash::for_label(META_READINESS_CONFIGURATION_SCHEMA),
         )
     }
 }
@@ -1863,6 +1960,8 @@ pub enum StoreError {
     WaitRefused(meta_signal_flow::WaitName),
     #[error("a negative ancestry limit is refused")]
     AncestryLimitRefused,
+    #[error("a negative readiness line window is refused")]
+    ReadinessLinesRefused,
     #[error("context warning configuration refused: {0:?}")]
     ContextWarningConfigurationRefused(meta_signal_flow::ContextWarningConfigurationRefusal),
     #[error("store {path} is held by another open; its lock cannot be acquired")]
@@ -1911,6 +2010,7 @@ pub(crate) struct MetaConfigurationTables {
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
     waits: TableReference<StoredMetaWaitConfiguration>,
     ancestry: TableReference<StoredMetaAncestryConfiguration>,
+    readiness: TableReference<StoredMetaReadinessConfiguration>,
 }
 
 trait RegistersMetaConfigurationTables: Sized {
@@ -1951,6 +2051,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
             waits: engine.register_table(StoredMetaWaitConfiguration::descriptor())?,
             ancestry: engine.register_table(StoredMetaAncestryConfiguration::descriptor())?,
+            readiness: engine.register_table(StoredMetaReadinessConfiguration::descriptor())?,
             metaflows: engine.register_table(
                 <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor(),
             )?,
@@ -2121,9 +2222,9 @@ impl ReadsRequestPolicy for FlowStore {
     }
 }
 
-/// The launch waits and the ancestry limit a Memory holds once opened: each
-/// row Configure has not declared is written with the value the code held
-/// before it was configuration.
+/// The waits, the ancestry limit and the readiness line window a Memory holds
+/// once opened: each row Configure has not declared is written with the value
+/// the code held before it was configuration.
 trait SeedsLaunchConfiguration {
     /// The one commit that seeds every row the Memory lacks, none when it
     /// holds them all.
@@ -2142,17 +2243,10 @@ impl SeedsLaunchConfiguration for FlowStore {
         let wait_rows = engine.match_records(QueryPlan::all(tables.waits))?;
         let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
         let mut commit = engine.begin_atomic_commit();
+        let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
         let mut seeded = false;
-        for (wait_name, milliseconds) in [
-            (
-                meta_signal_flow::WaitName::AgentStart,
-                SEEDED_AGENT_START_WAIT,
-            ),
-            (
-                meta_signal_flow::WaitName::PaneReady,
-                SEEDED_PANE_READY_WAIT,
-            ),
-        ] {
+        for wait_name in <meta_signal_flow::WaitName as NamesWaitRow>::EVERY {
+            let milliseconds = wait_name.seeded_milliseconds();
             if !wait_rows
                 .records()
                 .iter()
@@ -2175,6 +2269,15 @@ impl SeedsLaunchConfiguration for FlowStore {
                 tables.ancestry,
                 StoredMetaAncestryConfiguration {
                     ancestor_bound: meta_signal_flow::AncestorBound(SEEDED_ANCESTRY_LIMIT),
+                },
+            );
+            seeded = true;
+        }
+        if readiness_rows.records().is_empty() {
+            commit = commit.assert(
+                tables.readiness,
+                StoredMetaReadinessConfiguration {
+                    line_bound: meta_signal_flow::LineBound(SEEDED_READINESS_LINES),
                 },
             );
             seeded = true;
@@ -2290,6 +2393,7 @@ pub struct ConfiguredFamilies {
     pub ended_turn_retention: meta_signal_flow::TurnRetentionBound,
     pub waits: Vec<meta_signal_flow::StepWait>,
     pub ancestry_limit: meta_signal_flow::AncestorBound,
+    pub readiness_lines: meta_signal_flow::LineBound,
 }
 
 pub trait CompletesSnapshot {
@@ -2350,6 +2454,9 @@ impl CompletesSnapshot for ConfiguredFamilies {
             configured_waits: meta_signal_flow::ConfiguredWaits(self.waits),
             configured_ancestry_limit: meta_signal_flow::ConfiguredAncestryLimit(
                 self.ancestry_limit,
+            ),
+            configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
+                self.readiness_lines,
             ),
         }
     }
@@ -2430,6 +2537,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
         let meta_waits_descriptor = StoredMetaWaitConfiguration::descriptor();
         let meta_ancestry_descriptor = StoredMetaAncestryConfiguration::descriptor();
+        let meta_readiness_descriptor = StoredMetaReadinessConfiguration::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2460,6 +2568,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_waits_descriptor)
                 .with_family(&meta_ancestry_descriptor)
+                .with_family(&meta_readiness_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2510,6 +2619,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
             waits: engine.register_table(meta_waits_descriptor)?,
             ancestry: engine.register_table(meta_ancestry_descriptor)?,
+            readiness: engine.register_table(meta_readiness_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -6654,6 +6764,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 META_ANCESTRY_CONFIGURATION_FAMILY,
                 META_ANCESTRY_CONFIGURATION_SCHEMA,
             ),
+            "flow_nexus_meta_readiness_configuration" => (
+                META_READINESS_CONFIGURATION_FAMILY,
+                META_READINESS_CONFIGURATION_SCHEMA,
+            ),
             socket_links::TABLE => (socket_links::FAMILY, socket_links::SCHEMA),
             faculties::TABLE => (faculties::FAMILY, faculties::SCHEMA),
             faculties::SETTINGS_TABLE => (faculties::SETTINGS_FAMILY, faculties::SETTINGS_SCHEMA),
@@ -7197,6 +7311,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_TURN_RETENTION_TABLE
                     || *name == OPTIONAL_WAIT_TABLE
                     || *name == OPTIONAL_ANCESTRY_TABLE
+                    || *name == OPTIONAL_READINESS_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7573,10 +7688,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             refusal_shape_upgrade::WroteBeforeRefusalShape::wrote_before_refusal_shape,
         );
         // Flow 0.93 wrote every family this one does but the launch waits
-        // and the ancestry limit, which the open registers and seeds.
-        let wrote_before_launch_configuration = writer
-            .as_ref()
-            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 93));
+        // and the ancestry limit, and Flow 0.94 every one but the readiness
+        // line window and six waits; the open registers and seeds them.
+        let wrote_before_launch_configuration = writer.as_ref().is_some_and(|writer| {
+            matches!((writer.major.0, writer.subversion.0), (0, 93) | (0, 94))
+        });
         if !wrote_before_registration_role
             && !wrote_before_launch_configuration
             && !wrote_before_unregistration
@@ -7685,6 +7801,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let turn_retention_rows = engine.match_records(QueryPlan::all(tables.turn_retention))?;
         let wait_rows = engine.match_records(QueryPlan::all(tables.waits))?;
         let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
+        let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
         let handover = handover_rows
             .records()
             .first()
@@ -7706,6 +7823,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || turn_retention_rows.database_marker() != marker
             || wait_rows.database_marker() != marker
             || ancestry_rows.database_marker() != marker
+            || readiness_rows.database_marker() != marker
             || policy_rows.database_marker() != marker
             || hook_event_rows.database_marker() != marker
             || engine.current_database_marker()? != marker
@@ -7738,30 +7856,33 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             [stored] if stored.turn_retention_bound.0 >= 0 => stored.turn_retention_bound,
             _ => return Err(StoreError::StateInvariant),
         };
-        // An opened Memory holds each wait and the ancestry limit, seeded or
-        // declared; one missing or doubled is a fault.
+        // An opened Memory holds each wait, the ancestry limit and the
+        // readiness line window, seeded or declared; one missing or doubled is
+        // a fault.
         let mut waits = wait_rows
             .records()
             .iter()
             .map(|stored| stored.step_wait.clone())
             .collect::<Vec<_>>();
         if waits.iter().any(|wait| wait.duration.0 < 0)
-            || [
-                meta_signal_flow::WaitName::AgentStart,
-                meta_signal_flow::WaitName::PaneReady,
-            ]
-            .iter()
-            .any(|name| waits.iter().filter(|wait| &wait.wait_name == name).count() != 1)
-            || waits.len() != 2
+            || <meta_signal_flow::WaitName as NamesWaitRow>::EVERY
+                .iter()
+                .any(|name| waits.iter().filter(|wait| &wait.wait_name == name).count() != 1)
+            || waits.len() != <meta_signal_flow::WaitName as NamesWaitRow>::EVERY.len()
         {
             return Err(StoreError::StateInvariant);
         }
-        waits.sort_by_key(|wait| match wait.wait_name {
-            meta_signal_flow::WaitName::AgentStart => 0,
-            meta_signal_flow::WaitName::PaneReady => 1,
+        waits.sort_by_key(|wait| {
+            <meta_signal_flow::WaitName as NamesWaitRow>::EVERY
+                .iter()
+                .position(|name| name == &wait.wait_name)
         });
         let ancestry_limit = match ancestry_rows.records() {
             [stored] if stored.ancestor_bound.0 >= 0 => stored.ancestor_bound,
+            _ => return Err(StoreError::StateInvariant),
+        };
+        let readiness_lines = match readiness_rows.records() {
+            [stored] if stored.line_bound.0 >= 0 => stored.line_bound,
             _ => return Err(StoreError::StateInvariant),
         };
         let harness_hook = match harness_hook_rows.records() {
@@ -7857,6 +7978,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ended_turn_retention,
             waits,
             ancestry_limit,
+            readiness_lines,
         }))
     }
 
@@ -8604,6 +8726,16 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     engine,
                     tables.waits,
                     StoredMetaWaitConfiguration { step_wait },
+                )
+            }
+            ConfigurationChange::ReadinessLines(bound) => {
+                if bound < meta_signal_flow::LineBound(0) {
+                    return Err(StoreError::ReadinessLinesRefused);
+                }
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.readiness,
+                    vec![StoredMetaReadinessConfiguration { line_bound: bound }],
                 )
             }
             ConfigurationChange::AncestryLimit(bound) => {
@@ -11756,70 +11888,90 @@ mod tests {
         FlowStore::open_configured(&fixture.path()).expect("its own format reopens");
     }
 
-    /// A Matrix Flow 0.93 wrote holds every family this Flow does but the
-    /// launch waits and the ancestry limit: each open, running or for
-    /// configuration only, registers them and writes their seeds, and stamps
-    /// the Matrix with this Flow's version.
-    #[test]
-    fn a_0_93_matrix_without_the_launch_families_opens_and_holds_the_seeds() {
-        use super::VersionsState as _;
-        use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
-        let drop_family = |path: &std::path::Path, table: &str| {
-            let database = redb::Database::open(path).expect("store opens raw");
-            let write = database.begin_write().expect("write starts");
-            {
-                let mut catalog = write
-                    .open_table(super::SEMA_CATALOG_TABLE)
-                    .expect("catalog opens");
-                assert!(catalog.remove(table).expect("entry removes").is_some());
+    /// Drops one family from a Matrix, catalog entry and table.
+    fn drop_family(path: &std::path::Path, table: &str) {
+        let database = redb::Database::open(path).expect("store opens raw");
+        let write = database.begin_write().expect("write starts");
+        {
+            let mut catalog = write
+                .open_table(super::SEMA_CATALOG_TABLE)
+                .expect("catalog opens");
+            assert!(catalog.remove(table).expect("entry removes").is_some());
+        }
+        write
+            .delete_table(redb::TableDefinition::<String, &[u8]>::new(table))
+            .expect("family table drops");
+        write.commit().expect("strip commits");
+    }
+
+    /// Drops the rows of a family a Matrix holds under the given record keys.
+    fn drop_rows(path: &std::path::Path, table: &str, keys: &[&str]) {
+        let database = redb::Database::open(path).expect("store opens raw");
+        let write = database.begin_write().expect("write starts");
+        {
+            let mut rows = write
+                .open_table(redb::TableDefinition::<String, &[u8]>::new(table))
+                .expect("family table opens");
+            for key in keys {
+                assert!(
+                    rows.remove((*key).to_owned())
+                        .expect("row removes")
+                        .is_some(),
+                    "{table} holds {key}"
+                );
             }
-            write
-                .delete_table(redb::TableDefinition::<String, &[u8]>::new(table))
-                .expect("family table drops");
-            write.commit().expect("strip commits");
-        };
-        let older = |path: &std::path::Path| {
-            drop_family(path, super::OPTIONAL_WAIT_TABLE);
-            drop_family(path, super::OPTIONAL_ANCESTRY_TABLE);
-            stamp_writer_version(path, |version| {
-                *version = NexusVersion {
-                    major: Major(0),
-                    subversion: Subversion(93),
-                    revision: Revision(15),
-                };
-            });
-        };
-        let seeded = |waits: Vec<meta_signal_flow::StepWait>,
-                      limit: meta_signal_flow::AncestorBound| {
-            assert_eq!(
-                waits,
-                vec![
-                    meta_signal_flow::StepWait {
-                        wait_name: meta_signal_flow::WaitName::AgentStart,
-                        duration: meta_signal_flow::Duration(30_000),
-                    },
-                    meta_signal_flow::StepWait {
-                        wait_name: meta_signal_flow::WaitName::PaneReady,
-                        duration: meta_signal_flow::Duration(5_000),
-                    },
-                ]
-            );
-            assert_eq!(limit, meta_signal_flow::AncestorBound(64));
-        };
+        }
+        write.commit().expect("strip commits");
+    }
+
+    /// What a Memory holds once opened: every wait at its seed, the ancestry
+    /// limit and the readiness line window at theirs.
+    fn assert_seeded_launch_configuration(
+        waits: Vec<meta_signal_flow::StepWait>,
+        limit: meta_signal_flow::AncestorBound,
+        lines: meta_signal_flow::LineBound,
+    ) {
+        use super::NamesWaitRow as _;
+        let expected = <meta_signal_flow::WaitName as super::NamesWaitRow>::EVERY
+            .into_iter()
+            .map(|wait_name| {
+                let milliseconds = wait_name.seeded_milliseconds();
+                meta_signal_flow::StepWait {
+                    wait_name,
+                    duration: meta_signal_flow::Duration(milliseconds),
+                }
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(waits, expected);
+        assert_eq!(
+            waits.iter().map(|wait| wait.duration.0).collect::<Vec<_>>(),
+            vec![30_000, 5_000, 30_000, 30_000, 10_000, 30_000, 5_000, 1_000]
+        );
+        assert_eq!(limit, meta_signal_flow::AncestorBound(64));
+        assert_eq!(lines, meta_signal_flow::LineBound(50));
+    }
+
+    /// A Matrix an earlier Flow wrote, `older` of it made as that Flow left
+    /// it, opens running and for configuration only, holds the seeds after
+    /// each, and is stamped with this Flow's version.
+    fn an_older_matrix_opens_and_holds_the_seeds(older: impl Fn(&std::path::Path), name: &str) {
+        use super::VersionsState as _;
         let fixture = StoreFixture::new();
         fixture.configured();
         drop(fixture.configured_store());
         let path = fixture.path();
 
         older(&path);
-        let running = FlowStore::open_configured(&path).expect("a 0.93 Matrix opens running");
+        let running = FlowStore::open_configured(&path)
+            .unwrap_or_else(|error| panic!("a {name} Matrix opens running: {error}"));
         let snapshot = running
             .configuration_snapshot()
             .expect("snapshot reads")
             .expect("configured");
-        seeded(
+        assert_seeded_launch_configuration(
             snapshot.configured_waits.0,
             snapshot.configured_ancestry_limit.0,
+            snapshot.configured_readiness_lines.0,
         );
         drop(running);
         assert_eq!(
@@ -11828,14 +11980,128 @@ mod tests {
         );
 
         older(&path);
-        let only =
-            ConfigurationOnlyStore::open(&path).expect("a 0.93 Matrix opens for configuration");
+        let only = ConfigurationOnlyStore::open(&path)
+            .unwrap_or_else(|error| panic!("a {name} Matrix opens for configuration: {error}"));
         let families = only
             .configuration_snapshot()
             .expect("snapshot reads")
             .expect("configured");
-        seeded(families.waits, families.ancestry_limit);
+        assert_seeded_launch_configuration(
+            families.waits,
+            families.ancestry_limit,
+            families.readiness_lines,
+        );
         drop(only);
+    }
+
+    /// A Matrix Flow 0.93 wrote holds every family this Flow does but the
+    /// waits, the ancestry limit and the readiness line window: each open,
+    /// running or for configuration only, registers them and writes their
+    /// seeds, and stamps the Matrix with this Flow's version.
+    #[test]
+    fn a_0_93_matrix_without_the_launch_families_opens_and_holds_the_seeds() {
+        use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
+        an_older_matrix_opens_and_holds_the_seeds(
+            |path| {
+                drop_family(path, super::OPTIONAL_WAIT_TABLE);
+                drop_family(path, super::OPTIONAL_ANCESTRY_TABLE);
+                drop_family(path, super::OPTIONAL_READINESS_TABLE);
+                stamp_writer_version(path, |version| {
+                    *version = NexusVersion {
+                        major: Major(0),
+                        subversion: Subversion(93),
+                        revision: Revision(15),
+                    };
+                });
+            },
+            "0.93",
+        );
+    }
+
+    /// A Matrix Flow 0.94 wrote holds the waits of AgentStart and PaneReady
+    /// and the ancestry limit, and none of the six later waits nor the
+    /// readiness line window: each open, running or for configuration only,
+    /// seeds what it lacks, keeps the two waits it holds, and stamps the
+    /// Matrix with this Flow's version.
+    #[test]
+    fn a_0_94_matrix_without_the_later_waits_and_the_readiness_lines_opens_and_holds_the_seeds() {
+        use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
+        an_older_matrix_opens_and_holds_the_seeds(
+            |path| {
+                drop_rows(
+                    path,
+                    super::OPTIONAL_WAIT_TABLE,
+                    &[
+                        "herdr-reply",
+                        "curriculum-exchange",
+                        "pane-title",
+                        "agent-rest",
+                        "prompt-submission",
+                        "pane-render",
+                    ],
+                );
+                drop_family(path, super::OPTIONAL_READINESS_TABLE);
+                stamp_writer_version(path, |version| {
+                    *version = NexusVersion {
+                        major: Major(0),
+                        subversion: Subversion(94),
+                        revision: Revision(10),
+                    };
+                });
+            },
+            "0.94",
+        );
+    }
+
+    /// A Matrix Flow 0.94 wrote that holds a wait Configure declared keeps it
+    /// across the open: only the waits it lacks are seeded.
+    #[test]
+    fn a_0_94_matrix_keeps_the_wait_it_declared() {
+        use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        {
+            let store = fixture.configured_store();
+            store
+                .configure_change(meta_signal_flow::ConfigurationChange::Wait(
+                    meta_signal_flow::StepWait {
+                        wait_name: meta_signal_flow::WaitName::AgentStart,
+                        duration: meta_signal_flow::Duration(45_000),
+                    },
+                ))
+                .expect("a wait is declared");
+        }
+        let path = fixture.path();
+        drop_rows(
+            &path,
+            super::OPTIONAL_WAIT_TABLE,
+            &["herdr-reply", "pane-title"],
+        );
+        drop_family(&path, super::OPTIONAL_READINESS_TABLE);
+        stamp_writer_version(&path, |version| {
+            *version = NexusVersion {
+                major: Major(0),
+                subversion: Subversion(94),
+                revision: Revision(10),
+            };
+        });
+        let running = FlowStore::open_configured(&path).expect("a 0.94 Matrix opens");
+        let waits = running
+            .configuration_snapshot()
+            .expect("snapshot reads")
+            .expect("configured")
+            .configured_waits
+            .0;
+        let held = |name: meta_signal_flow::WaitName| {
+            waits
+                .iter()
+                .find(|wait| wait.wait_name == name)
+                .map(|wait| wait.duration.0)
+        };
+        assert_eq!(held(meta_signal_flow::WaitName::AgentStart), Some(45_000));
+        assert_eq!(held(meta_signal_flow::WaitName::HerdrReply), Some(30_000));
+        assert_eq!(held(meta_signal_flow::WaitName::PaneTitle), Some(10_000));
+        assert_eq!(waits.len(), 8);
     }
 
     fn read_state(path: &std::path::Path) -> super::FlowStoreState {

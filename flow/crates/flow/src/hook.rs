@@ -14,7 +14,8 @@
 //!   SessionEnd clear -> Report.{ «FLOW_ID» BIRTH Cleared.Some.«session_id» }
 //!
 //! BIRTH names the harness that ran the hook, `Some.{ pid start }`: the
-//! nearest process above the hook whose command line names the event's
+//! nearest process above the hook, within the ancestors its configuration
+//! bounds, whose command line names the event's
 //! session after `--session-id` or `--resume`, or whose Claude session
 //! record (`<Claude home>/sessions/<pid>.json`, at the start it runs with
 //! now) names it; `None` when no ancestor does. An event names the harness
@@ -56,7 +57,7 @@
 
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
 use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
-use flow::{HookConfiguration, Invocation};
+use flow::{AncestorBound, HookConfiguration, Invocation};
 use flow_native::{DigestsPrompt, ReadsClaudePaste};
 use protos::{Compactable, Protosizable, ReaderBudget};
 use signal_flow::{
@@ -177,16 +178,27 @@ impl ReadsProcessTable for ProcessTable {
     }
 }
 
-/// The harness that runs `session`, found above the process `below`.
+/// The harness that runs `session`, found among the `bound` ancestors of
+/// the process `below`: the bound the Nexus wrote into the hook's
+/// configuration, the hook having none of its own.
 trait FindsHarness {
-    fn harness_above(&self, below: u32, session: &str) -> Option<flow_ethos::Process>;
+    fn harness_above(
+        &self,
+        below: u32,
+        session: &str,
+        bound: AncestorBound,
+    ) -> Option<flow_ethos::Process>;
 }
 
 impl<Table: ReadsProcessTable> FindsHarness for Table {
-    fn harness_above(&self, below: u32, session: &str) -> Option<flow_ethos::Process> {
-        const ANCESTRY_LIMIT: usize = 64;
+    fn harness_above(
+        &self,
+        below: u32,
+        session: &str,
+        bound: AncestorBound,
+    ) -> Option<flow_ethos::Process> {
         let (mut pid, _) = self.parent_and_start(below)?;
-        for _ in 0..ANCESTRY_LIMIT {
+        for _ in 0..usize::try_from(bound.0).unwrap_or(0) {
             if pid <= 1 {
                 return None;
             }
@@ -294,29 +306,37 @@ impl ReadsHookInput for HarnessHook {
             .map(std::path::PathBuf::from)
             .or_else(|| env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".claude")))
             .unwrap_or_default();
-        let harness = input
-            .get("session_id")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|session| {
-                ProcessTable { claude_home }.harness_above(std::process::id(), session)
-            });
+        let configuration = env::args().nth(1).and_then(|source| {
+            let mut budget = Budget {
+                remaining: 65_536,
+                reader: ReaderBudget::try_from(65_536).expect("a constant reader budget"),
+                depth: 0,
+                maximum_depth: 1_024,
+            };
+            Potential::<HookConfiguration>::from(source)
+                .actualize(&mut budget)
+                .ok()
+        });
+        // With no configuration there is no bound, so no ancestor is read.
+        let harness = configuration.as_ref().and_then(|configuration| {
+            input
+                .get("session_id")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|session| {
+                    ProcessTable { claude_home }.harness_above(
+                        std::process::id(),
+                        session,
+                        configuration.ancestor_bound,
+                    )
+                })
+        });
         Self {
             input,
             harness,
             flow_id: env::var("FLOW_ID")
                 .ok()
                 .filter(|flow_id| !flow_id.is_empty()),
-            configuration: env::args().nth(1).and_then(|source| {
-                let mut budget = Budget {
-                    remaining: 65_536,
-                    reader: ReaderBudget::try_from(65_536).expect("a constant reader budget"),
-                    depth: 0,
-                    maximum_depth: 1_024,
-                };
-                Potential::<HookConfiguration>::from(source)
-                    .actualize(&mut budget)
-                    .ok()
-            }),
+            configuration,
         }
     }
 }
@@ -510,8 +530,8 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        ChoosesHookCall, FindsHarness, HarnessHook, HookCall, ReadsProcessTable, ReportsThroughCli,
-        StopRefusal,
+        AncestorBound, ChoosesHookCall, FindsHarness, HarnessHook, HookCall, ReadsProcessTable,
+        ReportsThroughCli, StopRefusal,
     };
     use datom_codec::{Actualizing, Budget, Potential};
     use protos::ReaderBudget;
@@ -536,6 +556,7 @@ mod tests {
             flow_id: flow_id.map(str::to_owned),
             configuration: Some(flow::HookConfiguration {
                 ordinary_socket_path: flow_ethos::OrdinarySocketPath("unused".into()),
+                ancestor_bound: AncestorBound(64),
             }),
             harness: None,
         }
@@ -593,19 +614,21 @@ mod tests {
             (600, 1, 6_000, &["herdr"], None),
         ]);
         assert_eq!(
-            resumed.harness_above(900, "s1"),
+            resumed.harness_above(900, "s1", AncestorBound(64)),
             Some(flow_ethos::Process {
                 pid: flow_ethos::Pid(700),
                 started: flow_ethos::Started(7_000),
             })
         );
-        assert_eq!(resumed.harness_above(900, "s2"), None);
+        assert_eq!(resumed.harness_above(900, "s2", AncestorBound(64)), None);
+        // The harness two ancestors up is not read within a bound of one.
+        assert_eq!(resumed.harness_above(900, "s1", AncestorBound(1)), None);
         let recorded = Table(vec![
             (900, 700, 9_000, &["flow-hook"], None),
             (700, 1, 7_100, &["node", "claude"], Some("s1")),
         ]);
         assert_eq!(
-            recorded.harness_above(900, "s1"),
+            recorded.harness_above(900, "s1", AncestorBound(64)),
             Some(flow_ethos::Process {
                 pid: flow_ethos::Pid(700),
                 started: flow_ethos::Started(7_100),

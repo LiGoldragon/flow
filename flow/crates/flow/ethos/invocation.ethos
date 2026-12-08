@@ -1,11 +1,14 @@
 ; The ordinary text edge names the Nexus instance with its socket and the
 ; existing ordinary Input. HookConfiguration gives the Claude hook the same
-; transport address while its event remains separate JSON on stdin.
+; transport address while its event remains separate JSON on stdin, and the
+; ancestors of its process it reads to find the harness that runs its
+; session: the AncestryLimit the Nexus held when it launched the thread.
 
 Library
 [ flow_ethos:OrdinarySocketPath
   signal_flow:Input ]
 [ Invocation.{ OrdinarySocketPath Input }
-  HookConfiguration.{ OrdinarySocketPath } ]
+  AncestorBound.Integer
+  HookConfiguration.{ OrdinarySocketPath AncestorBound } ]
 []
 []

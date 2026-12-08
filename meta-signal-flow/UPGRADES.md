@@ -1,3 +1,15 @@
+## 0.138.0: six more waits and the readiness line window are configuration
+
+`WaitName` gains `HerdrReply`, `CurriculumExchange`, `PaneTitle`, `AgentRest`,
+`PromptSubmission` and `PaneRender`, after `AgentStart` and `PaneReady`, so
+`Configure.Wait` sets each. `Configure.ReadinessLines` replaces the recent
+lines of a launch pane read for its readiness marker. The `Configuration`
+snapshot ends with `ConfiguredReadinessLines`, and `ConfigureRefused` ends with
+`ReadinessLinesRefused`, for a negative value, as `WaitRefused` is for a
+negative wait. Each is added at the end of its type, so no earlier ordinal
+moves. The Ethos text changes, so the greeting digest does: use matched
+callers.
+
 ## 0.137.1: the build script names its one source
 
 The contract is as 0.137.0 was. The build script checks the one generated

@@ -1,3 +1,43 @@
+# Flow 0.95.0: six more waits, the readiness line window and the hook's ancestry are configuration
+
+Seven values join the Configure vocabulary (meta-signal-flow 0.138.0), set one
+at a time and read back in the Configuration snapshot. Six join the `Wait`
+family, which 0.94.0 began: `HerdrReply`, Herdr answering one socket request
+(before, a fixed 30 seconds); `CurriculumExchange`, one exchange on the
+Curriculum socket (before, a fixed 30 seconds); `PaneTitle`, a launch's title
+showing (before, a fixed 10 seconds); `AgentRest`, Herdr's agent wait for a
+harness to rest (before, a fixed 30 seconds); `PromptSubmission`, a seat's own
+word of a submission once Flow typed into its pane (before, a fixed 5
+seconds); and `PaneRender`, a composer showing keys whose effect no event marks
+(before, a fixed 1 second). `ReadinessLines` is the recent lines of a launch
+pane read for its readiness marker (before, a fixed 50). A new Memory, and an
+older one on its first open, is seeded with those values: HerdrReply 30000,
+CurriculumExchange 30000, PaneTitle 10000, AgentRest 30000, PromptSubmission
+5000, PaneRender 1000 and 50 lines. Each is read while the Nexus runs, so a
+step or a launch after the Configure uses the new value, with no restart; a
+step already under way keeps the wait it began with. A negative value is
+refused (`WaitRefused`, naming the step; `ReadinessLinesRefused`) and changes
+nothing.
+
+The `flow-hook` client has no ancestry limit of its own any more; before, it
+read a fixed 64 ancestors to find the harness that runs its session. Its
+configuration, which Next writes into a Claude thread's settings at launch,
+now carries the AncestryLimit Next holds then:
+`HookConfiguration.{ OrdinarySocketPath AncestorBound }`. So a Configure of
+AncestryLimit reaches a thread's hook at its next flow. A hook started with no
+configuration reads no ancestor. A thread launched before runs the hook its
+settings name. Where HarnessHook is unconfigured, as on Next, that is the hook
+beside the Nexus that launched it, which reads the one-field form. A hook at a
+configured HarnessHook path is the new one, and it refuses the one-field form
+as an invalid hook configuration until the thread's next flow.
+
+The Matrix format changes: the wait family holds six more rows, and a new
+family, `flow_nexus_meta_readiness_configuration` (one row), is registered and
+seeded on open. A Matrix Flow 0.94 wrote opens, running or for configuration
+only, holds the seeds after it, and is stamped 0.95. A 0.94 binary does not
+open a 0.95 Matrix: it is of another Matrix format to it, refused before any
+write, so a Matrix stays with the Flow that opened it last.
+
 # Flow 0.94.10: an ended Codex flow leaves no link
 
 The start sweep of 0.94.8 removed nothing on Next. It held the flow claimed

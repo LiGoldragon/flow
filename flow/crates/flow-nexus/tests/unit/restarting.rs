@@ -3581,6 +3581,11 @@ impl OpensSecondNexus for NexusFixture {
                 )),
                 std::sync::Arc::new(crate::composition::FixtureSuccessorRecovery::default()),
             )),
+            curriculum_exchange_wait: std::sync::Arc::new(crate::live::Live::holding(
+                crate::generated::emission::Milliseconds(
+                    crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
+                ),
+            )),
             dispatch_gate: std::sync::Mutex::new(()),
             pane_leases: crate::delivery::lease::PaneLeases::default(),
             waking: crate::waking::WakingMetaflows::default(),

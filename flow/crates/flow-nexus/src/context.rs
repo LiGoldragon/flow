@@ -40,9 +40,31 @@ use std::path::PathBuf;
 
 /// The Curriculum Nexus, asked over its Unix socket: one big-endian u32
 /// length-prefixed rkyv `Query` frame out, one `Outcome` frame back.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct CurriculumComposer {
     pub(crate) socket: PathBuf,
+    /// How long one exchange may take, as Configure declares it; shared with
+    /// the Nexus, which replaces it, so the next exchange reads the new one.
+    pub(crate) exchange_wait:
+        std::sync::Arc<crate::live::Live<crate::generated::emission::Milliseconds>>,
+}
+
+/// The wait a Curriculum composer's exchanges are held to.
+pub(crate) trait WaitsOnCurriculum: Sized {
+    fn with_exchange_wait(
+        self,
+        exchange_wait: std::sync::Arc<crate::live::Live<crate::generated::emission::Milliseconds>>,
+    ) -> Self;
+}
+
+impl WaitsOnCurriculum for CurriculumComposer {
+    fn with_exchange_wait(
+        mut self,
+        exchange_wait: std::sync::Arc<crate::live::Live<crate::generated::emission::Milliseconds>>,
+    ) -> Self {
+        self.exchange_wait = exchange_wait;
+        self
+    }
 }
 /// The opening line of a rendered context text.
 pub const CONTEXT_OPENING: &str = "These are your skills, given here; do not reload them.";
@@ -51,8 +73,15 @@ pub const CONTEXT_OPENING: &str = "These are your skills, given here; do not rel
 /// configured `CurriculumNexusPath`.
 impl OpensCurriculumComposer for CurriculumComposer {
     fn at<N: Textual>(input: N) -> Self {
+        use crate::live::HoldsLiveValue as _;
         Self {
             socket: PathBuf::from(input.text()),
+            // The configured wait replaces this seed when the Nexus opens.
+            exchange_wait: std::sync::Arc::new(crate::live::Live::holding(
+                crate::generated::emission::Milliseconds(
+                    crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
+                ),
+            )),
         }
     }
 }
@@ -867,9 +896,9 @@ mod tests {
                     signal_flow::ModuleIdentity(identity.into())
                 )))
             );
-            let composer = super::CurriculumComposer {
-                socket: "/does/not/exist".into(),
-            };
+            let composer = <super::CurriculumComposer as super::OpensCurriculumComposer>::at(
+                "/does/not/exist",
+            );
             assert_eq!(
                 composer.compose_flow_context(&request),
                 Err(ContextRefusal::ModuleMissing(Some(

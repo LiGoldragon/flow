@@ -1,13 +1,26 @@
-//! The start-path waits and the ancestry limit are Configure values, one at
-//! a time: a Wait names one step of a launch and its milliseconds, an
-//! AncestryLimit the ancestors of a calling process that are read. Each is
-//! set and echoed whole, the snapshot carries them last, and a negative value
-//! is refused.
+//! The waits, the ancestry limit and the readiness line window are Configure
+//! values, one at a time: a Wait names one step and its milliseconds, an
+//! AncestryLimit the ancestors of a calling process that are read, and
+//! ReadinessLines the recent lines of a launch pane read for its readiness
+//! marker. Each is set and echoed whole, the snapshot carries them last, and a
+//! negative value is refused.
 
 use meta_signal_flow::{
-    AncestorBound, ConfigurationChange, ConfigureRefusal, Duration, Input, Output, StepWait,
-    WaitName,
+    AncestorBound, ConfigurationChange, ConfigureRefusal, Duration, Input, LineBound, Output,
+    StepWait, WaitName,
 };
+
+/// Every step that has a wait, with the name its datom spells.
+const STEPS: [(WaitName, &str); 8] = [
+    (WaitName::AgentStart, "AgentStart"),
+    (WaitName::PaneReady, "PaneReady"),
+    (WaitName::HerdrReply, "HerdrReply"),
+    (WaitName::CurriculumExchange, "CurriculumExchange"),
+    (WaitName::PaneTitle, "PaneTitle"),
+    (WaitName::AgentRest, "AgentRest"),
+    (WaitName::PromptSubmission, "PromptSubmission"),
+    (WaitName::PaneRender, "PaneRender"),
+];
 
 fn wait(wait_name: WaitName, milliseconds: i64) -> ConfigurationChange {
     ConfigurationChange::Wait(StepWait {
@@ -18,11 +31,13 @@ fn wait(wait_name: WaitName, milliseconds: i64) -> ConfigurationChange {
 
 #[test]
 fn the_waits_and_the_limit_are_configuration_values_on_the_binary_wire() {
-    let changes = [
+    let mut changes = vec![
         wait(WaitName::AgentStart, 30_000),
         wait(WaitName::PaneReady, 0),
         ConfigurationChange::AncestryLimit(AncestorBound(64)),
+        ConfigurationChange::ReadinessLines(LineBound(50)),
     ];
+    changes.extend(STEPS.iter().map(|(name, _)| wait(name.clone(), 1)));
     for change in changes {
         let input = Input::Configure(change.clone());
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&input).unwrap();
@@ -37,11 +52,16 @@ fn the_waits_and_the_limit_are_configuration_values_on_the_binary_wire() {
             output
         );
     }
-    for refusal in [
-        ConfigureRefusal::WaitRefused(WaitName::AgentStart),
-        ConfigureRefusal::WaitRefused(WaitName::PaneReady),
+    let mut refusals = vec![
         ConfigureRefusal::AncestryLimitRefused,
-    ] {
+        ConfigureRefusal::ReadinessLinesRefused,
+    ];
+    refusals.extend(
+        STEPS
+            .iter()
+            .map(|(name, _)| ConfigureRefusal::WaitRefused(name.clone())),
+    );
+    for refusal in refusals {
         let refused = Output::ConfigureRefused(refusal);
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&refused).unwrap();
         assert_eq!(
@@ -55,7 +75,9 @@ fn the_waits_and_the_limit_are_configuration_values_on_the_binary_wire() {
 mod textual {
     use super::*;
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
-    use meta_signal_flow::{ConfigurationSnapshot, ConfiguredAncestryLimit, ConfiguredWaits};
+    use meta_signal_flow::{
+        ConfigurationSnapshot, ConfiguredAncestryLimit, ConfiguredReadinessLines, ConfiguredWaits,
+    };
     use protos::{Compactable, Protosizable, ReaderBudget};
 
     fn budget() -> Budget {
@@ -82,6 +104,34 @@ mod textual {
                 "Configure.AncestryLimit.64",
                 Input::Configure(ConfigurationChange::AncestryLimit(AncestorBound(64))),
             ),
+            (
+                "Configure.ReadinessLines.50",
+                Input::Configure(ConfigurationChange::ReadinessLines(LineBound(50))),
+            ),
+            (
+                "Configure.Wait.{ HerdrReply 30000 }",
+                Input::Configure(wait(WaitName::HerdrReply, 30_000)),
+            ),
+            (
+                "Configure.Wait.{ CurriculumExchange 30000 }",
+                Input::Configure(wait(WaitName::CurriculumExchange, 30_000)),
+            ),
+            (
+                "Configure.Wait.{ PaneTitle 10000 }",
+                Input::Configure(wait(WaitName::PaneTitle, 10_000)),
+            ),
+            (
+                "Configure.Wait.{ AgentRest 30000 }",
+                Input::Configure(wait(WaitName::AgentRest, 30_000)),
+            ),
+            (
+                "Configure.Wait.{ PromptSubmission 5000 }",
+                Input::Configure(wait(WaitName::PromptSubmission, 5000)),
+            ),
+            (
+                "Configure.Wait.{ PaneRender 1000 }",
+                Input::Configure(wait(WaitName::PaneRender, 1000)),
+            ),
         ] {
             let query = Potential::<Input>::from(text)
                 .actualize(&mut budget())
@@ -96,6 +146,15 @@ mod textual {
             "ConfigureRefused.WaitRefused.AgentStart",
             "ConfigureRefused.WaitRefused.PaneReady",
             "ConfigureRefused.AncestryLimitRefused",
+            "Configured.ReadinessLines.50",
+            "ConfigureRefused.ReadinessLinesRefused",
+            "Configured.Wait.{ HerdrReply 30000 }",
+            "ConfigureRefused.WaitRefused.HerdrReply",
+            "ConfigureRefused.WaitRefused.CurriculumExchange",
+            "ConfigureRefused.WaitRefused.PaneTitle",
+            "ConfigureRefused.WaitRefused.AgentRest",
+            "ConfigureRefused.WaitRefused.PromptSubmission",
+            "ConfigureRefused.WaitRefused.PaneRender",
         ] {
             let output = Potential::<Output>::from(reply)
                 .actualize(&mut budget())
@@ -115,15 +174,31 @@ mod textual {
                 .unwrap(),
             Input::Configure(ConfigurationChange::AncestryLimit(AncestorBound(-1)))
         );
+        assert_eq!(
+            Potential::<Input>::from("Configure.ReadinessLines.-1")
+                .actualize(&mut budget())
+                .unwrap(),
+            Input::Configure(ConfigurationChange::ReadinessLines(LineBound(-1)))
+        );
+        for (name, spelled) in STEPS {
+            assert_eq!(
+                Potential::<Input>::from(format!("Configure.Wait.{{ {spelled} -1 }}"))
+                    .actualize(&mut budget())
+                    .unwrap(),
+                Input::Configure(wait(name, -1))
+            );
+        }
     }
 
     #[test]
-    fn the_snapshot_ends_with_the_waits_and_the_limit() {
+    fn the_snapshot_ends_with_the_waits_the_limit_and_the_readiness_lines() {
         let nexus = "{ /home/li/primary { /bin/stable /tmp/stable /tmp/stable.sock [ stable-model ] } { /bin/next /tmp/next /tmp/next.sock [ next-model ] } [] [] None None /tmp/curriculum.sock 60 None main /srv/herdr-config }";
         let preceding = format!(
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None 30 None [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 []"
         );
-        let text = format!("{{ {preceding} [ {{ AgentStart 45000 }} {{ PaneReady 5000 }} ] 7 }}");
+        let text = format!(
+            "{{ {preceding} [ {{ AgentStart 45000 }} {{ PaneReady 5000 }} {{ PaneRender 1000 }} ] 7 120 }}"
+        );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())
             .unwrap();
@@ -138,7 +213,15 @@ mod textual {
                     wait_name: WaitName::PaneReady,
                     duration: Duration(5000)
                 },
+                StepWait {
+                    wait_name: WaitName::PaneRender,
+                    duration: Duration(1000)
+                },
             ])
+        );
+        assert_eq!(
+            snapshot.configured_readiness_lines,
+            ConfiguredReadinessLines(LineBound(120))
         );
         assert_eq!(
             snapshot.configured_ancestry_limit,

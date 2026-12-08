@@ -2247,6 +2247,12 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
     for (name, wait_name) in [
         ("meta_wait_configuration/AgentStart", msf::WaitName::AgentStart),
         ("meta_wait_configuration/PaneReady", msf::WaitName::PaneReady),
+        ("meta_wait_configuration/HerdrReply", msf::WaitName::HerdrReply),
+        ("meta_wait_configuration/CurriculumExchange", msf::WaitName::CurriculumExchange),
+        ("meta_wait_configuration/PaneTitle", msf::WaitName::PaneTitle),
+        ("meta_wait_configuration/AgentRest", msf::WaitName::AgentRest),
+        ("meta_wait_configuration/PromptSubmission", msf::WaitName::PromptSubmission),
+        ("meta_wait_configuration/PaneRender", msf::WaitName::PaneRender),
     ] {
         corpus.row_text(name, |words| m::StoredMetaWaitConfiguration {
             step_wait: msf::StepWait {
@@ -2258,6 +2264,11 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
     corpus.row_text("meta_ancestry_configuration/value", |words| {
         m::StoredMetaAncestryConfiguration {
             ancestor_bound: msf::AncestorBound(words.number()),
+        }
+    });
+    corpus.row_text("meta_readiness_configuration/value", |words| {
+        m::StoredMetaReadinessConfiguration {
+            line_bound: msf::LineBound(words.number()),
         }
     });
     corpus.row_text("meta_protected_address_configuration/value", |words| {
@@ -2987,6 +2998,19 @@ const ADDED_AT_0_94: [&str; 4] = [
     "codex_thread_configuration/value",
 ];
 
+/// The entries the corpus gained at 0.95 for the six waits after the first
+/// two and the readiness line window, a wait family's rows and a family no
+/// earlier Matrix holds.
+const ADDED_AT_0_95: [&str; 7] = [
+    "meta_wait_configuration/HerdrReply",
+    "meta_wait_configuration/CurriculumExchange",
+    "meta_wait_configuration/PaneTitle",
+    "meta_wait_configuration/AgentRest",
+    "meta_wait_configuration/PromptSubmission",
+    "meta_wait_configuration/PaneRender",
+    "meta_readiness_configuration/value",
+];
+
 /// The 0.92 record: the bytes the source archived at the old pins, and those
 /// of the entries gained since, as the frozen 0.92 types archive them.
 fn record_092() -> BTreeMap<String, String> {
@@ -3051,6 +3075,9 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
     let expected_new: std::collections::BTreeSet<String> = names(&ADDED_ENTRIES)
         .union(&names(&ADDED_AT_0_94))
         .cloned()
+        .collect::<std::collections::BTreeSet<String>>()
+        .union(&names(&ADDED_AT_0_95))
+        .cloned()
         .collect();
     assert_eq!(new, expected_new, "the entries the corpus gained");
 
@@ -3075,14 +3102,15 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
     let expected_new_text: std::collections::BTreeSet<String> = ADDED_ENTRIES
         .iter()
         .chain(ADDED_AT_0_94.iter())
+        .chain(ADDED_AT_0_95.iter())
         .filter(|name| text_now.contains_key(**name))
         .map(|name| (*name).to_owned())
         .collect();
     assert_eq!(new_text, expected_new_text, "the entries that gained text");
     assert_eq!(
         new_text.len(),
-        13,
-        "ten of the entries added for the move and the three of 0.94 have text"
+        20,
+        "ten of the entries added for the move, the three of 0.94 and the seven of 0.95 have text"
     );
 }
 

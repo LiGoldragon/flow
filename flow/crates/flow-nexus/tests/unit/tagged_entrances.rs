@@ -2324,6 +2324,9 @@ fn the_real_0_78_4_meta_leave_out_bytes_read_as_current_names_and_current_replie
         configured_ancestry_limit: meta_signal_flow::ConfiguredAncestryLimit(
             meta_signal_flow::AncestorBound(64),
         ),
+        configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
+            meta_signal_flow::LineBound(50),
+        ),
     };
     current_snapshot.configured_metaflows = meta_signal_flow::ConfiguredMetaflows(vec![permaflow]);
     assert_eq!(

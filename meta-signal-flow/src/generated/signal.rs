@@ -625,6 +625,12 @@ pub struct AncestorBound(pub i64);
 pub enum WaitName {
     AgentStart,
     PaneReady,
+    HerdrReply,
+    CurriculumExchange,
+    PaneTitle,
+    AgentRest,
+    PromptSubmission,
+    PaneRender,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -633,6 +639,10 @@ pub struct StepWait {
     pub wait_name: WaitName,
     pub duration: Duration,
 }
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct LineBound(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -734,6 +744,7 @@ pub enum ConfigurationChange {
     PlainSendPriority(PlainPriority),
     Permaflow(Permaflow),
     Amend(Amend_Data),
+    ReadinessLines(LineBound),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -895,6 +906,10 @@ pub struct ConfiguredWaits(pub alloc::vec::Vec<StepWait>);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfiguredAncestryLimit(pub AncestorBound);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredReadinessLines(pub LineBound);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfigurationSnapshot {
@@ -923,6 +938,7 @@ pub struct ConfigurationSnapshot {
     pub configured_model_efforts: ConfiguredModelEfforts,
     pub configured_waits: ConfiguredWaits,
     pub configured_ancestry_limit: ConfiguredAncestryLimit,
+    pub configured_readiness_lines: ConfiguredReadinessLines,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -997,6 +1013,7 @@ pub enum ConfigureRefusal {
     NameDiffers(DeclaredNameDiffers),
     VariantFixed(flow_ethos::VariantName),
     UnknownPermaflow(flow_ethos::Faculty),
+    ReadinessLinesRefused,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

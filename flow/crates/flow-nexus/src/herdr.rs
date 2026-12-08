@@ -275,21 +275,18 @@ pub struct HerdrCli {
     /// by launch request, held from the start until its session has bound.
     pub(crate) held_system_prompts:
         std::sync::Mutex<std::collections::HashMap<String, std::fs::File>>,
-    /// How long a launch's title is waited for: each change Herdr announces
-    /// of the pane, or the session's transcript records, is read until the
-    /// title shows or this passes.
-    title_wait: std::time::Duration,
-    /// How long Herdr's `agent wait` may take before a bind or a first prompt.
-    rest_wait: std::time::Duration,
-    /// The steps of a launch the Nexus waits on, as Configure declares them.
-    pub(crate) launch_waits: Live<LaunchWaits>,
+    /// The steps the Nexus waits on, as Configure declares them: a launch's
+    /// title is waited for (`pane_title`), Herdr's `agent wait` may take
+    /// `agent_rest` before a bind or a first prompt, a seat's own word of a
+    /// submission is waited for `prompt_submission`, a composer is given
+    /// `pane_render` to show keys whose effect no event marks, and Herdr is
+    /// given `herdr_reply` to answer one socket request.
+    pub(crate) step_waits: Live<StepWaits>,
     /// The ancestors of a calling process read, as Configure declares them.
     pub(crate) ancestry_limit: Live<meta_signal_flow::AncestorBound>,
-    /// How long a seat's own word of a submission is waited for once Flow
-    /// typed into its pane.
-    submission_wait: std::time::Duration,
-    /// How long a composer is given to show keys whose effect no event marks.
-    render_wait: std::time::Duration,
+    /// The recent lines of a launch pane read for its readiness marker, as
+    /// Configure declares them.
+    pub(crate) readiness_lines: Live<meta_signal_flow::LineBound>,
 }
 
 impl Default for HerdrCli {
@@ -363,57 +360,104 @@ impl Default for HerdrCli {
             harness_hook_events: Live::holding(Vec::new()),
             ordinary_socket: defaults.ordinary_socket_path(),
             held_system_prompts: Default::default(),
-            title_wait: std::time::Duration::from_secs(10),
-            rest_wait: std::time::Duration::from_secs(30),
             // The configured values replace these seeds when the Nexus opens.
-            launch_waits: Live::holding(LaunchWaits::seeded()),
+            step_waits: Live::holding(StepWaits::seeded()),
             ancestry_limit: Live::holding(meta_signal_flow::AncestorBound(
                 crate::store::SEEDED_ANCESTRY_LIMIT,
             )),
-            submission_wait: std::time::Duration::from_secs(5),
-            render_wait: std::time::Duration::from_secs(1),
+            readiness_lines: Live::holding(meta_signal_flow::LineBound(
+                crate::store::SEEDED_READINESS_LINES,
+            )),
         }
     }
 }
 
-/// How long each step of a launch is waited on, in milliseconds.
+/// How long each step the Nexus waits on is waited on, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LaunchWaits {
+pub(crate) struct StepWaits {
     /// Herdr starting the harness in its pane.
     pub(crate) agent_start: Milliseconds,
     /// The launch pane's shell printing its readiness marker.
     pub(crate) pane_ready: Milliseconds,
+    /// Herdr answering one socket request.
+    pub(crate) herdr_reply: Milliseconds,
+    /// One exchange on the Curriculum socket.
+    pub(crate) curriculum_exchange: Milliseconds,
+    /// A launch's title showing: each change Herdr announces of the pane, or
+    /// the session's transcript records, is read until it shows or this
+    /// passes.
+    pub(crate) pane_title: Milliseconds,
+    /// Herdr's `agent wait` before a bind or a first prompt.
+    pub(crate) agent_rest: Milliseconds,
+    /// A seat's own word of a submission, once Flow typed into its pane.
+    pub(crate) prompt_submission: Milliseconds,
+    /// A composer showing keys whose effect no event marks.
+    pub(crate) pane_render: Milliseconds,
 }
 
-pub(crate) trait HoldsLaunchWaits: Sized {
+pub(crate) trait HoldsStepWaits: Sized {
     /// The waits a new Memory is seeded with.
     fn seeded() -> Self;
     /// The waits the configuration declares; a step it names no wait for
     /// keeps its seed.
     fn declared(waits: &[meta_signal_flow::StepWait]) -> Self;
+    /// This wait with `wait_name` set to `milliseconds`.
+    fn with_wait(self, wait_name: &meta_signal_flow::WaitName, milliseconds: Milliseconds) -> Self;
 }
 
-impl HoldsLaunchWaits for LaunchWaits {
+impl HoldsStepWaits for StepWaits {
     fn seeded() -> Self {
+        use crate::store::NamesWaitRow as _;
+        let seed =
+            |wait_name: meta_signal_flow::WaitName| Milliseconds(wait_name.seeded_milliseconds());
         Self {
-            agent_start: Milliseconds(crate::store::SEEDED_AGENT_START_WAIT),
-            pane_ready: Milliseconds(crate::store::SEEDED_PANE_READY_WAIT),
+            agent_start: seed(meta_signal_flow::WaitName::AgentStart),
+            pane_ready: seed(meta_signal_flow::WaitName::PaneReady),
+            herdr_reply: seed(meta_signal_flow::WaitName::HerdrReply),
+            curriculum_exchange: seed(meta_signal_flow::WaitName::CurriculumExchange),
+            pane_title: seed(meta_signal_flow::WaitName::PaneTitle),
+            agent_rest: seed(meta_signal_flow::WaitName::AgentRest),
+            prompt_submission: seed(meta_signal_flow::WaitName::PromptSubmission),
+            pane_render: seed(meta_signal_flow::WaitName::PaneRender),
         }
     }
 
     fn declared(waits: &[meta_signal_flow::StepWait]) -> Self {
-        let mut declared = Self::seeded();
-        for wait in waits {
-            match wait.wait_name {
-                meta_signal_flow::WaitName::AgentStart => {
-                    declared.agent_start = Milliseconds(wait.duration.0)
-                }
-                meta_signal_flow::WaitName::PaneReady => {
-                    declared.pane_ready = Milliseconds(wait.duration.0)
-                }
+        waits.iter().fold(Self::seeded(), |declared, wait| {
+            declared.with_wait(&wait.wait_name, Milliseconds(wait.duration.0))
+        })
+    }
+
+    fn with_wait(
+        mut self,
+        wait_name: &meta_signal_flow::WaitName,
+        milliseconds: Milliseconds,
+    ) -> Self {
+        match wait_name {
+            meta_signal_flow::WaitName::AgentStart => self.agent_start = milliseconds,
+            meta_signal_flow::WaitName::PaneReady => self.pane_ready = milliseconds,
+            meta_signal_flow::WaitName::HerdrReply => self.herdr_reply = milliseconds,
+            meta_signal_flow::WaitName::CurriculumExchange => {
+                self.curriculum_exchange = milliseconds
             }
+            meta_signal_flow::WaitName::PaneTitle => self.pane_title = milliseconds,
+            meta_signal_flow::WaitName::AgentRest => self.agent_rest = milliseconds,
+            meta_signal_flow::WaitName::PromptSubmission => self.prompt_submission = milliseconds,
+            meta_signal_flow::WaitName::PaneRender => self.pane_render = milliseconds,
         }
-        declared
+        self
+    }
+}
+
+/// A span of milliseconds as the standard library's duration, for a timeout
+/// or a sleep; a negative span, which Configure refuses, is none.
+pub(crate) trait SpansMilliseconds {
+    fn duration(&self) -> std::time::Duration;
+}
+
+impl SpansMilliseconds for Milliseconds {
+    fn duration(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(u64::try_from(self.0).unwrap_or(0))
     }
 }
 
@@ -641,13 +685,16 @@ pub trait ConfiguresHerdrCli {
     fn with_harness_hook(self, configured: &meta_signal_flow::HarnessHookConfiguration) -> Self;
     fn with_harness_hook_events(self, events: Vec<meta_signal_flow::HarnessHookEvent>) -> Self;
     fn configure_harness_hook_events(&self, events: &[meta_signal_flow::HarnessHookEvent]);
-    /// The waits and the ancestry limit the configuration declares, held at
-    /// open; `configure_launch_waits` and `configure_ancestry_limit` replace
-    /// them, and each next launch or call reads the new value.
-    fn with_launch_waits(self, waits: &[meta_signal_flow::StepWait]) -> Self;
-    fn configure_launch_waits(&self, waits: &[meta_signal_flow::StepWait]);
+    /// The waits, the ancestry limit and the readiness line window the
+    /// configuration declares, held at open; `configure_step_waits`,
+    /// `configure_ancestry_limit` and `configure_readiness_lines` replace
+    /// them, and each next launch, call or step reads the new value.
+    fn with_step_waits(self, waits: &[meta_signal_flow::StepWait]) -> Self;
+    fn configure_step_waits(&self, waits: &[meta_signal_flow::StepWait]);
     fn with_ancestry_limit(self, limit: meta_signal_flow::AncestorBound) -> Self;
     fn configure_ancestry_limit(&self, limit: meta_signal_flow::AncestorBound);
+    fn with_readiness_lines(self, lines: meta_signal_flow::LineBound) -> Self;
+    fn configure_readiness_lines(&self, lines: meta_signal_flow::LineBound);
     /// Takes a changed configuration at once: the Codex endpoints, the
     /// flows directory under the source root and the hook command each
     /// next use reads.
@@ -675,13 +722,13 @@ impl ConfiguresHerdrCli for HerdrCli {
         self.harness_hook_events.replace(events.to_vec());
     }
 
-    fn with_launch_waits(mut self, waits: &[meta_signal_flow::StepWait]) -> Self {
-        self.launch_waits = Live::holding(LaunchWaits::declared(waits));
+    fn with_step_waits(mut self, waits: &[meta_signal_flow::StepWait]) -> Self {
+        self.step_waits = Live::holding(StepWaits::declared(waits));
         self
     }
 
-    fn configure_launch_waits(&self, waits: &[meta_signal_flow::StepWait]) {
-        self.launch_waits.replace(LaunchWaits::declared(waits));
+    fn configure_step_waits(&self, waits: &[meta_signal_flow::StepWait]) {
+        self.step_waits.replace(StepWaits::declared(waits));
     }
 
     fn with_ancestry_limit(mut self, limit: meta_signal_flow::AncestorBound) -> Self {
@@ -691,6 +738,15 @@ impl ConfiguresHerdrCli for HerdrCli {
 
     fn configure_ancestry_limit(&self, limit: meta_signal_flow::AncestorBound) {
         self.ancestry_limit.replace(limit);
+    }
+
+    fn with_readiness_lines(mut self, lines: meta_signal_flow::LineBound) -> Self {
+        self.readiness_lines = Live::holding(lines);
+        self
+    }
+
+    fn configure_readiness_lines(&self, lines: meta_signal_flow::LineBound) {
+        self.readiness_lines.replace(lines);
     }
 
     fn with_codex_endpoints(mut self, codex_endpoints: CodexEndpoints) -> Self {
@@ -799,14 +855,21 @@ impl ConfiguresHerdrCli for HerdrCli {
             ]),
             ordinary_socket: PathBuf::from("/fixture/run/flow-next/flow/flow.sock"),
             held_system_prompts: Default::default(),
-            title_wait: std::time::Duration::from_secs(2),
-            rest_wait: std::time::Duration::from_secs(1),
-            launch_waits: Live::holding(LaunchWaits::seeded()),
+            // The fixture's own title, rest, submission and render waits are
+            // short, so a test that waits on one ends in seconds.
+            step_waits: Live::holding(StepWaits {
+                pane_title: Milliseconds(2_000),
+                agent_rest: Milliseconds(1_000),
+                prompt_submission: Milliseconds(2_000),
+                pane_render: Milliseconds(1),
+                ..StepWaits::seeded()
+            }),
             ancestry_limit: Live::holding(meta_signal_flow::AncestorBound(
                 crate::store::SEEDED_ANCESTRY_LIMIT,
             )),
-            submission_wait: std::time::Duration::from_secs(2),
-            render_wait: std::time::Duration::from_millis(1),
+            readiness_lines: Live::holding(meta_signal_flow::LineBound(
+                crate::store::SEEDED_READINESS_LINES,
+            )),
         }
     }
 }

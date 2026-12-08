@@ -142,6 +142,7 @@ impl ChecksStartup for FlowStore {
             meta_configuration_tables.turn_retention,
             meta_configuration_tables.waits,
             meta_configuration_tables.ancestry,
+            meta_configuration_tables.readiness,
             delivery_tables.deliveries,
             delivery_tables.pane_leases,
             delivery_tables.configuration,

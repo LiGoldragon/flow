@@ -172,3 +172,20 @@ fn a_meta_0_135_1_peer_is_refused_with_this_digest() {
         ))
     );
 }
+
+/// A peer built on meta-signal-flow 0.137.1, before the herdr, curriculum,
+/// title, rest, submission and render waits and the readiness line window were
+/// configuration, greets with 0.137.1's digest of its own Ethos text and is
+/// refused with 0.138's, before any of its inputs is read.
+#[test]
+fn a_meta_0_137_1_peer_is_refused_with_this_digest() {
+    let older = include_str!("fixtures/meta-signal-flow-0.137.1.ethos");
+    assert_ne!(older, CONTRACT);
+    assert_ne!(Handshake::of_source(older), Input::greeting());
+    assert_eq!(
+        Input::receipt(&Handshake::of_source(older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}

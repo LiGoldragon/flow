@@ -1,6 +1,6 @@
 [package]
 name = "flow-mcp-signal"
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 
 [features]
@@ -15,4 +15,4 @@ rkyv.workspace = true
 datom-codec = { workspace = true, optional = true }
 protos = { workspace = true, optional = true }
 [build-dependencies]
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "689ad7551f02b832ba7f4cab983f062aad305a39" }
+ethos-zero.workspace = true

@@ -1,5 +1,10 @@
 # Upgrades
 
+## 0.86.1: built in the repository workspace
+
+The contract is as 0.86.0 was. The crate is a member of the repository's one
+Cargo workspace and takes its dependencies from it.
+
 ## 0.85.0: faculty delivery readouts
 
 The native `Queues` reply renders each queued request as a `Reading`.

@@ -295,7 +295,7 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "flow"
-version = "0.93.0"
+version = "0.93.1"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -313,11 +313,11 @@ dependencies = [
 
 [[package]]
 name = "flow-defaults"
-version = "0.93.0"
+version = "0.93.1"
 
 [[package]]
 name = "flow-ethos"
-version = "0.59.0"
+version = "0.59.1"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "flow-mcp-signal"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "flow-meta"
-version = "0.93.0"
+version = "0.93.1"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -386,14 +386,14 @@ dependencies = [
 
 [[package]]
 name = "flow-native"
-version = "0.93.0"
+version = "0.93.1"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "flow-nexus"
-version = "0.93.0"
+version = "0.93.1"
 dependencies = [
  "base64",
  "datom-codec 0.35.0",
@@ -439,7 +439,7 @@ dependencies = [
 
 [[package]]
 name = "flow-place"
-version = "0.93.0"
+version = "0.93.1"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "0.135.0"
+version = "0.135.1"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -957,6 +957,7 @@ dependencies = [
 [[package]]
 name = "sema"
 version = "0.1.4"
+source = "git+https://github.com/LiGoldragon/memory.git?rev=a63c381d3f400d06d9f3ed6908c33497a1161cfe#a63c381d3f400d06d9f3ed6908c33497a1161cfe"
 dependencies = [
  "redb",
  "rkyv",
@@ -966,6 +967,7 @@ dependencies = [
 [[package]]
 name = "sema-engine"
 version = "0.19.4"
+source = "git+https://github.com/LiGoldragon/memory-engine.git?rev=cd99d38717fc4e7a0e48744766cec2b7f031a709#cd99d38717fc4e7a0e48744766cec2b7f031a709"
 dependencies = [
  "blake3",
  "rkyv",
@@ -1071,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "signal-flow"
-version = "0.86.0"
+version = "0.86.1"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",

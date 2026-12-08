@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.93.0"
+version = "0.93.1"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -37,19 +37,19 @@ notify = "8"
 # The shared Place every Nexus starts in, and its place file, read before
 # any socket opens (translator 0.6.0); text and unix are the edges the build
 # base's feature set gives it.
-translator = { git = "https://github.com/LiGoldragon/translator", rev = "0e51dd8e0cace82357cec56c0095c673727f757f", features = ["text", "unix"] }
+translator = { workspace = true, features = ["text", "unix"] }
 libc = "0.2"
 rustix = { version = "1", features = ["fs", "net", "time"] }
 rkyv.workspace = true
 redb = "4"
 # The private joined envelope captures the immutable Sema 0.1.4 and
 # Sema-engine 0.19.3 export implementations at the pinned kernel revisions.
-sema = { path = "../../../../memory" }
-sema-engine = { path = "../../../../memory-engine" }
+sema.workspace = true
+sema-engine.workspace = true
 serde_core = { version = "1", default-features = false }
 serde_json.workspace = true
 sha1 = "0.10"
-sha2 = "0.10"
+sha2.workspace = true
 signal-flow.workspace = true
 signal-flow-076 = { path = "../signal-flow-076" }
 # Ordinary 0.79, the form written before a message named no priority: signal-flow 5bb4953c at this path.
@@ -61,12 +61,12 @@ signal-flow-081 = { path = "../signal-flow-081" }
 # Curriculum's wire: the frames Flow asks the Curriculum Nexus for a launch's context.
 signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8", features = ["datom"] }
 signal.workspace = true
-tempfile = "3"
+tempfile.workspace = true
 getrandom = "0.3"
 thiserror.workspace = true
 tungstenite = "0.28"
 [build-dependencies]
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "689ad7551f02b832ba7f4cab983f062aad305a39" }
+ethos-zero.workspace = true
 [dev-dependencies]
 # The published signal-flow 60, whose peers the ordinary greeting refuses and
 # whose launch outcomes the 0.54.7 Memory step upgrades from.

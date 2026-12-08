@@ -1,3 +1,8 @@
+## 0.135.1: built in the repository workspace
+
+The contract is as 0.135.0 was. The crate is a member of the repository's one
+Cargo workspace and takes its dependencies from it.
+
 ## 0.122.0: edit and drain by faculty
 
 A named `Configure.Permaflow` replaces an existing faculty's definition

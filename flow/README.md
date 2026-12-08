@@ -610,8 +610,10 @@ predecessor-writer check opens a store the real accepted 0.53.2 Flow wrote
 and must see each open refuse it as another Matrix format before any write;
 this Flow converts no earlier store. The six stores the historical
 archive-producer helpers wrote are a separate grade, an ordinary test of
-their own. After editing a `Cargo.toml` or `Cargo.lock`,
-regenerate `Cargo.nix` with
+their own. The repository root holds the one Cargo workspace, `Cargo.lock`,
+`Cargo.nix` and `flake.nix`: `flow/crates/*`, `signal-flow` and
+`meta-signal-flow` are its members. After editing a `Cargo.toml` or `Cargo.lock`,
+regenerate the root `Cargo.nix` with
 `nix run github:LiGoldragon/build-base#crate2nix -- generate`.
 
 ## Taking an address down and starting it again

@@ -1,6 +1,6 @@
 [package]
 name = "flow-ethos"
-version = "0.59.0"
+version = "0.59.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -21,7 +21,7 @@ protos = { workspace = true, optional = true }
 rkyv.workspace = true
 
 [build-dependencies]
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "689ad7551f02b832ba7f4cab983f062aad305a39" }
+ethos-zero.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

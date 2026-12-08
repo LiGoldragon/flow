@@ -1,6 +1,6 @@
 [package]
 name = "meta-signal-flow"
-version = "0.135.0"
+version = "0.135.1"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -14,15 +14,15 @@ default = []
 datom = ["dep:datom-codec", "dep:protos", "flow-ethos/datom", "signal-flow/datom", "signal/datom"]
 
 [dependencies]
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f", features = ["rkyv"], optional = true }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb", features = ["rkyv"], optional = true }
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "da0352941e31ec1f6551332ec2fc4504790ae627", default-features = false }
-signal-flow = { path = "../signal-flow" }
-flow-ethos = { path = "../flow/crates/flow-ethos", default-features = false }
-rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
+datom-codec = { workspace = true, optional = true }
+protos = { workspace = true, optional = true }
+signal.workspace = true
+signal-flow.workspace = true
+flow-ethos.workspace = true
+rkyv.workspace = true
 
 [build-dependencies]
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "689ad7551f02b832ba7f4cab983f062aad305a39" }
+ethos-zero.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -1,5 +1,5 @@
 {
-  description = "Typed durable Flow Nexus and clients.";
+  description = "Typed durable Flow Nexus and clients, with the ordinary and meta Signal contracts, built as one Cargo workspace.";
 
   inputs = {
     # The build base: nixpkgs, the Rust toolchain and the per-crate
@@ -33,7 +33,7 @@
   };
 
   # Every crate, third-party or member, is one buildRustCrate derivation.
-  # Cargo.nix, and nix/curriculum/Cargo.nix for the pinned Curriculum, are
+  # Cargo.nix, and flow/nix/curriculum/Cargo.nix for the pinned Curriculum, are
   # generated from their Cargo.lock by the build base's crate2nix and
   # committed, so evaluation imports no derivation. After editing a
   # Cargo.toml or Cargo.lock:
@@ -49,7 +49,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.93.0";
+      version = "0.93.1";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working
@@ -114,7 +114,7 @@
           inherit (context) pkgs toolchain;
           adapterDrv = pkgs.runCommand "flow-opencode-adapter-${version}" { } ''
             mkdir -p "$out/libexec/flow-opencode-adapter" "$out/bin"
-            cp -r ${./launcher/opencode}/. "$out/libexec/flow-opencode-adapter/"
+            cp -r ${./flow/launcher/opencode}/. "$out/libexec/flow-opencode-adapter/"
             cat > "$out/bin/flow-opencode-adapter" <<EOF
 #!${pkgs.runtimeShell}
 exec ${pkgs.nodejs}/bin/node "$out/libexec/flow-opencode-adapter/adapter.mjs" "\$@"
@@ -127,9 +127,14 @@ EOF
           # frozen contract crates have no check.
           workspace = base.lib.workspace.${system} {
             cargoNix = ./Cargo.nix;
-            memberChecks = _: memberChecks // lib.genAttrs untested (_: null);
+            memberChecks =
+              { check, ... }:
+              memberChecks
+              // lib.genAttrs untested (_: null)
+              # The two Signal contracts are each tested with every feature on.
+              // lib.genAttrs contracts (name: check name contractFeatures);
             extraChecks =
-              { doc, ... }:
+              { doc, check, ... }:
               extraChecks
               // {
                 # The base's rustdoc over each library, warnings denied; clippy
@@ -143,8 +148,23 @@ EOF
                     ]
                   ) lintFeatures
                 );
+                # The tests of each Signal contract under its default feature
+                # set alone.
+                test-default = pkgs.linkFarm "flow-test-default" (
+                  lib.genAttrs contracts (name: check name [ "default" ])
+                );
               };
           };
+          # The two Signal contracts, members of this workspace as they were
+          # of their own, tested and documented under every feature.
+          contracts = [
+            "signal-flow"
+            "meta-signal-flow"
+          ];
+          contractFeatures = [
+            "default"
+            "datom"
+          ];
           members = removeAttrs workspace.packages [ "default" ];
           # The frozen pre-request-id contracts the memory upgrade reads.
           # They carry no tests; flow-nexus's tests exercise them.
@@ -158,14 +178,14 @@ EOF
           flowEthosWithDatom = lib.findFirst (
             dependency: dependency.crateName == "flow-ethos"
           ) (throw "flow builds no flow-ethos") members.flow.dependencies;
-          testBuilds = workspace.tests // {
+          testBuilds = removeAttrs (workspace.tests // {
             flow-ethos = workspace.tests.flow-ethos.override {
               # The feature set flow already builds flow-ethos with, so the
               # test links that library rather than building another.
               features = flowEthosWithDatom.crateFeatures;
               inherit (flowEthosWithDatom) dependencies;
             };
-          };
+          }) contracts;
           # Recovery runs the same test binaries with rustc, independently
           # of the project's ordinary clippy-driver test builds.
           behaviorBuilds = lib.mapAttrs (_: build:
@@ -215,13 +235,13 @@ EOF
                 '') (environment.beside or [ ])}
                 cd "$NIX_BUILD_TOP/source"
                 ${if environment ? boundedCases then ''
-                  ${pkgs.python3}/bin/python3 ${./nix/test-bounded-runner.py} ${./nix/bounded-tests.py}
+                  ${pkgs.python3}/bin/python3 ${./flow/nix/test-bounded-runner.py} ${./flow/nix/bounded-tests.py}
                   cases=()
                   for test in ${tests}/tests/*; do
                     cp "$test" "$binaries/"
                     cases+=("$binaries/$(basename "$test")")
                   done
-                  ${pkgs.python3}/bin/python3 ${./nix/bounded-tests.py} \
+                  ${pkgs.python3}/bin/python3 ${./flow/nix/bounded-tests.py} \
                     --seconds ${toString environment.boundedCases.seconds} \
                     --jobs ${toString environment.boundedCases.jobs} "''${cases[@]}" | tee "$out"
                 '' else ''
@@ -313,12 +333,15 @@ EOF
           workspaceBinaries = binaries "flow-workspace-${version}" (lib.attrValues commands) { };
           # The feature sets each member is linted and documented under: every
           # member as its dependents build it, flow-ethos in its datom form.
-          lintFeatures = lib.genAttrs (lib.attrNames workspace.tests) (_: [ "default" ]) // {
-            flow-ethos = [
-              "default"
-              "datom"
-            ];
-          };
+          lintFeatures =
+            lib.genAttrs (lib.attrNames workspace.tests) (_: [ "default" ])
+            // lib.genAttrs contracts (_: contractFeatures)
+            // {
+              flow-ethos = [
+                "default"
+                "datom"
+              ];
+            };
           # The Rust text alone, for the checks that read it and compile
           # nothing.
           rustSource = lib.cleanSourceWith {
@@ -334,7 +357,7 @@ EOF
           # needs every `.rs` file plus the shell the check itself is written
           # in.
           lawSource = lib.cleanSourceWith {
-            src = ./.;
+            src = ./flow;
             filter =
               path: type:
               (type == "directory")
@@ -383,7 +406,7 @@ EOF
             pname = "flow-configured-request-id-predecessor-fixture";
             nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [ pkgs.inotify-tools ];
             postPatch = (old.postPatch or "") + ''
-              cp ${./crates/flow-nexus/src/store/request_id_predecessor_fixture.rs} \
+              cp ${./flow/crates/flow-nexus/src/store/request_id_predecessor_fixture.rs} \
                 crates/flow-nexus/src/store/request_id_predecessor_fixture.rs
               cat >> crates/flow-nexus/src/store.rs <<'RUST'
 
@@ -436,15 +459,15 @@ EOF
             hermes-adapter = pkgs.runCommand "flow-hermes-adapter-contract" {
               nativeBuildInputs = [ pkgs.nodejs ];
             } ''
-              node --test ${./hermes}/*.test.mjs
+              node --test ${./flow/hermes}/*.test.mjs
               touch "$out"
             '';
-            # nix/curriculum/Cargo.nix is what the base's crate2nix generates
+            # flow/nix/curriculum/Cargo.nix is what the base's crate2nix generates
             # from the pinned Curriculum, as cargo-nix proves Cargo.nix.
             curriculum-cargo-nix = context.cargoNixCheck {
               source = curriculum;
-              cargoNix = ./nix/curriculum/Cargo.nix;
-              crateHashes = ./nix/curriculum/crate-hashes.json;
+              cargoNix = ./flow/nix/curriculum/Cargo.nix;
+              crateHashes = ./flow/nix/curriculum/crate-hashes.json;
             };
             curriculum-state-process =
               processCheck "curriculum-state-process"
@@ -477,7 +500,7 @@ EOF
                   ];
                 }
                 ''
-                  bb ${./capsule/flow-capsule-test.clj} ${./capsule/flow-capsule.clj} ${workspaceBinaries} > result.txt \
+                  bb ${./flow/capsule/flow-capsule-test.clj} ${./flow/capsule/flow-capsule.clj} ${workspaceBinaries} > result.txt \
                     || { cat result.txt; exit 1; }
                   cat result.txt
                   cp result.txt "$out"
@@ -485,10 +508,10 @@ EOF
             # `fn main()` is the only production free function, and every
             # production method lives in a trait.
             no-free-functions = pkgs.runCommand "flow-no-free-functions" { src = lawSource; } (
-              builtins.readFile ./checks/no-free-functions.sh
+              builtins.readFile ./flow/checks/no-free-functions.sh
             );
             no-inherent-methods = pkgs.runCommand "flow-no-inherent-methods" { src = lawSource; } (
-              builtins.readFile ./checks/no-inherent-methods.sh
+              builtins.readFile ./flow/checks/no-inherent-methods.sh
             );
             # A store the real accepted 0.53.2 Flow wrote (its own process
             # created it, its own production FlowStore filled it) is opened
@@ -499,7 +522,7 @@ EOF
             predecessor-writer-refused =
               processCheckWith
                 (testName: ''
-                  binary=$(${pkgs.runtimeShell} ${./checks/select-predecessor-writer-test.sh} \
+                  binary=$(${pkgs.runtimeShell} ${./flow/checks/select-predecessor-writer-test.sh} \
                     ${lib.escapeShellArg testName} ${testBuilds.flow-nexus}/tests/*) || exit 1
                 '')
                 "predecessor-writer-refused"
@@ -510,8 +533,8 @@ EOF
                   sha256sum "$FLOW_PREDECESSOR_WITNESS_STORE/flow.sema"
                 '';
             predecessor-writer-selector = pkgs.runCommand "flow-predecessor-writer-selector" { } ''
-              ${pkgs.runtimeShell} ${./checks/select-predecessor-writer-test-contract.sh} \
-                ${./checks/select-predecessor-writer-test.sh} > "$out"
+              ${pkgs.runtimeShell} ${./flow/checks/select-predecessor-writer-test-contract.sh} \
+                ${./flow/checks/select-predecessor-writer-test.sh} > "$out"
             '';
             # The controls of the predecessor-writer check, on the real test
             # binaries: a wrong test name selects nothing and fails, and the
@@ -519,7 +542,7 @@ EOF
             # on the missing input and never passes as skipped.
             predecessor-writer-controls = pkgs.runCommand "flow-predecessor-writer-controls" { } ''
               set -o pipefail
-              select=${./checks/select-predecessor-writer-test.sh}
+              select=${./flow/checks/select-predecessor-writer-test.sh}
               if ${pkgs.runtimeShell} "$select" ${lib.escapeShellArg "${predecessorWitnessTest}_absent"} \
                 ${testBuilds.flow-nexus}/tests/* 2>"$NIX_BUILD_TOP/wrong-name.err"; then
                 echo 'a wrong test name was selected' >&2
@@ -566,7 +589,7 @@ EOF
             flow-request-id-immutable-contract-pins =
               pkgs.runCommand "flow-request-id-immutable-contract-pins" { nativeBuildInputs = [ pkgs.coreutils ]; }
                 ''
-                  cd ${./crates/signal-flow-076}
+                  cd ${./flow/crates/signal-flow-076}
                   sha256sum --check --strict <<'DIGESTS'
                   29fadbdf0be0eb036b33a04478025de33d7d164b11555d4789a7ea8e4f8a55cf  ethos/signal.ethos
                   80747843fee0897a5fee0bda874b37af70bf03269defbcc36bb89e3165cb48cf  src/lib.rs
@@ -579,7 +602,7 @@ EOF
 
             opencode-tests = pkgs.runCommand "flow-opencode-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
               mkdir -p checks launcher
-              cp -r ${./checks/opencode} checks/opencode
+              cp -r ${./flow/checks/opencode} checks/opencode
               ln -s ${adapterDrv}/libexec/flow-opencode-adapter launcher/opencode
               export FLOW_OPENCODE_ADAPTER=${adapterDrv}/bin/flow-opencode-adapter
               node --test checks/opencode/*.test.mjs
@@ -588,7 +611,7 @@ EOF
 
           };
           # The pinned Curriculum, built per crate on the same base.
-          curriculumCrates = import ./nix/curriculum/Cargo.nix {
+          curriculumCrates = import ./flow/nix/curriculum/Cargo.nix {
             inherit pkgs;
             inherit (context) buildRustCrateForPkgs;
             defaultCrateOverrides = context.crateOverrides // {
@@ -648,7 +671,7 @@ EOF
           # read, which a deployment runs where it knows the runtime directory.
           nexus-configure = translator.packages.${system}.nexus-configure;
           flow-hermes-adapter = pkgs.writeShellScriptBin "flow-hermes-adapter" ''
-            exec ${pkgs.nodejs}/bin/node ${./hermes}/adapter.mjs "$@"
+            exec ${pkgs.nodejs}/bin/node ${./flow/hermes}/adapter.mjs "$@"
           '';
           # The flow-nexus library test executable, from its test build, so a
           # test kept out of every check (one that needs a store no repository
@@ -674,10 +697,10 @@ EOF
             ln -s ${self.packages.${system}.curriculum} "$out/libexec/flow-capsule/curriculum"
             {
               echo "#!${pkgs.babashka}/bin/bb"
-              cat ${./capsule/flow-capsule.clj}
+              cat ${./flow/capsule/flow-capsule.clj}
             } > "$out/libexec/flow-capsule/flow-capsule"
             chmod +x "$out/libexec/flow-capsule/flow-capsule"
-            cp ${./crates/flow-nexus/capsule/configure.datom} "$out/libexec/flow-capsule/configure.datom"
+            cp ${./flow/crates/flow-nexus/capsule/configure.datom} "$out/libexec/flow-capsule/configure.datom"
             {
               echo "#!${pkgs.runtimeShell}"
               echo "export FLOW_CAPSULE_INOTIFYWAIT=${pkgs.inotify-tools}/bin/inotifywait"

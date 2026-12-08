@@ -1,3 +1,14 @@
+# Flow 0.93.1: one workspace for the repository
+
+The repository builds as one Cargo workspace with one `Cargo.lock`, one
+`Cargo.nix` and one `flake.nix` at its root, holding every crate of
+`flow/crates`, `signal-flow` and `meta-signal-flow`, each built from one
+source at one version. Signal, Datom Codec, Protos, Sema and Sema Engine are
+each declared once, by git revision, in `[workspace.dependencies]`. Nothing
+on the wire or in the Memory changes: the ordinary Signal is 0.86.1 and the
+meta Signal 0.135.1, with the contracts of 0.86.0 and 0.135.0, and a store
+written by 0.93.0 opens as it did.
+
 # Flow 0.93.0: the Matrix moves to Ethos Zero 32.4.0
 
 Ethos Zero 32.4.0 declares the leave-out refusal and the tool-catalog

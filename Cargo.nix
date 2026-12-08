@@ -163,6 +163,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "meta-signal-flow" = rec {
+      packageId = "meta-signal-flow";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "meta-signal-flow";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "meta-signal-flow-77" = rec {
       packageId = "meta-signal-flow-77";
       build = internal.buildRustCrateWithFeatures {
@@ -177,6 +187,16 @@ rec {
       packageId = "retained-meta-118";
       build = internal.buildRustCrateWithFeatures {
         packageId = "retained-meta-118";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "signal-flow" = rec {
+      packageId = "signal-flow";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "signal-flow";
       };
 
       # Debug support which might change between releases.
@@ -1149,7 +1169,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.93.0";
+        version = "0.93.1";
         edition = "2024";
         crateBin = [
           {
@@ -1163,7 +1183,7 @@ rec {
             requiredFeatures = [ ];
           }
         ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow; };
         dependencies = [
           {
             name = "datom-codec";
@@ -1234,17 +1254,17 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.93.0";
+        version = "0.93.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-defaults; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-defaults; };
         libName = "flow_defaults";
 
       };
       "flow-ethos" = rec {
         crateName = "flow-ethos";
-        version = "0.59.0";
+        version = "0.59.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-ethos; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos; };
         libName = "flow_ethos";
         dependencies = [
           {
@@ -1280,7 +1300,7 @@ rec {
         crateName = "flow-ethos-before-harness-features";
         version = "0.57.2";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-ethos-before-harness-features; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-harness-features; };
         libName = "flow_ethos";
         dependencies = [
           {
@@ -1317,7 +1337,7 @@ rec {
         crateName = "flow-ethos-before-integer-delivery-ids";
         version = "0.54.3";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-ethos-before-integer-delivery-ids; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-integer-delivery-ids; };
         libName = "flow_ethos";
         dependencies = [
           {
@@ -1354,7 +1374,7 @@ rec {
         crateName = "flow-ethos-before-request-ids";
         version = "0.53.2";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-ethos-before-request-ids; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-request-ids; };
         libName = "flow_ethos_before_request_ids";
         dependencies = [
           {
@@ -1377,9 +1397,9 @@ rec {
       };
       "flow-mcp-signal" = rec {
         crateName = "flow-mcp-signal";
-        version = "0.4.0";
+        version = "0.4.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-mcp-signal; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-mcp-signal; };
         libName = "flow_mcp_signal";
         dependencies = [
           {
@@ -1432,7 +1452,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.93.0";
+        version = "0.93.1";
         edition = "2024";
         crateBin = [
           {
@@ -1441,7 +1461,7 @@ rec {
             requiredFeatures = [ ];
           }
         ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-meta; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-meta; };
         libName = "flow_meta";
         dependencies = [
           {
@@ -1508,9 +1528,9 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.93.0";
+        version = "0.93.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-native; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-native; };
         libName = "flow_native";
         dependencies = [
           {
@@ -1522,7 +1542,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.93.0";
+        version = "0.93.1";
         edition = "2024";
         crateBin = [
           {
@@ -1541,7 +1561,7 @@ rec {
             requiredFeatures = [ ];
           }
         ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-nexus; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-nexus; };
         libName = "flow_nexus";
         dependencies = [
           {
@@ -1738,9 +1758,9 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.93.0";
+        version = "0.93.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/flow-place; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-place; };
         libName = "flow_place";
         dependencies = [
           {
@@ -2039,7 +2059,7 @@ rec {
         crateName = "incumbent-meta";
         version = "0.109.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/incumbent-meta; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/incumbent-meta; };
         libName = "incumbent_meta";
         dependencies = [
           {
@@ -2339,9 +2359,9 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "0.135.0";
+        version = "0.135.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../meta-signal-flow; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./meta-signal-flow; };
         libName = "meta_signal_flow";
         dependencies = [
           {
@@ -2354,6 +2374,7 @@ rec {
             name = "flow-ethos";
             packageId = "flow-ethos";
             usesDefaultFeatures = false;
+            features = [ "datom" ];
           }
           {
             name = "protos";
@@ -2370,7 +2391,6 @@ rec {
           {
             name = "signal";
             packageId = "signal";
-            usesDefaultFeatures = false;
           }
           {
             name = "signal-flow";
@@ -2392,7 +2412,7 @@ rec {
         crateName = "meta-signal-flow-77";
         version = "77.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal-flow-77; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/meta-signal-flow-77; };
         libName = "meta_signal_flow_77";
         dependencies = [
           {
@@ -3107,7 +3127,7 @@ rec {
         crateName = "retained-meta-118";
         version = "0.118.2";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/retained-meta-118; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/retained-meta-118; };
         libName = "retained_meta_118";
         dependencies = [
           {
@@ -3427,7 +3447,12 @@ rec {
         crateName = "sema";
         version = "0.1.4";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../../memory; };
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/memory.git";
+          rev = "a63c381d3f400d06d9f3ed6908c33497a1161cfe";
+          sha256 = "00qfzk89x864v61795fhqzjn0y74hhbi17zg9m80gk260z5cp008";
+        };
         dependencies = [
           {
             name = "redb";
@@ -3450,7 +3475,12 @@ rec {
         crateName = "sema-engine";
         version = "0.19.4";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../../memory-engine; };
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/memory-engine.git";
+          rev = "cd99d38717fc4e7a0e48744766cec2b7f031a709";
+          sha256 = "1cybl4fxf3d7yvlwm5inz8i0lwyyy6zsx380dqdgisqnlksdk4w1";
+        };
         libName = "sema_engine";
         dependencies = [
           {
@@ -3804,9 +3834,9 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "0.86.0";
+        version = "0.86.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../signal-flow; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./signal-flow; };
         libName = "signal_flow";
         dependencies = [
           {
@@ -3819,6 +3849,7 @@ rec {
             name = "flow-ethos";
             packageId = "flow-ethos";
             usesDefaultFeatures = false;
+            features = [ "datom" ];
           }
           {
             name = "protos";
@@ -3835,7 +3866,6 @@ rec {
           {
             name = "signal";
             packageId = "signal";
-            usesDefaultFeatures = false;
           }
         ];
         buildDependencies = [
@@ -3853,7 +3883,7 @@ rec {
         crateName = "signal-flow-076";
         version = "0.76.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal-flow-076; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-076; };
         libName = "signal_flow_076";
         dependencies = [
           {
@@ -3900,7 +3930,7 @@ rec {
         crateName = "signal-flow-079";
         version = "0.79.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal-flow-079; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-079; };
         libName = "signal_flow_079";
         dependencies = [
           {
@@ -3947,7 +3977,7 @@ rec {
         crateName = "signal-flow-081";
         version = "0.81.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal-flow-081; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-081; };
         libName = "signal_flow_081";
         dependencies = [
           {
@@ -3994,7 +4024,7 @@ rec {
         crateName = "signal-flow-60";
         version = "60.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal-flow-60; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-60; };
         libName = "signal_flow_60";
         dependencies = [
           {
@@ -4041,7 +4071,7 @@ rec {
         crateName = "signal-flow-61";
         version = "61.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal-flow-61; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-61; };
         libName = "signal_flow_61";
         dependencies = [
           {
@@ -4088,7 +4118,7 @@ rec {
         crateName = "signal-flow-before-request-ids";
         version = "53.0.0";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal-flow-before-request-ids; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-before-request-ids; };
         libName = "signal_flow_before_request_ids";
         dependencies = [
           {

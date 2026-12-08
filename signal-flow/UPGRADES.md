@@ -1,5 +1,16 @@
 # Upgrades
 
+## 0.87.0: Start with a handover file
+
+The ordinary Signal appends the input `StartWithHandover.{ Address HandoverPath }`
+(`HandoverPath.String`, an absolute path to a text file) and the output
+`HandoverFileRefused.{ HandoverPath HandoverFileRefusal }`, with
+`HandoverFileRefusal.[ NotAbsolute Unreadable NotText Empty ]`. Both are
+appended, so no earlier ordinal moves. The Nexus reads the file once, when it
+handles the Start; its text replaces the address's kept crystals for that one
+start. `Start.Address`, refresh and visitor registration are unchanged. The
+earlier contract source stays as `tests/fixtures/signal-flow-0.86.ethos`.
+
 ## 0.86.1: built in the repository workspace
 
 The contract is as 0.86.0 was. The crate is a member of the repository's one

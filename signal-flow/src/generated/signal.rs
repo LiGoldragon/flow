@@ -1978,6 +1978,19 @@ pub enum HandoverRefusal {
     Store(alloc::string::String),
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct HandoverPath(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum HandoverFileRefusal {
+    NotAbsolute,
+    Unreadable,
+    NotText,
+    Empty,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Event {
@@ -2080,6 +2093,13 @@ pub struct Remind_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct StartWithHandover_Data {
+    pub address: flow_ethos::Address,
+    pub handover_path: HandoverPath,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Input {
     StartProfile(LaunchProfile),
     Refresh(flow_ethos::Address),
@@ -2130,6 +2150,7 @@ pub enum Input {
     SendSeveral(alloc::vec::Vec<Sending>),
     Interrupt(TargetedRequest),
     MetaflowsWithIds,
+    StartWithHandover(StartWithHandover_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2155,6 +2176,13 @@ pub struct Dropped_Data {
     pub address: flow_ethos::Address,
     pub title: Title,
     pub touch: Touch,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct HandoverFileRefused_Data {
+    pub handover_path: HandoverPath,
+    pub handover_file_refusal: HandoverFileRefusal,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2255,6 +2283,7 @@ pub enum Output {
     SendChanged(FacultyDeliverySnapshot),
     DeliveriesObserved(FacultySendObservation),
     SendsSnapshotted(FacultySendObservation),
+    HandoverFileRefused(HandoverFileRefused_Data),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2428,6 +2457,10 @@ pub trait Answering {
     fn metaflows_with_ids(
         &self,
     ) -> core::result::Result<RecipientResolutionRejection, Output>;
+    fn start_with_handover(
+        &self,
+        start_with_handover: &StartWithHandover_Data,
+    ) -> core::result::Result<StopRejection, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -2636,6 +2669,11 @@ impl Answerable for Input {
                 nexus
                     .metaflows_with_ids()
                     .map_or_else(|refusal| refusal, Output::RecipientResolutionRejected)
+            }
+            Input::StartWithHandover(carried) => {
+                nexus
+                    .start_with_handover(carried)
+                    .map_or_else(|refusal| refusal, Output::StopRejected)
             }
         }
     }

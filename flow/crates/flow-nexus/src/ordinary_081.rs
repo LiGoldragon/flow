@@ -135,7 +135,7 @@ impl ProjectsOutput081 for current::Output {
                     RestartQueued, ReapPending, HandoverPending, HandoverSuperseded, Down, TakenDown,
                     TakeDownRejected, StartedDry, SentSeveral, UnknownFaculty, ListedWithIds,
                 ];
-                absent: [Queues, SendsObserved, SendChanged, DeliveriesObserved, SendsSnapshotted];
+                absent: [Queues, SendsObserved, SendChanged, DeliveriesObserved, SendsSnapshotted, HandoverFileRefused];
             renamed: [QueuesAtAddresses => Queues, SendsObservedAtAddresses => SendsObserved, SendChangedAtAddresses => SendChanged, DeliveriesObservedAtAddresses => DeliveriesObserved, SendsSnapshottedAtAddresses => SendsSnapshotted];
             ),
         )

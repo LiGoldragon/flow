@@ -402,6 +402,18 @@
 ; text travels in a Start. The only text a Start carries is the seat's
 ; first brief, InstructionPrompt.
 ;
+; StartWithHandover is a Start that takes more: its HandoverPath, an
+; absolute path to a text file, is read once by the Nexus, with its owner's
+; rights, when the StartWithHandover is handled. The file must be at an
+; absolute path, readable, UTF-8 text and not empty; otherwise nothing is
+; started and it answers HandoverFileRefused, naming the path and the
+; HandoverFileRefusal. The file's text replaces the address's kept
+; crystals for that one start and stands in the first prompt where the
+; crystals stand; the file is kept as read, so a replay does not read it
+; again. A StartWithHandover is otherwise answered as a Start is, and a
+; Start behaves as before. A refresh and a visitor registration do not
+; take a path.
+;
 ; The first USER message is the composed modules followed by the brief,
 ; sent once. When it does not fit one message it is split on module
 ; boundaries into PromptParts, each naming itself part k of n; the brief is
@@ -477,7 +489,9 @@ Signal
   SendSeveral.⟦ Sending ⟧
   ; Escape, then sending: the one message that must break in.
   Interrupt.TargetedRequest
-  MetaflowsWithIds ]
+  MetaflowsWithIds
+  ; Start, with a text file whose text replaces the address's kept crystals.
+  StartWithHandover.{ Address HandoverPath } ]
 [ Started.Launched
   Refreshed
   RecipientResolved.FlowNode
@@ -575,7 +589,9 @@ Signal
   SendsObserved.FacultySendObservation
   SendChanged.FacultyDeliverySnapshot
   DeliveriesObserved.FacultySendObservation
-  SendsSnapshotted.FacultySendObservation ]
+  SendsSnapshotted.FacultySendObservation
+  ; StartWithHandover's file was refused; nothing was started.
+  HandoverFileRefused.{ HandoverPath HandoverFileRefusal } ]
 [
   ; A faculty, and the flow it is Awake as or Asleep.
   Metaflow.{ Faculty State }
@@ -1188,6 +1204,12 @@ Signal
   ; UnknownFlow: the Address is Awake as no flow. NotOwner: the handover
   ; is another flow's, one the Address was Awake as before.
   HandoverRefusal.[ MissingTitle UnknownFlow NotOwner Store.String ]
+  ; HandoverPath is an absolute path to a text file. HandoverFileRefusal
+  ; names why StartWithHandover's file was not taken: NotAbsolute, the path
+  ; is not absolute; Unreadable, the file could not be read; NotText, it is
+  ; not UTF-8; Empty, it holds no text.
+  HandoverPath.String
+  HandoverFileRefusal.[ NotAbsolute Unreadable NotText Empty ]
   Event.[ Started.Option<NativeSessionId>
           ToolUsed.String
           Stopped.NativeStop

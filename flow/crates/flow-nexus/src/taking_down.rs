@@ -27,7 +27,9 @@ use signal_flow::{
 
 pub(crate) trait ControlsDownAddresses {
     fn take_down_address(&self, address: &Address) -> Output;
-    fn start_address(&self, address: &Address, origin: Origin) -> Output;
+    /// `handover` is the text a StartWithHandover's file held; it replaces
+    /// the address's crystals for this one start.
+    fn start_address(&self, address: &Address, origin: Origin, handover: Option<String>) -> Output;
     fn recover_implicit_down_starts(&self);
 }
 
@@ -517,7 +519,7 @@ impl ControlsDownAddresses for RunningNexus {
         }
     }
 
-    fn start_address(&self, address: &Address, origin: Origin) -> Output {
+    fn start_address(&self, address: &Address, origin: Origin, handover: Option<String>) -> Output {
         use crate::handover::RendersCrystals;
         use crate::store::handover::HoldsHandovers;
         let rejected = Output::StartRejected;
@@ -559,8 +561,11 @@ impl ControlsDownAddresses for RunningNexus {
                     }
                     if !self.no_competing_down_effect(address)
                         || !matches!(
-                            self.store
-                                .authorize_down_start(address, &profile.launch_request_id),
+                            self.store.authorize_down_start(
+                                address,
+                                &profile.launch_request_id,
+                                handover,
+                            ),
                             Ok(true)
                         )
                     {
@@ -597,10 +602,15 @@ impl ControlsDownAddresses for RunningNexus {
                     Err(reason) => return custody_refusal(reason),
                 };
                 self.rest_ended_awake(address);
-                let Ok(sections) = self.store.handover(address) else {
-                    return rejected(StartRejection::LaunchPersistenceRefused);
+                let crystals = match handover {
+                    Some(text) => text,
+                    None => {
+                        let Ok(sections) = self.store.handover(address) else {
+                            return rejected(StartRejection::LaunchPersistenceRefused);
+                        };
+                        sections.rendered_crystals()
+                    }
                 };
-                let crystals = sections.rendered_crystals();
                 match self.store.begin_implicit_down_start(
                     address,
                     &profile.launch_request_id,

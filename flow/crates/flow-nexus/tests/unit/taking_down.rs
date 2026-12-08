@@ -1199,3 +1199,184 @@ fn sterile_dry_start_receives_one_private_handover_as_its_first_native_prompt() 
     assert_eq!(first.matches(handover).count(), 1, "{first:?}");
     assert_eq!(world.claude_starts(), 1);
 }
+
+fn handover_file(text: &[u8]) -> (tempfile::TempDir, String) {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("handover.md");
+    std::fs::write(&path, text).unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    (directory, path)
+}
+
+fn start_with_handover(at: &Address, path: &str) -> Input {
+    Input::StartWithHandover(signal_flow::StartWithHandover_Data {
+        address: at.clone(),
+        handover_path: signal_flow::HandoverPath(path.into()),
+    })
+}
+
+#[test]
+fn a_start_with_handover_puts_the_file_text_in_the_first_prompt_in_place_of_the_taken_down_crystals()
+ {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let Current_Data::Awake(old) = current(&fixture, &at) else {
+        panic!("old seat active")
+    };
+    let acting = fixture
+        .nexus
+        .dispatch_meta(meta_signal_flow::Input::SetState(
+            meta_signal_flow::SetState_Data {
+                flow_id: old,
+                state: meta_signal_flow::State::Acting,
+            },
+        ));
+    assert!(
+        matches!(acting, meta_signal_flow::Output::StateSet(_)),
+        "{acting:?}"
+    );
+    keep(&fixture, &at, "Retained", "whole body\nending line\n");
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakenDown(at.clone())
+    );
+    let frozen = fixture.nexus.store.down(&at).unwrap().unwrap();
+    assert_eq!(
+        frozen.crystals,
+        "## Retained\ndescription\nwhole body\nending line\n"
+    );
+
+    let text = "## Written by hand\nThe file's own handover.\n";
+    let (_directory, path) = handover_file(text.as_bytes());
+    let answer = fixture.nexus.dispatch(start_with_handover(&at, &path));
+    let Output::Started(launched) = answer else {
+        panic!(
+            "a handover start must open a fresh flow: {answer:?}\n{}",
+            world.fresh.calls()
+        );
+    };
+    assert_eq!(
+        current(&fixture, &at),
+        Current_Data::Awake(launched.flow_id)
+    );
+    let turns = world.fresh.user_turns(&fixture);
+    let [first] = turns.as_slice() else {
+        panic!("expected a single native startup turn: {turns:?}");
+    };
+    assert!(first.contains("Main flow body."));
+    assert!(first.ends_with(text));
+    assert_eq!(first.matches(text).count(), 1);
+    assert!(!first.contains("whole body"), "{first}");
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+}
+
+#[test]
+fn a_start_with_handover_of_a_never_started_address_puts_the_file_text_last_in_its_first_prompt() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let text = "the file text alone";
+    let (_directory, path) = handover_file(text.as_bytes());
+    let answer = fixture.nexus.dispatch(start_with_handover(&at, &path));
+    let Output::Started(started) = answer else {
+        panic!("{answer:?}\n{}", world.calls());
+    };
+    assert_eq!(current(&fixture, &at), Current_Data::Awake(started.flow_id));
+    let turns = world.user_turns(&fixture);
+    let [first] = turns.as_slice() else {
+        panic!("expected a single native startup turn: {turns:?}");
+    };
+    assert!(first.contains("Main flow body."));
+    assert!(first.ends_with(text), "{first}");
+    assert_eq!(first.matches(text).count(), 1);
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+    assert!(
+        fixture
+            .nexus
+            .store
+            .implicit_down_starts()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_plain_start_places_no_file_text_and_follows_a_refused_start_with_handover() {
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let refused = fixture
+        .nexus
+        .dispatch(start_with_handover(&at, "/nonexistent/handover.md"));
+    assert!(
+        matches!(refused, Output::HandoverFileRefused(_)),
+        "{refused:?}"
+    );
+    let answer = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::Started(_) = answer else {
+        panic!("{answer:?}\n{}", world.calls());
+    };
+    let turns = world.user_turns(&fixture);
+    let [first] = turns.as_slice() else {
+        panic!("expected a single native startup turn: {turns:?}");
+    };
+    assert!(first.contains("Main flow body."));
+    assert!(!first.contains("nonexistent"), "{first}");
+}
+
+#[test]
+fn a_start_with_handover_refuses_each_unusable_file_and_starts_nothing() {
+    use signal_flow::HandoverFileRefusal as Refusal;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.fresh_claude_world();
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let unstarted = current(&fixture, &at);
+    let (directory, _) = handover_file(b"unused");
+    let empty = directory.path().join("empty.md");
+    std::fs::write(&empty, b"").unwrap();
+    let binary = directory.path().join("binary.md");
+    std::fs::write(&binary, [0xff, 0xfe, 0x00]).unwrap();
+    let cases = [
+        ("handover.md".to_owned(), Refusal::NotAbsolute),
+        ("./handover.md".to_owned(), Refusal::NotAbsolute),
+        (String::new(), Refusal::NotAbsolute),
+        (
+            directory.path().join("absent.md").to_str().unwrap().into(),
+            Refusal::Unreadable,
+        ),
+        (
+            directory.path().to_str().unwrap().into(),
+            Refusal::Unreadable,
+        ),
+        (binary.to_str().unwrap().into(), Refusal::NotText),
+        (empty.to_str().unwrap().into(), Refusal::Empty),
+    ];
+    for (path, refusal) in cases {
+        assert_eq!(
+            fixture.nexus.dispatch(start_with_handover(&at, &path)),
+            Output::HandoverFileRefused(signal_flow::HandoverFileRefused_Data {
+                handover_path: signal_flow::HandoverPath(path.clone()),
+                handover_file_refusal: refusal,
+            }),
+            "{path}"
+        );
+        assert_eq!(current(&fixture, &at), unstarted);
+        assert_eq!(world.claude_starts(), 0);
+        assert!(native_effects(&world).is_empty());
+        assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+        assert!(
+            fixture
+                .nexus
+                .store
+                .implicit_down_starts()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

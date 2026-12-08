@@ -352,6 +352,27 @@ mod tests {
     }
 
     #[test]
+    fn start_with_handover_takes_an_address_and_a_path() {
+        let client = FlowClient;
+        assert_eq!(
+            client
+                .parse_query(
+                    ["StartWithHandover.{ { Mind flow Sol } /home/li/handover.md }".into()]
+                        .into_iter()
+                )
+                .unwrap(),
+            Input::StartWithHandover(signal_flow::StartWithHandover_Data {
+                address: signal_flow::Address {
+                    aspect: signal_flow::Aspect::Mind,
+                    topic: signal_flow::Topic("flow".into()),
+                    model: signal_flow::Model::Sol,
+                },
+                handover_path: signal_flow::HandoverPath("/home/li/handover.md".into()),
+            })
+        );
+    }
+
+    #[test]
     fn start_accepts_one_inline_typed_launch_profile() {
         let client = FlowClient;
         let Input::StartProfile(request) = client

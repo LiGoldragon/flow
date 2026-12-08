@@ -3889,9 +3889,9 @@ impl AppliesFlowQuery for FlowStore {
     fn apply(&self, query: Input) -> Result<Output, StoreError> {
         match query {
             // The store alone launches nothing.
-            Input::Start(_) | Input::StartProfile(_) => Ok(Output::StartRejected(
-                StartRejection::LaunchPersistenceRefused,
-            )),
+            Input::Start(_) | Input::StartWithHandover(_) | Input::StartProfile(_) => Ok(
+                Output::StartRejected(StartRejection::LaunchPersistenceRefused),
+            ),
             Input::Rehearse(_) => Ok(Output::RehearseRejected(
                 StartRejection::LaunchPersistenceRefused,
             )),
@@ -3986,6 +3986,7 @@ impl ReservesPendingStart for FlowStore {
                 .reserve_start("legacy-test-start".into(), Origin::Unbound)
                 .map(Some),
             Input::Start(_)
+            | Input::StartWithHandover(_)
             | Input::TakeDown(_)
             | Input::Refresh(_)
             | Input::Rehearse(_)
@@ -8474,9 +8475,17 @@ mod tests {
                 .begin_take_down(&address, None, None, String::new())
                 .unwrap()
         );
-        assert!(!store.authorize_down_start(&address, &request).unwrap());
+        assert!(
+            !store
+                .authorize_down_start(&address, &request, None)
+                .unwrap()
+        );
         assert!(store.finish_take_down(&address, None).unwrap());
-        assert!(store.authorize_down_start(&address, &request).unwrap());
+        assert!(
+            store
+                .authorize_down_start(&address, &request, None)
+                .unwrap()
+        );
         drop(store);
 
         let store = fixture.store();

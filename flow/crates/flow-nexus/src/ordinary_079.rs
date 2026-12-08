@@ -197,7 +197,7 @@ impl ProjectsOutput079 for current::Output {
             // name their delivery by the current id, which has no old
             // spelling. UnknownFaculty has no old variant. Never answered.
             absent: [
-                Listed, Answered, MetaflowsObserved, MetaflowChanged, ListedWithIds, UnknownFaculty,
+                Listed, Answered, MetaflowsObserved, MetaflowChanged, ListedWithIds, UnknownFaculty, HandoverFileRefused,
                 Queues, SendsObserved, SendChanged, DeliveriesObserved, SendsSnapshotted,
             ];
             renamed: [QueuesAtAddresses => Queues, SendsObservedAtAddresses => SendsObserved, SendChangedAtAddresses => SendChanged, DeliveriesObservedAtAddresses => DeliveriesObserved, SendsSnapshottedAtAddresses => SendsSnapshotted];

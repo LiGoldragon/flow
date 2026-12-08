@@ -10,8 +10,30 @@
 //! [`crate::composition::OpensLaunchComposer::with_handover_source`]; the order
 //! of the prompt does not change.
 
-use signal_flow::{Address, FlowId, HandoverFault};
+use signal_flow::{Address, FlowId, HandoverFault, HandoverFileRefusal, HandoverPath};
 use std::path::Path;
+
+/// The text file a StartWithHandover names. It is read once, with the
+/// Nexus owner's rights, and must be at an absolute path, readable, UTF-8
+/// text and not empty.
+pub(crate) trait ReadsHandoverFile {
+    fn handover_text(&self) -> Result<String, HandoverFileRefusal>;
+}
+
+impl ReadsHandoverFile for HandoverPath {
+    fn handover_text(&self) -> Result<String, HandoverFileRefusal> {
+        let path = Path::new(&self.0);
+        if !path.is_absolute() {
+            return Err(HandoverFileRefusal::NotAbsolute);
+        }
+        let bytes = std::fs::read(path).map_err(|_| HandoverFileRefusal::Unreadable)?;
+        let text = String::from_utf8(bytes).map_err(|_| HandoverFileRefusal::NotText)?;
+        if text.is_empty() {
+            return Err(HandoverFileRefusal::Empty);
+        }
+        Ok(text)
+    }
+}
 
 /// Renders the kept sections, in stored order, without shortening their
 /// descriptions or bodies. No file or other handover source is consulted.

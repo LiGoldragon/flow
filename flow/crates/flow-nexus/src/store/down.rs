@@ -179,10 +179,12 @@ pub(crate) trait RecordsDown {
         flow_id: Option<&str>,
     ) -> Result<bool, StoreError>;
 
+    /// A handover text replaces the frozen crystals in the same commit.
     fn authorize_down_start(
         &self,
         address: &Address,
         request: &LaunchRequestId,
+        handover: Option<String>,
     ) -> Result<bool, StoreError>;
 
     /// Some(empty) is authorization for an explicitly empty first prompt.
@@ -646,6 +648,7 @@ impl RecordsDown for FlowStore {
         &self,
         address: &Address,
         request: &LaunchRequestId,
+        handover: Option<String>,
     ) -> Result<bool, StoreError> {
         let Some(mut row) = self.down(address)? else {
             return Ok(false);
@@ -663,6 +666,9 @@ impl RecordsDown for FlowStore {
             return Ok(false);
         }
         row.phase = DownPhase::Starting(request.clone());
+        if let Some(text) = handover {
+            row.crystals = text;
+        }
         self.engine.commit_atomic(
             self.engine
                 .begin_atomic_commit()

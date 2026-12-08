@@ -377,7 +377,10 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                     Err(refusal) => *refusal,
                 }
             }
-            query @ (Input::Start(_) | Input::StartProfile(_) | Input::Replace(_)) => {
+            query @ (Input::Start(_)
+            | Input::StartWithHandover(_)
+            | Input::StartProfile(_)
+            | Input::Replace(_)) => {
                 let origin = caller.origin(nexus);
                 nexus.dispatch_serially(query, origin)
             }

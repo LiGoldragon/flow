@@ -1,3 +1,14 @@
+# Flow 0.93.2: Start with a handover file
+
+The ordinary Signal 0.87.0 appends the input
+`StartWithHandover.{ Address HandoverPath }` and the output
+`HandoverFileRefused.{ HandoverPath HandoverFileRefusal }`. The Nexus reads
+the named file once, when it handles the Start; it refuses a path that is not
+absolute, unreadable, not UTF-8 or empty, and otherwise freezes the text as
+the start crystals for that one start. Start, refresh and visitor
+registration are unchanged. No stored type changes, so the Matrix is the
+0.93 Matrix and a store written by 0.93.1 opens as it did.
+
 # Flow 0.93.1: one workspace for the repository
 
 The repository builds as one Cargo workspace with one `Cargo.lock`, one

@@ -696,7 +696,30 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         address: &signal_flow::Address,
     ) -> Result<signal_flow::PromptDeliveryIntent, Output> {
         use crate::taking_down::ControlsDownAddresses;
-        Err(self.nexus.start_address(address, self.origin.clone()))
+        Err(self.nexus.start_address(address, self.origin.clone(), None))
+    }
+
+    fn start_with_handover(
+        &self,
+        start: &signal_flow::StartWithHandover_Data,
+    ) -> Result<signal_flow::StopRejection, Output> {
+        use crate::handover::ReadsHandoverFile;
+        use crate::taking_down::ControlsDownAddresses;
+        // The file is read once, here, before any lock or custody write.
+        let text = match start.handover_path.handover_text() {
+            Ok(text) => text,
+            Err(refusal) => {
+                return Err(Output::HandoverFileRefused(
+                    signal_flow::HandoverFileRefused_Data {
+                        handover_path: start.handover_path.clone(),
+                        handover_file_refusal: refusal,
+                    },
+                ));
+            }
+        };
+        Err(self
+            .nexus
+            .start_address(&start.address, self.origin.clone(), Some(text)))
     }
 
     fn take_down(&self, address: &signal_flow::Address) -> Result<StartRejection, Output> {
@@ -3994,6 +4017,7 @@ impl DispatchesSerially for RunningNexus {
 
     fn dispatch_serially(&self, query: Input, origin: Origin) -> Output {
         if let Input::Start(_)
+        | Input::StartWithHandover(_)
         | Input::StartProfile(_)
         | Input::Launch(_)
         | Input::TakeDown(_)
@@ -4016,7 +4040,10 @@ impl DispatchesSerially for RunningNexus {
         | Input::ClearAll
         | Input::Push(_) = &query
         {
-            let launch = matches!(query, Input::Start(_) | Input::StartProfile(_));
+            let launch = matches!(
+                query,
+                Input::Start(_) | Input::StartWithHandover(_) | Input::StartProfile(_)
+            );
             let response = self.dispatch_from(query, origin);
             if launch {
                 self.wake_deferred();

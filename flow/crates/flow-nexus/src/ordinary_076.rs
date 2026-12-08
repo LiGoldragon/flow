@@ -151,7 +151,7 @@ impl ProjectsOldOutput for current::Output {
             // UnknownFaculty have no old variant. Never answered.
             absent: [
                 Listed, Answered, MetaflowsObserved, MetaflowChanged, ListedWithIds, SentSeveral,
-                UnknownFaculty,
+                UnknownFaculty, HandoverFileRefused,
                 Queues, SendsObserved, SendChanged, DeliveriesObserved, SendsSnapshotted,
             ];
             renamed: [QueuesAtAddresses => Queues, SendsObservedAtAddresses => SendsObserved, SendChangedAtAddresses => SendChanged, DeliveriesObservedAtAddresses => DeliveriesObserved, SendsSnapshottedAtAddresses => SendsSnapshotted];

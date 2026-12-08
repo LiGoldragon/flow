@@ -705,19 +705,18 @@ impl DerivesNativeOwnerProof for NativeOwnerProof {
         if i64::from(metadata.uid()) != self.process_user_id.0 {
             return NativeOwnerState::Unknown;
         }
-        let Ok(stat) = fs::read_to_string(root.join("stat")) else {
-            return NativeOwnerState::Unknown;
+        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+        let Ok(started) = self.process_start_token.0.parse::<i64>() else {
+            return NativeOwnerState::Dead;
         };
-        let Some((_, fields)) = stat.rsplit_once(") ") else {
-            return NativeOwnerState::Unknown;
+        let process = Process {
+            pid: flow_ethos::generated::library::Pid(self.process_id.0),
+            started: flow_ethos::generated::library::Started(started),
         };
-        let Some(start_token) = fields.split_whitespace().nth(19) else {
-            return NativeOwnerState::Unknown;
-        };
-        if start_token == self.process_start_token.0 {
-            NativeOwnerState::Live
-        } else {
-            NativeOwnerState::Dead
+        match process.exit_proof(&ProcFs) {
+            ExitProof::Running => NativeOwnerState::Live,
+            ExitProof::Exited(_) => NativeOwnerState::Dead,
+            ExitProof::Unproven(_) => NativeOwnerState::Unknown,
         }
     }
 }
@@ -6307,8 +6306,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
     }
 
     fn process_is_live(process: &Process) -> bool {
-        FlowStore::process_start(process.pid.0)
-            .is_some_and(|(_, started)| started == process.started.0)
+        use crate::restarting::{ExitProof, ProcFs, ProvesExit};
+        matches!(process.exit_proof(&ProcFs), ExitProof::Running)
     }
 
     fn process_identity_for_pid(pid: u32) -> Option<Process> {
@@ -9385,6 +9384,69 @@ mod tests {
             unavailable.current_process_state(Some(&environment)),
             NativeOwnerState::Unknown
         );
+    }
+
+    #[test]
+    fn a_zombie_owner_is_dead_to_the_store_and_to_the_native_owner_proof() {
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("child spawns");
+        let pid = child.id();
+        let stat_path = format!("/proc/{pid}/stat");
+        let stat = fs::read_to_string(&stat_path).expect("child stat");
+        let start_token = stat
+            .rsplit_once(") ")
+            .expect("stat comm boundary")
+            .1
+            .split_whitespace()
+            .nth(19)
+            .expect("process start token")
+            .to_owned();
+        let environment = NativeOwnerEnvironment {
+            host_id: "test-host".into(),
+            boot_id: "test-boot".into(),
+        };
+        let proof = NativeOwnerProof {
+            process_id: meta_signal_flow::ProcessId(i64::from(pid)),
+            process_user_id: meta_signal_flow::ProcessUserId(i64::from(
+                fs::metadata(format!("/proc/{pid}"))
+                    .expect("child root")
+                    .uid(),
+            )),
+            process_start_token: meta_signal_flow::ProcessStartToken(start_token.clone()),
+            host_id: crate::generated::memory::HostId(environment.host_id.clone()),
+            boot_id: crate::generated::memory::BootId(environment.boot_id.clone()),
+            harness_kind: HarnessKind::Codex,
+            native_session_id: signal_flow::NativeSessionId("native-session".into()),
+        };
+        let process = signal_flow::Process {
+            pid: flow_ethos::generated::library::Pid(i64::from(pid)),
+            started: flow_ethos::generated::library::Started(
+                start_token.parse().expect("numeric start"),
+            ),
+        };
+        assert!(FlowStore::process_is_live(&process));
+        assert_eq!(
+            proof.current_process_state(Some(&environment)),
+            NativeOwnerState::Live
+        );
+        // The child exits and is not reaped: a zombie, state Z.
+        drop(child.stdin.take());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !fs::read_to_string(&stat_path).is_ok_and(|stat| stat.contains(") Z")) {
+            assert!(std::time::Instant::now() < deadline, "child never exited");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!FlowStore::process_is_live(&process));
+        assert_eq!(
+            proof.current_process_state(Some(&environment)),
+            NativeOwnerState::Dead
+        );
+        child.wait().expect("child is reaped");
     }
 
     #[test]

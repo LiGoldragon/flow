@@ -3,6 +3,7 @@
 
 use crate::{
     RunningNexus,
+    restarting::{ExitProof, ProcFs, ProvesExit},
     store::{ReadsFlowRows, faculties::AdmitsIncarnationModel},
 };
 use meta_signal_flow::{
@@ -38,13 +39,14 @@ impl ChecksProcessIdentity for ProcessIdentity {
         if i64::from(metadata.uid()) != self.process_user_id.0 {
             return false;
         }
-        let Ok(stat) = fs::read_to_string(process_root.join("stat")) else {
+        let Ok(started) = self.process_start_token.0.parse::<i64>() else {
             return false;
         };
-        let Some((_, fields)) = stat.rsplit_once(") ") else {
-            return false;
+        let process = flow_ethos::generated::library::Process {
+            pid: flow_ethos::generated::library::Pid(self.process_id.0),
+            started: flow_ethos::generated::library::Started(started),
         };
-        fields.split_whitespace().nth(19) == Some(self.process_start_token.0.as_str())
+        matches!(process.exit_proof(&ProcFs), ExitProof::Running)
     }
 
     fn works_in(&self, expected: &str) -> bool {
@@ -351,5 +353,54 @@ impl VerifiesExistingBinding for crate::herdr::HerdrCli {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod zombie_tests {
+    use super::ChecksProcessIdentity;
+    use meta_signal_flow::{ProcessId, ProcessIdentity, ProcessStartToken, ProcessUserId};
+    use std::{
+        fs,
+        os::unix::fs::MetadataExt,
+        process::{Command, Stdio},
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn a_zombie_process_identity_is_not_live() {
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let stat_path = format!("/proc/{pid}/stat");
+        let stat = fs::read_to_string(&stat_path).unwrap();
+        let token = stat
+            .rsplit_once(") ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .nth(19)
+            .unwrap()
+            .to_owned();
+        let identity = ProcessIdentity {
+            process_id: ProcessId(i64::from(pid)),
+            process_user_id: ProcessUserId(i64::from(
+                fs::metadata(format!("/proc/{pid}")).unwrap().uid(),
+            )),
+            process_start_token: ProcessStartToken(token),
+        };
+        assert!(identity.is_live_process());
+        // The child exits and is not reaped: a zombie, state Z.
+        drop(child.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !fs::read_to_string(&stat_path).is_ok_and(|stat| stat.contains(") Z")) {
+            assert!(Instant::now() < deadline, "child never exited");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!identity.is_live_process());
+        child.wait().unwrap();
     }
 }

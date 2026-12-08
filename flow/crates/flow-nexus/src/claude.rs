@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::restarting::{ExitProof, ProcFs, ProvesExit};
 use serde_json::Value;
 use signal_flow::{EndpointSelection, FlowNode, HarnessKind, RouteReadiness};
 
@@ -160,19 +161,21 @@ impl ReadsClaudeSessions for ClaudeSessions {
                 Value::Number(start) => start.to_string(),
                 _ => return None,
             };
-            let stat = match fs::read_to_string(format!("/proc/{pid}/stat")) {
-                Ok(stat) => stat,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => return None,
+            let Ok(started) = start.parse::<i64>() else {
+                continue;
             };
-            let (_, fields) = stat.rsplit_once(") ")?;
-            let mut fields = fields.split_whitespace();
-            let state = fields.next()?;
-            if !matches!(state, "Z" | "X")
-                && fields.nth(18)? == start
-                && live.replace(pid).is_some()
-            {
-                return None; // Multiple live owners do not identify one seat.
+            let process = flow_ethos::generated::library::Process {
+                pid: flow_ethos::generated::library::Pid(i64::from(pid)),
+                started: flow_ethos::generated::library::Started(started),
+            };
+            match process.exit_proof(&ProcFs) {
+                ExitProof::Running => {
+                    if live.replace(pid).is_some() {
+                        return None; // Multiple live owners do not identify one seat.
+                    }
+                }
+                ExitProof::Exited(_) => {}
+                ExitProof::Unproven(_) => return None,
             }
         }
         Some(live)
@@ -183,17 +186,18 @@ impl ReadsClaudeSessions for ClaudeSessions {
             .directory
             .join(format!("{process_id}.json"))
             .read_json()?;
-        let stat = fs::read_to_string(format!("/proc/{process_id}/stat")).ok()?;
-        let (_, fields) = stat.rsplit_once(") ")?;
-        let started = fields.split_whitespace().nth(19)?;
         let recorded_start = match record.get("procStart")? {
             Value::String(start) => start.clone(),
             Value::Number(start) => start.to_string(),
             _ => return None,
         };
+        let process = flow_ethos::generated::library::Process {
+            pid: flow_ethos::generated::library::Pid(i64::from(process_id)),
+            started: flow_ethos::generated::library::Started(recorded_start.parse::<i64>().ok()?),
+        };
         let names_process =
             record.get("pid").and_then(Value::as_u64) == Some(u64::from(process_id));
-        (names_process && recorded_start == started)
+        (names_process && matches!(process.exit_proof(&ProcFs), ExitProof::Running))
             .then(|| record.string_at("sessionId").map(str::to_owned))
             .flatten()
             .filter(|session| !session.is_empty())
@@ -812,6 +816,46 @@ mod process_witness_tests {
         process::{Command, Stdio},
         time::{Duration, Instant},
     };
+    #[test]
+    fn a_zombie_session_process_is_not_live() {
+        let root = tempfile::tempdir().unwrap();
+        let registry = ClaudeSessions::under(root.path());
+        fs::create_dir(&registry.directory).unwrap();
+        let mut agent = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = agent.id();
+        let stat_path = format!("/proc/{pid}/stat");
+        let stat = fs::read_to_string(&stat_path).unwrap();
+        let birth = stat
+            .rsplit_once(") ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .nth(19)
+            .unwrap()
+            .to_owned();
+        fs::write(
+            registry.directory.join(format!("{pid}.json")),
+            serde_json::json!({"pid":pid,"sessionId":"synthetic","procStart":birth}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(registry.session_process("synthetic"), Some(Some(pid)));
+        assert_eq!(registry.session_of(pid).as_deref(), Some("synthetic"));
+        // The child exits and is not reaped: a zombie, state Z.
+        drop(agent.stdin.take());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !fs::read_to_string(&stat_path).is_ok_and(|stat| stat.contains(") Z")) {
+            assert!(Instant::now() < deadline, "child never exited");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(registry.session_process("synthetic"), Some(None));
+        assert_eq!(registry.session_of(pid), None);
+        agent.wait().unwrap();
+    }
+
     #[test]
     fn native_exit_is_visible_while_the_shell_transport_remains_open() {
         let root = tempfile::tempdir().unwrap();

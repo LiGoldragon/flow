@@ -1,3 +1,10 @@
+# Flow 0.93.6: a zombie is dead
+
+Process liveness is now read through ExitProof, which maps a zombie or exited
+process to Exited, where a start token alone read it Live.
+No stored type changes, so the Matrix is the 0.93 Matrix and a store written
+by 0.93.5 opens as it did.
+
 # Flow 0.93.5: Current names a registered visitor
 
 Current now answers Awake with the flow id for a live registered visitor, where it

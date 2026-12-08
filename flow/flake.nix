@@ -551,13 +551,29 @@ EOF
               grep -F 'translator?rev=${translator.rev}#${translator.rev}' ${./Cargo.lock}
               touch "$out"
             '';
+            # The request-id upgrade's immutable ordinary contract is
+            # signal-flow b2adcb59f9f000b2cc5d5120a767fc8019d03c38 (0.76.0).
+            # Flow holds it as the frozen path crate signal-flow-076, not as a
+            # git pin: the contract source and every Rust file of its src/ are
+            # the bytes of that revision, recorded here as sha256 digests of
+            # its tree. A change to the frozen crate's contract fails here.
+            #
+            # The request-id upgrade's meta contract, meta-signal-flow 0.111.0
+            # (db949d7f790db21f20db7222e5206a53b8bed1e6), is not in this build,
+            # so nothing is checked for it: Flow's meta contract is the
+            # meta-signal-flow path crate, and incumbent-meta (0.109.1) holds
+            # the incumbent's older one, which is not that revision.
             flow-request-id-immutable-contract-pins =
-              pkgs.runCommand "flow-request-id-immutable-contract-pins" { nativeBuildInputs = [ pkgs.gnugrep ]; }
+              pkgs.runCommand "flow-request-id-immutable-contract-pins" { nativeBuildInputs = [ pkgs.coreutils ]; }
                 ''
-                  grep -F 'rev = "b2adcb59f9f000b2cc5d5120a767fc8019d03c38"' ${./Cargo.toml}
-                  grep -F 'rev = "db949d7f790db21f20db7222e5206a53b8bed1e6"' ${./Cargo.toml}
-                  grep -F 'signal-flow?rev=b2adcb59f9f000b2cc5d5120a767fc8019d03c38#b2adcb59f9f000b2cc5d5120a767fc8019d03c38' ${./Cargo.lock}
-                  grep -F 'https://github.com/LiGoldragon/meta-signal-flow?rev=db949d7f790db21f20db7222e5206a53b8bed1e6#db949d7f790db21f20db7222e5206a53b8bed1e6' ${./Cargo.lock}
+                  cd ${./crates/signal-flow-076}
+                  sha256sum --check --strict <<'DIGESTS'
+                  29fadbdf0be0eb036b33a04478025de33d7d164b11555d4789a7ea8e4f8a55cf  ethos/signal.ethos
+                  80747843fee0897a5fee0bda874b37af70bf03269defbcc36bb89e3165cb48cf  src/lib.rs
+                  6ef4f0a1865682012e7fca6cedcb1670e0be1d6fc06cc82de7834f02c22201c0  src/generated/mod.rs
+                  e70c45b84a9cf0ef29c9fbe72c5c109438015fead7d5fa1ad2c79cf5fe3c5d4a  src/generated/signal.rs
+                  DIGESTS
+                  test "$(find src -type f | wc -l)" = 3
                   touch "$out"
                 '';
 

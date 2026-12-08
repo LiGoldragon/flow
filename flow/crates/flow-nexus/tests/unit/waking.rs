@@ -5147,10 +5147,11 @@ fn configure_launch_links(fixture: &NexusFixture, directory: &std::path::Path) {
 }
 
 /// A crash between a launch's link and its refusal left the link and the
-/// binding file: the next start's sweep takes both away, and leaves the link
-/// of a flow the Memory holds and another Nexus's link.
+/// binding file, and flows that ended left theirs: the next start's sweep
+/// takes them away, and leaves the link of a live flow and another Nexus's
+/// link.
 #[test]
-fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_left() {
+fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_and_ended_flows_left() {
     use crate::Dispatches;
     use crate::launching::SweepsLaunchLeftovers;
     use crate::socket_link::{DeclaresCodexSocketBinding, LinksOrdinarySocket};
@@ -5177,14 +5178,52 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_left() {
         ),
         "the start is refused: {response:?}"
     );
-    // A flow this Nexus ran before, named in its seat's Past, is held.
+    // A flow this Nexus ran before, named in its seat's Past, has ended;
+    // the flow its other seat is Awake as is live.
     fixture
         .nexus
         .store
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["2c3d4e"], vec![]));
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Luna,
+        State::Awake(flow_ethos::FlowId("4e5f6a".into())),
+        vec![],
+        vec![],
+    ));
+    // Of two flows the Memory holds rows of, one is live and one ended.
+    let row = |flow_id: &str, pane: &str, flow_lifecycle: signal_flow::FlowLifecycle| {
+        let session = signal_flow::SessionId(format!("session-{flow_id}"));
+        signal_flow::FlowNode {
+            flow_id: flow_ethos::FlowId(flow_id.into()),
+            session_id: session.clone(),
+            harness_kind: HarnessKind::Claude,
+            endpoint_selection: signal_flow::EndpointSelection::Unavailable,
+            herdr_route_selection: signal_flow::HerdrRouteSelection::Available(
+                signal_flow::HerdrRoute {
+                    herdr_session_name: signal_flow::HerdrSessionName("sweep".into()),
+                    herdr_agent_name: signal_flow::HerdrAgentName(flow_id.into()),
+                    herdr_pane_id: signal_flow::HerdrPaneId(pane.into()),
+                    herdr_terminal_id: signal_flow::HerdrTerminalId(format!("term-{flow_id}")),
+                },
+            ),
+            origin: signal_flow::Origin::Flow(signal_flow::FlowOrigin {
+                flow_id: flow_ethos::FlowId(flow_id.into()),
+                session_id: session,
+            }),
+            flow_lifecycle,
+        }
+    };
+    {
+        use crate::store::RegistersFlowIdentity;
+        for node in [
+            row("5f6a7b", "w9:p1", signal_flow::FlowLifecycle::Active),
+            row("6a7b8c", "w9:p2", signal_flow::FlowLifecycle::Stopped),
+        ] {
+            fixture.nexus.store.register_flow(node).unwrap();
+        }
+    }
     let ordinary = fixture.nexus.herdr.ordinary_socket.clone();
     let sockets = fixture.nexus.store.launch_sockets().unwrap();
-    let held = signal_flow::FlowId("2c3d4e".into());
     // What the refused start would have left had it crashed before taking
     // its leftovers away: its link and its bound binding file.
     let dead = signal_flow::FlowId("0a1b2c".into());
@@ -5195,7 +5234,21 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_left() {
         .unwrap()
         .bind(FRESH_THREAD, &dead)
         .unwrap();
-    let held_link = sockets.publish_link(&held, &ordinary).unwrap();
+    let link_of = |flow_id: &str| {
+        sockets
+            .publish_link(&signal_flow::FlowId(flow_id.into()), &ordinary)
+            .unwrap()
+    };
+    let ended_link = link_of("2c3d4e");
+    let ended_binding = sockets
+        .prepare_codex_binding()
+        .unwrap()
+        .unwrap()
+        .bind("thread-ended", &signal_flow::FlowId("2c3d4e".into()))
+        .unwrap();
+    let stopped_link = link_of("6a7b8c");
+    let awake_link = link_of("4e5f6a");
+    let live_link = link_of("5f6a7b");
     let other = links.path().join("other.sock");
     let _other = std::os::unix::net::UnixListener::bind(&other).unwrap();
     let foreign = sockets
@@ -5203,9 +5256,22 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_left() {
         .unwrap();
     fixture.restarted();
     fixture.nexus.sweep_launch_leftovers();
-    assert!(fs::symlink_metadata(&dead_link).is_err());
-    assert!(fs::symlink_metadata(&dead_binding).is_err());
-    assert_eq!(fs::read_link(&held_link).unwrap(), ordinary);
+    for gone in [
+        &dead_link,
+        &dead_binding,
+        &ended_link,
+        &ended_binding,
+        &stopped_link,
+    ] {
+        assert!(
+            fs::symlink_metadata(gone).is_err(),
+            "{} stays",
+            gone.display()
+        );
+    }
+    for kept in [&awake_link, &live_link] {
+        assert_eq!(fs::read_link(kept).unwrap(), ordinary);
+    }
     assert_eq!(fs::read_link(&foreign).unwrap(), other);
 }
 

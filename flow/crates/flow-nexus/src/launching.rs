@@ -2301,27 +2301,32 @@ pub trait SweepsLaunchLeftovers {
 }
 
 trait NamesHeldFlowIds {
+    /// The flows that may still reach this Nexus through their link: each
+    /// flow whose row is live, each seat's Awake flow, each launch under way,
+    /// and each opened thread whose launch is not cleaned up. A flow that
+    /// has ended is held by none of them, a seat's Past among them.
     fn held_flow_ids(&self) -> Result<std::collections::BTreeSet<String>, String>;
 }
 
 impl NamesHeldFlowIds for RunningNexus {
     fn held_flow_ids(&self) -> Result<std::collections::BTreeSet<String>, String> {
         use crate::herdr::FindsExistingClaim;
-        use crate::store::ReadsFlowRows;
         use crate::store::launch_reservation_owner::{
             ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
         };
         use crate::store::opened_thread::RecordsOpenedThreads;
+        use crate::store::{NamesLiveFlow, ReadsFlowRows};
         let text = |error: StoreError| error.to_string();
         let mut held = std::collections::BTreeSet::new();
         for node in self.store.flow_nodes().map_err(text)? {
-            held.insert(node.flow_id.0);
+            if node.flow_lifecycle.is_live() {
+                held.insert(node.flow_id.0);
+            }
         }
         for seat in self.store.list_metaflows().map_err(text)? {
             if let flow_ethos::State::Awake(flow_id) = seat.state {
                 held.insert(flow_id.0);
             }
-            held.extend(seat.past.0.into_iter().map(|flow_id| flow_id.0));
         }
         for request in self.store.launch_claim_requests().map_err(text)? {
             if let Some(owner) = self.store.reservation_for_launch(&request).map_err(text)? {

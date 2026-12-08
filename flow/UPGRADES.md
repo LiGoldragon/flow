@@ -1,3 +1,16 @@
+# Flow 0.94.8: an ended flow leaves no link
+
+At its start, the Nexus sweeps its link directory. It removes each link to
+its own ordinary socket that belongs to no flow it holds, together with
+that flow's binding file. Before 0.94.8, it held every flow it had a row
+for, and every flow named in a seat's Past, so the link and binding file of
+a flow that had ended stayed for good: 5f1e47.sock and .tmphKFGb2 on Next,
+among others. It now holds only a flow whose row is live (Pending or
+Active), a seat's Awake flow, a launch under way, and an opened thread whose
+launch is not cleaned up. The sweep therefore removes the link and the
+binding file of every flow that has ended. A link to another Nexus's socket
+still stays. No contract and no Matrix format changes.
+
 # Flow 0.94.7: a cold resume comes back whole
 
 A Codex thread's launch configuration is now one record, kept by the Nexus

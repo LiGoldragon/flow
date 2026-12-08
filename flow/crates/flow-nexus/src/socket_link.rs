@@ -484,13 +484,14 @@ impl RemembersLaunchLeftovers for LaunchLeftovers {
     }
 }
 
-/// What a crash left in the link directory: a launch that died between its
-/// link and its refusal leaves both behind. At start, before anything is
+/// What ended flows left in the link directory: a launch that died between
+/// its link and its refusal leaves both behind, and a flow that ended
+/// leaves its link and its binding file. At start, before anything is
 /// served, each link that is a symlink to this Nexus's ordinary socket and
-/// whose FlowId this Nexus no longer holds is removed, after the binding
-/// file naming that FlowId. A binding file is known as this Nexus's only
-/// through its link: an empty one, or one whose link is gone or another
-/// Nexus's, stays.
+/// whose FlowId this Nexus does not hold as live is removed, after the
+/// binding file naming that FlowId. A binding file is known as this
+/// Nexus's only through its link: an empty one, or one whose link is gone
+/// or another Nexus's, stays.
 pub(crate) trait SweepsLinkDirectory {
     /// The paths removed; nothing when no link directory is configured.
     fn sweep_unheld(

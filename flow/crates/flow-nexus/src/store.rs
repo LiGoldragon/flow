@@ -6671,6 +6671,18 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 "flow-nexus-launch-outcome",
                 reap_upgrade::LAUNCH_OUTCOME_SCHEMA_V9,
             )),
+            // Unchanged from 0.53.2 until 0.80 closed the leave-outs' feature
+            // names.
+            "flow_nexus_launch_attempts" => Some((
+                "flow-nexus-launch-attempt",
+                feature_name_upgrade::frozen::LAUNCH_ATTEMPT_SCHEMA_V5,
+            )),
+            // Unchanged from 0.53.2 until 0.92 let a role hold a visitor
+            // registration.
+            "flow_nexus_roles" => Some((
+                registration_role_upgrade::ROLE_FAMILY,
+                registration_role_upgrade::ROLE_SCHEMA_V1,
+            )),
             "flow_nexus_address_holds" => {
                 Some(("flow-nexus-address-hold", "flow-nexus-address-hold-v6"))
             }

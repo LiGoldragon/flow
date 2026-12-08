@@ -50,7 +50,7 @@ impl VersionsState for FlowStoreState {
 
 /// The Matrix format a Flow version writes is its major and subversion:
 /// a revision leaves the format as it is.
-pub(super) trait NamesMatrixFormat {
+pub(crate) trait NamesMatrixFormat {
     /// Whether a store this version wrote is of `running`'s format.
     fn shares_format_with(&self, running: &NexusVersion) -> bool;
 }
@@ -58,6 +58,120 @@ pub(super) trait NamesMatrixFormat {
 impl NamesMatrixFormat for NexusVersion {
     fn shares_format_with(&self, running: &NexusVersion) -> bool {
         (self.major.0, self.subversion.0) == (running.major.0, running.subversion.0)
+    }
+}
+
+/// What a Matrix file says it was last written by, read without writing.
+pub(crate) trait ReadsStampedWriter {
+    /// The writer the state row of the Matrix at `path` names, read through
+    /// a read-only database: none of the open's writes, no recovery, no
+    /// stamp. `Ok(None)` is a file that is absent, or holds no stamp the
+    /// open could upgrade (not a Flow Matrix, or a state that names no
+    /// writer): the open refuses it as it always did. A Matrix a writer did
+    /// not close cleanly is read through a repaired copy beside it, which is
+    /// removed, so the original is left as it was.
+    fn stamped_writer(path: &Path) -> Result<Option<NexusVersion>, StoreError>;
+}
+
+impl ReadsStampedWriter for FlowStore {
+    fn stamped_writer(path: &Path) -> Result<Option<NexusVersion>, StoreError> {
+        /// The repaired copy is removed however the read ends.
+        struct RepairedCopy(std::path::PathBuf);
+        impl Drop for RepairedCopy {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        if !path.exists() {
+            return Ok(None);
+        }
+        let unreadable = |reason: String| StoreError::UnrecognizedMemory {
+            path: path.display().to_string(),
+            reason,
+        };
+        match redb::ReadOnlyDatabase::open(path) {
+            Ok(database) => Ok(Self::stamped_writer_of(&database)),
+            Err(redb::DatabaseError::RepairAborted) => {
+                let name = path
+                    .file_name()
+                    .ok_or(StoreError::InvalidStorePath)?
+                    .to_string_lossy();
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|elapsed| elapsed.as_nanos())
+                    .unwrap_or_default();
+                let copy = RepairedCopy(
+                    path.with_file_name(format!(".{name}.stamp-{}-{nanos}", std::process::id())),
+                );
+                std::fs::copy(path, &copy.0).map_err(|error| {
+                    unreadable(format!(
+                        "cannot copy flagged store to read its stamp: {error}"
+                    ))
+                })?;
+                redb::Database::create(&copy.0).map(drop).map_err(|error| {
+                    unreadable(format!("flagged store copy cannot be repaired: {error}"))
+                })?;
+                let database = redb::ReadOnlyDatabase::open(&copy.0)
+                    .map_err(|error| unreadable(format!("repaired store copy: {error}")))?;
+                let stamped = Self::stamped_writer_of(&database);
+                drop(database);
+                Ok(stamped)
+            }
+            Err(redb::DatabaseError::DatabaseAlreadyOpen) => Err(StoreError::StoreHeld {
+                path: path.display().to_string(),
+            }),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
+trait ReadsStampedWriterOfDatabase {
+    fn stamped_writer_of(database: &redb::ReadOnlyDatabase) -> Option<NexusVersion>;
+}
+
+impl ReadsStampedWriterOfDatabase for FlowStore {
+    fn stamped_writer_of(database: &redb::ReadOnlyDatabase) -> Option<NexusVersion> {
+        use redb::ReadableDatabase as _;
+        let read = database.begin_read().ok()?;
+        let table = read.open_table(FLOW_STATE_RAW_TABLE).ok()?;
+        let bytes = table.get(STATE_KEY.to_owned()).ok()??;
+        rkyv::from_bytes::<FlowStoreState, rkyv::rancor::Error>(bytes.value())
+            .ok()
+            .map(|state| state.nexus_version)
+    }
+}
+
+/// Rewrites the writer a Matrix's state names, as an earlier Flow left it.
+#[cfg(test)]
+pub(crate) trait StampsWriterForTest {
+    fn stamp_writer(path: &Path, version: NexusVersion);
+}
+
+#[cfg(test)]
+impl StampsWriterForTest for FlowStore {
+    fn stamp_writer(path: &Path, version: NexusVersion) {
+        use redb::ReadableTable as _;
+        let database = redb::Database::open(path).expect("store opens directly");
+        let write = database.begin_write().expect("state transaction starts");
+        {
+            let mut table = write
+                .open_table(FLOW_STATE_RAW_TABLE)
+                .expect("state table opens");
+            let mut state = rkyv::from_bytes::<FlowStoreState, rkyv::rancor::Error>(
+                table
+                    .get(STATE_KEY.to_owned())
+                    .expect("state reads")
+                    .expect("state is present")
+                    .value(),
+            )
+            .expect("state decodes");
+            state.nexus_version = version;
+            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).expect("state encodes");
+            table
+                .insert(STATE_KEY.to_owned(), bytes.as_slice())
+                .expect("state writes");
+        }
+        write.commit().expect("state commits");
     }
 }
 

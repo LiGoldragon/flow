@@ -108,6 +108,13 @@ Beside `flow-nexus.signal`, the daemon requires
 `flow-nexus-native-prompt-receipt-wait-ms.datom`: one positive integer Datom,
 in milliseconds. For example `60000` declares a 60-second observation wait
 for either harness. The shared Place and CLI selectors are unchanged.
+The daemon also reads `flow-nexus-store-backup-directory.datom` beside it, one
+datom holding an absolute directory path (`/var/backups/flow`), absent when
+none is declared. Before it opens a store an older Matrix format wrote, it
+copies the store there, as `flow-<major>.<subversion>.<revision>.sema`,
+verifies the copy and logs one line; with no directory declared it refuses to
+start. See UPGRADES.md, Flow 0.95.1.
+
 An accepted prompt transport can precede native input; this wait expires
 as `LaunchPending` for the same launch, not as permission to resend or close
 its pane.

@@ -35,6 +35,7 @@
 
 use super::address_hold::HoldsLaunchAddress;
 use super::codex_bindings::PublishesCodexBindings;
+use super::current_seat::{RecordsCurrentSeats, SeatEvent};
 use super::handover::{HandoverClosing, SupersedesObligations, WritesHandoverClosing};
 use super::writer_version::StampsWrites as _;
 use super::{
@@ -428,6 +429,10 @@ impl RecordsPendingReaps for FlowStore {
                 return Err(StoreError::StateInvariant);
             }
         }
+        let gate = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let row = self
             .pending_reap(predecessor)?
             .ok_or(StoreError::StateInvariant)?;
@@ -441,7 +446,11 @@ impl RecordsPendingReaps for FlowStore {
             commit,
         )?;
         let commit = commit.retract(self.pending_reaps, RecordKey::new(predecessor));
+        // Its pane witnessed gone, the predecessor has ended: its seat ends
+        // in the commit that settles its reap, never to read alive again.
+        let commit = self.stage_current_event(commit, predecessor, SeatEvent::Ended)?;
         self.engine.commit_atomic(commit)?;
+        drop(gate);
         #[cfg(test)]
         crate::test_faults::InjectsCrashes::crash_if_armed(
             &self.faults,

@@ -1,3 +1,51 @@
+# Flow 0.95.1: the store is backed up before its format is upgraded, and a superseded flow is closed
+
+A store an older Matrix format wrote is upgraded in place on open, and no
+earlier Flow opens it afterwards. So the daemon now copies it first. The
+directory the copy goes to is declared in a new place option, the file
+`flow-nexus-store-backup-directory.datom`, beside `flow-nexus.signal` (for
+place `v0810`, `~/.config/nexus-v0810/nexus/v0810/`). It holds one datom: an
+absolute directory path, for example `/home/li/.local/state/nexus/v0810/backups`
+(`«/path»` is read the same). The directory must exist; the Nexus never makes
+it. An absent file declares no directory. A file that is no path, or whose
+path is relative, refuses the start.
+
+The copy is made at start, before the store is opened, when its stamp names an
+older format (major and subversion) than this Flow's. A store of this format
+or a newer one is not copied. The copy is named for the stamp:
+`<directory>/flow-<major>.<subversion>.<revision>.sema`, for example
+`flow-0.94.10.sema`. It never overwrites: it is written to a new file, and
+synced. A file of that name that already exists is compared with the store; if
+they are equal byte for byte it is an earlier attempt's verified backup and the
+start goes on, and if they differ the start is refused naming both, and
+neither is touched.
+
+The copy is verified by reading both files back and comparing their bytes. If
+they differ, the partial copy is removed, the start is refused and the store
+is untouched. Once verified, one line goes to stderr, which the journal keeps:
+
+    flow-nexus: the store <store> stamped <a.b.c> is backed up to <backup> and verified; this Flow <x.y.z> upgrades it
+
+A store that needs an upgrade, with no directory declared, is refused at start:
+the refusal names the file to declare, and nothing is written.
+
+A superseded flow is now closed (vision:flow-nexus:0). Before, a refresh's reap
+closed the old flow's pane and recorded its row Stopped, but its seat kept
+reading alive, so `Observe.Agent` answered Idle for good. No path archived a
+superseded Codex thread either. Now the commit that settles a reap, once the
+old pane is seen gone, also ends the old flow's seat. While the reap is still
+owed the seat is left as it is, since a pending reap alone is no proof that
+the flow ended. With the gate free, the reap worker then archives the old
+flow's Codex thread through the app-server that holds it, unless a live flow
+still runs that thread. A Claude flow has no thread to archive. At start, a
+flow is closed the same way when its row has ended, no seat is Awake as it, it
+owes no reap and its seat still reads alive. That covers the flows earlier
+Flows left so. Each closing is a journal line: `the seat of ended <id> read
+alive; it is ended`, then `the thread <thread> of superseded <id> is archived`,
+or `is not archived: <reason>`.
+
+No contract and no Matrix format changes.
+
 # Flow 0.95.0: six more waits, the readiness line window and the hook's ancestry are configuration
 
 Seven values join the Configure vocabulary (meta-signal-flow 0.138.0), set one

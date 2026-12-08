@@ -14,6 +14,12 @@ use signal_flow::{FlowNode, HarnessKind};
 pub trait ObservesCurrentSeats {
     fn observe_takeover(&self) -> Result<(), crate::store::StoreError>;
     fn observe_returning_source(&self, node: &FlowNode);
+    /// A flow whose row has ended, that no seat is Awake as and whose reap
+    /// is owed no more, is closed though its seat still reads alive: an
+    /// earlier Flow settled reaps without ending the seat. Its seat is
+    /// ended and its Codex thread archived. A store error is reported and
+    /// closes nothing more.
+    fn close_ended_flows(&self);
 }
 
 impl ObservesCurrentSeats for RunningNexus {
@@ -119,7 +125,58 @@ impl ObservesCurrentSeats for RunningNexus {
                 }
             }
         }
+        self.close_ended_flows();
         Ok(())
+    }
+
+    fn close_ended_flows(&self) {
+        use crate::reaping::ArchivesSupersededThread;
+        use crate::store::NamesLiveFlow;
+        use crate::store::current_seat::SeatDecision;
+        use crate::store::metaflow::SleepsMetaflows;
+        use crate::store::pending_reap::RecordsPendingReaps;
+        let read = || -> Result<Vec<String>, crate::store::StoreError> {
+            let derived = self
+                .store
+                .derived_reaps()?
+                .into_iter()
+                .map(|derived| derived.replacement.predecessor.0)
+                .collect::<std::collections::BTreeSet<_>>();
+            let mut ended = Vec::new();
+            for node in self.store.flow_nodes()? {
+                let id = node.flow_id.0;
+                if !node.flow_lifecycle.is_live()
+                    && self.store.metaflow_awake_as(&id)?.is_none()
+                    && self.store.pending_reap(&id)?.is_none()
+                    && !derived.contains(&id)
+                    && matches!(
+                        self.store.seat_decision(&id)?,
+                        SeatDecision::Observed(SeatStanding::Alive(_))
+                    )
+                {
+                    ended.push(id);
+                }
+            }
+            Ok(ended)
+        };
+        let ended = match read() {
+            Ok(ended) => ended,
+            Err(error) => {
+                eprintln!("flow-nexus: the ended flows could not be read to close: {error}");
+                return;
+            }
+        };
+        for id in ended {
+            if let Err(error) = self
+                .store
+                .record_observation(&id, Some(SeatStanding::Ended))
+            {
+                eprintln!("flow-nexus: the seat of ended {id} is not ended: {error}");
+                continue;
+            }
+            eprintln!("flow-nexus: the seat of ended {id} read alive; it is ended");
+            self.archive_superseded_thread(&id);
+        }
     }
 
     fn observe_returning_source(&self, node: &FlowNode) {

@@ -14,6 +14,8 @@ pub use translator::placement::{NexusName, Place, PlaceFileRefusal, PlaceName, R
 /// and other Nexuses still read exactly the same placement contract.
 pub const NATIVE_PROMPT_RECEIPT_WAIT_FILE: &str = "flow-nexus-native-prompt-receipt-wait-ms.datom";
 pub const FIXED_MCP_PAIR_FILE: &str = "flow-nexus-fixed-mcp-pair.datom";
+/// The directory a store's backup is copied to before its format is upgraded.
+pub const STORE_BACKUP_DIRECTORY_FILE: &str = "flow-nexus-store-backup-directory.datom";
 
 pub trait ReadsFixedMcpPair {
     fn fixed_mcp_pair(&self) -> Result<Option<crate::generated::emission::FixedMcpPair>, String>;
@@ -113,6 +115,72 @@ impl ReadsNativePromptReceiptWait for PlaceName {
     }
 }
 
+/// The store backup directory, declared beside the place file: one datom, a
+/// `translator::placement::State` (a String holding a directory), an
+/// absolute path. The file is absent when no directory is declared.
+pub trait ReadsStoreBackupDirectory {
+    /// The file that declares the directory, beside the place file.
+    fn store_backup_directory_file(&self) -> Result<PathBuf, String>;
+    /// `Ok(None)` when the file is absent; `Err` when it is present and
+    /// invalid or its path is not absolute.
+    fn store_backup_directory(&self) -> Result<Option<PathBuf>, String>;
+}
+
+impl ReadsStoreBackupDirectory for PlaceName {
+    fn store_backup_directory_file(&self) -> Result<PathBuf, String> {
+        use translator::place_file::{
+            ConfigurationHome, LocatesConfigurationHome, LocatesPlaceFile,
+        };
+
+        let home = ConfigurationHome::of_process().map_err(|refusal| refusal.report())?;
+        Ok(home
+            .place_file(&Self::nexus_name(), self)
+            .map_err(|refusal| refusal.report())?
+            .path
+            .with_file_name(STORE_BACKUP_DIRECTORY_FILE))
+    }
+
+    fn store_backup_directory(&self) -> Result<Option<PathBuf>, String> {
+        let path = self.store_backup_directory_file()?;
+        Self::read_store_backup_directory(&path)
+    }
+}
+
+trait ReadsStoreBackupDirectoryFile {
+    fn read_store_backup_directory(path: &Path) -> Result<Option<PathBuf>, String>;
+}
+
+impl ReadsStoreBackupDirectoryFile for PlaceName {
+    fn read_store_backup_directory(path: &Path) -> Result<Option<PathBuf>, String> {
+        use datom_codec::{Actualizing, Budget, Potential};
+        use protos::ReaderBudget;
+
+        let source = match std::fs::read_to_string(path) {
+            Ok(source) => source,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        };
+        let mut budget = Budget {
+            remaining: 65_536,
+            reader: ReaderBudget::try_from(65_536).expect("a constant reader budget"),
+            depth: 0,
+            maximum_depth: 1_024,
+        };
+        let State(directory) = Potential::<State>::from(source)
+            .actualize(&mut budget)
+            .map_err(|error| format!("{}: invalid State: {error:?}", path.display()))?;
+        let directory = PathBuf::from(directory);
+        if !directory.is_absolute() {
+            return Err(format!(
+                "{}: expected an absolute directory path, found {}",
+                path.display(),
+                directory.display()
+            ));
+        }
+        Ok(Some(directory))
+    }
+}
+
 /// What a place lays out on disk.
 pub trait LaysOutPlace {
     /// The memory's file name in State.
@@ -173,7 +241,10 @@ impl WritesTestPlaceFile for PlaceName {
 
 #[cfg(test)]
 mod tests {
-    use super::{FindsFlowPlace, LaysOutPlace, Place, PlaceFileRefusal, PlaceName, Runtime, State};
+    use super::{
+        FindsFlowPlace, LaysOutPlace, Place, PlaceFileRefusal, PlaceName,
+        ReadsStoreBackupDirectoryFile, Runtime, STORE_BACKUP_DIRECTORY_FILE, State,
+    };
     use std::path::Path;
     use translator::place_file::{
         ConfigurationHome, LocatesConfigurationHome, LocatesPlaceFile, WritesPlaceFile,
@@ -236,5 +307,43 @@ mod tests {
             next.find_flow_place_under(&home),
             Err(PlaceFileRefusal::Invalid(_))
         ));
+    }
+
+    /// The store backup directory is one datom beside the place file: absent
+    /// is no directory, an absolute path is the directory, and a file that
+    /// is present but is no path, or holds a relative one, is refused.
+    #[test]
+    fn the_store_backup_directory_is_read_from_its_file() {
+        let configuration = tempfile::tempdir().expect("configuration home");
+        let file = configuration.path().join(STORE_BACKUP_DIRECTORY_FILE);
+        let read = || PlaceName::read_store_backup_directory(&file);
+        assert_eq!(read(), Ok(None));
+        for source in [
+            "/var/backups/flow",
+            "/var/backups/flow\n",
+            "«/var/backups/flow»",
+        ] {
+            std::fs::write(&file, source).expect("the file is written");
+            assert_eq!(
+                read(),
+                Ok(Some(std::path::PathBuf::from("/var/backups/flow"))),
+                "{source:?}"
+            );
+        }
+        for source in [
+            "",
+            "{ /var/backups/flow }",
+            "backups/flow",
+            "«»",
+            "«./flow»",
+            "17",
+        ] {
+            std::fs::write(&file, source).expect("the file is written");
+            let refusal = read().expect_err(source);
+            assert!(
+                refusal.starts_with(&file.display().to_string()),
+                "{refusal}"
+            );
+        }
     }
 }

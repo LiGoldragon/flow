@@ -1,10 +1,11 @@
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
 use flow_nexus::place::{
     FindsFlowPlace, LaysOutPlace, PlaceName, ReadsFixedMcpPair, ReadsNativePromptReceiptWait,
-    ReportsPlaceRefusal,
+    ReadsStoreBackupDirectory, ReportsPlaceRefusal,
 };
 use flow_nexus::placed_socket::{PlacedSocket, PlacesSocket};
 use flow_nexus::store::recipient_retries::RetriesRecipients;
+use flow_nexus::store_backup::{BacksUpStore, StoreBackup, StoreBackupRefusal};
 use flow_nexus::{
     AnnouncesReadiness, OpensRunningNexus, Readiness, ReportsDisputedClaims, RunningNexus,
     ServesMeta, ServesOrdinary, StopsNexus, TerminationSignals, WatchesTerminationSignals,
@@ -127,6 +128,28 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // The store is copied before any open that could upgrade it in place.
+    let store_backup = match (
+        place_name.store_backup_directory(),
+        place_name.store_backup_directory_file(),
+    ) {
+        (Ok(directory), Ok(declaration)) => StoreBackup::new(place.store(), directory, declaration),
+        (Err(error), _) | (_, Err(error)) => {
+            eprintln!("flow-nexus: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match store_backup.back_up_before_upgrade() {
+        Ok(()) => {}
+        Err(StoreBackupRefusal::Unread(StoreError::UnrecognizedMemory { path, reason })) => {
+            StartupRefusal::report_unrecognized_store(&path, &reason);
+            return ExitCode::FAILURE;
+        }
+        Err(refusal) => {
+            eprintln!("flow-nexus: {refusal}");
+            return ExitCode::FAILURE;
+        }
+    }
     let nexus = match RunningNexus::open_serving(&place, receipt_wait, fixed_mcp_pair) {
         Ok(nexus) => nexus,
         Err(StoreError::UnrecognizedMemory { path, reason }) => {

@@ -5356,6 +5356,64 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_and_ended_flows_left() {
     assert_eq!(fs::read_link(&foreign).unwrap(), other);
 }
 
+/// A reap an earlier Flow settled left its predecessor's row Stopped and its
+/// seat alive: the start closes it, and leaves a live flow's seat alive.
+#[test]
+fn the_start_closes_an_ended_flow_whose_seat_reads_alive() {
+    use crate::generated::memory::{SeatActivity, SeatStanding};
+    use crate::seat_observation::ObservesCurrentSeats;
+    use crate::store::RegistersFlowIdentity;
+    use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
+    let fixture = NexusFixture::new();
+    let row = |flow_id: &str, pane: &str, flow_lifecycle: signal_flow::FlowLifecycle| {
+        let session = signal_flow::SessionId(format!("session-{flow_id}"));
+        signal_flow::FlowNode {
+            flow_id: flow_ethos::FlowId(flow_id.into()),
+            session_id: session.clone(),
+            harness_kind: HarnessKind::Claude,
+            endpoint_selection: signal_flow::EndpointSelection::Unavailable,
+            herdr_route_selection: signal_flow::HerdrRouteSelection::Available(
+                signal_flow::HerdrRoute {
+                    herdr_session_name: signal_flow::HerdrSessionName("close".into()),
+                    herdr_agent_name: signal_flow::HerdrAgentName(flow_id.into()),
+                    herdr_pane_id: signal_flow::HerdrPaneId(pane.into()),
+                    herdr_terminal_id: signal_flow::HerdrTerminalId(format!("term-{flow_id}")),
+                },
+            ),
+            origin: signal_flow::Origin::Flow(signal_flow::FlowOrigin {
+                flow_id: flow_ethos::FlowId(flow_id.into()),
+                session_id: session,
+            }),
+            flow_lifecycle,
+        }
+    };
+    let resting = Some(SeatStanding::Alive(SeatActivity::Resting));
+    for (flow_id, pane, lifecycle) in [
+        ("9e0f1a", "w8:p1", signal_flow::FlowLifecycle::Stopped),
+        ("0f1a2b", "w8:p2", signal_flow::FlowLifecycle::Active),
+    ] {
+        fixture
+            .nexus
+            .store
+            .register_flow(row(flow_id, pane, lifecycle))
+            .unwrap();
+        fixture
+            .nexus
+            .store
+            .record_observation(flow_id, resting.clone())
+            .unwrap();
+    }
+    fixture.nexus.close_ended_flows();
+    assert!(matches!(
+        fixture.nexus.store.seat_decision("9e0f1a").unwrap(),
+        SeatDecision::Observed(SeatStanding::Ended)
+    ));
+    assert!(matches!(
+        fixture.nexus.store.seat_decision("0f1a2b").unwrap(),
+        SeatDecision::Observed(SeatStanding::Alive(SeatActivity::Resting))
+    ));
+}
+
 /// Herdr refuses the start: the launch is refused, and the thread it
 /// opened, named and idle, is accounted for and archived; no turn was
 /// ever started on it, and nothing was queued from it.

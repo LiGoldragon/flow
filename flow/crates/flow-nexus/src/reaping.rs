@@ -1506,15 +1506,73 @@ impl WatchesReapedPane for RunningNexus {
     ) -> PaneWatchEnd {
         #[cfg(test)]
         self.pane_watch_hooks.before_revalidation(armed);
-        let _turn = self
-            .dispatch_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Err(end) = self.revalidated(predecessor, armed, cancellation) {
-            return end;
+        let settled = {
+            let _turn = self
+                .dispatch_gate
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Err(end) = self.revalidated(predecessor, armed, cancellation) {
+                return end;
+            }
+            self.settle_reap(predecessor)
+        };
+        // A settled reap's thread is the app-server's to archive, asked with
+        // the gate free.
+        if matches!(settled, Some(Output::Replaced(_))) {
+            self.archive_superseded_thread(predecessor);
         }
-        let _ = self.settle_reap(predecessor);
         PaneWatchEnd::Acted
+    }
+}
+
+/// A superseded flow is closed, archived and deregistered
+/// (vision:flow-nexus:0): once its seat has ended, the Codex thread it ran is
+/// archived through the app-server that holds it. A Claude flow has no
+/// thread to archive. A thread a live flow still runs is not archived.
+pub(crate) trait ArchivesSupersededThread {
+    fn archive_superseded_thread(&self, flow_id: &str);
+}
+
+impl ArchivesSupersededThread for RunningNexus {
+    fn archive_superseded_thread(&self, flow_id: &str) {
+        use crate::codex::{ArchivesThread, PlacesCodexThreads};
+        use crate::store::ReadsFlowRoles;
+        let Ok(Some(node)) = self.store.flow_node(flow_id) else {
+            return;
+        };
+        if node.harness_kind != signal_flow::HarnessKind::Codex
+            || node.flow_lifecycle.is_live()
+            || node.session_id.0.is_empty()
+        {
+            return;
+        }
+        let shared = self.store.flow_nodes().map(|nodes| {
+            nodes.iter().any(|other| {
+                other.flow_id != node.flow_id
+                    && other.session_id == node.session_id
+                    && other.flow_lifecycle.is_live()
+            })
+        });
+        if !matches!(shared, Ok(false)) {
+            return;
+        }
+        let thread = &node.session_id.0;
+        let archived = match self.store.role(flow_id) {
+            Ok(Some(role)) => self
+                .flow_codex_adapter(flow_id, &role.model_name.0)
+                .and_then(|adapter| adapter.archive_thread(thread))
+                .map_err(|error| error.to_string()),
+            Ok(None) => Err("its role is not recorded".to_owned()),
+            Err(error) => Err(error.to_string()),
+        };
+        match archived {
+            Ok(()) => {
+                eprintln!("flow-nexus: the thread {thread} of superseded {flow_id} is archived")
+            }
+            Err(error) => eprintln!(
+                "flow-nexus: the thread {thread} of superseded {flow_id} is not archived: {error}"
+            ),
+        }
     }
 }
 

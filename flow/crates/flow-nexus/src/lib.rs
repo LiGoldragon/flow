@@ -115,6 +115,7 @@ pub mod send_tool;
 pub mod sending;
 mod socket_link;
 pub mod store;
+pub mod store_backup;
 pub mod store_check;
 pub mod submission;
 mod tagged_entrance;

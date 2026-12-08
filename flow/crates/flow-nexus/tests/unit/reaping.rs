@@ -1132,9 +1132,27 @@ fn a_pending_reap_is_taken_up_when_the_predecessors_pane_is_seen_gone() {
             world.standing() == Some(ReapStanding::CloseRefused)
         });
         let closes = world.closes();
+        use crate::generated::memory::SeatStanding;
+        use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
+        let seat = || {
+            world
+                .fixture
+                .nexus
+                .store
+                .seat_decision(PREDECESSOR)
+                .unwrap()
+        };
+        assert!(
+            !matches!(seat(), SeatDecision::Observed(SeatStanding::Ended)),
+            "a pending reap alone is no proof of the predecessor's end"
+        );
         world.predecessor_pane_gone();
         world.until("the reap settled", &mut || world.standing().is_none());
         assert_eq!(world.closes(), closes, "no close after the event");
+        assert!(
+            matches!(seat(), SeatDecision::Observed(SeatStanding::Ended)),
+            "the settled reap ends the predecessor's seat"
+        );
     });
     assert!(matches!(
         world.launch_status(),

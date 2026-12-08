@@ -766,16 +766,28 @@ where
 
 /// Puts a store the current Flow just created into the shape 0.79 wrote:
 /// the eight families under their 0.79 identities holding `contents`, the
-/// three Codex families holding theirs, and neither of the two tables 0.80
-/// adds. The writer is not stamped.
+/// three Codex families holding theirs, the registration role family as
+/// role v1, and neither of the two tables 0.80 adds. The writer is not
+/// stamped.
 pub(crate) fn plant_closed_families(path: &std::path::Path, contents: &Contents) {
     remove_tables(path, &CHANGED_TABLES);
     remove_tables(path, &ADDED_TABLES);
+    // Every writer from 0.78 to 0.86 held the registration role as v1.
+    remove_tables(path, &["flow_nexus_roles"]);
     let mut engine = Engine::open(EngineOpen::new(
         path,
         SchemaVersion::new(FLOW_SCHEMA_VERSION),
     ))
     .expect("store opens");
+    engine
+        .register_table(TableDescriptor::<
+            crate::store::registration_role_upgrade::StoredRoleBeforeVisitor,
+        >::new(
+            TableName::new("flow_nexus_roles"),
+            FamilyName::new(crate::store::registration_role_upgrade::ROLE_FAMILY),
+            <crate::store::registration_role_upgrade::StoredRoleBeforeVisitor as MemoryDefinition>::schema_hash(),
+        ))
+        .expect("the role family registers as role v1");
     plant_rows(&mut engine, CHANGED_TABLES[0], &contents.configurations);
     plant_rows(&mut engine, CHANGED_TABLES[1], &contents.attempts);
     plant_rows(&mut engine, CHANGED_TABLES[2], &contents.outcomes);

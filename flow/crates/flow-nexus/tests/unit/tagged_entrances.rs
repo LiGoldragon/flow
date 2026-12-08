@@ -1125,7 +1125,7 @@ fn the_ordinary_0_81_entrances_differ_only_in_the_declared_changes() {
 /// Meta 0.118 crosses a payload whose whole type tree is declared identically
 /// at both pins by its archive, and projects the rest, on a premise this test
 /// pins: its Ethos text is meta 0.119's but for the declarations that name a
-/// leave-out, a Codex tool group or a harness, and signal-flow 0.81's text is
+/// leave-out, a Codex tool group or a harness, the database export and the visitor registration, and signal-flow 0.81's text is
 /// the current one's but for the leave-out, its refusal, and the send
 /// acceptance, which the test above pins. Each side's declarations, one per
 /// line and comments dropped, differ by exactly the lines below: a later
@@ -1184,7 +1184,7 @@ fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
             "AmendAtAddress.{ Address Change }",
             "CallerOnlyAdmitted.CallerOnlyIdentity",
             "CallerOnlyIdentity.{ FlowId Address }",
-            "CallerOnlyRejected.CallerOnlyRejection ]",
+            "CallerOnlyRejected.CallerOnlyRejection",
             "CallerOnlyRejection.[ Unknown.FlowId",
             "CallerOnlyRemoved.FlowId",
             "ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal \
@@ -1196,11 +1196,15 @@ fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
                 UndeclaredModelRange.ConfigureModel UnknownFaculty.Target NameTaken.Role \
                 NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers VariantFixed.VariantName \
                 UnknownPermaflow.Faculty ]",
+            "DatabaseExportRefused.StoreFailure",
+            "DatabaseExported.{ Destination Snapshot }",
             "Deliver.Faculty",
             "DeliverAtAddress.Address",
             "Delivered.Faculty",
             "DeliveredAtAddress.Address",
             "DeliveryFacultyUnknown.Faculty",
+            "Destination.Path",
+            "ExportDatabase.Path",
             "Harness.HarnessFeatures",
             "Harness.HarnessName",
             "HarnessDeclarations",
@@ -1222,9 +1226,12 @@ fn the_meta_0_118_entrance_differs_only_in_the_declared_changes() {
             "PermaflowDefinitions.Vector<Permaflow>",
             "PlainSendPriority.PlainPriority",
             "RefreshMode",
+            "RegisterVisitor.{ Address Session } ]",
             "Removal.[ PermaflowAtAddress.Address",
-            "RemoveCallerOnly.FlowId ]",
+            "RemoveCallerOnly.FlowId",
+            "Snapshot.Integer",
             "StoreRefused.StoreFailure ]",
+            "VisitorRegistered.FlowId ]",
             "flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath MetaSocketPath \
                 SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys \
                 SubmitKeys HarnessProfile HarnessProfiles MetaAspects MessageNexusPath MessageNexusBinary Lease \

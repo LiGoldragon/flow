@@ -596,7 +596,7 @@ pub(crate) mod tests {
     /// The same, the eight families 0.79 changed held as 0.78 held them
     /// too: under their 0.79 identities, which 0.78 gave them, holding
     /// `contents`, with the three Codex tool group families, and none of
-    /// the tables 0.80 added.
+    /// the tables 0.80 added, and the registration role family as role v1.
     pub(crate) fn plant_0_78_store_holding(
         path: &std::path::Path,
         writer: NexusVersion,

@@ -2296,6 +2296,27 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
 /// or held claim, or the claim of a Codex launch's opened thread whose
 /// cleanup is not complete, on which a harness may still run. A Hold, or a
 /// held set that cannot be read whole, sweeps nothing.
+/// Says at start that a flow tool path stored through OrdinaryMcp is not
+/// read (`socket_link::NamesFlowTool`).
+pub trait ReportsIgnoredFlowTool {
+    fn report_ignored_flow_tool(&self);
+}
+
+impl ReportsIgnoredFlowTool for RunningNexus {
+    fn report_ignored_flow_tool(&self) {
+        use crate::socket_link::{NamesFlowTool, NexusExecutable};
+        use crate::store::socket_links::ConfiguresSocketLinks;
+        match self.store.socket_link_settings() {
+            Ok(settings) => {
+                if let Some(stored) = settings.ordinary_mcp_executable_option {
+                    NexusExecutable.report_ignored(&stored.0);
+                }
+            }
+            Err(error) => eprintln!("flow-nexus: cannot read launch socket settings: {error}"),
+        }
+    }
+}
+
 pub trait SweepsLaunchLeftovers {
     fn sweep_launch_leftovers(&self);
 }

@@ -5146,6 +5146,27 @@ fn configure_launch_links(fixture: &NexusFixture, directory: &std::path::Path) {
         .unwrap();
 }
 
+/// A thread's flow tool is the one beside this Nexus's own executable,
+/// whatever path OrdinaryMcp stored: the setting says only that threads get
+/// one (vision:versioning:0, One source).
+#[test]
+fn a_thread_flow_tool_is_the_one_beside_this_nexus() {
+    use crate::socket_link::{NamesFlowTool, NexusExecutable};
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    let fixture = NexusFixture::new();
+    assert_eq!(fixture.nexus.store.launch_sockets().unwrap().mcp, None);
+    let links = tempfile::tempdir().unwrap();
+    configure_launch_links(&fixture, links.path());
+    let beside = NexusExecutable
+        .flow_tool()
+        .expect("the test executable is named");
+    assert_ne!(beside, links.path().join("flow-mcp"));
+    assert_eq!(
+        fixture.nexus.store.launch_sockets().unwrap().mcp,
+        Some(beside)
+    );
+}
+
 /// A crash between a launch's link and its refusal left the link and the
 /// binding file, and flows that ended left theirs: the next start's sweep
 /// takes them away, and leaves the link of a live flow and another Nexus's

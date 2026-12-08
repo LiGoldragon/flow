@@ -84,10 +84,15 @@ impl ConfiguresSocketLinks for FlowStore {
     }
 
     fn launch_sockets(&self) -> Result<LaunchSockets, StoreError> {
+        use crate::socket_link::{NamesFlowTool, NexusExecutable};
         let settings = self.stored_socket_links()?;
         Ok(LaunchSockets {
             directory: settings.directory.map(PathBuf::from),
-            mcp: settings.ordinary_mcp.map(PathBuf::from),
+            // OrdinaryMcp says whether threads get a flow tool; the tool is
+            // the one beside this Nexus, whatever path is stored.
+            mcp: settings
+                .ordinary_mcp
+                .and_then(|_| NexusExecutable.flow_tool()),
             fixed_mcp: None,
         })
     }

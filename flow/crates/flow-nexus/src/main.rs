@@ -8,7 +8,7 @@ use flow_nexus::store::recipient_retries::RetriesRecipients;
 use flow_nexus::{
     AnnouncesReadiness, OpensRunningNexus, Readiness, ReportsDisputedClaims, RunningNexus,
     ServesMeta, ServesOrdinary, StopsNexus, TerminationSignals, WatchesTerminationSignals,
-    launching::{ReconcilesInterruptedLaunches, SweepsLaunchLeftovers},
+    launching::{ReconcilesInterruptedLaunches, ReportsIgnoredFlowTool, SweepsLaunchLeftovers},
     send_tool::ServesSendTool,
     store::StoreError,
     store::delivery_retirement::SettlesRetiredDeliveries,
@@ -186,6 +186,7 @@ fn main() -> ExitCode {
     }
     nexus.reconcile_interrupted_launches();
     nexus.sweep_launch_leftovers();
+    nexus.report_ignored_flow_tool();
     if let Err(error) = Readiness::announce_ready() {
         eprintln!("flow-nexus: readiness not announced: {error}");
     }

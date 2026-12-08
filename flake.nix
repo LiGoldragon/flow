@@ -49,7 +49,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.94.8";
+      version = "0.94.9";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working
@@ -328,7 +328,7 @@ EOF
               '';
           # The members that have binaries.
           commands = {
-            inherit (members) flow flow-meta flow-nexus;
+            inherit (members) flow flow-mcp flow-meta flow-nexus;
           };
           workspaceBinaries = binaries "flow-workspace-${version}" (lib.attrValues commands) { };
           # The feature sets each member is linted and documented under: every

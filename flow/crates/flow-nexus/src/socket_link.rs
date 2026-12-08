@@ -207,6 +207,39 @@ impl NamesFlowCliDirectory for NexusExecutable {
     }
 }
 
+/// The flow tool this Nexus gives its threads: the binary of the crate
+/// flow/crates/flow-mcp, which the same package builds beside the daemon.
+const FLOW_TOOL: &str = "flow-mcp";
+
+/// Each thread's flow tool is the one beside this Nexus's own executable,
+/// built from its source at its version (vision:versioning:0, One source).
+/// The meta setting OrdinaryMcp says only whether threads get one; a path
+/// stored there is not read.
+pub(crate) trait NamesFlowTool {
+    /// The flow tool beside this Nexus's executable; none when the
+    /// operating system does not name the executable.
+    fn flow_tool(&self) -> Option<PathBuf>;
+    /// Says that `stored`, a flow tool path set through OrdinaryMcp, is not
+    /// read, and which flow tool threads get.
+    fn report_ignored(&self, stored: &str);
+}
+
+impl NamesFlowTool for NexusExecutable {
+    fn flow_tool(&self) -> Option<PathBuf> {
+        self.flow_cli_directory()
+            .map(|directory| directory.join(FLOW_TOOL))
+    }
+
+    fn report_ignored(&self, stored: &str) {
+        eprintln!(
+            "flow-nexus: the stored flow tool path {stored} is ignored: threads get {}",
+            self.flow_tool()
+                .map(|tool| tool.display().to_string())
+                .unwrap_or_else(|| "no flow tool, this Nexus's executable being unnamed".into())
+        );
+    }
+}
+
 /// The observed stable path and its target. This is a snapshot, not an
 /// interprocess lease: a different Nexus may still have effects in flight.
 #[derive(Debug, PartialEq, Eq)]

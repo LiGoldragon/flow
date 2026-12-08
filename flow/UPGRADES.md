@@ -1,3 +1,25 @@
+# Flow 0.94.9: each thread's flow tool is built from Next's own source
+
+The flow tool, the MCP server a thread calls Flow through, is now the crate
+flow/crates/flow-mcp in this workspace, at Flow's own version. The package
+flow-workspace ships its flow-mcp and flow-meta-mcp beside
+flow-nexus-daemon. The tool came from flow-mcp 0.2.6 in its own repository,
+which spoke ordinary 0.79 through a retained tagged entrance. The port
+changes no behaviour, argument, environment variable or tool name. Its
+example request now uses the current Send form, which has no priority.
+
+Next gives every thread it starts, Claude or Codex, the flow-mcp beside its
+own executable. So a thread's flow tool speaks the contract of the Nexus it
+reaches, on the current tagged entrance, and reads `Metaflows`, which ordinary
+0.79 has no reply for (vision:versioning:0, One source). The meta setting
+OrdinaryMcp now says only whether threads get a flow tool. A path stored
+there is not read: Next says so on stderr at start and when the path is
+configured, and goes on. The next meta version removes the field.
+
+A thread keeps the flow tool it was started with, and a Codex thread keeps
+it across resumes (0.94.7), so a thread gets the new tool at its next fresh
+launch or refresh. No contract and no Matrix format changes.
+
 # Flow 0.94.8: an ended flow leaves no link
 
 At its start, the Nexus sweeps its link directory. It removes each link to

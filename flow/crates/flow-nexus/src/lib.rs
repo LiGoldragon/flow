@@ -1553,6 +1553,10 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .store
             .configure_socket_link(change)
             .map_err(meta_signal_flow::Output::SocketLinkRefused)?;
+        if let meta_signal_flow::SocketLinkChange::OrdinaryMcp(Some(stored)) = change {
+            use socket_link::NamesFlowTool;
+            socket_link::NexusExecutable.report_ignored(&stored.0);
+        }
         Ok(change.clone())
     }
 

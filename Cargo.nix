@@ -103,6 +103,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "flow-mcp" = rec {
+      packageId = "flow-mcp";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "flow-mcp";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "flow-mcp-signal" = rec {
       packageId = "flow-mcp-signal";
       build = internal.buildRustCrateWithFeatures {
@@ -1179,7 +1189,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.94.8";
+        version = "0.94.9";
         edition = "2024";
         crateBin = [
           {
@@ -1264,7 +1274,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.94.8";
+        version = "0.94.9";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1405,6 +1415,73 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
+      "flow-mcp" = rec {
+        crateName = "flow-mcp";
+        version = "0.94.9";
+        edition = "2024";
+        crateBin = [
+          {
+            name = "flow-mcp";
+            path = "src/main.rs";
+            requiredFeatures = [ ];
+          }
+          {
+            name = "flow-meta-mcp";
+            path = "src/bin/flow-meta-mcp.rs";
+            requiredFeatures = [ ];
+          }
+        ];
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-mcp; };
+        libName = "flow_mcp";
+        dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec 0.35.0";
+            features = [ "rkyv" ];
+          }
+          {
+            name = "flow-ethos";
+            packageId = "flow-ethos";
+            usesDefaultFeatures = false;
+            features = [ "datom" ];
+          }
+          {
+            name = "flow-mcp-signal";
+            packageId = "flow-mcp-signal";
+            features = [ "datom" ];
+          }
+          {
+            name = "meta-signal-flow";
+            packageId = "meta-signal-flow";
+            features = [ "datom" ];
+          }
+          {
+            name = "protos";
+            packageId = "protos 0.34.2";
+            features = [ "rkyv" ];
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+          }
+          {
+            name = "signal-flow";
+            packageId = "signal-flow";
+            features = [ "datom" ];
+          }
+        ];
+
+      };
       "flow-mcp-signal" = rec {
         crateName = "flow-mcp-signal";
         version = "0.4.1";
@@ -1462,7 +1539,7 @@ rec {
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.94.8";
+        version = "0.94.9";
         edition = "2024";
         crateBin = [
           {
@@ -1538,7 +1615,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.94.8";
+        version = "0.94.9";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-native; };
         libName = "flow_native";
@@ -1552,7 +1629,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.94.8";
+        version = "0.94.9";
         edition = "2024";
         crateBin = [
           {
@@ -1772,7 +1849,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.94.8";
+        version = "0.94.9";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-place; };
         libName = "flow_place";

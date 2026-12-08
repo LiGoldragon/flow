@@ -4636,6 +4636,32 @@ impl ShowsCodexLaunchOrder for FirstTurnSend {
                 "turn/start"
             ]
         );
+        // The submission resumes the thread with the configuration it
+        // started with, and with the FlowId, directory and socket its launch
+        // named it by once it was opened.
+        let config = |record: &str, method: &str| {
+            state
+                .join(record)
+                .client_messages()
+                .into_iter()
+                .find(|message| {
+                    message.get("method").and_then(serde_json::Value::as_str) == Some(method)
+                })
+                .and_then(|message| message.pointer("/params/config").cloned())
+                .unwrap_or_else(|| panic!("{record} {method} has a config"))
+        };
+        let started = config("record-2", "thread/start");
+        let resumed = config("record-4", "thread/resume");
+        let mut named = started.as_object().expect("a config object").clone();
+        for name in ["FLOW_ID", "FLOW_DIRECTORY", "FLOW_SOCKET"] {
+            let key = format!("shell_environment_policy.set.{name}");
+            assert!(named.get(&key).is_none(), "{key} is set only once named");
+            let value = resumed
+                .get(&key)
+                .unwrap_or_else(|| panic!("{key} in {resumed}"));
+            named.insert(key, value.clone());
+        }
+        assert_eq!(resumed, serde_json::Value::Object(named));
     }
 }
 
@@ -7578,6 +7604,34 @@ fn every_call_replayed_before_the_resume_barrier_is_answered_once() {
     )
     .unwrap();
 
+    // The thread's launch configuration, as its launch recorded it.
+    let configuration = {
+        use crate::codex::NamesCodexThread;
+        use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
+        let configuration = crate::codex::CodexThreadConfiguration(
+            serde_json::json!({
+                "mcp_servers.flow": { "command": "/bin/flow-mcp", "args": ["--socket-links", "/links"] },
+                "shell_environment_policy.set.PATH": "/nexus/bin:/bin"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        )
+        .named(
+            "123456",
+            std::path::Path::new("/workspace/flows/123456"),
+            std::path::Path::new("/links/123456.sock"),
+        );
+        assert!(
+            fixture
+                .nexus
+                .store
+                .record_codex_thread_configuration(FRESH_THREAD, &configuration)
+                .unwrap()
+        );
+        configuration
+    };
+
     fixture.nexus.reconcile_interrupted_launches();
 
     let written = resumed_connection(&state, "restart-record-2");
@@ -7596,6 +7650,12 @@ fn every_call_replayed_before_the_resume_barrier_is_answered_once() {
     let resumed = position(&request(2, "thread/resume"));
     let barrier = position(&request(3, "thread/resume"));
     let read = position(&request(4, "thread/read"));
+    // The restarted Nexus resumes the thread with the launch configuration
+    // its launch recorded.
+    assert_eq!(
+        written[resumed].pointer("/params/config"),
+        Some(&serde_json::Value::Object(configuration.0.clone()))
+    );
     for call in [FIRST_CALL_REQUEST, FIRST_CALL_REQUEST + 1] {
         let answers = written
             .iter()
@@ -7636,6 +7696,16 @@ fn a_launch_interrupted_with_its_first_call_pending_is_refused_archived_and_sett
     fixture.nexus.reconcile_interrupted_launches();
 
     let replayed = resumed_connection(&state, "restart-record-2");
+    // A thread whose launch recorded no configuration is resumed with none.
+    let resume = replayed
+        .iter()
+        .find(|message| {
+            message.get("id") == Some(&serde_json::json!(2))
+                && message.get("method").and_then(serde_json::Value::as_str)
+                    == Some("thread/resume")
+        })
+        .unwrap_or_else(|| panic!("the thread is resumed: {replayed:?}"));
+    assert_eq!(resume.pointer("/params/config"), None, "{resume}");
     let answer = replayed
         .iter()
         .find(|message| message.get("id") == Some(&serde_json::json!(FIRST_CALL_REQUEST)))

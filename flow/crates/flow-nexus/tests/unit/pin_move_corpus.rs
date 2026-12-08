@@ -1067,6 +1067,24 @@ fn core_tables(corpus: &mut Corpus) {
             control_socket_path: fe::ControlSocketPath(words.text()),
         }
     });
+    corpus.row("codex_thread_configuration/value", |words| {
+        use super::super::codex_thread_configuration::{
+            CodexConfigurationEntry, CodexThreadConfigurationRow,
+        };
+        CodexThreadConfigurationRow {
+            native_session_id: native_session_id(words),
+            entries: vec![
+                CodexConfigurationEntry {
+                    key: words.text(),
+                    value: words.text(),
+                },
+                CodexConfigurationEntry {
+                    key: words.text(),
+                    value: words.text(),
+                },
+            ],
+        }
+    });
     corpus.row_text("metaflows/Awake", |words| m::StoredMetaflow {
         metaflow: metaflow(words),
     });
@@ -2959,12 +2977,14 @@ const ADDED_ENTRIES: [&str; 15] = [
     "logical_delivery_events/WakeRefused/ToolCatalogRefused",
 ];
 
-/// The entries the corpus gained at 0.94 for the launch waits and the
-/// ancestry limit, two families no earlier Matrix holds.
-const ADDED_AT_0_94: [&str; 3] = [
+/// The entries the corpus gained at 0.94 for the launch waits, the
+/// ancestry limit and a Codex thread's launch configuration, three families
+/// no earlier Matrix holds.
+const ADDED_AT_0_94: [&str; 4] = [
     "meta_wait_configuration/AgentStart",
     "meta_wait_configuration/PaneReady",
     "meta_ancestry_configuration/value",
+    "codex_thread_configuration/value",
 ];
 
 /// The 0.92 record: the bytes the source archived at the old pins, and those

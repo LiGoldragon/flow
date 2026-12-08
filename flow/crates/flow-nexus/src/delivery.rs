@@ -665,8 +665,10 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
             &model.0,
         )
         .ok()?;
+        use crate::codex::ReadsCodexThreadConfiguration;
+        let thread = &self.target.node.session_id.0;
         adapter
-            .subscribe_user_items(&self.target.node.session_id.0)
+            .subscribe_user_items(thread, &self.nexus.store.configuration_of(thread))
             .ok()
     }
 

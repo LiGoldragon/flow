@@ -172,25 +172,101 @@ pub struct CodexAdapter {
     /// declaration, each as the harness spells it; none until
     /// `leaving_out` names them.
     pub codex_settings: Vec<flow_ethos::Setting_Data>,
-    /// The socket the shell commands of the thread it configures connect to
-    /// as `FLOW_SOCKET`: the flow's link, as this Nexus publishes it; none
-    /// until `shelling_to` names it.
-    pub shell_socket: Option<PathBuf>,
 }
 
-/// An adapter whose configured threads reach this Nexus from their shells.
-pub trait ReachesNexusFromShell: Sized {
-    /// This adapter, setting `FLOW_SOCKET` to the socket given in the
-    /// environment of the shell commands of the threads it configures.
-    fn shelling_to(self, shell_socket: PathBuf) -> Self;
+/// A Codex thread's launch configuration: every configuration key its
+/// launch gives the thread, with its value. The launch composes it once and
+/// `thread/start` sends it; the thread's FlowId, flow directory and socket
+/// join it once the launch has named the thread, and it is kept, keyed by
+/// the thread (`store::codex_thread_configuration`). Every `thread/resume`
+/// Flow sends gives it whole: the app-server applies a resume's
+/// configuration only when it loads the thread, after a restart or once an
+/// idle thread with no subscriber was unloaded, and its rollout keeps none
+/// of the MCP servers or the shell environment, so a resume without it
+/// brings the thread back with no flow tool and no way to this Nexus.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CodexThreadConfiguration(pub(crate) serde_json::Map<String, serde_json::Value>);
+
+pub(crate) trait NamesCodexThread {
+    /// This configuration with the thread's FlowId, flow directory and
+    /// socket set in its shell environment, one key each.
+    fn named(self, flow_id: &str, flow_directory: &Path, shell_socket: &Path) -> Self;
+    /// `params` with this configuration as its `config`; as they are when
+    /// it is empty, the configuration of a thread opened before Flow kept
+    /// one.
+    fn configuring(&self, params: serde_json::Value) -> serde_json::Value;
 }
 
-impl ReachesNexusFromShell for CodexAdapter {
-    fn shelling_to(self, shell_socket: PathBuf) -> Self {
-        Self {
-            shell_socket: Some(shell_socket),
-            ..self
+impl NamesCodexThread for CodexThreadConfiguration {
+    fn named(mut self, flow_id: &str, flow_directory: &Path, shell_socket: &Path) -> Self {
+        for (name, value) in [
+            ("FLOW_ID", flow_id.to_owned()),
+            (
+                "FLOW_DIRECTORY",
+                flow_directory.to_string_lossy().into_owned(),
+            ),
+            ("FLOW_SOCKET", shell_socket.to_string_lossy().into_owned()),
+        ] {
+            self.0
+                .insert(format!("shell_environment_policy.set.{name}"), value.into());
         }
+        self
+    }
+
+    fn configuring(&self, mut params: serde_json::Value) -> serde_json::Value {
+        if !self.0.is_empty() {
+            params["config"] = serde_json::Value::Object(self.0.clone());
+        }
+        params
+    }
+}
+
+/// The configuration a thread's launch recorded, for a `thread/resume`.
+pub(crate) trait ReadsCodexThreadConfiguration {
+    /// Empty for a thread opened before Flow kept one, and, with one line
+    /// saying so, when the store cannot be read.
+    fn configuration_of(&self, thread: &str) -> CodexThreadConfiguration;
+}
+
+impl ReadsCodexThreadConfiguration for crate::store::FlowStore {
+    fn configuration_of(&self, thread: &str) -> CodexThreadConfiguration {
+        use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
+        match self.codex_thread_configuration(thread) {
+            Ok(configuration) => configuration.unwrap_or_default(),
+            Err(error) => {
+                eprintln!(
+                    "flow-nexus: the launch configuration of thread {thread} is unread: {error}"
+                );
+                CodexThreadConfiguration::default()
+            }
+        }
+    }
+}
+
+/// What a launch gives its Codex thread, composed once.
+pub(crate) trait ComposesCodexThreadConfiguration {
+    /// The launch's leave-outs and effort, the Flow MCP servers and the
+    /// shell's binding the launch's sockets give (`start`), and the shell
+    /// PATH with this Nexus's own directory first.
+    fn thread_configuration(
+        &self,
+        launch: &ComposedLaunch,
+        start: crate::socket_link::CodexStartConfig,
+    ) -> CodexThreadConfiguration;
+}
+
+impl ComposesCodexThreadConfiguration for CodexAdapter {
+    fn thread_configuration(
+        &self,
+        launch: &ComposedLaunch,
+        start: crate::socket_link::CodexStartConfig,
+    ) -> CodexThreadConfiguration {
+        let mut config = self.exclusion_config(launch);
+        config.extend(start.0);
+        if let Some(path) = self.shell_path() {
+            config.insert("shell_environment_policy.set.PATH".into(), path.into());
+        }
+        CodexThreadConfiguration(config)
     }
 }
 
@@ -391,7 +467,6 @@ impl SelectsCodexEndpoint for CodexEndpoints {
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
             codex_settings: Vec::new(),
-            shell_socket: None,
         }
     }
 }
@@ -579,10 +654,12 @@ pub trait ConsumesResetCredit {
 /// completed. Durable one-shot gating belongs to the caller; this never
 /// creates or replaces the Herdr-attached thread.
 pub trait SubmitsBoundCodexPart {
+    /// `configuration` is the thread's, as its launch recorded it.
     fn submit_bound_codex_part(
         &self,
         launch: &ComposedLaunch,
         durable_intent: &PromptDeliveryIntent,
+        configuration: &CodexThreadConfiguration,
     ) -> Result<BoundPartSubmission, CodexAdapterUnavailable>;
 }
 
@@ -636,9 +713,12 @@ pub struct CodexUserItemSubscription {
 }
 
 pub trait SubscribesCodexUserItems {
+    /// Resumes the thread with `configuration`, the thread's as its launch
+    /// recorded it.
     fn subscribe_user_items(
         &self,
         thread_id: &str,
+        configuration: &CodexThreadConfiguration,
     ) -> Result<CodexUserItemSubscription, CodexAdapterUnavailable>;
 }
 
@@ -749,17 +829,18 @@ pub(crate) trait OpensCodexThread {
         self.open_thread_with_progress(
             launch,
             root,
-            Default::default(),
+            &Default::default(),
             title_for,
             &mut ThreadOpenProgress::NoThread,
         )
     }
 
+    /// Opens the thread with `configuration`, as the launch composed it.
     fn open_thread_with_progress(
         &self,
         launch: &ComposedLaunch,
         root: &Path,
-        start_config: crate::socket_link::CodexStartConfig,
+        configuration: &CodexThreadConfiguration,
         title_for: &mut dyn FnMut(&str) -> Result<NativeTitle, CodexAdapterUnavailable>,
         progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable>;
@@ -1244,9 +1325,6 @@ trait NamesShellReach {
     /// app-server's PATH; none, and one line saying so, when either is
     /// unknown.
     fn shell_path(&self) -> Option<String>;
-    /// `FLOW_SOCKET`, and `PATH` as `shell_path` names it; empty when no
-    /// socket is named.
-    fn shell_reach(&self) -> serde_json::Map<String, serde_json::Value>;
 }
 
 impl NamesShellReach for CodexAdapter {
@@ -1282,21 +1360,6 @@ impl NamesShellReach for CodexAdapter {
                 None
             }
         }
-    }
-
-    fn shell_reach(&self) -> serde_json::Map<String, serde_json::Value> {
-        let mut reach = serde_json::Map::new();
-        let Some(socket) = &self.shell_socket else {
-            return reach;
-        };
-        reach.insert(
-            "FLOW_SOCKET".into(),
-            socket.to_string_lossy().into_owned().into(),
-        );
-        if let Some(path) = self.shell_path() {
-            reach.insert("PATH".into(), path.into());
-        }
-        reach
     }
 }
 
@@ -1341,15 +1404,16 @@ trait OpensBoundCodexSession {
         name: &str,
         read: &serde_json::Value,
     ) -> Result<(), CodexAdapterUnavailable>;
-    /// Applies the launch's base instructions, exclusions and flow
-    /// environment again once Herdr's TUI has attached to the thread, since
-    /// a TUI resume replaces the thread's settings, and reads them back.
+    /// Resumes the thread with the launch's base instructions and its
+    /// launch configuration once Herdr's TUI has attached to it, and reads
+    /// its model and effort back.
     fn configure_bound_thread(
         &self,
         session: &mut ProxySession,
         request_id: u64,
         launch: &ComposedLaunch,
         intent: &PromptDeliveryIntent,
+        configuration: &CodexThreadConfiguration,
     ) -> Result<(), CodexAdapterUnavailable>;
 }
 
@@ -1476,28 +1540,16 @@ impl OpensBoundCodexSession for CodexAdapter {
         request_id: u64,
         launch: &ComposedLaunch,
         intent: &PromptDeliveryIntent,
+        configuration: &CodexThreadConfiguration,
     ) -> Result<(), CodexAdapterUnavailable> {
-        let mut config = self.exclusion_config(launch);
-        let mut set = serde_json::json!({
-            "FLOW_ID": intent.flow_id.0,
-            "FLOW_DIRECTORY": self.flow_directory(&intent.flow_id.0)
-        });
-        set.as_object_mut()
-            .expect("an object")
-            .extend(self.shell_reach());
-        config.insert(
-            "shell_environment_policy".into(),
-            serde_json::json!({ "inherit": "core", "set": set }),
-        );
         let response = session.request(
             request_id,
             "thread/resume",
-            serde_json::json!({
+            configuration.configuring(serde_json::json!({
                 "threadId": intent.native_session_id.0,
                 "model": intent.model_name.0,
-                "baseInstructions": launch.system_prompt.system_prompt_text.0,
-                "config": config
-            }),
+                "baseInstructions": launch.system_prompt.system_prompt_text.0
+            })),
             self.timeout,
         )?;
         Self::read_back_thread(
@@ -1524,7 +1576,7 @@ impl OpensCodexThread for CodexAdapter {
         &self,
         launch: &ComposedLaunch,
         root: &Path,
-        start_config: crate::socket_link::CodexStartConfig,
+        configuration: &CodexThreadConfiguration,
         title_for: &mut dyn FnMut(&str) -> Result<NativeTitle, CodexAdapterUnavailable>,
         progress: &mut ThreadOpenProgress,
     ) -> Result<(String, ThreadConnection), CodexAdapterUnavailable> {
@@ -1566,13 +1618,6 @@ impl OpensCodexThread for CodexAdapter {
         // Even a transport failure or malformed reply from here can
         // conceal a real thread. Do not derive absence from its error.
         *progress = ThreadOpenProgress::MayHaveOpened;
-        let mut config = self.exclusion_config(launch);
-        config.extend(start_config.0);
-        // The thread's own start configuration is the one its commands keep:
-        // a later resume of the loaded thread leaves its environment as it is.
-        if let Some(path) = self.shell_path() {
-            config.insert("shell_environment_policy.set.PATH".into(), path.into());
-        }
         let started = ask(
             2,
             "thread/start",
@@ -1583,7 +1628,7 @@ impl OpensCodexThread for CodexAdapter {
                 "sandbox": "danger-full-access",
                 "baseInstructions": launch.system_prompt.system_prompt_text.0,
                 "ephemeral": false,
-                "config": config,
+                "config": configuration.0,
                 "dynamicTools": [SendTool::tool_spec()]
             }),
         )
@@ -1670,6 +1715,7 @@ impl SubmitsBoundCodexPart for CodexAdapter {
         &self,
         launch: &ComposedLaunch,
         intent: &PromptDeliveryIntent,
+        configuration: &CodexThreadConfiguration,
     ) -> Result<BoundPartSubmission, CodexAdapterUnavailable> {
         use crate::codex_turns::ReadsTurnReport;
         let params = Self::bound_turn_params(launch, intent);
@@ -1688,9 +1734,10 @@ impl SubmitsBoundCodexPart for CodexAdapter {
         };
         let mut session = self.initialize_bound_session()?;
         let result = (|| {
-            // The attached TUI replaced the thread's settings: they are
-            // applied again and read back before anything more is sent.
-            self.configure_bound_thread(&mut session, 2, launch, intent)?;
+            // The thread is resumed with its launch configuration, which
+            // the app-server applies if it loads the thread again, and its
+            // model and effort are read back before anything more is sent.
+            self.configure_bound_thread(&mut session, 2, launch, intent, configuration)?;
             // The seat is told the FlowId Bind claimed before its first
             // model call: one developer item in the thread's history, no
             // turn, the first USER message untouched.
@@ -2042,15 +2089,16 @@ impl SubscribesCodexUserItems for CodexAdapter {
     fn subscribe_user_items(
         &self,
         thread_id: &str,
+        configuration: &CodexThreadConfiguration,
     ) -> Result<CodexUserItemSubscription, CodexAdapterUnavailable> {
         let mut session = self.initialize_bound_session()?;
         let resumed = match session.request(
             2,
             "thread/resume",
-            serde_json::json!({
+            configuration.configuring(serde_json::json!({
                 "threadId": thread_id,
-                    "excludeTurns": true
-            }),
+                "excludeTurns": true
+            })),
             self.timeout,
         ) {
             Ok(resumed) => resumed,
@@ -2280,9 +2328,12 @@ pub(crate) trait SubscribesThread {
         inbox: &Receiver<ResponderSignal>,
         notes: &Arc<dyn NotesAppServerMessage>,
     ) -> Result<ThreadSubscription, SubscriptionEnd>;
+    /// Resumes `thread` on a new connection with `configuration`, the
+    /// thread's as its launch recorded it.
     fn subscribe_thread(
         &self,
         thread: &str,
+        configuration: &CodexThreadConfiguration,
         generation: u64,
         signals: &mpsc::Sender<ResponderSignal>,
         inbox: &Receiver<ResponderSignal>,
@@ -2539,6 +2590,7 @@ impl SubscribesThread for CodexAdapter {
     fn subscribe_thread(
         &self,
         thread: &str,
+        configuration: &CodexThreadConfiguration,
         generation: u64,
         signals: &mpsc::Sender<ResponderSignal>,
         inbox: &Receiver<ResponderSignal>,
@@ -2552,11 +2604,11 @@ impl SubscribesThread for CodexAdapter {
             inbox,
             2,
             "thread/resume",
-            serde_json::json!({
+            configuration.configuring(serde_json::json!({
                 "threadId": thread,
                 "excludeTurns": true,
                 "initialTurnsPage": { "limit": 1, "sortDirection": "desc", "itemsView": "full" }
-            }),
+            })),
         ) {
             Ok(resumed) => {
                 subscription.thread = Some(thread.to_owned());
@@ -2876,7 +2928,6 @@ mod tests {
             workspace_root: std::env::current_dir().unwrap(),
             nonces: Arc::new(SampleNonce),
             codex_settings: Vec::new(),
-            shell_socket: None,
         }
     }
 
@@ -2902,7 +2953,9 @@ mod tests {
         ];
         let (_directory, executable) = fake.install(&frames);
         let adapter = adapter_at(executable);
-        let subscription = adapter.subscribe_user_items("thread-bound").unwrap();
+        let subscription = adapter
+            .subscribe_user_items("thread-bound", &Default::default())
+            .unwrap();
         assert!(subscription.wait_for("new").unwrap());
     }
 
@@ -3589,13 +3642,13 @@ mod tests {
         .prepare_codex_binding()
         .unwrap()
         .unwrap();
-        let mcp = binding.start_config().unwrap();
+        let configuration = adapter.thread_configuration(&launch, binding.start_config().unwrap());
         assert_eq!(
             adapter
                 .open_thread_with_progress(
                     &launch,
                     workspace.path(),
-                    mcp,
+                    &configuration,
                     &mut |thread| {
                         given.push(thread.to_owned());
                         Ok(opened_title())
@@ -3624,6 +3677,11 @@ mod tests {
             ]
         );
         let start = &requests[2]["params"];
+        // The thread starts with its launch configuration as composed.
+        assert_eq!(
+            start["config"],
+            serde_json::Value::Object(configuration.0.clone())
+        );
         assert_eq!(start["cwd"], workspace.path().to_string_lossy().as_ref());
         assert_eq!(
             start["baseInstructions"],
@@ -3997,12 +4055,12 @@ mod tests {
         intent
     }
 
-    /// Once the TUI has attached, the base instructions, exclusions and
-    /// flow environment are applied to the thread again and read back; only
+    /// Once the TUI has attached, the thread is resumed with the base
+    /// instructions and its launch configuration, whole, and read back; only
     /// then is the seat told its FlowId and the first part started as the
     /// thread's first turn.
     #[test]
-    fn after_attach_the_exclusions_are_applied_again_and_read_back() {
+    fn after_attach_the_thread_is_resumed_with_its_launch_configuration() {
         let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
         let launch = lean_codex_launch();
         let intent = attached_intent(&launch, 1);
@@ -4018,11 +4076,19 @@ mod tests {
             ),
         ];
         let (_directory, executable, record) = RecordingFakeProxy.install(&frames);
+        let adapter = lean_adapter_at(executable, &launch);
+        let configuration = adapter
+            .thread_configuration(&launch, Default::default())
+            .named(
+                &intent.flow_id.0,
+                Path::new("/workspace/flows/123456"),
+                Path::new("/links/123456.sock"),
+            );
         // The part's turn, as turn/start answers it, is the submission's
         // own: the ledger opens it before any of its events arrive.
         assert_eq!(
-            lean_adapter_at(executable, &launch)
-                .submit_bound_codex_part(&launch, &intent)
+            adapter
+                .submit_bound_codex_part(&launch, &intent, &configuration)
                 .unwrap(),
             BoundPartSubmission {
                 prompt_delivery_result: PromptDeliveryResult::Ambiguous(intent.clone()),
@@ -4066,40 +4132,28 @@ mod tests {
             resume["baseInstructions"],
             launch.system_prompt.system_prompt_text.0
         );
-        assert_eq!(resume["config"]["project_doc_max_bytes"], 0);
-        assert_eq!(resume["config"]["skills.include_instructions"], false);
         assert_eq!(
-            resume["config"]["shell_environment_policy"]["set"]["FLOW_ID"],
+            resume["config"],
+            serde_json::Value::Object(configuration.0.clone())
+        );
+        assert_eq!(resume["config"]["project_doc_max_bytes"], 0);
+        assert_eq!(
+            resume["config"]["shell_environment_policy.set.FLOW_ID"],
             intent.flow_id.0
         );
-        // An adapter that was given no socket leaves the shell as it is.
-        assert!(resume["config"]["shell_environment_policy"]["set"]["FLOW_SOCKET"].is_null());
-        assert!(resume["config"]["shell_environment_policy"]["set"]["PATH"].is_null());
     }
 
     /// The shell commands of a Codex thread are run by the shared
-    /// app-server, so the thread's own environment policy carries how they
-    /// reach this Nexus: `FLOW_SOCKET`, and `PATH` as the directory of this
+    /// app-server, so the thread's own launch configuration carries how they
+    /// reach this Nexus, one key each: `PATH` as the directory of this
     /// Nexus's executable followed by the PATH of the process listening on
-    /// the endpoint's socket, read from that process. With that process
-    /// unreadable the PATH is left out and `FLOW_SOCKET` stays.
+    /// the endpoint's socket, read from that process, and, once the thread
+    /// is named, its FlowId, directory and `FLOW_SOCKET`. With that process
+    /// unreadable the PATH is left out and the rest stays.
     #[test]
-    fn a_codex_thread_resume_carries_how_its_shell_reaches_this_nexus() {
+    fn a_codex_thread_configuration_carries_how_its_shell_reaches_this_nexus() {
         use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
-        let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
         let launch = lean_codex_launch();
-        let intent = attached_intent(&launch, 1);
-        let fake = FakeProxy;
-        let frames = [
-            fake.websocket_frame(r#"{"id":1,"result":{}}"#),
-            fake.websocket_frame(
-                r#"{"id":2,"result":{"thread":{"id":"thread-lean"},"model":"gpt-6-astra","reasoningEffort":"medium","instructionSources":[]}}"#,
-            ),
-            fake.websocket_frame(r#"{"id":3,"result":{}}"#),
-            fake.websocket_frame(
-                r#"{"id":4,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}"#,
-            ),
-        ];
         let sockets = tempfile::tempdir().expect("socket directory");
         // This process listens: it is the app-server the adapter reads.
         let served = sockets.path().join("app-server.sock");
@@ -4114,6 +4168,7 @@ mod tests {
             .flow_cli_directory()
             .expect("the test executable's directory");
         let link = sockets.path().join("123456.sock");
+        let flows = sockets.path().join("flows/123456");
         for (socket, expected_path) in [
             (
                 served.to_string_lossy().into_owned(),
@@ -4128,23 +4183,67 @@ mod tests {
                 None,
             ),
         ] {
-            let (_directory, executable, record) = RecordingFakeProxy.install(&frames);
             let adapter = CodexAdapter {
                 socket,
-                ..lean_adapter_at(executable, &launch)
-            }
-            .shelling_to(link.clone());
-            adapter
-                .submit_bound_codex_part(&launch, &intent)
-                .expect("the part is submitted");
-            let requests = record.requests(5);
-            let set = &requests[2]["params"]["config"]["shell_environment_policy"]["set"];
-            assert_eq!(set["FLOW_ID"], intent.flow_id.0);
-            assert_eq!(set["FLOW_SOCKET"], link.to_string_lossy().as_ref());
+                ..lean_adapter_at(PathBuf::from("/nonexistent/codex"), &launch)
+            };
+            let configuration = adapter.thread_configuration(&launch, Default::default());
+            assert!(
+                configuration
+                    .0
+                    .get("shell_environment_policy.set.FLOW_ID")
+                    .is_none()
+            );
+            let named = configuration.named("123456", &flows, &link).0;
+            let set = |name: &str| named[&format!("shell_environment_policy.set.{name}")].clone();
+            assert_eq!(set("FLOW_ID"), "123456");
+            assert_eq!(set("FLOW_DIRECTORY"), flows.to_string_lossy().as_ref());
+            assert_eq!(set("FLOW_SOCKET"), link.to_string_lossy().as_ref());
+            assert!(named.get("shell_environment_policy").is_none());
             match expected_path {
-                Some(path) => assert_eq!(set["PATH"], path.as_str()),
-                None => assert!(set["PATH"].is_null(), "{set}"),
+                Some(path) => assert_eq!(set("PATH"), path.as_str()),
+                None => assert!(
+                    named.get("shell_environment_policy.set.PATH").is_none(),
+                    "{named:?}"
+                ),
             }
+        }
+    }
+
+    /// A resume carries the thread's launch configuration as `config`, and
+    /// no `config` for a thread whose launch recorded none.
+    #[test]
+    fn a_resume_carries_the_recorded_configuration_and_none_without_one() {
+        let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
+        let fake = FakeProxy;
+        let frames = [
+            fake.websocket_frame(r#"{"id":1,"result":{}}"#),
+            fake.websocket_frame(r#"{"id":2,"result":{"thread":{"id":"thread-bound"},"initialTurnsPage":{"data":[]}}}"#),
+        ];
+        let recorded = CodexThreadConfiguration(
+            serde_json::json!({
+                "mcp_servers.flow": { "command": "/bin/flow-mcp", "args": ["--socket-links", "/links"] },
+                "shell_environment_policy.set.PATH": "/nexus/bin:/bin"
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        for (configuration, expected) in [
+            (
+                recorded.clone(),
+                serde_json::Value::Object(recorded.0.clone()),
+            ),
+            (CodexThreadConfiguration::default(), serde_json::Value::Null),
+        ] {
+            let (_directory, executable, record) = RecordingFakeProxy.install(&frames);
+            let _subscription = adapter_at(executable)
+                .subscribe_user_items("thread-bound", &configuration)
+                .unwrap();
+            let requests = record.requests(3);
+            assert_eq!(requests[2]["method"], "thread/resume");
+            assert_eq!(requests[2]["params"]["threadId"], "thread-bound");
+            assert_eq!(requests[2]["params"]["config"], expected);
         }
     }
 
@@ -4167,7 +4266,11 @@ mod tests {
             ];
             let (_directory, executable, _record) = RecordingFakeProxy.install(&frames);
             assert!(matches!(
-                lean_adapter_at(executable, &launch).submit_bound_codex_part(&launch, &intent),
+                lean_adapter_at(executable, &launch).submit_bound_codex_part(
+                    &launch,
+                    &intent,
+                    &Default::default()
+                ),
                 Err(CodexAdapterUnavailable::Protocol(detail)) if detail.contains(refusal)
             ));
         }

@@ -12,9 +12,11 @@ use crate::test_faults;
 pub(crate) mod address_hold;
 pub(crate) mod codex_bindings;
 pub mod codex_server_pin;
+pub(crate) mod codex_thread_configuration;
 pub(crate) mod responder_authority;
 use codex_bindings::PublishesCodexBindings;
 use codex_server_pin::{CodexServerPin, DescribesCodexServerPin};
+use codex_thread_configuration::{CodexThreadConfigurationRow, DescribesCodexThreadConfiguration};
 use responder_authority::{
     DescribesResponderAuthority, ResponderAuthority, StagesResponderAuthority,
 };
@@ -376,6 +378,7 @@ const RUNNING_TABLES: &[&str] = &[
     "flow_nexus_native_owner_proofs",
     responder_authority::TABLE,
     codex_server_pin::TABLE,
+    codex_thread_configuration::TABLE,
     "flow_nexus_flow_context_sizes",
     "flow_nexus_address_holds",
     "flow_nexus_launch_opened_threads",
@@ -1971,6 +1974,7 @@ pub struct FlowStore {
     native_owner_proofs: TableReference<NativeOwnerProofRecord>,
     codex_responder_authority: TableReference<ResponderAuthority>,
     codex_server_pins: TableReference<CodexServerPin>,
+    codex_thread_configurations: TableReference<CodexThreadConfigurationRow>,
     state: TableReference<FlowStoreState>,
     metaflows: TableReference<StoredMetaflow>,
     down_permaflows: TableReference<down::DownRecord>,
@@ -2941,6 +2945,7 @@ impl OpensFlowStore for FlowStore {
         let native_owner_proofs_descriptor = NativeOwnerProofRecord::descriptor();
         let responder_authority_descriptor = ResponderAuthority::descriptor();
         let codex_server_pin_descriptor = CodexServerPin::descriptor();
+        let codex_thread_configuration_descriptor = CodexThreadConfigurationRow::descriptor();
         let state_descriptor = FlowStoreState::descriptor();
         let metaflows_descriptor = <FlowStore as DescribesMetaflowTable>::metaflow_descriptor();
         let metaflow_processes_descriptor = TableDescriptor::<StoredMetaflowProcess>::new(
@@ -3043,6 +3048,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&native_owner_proofs_descriptor)
                 .with_family(&responder_authority_descriptor)
                 .with_family(&codex_server_pin_descriptor)
+                .with_family(&codex_thread_configuration_descriptor)
                 .with_family(&metaflows_descriptor)
                 .with_family(&metaflow_processes_descriptor)
                 .with_family(&metaflow_locks_descriptor)
@@ -3112,6 +3118,8 @@ impl OpensFlowStore for FlowStore {
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
         let codex_responder_authority = engine.register_table(responder_authority_descriptor)?;
         let codex_server_pins = engine.register_table(codex_server_pin_descriptor)?;
+        let codex_thread_configurations =
+            engine.register_table(codex_thread_configuration_descriptor)?;
         let state = engine.register_table(state_descriptor)?;
         let metaflows = engine.register_table(metaflows_descriptor)?;
         let metaflow_processes = engine.register_table(metaflow_processes_descriptor)?;
@@ -3222,6 +3230,7 @@ impl OpensFlowStore for FlowStore {
             native_owner_proofs,
             codex_responder_authority,
             codex_server_pins,
+            codex_thread_configurations,
             state,
             metaflows,
             down_permaflows,
@@ -3348,6 +3357,8 @@ impl OpensFlowStore for FlowStore {
         let native_owner_proofs = engine.register_table(NativeOwnerProofRecord::descriptor())?;
         let codex_responder_authority = engine.register_table(ResponderAuthority::descriptor())?;
         let codex_server_pins = engine.register_table(CodexServerPin::descriptor())?;
+        let codex_thread_configurations =
+            engine.register_table(CodexThreadConfigurationRow::descriptor())?;
         let state = engine.register_table(TableDescriptor::new(
             FLOW_STATE_TABLE_NAME,
             FamilyName::new("flow-nexus-state"),
@@ -3529,6 +3540,7 @@ impl OpensFlowStore for FlowStore {
             native_owner_proofs,
             codex_responder_authority,
             codex_server_pins,
+            codex_thread_configurations,
             state,
             metaflows,
             down_permaflows,
@@ -6817,6 +6829,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 (responder_authority::FAMILY, responder_authority::SCHEMA)
             }
             codex_server_pin::TABLE => (codex_server_pin::FAMILY, codex_server_pin::SCHEMA),
+            codex_thread_configuration::TABLE => (
+                codex_thread_configuration::FAMILY,
+                codex_thread_configuration::SCHEMA,
+            ),
             "flow_nexus_native_owner_proofs" => (
                 "flow-nexus-native-owner-proof",
                 "flow-nexus-native-owner-proof-v1",
@@ -7193,6 +7209,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == current_seat::TABLE
                     || *name == responder_authority::TABLE
                     || *name == codex_server_pin::TABLE
+                    || *name == codex_thread_configuration::TABLE
                     || *name == force_assign::TABLE
                     || *name == force_assign::REVOKED_TABLE
                     || *name == OPTIONAL_FLOW_TRANSITIONS_TABLE

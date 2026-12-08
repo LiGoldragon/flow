@@ -1,3 +1,28 @@
+# Flow 0.94.7: a cold resume comes back whole
+
+A Codex thread's launch configuration is now one record, kept by the Nexus
+and keyed by the thread. It holds the leave-outs and effort, the Flow MCP
+servers that are its flow tool, its binding and link directory, and its shell
+PATH with this Nexus's directory first. The launch composes it once and
+`thread/start` sends it. Once the launch names the thread, the record adds
+the thread's FlowId, flow directory and FLOW_SOCKET and is stored in the
+new Matrix family flow_nexus_codex_thread_configuration, which starts empty.
+
+Every `thread/resume` the Nexus sends now gives that record as its
+`config`: the resume at Submit, the send tool's subscription, which also
+runs when the app-server's socket comes back, and the delivery receipt's
+subscription. The app-server (codex 0.171.0) applies a resume's
+configuration only when it loads the thread, after a restart or once an idle
+thread with no subscriber was unloaded, and its rollout keeps none of the MCP
+servers or the shell environment. Before 0.94.7, the thread such a resume
+loaded came back with no flow tool and no way to this Nexus.
+
+The resume at Submit no longer sends its own shell_environment_policy
+table. It sends the record's keys, one each, so the app-server's own `set`
+entries stay. A thread opened before 0.94.7 has no record, and its resumes
+send no configuration, as before. No contract changes. The Matrix gains one
+family.
+
 # Flow 0.94.6: a visitor stays verified when its Nexus's socket path is a link
 
 A visitor's link names the socket path of the Nexus that started it, such as

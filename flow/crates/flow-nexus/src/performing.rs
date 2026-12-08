@@ -522,12 +522,14 @@ impl ReportsSpawnEvidence for RunningNexus {
                             let refused = |error: std::io::Error|
                                 crate::codex::CodexAdapterUnavailable::Protocol(error.to_string());
                             let mut binding = sockets.prepare_codex_binding().map_err(refused)?;
-                            let config = binding.as_ref().map(|binding| binding.start_config())
+                            let start = binding.as_ref().map(|binding| binding.start_config())
                                 .transpose().map_err(refused)?.unwrap_or_default();
+                            use crate::codex::ComposesCodexThreadConfiguration;
+                            let configuration = adapter.thread_configuration(&composed_launch, start);
                             adapter.open_thread_with_progress(
                                 &composed_launch,
                                 std::path::Path::new(&root.0),
-                                config,
+                                &configuration,
                                 &mut |thread| {
                                     // Before anything runs on it: the thread is
                                     // recorded as this launch's, durably (a
@@ -566,6 +568,26 @@ impl ReportsSpawnEvidence for RunningNexus {
                                             binding.bind(thread, &alias)
                                                 .map_err(|error| refused(error.to_string()))?,
                                         );
+                                    }
+                                    // Every resume of the thread gives it the
+                                    // configuration it started with, now with
+                                    // its FlowId, directory and socket.
+                                    {
+                                        use crate::codex::{LocatesFlowDirectory, NamesCodexThread};
+                                        use crate::socket_link::NamesShellSocket;
+                                        use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
+                                        let named = configuration.clone().named(
+                                            &alias.0,
+                                            &adapter.flow_directory(&alias.0),
+                                            &sockets.shell_socket(&alias, &self.herdr.ordinary_socket),
+                                        );
+                                        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+                                        if EffectAuthority::revoked()
+                                            || !self.store.record_codex_thread_configuration(thread, &named).unwrap_or(false) {
+                                            return Err(refused(format!(
+                                                "the launch configuration of thread {thread} not recorded"
+                                            )));
+                                        }
                                     }
                                     composed_launch
                                         .launch_profile
@@ -733,18 +755,16 @@ impl ReportsSpawnEvidence for RunningNexus {
                                 .and_then(|adapter| {
                                     self.leaving_out_codex_features(adapter, &composed_launch)
                                 })
-                                .map(|adapter| {
-                                    self.reaching_nexus_from_codex_shell(
-                                        adapter,
-                                        &prompt_delivery_intent.flow_id,
-                                    )
-                                })
                                 .map_err(|_| Failed_Data::CodexRefused)
                                 .and_then(|adapter| {
+                                    use crate::codex::ReadsCodexThreadConfiguration;
                                     adapter
                                         .submit_bound_codex_part(
                                             &composed_launch,
                                             &prompt_delivery_intent,
+                                            &self.store.configuration_of(
+                                                &prompt_delivery_intent.native_session_id.0,
+                                            ),
                                         )
                                         .map_err(|_| Failed_Data::CodexRefused)
                                 })
@@ -1652,39 +1672,6 @@ impl LeavesOutCodexFeatures for RunningNexus {
                 )
             })
             .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))
-    }
-}
-
-/// A Codex flow's shell commands reach this Nexus: the adapter that
-/// configures the flow's thread is given the socket they connect to.
-pub(crate) trait ReachesNexusFromCodexShell {
-    fn reaching_nexus_from_codex_shell(
-        &self,
-        adapter: crate::codex::CodexAdapter,
-        flow_id: &signal_flow::FlowId,
-    ) -> crate::codex::CodexAdapter;
-}
-
-impl ReachesNexusFromCodexShell for RunningNexus {
-    /// The flow's link when a link directory is configured; with none, or
-    /// when the settings cannot be read, this Nexus's ordinary socket.
-    fn reaching_nexus_from_codex_shell(
-        &self,
-        adapter: crate::codex::CodexAdapter,
-        flow_id: &signal_flow::FlowId,
-    ) -> crate::codex::CodexAdapter {
-        use crate::codex::ReachesNexusFromShell as _;
-        use crate::socket_link::NamesShellSocket as _;
-        use crate::store::socket_links::ConfiguresSocketLinks as _;
-        match self.store.launch_sockets() {
-            Ok(sockets) => {
-                adapter.shelling_to(sockets.shell_socket(flow_id, &self.herdr.ordinary_socket))
-            }
-            Err(error) => {
-                eprintln!("flow-nexus: cannot read launch socket settings: {error}");
-                adapter.shelling_to(self.herdr.ordinary_socket.clone())
-            }
-        }
     }
 }
 

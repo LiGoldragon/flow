@@ -1688,13 +1688,18 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
     let (signals, inbox) = mpsc::channel();
     let notes: std::sync::Arc<dyn crate::submission::NotesAppServerMessage> =
         fixture.nexus.seat_submissions.clone();
-    let mut first = match adapter.subscribe_thread(&thread, 1, &signals, &inbox, &notes) {
-        Ok(subscription) => subscription,
-        Err(crate::codex::SubscriptionEnd::Failed(error)) => panic!("first subscription: {error}"),
-        Err(crate::codex::SubscriptionEnd::Stopped | crate::codex::SubscriptionEnd::WorkEnded) => {
-            panic!("first subscription stopped")
-        }
-    };
+    let mut first =
+        match adapter.subscribe_thread(&thread, &Default::default(), 1, &signals, &inbox, &notes) {
+            Ok(subscription) => subscription,
+            Err(crate::codex::SubscriptionEnd::Failed(error)) => {
+                panic!("first subscription: {error}")
+            }
+            Err(
+                crate::codex::SubscriptionEnd::Stopped | crate::codex::SubscriptionEnd::WorkEnded,
+            ) => {
+                panic!("first subscription stopped")
+            }
+        };
     let mut pending = std::mem::take(&mut first.early);
     let deadline = Instant::now() + Duration::from_secs(120);
     let call = loop {

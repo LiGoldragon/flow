@@ -910,7 +910,16 @@ impl RespondsToSendCalls for RunningNexus {
             }) {
                 return;
             }
-            match adapter.subscribe_thread(thread, generation, &signals, &inbox, &notes) {
+            use crate::codex::ReadsCodexThreadConfiguration;
+            let configuration = self.store.configuration_of(thread);
+            match adapter.subscribe_thread(
+                thread,
+                &configuration,
+                generation,
+                &signals,
+                &inbox,
+                &notes,
+            ) {
                 Err(SubscriptionEnd::Stopped) => return,
                 // No launch work is served beside a responder of its own.
                 Err(SubscriptionEnd::WorkEnded) => continue,
@@ -1474,14 +1483,19 @@ impl RefusesInterruptedCalls for RunningNexus {
         let mut tally = InterruptedCalls::default();
         let (signals, inbox) = mpsc::channel();
         let notes: Arc<dyn NotesAppServerMessage> = self.seat_submissions.clone();
-        let mut subscription = match adapter.subscribe_thread(thread, 1, &signals, &inbox, &notes) {
-            Ok(subscription) => subscription,
-            Err(SubscriptionEnd::Failed(error)) => {
-                eprintln!("flow-nexus: interrupted launch thread {thread} not resumed: {error}");
-                return tally;
-            }
-            Err(SubscriptionEnd::Stopped | SubscriptionEnd::WorkEnded) => return tally,
-        };
+        use crate::codex::ReadsCodexThreadConfiguration;
+        let configuration = self.store.configuration_of(thread);
+        let mut subscription =
+            match adapter.subscribe_thread(thread, &configuration, 1, &signals, &inbox, &notes) {
+                Ok(subscription) => subscription,
+                Err(SubscriptionEnd::Failed(error)) => {
+                    eprintln!(
+                        "flow-nexus: interrupted launch thread {thread} not resumed: {error}"
+                    );
+                    return tally;
+                }
+                Err(SubscriptionEnd::Stopped | SubscriptionEnd::WorkEnded) => return tally,
+            };
         let mut answer = |subscription: &mut ThreadSubscription, request: serde_json::Value| {
             if request.get("method").and_then(serde_json::Value::as_str) != Some("item/tool/call") {
                 return true;

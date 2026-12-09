@@ -87,6 +87,7 @@ pub(crate) mod pending_handover;
 pub(crate) mod pending_reap;
 pub(crate) mod plain_send_priority;
 pub(crate) mod queue_delivery;
+pub(crate) mod readdress;
 pub(crate) mod reap_upgrade;
 pub mod recipient_retries;
 pub(crate) mod recovery_upgrade;
@@ -130,8 +131,9 @@ pub(crate) use crate::generated::memory::{
     StoredMetaHeartbeatConfiguration, StoredMetaInvestigationConfiguration,
     StoredMetaModelConfiguration, StoredMetaProtectedAddressConfiguration,
     StoredMetaReadinessConfiguration, StoredMetaRequestPolicyConfiguration,
-    StoredMetaThresholdConfiguration, StoredMetaTurnRetentionConfiguration,
-    StoredMetaWaitConfiguration, StoredMetaflow, StoredMetaflowLock, StoredRole,
+    StoredMetaTaskReminderConfiguration, StoredMetaThresholdConfiguration,
+    StoredMetaTurnRetentionConfiguration, StoredMetaWaitConfiguration, StoredMetaflow,
+    StoredMetaflowLock, StoredRole,
 };
 use address_hold::HoldsLaunchAddress;
 use context_warnings::{
@@ -335,6 +337,15 @@ pub(crate) const SEEDED_PANE_RENDER_WAIT: i64 = 1_000;
 /// The recent lines of a launch pane a Memory is seeded to read for its
 /// readiness marker.
 pub(crate) const SEEDED_READINESS_LINES: i64 = 50;
+/// Added in 0.97.0: a store written before declares no text for the reminder
+/// of a Task left with no Done, and is opened with the seed; the text is
+/// `reminder::SeedsTaskReminderText`'s.
+const OPTIONAL_TASK_REMINDER_TABLE: &str = "flow_nexus_meta_task_reminder_configuration";
+const META_TASK_REMINDER_CONFIGURATION_TABLE_NAME: TableName =
+    TableName::new("flow_nexus_meta_task_reminder_configuration");
+const META_TASK_REMINDER_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-task-reminder-configuration";
+const META_TASK_REMINDER_CONFIGURATION_SCHEMA: &str =
+    "flow-nexus-meta-task-reminder-configuration-v1";
 const OPTIONAL_REQUEST_ID_TABLE: &str = "flow_nexus_request_ids";
 const OPTIONAL_STORE_IDENTITY_TABLE: &str = "flow_nexus_store_identity";
 const OPTIONAL_DELIVER_CALL_TABLE: &str = "flow_nexus_deliver_calls";
@@ -376,6 +387,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     OPTIONAL_WAIT_TABLE,
     OPTIONAL_ANCESTRY_TABLE,
     OPTIONAL_READINESS_TABLE,
+    OPTIONAL_TASK_REMINDER_TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -454,6 +466,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_WAIT_TABLE,
     OPTIONAL_ANCESTRY_TABLE,
     OPTIONAL_READINESS_TABLE,
+    OPTIONAL_TASK_REMINDER_TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -1255,6 +1268,36 @@ impl MemoryDefinition for StoredMetaReadinessConfiguration {
     }
 }
 
+impl EngineRecord for StoredMetaTaskReminderConfiguration {
+    fn record_key(&self) -> RecordKey {
+        RecordKey::new("task-reminder-text")
+    }
+}
+
+impl MemoryDefinition for StoredMetaTaskReminderConfiguration {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(META_TASK_REMINDER_CONFIGURATION_SCHEMA)
+    }
+}
+
+trait DescribesTaskReminderTable {
+    fn descriptor() -> TableDescriptor<StoredMetaTaskReminderConfiguration>;
+}
+
+impl DescribesTaskReminderTable for StoredMetaTaskReminderConfiguration {
+    fn descriptor() -> TableDescriptor<StoredMetaTaskReminderConfiguration> {
+        TableDescriptor::new(
+            META_TASK_REMINDER_CONFIGURATION_TABLE_NAME,
+            FamilyName::new(META_TASK_REMINDER_CONFIGURATION_FAMILY),
+            SchemaHash::for_label(META_TASK_REMINDER_CONFIGURATION_SCHEMA),
+        )
+    }
+}
+
 trait DescribesReadinessTable {
     fn descriptor() -> TableDescriptor<StoredMetaReadinessConfiguration>;
 }
@@ -2014,6 +2057,7 @@ pub(crate) struct MetaConfigurationTables {
     waits: TableReference<StoredMetaWaitConfiguration>,
     ancestry: TableReference<StoredMetaAncestryConfiguration>,
     readiness: TableReference<StoredMetaReadinessConfiguration>,
+    task_reminder: TableReference<StoredMetaTaskReminderConfiguration>,
 }
 
 trait RegistersMetaConfigurationTables: Sized {
@@ -2055,6 +2099,8 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             waits: engine.register_table(StoredMetaWaitConfiguration::descriptor())?,
             ancestry: engine.register_table(StoredMetaAncestryConfiguration::descriptor())?,
             readiness: engine.register_table(StoredMetaReadinessConfiguration::descriptor())?,
+            task_reminder: engine
+                .register_table(StoredMetaTaskReminderConfiguration::descriptor())?,
             metaflows: engine.register_table(
                 <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor(),
             )?,
@@ -2225,9 +2271,10 @@ impl ReadsRequestPolicy for FlowStore {
     }
 }
 
-/// The waits, the ancestry limit and the readiness line window a Memory holds
-/// once opened: each row Configure has not declared is written with the value
-/// the code held before it was configuration.
+/// The waits, the ancestry limit, the readiness line window and the text of a
+/// Task's reminder a Memory holds once opened: each row Configure has not
+/// declared is written with the value the code held before it was
+/// configuration.
 trait SeedsLaunchConfiguration {
     /// The one commit that seeds every row the Memory lacks, none when it
     /// holds them all.
@@ -2247,6 +2294,7 @@ impl SeedsLaunchConfiguration for FlowStore {
         let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
         let mut commit = engine.begin_atomic_commit();
         let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
+        let task_reminder_rows = engine.match_records(QueryPlan::all(tables.task_reminder))?;
         let mut seeded = false;
         for wait_name in <meta_signal_flow::WaitName as NamesWaitRow>::EVERY {
             let milliseconds = wait_name.seeded_milliseconds();
@@ -2281,6 +2329,15 @@ impl SeedsLaunchConfiguration for FlowStore {
                 tables.readiness,
                 StoredMetaReadinessConfiguration {
                     line_bound: meta_signal_flow::LineBound(SEEDED_READINESS_LINES),
+                },
+            );
+            seeded = true;
+        }
+        if task_reminder_rows.records().is_empty() {
+            commit = commit.assert(
+                tables.task_reminder,
+                StoredMetaTaskReminderConfiguration {
+                    task_reminder_text: <meta_signal_flow::TaskReminderText as reminder::SeedsTaskReminderText>::initial(),
                 },
             );
             seeded = true;
@@ -2397,6 +2454,7 @@ pub struct ConfiguredFamilies {
     pub waits: Vec<meta_signal_flow::StepWait>,
     pub ancestry_limit: meta_signal_flow::AncestorBound,
     pub readiness_lines: meta_signal_flow::LineBound,
+    pub task_reminder_text: meta_signal_flow::TaskReminderText,
 }
 
 pub trait CompletesSnapshot {
@@ -2461,6 +2519,7 @@ impl CompletesSnapshot for ConfiguredFamilies {
             configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
                 self.readiness_lines,
             ),
+            task_reminder_text: self.task_reminder_text,
         }
     }
 }
@@ -2541,6 +2600,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let meta_waits_descriptor = StoredMetaWaitConfiguration::descriptor();
         let meta_ancestry_descriptor = StoredMetaAncestryConfiguration::descriptor();
         let meta_readiness_descriptor = StoredMetaReadinessConfiguration::descriptor();
+        let meta_task_reminder_descriptor = StoredMetaTaskReminderConfiguration::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2572,6 +2632,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_waits_descriptor)
                 .with_family(&meta_ancestry_descriptor)
                 .with_family(&meta_readiness_descriptor)
+                .with_family(&meta_task_reminder_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2626,6 +2687,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             waits: engine.register_table(meta_waits_descriptor)?,
             ancestry: engine.register_table(meta_ancestry_descriptor)?,
             readiness: engine.register_table(meta_readiness_descriptor)?,
+            task_reminder: engine.register_table(meta_task_reminder_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -6777,6 +6839,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 META_READINESS_CONFIGURATION_FAMILY,
                 META_READINESS_CONFIGURATION_SCHEMA,
             ),
+            "flow_nexus_meta_task_reminder_configuration" => (
+                META_TASK_REMINDER_CONFIGURATION_FAMILY,
+                META_TASK_REMINDER_CONFIGURATION_SCHEMA,
+            ),
             socket_links::TABLE => (socket_links::FAMILY, socket_links::SCHEMA),
             faculties::TABLE => (faculties::FAMILY, faculties::SCHEMA),
             faculties::SETTINGS_TABLE => (faculties::SETTINGS_FAMILY, faculties::SETTINGS_SCHEMA),
@@ -7339,6 +7405,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_WAIT_TABLE
                     || *name == OPTIONAL_ANCESTRY_TABLE
                     || *name == OPTIONAL_READINESS_TABLE
+                    || *name == OPTIONAL_TASK_REMINDER_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7729,8 +7796,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_before_launch_configuration = writer.as_ref().is_some_and(|writer| {
             matches!((writer.major.0, writer.subversion.0), (0, 93) | (0, 94))
         });
+        // Flow 0.96 wrote every family this one does but the text of a Task's
+        // reminder; the open registers and seeds it.
+        let wrote_before_task_reminder = writer
+            .as_ref()
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 96));
         if !wrote_before_registration_role
             && !wrote_before_launch_configuration
+            && !wrote_before_task_reminder
             && !wrote_before_unregistration
             && !wrote_before_caller_only
             && !wrote_closed_leave_outs
@@ -7764,6 +7837,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         // every writer this guard admits but one of this format, whose stamp
         // says every family is current.
         if wrote_before_launch_configuration
+            || wrote_before_task_reminder
             || writer
                 .as_ref()
                 .is_some_and(|writer| writer.shares_format_with(&FlowStoreState::writer()))
@@ -7845,6 +7919,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wait_rows = engine.match_records(QueryPlan::all(tables.waits))?;
         let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
         let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
+        let task_reminder_rows = engine.match_records(QueryPlan::all(tables.task_reminder))?;
         let handover = handover_rows
             .records()
             .first()
@@ -7867,6 +7942,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || wait_rows.database_marker() != marker
             || ancestry_rows.database_marker() != marker
             || readiness_rows.database_marker() != marker
+            || task_reminder_rows.database_marker() != marker
             || policy_rows.database_marker() != marker
             || hook_event_rows.database_marker() != marker
             || engine.current_database_marker()? != marker
@@ -7926,6 +8002,12 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         };
         let readiness_lines = match readiness_rows.records() {
             [stored] if stored.line_bound.0 >= 0 => stored.line_bound,
+            _ => return Err(StoreError::StateInvariant),
+        };
+        // The text a Task's reminder is written from: any text is accepted as
+        // written, so only a missing or doubled row is a fault.
+        let task_reminder_text = match task_reminder_rows.records() {
+            [stored] => stored.task_reminder_text.clone(),
             _ => return Err(StoreError::StateInvariant),
         };
         let harness_hook = match harness_hook_rows.records() {
@@ -8022,6 +8104,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             waits,
             ancestry_limit,
             readiness_lines,
+            task_reminder_text,
         }))
     }
 
@@ -8781,6 +8864,13 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     vec![StoredMetaReadinessConfiguration { line_bound: bound }],
                 )
             }
+            ConfigurationChange::TaskReminderText(text) => FlowStore::replace_configuration_family(
+                engine,
+                tables.task_reminder,
+                vec![StoredMetaTaskReminderConfiguration {
+                    task_reminder_text: text,
+                }],
+            ),
             ConfigurationChange::AncestryLimit(bound) => {
                 if bound < meta_signal_flow::AncestorBound(0) {
                     return Err(StoreError::AncestryLimitRefused);
@@ -11968,11 +12058,13 @@ mod tests {
     }
 
     /// What a Memory holds once opened: every wait at its seed, the ancestry
-    /// limit and the readiness line window at theirs.
+    /// limit and the readiness line window at theirs, and the default text of
+    /// a Task's reminder.
     fn assert_seeded_launch_configuration(
         waits: Vec<meta_signal_flow::StepWait>,
         limit: meta_signal_flow::AncestorBound,
         lines: meta_signal_flow::LineBound,
+        text: meta_signal_flow::TaskReminderText,
     ) {
         use super::NamesWaitRow as _;
         let expected = <meta_signal_flow::WaitName as super::NamesWaitRow>::EVERY
@@ -11992,6 +12084,12 @@ mod tests {
         );
         assert_eq!(limit, meta_signal_flow::AncestorBound(64));
         assert_eq!(lines, meta_signal_flow::LineBound(50));
+        assert_eq!(
+            text,
+            meta_signal_flow::TaskReminderText(
+                "The task to {faculty} has no Done after {minutes} minutes.".into()
+            )
+        );
     }
 
     /// A Matrix an earlier Flow wrote, `older` of it made as that Flow left
@@ -12015,6 +12113,7 @@ mod tests {
             snapshot.configured_waits.0,
             snapshot.configured_ancestry_limit.0,
             snapshot.configured_readiness_lines.0,
+            snapshot.task_reminder_text,
         );
         drop(running);
         assert_eq!(
@@ -12033,6 +12132,7 @@ mod tests {
             families.waits,
             families.ancestry_limit,
             families.readiness_lines,
+            families.task_reminder_text,
         );
         drop(only);
     }
@@ -12049,6 +12149,7 @@ mod tests {
                 drop_family(path, super::OPTIONAL_WAIT_TABLE);
                 drop_family(path, super::OPTIONAL_ANCESTRY_TABLE);
                 drop_family(path, super::OPTIONAL_READINESS_TABLE);
+                drop_family(path, super::OPTIONAL_TASK_REMINDER_TABLE);
                 stamp_writer_version(path, |version| {
                     *version = NexusVersion {
                         major: Major(0),
@@ -12084,6 +12185,7 @@ mod tests {
                     ],
                 );
                 drop_family(path, super::OPTIONAL_READINESS_TABLE);
+                drop_family(path, super::OPTIONAL_TASK_REMINDER_TABLE);
                 stamp_writer_version(path, |version| {
                     *version = NexusVersion {
                         major: Major(0),
@@ -12093,6 +12195,28 @@ mod tests {
                 });
             },
             "0.94",
+        );
+    }
+
+    /// A Matrix Flow 0.96 wrote holds every family this Flow does but the text
+    /// of a Task's reminder: each open, running or for configuration only,
+    /// registers it and writes its seed, and stamps the Matrix with this
+    /// Flow's version.
+    #[test]
+    fn a_0_96_matrix_without_the_task_reminder_text_opens_and_holds_the_seed() {
+        use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
+        an_older_matrix_opens_and_holds_the_seeds(
+            |path| {
+                drop_family(path, super::OPTIONAL_TASK_REMINDER_TABLE);
+                stamp_writer_version(path, |version| {
+                    *version = NexusVersion {
+                        major: Major(0),
+                        subversion: Subversion(96),
+                        revision: Revision(1),
+                    };
+                });
+            },
+            "0.96",
         );
     }
 
@@ -12121,6 +12245,7 @@ mod tests {
             &["herdr-reply", "pane-title"],
         );
         drop_family(&path, super::OPTIONAL_READINESS_TABLE);
+        drop_family(&path, super::OPTIONAL_TASK_REMINDER_TABLE);
         stamp_writer_version(&path, |version| {
             *version = NexusVersion {
                 major: Major(0),
@@ -13780,12 +13905,22 @@ mod tests {
                 )),
             ),
         ] {
+            let wrong_kind = matches!(message, SendableMessage::Soft(SendableRequest::Done(_)));
             assert_eq!(
                 store
                     .resolve_sendable_message(message)
                     .expect("answer refusal reads"),
-                Err(Refusal::Unresolved),
-                "queued state, foreign party, wrong requester and wrong kind read alike"
+                if wrong_kind {
+                    Err(Refusal::WrongAnswer(
+                        signal_flow::Refusal_WrongAnswer_Data {
+                            request_id: question.request_id.clone(),
+                            request_kind: signal_flow::RequestKind::Question,
+                        },
+                    ))
+                } else {
+                    Err(Refusal::Unresolved)
+                },
+                "queued state, foreign party and wrong requester read alike; a wrong kind is named"
             );
         }
         assert_eq!(
@@ -13857,8 +13992,13 @@ mod tests {
             store
                 .resolve_sendable_message(result(&answer.request_id.0))
                 .expect("an answer's own id reads"),
-            Err(Refusal::Unresolved),
-            "a Result cannot answer another Result"
+            Err(Refusal::WrongAnswer(
+                signal_flow::Refusal_WrongAnswer_Data {
+                    request_id: answer.request_id.clone(),
+                    request_kind: signal_flow::RequestKind::Result,
+                }
+            )),
+            "a Result cannot answer another Result, and is told what it named"
         );
         assert_eq!(
             store

@@ -127,24 +127,6 @@ fn the_peer_whose_release_could_start_parked_launches_is_refused_before_dispatch
     );
 }
 
-/// A peer built on meta-signal-flow 0.118.0 greets with the digest of its
-/// own Ethos text alone. That text is not this contract's: it names a closed
-/// leave-out, the Codex tool groups and the Harness of 0.118, and the
-/// signal-flow it nests names the cursor of a send's admission, so the layouts
-/// differ and the 0.118 peer is refused with 0.119's digest.
-#[test]
-fn a_meta_0_118_peer_is_refused_with_this_digest() {
-    let older = include_str!("fixtures/meta-signal-flow-0.118.ethos");
-    assert_ne!(older, CONTRACT);
-    assert_ne!(Handshake::of_source(older), Input::greeting());
-    assert_eq!(
-        Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
-    );
-}
-
 /// A peer built on meta-signal-flow 0.134.0, whose vectors were written
 /// `Vector<T>`, greets with 0.134's digest of its own Ethos text and is
 /// refused with 0.135's, before any of its inputs is read.
@@ -189,6 +171,26 @@ fn a_meta_0_137_1_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}
+
+/// A peer built on meta-signal-flow 0.139.0, before Readdress, Readdressed,
+/// ReaddressRefused and the task reminder text, greets with the digest of its
+/// own Ethos text, the ordinary 0.89 text it nests and the flow-ethos text,
+/// and is refused with 0.140's, before any of its inputs is read. The Nexus
+/// reads it at its own retained entrance.
+#[test]
+fn a_meta_0_139_peer_is_refused_with_this_digest() {
+    let older = include_str!("fixtures/meta-signal-flow-0.139.ethos");
+    let ordinary = include_str!("../../signal-flow/tests/fixtures/signal-flow-0.89.ethos");
+    assert_ne!(older, CONTRACT);
+    let former = Handshake::of_source(&format!("{older}\n{ordinary}\n{}", flow_ethos::ETHOS));
+    assert_ne!(former, Input::greeting());
+    assert_eq!(
+        Input::receipt(&former),
         HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
             Input::contract_digest()
         ))

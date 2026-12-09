@@ -21,7 +21,7 @@ Matrix
 [ signal_flow:[ LaunchRequestId StartRejection ReplaceRejection FlowId HerdrRoute Process NativeSessionId TranscriptPath BackgroundWork NativePrompt Address ReapStanding HandoverCloseRefusal HandoverOwner Successor ]
   flow_nexus:[ LaunchedRecord ReplacedRecord ]
   signal_flow:[ DeliveryId Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy VisibleNativeInput Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
-  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound AncestorBound StepWait LineBound RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
+  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound AncestorBound StepWait LineBound TaskReminderText RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
   :meta_signal_flow:generated:signal:[ Path State ]
   :std:boxed:[ Box ]
   flow_ethos:[ Minutes SourceRoot CodexEndpoint Metaflow ] ]
@@ -111,6 +111,9 @@ Matrix
   ; The recent lines of a launch pane read for its readiness marker, one
   ; row; a Memory opened holds the seed until Configure declares one.
   StoredMetaReadinessConfiguration.{ LineBound }
+  ; The text a Task's sender is reminded with when its minutes lapse with no
+  ; Done, one row; a Memory opened holds the seed until Configure declares one.
+  StoredMetaTaskReminderConfiguration.{ TaskReminderText }
   ; One protected Address, one row per Address; none by default.
   StoredMetaProtectedAddressConfiguration.{ Address }
   StoredHandoverConfiguration.{ HandoverPoliciesConfiguration

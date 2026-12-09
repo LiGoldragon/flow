@@ -250,23 +250,15 @@ mod tests {
     }
 
     #[test]
-    fn the_old_greetings_differ_from_the_current_and_from_076() {
+    fn the_old_greetings_differ_from_the_current() {
         use signal::Contracted;
         assert_ne!(
             old::Input::contract_digest(),
             current::Input::contract_digest()
         );
         assert_ne!(
-            old::Input::contract_digest(),
-            signal_flow_076::Input::contract_digest()
-        );
-        assert_ne!(
             FromFlowId::contract_digest(),
             flow_mcp_signal::ordinary::FromFlowId::contract_digest(),
-        );
-        assert_ne!(
-            FromFlowId::contract_digest(),
-            crate::ordinary_076::FromFlowId::contract_digest(),
         );
     }
 

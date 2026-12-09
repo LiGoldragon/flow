@@ -105,7 +105,7 @@ fn a_tasks_last_reminder_goes_alone_to_the_tasks_own_sender() {
             SentBy::Flow,
             reminder_of(
                 &acceptance.request_id,
-                "The task to Mind remindedWork Sol has no Done after 10 minutes."
+                "The task to { Mind remindedWork Sol } has no Done after 10 minutes."
             )
         )],
         "the reminder names the task by its id, not by its text"
@@ -254,7 +254,7 @@ fn a_task_is_reminded_once_when_its_minutes_pass() {
             SentBy::Flow,
             reminder_of(
                 &acceptance.request_id,
-                "The task to Mind remindedOnceWork Sol has no Done after 10 minutes."
+                "The task to { Mind remindedOnceWork Sol } has no Done after 10 minutes."
             )
         )]
     );
@@ -388,7 +388,7 @@ fn a_task_a_seat_sent_itself_is_reminded_once_with_no_loop() {
             SentBy::Flow,
             reminder_of(
                 &acceptance.request_id,
-                "The task to Mind selfTask Sol has no Done after 5 minutes."
+                "The task to { Mind selfTask Sol } has no Done after 5 minutes."
             )
         )],
         "the reminder is told once"
@@ -402,5 +402,156 @@ fn a_task_a_seat_sent_itself_is_reminded_once_with_no_loop() {
             .map(|spent| spent.due_option),
         Some(None),
         "the reminder is spent"
+    );
+}
+
+/// A Task of `minutes` from `sender` to `recipient`, whose reminder falls due
+/// now, and the RequestId the Task was answered with. Neither Address need
+/// hold a faculty.
+fn a_task_whose_reminder_is_due(
+    fixture: &NexusFixture,
+    sender: &Address,
+    recipient: &Address,
+    minutes: i64,
+) -> flow_ethos::RequestId {
+    for address in [sender, recipient] {
+        fixture.nexus.store.seed_metaflow(Metaflow {
+            address: address.clone(),
+            state: flow_ethos::State::Asleep,
+            past: flow_ethos::Past(vec![]),
+            queue: flow_ethos::Queue(vec![]),
+        });
+    }
+    let PrivateSendResponse::SendAccepted(acceptance) = fixture
+        .nexus
+        .store
+        .accept_logical_delivery(
+            recipient,
+            SentBy::Sender(sender.clone()),
+            flow_ethos::Delivery::Queue,
+            Message::Soft(Request::Task(flow_ethos::AnswerableTask {
+                minutes: flow_ethos::Minutes(minutes),
+                string: "Review the fix".into(),
+            })),
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("the task is admitted")
+    };
+    let mut reminder = fixture
+        .nexus
+        .store
+        .reminder(&acceptance.delivery_id.record_key())
+        .unwrap()
+        .expect("the task holds its reminder");
+    reminder.sent = crate::generated::memory::Sent(TASK_REMINDERS - 1);
+    reminder.due_option = Some(crate::generated::memory::Due(0));
+    fixture.nexus.store.hold_reminder(reminder).unwrap();
+    acceptance.request_id
+}
+
+/// The lines of the reminders the sender's queue holds.
+fn reminder_lines(fixture: &NexusFixture, sender: &Address) -> Vec<String> {
+    let queue = fixture.nexus.store.metaflow(sender).unwrap().unwrap().queue;
+    reminders(&queue.0)
+        .into_iter()
+        .map(|(_, reminder)| reminder.string)
+        .collect()
+}
+
+/// The recipient of a Task is named by its faculty's name, written by the
+/// codec, `{ Operation Commit }`, and not by its Address.
+#[test]
+fn the_default_text_names_the_recipient_by_its_faculty() {
+    use meta_signal_flow::ConfigurationChange;
+    let fixture = NexusFixture::new();
+    let sender = at(Aspect::Psyche, "reminded", Model::Haiku);
+    let recipient = at(Aspect::Mind, "committer", Model::Luna);
+    let mut declaration = super::configuring::permaflow(recipient.clone(), vec![]);
+    declaration.faculty = flow_ethos::Faculty {
+        role: flow_ethos::Role::Operation,
+        domain: <flow_ethos::Domain as flow_ethos::OpenEnum>::named("Commit", ())
+            .expect("a domain word"),
+    };
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::Domains(vec![
+            "Commit".parse().expect("a variant name"),
+        ]))
+        .unwrap();
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::Metaflows(vec![declaration]))
+        .unwrap();
+    a_task_whose_reminder_is_due(&fixture, &sender, &recipient, 20);
+
+    fixture.nexus.send_due_reminders();
+
+    assert_eq!(
+        reminder_lines(&fixture, &sender),
+        vec!["The task to { Operation Commit } has no Done after 20 minutes.".to_owned()]
+    );
+}
+
+/// An Address no faculty holds is written by the codec as the Address.
+#[test]
+fn a_recipient_no_faculty_holds_is_named_by_its_address() {
+    let fixture = NexusFixture::new();
+    let sender = at(Aspect::Psyche, "reminded", Model::Haiku);
+    let recipient = at(Aspect::Psyche, "committer", Model::Luna);
+    a_task_whose_reminder_is_due(&fixture, &sender, &recipient, 20);
+
+    fixture.nexus.send_due_reminders();
+
+    assert_eq!(
+        reminder_lines(&fixture, &sender),
+        vec!["The task to { Psyche committer Luna } has no Done after 20 minutes.".to_owned()]
+    );
+}
+
+/// The text is configuration: a text configured is used by the next reminder,
+/// each placeholder where the text holds it, and a text with neither is
+/// accepted and written as it stands.
+#[test]
+fn a_configured_text_is_used_in_the_next_reminder() {
+    use meta_signal_flow::{ConfigurationChange, TaskReminderText};
+    let fixture = NexusFixture::new();
+    let sender = at(Aspect::Psyche, "reminded", Model::Haiku);
+    let recipient = at(Aspect::Mind, "configuredWork", Model::Sol);
+    let other_sender = at(Aspect::Psyche, "remindedAgain", Model::Haiku);
+    let other = at(Aspect::Mind, "plainWork", Model::Sol);
+    a_task_whose_reminder_is_due(&fixture, &sender, &recipient, 7);
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::TaskReminderText(TaskReminderText(
+            "{minutes} minutes and {faculty} still owes a Done ({minutes})".into(),
+        )))
+        .unwrap();
+
+    fixture.nexus.send_due_reminders();
+
+    assert_eq!(
+        reminder_lines(&fixture, &sender),
+        vec!["7 minutes and { Mind configuredWork Sol } still owes a Done (7)".to_owned()]
+    );
+
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::TaskReminderText(TaskReminderText(
+            "Nothing is owed here.".into(),
+        )))
+        .unwrap();
+    a_task_whose_reminder_is_due(&fixture, &other_sender, &other, 9);
+
+    fixture.nexus.send_due_reminders();
+
+    assert_eq!(
+        reminder_lines(&fixture, &other_sender),
+        vec!["Nothing is owed here.".to_owned()]
     );
 }

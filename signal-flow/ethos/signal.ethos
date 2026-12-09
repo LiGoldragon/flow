@@ -997,7 +997,12 @@ Signal
             RequestIdDrawsCollided
             MinutesRefused.MinutesRefusal
             PermaflowHeld.Address
-            HeldElsewhere.Address ]
+            HeldElsewhere.Address
+            WrongAnswer.{ RequestId RequestKind } ]
+  ; WrongAnswer is a Result or Done naming a delivered request it does not
+  ; answer, with that request's kind: a Question takes a Result, a Task a
+  ; Done, and an Order, a Living, a Notice or a Reminder takes no answer.
+  RequestKind.[ Order Question Living Result Notice Task Done Reminder ]
   ; Why a Task's Minutes was refused at admission: zero, below zero, or a
   ; deadline the clock cannot hold.
   MinutesRefusal.[ Zero
@@ -1144,7 +1149,8 @@ Signal
                    RequestIdDrawsCollided
                    MinutesRefused.MinutesRefusal
                    PermaflowHeld.Address
-                   HeldElsewhere.Address ]
+                   HeldElsewhere.Address
+                   WrongAnswer.{ RequestId RequestKind } ]
   VisibleUnknown.[ Address Lock.:flow_ethos:Lock Flow Key ]
   VisibleDeliveryState.[ Queued
                          Attempting

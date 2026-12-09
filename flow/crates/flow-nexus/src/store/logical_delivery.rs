@@ -1132,8 +1132,14 @@ pub(crate) trait MintsRequestIds {
     ) -> Result<Option<RequestIdBinding>, StoreError>;
     /// Whether the retained request is answerable: a delivered Question
     /// for a Result, or a delivered Task for a Done. Binding history alone
-    /// does not imply an outstanding answer obligation.
-    fn answerable_by(&self, binding: &RequestIdBinding, task: bool) -> Result<bool, StoreError>;
+    /// does not imply an outstanding answer obligation. A retained request
+    /// of another kind refuses the answer as WrongAnswer, naming its kind;
+    /// anything else unanswerable is Unresolved.
+    fn answerable_by(
+        &self,
+        binding: &RequestIdBinding,
+        task: bool,
+    ) -> Result<Result<(), Refusal>, StoreError>;
     fn store_identity(&self) -> Result<signal_flow::StoreIdentity, StoreError>;
 }
 
@@ -1169,29 +1175,53 @@ impl MintsRequestIds for FlowStore {
         ))?;
         Ok(rows.records().first().cloned())
     }
-    fn answerable_by(&self, binding: &RequestIdBinding, task: bool) -> Result<bool, StoreError> {
+    fn answerable_by(
+        &self,
+        binding: &RequestIdBinding,
+        task: bool,
+    ) -> Result<Result<(), Refusal>, StoreError> {
+        use signal_flow::{Refusal_WrongAnswer_Data, RequestKind};
         let Some(delivery_id) = binding.delivered() else {
-            return Ok(false);
+            return Ok(Err(Refusal::Unresolved));
         };
         let Some(retained) = self
             .retained_logical_requests()?
             .into_iter()
             .find(|value| value.entry.delivery_id == *delivery_id)
         else {
-            return Ok(false);
+            return Ok(Err(Refusal::Unresolved));
         };
         let request = match &retained.entry.message {
             Message::HardAbrupt(value) | Message::MiddleAbrupt(value) | Message::Soft(value) => {
                 value
             }
         };
-        let correct_kind = if task {
-            matches!(request, Request::Task(_))
-        } else {
-            matches!(request, Request::Question(_))
+        let kind = match request {
+            Request::Order(_) => RequestKind::Order,
+            Request::Question(_) => RequestKind::Question,
+            Request::Living(_) => RequestKind::Living,
+            Request::Result(_) => RequestKind::Result,
+            Request::Notice(_) => RequestKind::Notice,
+            Request::Task(_) => RequestKind::Task,
+            Request::Done(_) => RequestKind::Done,
+            Request::Reminder(_) => RequestKind::Reminder,
         };
-        let delivered = self.delivered_to_be_answered(delivery_id)?;
-        Ok(correct_kind && delivered)
+        let answered = if task {
+            RequestKind::Task
+        } else {
+            RequestKind::Question
+        };
+        if kind != answered {
+            return Ok(Err(Refusal::WrongAnswer(Refusal_WrongAnswer_Data {
+                request_id: binding.request_id.clone(),
+                request_kind: kind,
+            })));
+        }
+        Ok(if self.delivered_to_be_answered(delivery_id)? {
+            Ok(())
+        } else {
+            Err(Refusal::Unresolved)
+        })
     }
     fn mint_request_id(&self) -> Result<Result<flow_ethos::RequestId, Refusal>, StoreError> {
         let held = self
@@ -2588,8 +2618,8 @@ impl RecordsLogicalDeliveries for FlowStore {
                     Ok(binding) => binding,
                     Err(refusal) => return Ok(Err(refusal)),
                 };
-                if !self.answerable_by(&binding, false)? {
-                    return Ok(Err(Refusal::Unresolved));
+                if let Err(refusal) = self.answerable_by(&binding, false)? {
+                    return Ok(Err(refusal));
                 }
                 let Some(delivery_id) = binding.delivered().cloned() else {
                     return Ok(Err(Refusal::Unresolved));
@@ -2608,8 +2638,8 @@ impl RecordsLogicalDeliveries for FlowStore {
                     Ok(binding) => binding,
                     Err(refusal) => return Ok(Err(refusal)),
                 };
-                if !self.answerable_by(&binding, true)? {
-                    return Ok(Err(Refusal::Unresolved));
+                if let Err(refusal) = self.answerable_by(&binding, true)? {
+                    return Ok(Err(refusal));
                 }
                 let Some(delivery_id) = binding.delivered().cloned() else {
                     return Ok(Err(Refusal::Unresolved));

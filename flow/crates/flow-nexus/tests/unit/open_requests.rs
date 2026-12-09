@@ -241,7 +241,12 @@ fn a_successor_is_given_its_predecessors_open_requests_and_answers_them_by_their
     store.delivered(&at, "abc123");
     assert_eq!(
         store.answered(&at, &sender, result(&closed_order.request_id.0)),
-        Err(Refusal::Unresolved)
+        Err(Refusal::WrongAnswer(
+            signal_flow::Refusal_WrongAnswer_Data {
+                request_id: closed_order.request_id.clone(),
+                request_kind: signal_flow::RequestKind::Order,
+            }
+        ))
     );
     let question = Request::Question("Which Git server revision?".into());
     let open_question = store.admitted(&at, &sender, question.clone());
@@ -442,7 +447,12 @@ fn a_codex_refresh_carries_its_open_requests_to_its_successor() {
     delivered_to_codex(store, &at, "abc123", WORKING_CODEX_THREAD);
     assert_eq!(
         store.answered(&at, &sender, result(&closed_order.request_id.0)),
-        Err(Refusal::Unresolved)
+        Err(Refusal::WrongAnswer(
+            signal_flow::Refusal_WrongAnswer_Data {
+                request_id: closed_order.request_id.clone(),
+                request_kind: signal_flow::RequestKind::Order,
+            }
+        ))
     );
     let question = Request::Question("Which Git server revision?".into());
     let open_question = store.admitted(&at, &sender, question.clone());
@@ -695,7 +705,27 @@ fn only_questions_and_tasks_owe_replies_across_delivery_states() {
                     state != "queued" && correct_kind,
                     "{state}: {request:?}"
                 );
-                if state == "queued" || !correct_kind {
+                // A wrong kind is named as such, queued or not; a right
+                // kind not yet handed over is Unresolved.
+                if !correct_kind {
+                    let request_kind = match &request {
+                        Request::Order(_) => signal_flow::RequestKind::Order,
+                        Request::Question(_) => signal_flow::RequestKind::Question,
+                        Request::Task(_) => signal_flow::RequestKind::Task,
+                        Request::Notice(_) => signal_flow::RequestKind::Notice,
+                        Request::Living(_) => signal_flow::RequestKind::Living,
+                        other => panic!("not sent here: {other:?}"),
+                    };
+                    assert_eq!(
+                        resolved,
+                        Err(Refusal::WrongAnswer(
+                            signal_flow::Refusal_WrongAnswer_Data {
+                                request_id: admitted.request_id.clone(),
+                                request_kind,
+                            }
+                        ))
+                    );
+                } else if state == "queued" {
                     assert_eq!(resolved, Err(Refusal::Unresolved));
                 }
             }

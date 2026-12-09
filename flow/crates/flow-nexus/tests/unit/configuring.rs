@@ -716,6 +716,7 @@ fn each_family_is_its_last_declaration() {
             configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
                 meta_signal_flow::LineBound(crate::store::SEEDED_READINESS_LINES)
             ),
+            task_reminder_text: <meta_signal_flow::TaskReminderText as crate::store::reminder::SeedsTaskReminderText>::initial(),
         }
     );
     // An empty declaration empties the family.
@@ -1112,7 +1113,7 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let seeded = ask(&nexus, "Configuration");
     assert!(
         seeded.ends_with(&format!(
-            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
+            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
         )),
         "seeded at 30: {seeded}"
     );
@@ -1143,7 +1144,7 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let declared = ask(&nexus, "Configuration");
     assert!(
         declared.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
+            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
         )),
         "{declared}"
     );
@@ -1152,7 +1153,7 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
+            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -1191,7 +1192,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 }}"
+            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -3691,6 +3692,36 @@ fn wait(name: meta_signal_flow::WaitName, milliseconds: i64) -> ConfigurationCha
         wait_name: name,
         duration: meta_signal_flow::Duration(milliseconds),
     })
+}
+
+/// The text of a Task's reminder is read in the snapshot, as the seed holds it
+/// until Configure replaces it, and Configure echoes what it was given: a text
+/// with neither placeholder is accepted as written. The Memory keeps it.
+#[test]
+fn the_snapshot_reads_the_task_reminder_text_and_configure_replaces_it() {
+    use meta_signal_flow::TaskReminderText;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    assert_eq!(
+        snapshot(&nexus).task_reminder_text,
+        TaskReminderText("The task to {faculty} has no Done after {minutes} minutes.".into())
+    );
+    for text in [
+        "{minutes} minutes, and {faculty} has sent no Done.",
+        "Nothing is owed here.",
+    ] {
+        let text = TaskReminderText(text.into());
+        configures(&nexus, ConfigurationChange::TaskReminderText(text.clone()));
+        assert_eq!(snapshot(&nexus).task_reminder_text, text);
+    }
+    let held = snapshot(&nexus);
+    configures_nothing(
+        &fixture,
+        &nexus,
+        ConfigurationChange::TaskReminderText(held.task_reminder_text.clone()),
+    );
+    drop(nexus);
+    assert_eq!(snapshot(&fixture.open()), held);
 }
 
 #[test]

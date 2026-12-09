@@ -49,6 +49,21 @@ pub(crate) trait OrdersAssignmentEffects {
         address: &Address,
         commit: impl FnOnce() -> Result<meta_signal_flow::ForceAssigned_Data, E>,
     ) -> Result<meta_signal_flow::ForceAssigned_Data, E>;
+    /// Holds the epoch gate across `work`, which revokes the epoch of the
+    /// Address a permaflow leaves once its move has committed.
+    fn fencing<T>(&self, work: impl FnOnce(&mut EpochFence<'_>) -> T) -> T;
+}
+
+/// The epoch gate, held while a permaflow moves to another Address.
+pub(crate) struct EpochFence<'a>(std::sync::MutexGuard<'a, Epochs>);
+
+impl EpochFence<'_> {
+    /// Revokes the authority of `address`: no later submission passes it.
+    pub(crate) fn revoke(&mut self, address: &Address) {
+        if let Some(epoch) = self.0.remove(address).and_then(|epoch| epoch.upgrade()) {
+            epoch.store(true, Ordering::Release);
+        }
+    }
 }
 
 impl OrdersAssignmentEffects for EffectEpochs {
@@ -116,6 +131,15 @@ impl OrdersAssignmentEffects for EffectEpochs {
             }
         }
         Ok(assigned)
+    }
+
+    fn fencing<T>(&self, work: impl FnOnce(&mut EpochFence<'_>) -> T) -> T {
+        let mut fence = EpochFence(
+            self.address_epochs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+        work(&mut fence)
     }
 }
 

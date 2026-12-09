@@ -3157,7 +3157,21 @@ fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
                     SendOutcome::Refused(SendRefusal::Unresolved)
                 );
             } else {
-                assert_eq!(outcome, SendOutcome::Refused(SendRefusal::Unresolved));
+                // An Order takes no answer and a Task takes a Done: the
+                // refusal names the kind the Result named.
+                let request_kind = match &request {
+                    Request::Order(_) => signal_flow::RequestKind::Order,
+                    _ => signal_flow::RequestKind::Task,
+                };
+                assert_eq!(
+                    outcome,
+                    SendOutcome::Refused(SendRefusal::WrongAnswer(
+                        crate::generated::send_tool::WrongAnswer_Data {
+                            request_id: admitted.request_id.clone(),
+                            request_kind,
+                        }
+                    ))
+                );
             }
             assert_eq!(
                 fixture.nexus.handle_send_call(call),

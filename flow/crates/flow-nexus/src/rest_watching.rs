@@ -61,6 +61,27 @@ impl TracksBoundRests for PendingRests {
     }
 }
 
+/// A rest bound to an Address follows its permaflow to another.
+pub(crate) trait MovesPendingRests {
+    /// Binds every rest kept at `from` to `to`.
+    fn moves(&self, from: &Address, to: &Address);
+}
+
+impl MovesPendingRests for PendingRests {
+    fn moves(&self, from: &Address, to: &Address) {
+        let mut requested = self.requested.lock().unwrap_or_else(|e| e.into_inner());
+        let mut moved = false;
+        for rest in requested.values_mut().filter(|rest| &rest.address == from) {
+            rest.address = to.clone();
+            moved = true;
+        }
+        drop(requested);
+        if moved {
+            self.changes.announce();
+        }
+    }
+}
+
 pub(crate) trait RemembersPendingRest {
     fn remember_pending_rest(&self, flow_id: &str, session: &str);
 }

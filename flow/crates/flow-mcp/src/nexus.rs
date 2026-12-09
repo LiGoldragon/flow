@@ -3,14 +3,15 @@
 //! the paired entrance of its Signal (flow-mcp-signal). The Nexus answers the
 //! Signal's Output, or UnknownFlow for a FlowId it has not bound.
 //!
-//! A thread may still write a request in the form of Flow 0.95, a faculty
-//! named as a Role carrying its Domain, `Design.System`. The current form is
-//! read first; if it fails, the 0.95 form is read as ordinary 0.88 or meta
-//! 0.138 by that contract's own codec, and exchanged at the retained entrance
-//! of Flow 0.95's flow-mcp (flow-mcp-signal's `retained_0_95`), where the
-//! Nexus journals the name as amiss. Its answer is printed in the current form
-//! where it crosses to the current Output by its archive, and in the old
-//! contract's own datom where it holds a name and does not.
+//! A thread may still write an ordinary request in the form of Flow 0.95, a
+//! faculty named as a Role carrying its Domain, `Design.System`. The current
+//! form is read first; if it fails, the 0.95 form is read as ordinary 0.88 by
+//! that contract's own codec, and exchanged at the retained entrance of Flow
+//! 0.95's flow-mcp (flow-mcp-signal's `retained_0_95`), where the Nexus
+//! journals the name as amiss. Its answer is printed in the current form where
+//! it crosses to the current Output by its archive, and in the old contract's
+//! own datom where it holds a name and does not. The meta tool reads the
+//! current form only: the Nexus no longer has the retained meta entrance.
 
 use crate::identity::FlowId;
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
@@ -47,7 +48,8 @@ pub enum Written<Now, Before> {
 /// A Signal this server carries: the regular one or the meta one.
 pub trait Contract {
     type Input;
-    /// The Input of Flow 0.95's contract, which a thread may still write.
+    /// The Input of Flow 0.95's contract, which a thread may still write;
+    /// `Infallible` where no earlier form is read.
     type Before;
     /// The Input's name, for a refusal.
     const NAME: &'static str;
@@ -55,8 +57,8 @@ pub trait Contract {
     fn streams(input: &Self::Input) -> bool;
     /// The same, of the Input of Flow 0.95.
     fn streams_before(input: &Self::Before) -> bool;
-    /// The current form first; if it fails, the form of Flow 0.95; if both
-    /// fail, the current form's error.
+    /// The current form first; where an earlier form is read and the current
+    /// fails, that form; if none reads, the current form's error.
     fn read(text: String) -> Result<Written<Self::Input, Self::Before>, String>;
     /// One exchange at the paired entrance, on a connected socket.
     fn exchange(peer: &mut UnixStream, flow_id: FlowId, input: Self::Input) -> Reply;
@@ -271,7 +273,7 @@ impl Contract for Ordinary {
 
 impl Contract for Meta {
     type Input = meta_signal_flow::Input;
-    type Before = meta_signal_flow_138::Input;
+    type Before = std::convert::Infallible;
     const NAME: &'static str = "Flow meta Input";
 
     fn streams(input: &Self::Input) -> bool {
@@ -279,33 +281,18 @@ impl Contract for Meta {
     }
 
     fn streams_before(input: &Self::Before) -> bool {
-        *input == meta_signal_flow_138::Input::ObserveConfiguration
+        match *input {}
     }
 
     fn read(text: String) -> Result<Written<Self::Input, Self::Before>, String> {
-        read_either(text)
+        Potential::<Self::Input>::from(text)
+            .actualize(&mut reading_budget())
+            .map(Written::Now)
+            .map_err(|current| format!("{current:?}"))
     }
 
-    fn exchange_before(peer: &mut UnixStream, flow_id: FlowId, input: Self::Before) -> Reply {
-        use flow_mcp_signal::retained_0_95::meta::{FromFlowId, Reply as Answer};
-        retained_exchange(
-            peer,
-            FromFlowId {
-                flow_id: flow_ethos::FlowId(flow_id.0),
-                input,
-            },
-            |answer| match answer {
-                Answer::Answered(output) => {
-                    Ok(Textualizes::<meta_signal_flow::Output>::textualize(&output))
-                }
-                Answer::UnknownFlow(flow_id) => {
-                    Err(flow_mcp_signal::meta::Reply::UnknownFlow(flow_id)
-                        .datomize(vec![])
-                        .protosize()
-                        .compact())
-                }
-            },
-        )
+    fn exchange_before(_peer: &mut UnixStream, _flow_id: FlowId, input: Self::Before) -> Reply {
+        match input {}
     }
 
     fn exchange(peer: &mut UnixStream, flow_id: FlowId, input: Self::Input) -> Reply {
@@ -545,12 +532,13 @@ mod tests {
             Reply::Unsent(format!("invalid Flow Input: {current:?}"))
         );
         assert!(ingress.0.into_inner().is_empty());
-        // The meta form of Flow 0.95 is read as meta 0.138, and a stream of it
-        // is not served either.
-        assert!(matches!(
-            Meta::read("Configure.Amend.{ Code.FlowZero Add.LeaveOut.GitInstructions }".into()),
-            Ok(Written::Before(_))
-        ));
+        // The meta tool reads the current form only: a meta request of Flow
+        // 0.95 is refused as unreadable current text.
+        let old_meta = "Configure.Amend.{ Code.FlowZero Add.LeaveOut.GitInstructions }";
+        let current = Potential::<meta_signal_flow::Input>::from(old_meta.to_owned())
+            .actualize(&mut reading_budget())
+            .expect_err("the current form does not read it");
+        assert_eq!(Meta::read(old_meta.into()), Err(format!("{current:?}")));
         assert!(matches!(
             Meta::read("ObserveConfiguration".into()),
             Ok(Written::Now(_))
@@ -573,15 +561,6 @@ mod tests {
         assert_eq!(
             Textualizes::<signal_flow::Output>::textualize(&old),
             current.datomize(vec![]).protosize().compact()
-        );
-        assert_eq!(
-            Textualizes::<meta_signal_flow::Output>::textualize(
-                &meta_signal_flow_138::Output::Held
-            ),
-            meta_signal_flow::Output::Held
-                .datomize(vec![])
-                .protosize()
-                .compact()
         );
     }
 
@@ -627,8 +606,8 @@ mod tests {
     }
 
     #[test]
-    fn a_request_of_flow_0_95_greets_and_is_framed_as_flow_0_95s_flow_mcp() {
-        use flow_mcp_signal::retained_0_95::{meta, ordinary};
+    fn an_ordinary_request_of_flow_0_95_greets_and_is_framed_as_flow_0_95s_flow_mcp() {
+        use flow_mcp_signal::retained_0_95::ordinary;
         let accepted =
             signal_flow_088::Output::SendAccepted(signal_flow_088::VisibleSendAcceptance {
                 request_id: signal_flow_088::RequestId("k7ph".into()),
@@ -676,26 +655,6 @@ mod tests {
             reply,
             Reply::Answered(
                 flow_mcp_signal::ordinary::Reply::UnknownFlow(flow_ethos::FlowId("33b43c".into()))
-                    .datomize(vec![])
-                    .protosize()
-                    .compact()
-            )
-        );
-        let (request, reply) = exchange_at_retained::<meta::FromFlowId, _>(
-            |peer| {
-                Meta::exchange_before(
-                    peer,
-                    FlowId("33b43c".into()),
-                    meta_signal_flow_138::Input::Hold,
-                )
-            },
-            meta::Reply::Answered(meta_signal_flow_138::Output::Held),
-        );
-        assert_eq!(request.input, meta_signal_flow_138::Input::Hold);
-        assert_eq!(
-            reply,
-            Reply::Answered(
-                meta_signal_flow::Output::Held
                     .datomize(vec![])
                     .protosize()
                     .compact()

@@ -793,6 +793,9 @@ mod tests {
             configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
                 meta_signal_flow::LineBound(50),
             ),
+            task_reminder_text: meta_signal_flow::TaskReminderText(
+                "The task to {faculty} has no Done after {minutes} minutes.".into(),
+            ),
         };
         let printed = Output::Configuration(snapshot)
             .datomize(vec![])

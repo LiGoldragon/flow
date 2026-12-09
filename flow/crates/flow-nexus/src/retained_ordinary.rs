@@ -3,8 +3,8 @@
 //! projection fails, and the typed projection of every old type that is, or
 //! holds, a flow-ethos type.
 //!
-//! The retained contracts (ordinary 0.76 and 0.79, the incumbent meta 0.109)
-//! are built on the frozen flow-ethos, the package
+//! The retained contract ordinary 0.79
+//! is built on the frozen flow-ethos, the package
 //! `flow-ethos-before-integer-delivery-ids`. Each flow-ethos type, and each
 //! type that holds one, is therefore a different Rust type from the current
 //! one of the same declaration. A value crosses by one named trait method per
@@ -383,9 +383,9 @@ macro_rules! project_type {
 pub(crate) use project_type;
 
 // The frozen flow-ethos types, and the current ones of the same declaration.
-// They are written once here, for every retained contract: ordinary 0.76 and
-// 0.79 and the incumbent meta 0.109 are built on the one frozen package, so
-// each of their flow-ethos types is the same Rust type. Each declaration is
+// They are written once here, for every retained contract: ordinary 0.79 is
+// built on the one frozen package, so each of its flow-ethos types is the
+// same Rust type. Each declaration is
 // the same at flow 062ef9e1 and at the current flow-ethos; the old delivery
 // id, LogicalDeliveryId, is not among them, and neither are the types that
 // hold it (QueueEntry, NativeInput, ResultPayload, DonePayload, Request,
@@ -479,7 +479,7 @@ impl From<rkyv::rancor::Error> for ProjectionFailure {
 }
 
 /// A failure in the words of the contract it happened in, as its peer reads
-/// it, whether an input or an output failed to project: "ordinary 0.76", "ordinary 0.79".
+/// it, whether an input or an output failed to project: "ordinary 0.79", "ordinary 0.88".
 pub(crate) trait WordsProjectionFailure {
     fn worded(&self, contract: &str) -> String;
 }
@@ -515,7 +515,10 @@ pub(crate) use cross;
 //   enum    `unit` variants, `typed` and `crossed` tuple variants both sides
 //           declare, `old_only` and `cur_only` variants one side declares,
 //           and optional `renamed: [old => current]` variants the two sides
-//           declare under different names, their payload crossed.
+//           declare under different names, their payload crossed, and
+//           optional `becomes: [current => old]` current variants the old
+//           side has no form for, each answered as the old unit variant
+//           named (a current-to-old direction only).
 // Every field and variant of the matched side is placed: there is no
 // catch-all, so one added to either declaration does not compile until it is.
 macro_rules! project_crossing {
@@ -570,6 +573,7 @@ macro_rules! project_crossing {
         cur_only: [$($cur_only:ident),* $(,)?];
         $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
         $(renamed_typed: [$($typed_old:ident => $typed_cur:ident),* $(,)?];)?
+        $(becomes: [$($becomes_cur:ident => $becomes_old:ident),* $(,)?];)?
     }) => {
         impl $crate::retained_ordinary::ProjectsToCurrent for $om::$on {
             type Current = $cm::$cn;
@@ -603,6 +607,7 @@ macro_rules! project_crossing {
         cur_only: [$($cur_only:ident),* $(,)?];
         $(renamed: [$($renamed_old:ident => $renamed_cur:ident),* $(,)?];)?
         $(renamed_typed: [$($typed_old:ident => $typed_cur:ident),* $(,)?];)?
+        $(becomes: [$($becomes_cur:ident => $becomes_old:ident),* $(,)?];)?
     }) => {
         impl $crate::retained_ordinary::ProjectsToOld<$om::$on> for $cm::$cn {
             fn to_old(
@@ -618,6 +623,7 @@ macro_rules! project_crossing {
                         $crate::retained_ordinary::ProjectsToOld::to_old(body)?,
                     ),)*)?
                     $($($cm::$cn::$renamed_cur(body) => $om::$on::$renamed_old($crate::retained_ordinary::cross!(body)),)*)?
+                    $($($cm::$cn::$becomes_cur { .. } => $om::$on::$becomes_old,)*)?
                     $($cm::$cn::$cur_only { .. } => return Err(
                         $crate::retained_ordinary::ProjectionFailure::NoOldReply(
                             concat!(stringify!($cn), ".", stringify!($cur_only)),

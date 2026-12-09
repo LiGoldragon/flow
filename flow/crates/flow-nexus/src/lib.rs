@@ -87,29 +87,28 @@ pub mod handover_reminding;
 pub(crate) mod harness_command;
 pub mod heartbeat;
 pub mod herdr;
-mod incumbent_meta;
 pub mod launching;
 pub mod observe_agent;
 pub mod observe_configuration;
 pub mod observe_metaflows;
 pub mod observe_sends;
-mod ordinary_076;
 mod ordinary_079;
-mod ordinary_081;
 mod ordinary_087;
 mod ordinary_088;
+mod ordinary_089;
 pub mod overriding;
 pub mod peer;
 pub mod performing;
 pub mod place;
 pub mod placed_socket;
+mod readdressing;
 pub mod reaping;
 mod registering;
 pub mod reporting;
 pub mod request_waking;
 pub mod rest_watching;
-mod retained_meta_118;
 mod retained_meta_138;
+mod retained_meta_139;
 mod retained_meta_types;
 mod retained_ordinary;
 mod retained_signal_types;
@@ -2133,6 +2132,17 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .map_err(refused)
     }
 
+    fn readdress(
+        &self,
+        readdress: &meta_signal_flow::Readdress_Data,
+    ) -> Result<meta_signal_flow::CommandRejection, meta_signal_flow::Output> {
+        use crate::readdressing::ReaddressesPermaflows;
+        Err(match self.nexus.readdress_permaflow(readdress) {
+            Ok(moved) => meta_signal_flow::Output::Readdressed(moved),
+            Err(refusal) => meta_signal_flow::Output::ReaddressRefused(refusal),
+        })
+    }
+
     // The override panel, at the root of the meta Signal: each override is
     // recorded as a transition of the flow it acts on, the cause Overridden
     // (`overriding`).
@@ -3517,8 +3527,8 @@ impl ServesConnection for Connection {
 
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::tagged_entrance::{
-            ServesOrdinary076, ServesOrdinary079, ServesOrdinary081, ServesOrdinary087,
-            ServesOrdinary088, ServesTaggedFlow095,
+            ServesOrdinary079, ServesOrdinary087, ServesOrdinary088, ServesOrdinary089,
+            ServesTaggedFlow095, ServesTaggedFlow096,
         };
         use crate::undecodable::ReadsOrdinaryFrames;
         // The greeting selects the exact request and reply types on this
@@ -3526,20 +3536,19 @@ impl ServesConnection for Connection {
         let alternatives = [
             SignalEntrance::Tagged
                 .offer::<flow_mcp_signal::ordinary::FromFlowId>(Self::serve_tagged_ordinary),
-            SignalEntrance::Ordinary076.offer::<signal_flow_076::Input>(Self::serve_direct_076),
-            SignalEntrance::TaggedOrdinary076
-                .offer::<ordinary_076::FromFlowId>(Self::serve_tagged_076),
             SignalEntrance::Ordinary079.offer::<signal_flow_079::Input>(Self::serve_direct_079),
             SignalEntrance::TaggedOrdinary079
                 .offer::<ordinary_079::FromFlowId>(Self::serve_tagged_079),
-            SignalEntrance::Ordinary081.offer::<signal_flow_081::Input>(Self::serve_direct_081),
-            SignalEntrance::TaggedOrdinary081
-                .offer::<ordinary_081::FromFlowId>(Self::serve_tagged_081),
             SignalEntrance::Ordinary087.offer::<signal_flow_087::Input>(Self::serve_direct_087),
             SignalEntrance::Ordinary088.offer::<signal_flow_088::Input>(Self::serve_direct_088),
             SignalEntrance::TaggedOrdinary088
                 .offer::<flow_mcp_signal::retained_0_95::ordinary::FromFlowId>(
                     Self::serve_tagged_088,
+                ),
+            SignalEntrance::Ordinary089.offer::<signal_flow_089::Input>(Self::serve_direct_089),
+            SignalEntrance::TaggedOrdinary089
+                .offer::<flow_mcp_signal::retained_0_96::ordinary::FromFlowId>(
+                    Self::serve_tagged_089,
                 ),
         ];
         match self.greet::<Input>(nexus, &alternatives) {
@@ -3561,24 +3570,10 @@ impl ServesConnection for Connection {
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::ServesTaggedFlow095;
+        use crate::tagged_entrance::ServesTaggedFlow096;
         let alternatives = [
             SignalEntrance::Tagged
                 .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
-            SignalEntrance::IncumbentMeta.offer::<::incumbent_meta::Input>(
-                |mut connection, nexus| {
-                    use crate::incumbent_meta::ReadsIncumbentRequest;
-                    use connection_adapter::AdaptsDecodedConnection;
-                    let input = connection.peer.read_frame()?.read_incumbent_request()?;
-                    connection.serve_decoded_meta(nexus, input, None)
-                },
-            ),
-            SignalEntrance::Meta118.offer::<::retained_meta_118::Input>(|mut connection, nexus| {
-                use crate::retained_meta_118::ReadsMeta118Request;
-                use connection_adapter::AdaptsDecodedConnection;
-                let input = connection.peer.read_frame()?.read_meta_118_request()?;
-                connection.serve_decoded_meta(nexus, input, None)
-            }),
             SignalEntrance::Meta138.offer::<::meta_signal_flow_138::Input>(
                 |mut connection, nexus| {
                     use crate::retained_meta_138::ReadsMeta138Request;
@@ -3587,9 +3582,17 @@ impl ServesConnection for Connection {
                     connection.serve_decoded_meta(nexus, input, None)
                 },
             ),
-            SignalEntrance::TaggedMeta138
-                .offer::<flow_mcp_signal::retained_0_95::meta::FromFlowId>(
-                    Self::serve_tagged_meta_138,
+            SignalEntrance::Meta139.offer::<::meta_signal_flow_139::Input>(
+                |mut connection, nexus| {
+                    use crate::retained_meta_139::ReadsMeta139Request;
+                    use connection_adapter::AdaptsDecodedConnection;
+                    let input = connection.peer.read_frame()?.read_meta_139_request()?;
+                    connection.serve_decoded_meta(nexus, input, None)
+                },
+            ),
+            SignalEntrance::TaggedMeta139
+                .offer::<flow_mcp_signal::retained_0_96::meta::FromFlowId>(
+                    Self::serve_tagged_meta_139,
                 ),
         ];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
@@ -4478,6 +4481,7 @@ mod tests {
     mod overriding;
     mod queue_drain;
     mod queue_operations;
+    mod readdress;
     mod reap_takeover;
     pub(crate) mod reaping;
     mod recovery;

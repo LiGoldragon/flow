@@ -1,5 +1,17 @@
 # Upgrades
 
+## 0.90.0: an answer that names a request it does not answer names its cause
+
+`Refusal` and `VisibleRefusal` append `WrongAnswer.{ RequestId RequestKind }`.
+A Result or Done that names a delivered request it does not answer is refused
+with that request's id and kind. That covers a Result to a Task, a Done to a
+Question, and either one to an Order, a Living, a Notice or a Reminder, none of
+which takes an answer. They were refused `Unresolved`, the same word as an
+unknown or closed request, which misled two threads (7iu3). `RequestKind`
+names the eight kinds of Request. Both variants are appended, so no earlier
+ordinal moves. The contract of 0.89.0 stays whole as `signal-flow-089`, for the
+peers built on Flow 0.96.
+
 ## 0.88.0: a control at an address held elsewhere names its cause
 
 `Refusal` and `VisibleRefusal` append `HeldElsewhere.Address`: the address's

@@ -6,8 +6,8 @@
 //!
 //! Ordinary 0.88 is built on the frozen flow-ethos whose faculty name is a
 //! Role carrying its Domain, `Design.System`; the current one's is a Faculty
-//! of two fields, `{ Design System }`. Its Ethos text is the current one's
-//! exactly, and it declares `HeldElsewhere` as the current one does, so no
+//! of two fields, `{ Design System }`. Its Ethos text is ordinary 0.89's, the
+//! contract that followed it, exactly, and it declares `HeldElsewhere` as the current one does, so no
 //! reply is without a 0.88 form on that account. It greets with the digest of
 //! its Ethos text alone, where the current contract adds the flow-ethos text
 //! its types come from, so the two never greet as one.
@@ -24,9 +24,9 @@
 //! pins the two texts, so a later change to either is seen before any payload
 //! is misread.
 
-use crate::incumbent_meta::translate_variants;
 use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
 use crate::retained_signal_types::project_ordinary_name_types;
+use crate::retained_signal_types::translate_variants;
 use rkyv::rancor::Error;
 use signal_flow as current;
 use signal_flow_088 as old;

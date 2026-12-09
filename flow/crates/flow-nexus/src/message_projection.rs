@@ -47,6 +47,12 @@ impl ProjectsRefusal for signal_flow::Refusal {
             Refusal::MinutesRefused(value) => VisibleRefusal::MinutesRefused(value.clone()),
             Refusal::PermaflowHeld(value) => VisibleRefusal::PermaflowHeld(value.clone()),
             Refusal::HeldElsewhere(value) => VisibleRefusal::HeldElsewhere(value.clone()),
+            Refusal::WrongAnswer(value) => {
+                VisibleRefusal::WrongAnswer(signal_flow::VisibleRefusal_WrongAnswer_Data {
+                    request_id: value.request_id.clone(),
+                    request_kind: value.request_kind.clone(),
+                })
+            }
         }
     }
 }

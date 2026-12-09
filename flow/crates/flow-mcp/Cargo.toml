@@ -1,6 +1,6 @@
 [package]
 name = "flow-mcp"
-version = "0.96.1"
+version = "0.97.0"
 edition.workspace = true
 description = "flow MCP: the Flow Nexus, as a harness sees it; one tool beside each thread."
 
@@ -17,9 +17,8 @@ datom-codec.workspace = true
 flow-ethos.workspace = true
 flow-mcp-signal = { path = "../flow-mcp-signal", features = ["datom"] }
 meta-signal-flow = { workspace = true, features = ["datom"] }
-# Ordinary 0.88 and meta 0.138, the form of Flow 0.95, where a faculty is named as a Role carrying its Domain, `Design.System`.
+# Ordinary 0.88, the form of Flow 0.95, where a faculty is named as a Role carrying its Domain, `Design.System`.
 signal-flow-088 = { path = "../signal-flow-088", features = ["datom"] }
-meta-signal-flow-138 = { path = "../meta-signal-flow-138", features = ["datom"] }
 protos.workspace = true
 rkyv.workspace = true
 serde_json.workspace = true

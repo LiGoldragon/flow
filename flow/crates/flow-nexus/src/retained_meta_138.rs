@@ -7,7 +7,7 @@
 //! Meta 0.138 is built on the frozen flow-ethos whose faculty name is a Role
 //! carrying its Domain, `Design.System`, and on signal-flow 0.88, so each of
 //! its types that is, or holds, a flow-ethos type is a different Rust type
-//! from the current one. Its Ethos text is the current one's but for the name:
+//! from the current one. Its Ethos text is meta 0.139's, the contract that followed it, but for the name:
 //! a permaflow declaration's `role`, a rename's `role`, the two names of a
 //! refusal that a declared name differs from the held one, and `NameTaken`
 //! hold a Role where the current ones hold a Faculty.
@@ -25,12 +25,12 @@
 //! texts to exactly those declarations, so a later change to either is seen
 //! before any payload is misread.
 
-use crate::incumbent_meta::translate_variants;
 use crate::retained_meta_types::{project_meta_delivery_types, project_meta_name_types};
 use crate::retained_ordinary::{
     ProjectionFailure, ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure, cross,
     project_crossing,
 };
+use crate::retained_signal_types::translate_variants;
 use ::meta_signal_flow_138 as old;
 use meta_signal_flow as current;
 use rkyv::rancor::Error;
@@ -128,7 +128,7 @@ impl ProjectsMeta138Output for current::Output {
                     SocketLinkRefused, HarnessDeclarations, CallerOnlyAdmitted, CallerOnlyRemoved,
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered,
                 ];
-                absent: [];
+                absent: [Readdressed, ReaddressRefused];
             ),
         )
     }
@@ -230,7 +230,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         PlainSendPriority, ReadinessLines
     ];
     old_only: [];
-    cur_only: [];
+    cur_only: [TaskReminderText];
 });
 project_crossing!(outputs; struct old::ConfigurationSnapshot => current::ConfigurationSnapshot {
     typed: [configured_metaflows];

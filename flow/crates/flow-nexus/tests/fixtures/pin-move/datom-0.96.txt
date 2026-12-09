@@ -218,6 +218,7 @@ meta_wait_configuration/PromptSubmission { { PromptSubmission 7 } }
 meta_wait_configuration/PaneRender { { PaneRender 0 } }
 meta_ancestry_configuration/value { 1 }
 meta_readiness_configuration/value { 7 }
+meta_task_reminder_configuration/value { «unbalanced \\» close» }
 meta_protected_address_configuration/value { { Field «guillemet « and » pair» Luna } }
 meta_handover_configuration/value { Configured.[ { «square [ and ] with dot . end» 1800000000 «line one\nline two» -1 } ] Configured.«unbalanced \\« open» Configured.9223372036854775807 0 «unbalanced \\» close» }
 meta_handover_configuration/unconfigured { Unconfigured Unconfigured Unconfigured 255 «unbalanced \\« open» }

@@ -1,5 +1,5 @@
 //! The typed projections of the types the retained ordinary contracts
-//! declare. Ordinary 0.76 and 0.79 hold the same types except where noted;
+//! declare. Ordinary 0.79 holds the types the invocation names;
 //! each module invokes these once, with its own retained crate's name, so the
 //! types of each retained crate are projected by their own impls. A type that
 //! holds a flow-ethos type is projected field by field through the flow-ethos
@@ -90,8 +90,8 @@ pub(crate) use project_leave_out_refusal;
 /// The prefix the old wire's six Codex leave-outs are spelled with.
 pub(crate) const OLD_CODEX_FEATURE_PREFIX: &str = "Codex";
 
-/// The types ordinary 0.76 and ordinary 0.79 both carry, by the name of the
-/// retained crate they are invoked with.
+/// The types the retained ordinary contracts carry in common, by the name of
+/// the retained crate they are invoked with.
 macro_rules! project_ordinary_types {
     ($old:ident) => {
         $crate::retained_ordinary::project_type!(outputs; newtype $old::ActualBytes => current::ActualBytes);
@@ -231,7 +231,7 @@ macro_rules! project_ordinary_types {
         $crate::retained_ordinary::project_type!(outputs; struct $old::RefreshQueued => current::RefreshQueued { address, flow_id });
         $crate::retained_ordinary::project_type!(outputs; enum $old::RefreshRejection => current::RefreshRejection { unit: [NotAwake, Locked, CloseRefused, PersistenceRefused, HerdrUnavailable, Undeclared, SuccessorUnconfirmed]; tuple: [SuccessorRefused, CallerNotCurrent]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::Refreshed => current::Refreshed { address, flow_id });
-        $crate::retained_ordinary::project_type!(outputs; enum $old::Refusal => current::Refusal { unit: [Locked, Asleep, Lapsed, NotConfigured, NotMessage, Unresolved, RequestIdSpaceFull, RequestIdDrawsCollided]; tuple: [Held, Awake, Unknown, Taken, Unidentified, Store, NotSendServer, Oversized, Direct, TopicRefused, MinutesRefused, PermaflowHeld]; old_only: []; cur_only: [HeldElsewhere]; refused: []; });
+        $crate::retained_ordinary::project_type!(outputs; enum $old::Refusal => current::Refusal { unit: [Locked, Asleep, Lapsed, NotConfigured, NotMessage, Unresolved, RequestIdSpaceFull, RequestIdDrawsCollided]; tuple: [Held, Awake, Unknown, Taken, Unidentified, Store, NotSendServer, Oversized, Direct, TopicRefused, MinutesRefused, PermaflowHeld]; old_only: []; cur_only: [HeldElsewhere, WrongAnswer]; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::RegistrationAcknowledgement => current::RegistrationAcknowledgement { launch_request_id, flow_id, native_session_id, herdr_pane_binding });
         $crate::retained_ordinary::project_type!(outputs; enum $old::RegistrationRefusal => current::RegistrationRefusal { unit: [RouteUnverified, RoleConflict, RoleUnrecorded, PaneBindingForeign, AcknowledgementMismatch, PromptNotCanonical, TranscriptBoundary, ThreadNotNamed, Unclassified]; tuple: [NativeTarget]; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(both; enum $old::Remembering => current::Remembering { unit: []; tuple: [Predecessors, Custom]; old_only: []; cur_only: []; refused: []; });
@@ -307,7 +307,7 @@ macro_rules! project_ordinary_types {
         $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleDrainOutcome => current::VisibleDrainOutcome { address, visible_drain_state });
         $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleDrainState => current::VisibleDrainState { unit: [Delivered, Held]; tuple: []; old_only: []; cur_only: []; refused: []; });
         $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleNativeInput => current::VisibleNativeInput { visible_sender, delivered_message });
-        $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleRefusal => current::VisibleRefusal { unit: [Locked, Awake, Asleep, Lapsed, NotConfigured, NotMessage, Unresolved, RequestIdSpaceFull, RequestIdDrawsCollided]; tuple: [Held, Unknown, Taken, Unidentified, Store, NotSendServer, Oversized, Direct, TopicRefused, MinutesRefused, PermaflowHeld]; old_only: []; cur_only: [HeldElsewhere]; refused: []; });
+        $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleRefusal => current::VisibleRefusal { unit: [Locked, Awake, Asleep, Lapsed, NotConfigured, NotMessage, Unresolved, RequestIdSpaceFull, RequestIdDrawsCollided]; tuple: [Held, Unknown, Taken, Unidentified, Store, NotSendServer, Oversized, Direct, TopicRefused, MinutesRefused, PermaflowHeld]; old_only: []; cur_only: [HeldElsewhere, WrongAnswer]; refused: []; });
         // The old acceptance answered with the cursor of the delivery's
         // admission, and the delivery id is that cursor: the old wire's
         // cursor is the current delivery id, as it always was.
@@ -338,46 +338,6 @@ macro_rules! project_ordinary_types {
     };
 }
 pub(crate) use project_ordinary_types;
-
-/// The types only ordinary 0.76 carries, and the incumbent meta 0.109 reaches
-/// through its signal-flow, which is ordinary 0.76's crate: invoked beside
-/// the common set in the 0.76 module alone.
-macro_rules! project_ordinary_076_types {
-    ($old:ident) => {
-        $crate::retained_ordinary::project_type!(inputs; struct $old::Available_Data => current::Available_Data { endpoint_path, route_readiness });
-        $crate::retained_ordinary::project_type!(outputs; struct $old::BackgroundTask => current::BackgroundTask { background_task_id, background_task_kind, background_task_status, description });
-        $crate::retained_ordinary::project_type!(outputs; newtype $old::BackgroundTaskId => current::BackgroundTaskId);
-        $crate::retained_ordinary::project_type!(outputs; enum $old::BackgroundTaskKind => current::BackgroundTaskKind { unit: [Shell, Subagent, Monitor, Workflow, Teammate, CloudSession, McpTask]; tuple: [Other]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(outputs; newtype $old::BackgroundTaskStatus => current::BackgroundTaskStatus);
-        $crate::retained_ordinary::project_type!(outputs; newtype $old::BackgroundWork => current::BackgroundWork);
-        $crate::retained_ordinary::project_type!(outputs; newtype $old::Description => current::Description);
-        $crate::retained_ordinary::project_type!(inputs; newtype $old::EndpointPath => current::EndpointPath);
-        $crate::retained_ordinary::project_type!(inputs; enum $old::EndpointSelection => current::EndpointSelection { unit: [Unavailable]; tuple: [Available]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(inputs; enum $old::FlowLifecycle => current::FlowLifecycle { unit: [Pending, Active, Stopped, Retired, Exited]; tuple: []; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(inputs; struct $old::FlowNode => current::FlowNode { flow_id, session_id, harness_kind, endpoint_selection, herdr_route_selection, origin, flow_lifecycle });
-        $crate::retained_ordinary::project_type!(inputs; struct $old::FlowOrigin => current::FlowOrigin { flow_id, session_id });
-        $crate::retained_ordinary::project_type!(inputs; newtype $old::HerdrAgentName => current::HerdrAgentName);
-        $crate::retained_ordinary::project_type!(inputs; struct $old::HerdrRoute => current::HerdrRoute { herdr_session_name, herdr_agent_name, herdr_pane_id, herdr_terminal_id });
-        $crate::retained_ordinary::project_type!(inputs; enum $old::HerdrRouteSelection => current::HerdrRouteSelection { unit: [Unavailable]; tuple: [Available]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(inputs; newtype $old::HerdrTerminalId => current::HerdrTerminalId);
-        $crate::retained_ordinary::project_type!(inputs; newtype $old::HerdrWorkspaceId => current::HerdrWorkspaceId);
-        $crate::retained_ordinary::project_type!(outputs; struct $old::NativePrompt => current::NativePrompt { native_session_id_option, prompt_id_option, prompt_sha256 });
-        $crate::retained_ordinary::project_type!(inputs; enum $old::Origin => current::Origin { unit: [Unbound]; tuple: [Flow]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(outputs; newtype $old::PromptId => current::PromptId);
-        $crate::retained_ordinary::project_type!(inputs; enum $old::RouteReadiness => current::RouteReadiness { unit: [Ready, Parked]; tuple: []; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(inputs; newtype $old::SessionId => current::SessionId);
-        $crate::retained_ordinary::project_type!(outputs; newtype $old::TranscriptPath => current::TranscriptPath);
-        $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleDonePayload => current::VisibleDonePayload { unit: []; tuple: [Answered, Historical]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleDonePayload_Answered_Data => current::VisibleDonePayload_Answered_Data { request_id, string });
-        $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleRequest => current::VisibleRequest { unit: []; tuple: [Order, Question, Living, Result, Notice, Task, Done, Reminder]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleRequest_Living_Data => current::VisibleRequest_Living_Data { context, verbatim });
-        $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleRequest_Reminder_Data => current::VisibleRequest_Reminder_Data { request_id, string });
-        $crate::retained_ordinary::project_type!(outputs; enum $old::VisibleResultPayload => current::VisibleResultPayload { unit: []; tuple: [Answered, Historical]; old_only: []; cur_only: []; refused: []; });
-        $crate::retained_ordinary::project_type!(outputs; struct $old::VisibleResultPayload_Answered_Data => current::VisibleResultPayload_Answered_Data { request_id, string });
-        $crate::retained_ordinary::project_type!(inputs; enum $old::VisibleSender => current::VisibleSender { unit: [Unknown, Notification, Unbound]; tuple: [Sender]; old_only: []; cur_only: []; refused: []; });
-    };
-}
-pub(crate) use project_ordinary_076_types;
 
 /// The types only ordinary 0.79 carries, for its ordered SendSeveral
 /// outcomes.
@@ -434,7 +394,7 @@ macro_rules! project_ordinary_name_types {
 }
 pub(crate) use project_ordinary_name_types;
 
-/// A kept message, a Reading, as ordinary 0.81, 0.87 and 0.88 declare it and
+/// A kept message, a Reading, as ordinary 0.87 and 0.88 declare it and
 /// as the current ordinary contract does: every kind of it but a reminder
 /// holds the MessageSender it is from, whose name has a different layout in
 /// the frozen flow-ethos than in the current one. `inputs` where an old peer
@@ -488,3 +448,143 @@ macro_rules! project_reading_types {
     };
 }
 pub(crate) use project_reading_types;
+
+/// The types ordinary 0.89 and meta 0.139 hold a refusal in, by the name of
+/// the retained crate they are invoked with: what the Nexus answers an old
+/// peer with, projected to the old type. Ordinary 0.90 appended
+/// `WrongAnswer.{ RequestId RequestKind }` to `Refusal` and `VisibleRefusal`;
+/// a Flow 0.96 Nexus answered that wrong answer `Unresolved`, and so it does
+/// here. A type that holds a refusal is `typed` in the types that hold it,
+/// and every other member is `crossed`, declared identically at both pins.
+/// The requests an old peer writes hold none of these types.
+macro_rules! project_refusal_types {
+    ($old:ident) => {
+        $crate::retained_ordinary::project_crossing!(outputs; enum $old::Refusal => current::Refusal {
+            unit: [
+                Locked, Asleep, Lapsed, NotConfigured, NotMessage, Unresolved, RequestIdSpaceFull,
+                RequestIdDrawsCollided
+            ];
+            typed: [];
+            crossed: [
+                Held, Awake, Unknown, Taken, Unidentified, Store, NotSendServer, Oversized, Direct,
+                TopicRefused, MinutesRefused, PermaflowHeld, HeldElsewhere
+            ];
+            old_only: [];
+            cur_only: [];
+            becomes: [WrongAnswer => Unresolved];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; enum $old::VisibleRefusal => current::VisibleRefusal {
+            unit: [
+                Locked, Awake, Asleep, Lapsed, NotConfigured, NotMessage, Unresolved,
+                RequestIdSpaceFull, RequestIdDrawsCollided
+            ];
+            typed: [];
+            crossed: [
+                Held, Unknown, Taken, Unidentified, Store, NotSendServer, Oversized, Direct,
+                TopicRefused, MinutesRefused, PermaflowHeld, HeldElsewhere
+            ];
+            old_only: [];
+            cur_only: [];
+            becomes: [WrongAnswer => Unresolved];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; enum $old::VisibleDeliveryState => current::VisibleDeliveryState {
+            unit: [Queued, Attempting, Uncertain, Delivered, Read, Withdrawn, Archived, Abandoned];
+            typed: [Failed];
+            crossed: [Retryable];
+            old_only: [];
+            cur_only: [];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; enum $old::DeliveryState => current::DeliveryState {
+            unit: [Queued, Attempting, Uncertain, Read, Withdrawn, Archived, Abandoned];
+            typed: [Failed];
+            crossed: [Retryable, Delivered];
+            old_only: [];
+            cur_only: [];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; enum $old::VisibleSendFailureReason => current::VisibleSendFailureReason {
+            unit: [QueueNotPermitted, ReceiptUncertain];
+            typed: [Refused];
+            crossed: [RecipientUnavailable, NotSent];
+            old_only: [];
+            cur_only: [];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::VisibleSendFailure_Admitted_Data => current::VisibleSendFailure_Admitted_Data {
+            typed: [visible_send_failure_reason];
+            crossed: [request_id];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; enum $old::VisibleSendFailure => current::VisibleSendFailure {
+            unit: [];
+            typed: [Unadmitted, Admitted];
+            crossed: [];
+            old_only: [];
+            cur_only: [];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::VisibleSendAcceptance => current::VisibleSendAcceptance {
+            typed: [visible_delivery_state];
+            crossed: [request_id, delivery_id];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::VisibleDeliverySnapshot => current::VisibleDeliverySnapshot {
+            typed: [visible_delivery_state];
+            crossed: [request_id, delivery_cursor, visible_sender, address, delivery_id];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::VisibleSendObservation => current::VisibleSendObservation {
+            typed: [visible_delivery_snapshot_vector];
+            crossed: [store_identity, delivery_cursor];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::DeliverySnapshot => current::DeliverySnapshot {
+            typed: [delivery_state];
+            crossed: [delivery_cursor, delivery_id, request_id, sent_by, address];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; enum $old::Reached => current::Reached {
+            unit: [];
+            typed: [Refused];
+            crossed: [Sent, Down];
+            old_only: [];
+            cur_only: [];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::FacultyDeliverySnapshot => current::FacultyDeliverySnapshot {
+            typed: [visible_delivery_state];
+            crossed: [delivery_cursor, delivery_id, request_id, message_sender, target];
+        });
+        $crate::retained_ordinary::project_crossing!(outputs; struct $old::FacultySendObservation => current::FacultySendObservation {
+            typed: [faculty_delivery_snapshot_vector];
+            crossed: [store_identity, delivery_cursor];
+        });
+    };
+}
+pub(crate) use project_refusal_types;
+
+// Where the two generated crates each declare a payload, the conversion is of
+// that named variant's payload alone, and a failure is worded in the retained
+// contract's name. A typed arm projects its whole body by
+// the trait method named after `via`; a payload arm is archived only where
+// its whole type tree is declared identically at both pins and holds no
+// flow-ethos type. Never pass the bytes of an Input or Output through as
+// another root enum, and keep no clone of one crate's type as the other's.
+macro_rules! translate_variants {
+    ($value:expr, $from:ident => $to:ident via $via:ident in $contract:literal;
+        empty: [$($empty:ident),* $(,)?];
+        typed: [$($typed:ident),* $(,)?];
+        payload: [$($payload:ident),* $(,)?];
+        absent: [$($absent:ident),* $(,)?];
+        $(renamed: [$($new:ident => $old:ident),* $(,)?];)?
+    ) => {
+        match $value {
+            $($from::$empty => $to::$empty,)*
+            $($from::$typed(body) => $to::$typed(
+                body.$via().map_err(|error| error.worded($contract))?,
+            ),)*
+            $($($from::$new(body) => $to::$old(
+                body.$via().map_err(|error| error.worded($contract))?,
+            ),)*)?
+            $($from::$payload(body) => {
+                let bytes = rkyv::to_bytes::<Error>(body).map_err(|error| error.to_string())?;
+                $to::$payload(rkyv::from_bytes::<_, Error>(&bytes).map_err(|error| error.to_string())?)
+            },)*
+            $($from::$absent { .. } => return Err(concat!(
+                $contract, " contract's ", stringify!($absent), " has no current counterpart"
+            ).to_owned()),)*
+        }
+    };
+}
+pub(crate) use translate_variants;

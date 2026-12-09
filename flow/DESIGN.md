@@ -266,8 +266,10 @@ in the commit that archives it; whoever asks is served, as for a Cancel;
 `Silence.RequestId` closes a Task's reminder and leaves the Task open; a
 Task's sender is reminded once, when its minutes pass (`TASK_REMINDERS`),
 by a Soft `Reminder.{ RequestId String }` from Flow that names the task by
-its RequestId with one short line, `The task to Field core Sol has no Done
-after 10 minutes.`, never the task's own text, queued marked Queue so a
+its RequestId with one short line, the configured `TaskReminderText` with
+`{faculty}`, the recipient's faculty name as its codec writes it, and
+`{minutes}` filled in, by default `The task to { Operation Commit } has no
+Done after 10 minutes.`, never the task's own text, queued marked Queue so a
 sleeping sender reads it at its next waking and is not woken for it, and is
 told nothing more;
 `Clear.Address` and `ClearAll` withdraw everything queued, answering the ids;

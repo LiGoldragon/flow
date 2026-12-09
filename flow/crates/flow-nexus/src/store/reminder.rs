@@ -93,15 +93,103 @@ pub struct DueReminder {
     pub reminder: flow_ethos::Reminder_Data,
 }
 
+/// The text a Task's sender is reminded with, as Flow seeds a Memory with it:
+/// `{faculty}` stands for the recipient's faculty name and `{minutes}` for the
+/// minutes since the Task was sent.
+pub trait SeedsTaskReminderText {
+    fn initial() -> Self;
+}
+
+impl SeedsTaskReminderText for meta_signal_flow::TaskReminderText {
+    fn initial() -> Self {
+        Self("The task to {faculty} has no Done after {minutes} minutes.".into())
+    }
+}
+
+/// A configured text written for one reminder. Each placeholder is replaced
+/// where the text holds it; a text with neither is written as it stands, and
+/// what a placeholder is replaced with is never read for a placeholder.
+pub trait WritesTaskReminder {
+    fn written(&self, faculty: &str, minutes: i64) -> String;
+}
+
+impl WritesTaskReminder for meta_signal_flow::TaskReminderText {
+    fn written(&self, faculty: &str, minutes: i64) -> String {
+        const FACULTY: &str = "{faculty}";
+        const MINUTES: &str = "{minutes}";
+        let mut line = String::new();
+        let mut rest = self.0.as_str();
+        while let Some((at, placeholder)) = [FACULTY, MINUTES]
+            .into_iter()
+            .filter_map(|placeholder| rest.find(placeholder).map(|at| (at, placeholder)))
+            .min_by_key(|(at, _)| *at)
+        {
+            line.push_str(&rest[..at]);
+            line.push_str(&match placeholder {
+                FACULTY => faculty.to_owned(),
+                _ => minutes.to_string(),
+            });
+            rest = &rest[at + placeholder.len()..];
+        }
+        line.push_str(rest);
+        line
+    }
+}
+
+/// How a reminder names its task's recipient: the name of the faculty held at
+/// its Address, as the one generated codec writes it, `{ Operation Commit }`;
+/// an Address no faculty holds is written by the codec as the Address,
+/// `{ Psyche committer Luna }`.
+pub trait NamesReminderRecipient {
+    fn recipient_name(&self, recipient: &Address) -> String;
+}
+
+impl NamesReminderRecipient for FlowStore {
+    fn recipient_name(&self, recipient: &Address) -> String {
+        use super::faculties::ReadsFaculties as _;
+        match self.faculty_name(recipient) {
+            Ok(Some(faculty)) => translator::encode(&faculty),
+            Ok(None) => translator::encode(recipient),
+            Err(error) => {
+                eprintln!(
+                    "flow-nexus: the faculty at {recipient:?} is not read for a reminder: {error}"
+                );
+                translator::encode(recipient)
+            }
+        }
+    }
+}
+
+/// The configured text of a Task's reminder, from the one row of its family.
+pub trait ReadsTaskReminderText {
+    fn task_reminder_text(&self) -> Result<meta_signal_flow::TaskReminderText, StoreError>;
+}
+
+impl ReadsTaskReminderText for FlowStore {
+    fn task_reminder_text(&self) -> Result<meta_signal_flow::TaskReminderText, StoreError> {
+        let rows = self
+            .engine
+            .match_records(QueryPlan::all(self.meta_configuration_tables.task_reminder))?;
+        match rows.records() {
+            [row] => Ok(row.task_reminder_text.clone()),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+}
+
 /// The reminder due at `now`, and its next state. A reminder that has
 /// already sent `TASK_REMINDERS`, as one held from a release that sent more
 /// may have, is spent: it sends nothing and falls due no more.
 pub trait AdvancesReminder {
-    /// `task` is the RequestId the task was answered with.
+    /// `task` is the RequestId the task was answered with; `text` is the
+    /// configured text and `recipient` the name the task's recipient is
+    /// written by.
     fn advanced(
         &self,
         task: &flow_ethos::RequestId,
         now: i64,
+        text: &meta_signal_flow::TaskReminderText,
+        recipient: &str,
     ) -> (Option<DueReminder>, Option<Reminder>);
 }
 
@@ -110,6 +198,8 @@ impl AdvancesReminder for Reminder {
         &self,
         task: &flow_ethos::RequestId,
         now: i64,
+        text: &meta_signal_flow::TaskReminderText,
+        recipient: &str,
     ) -> (Option<DueReminder>, Option<Reminder>) {
         if self.sent.0 >= TASK_REMINDERS {
             let spent = Reminder {
@@ -120,11 +210,7 @@ impl AdvancesReminder for Reminder {
         }
         let sent = self.sent.0 + 1;
         let last = sent >= TASK_REMINDERS;
-        let line = format!(
-            "The task to {} has no Done after {} minutes.",
-            self.recipient.0.named(),
-            self.minutes.0 * sent,
-        );
+        let line = text.written(recipient, self.minutes.0 * sent);
         let next = Reminder {
             due_option: (!last).then(|| Due(now + self.minutes.0 * 60)),
             sent: Sent(sent),
@@ -140,17 +226,6 @@ impl AdvancesReminder for Reminder {
             }),
             Some(next),
         )
-    }
-}
-
-/// An Address as a reader writes it: `Field core Sol`.
-pub trait NamesAddress {
-    fn named(&self) -> String;
-}
-
-impl NamesAddress for Address {
-    fn named(&self) -> String {
-        format!("{:?} {} {:?}", self.aspect, self.topic.0, self.model)
     }
 }
 
@@ -231,7 +306,10 @@ impl RecordsReminders for FlowStore {
 
 #[cfg(test)]
 mod tests {
-    use super::{AdvancesReminder, RecordsReminders, Reminder, TASK_REMINDERS};
+    use super::{
+        AdvancesReminder, RecordsReminders, Reminder, SeedsTaskReminderText, TASK_REMINDERS,
+        WritesTaskReminder,
+    };
     use crate::store::delivery_record_key::KeysDeliveryRecord;
     use crate::store::{FlowStore, OpensFlowStore};
     use signal_flow::{Address, Aspect, Model};
@@ -259,7 +337,8 @@ mod tests {
             sent: crate::generated::memory::Sent(0),
         };
         let task = flow_ethos::RequestId("k7ph".into());
-        let (due, next) = reminder.advanced(&task, 600);
+        let text = <meta_signal_flow::TaskReminderText as SeedsTaskReminderText>::initial();
+        let (due, next) = reminder.advanced(&task, 600, &text, "{ Field core Sol }");
         let due = due.expect("the first reminder is sent");
         assert_eq!(due.address, address(Model::Sonnet));
         let spent = next.expect("a task stays open for its Done");
@@ -269,7 +348,7 @@ mod tests {
             due.reminder,
             flow_ethos::Reminder_Data {
                 request_id: task,
-                string: "The task to Field core Sol has no Done after 10 minutes.".into(),
+                string: "The task to { Field core Sol } has no Done after 10 minutes.".into(),
             },
             "the reminder names the task by its id, not by its text"
         );
@@ -292,7 +371,13 @@ mod tests {
             due_option: Some(crate::generated::memory::Due(1200)),
             sent: crate::generated::memory::Sent(2),
         };
-        let (due, next) = reminder.advanced(&flow_ethos::RequestId("k7ph".into()), 1200);
+        let text = <meta_signal_flow::TaskReminderText as SeedsTaskReminderText>::initial();
+        let (due, next) = reminder.advanced(
+            &flow_ethos::RequestId("k7ph".into()),
+            1200,
+            &text,
+            "{ Mind flow Sol }",
+        );
         assert_eq!(due, None);
         assert_eq!(
             next,
@@ -333,5 +418,31 @@ mod tests {
                 .unwrap()
         );
         assert!(store.due_reminders(9).unwrap().is_empty());
+    }
+
+    /// Each placeholder is replaced where the text holds it, once and in
+    /// one pass; what replaces one is never read for another; a text with
+    /// neither is written as it stands.
+    #[test]
+    fn a_text_is_written_by_its_placeholders_alone() {
+        let text = |text: &str| meta_signal_flow::TaskReminderText(text.into());
+        assert_eq!(
+            text("{faculty}, {minutes}, {faculty}").written("{ Operation Commit }", 20),
+            "{ Operation Commit }, 20, { Operation Commit }"
+        );
+        assert_eq!(
+            text("Nothing here.").written("{ Code A }", 1),
+            "Nothing here."
+        );
+        assert_eq!(text("").written("{ Code A }", 1), "");
+        assert_eq!(
+            text("{faculty} {minutes}").written("{minutes}", 5),
+            "{minutes} 5",
+            "a name that reads as a placeholder is written as a name"
+        );
+        assert_eq!(
+            text("{unknown} {faculty").written("x", 1),
+            "{unknown} {faculty"
+        );
     }
 }

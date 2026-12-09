@@ -84,7 +84,7 @@ macro_rules! crosses_names_of {
 use retained_flow_ethos_role_names as role_names;
 crosses_names_of!(role_names);
 
-/// The flow-ethos of Flow 0.79, which meta 0.118 is built on, writes its
+/// The flow-ethos of Flow 0.79, which the 0.79 store records are built on, writes its
 /// Role and Domain by hand rather than generating them, with the same form,
 /// `Design.System`.
 mod harness_features {

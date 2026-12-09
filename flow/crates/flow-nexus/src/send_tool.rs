@@ -618,6 +618,15 @@ impl HandlesSendCall for RunningNexus {
                 Ok(Err(signal_flow::Refusal::Unresolved)) => {
                     return refused_kept(SendRefusal::Unresolved, content_sha256.0);
                 }
+                Ok(Err(signal_flow::Refusal::WrongAnswer(wrong))) => {
+                    return refused_kept(
+                        SendRefusal::WrongAnswer(crate::generated::send_tool::WrongAnswer_Data {
+                            request_id: wrong.request_id,
+                            request_kind: wrong.request_kind,
+                        }),
+                        content_sha256.0,
+                    );
+                }
                 Ok(Err(_)) => return refused_kept(SendRefusal::Store, content_sha256.0),
                 Err(error) => return store_refused(error),
             };
@@ -1220,9 +1229,9 @@ pub(crate) trait ServesLaunchCalls {
     /// Under the dispatch gate: keeps `target` to be considered for its wake
     /// once the gate is given back.
     fn defer_wake(&self, target: Address);
-    /// Off the dispatch gate, considers every target deferred under it.
-    #[cfg(test)]
+    /// Whether `target` is kept to be considered for its wake.
     fn has_deferred_wake(&self, target: &Address) -> bool;
+    /// Off the dispatch gate, considers every target deferred under it.
     fn wake_deferred(&self);
 }
 
@@ -1412,7 +1421,6 @@ impl ServesLaunchCalls for RunningNexus {
         }
     }
 
-    #[cfg(test)]
     fn has_deferred_wake(&self, target: &Address) -> bool {
         self.launch_calls
             .deferred_wakes

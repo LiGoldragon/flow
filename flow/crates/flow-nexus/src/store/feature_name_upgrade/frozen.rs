@@ -42,6 +42,11 @@ use sema_engine::{
 use signal_flow as current;
 use signal_flow_081 as ordinary_0_81;
 
+// A leave-out as the 0.79 wire wrote it, a closed enum, read as the feature of
+// its name: the one projection the records below reach, and where it is
+// written now that no ordinary 0.81 entrance remains.
+crate::retained_signal_types::project_leave_out!(ordinary_0_81; [ClaudeAiConnectors, ConfiguredMcpServers, AgentTool, ExplorePlanAgents, FileTools, WorkflowTool, ScheduleWakeupTool, ReportFindingsTool, ListAgentsTool, CronTools, WebTools, DeferredTools, SkillTool, BundledSkills, ClaudeMd, GitInstructions, AttributionReminder, UserSettings, ToolSearch, BashTool, CodexSkillListing, CodexAgentsMd, CodexCollaborationMode, CodexEnvironmentContext, CodexPermissions, CodexDeveloperInstructions]);
+
 pub(crate) const METAFLOW_CONFIGURATION_SCHEMA_V10: &str =
     "flow-nexus-meta-metaflow-configuration-v10";
 pub(crate) const LAUNCH_ATTEMPT_SCHEMA_V5: &str = "flow-nexus-launch-attempt-v5";

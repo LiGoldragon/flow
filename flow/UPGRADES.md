@@ -1,3 +1,93 @@
+# Flow 0.97.0: a faculty moves to another Address, an answer to the wrong kind of request is named, and a Task's reminder text is configuration
+
+A Result or Done naming a request of a kind it does not answer is refused
+`WrongAnswer.{ RequestId RequestKind }` (signal-flow 0.90.0, appended to
+`Refusal` and `VisibleRefusal`, with `RequestKind.[ Order Question Living Result
+Notice Task Done Reminder ]`): a Result to an Order, a Task or another Result, a
+Done to a Question, each named with the request's id and kind, queued or
+delivered. Before, it was refused `Unresolved`. `Unresolved` stays for an answer
+naming no request, a closed one, or one of the right kind not yet delivered. The
+Codex `send` tool's `SendRefusal` appends the same `WrongAnswer.{ RequestId
+RequestKind }`, and a refused call keeps it as its durable outcome.
+
+A Task's reminder is written from configuration, and names its recipient by
+its faculty. The text a Task's sender is reminded with when the Task's minutes
+lapse with no Done is a value Configure sets and the Configuration snapshot
+reads (meta-signal-flow 0.140.0, `TaskReminderText`): `{faculty}` stands for
+the recipient's faculty name and `{minutes}` for the minutes since the Task was
+sent. The seed is the text the code held, `The task to {faculty} has no Done
+after {minutes} minutes.`; a text with neither placeholder is accepted and
+written as it stands. It is read at each reminder, so the next reminder uses
+the new text, with no restart. The recipient is named by its faculty's name as
+the one generated codec writes it, `{ Operation Commit }`, found through the
+faculty directory; an Address no faculty holds is written by the codec as the
+Address, `{ Psyche committer Luna }`. Before, the reminder printed the
+recipient's Address words, `Psyche committer Luna`.
+
+`Readdress.{ Target Address }` moves a faculty to another Address in one commit
+(meta-signal-flow 0.140.0) and answers `Readdressed.{ Faculty Address Address }`,
+the faculty, the Address it left and the Address it is at. The permaflow must be
+held and at rest: the flow is not working, and no wake, restart, refresh, launch
+or deferred wake is under way at either Address. The faculty keeps its identity,
+its flow and native session, its live bindings and link, its queue, its open
+requests in both directions, its reminders and its handovers: every record keyed
+by the Address or holding it is re-keyed or rewritten, among them the metaflow
+with its queue and Past, the declaration, the directory entry, the hold, the
+handover and its reminders, locks, the process alias, heartbeat standing, the
+last turn end of the Address, harness flags, protection, the queue entries and
+delivery attempts, requests, purposes and reminders that name it, the reply
+bindings and deliver calls it made, pending reaps, the Codex responder
+authority, the flow's transitions and launch attempts, and the heartbeat and
+investigation configuration; the queues of other Addresses lose nothing and
+carry the new Address as sender. Each delivery snapshot that changes is
+appended as an event, so an observer of sends is told; refusal payloads, kept
+answers, launch outcomes, send outcomes and send calls are history and stay as
+they were. An Address of another Aspect also changes the flow's role and flow
+type. It is refused, and nothing is written, as `Unknown` (no such faculty),
+`NotHeld`, `NotAtRest`, `Down`, `Parked`, `Taken.Address` (the new Address holds
+any record: there is no merge), `Pending` (a pending handover, successor intent,
+ordered replacement, fresh launch, unbegun launch, restart or address hold) or
+`StoreRefused`. The thread's own context still says its old Address, and the
+authored configuration still declares it; the caller weaves both. Readdress
+adds no family and changes no format.
+
+The Matrix gains a family, `flow_nexus_meta_task_reminder_configuration` (one
+row), registered and seeded on open: a Matrix Flow 0.96 wrote opens, running or
+for configuration only, holds the seed after it, and is stamped with this
+Flow's version. The pin-move corpus gains its entry, `meta_task_reminder_configuration/value`,
+in the goldens of 0.96 and in the record of 0.93.
+
+The contracts change again, so the contracts of 0.96 stay as retained
+entrances: ordinary 0.89 and meta 0.139, frozen as signal-flow-089 and
+meta-signal-flow-139 (both on the current flow-ethos, which did not change),
+and the two tagged entrances Flow 0.96's flow-mcp wrote (flow-mcp-signal 0.5.0,
+now `retained_0_96`, its digests pinned). A request crosses from the old
+contract to the current one, and a reply from the current one to the old, by
+typed projection. Every 0.96 type exists unchanged in the current contract. In
+the other direction a `WrongAnswer` refusal is answered `Unresolved`, as a Flow
+0.96 Nexus answered it, wherever a refusal stands; the Configuration snapshot
+drops `TaskReminderText`; and a reply that has no 0.96 form (`Readdressed`,
+`ReaddressRefused`, or a `Configured` that echoes `TaskReminderText`) is not
+written, and the projection failure is worded as the other retained entrances'
+are. flow-mcp-signal is 0.6.0.
+
+Seven retained entrances are retired, because the 0.96.1 journal, which names
+each (entrance, client executable) pair once, showed none of them greeted since
+its deploy: the incumbent meta 0.109 (`IncumbentMeta`), meta 0.118 (`Meta118`),
+ordinary 0.76 and its tagged form (`Ordinary076`, `TaggedOrdinary076`), ordinary
+0.81 and its tagged form (`Ordinary081`, `TaggedOrdinary081`), and the tagged
+meta 0.138 of Flow 0.95's flow-mcp (`TaggedMeta138`). A peer that greets through
+one is refused at the greeting, as any contract this Nexus does not offer. Their
+modules, tests and the frozen crates only they used (`signal-flow-076`,
+`incumbent-meta`, and the flake's digest check of the former) are gone;
+`signal-flow-081` and `retained-meta-118` stay as the types the 0.79 store's
+frozen records name, with no entrance. The entrances kept are the current
+direct and tagged ones, untagged meta 0.138, ordinary 0.79 and its tagged form,
+ordinary 0.87, ordinary 0.88 and its tagged form, and the 0.96 entrances: meta
+0.139, ordinary 0.89 and the two tagged forms of Flow 0.96's flow-mcp.
+flow-mcp's meta tool no longer reads the 0.95 form, while flow-meta still does
+through Meta138.
+
 # Flow 0.96.1: a cancel tells only its caller, and the journal names each retained entrance in use
 
 Cancel answered its caller `Cancelled`, and then queued a Soft Notice from Flow,

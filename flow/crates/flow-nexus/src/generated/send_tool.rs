@@ -83,6 +83,13 @@ pub struct ContentSha256(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct WrongAnswer_Data {
+    pub request_id: signal_flow::RequestId,
+    pub request_kind: signal_flow::RequestKind,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum SendRefusal {
     UnknownTool,
     Malformed,
@@ -98,6 +105,7 @@ pub enum SendRefusal {
     Unresolved,
     RequestIdSpaceFull,
     RequestIdDrawsCollided,
+    WrongAnswer(WrongAnswer_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

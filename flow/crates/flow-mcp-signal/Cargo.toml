@@ -1,18 +1,20 @@
 [package]
 name = "flow-mcp-signal"
-version = "0.5.0"
+version = "0.6.0"
 edition.workspace = true
 
 [features]
-datom = ["dep:datom-codec", "dep:protos", "signal-flow/datom", "meta-signal-flow/datom", "signal-flow-088/datom", "meta-signal-flow-138/datom"]
+datom = ["dep:datom-codec", "dep:protos", "signal-flow/datom", "meta-signal-flow/datom", "signal-flow-088/datom", "signal-flow-089/datom", "meta-signal-flow-139/datom"]
 
 [dependencies]
 signal-flow.workspace = true
 flow-ethos.workspace = true
 meta-signal-flow.workspace = true
-# The contracts Flow 0.95 spoke, for the tagged entrances its flow-mcp greeted with.
+# The contract Flow 0.95 spoke, for the tagged entrance its flow-mcp greeted with.
 signal-flow-088 = { path = "../signal-flow-088" }
-meta-signal-flow-138 = { path = "../meta-signal-flow-138" }
+# The contracts Flow 0.96 spoke, for the tagged entrances its flow-mcp greeted with.
+signal-flow-089 = { path = "../signal-flow-089" }
+meta-signal-flow-139 = { path = "../meta-signal-flow-139" }
 signal.workspace = true
 rkyv.workspace = true
 datom-codec = { workspace = true, optional = true }

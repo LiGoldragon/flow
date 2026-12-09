@@ -28,7 +28,7 @@
 ; a turn on a thread through the app-server socket.
 
 Library
-[ signal_flow:[ Address Message SendAcceptance SendPayloadSize Topic RequestId SentBy ]
+[ signal_flow:[ Address Message SendAcceptance SendPayloadSize Topic RequestId SentBy RequestKind ]
   serde_json:JsonValue.Value ]
 [ SendKind.[ Order Question Result.RequestId Notice ]
   Target.Address
@@ -72,7 +72,10 @@ Library
                 TopicRefused.Topic
                 Unresolved
                 RequestIdSpaceFull
-                RequestIdDrawsCollided ]
+                RequestIdDrawsCollided
+                ; A Result naming a delivered request it does not answer, with
+                ; that request's kind; appended, so no stored ordinal moves.
+                WrongAnswer.{ RequestId RequestKind } ]
   ; Accepted is a durable logical delivery, never a claim of delivery.
   ; LegacyUnknown preserves historical calls which predate logical IDs.
   ; An outcome names its sender, the type every sender is recorded as.

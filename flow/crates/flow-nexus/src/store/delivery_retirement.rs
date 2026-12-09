@@ -34,6 +34,23 @@ pub(crate) struct DeliveryRetirements {
     seats: Mutex<ReceivingSeats>,
 }
 
+/// A seat that moves to another Address retires from nothing.
+pub(crate) trait MovesReceivingSeats {
+    /// Records `flow_id`, Awake at `from`, as Awake at `to`, before the
+    /// commit that moves its row: the commit then retires no seat.
+    fn moves(&self, from: &Address, to: &Address, flow_id: &FlowId);
+}
+
+impl MovesReceivingSeats for DeliveryRetirements {
+    fn moves(&self, from: &Address, to: &Address, flow_id: &FlowId) {
+        let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        if seats.awake.get(from) == Some(flow_id) {
+            seats.awake.remove(from);
+            seats.awake.insert(to.clone(), flow_id.clone());
+        }
+    }
+}
+
 impl SubscriptionSink<StoredMetaflow> for DeliveryRetirements {
     fn delivery_mode(&self) -> SubscriptionDeliveryMode {
         SubscriptionDeliveryMode::Inline

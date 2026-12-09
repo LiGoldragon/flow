@@ -1156,6 +1156,13 @@ pub enum Unknown_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct Refusal_WrongAnswer_Data {
+    pub request_id: flow_ethos::RequestId,
+    pub request_kind: RequestKind,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Refusal {
     Locked,
     Held(flow_ethos::Lock),
@@ -1178,6 +1185,20 @@ pub enum Refusal {
     MinutesRefused(MinutesRefusal),
     PermaflowHeld(flow_ethos::Address),
     HeldElsewhere(flow_ethos::Address),
+    WrongAnswer(Refusal_WrongAnswer_Data),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum RequestKind {
+    Order,
+    Question,
+    Living,
+    Result,
+    Notice,
+    Task,
+    Done,
+    Reminder,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1730,6 +1751,13 @@ pub enum PrivateSendResponse {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct VisibleRefusal_WrongAnswer_Data {
+    pub request_id: flow_ethos::RequestId,
+    pub request_kind: RequestKind,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum VisibleRefusal {
     Locked,
     Held(flow_ethos::Lock),
@@ -1752,6 +1780,7 @@ pub enum VisibleRefusal {
     MinutesRefused(MinutesRefusal),
     PermaflowHeld(flow_ethos::Address),
     HeldElsewhere(flow_ethos::Address),
+    WrongAnswer(VisibleRefusal_WrongAnswer_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

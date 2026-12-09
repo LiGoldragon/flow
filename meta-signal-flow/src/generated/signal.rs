@@ -174,6 +174,35 @@ pub struct HandoverPolicy {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct SuccessorRecoveryText(pub alloc::string::String);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct TaskReminderText(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum ReaddressRefusal {
+    Unknown(flow_ethos::Target),
+    NotHeld,
+    NotAtRest,
+    Taken(flow_ethos::Address),
+    Down,
+    Parked,
+    Pending(ReaddressPending),
+    StoreRefused(StoreFailure),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum ReaddressPending {
+    Handover,
+    SuccessorIntent,
+    OrderedReplacement,
+    FreshLaunch,
+    UnbegunLaunch,
+    Restart,
+    AddressHold,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ContextWarningPolicy {
@@ -745,6 +774,7 @@ pub enum ConfigurationChange {
     Permaflow(Permaflow),
     Amend(Amend_Data),
     ReadinessLines(LineBound),
+    TaskReminderText(TaskReminderText),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -939,6 +969,7 @@ pub struct ConfigurationSnapshot {
     pub configured_waits: ConfiguredWaits,
     pub configured_ancestry_limit: ConfiguredAncestryLimit,
     pub configured_readiness_lines: ConfiguredReadinessLines,
+    pub task_reminder_text: TaskReminderText,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1775,6 +1806,13 @@ pub struct RegisterVisitor_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct Readdress_Data {
+    pub target: flow_ethos::Target,
+    pub address: flow_ethos::Address,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Input {
     Configuration,
     InspectModelEffort(flow_ethos::Model),
@@ -1824,6 +1862,7 @@ pub enum Input {
     AdmitCallerOnly(CallerOnlyIdentity),
     RemoveCallerOnly(signal_flow::FlowId),
     RegisterVisitor(RegisterVisitor_Data),
+    Readdress(Readdress_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1998,6 +2037,14 @@ pub enum SocketLinkRefused_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct Readdressed_Data {
+    pub faculty: flow_ethos::Faculty,
+    pub first_address: flow_ethos::Address,
+    pub second_address: flow_ethos::Address,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Output {
     Configuration(ConfigurationSnapshot),
     ModelEffortInspected(ModelEffortRange),
@@ -2074,6 +2121,8 @@ pub enum Output {
     CallerOnlyRejected(CallerOnlyRejection),
     DatabaseExportRefused(StoreFailure),
     VisitorRegistered(signal_flow::FlowId),
+    Readdressed(Readdressed_Data),
+    ReaddressRefused(ReaddressRefusal),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2242,6 +2291,10 @@ pub trait Answering {
         &self,
         register_visitor: &RegisterVisitor_Data,
     ) -> core::result::Result<DeliveryRejection, Output>;
+    fn readdress(
+        &self,
+        readdress: &Readdress_Data,
+    ) -> core::result::Result<CommandRejection, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -2460,6 +2513,11 @@ impl Answerable for Input {
                 nexus
                     .register_visitor(carried)
                     .map_or_else(|refusal| refusal, Output::DeliveryRejected)
+            }
+            Input::Readdress(carried) => {
+                nexus
+                    .readdress(carried)
+                    .map_or_else(|refusal| refusal, Output::CommandRejected)
             }
         }
     }

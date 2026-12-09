@@ -1,7 +1,7 @@
-//! The two tagged entrances the flow-mcp of Flow 0.95 (flow-mcp-signal 0.4.1)
-//! greeted with, which a thread started before the switch keeps: the request
-//! carries its FlowId and an ordinary 0.88 or a meta 0.138 Input, whose
-//! faculty names are the Role carrying its Domain, `Design.System`.
+//! The tagged entrance the flow-mcp of Flow 0.95 (flow-mcp-signal 0.4.1)
+//! greeted with for ordinary requests, which a thread started before the
+//! switch keeps: the request carries its FlowId and an ordinary 0.88 Input,
+//! whose faculty names are the Role carrying its Domain, `Design.System`.
 //!
 //! The wire types are declared here once, where the Nexus that serves them
 //! and the flow-mcp that falls back to them both reach them. The FlowId is the
@@ -53,13 +53,6 @@ retained!(
     signal_flow_088::Output,
     [signal_flow_088::ETHOS]
 );
-retained!(
-    meta,
-    "meta",
-    meta_signal_flow_138::Input,
-    meta_signal_flow_138::Output,
-    [meta_signal_flow_138::ETHOS, signal_flow_088::ETHOS]
-);
 
 #[cfg(test)]
 mod tests {
@@ -83,13 +76,6 @@ mod tests {
                 &[signal_flow_088::ETHOS]
             )
         );
-        assert_eq!(
-            super::meta::FromFlowId::contract_digest().0,
-            flow_0_95_digest(
-                include_str!("../ethos/meta.ethos"),
-                &[meta_signal_flow_138::ETHOS, signal_flow_088::ETHOS]
-            )
-        );
     }
 
     /// The values Flow 0.95's flow-mcp-signal 0.4.1 computed, read from a
@@ -100,10 +86,6 @@ mod tests {
             super::ordinary::FromFlowId::contract_digest().0,
             -8_959_963_932_636_827_683
         );
-        assert_eq!(
-            super::meta::FromFlowId::contract_digest().0,
-            -3_080_858_874_849_956_504
-        );
     }
 
     #[test]
@@ -111,10 +93,6 @@ mod tests {
         assert_ne!(
             crate::ordinary::FromFlowId::contract_digest(),
             super::ordinary::FromFlowId::contract_digest()
-        );
-        assert_ne!(
-            crate::meta::FromFlowId::contract_digest(),
-            super::meta::FromFlowId::contract_digest()
         );
     }
 }

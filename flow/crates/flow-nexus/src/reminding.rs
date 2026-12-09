@@ -15,7 +15,9 @@ use crate::handover_archive::AccessesExistingGitHandoverArchive;
 use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::queue_delivery::AccountsQueueDelivery;
-use crate::store::reminder::{AdvancesReminder, RecordsReminders};
+use crate::store::reminder::{
+    AdvancesReminder, NamesReminderRecipient, ReadsTaskReminderText, RecordsReminders,
+};
 use crate::waking::SleepsAndWakesSeats;
 use signal_flow::{Address, Message, Request, SentBy};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -87,7 +89,17 @@ impl RemindsCallers for RunningNexus {
                     eprintln!("flow-nexus: a reminder's retained task was unreadable");
                     continue;
                 };
-                let (sent, next) = reminder.advanced(task, now);
+                // The text is read for each reminder, so a Configure that
+                // lands is used by the next one.
+                let text = match self.store.task_reminder_text() {
+                    Ok(text) => text,
+                    Err(error) => {
+                        eprintln!("flow-nexus: the task reminder text is unreadable: {error}");
+                        continue;
+                    }
+                };
+                let recipient = self.store.recipient_name(&reminder.recipient.0);
+                let (sent, next) = reminder.advanced(task, now, &text, &recipient);
                 if let Some(sent) = sent {
                     let address = sent.address;
                     let message = Message::Soft(Request::Reminder(sent.reminder));

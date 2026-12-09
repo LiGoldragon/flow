@@ -431,7 +431,12 @@ Signal
   Deliver.Faculty                    ; drain only the already-running seat
   AdmitCallerOnly.CallerOnlyIdentity
   RemoveCallerOnly.FlowId
-  RegisterVisitor.{ Address Session } ]
+  RegisterVisitor.{ Address Session }
+  ; Moves a faculty to another Address in one commit, its flow held and at
+  ; rest: every record keyed by its Address or holding it is re-keyed, so
+  ; it keeps its identity, its session, its bindings and link, its queue,
+  ; its open requests both ways, its reminders and its handovers.
+  Readdress.{ Target Address } ]
 [ Configuration.ConfigurationSnapshot
   ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
@@ -516,7 +521,10 @@ Signal
   CallerOnlyRemoved.FlowId
   CallerOnlyRejected.CallerOnlyRejection
   DatabaseExportRefused.StoreFailure
-  VisitorRegistered.FlowId ]
+  VisitorRegistered.FlowId
+  ; The faculty, the Address it left and the Address it is at.
+  Readdressed.{ Faculty Address Address }
+  ReaddressRefused.ReaddressRefusal ]
 [ Session.String
   ; A trusted-host caller recognized under its own Address, with no seat.
   CallerOnlyIdentity.{ FlowId Address }
@@ -567,6 +575,29 @@ Signal
   HandoverPolicy.{ ModelName WarningShareLeft.Integer ReminderText.String EveryMinutes.Integer }
   ; The configured guidance for an emergency successor without a handover.
   SuccessorRecoveryText.String
+  ; The text a Task's sender is reminded with when its minutes lapse with
+  ; no Done: {faculty} stands for the recipient's faculty name, written as
+  ; its codec writes it, and {minutes} for the minutes since it was sent.
+  TaskReminderText.String
+  ; Why a Readdress was refused. NotHeld: the permaflow is not held.
+  ; NotAtRest: its flow works, wakes, restarts, refreshes or launches.
+  ; Taken: the new Address holds a record. Pending: work bound to the
+  ; Address is under way.
+  ReaddressRefusal.[ Unknown.Target
+                     NotHeld
+                     NotAtRest
+                     Taken.Address
+                     Down
+                     Parked
+                     Pending.ReaddressPending
+                     StoreRefused.StoreFailure ]
+  ReaddressPending.[ Handover
+                     SuccessorIntent
+                     OrderedReplacement
+                     FreshLaunch
+                     UnbegunLaunch
+                     Restart
+                     AddressHold ]
   ; One model's event-driven warning policy, with denominator and usage provenance.
   ContextWarningPolicy.{ ModelName ContextWarningLimit ContextUsageProjection ⟦ WarningBoundary ⟧ }
   ; A source-established native limit or an explicitly provisional policy choice.
@@ -758,7 +789,9 @@ Signal
                          Permaflow
                          Amend.{ Faculty Change }
                          ; One value, replaces the committed one.
-                         ReadinessLines.LineBound ]
+                         ReadinessLines.LineBound
+                         ; The text a Task's sender is reminded with; one value.
+                         TaskReminderText ]
   ; One declaration taken away, by its key.
   Removal.[ PermaflowAtAddress.Address
             HarnessProfile.HarnessKind
@@ -780,7 +813,7 @@ Signal
   DeclaredNameDiffers.{ Address DeclaredName.Faculty HeldName.Faculty }
   ; A plain Send is never an Escape: only an Interrupt is HardAbrupt.
   PlainPriority.[ MiddleAbrupt Soft ]
-  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Address> ConfiguredDefaultMinutes.Minutes ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedAddresses.⟦ Address ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound }
+  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Address> ConfiguredDefaultMinutes.Minutes ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedAddresses.⟦ Address ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound TaskReminderText }
   IdempotencyKey.String
   CreditId.String
   CreditSelection.[ Next

@@ -1,5 +1,5 @@
-//! The typed projections of the types the retained meta contracts, 0.118 and
-//! 0.138, hold a faculty's name in, and that both declare identically but for
+//! The typed projections of the types the retained meta contracts, 0.138 and
+//! 0.139, hold a faculty's name in, and that both declare identically but for
 //! the name: a Role carrying its Domain where the current contract has a
 //! Faculty. Each retained entrance invokes these once, with its crate's name,
 //! so the types of each crate are projected by their own impls; none is

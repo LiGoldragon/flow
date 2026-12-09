@@ -2479,7 +2479,6 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
 /// id as the old cursor, the cursor of its admission.
 #[test]
 fn a_direct_send_acceptance_reads_its_delivery_id_as_the_old_cursor() {
-    use crate::ordinary_076::ProjectsOldOutput;
     use crate::ordinary_079::ProjectsOutput079;
     use crate::sending::SendsRequests;
     use crate::store::logical_delivery::SimplifiedReplyBinding;
@@ -2546,11 +2545,6 @@ fn a_direct_send_acceptance_reads_its_delivery_id_as_the_old_cursor() {
         panic!("the visible answer is the acceptance")
     };
     assert_eq!(visible.delivery_id, acceptance.delivery_id);
-    let signal_flow_076::Output::SendAccepted(old_076) = answer.response.old_output().unwrap()
-    else {
-        panic!("ordinary 0.76 reads the acceptance")
-    };
-    assert_eq!(old_076.delivery_cursor.0, acceptance.delivery_id.0);
     let signal_flow_079::Output::SendAccepted(old_079) = answer.response.output_079().unwrap()
     else {
         panic!("ordinary 0.79 reads the acceptance")

@@ -301,11 +301,12 @@ fn openers() -> [(&'static str, Open); 2] {
     ]
 }
 
-/// A store 0.95 wrote opens under 0.96: each open upgrades the faculty
-/// directory and the permaflow declarations, every row kept, each name read
-/// as its Faculty. The running open stamps 0.96; a reopen changes nothing.
+/// A store 0.95 wrote opens under this release: each open upgrades the
+/// faculty directory and the permaflow declarations, every row kept, each name
+/// read as its Faculty. The running open stamps this release's version; a
+/// reopen changes nothing.
 #[test]
-fn a_store_0_95_wrote_is_upgraded_by_each_open_and_stamped_0_96_by_the_running_one() {
+fn a_store_0_95_wrote_is_upgraded_by_each_open_and_stamped_by_the_running_one() {
     for (opener, open) in openers() {
         let planted = planted();
         let directory = tempfile::tempdir().expect("temporary store directory");
@@ -329,8 +330,11 @@ fn a_store_0_95_wrote_is_upgraded_by_each_open_and_stamped_0_96_by_the_running_o
         assert_read_as_faculties(&path, &planted);
 
         let (writer, labels) = state_at(&path);
-        assert_eq!(writer, FlowStoreState::writer(), "{opener}: stamped 0.96");
-        assert_eq!((writer.major.0, writer.subversion.0), (0, 96));
+        assert_eq!(
+            writer,
+            FlowStoreState::writer(),
+            "{opener}: stamped by the running release"
+        );
         assert_labels(
             &labels,
             "flow-nexus-meta-faculties-v2",

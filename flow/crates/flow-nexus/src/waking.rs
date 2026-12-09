@@ -268,6 +268,57 @@ impl HoldsWakingMetaflows for WakingMetaflows {
     }
 }
 
+/// The manual control of permaflow holds and releases, held while an
+/// Address is moved.
+pub(crate) struct ManualControl<'a> {
+    _guard: std::sync::MutexGuard<'a, ()>,
+}
+
+/// The effects of every Address, held so that none begins or ends.
+pub(crate) struct HeldEffects<'a>(std::sync::MutexGuard<'a, HashMap<Address, usize>>);
+
+impl HeldEffects<'_> {
+    /// Whether an effect is under way at `address`.
+    pub(crate) fn at(&self, address: &Address) -> bool {
+        self.0.contains_key(address)
+    }
+}
+
+/// What moving a permaflow to another Address asks of its effects: no hold
+/// or release meanwhile, and none under way at either Address.
+pub(crate) trait FencesEffects {
+    fn control_manually(&self) -> ManualControl<'_>;
+    fn hold_effects(&self) -> HeldEffects<'_>;
+    /// Whether an effect is under way at `address`, read now.
+    fn effect_at(&self, address: &Address) -> bool;
+}
+
+impl FencesEffects for WakingMetaflows {
+    fn control_manually(&self) -> ManualControl<'_> {
+        ManualControl {
+            _guard: self
+                .manual_control
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        }
+    }
+
+    fn hold_effects(&self) -> HeldEffects<'_> {
+        HeldEffects(
+            self.effects
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+
+    fn effect_at(&self, address: &Address) -> bool {
+        self.effects
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains_key(address)
+    }
+}
+
 impl Drop for WakingLease {
     fn drop(&mut self) {
         if let Some(owner) = &self.wake_owner {

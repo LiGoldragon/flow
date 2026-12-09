@@ -1,3 +1,19 @@
+## 0.140.0: Readdress, and the task reminder's text is configuration
+
+- `Readdress.{ Target Address }` moves a faculty to another Address in one
+  commit, with its flow held and at rest. It is answered
+  `Readdressed.{ Faculty Address Address }`, naming the faculty, the Address
+  it left and the Address it is at, or `ReaddressRefused.ReaddressRefusal`
+  with its cause.
+- `ConfigurationChange` appends `TaskReminderText`, the text a Task's sender
+  is reminded with. `{faculty}` in it stands for the recipient's faculty name,
+  and `{minutes}` for the minutes since the Task was sent. The
+  `ConfigurationSnapshot` appends the value.
+
+Every new variant is appended, so no earlier ordinal moves. The contract of
+0.139.0 stays whole as `meta-signal-flow-139`, for the peers built on Flow
+0.96.
+
 ## 0.138.0: six more waits and the readiness line window are configuration
 
 `WaitName` gains `HerdrReply`, `CurriculumExchange`, `PaneTitle`, `AgentRest`,

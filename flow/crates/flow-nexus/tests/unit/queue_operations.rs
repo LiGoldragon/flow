@@ -934,7 +934,12 @@ fn the_owner_and_an_unbound_caller_are_served_as_a_flow_is() {
                     string: "no answer owed".into(),
                 },)
             ),),
-        Ok(Err(signal_flow::Refusal::Unresolved)),
+        Ok(Err(signal_flow::Refusal::WrongAnswer(
+            signal_flow::Refusal_WrongAnswer_Data {
+                request_kind: signal_flow::RequestKind::Order,
+                ..
+            }
+        ))),
     ));
     let question = admitted(
         &fixture,
@@ -1026,6 +1031,96 @@ fn a_result_goes_to_the_requests_sender_whatever_address_it_names() {
             .dispatch(Input::Answer(question.request_id.clone())),
         Output::AnswerRejected(signal_flow::AnswerRejection::Routed)
     );
+}
+
+/// A Result or Done naming a delivered request it does not answer is
+/// refused WrongAnswer with that request's kind: an Order takes no answer,
+/// a Task takes a Done and a Question a Result. The request stays open.
+#[test]
+fn an_answer_to_the_wrong_kind_of_request_is_refused_naming_its_kind() {
+    use signal_flow::{RequestKind, SendableRequest, VisibleRefusal};
+    let fixture = NexusFixture::new();
+    let asker = at("wrongAnswerAsker");
+    let answerer = at("wrongAnswerAnswerer");
+    running(&fixture, &asker);
+    running(&fixture, &answerer);
+    let order = admitted(
+        &fixture,
+        &answerer,
+        SentBy::Sender(asker.clone()),
+        Request::Order("Stop the deploy.".into()),
+    );
+    delivered(&fixture, &answerer, &order);
+    let task = admitted(
+        &fixture,
+        &answerer,
+        SentBy::Sender(asker.clone()),
+        Request::Task(flow_ethos::AnswerableTask {
+            minutes: flow_ethos::Minutes(30),
+            string: "Review the fix.".into(),
+        }),
+    );
+    delivered(&fixture, &answerer, &task);
+    let question = admitted(
+        &fixture,
+        &answerer,
+        SentBy::Sender(asker.clone()),
+        Request::Question("Is it green?".into()),
+    );
+    delivered(&fixture, &answerer, &question);
+    let send = |request: SendableRequest| {
+        fixture
+            .nexus
+            .send_request(
+                SendRequest {
+                    address: asker.clone(),
+                    sendable_message: signal_flow::SendableMessage::Soft(request),
+                },
+                None,
+            )
+            .response
+    };
+    let wrong = |request_id: &flow_ethos::RequestId, request_kind: RequestKind| {
+        Output::SendRefused(VisibleRefusal::WrongAnswer(
+            signal_flow::VisibleRefusal_WrongAnswer_Data {
+                request_id: request_id.clone(),
+                request_kind,
+            },
+        ))
+    };
+    let result = |request_id: &flow_ethos::RequestId| {
+        SendableRequest::Result(signal_flow::SendableRequest_Result_Data {
+            request_id: request_id.clone(),
+            string: "Done.".into(),
+        })
+    };
+    let done = |request_id: &flow_ethos::RequestId| {
+        SendableRequest::Done(signal_flow::SendableRequest_Done_Data {
+            request_id: request_id.clone(),
+            string: "Done.".into(),
+        })
+    };
+
+    assert_eq!(
+        send(result(&order.request_id)),
+        wrong(&order.request_id, RequestKind::Order)
+    );
+    assert_eq!(
+        send(done(&order.request_id)),
+        wrong(&order.request_id, RequestKind::Order)
+    );
+    assert_eq!(
+        send(result(&task.request_id)),
+        wrong(&task.request_id, RequestKind::Task)
+    );
+    assert_eq!(
+        send(done(&question.request_id)),
+        wrong(&question.request_id, RequestKind::Question)
+    );
+    assert!(matches!(
+        send(done(&task.request_id)),
+        Output::SendAccepted(_) | Output::Sent(_)
+    ));
 }
 
 /// A request is the permaflow's, not the flow's (vision:flow-nexus:0): a

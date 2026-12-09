@@ -7,7 +7,7 @@
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
 // archived-0.96.txt and datom-0.96.txt at the pins the source stands at,
 // archived-0.93.txt and datom-0.93.txt, which are kept as the record of 0.93
-// (extended with the entries 0.94 and 0.95 added, and the same bytes and text
+// (extended with the entries 0.94, 0.95 and 0.97 added, and the same bytes and text
 // at the faculty names of 0.95), and archived-0.92.txt and datom-0.92.txt,
 // which are kept as the record of 0.92. A move that changes an entry that is
 // already recorded keeps the record before it and adds the goldens of the
@@ -42,7 +42,7 @@ use std::path::PathBuf;
 const GOLDEN_ARCHIVED: &str = "archived-0.96.txt";
 const GOLDEN_DATOM: &str = "datom-0.96.txt";
 /// The record of 0.93, kept as it was written at the pins of 0.93 and
-/// extended at 0.94 and 0.95 with the entries those formats added: what the
+/// extended at 0.94, 0.95 and 0.97 with the entries those formats added: what the
 /// source archived and printed from 0.93 to 0.95, a faculty's name a Role
 /// carrying its Domain.
 const RECORD_ARCHIVED_093: &str = "archived-0.93.txt";
@@ -93,9 +93,9 @@ struct Words {
 
 impl Words {
     fn named(name: &str) -> Self {
-        let start = name
-            .bytes()
-            .fold(17usize, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte as usize));
+        let start = name.bytes().fold(17usize, |sum, byte| {
+            sum.wrapping_mul(31).wrapping_add(byte as usize)
+        });
         Self {
             text: Cell::new(start % TEXTS.len()),
             number: Cell::new(start % NUMBERS.len()),
@@ -199,7 +199,10 @@ struct Corpus {
 
 impl Corpus {
     fn add(&mut self, name: &str, archived: Option<String>, datom: Option<String>) {
-        assert!(!name.contains(' '), "an entry's name holds no space: {name}");
+        assert!(
+            !name.contains(' '),
+            "an entry's name holds no space: {name}"
+        );
         assert!(
             !self.entries.iter().any(|entry| entry.name == name),
             "two entries are named {name}"
@@ -236,8 +239,10 @@ impl Corpus {
     }
 
     fn keep_former<Row: Formerly>(&mut self, row: &Row) {
-        self.entries.last_mut().expect("an entry was just added").former =
-            Some(row.formerly().archived_hex());
+        self.entries
+            .last_mut()
+            .expect("an entry was just added")
+            .former = Some(row.formerly().archived_hex());
     }
 
     /// A row that has bytes and no Datom codec.
@@ -738,15 +743,17 @@ fn sendable_requests(words: &Words) -> Vec<(&'static str, sf::SendableRequest)> 
 /// the corpus lacks does not compile.
 fn start_rejections(words: &Words) -> Vec<(&'static str, sf::StartRejection)> {
     let rejections = vec![
-        sf::StartRejection::CompositionRefused(sf::CompositionRefusal::RecoveryPredecessorMismatch(
-            sf::RecoveryPredecessorMismatch_Data {
-                first_address: address(words),
-                second_address: address(words),
-                first_flow_id: flow_id(words),
-                second_flow_id: flow_id(words),
-                third_flow_id: flow_id(words),
-            },
-        )),
+        sf::StartRejection::CompositionRefused(
+            sf::CompositionRefusal::RecoveryPredecessorMismatch(
+                sf::RecoveryPredecessorMismatch_Data {
+                    first_address: address(words),
+                    second_address: address(words),
+                    first_flow_id: flow_id(words),
+                    second_flow_id: flow_id(words),
+                    third_flow_id: flow_id(words),
+                },
+            ),
+        ),
         sf::StartRejection::MalformedHarnessFlags(sf::HarnessFlagsRefusal::TrailingEscape),
         sf::StartRejection::LaunchRequestConflict,
         sf::StartRejection::LaunchPersistenceRefused,
@@ -762,9 +769,9 @@ fn start_rejections(words: &Words) -> Vec<(&'static str, sf::StartRejection)> {
         sf::StartRejection::OriginUnavailable,
         sf::StartRejection::AddressAwake,
         sf::StartRejection::ContextRefused(sf::ContextRefusal::ComposerRejected(words.text())),
-        sf::StartRejection::LeaveOutRefused(sf::LeaveOutRefusal(sf::LeaveOut(
-            fe::FeatureName(words.text()),
-        ))),
+        sf::StartRejection::LeaveOutRefused(sf::LeaveOutRefusal(sf::LeaveOut(fe::FeatureName(
+            words.text(),
+        )))),
         sf::StartRejection::HarnessSpawnRefused(sf::HarnessSpawnRefusal {
             spawn_refusal_cause: sf::SpawnRefusalCause::Herdr(sf::HerdrRefusal {
                 herdr_error_code_option: Some(sf::HerdrErrorCode(words.text())),
@@ -852,8 +859,14 @@ fn wake_refused_acceptance(words: &Words, variant: &str) -> sf::SendAcceptance {
 fn replace_rejections(words: &Words) -> Vec<(&'static str, sf::ReplaceRejection)> {
     vec![
         ("PredecessorAbsent", sf::ReplaceRejection::PredecessorAbsent),
-        ("UnknownPredecessor", sf::ReplaceRejection::UnknownPredecessor),
-        ("PredecessorStopped", sf::ReplaceRejection::PredecessorStopped),
+        (
+            "UnknownPredecessor",
+            sf::ReplaceRejection::UnknownPredecessor,
+        ),
+        (
+            "PredecessorStopped",
+            sf::ReplaceRejection::PredecessorStopped,
+        ),
         (
             "LaunchRefused",
             sf::ReplaceRejection::LaunchRefused(sf::StartRejection::ToolCatalogRefused(
@@ -909,8 +922,14 @@ fn restart_refusals(words: &Words) -> Vec<(&'static str, sf::RestartRefusal)> {
 fn launch_outcomes(words: &Words) -> Vec<(&'static str, m::LaunchOutcome)> {
     vec![
         ("Started", m::LaunchOutcome::Started(launched_record(words))),
-        ("Replaced", m::LaunchOutcome::Replaced(replaced_record(words))),
-        ("ReapPending", m::LaunchOutcome::ReapPending(replaced_record(words))),
+        (
+            "Replaced",
+            m::LaunchOutcome::Replaced(replaced_record(words)),
+        ),
+        (
+            "ReapPending",
+            m::LaunchOutcome::ReapPending(replaced_record(words)),
+        ),
         (
             "HandoverPending",
             m::LaunchOutcome::HandoverPending(launched_record(words)),
@@ -938,7 +957,10 @@ fn delivery_states(words: &Words) -> Vec<(&'static str, sf::DeliveryState)> {
             )),
         ),
         ("Uncertain", sf::DeliveryState::Uncertain),
-        ("Delivered", sf::DeliveryState::Delivered(native_receipt(words))),
+        (
+            "Delivered",
+            sf::DeliveryState::Delivered(native_receipt(words)),
+        ),
         ("Read", sf::DeliveryState::Read),
         (
             "Failed",
@@ -958,11 +980,13 @@ fn queue_delivery_attempt(words: &Words, phase: m::QueueDeliveryPhase) -> m::Que
         flow_id: flow_id(words),
         thread_id: m::ThreadId(words.text()),
         harness_kind: harness_kind(words),
-        native_history_anchor: m::NativeHistoryAnchor::ClaudeTranscript(m::NativeTranscriptCursor {
-            device: m::Device(words.number()),
-            inode: m::Inode(words.number()),
-            offset: m::Offset(words.number()),
-        }),
+        native_history_anchor: m::NativeHistoryAnchor::ClaudeTranscript(
+            m::NativeTranscriptCursor {
+                device: m::Device(words.number()),
+                inode: m::Inode(words.number()),
+                offset: m::Offset(words.number()),
+            },
+        ),
         address: address(words),
         queue_evidence: queue_evidence(words),
         queue_delivery_phase: phase,
@@ -1052,9 +1076,11 @@ fn core_tables(corpus: &mut Corpus) {
         flow_lifecycle: sf::FlowLifecycle::Exited,
         generation: m::Generation(words.number()),
     });
-    corpus.row_text("native_owner_proofs/value", |words| m::NativeOwnerProofRecord {
-        flow_id: flow_id(words),
-        native_owner_proof: native_owner_proof(words),
+    corpus.row_text("native_owner_proofs/value", |words| {
+        m::NativeOwnerProofRecord {
+            flow_id: flow_id(words),
+            native_owner_proof: native_owner_proof(words),
+        }
     });
     corpus.row("codex_responder_authority/value", |words| {
         super::super::responder_authority::ResponderAuthority {
@@ -1103,9 +1129,11 @@ fn core_tables(corpus: &mut Corpus) {
             ..metaflow(words)
         },
     });
-    corpus.row_text("metaflow_processes/value", |words| m::StoredMetaflowProcess {
-        process: process(words),
-        address: address(words),
+    corpus.row_text("metaflow_processes/value", |words| {
+        m::StoredMetaflowProcess {
+            process: process(words),
+            address: address(words),
+        }
     });
     corpus.row_text("metaflow_locks/value", |words| m::StoredMetaflowLock {
         lock: lock(words),
@@ -1114,10 +1142,12 @@ fn core_tables(corpus: &mut Corpus) {
         ordinary_socket_path: fe::OrdinarySocketPath(words.text()),
         meta_socket_path: fe::MetaSocketPath(words.text()),
     });
-    corpus.row_text("runtime_configuration/value", |words| m::RuntimeConfiguration {
-        source_root: fe::SourceRoot(words.text()),
-        stable_codex: m::StableCodex(codex_endpoint(words)),
-        next_codex: m::NextCodex(codex_endpoint(words)),
+    corpus.row_text("runtime_configuration/value", |words| {
+        m::RuntimeConfiguration {
+            source_root: fe::SourceRoot(words.text()),
+            stable_codex: m::StableCodex(codex_endpoint(words)),
+            next_codex: m::NextCodex(codex_endpoint(words)),
+        }
     });
     corpus.row_text("herdr_routes/value", |words| m::FlowHerdrRouteRecord {
         flow_id: flow_id(words),
@@ -1163,30 +1193,36 @@ fn launch_tables(corpus: &mut Corpus) {
         });
     }
     for (variant, _) in start_rejections(&Words::named("launch_outcomes")) {
-        corpus.row_text_formerly(&format!("launch_outcomes/StartRejected/{variant}"), |words| {
-            let rejection = start_rejections(words)
-                .into_iter()
-                .find(|(name, _)| *name == variant)
-                .expect("the variant is built")
-                .1;
-            m::StoredLaunchOutcome {
-                launch_request_id: launch_request_id(words),
-                launch_outcome: m::LaunchOutcome::StartRejected(rejection),
-            }
-        });
+        corpus.row_text_formerly(
+            &format!("launch_outcomes/StartRejected/{variant}"),
+            |words| {
+                let rejection = start_rejections(words)
+                    .into_iter()
+                    .find(|(name, _)| *name == variant)
+                    .expect("the variant is built")
+                    .1;
+                m::StoredLaunchOutcome {
+                    launch_request_id: launch_request_id(words),
+                    launch_outcome: m::LaunchOutcome::StartRejected(rejection),
+                }
+            },
+        );
     }
     for (variant, _) in replace_rejections(&Words::named("launch_outcomes")) {
-        corpus.row_text_formerly(&format!("launch_outcomes/ReplaceRejected/{variant}"), |words| {
-            let rejection = replace_rejections(words)
-                .into_iter()
-                .find(|(name, _)| *name == variant)
-                .expect("the variant is built")
-                .1;
-            m::StoredLaunchOutcome {
-                launch_request_id: launch_request_id(words),
-                launch_outcome: m::LaunchOutcome::ReplaceRejected(rejection),
-            }
-        });
+        corpus.row_text_formerly(
+            &format!("launch_outcomes/ReplaceRejected/{variant}"),
+            |words| {
+                let rejection = replace_rejections(words)
+                    .into_iter()
+                    .find(|(name, _)| *name == variant)
+                    .expect("the variant is built")
+                    .1;
+                m::StoredLaunchOutcome {
+                    launch_request_id: launch_request_id(words),
+                    launch_outcome: m::LaunchOutcome::ReplaceRejected(rejection),
+                }
+            },
+        );
     }
     corpus.row_text("replacements/value", |words| m::Replacement {
         launch_request_id: launch_request_id(words),
@@ -1230,62 +1266,77 @@ fn launch_tables(corpus: &mut Corpus) {
         thread_step: m::ThreadStep(m::CleanupStep::Done),
         pane_step: m::PaneStep(m::CleanupStep::Pending),
     });
-    corpus.row_text("launch_opened_threads/value", |words| m::OpenedLaunchThread {
-        launch_request_id: launch_request_id(words),
-        native_session_id: native_session_id(words),
+    corpus.row_text("launch_opened_threads/value", |words| {
+        m::OpenedLaunchThread {
+            launch_request_id: launch_request_id(words),
+            native_session_id: native_session_id(words),
+        }
     });
-    corpus.row_text("ordered_replacements/Refresh", |words| m::OrderedReplacement {
-        address: address(words),
-        predecessor: m::Predecessor(words.text()),
-        replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::AddressFlow(flow_id(
-            words,
-        ))),
+    corpus.row_text("ordered_replacements/Refresh", |words| {
+        m::OrderedReplacement {
+            address: address(words),
+            predecessor: m::Predecessor(words.text()),
+            replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::AddressFlow(
+                flow_id(words),
+            )),
+        }
     });
-    corpus.row_text("ordered_replacements/RefreshElsewhere", |words| m::OrderedReplacement {
-        address: address(words),
-        predecessor: m::Predecessor(words.text()),
-        replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::Elsewhere(origin(
-            words,
-        ))),
+    corpus.row_text("ordered_replacements/RefreshElsewhere", |words| {
+        m::OrderedReplacement {
+            address: address(words),
+            predecessor: m::Predecessor(words.text()),
+            replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::Elsewhere(origin(
+                words,
+            ))),
+        }
     });
-    corpus.row_text("ordered_replacements/Launch", |words| m::OrderedReplacement {
-        address: address(words),
-        predecessor: m::Predecessor(words.text()),
-        replacement_order: m::ReplacementOrder::Launch(Box::new(m::OrderedLaunch {
-            launch_profile: launch_profile(words),
-            origin: origin(words),
-            prompt_sha256: m::PromptSha256(words.text()),
-        })),
+    corpus.row_text("ordered_replacements/Launch", |words| {
+        m::OrderedReplacement {
+            address: address(words),
+            predecessor: m::Predecessor(words.text()),
+            replacement_order: m::ReplacementOrder::Launch(Box::new(m::OrderedLaunch {
+                launch_profile: launch_profile(words),
+                origin: origin(words),
+                prompt_sha256: m::PromptSha256(words.text()),
+            })),
+        }
     });
-    corpus.row_text("ordered_replacements/Restart", |words| m::OrderedReplacement {
-        address: address(words),
-        predecessor: m::Predecessor(words.text()),
-        replacement_order: m::ReplacementOrder::Restart,
+    corpus.row_text("ordered_replacements/Restart", |words| {
+        m::OrderedReplacement {
+            address: address(words),
+            predecessor: m::Predecessor(words.text()),
+            replacement_order: m::ReplacementOrder::Restart,
+        }
     });
-    corpus.row(
-        "unbegun_launches/value",
-        |words| super::super::unbegun_launch::UnbegunLaunch {
+    corpus.row("unbegun_launches/value", |words| {
+        super::super::unbegun_launch::UnbegunLaunch {
             profile: launch_profile(words),
             origin: origin(words),
             source: super::super::unbegun_launch::UnbegunOrigin::Ordered,
-        },
-    );
+        }
+    });
     {
         use super::super::launch_reservation_owner::{ClaimAttemptPhase, LaunchClaimAttempt};
         let phases: [Case<ClaimAttemptPhase>; 5] = [
             ("Begun", |_| ClaimAttemptPhase::Begun),
             ("Held", |words| ClaimAttemptPhase::Held(flow_id(words))),
-            ("Returning", |words| ClaimAttemptPhase::Returning(flow_id(words))),
-            ("Returned", |words| ClaimAttemptPhase::Returned(flow_id(words))),
+            ("Returning", |words| {
+                ClaimAttemptPhase::Returning(flow_id(words))
+            }),
+            ("Returned", |words| {
+                ClaimAttemptPhase::Returned(flow_id(words))
+            }),
             ("NotClaimed", |_| ClaimAttemptPhase::NotClaimed),
         ];
         for (variant, phase) in phases {
-            corpus.row_formerly(&format!("launch_claim_attempts/{variant}"), |words| LaunchClaimAttempt {
-                request: launch_request_id(words),
-                native_session_id: native_session_id(words),
-                flows_root: words.text(),
-                phase: phase(words),
-                refusal: (variant == "NotClaimed").then_some(sf::StartRejection::AddressAwake),
+            corpus.row_formerly(&format!("launch_claim_attempts/{variant}"), |words| {
+                LaunchClaimAttempt {
+                    request: launch_request_id(words),
+                    native_session_id: native_session_id(words),
+                    flows_root: words.text(),
+                    phase: phase(words),
+                    refusal: (variant == "NotClaimed").then_some(sf::StartRejection::AddressAwake),
+                }
             });
         }
         // A claim attempt refused by each of the two refusals the move reshapes.
@@ -1315,53 +1366,67 @@ fn launch_tables(corpus: &mut Corpus) {
         let evidence = [
             ("InvalidRoot", NoPaneEvidence::InvalidRoot),
             ("RootNotUtf8", NoPaneEvidence::RootNotUtf8),
-            ("WorkspaceProcessUnstarted", NoPaneEvidence::WorkspaceProcessUnstarted),
+            (
+                "WorkspaceProcessUnstarted",
+                NoPaneEvidence::WorkspaceProcessUnstarted,
+            ),
             ("AssignedElsewhere", NoPaneEvidence::AssignedElsewhere),
         ];
         for (variant, evidence) in evidence {
-            corpus.row_formerly(&format!("launches_without_panes/{variant}"), |words| LaunchNoPaneRecord {
-                request: launch_request_id(words),
-                evidence,
-                intent: native_launch_intent(words),
-                replacement: Some(m::Replacement {
-                    launch_request_id: launch_request_id(words),
-                    predecessor: m::Predecessor(words.text()),
-                }),
-                rejection: sf::StartRejection::ToolCatalogRefused(tool_catalog_refusal(words)),
+            corpus.row_formerly(&format!("launches_without_panes/{variant}"), |words| {
+                LaunchNoPaneRecord {
+                    request: launch_request_id(words),
+                    evidence,
+                    intent: native_launch_intent(words),
+                    replacement: Some(m::Replacement {
+                        launch_request_id: launch_request_id(words),
+                        predecessor: m::Predecessor(words.text()),
+                    }),
+                    rejection: sf::StartRejection::ToolCatalogRefused(tool_catalog_refusal(words)),
+                }
             });
         }
         // Every row above holds the tool-catalog refusal; this one the other.
-        corpus.row_formerly("launches_without_panes/LeaveOutRefused", |words| LaunchNoPaneRecord {
-            request: launch_request_id(words),
-            evidence: NoPaneEvidence::InvalidRoot,
-            intent: native_launch_intent(words),
-            replacement: None,
-            rejection: moved_rejection(words, "LeaveOutRefused"),
+        corpus.row_formerly("launches_without_panes/LeaveOutRefused", |words| {
+            LaunchNoPaneRecord {
+                request: launch_request_id(words),
+                evidence: NoPaneEvidence::InvalidRoot,
+                intent: native_launch_intent(words),
+                replacement: None,
+                rejection: moved_rejection(words, "LeaveOutRefused"),
+            }
         });
     }
     {
         use super::super::native_absence::{NativeAbsence, NativeAbsenceRecord};
         for (variant, proof) in [
-            ("ClaudeShellNotSubmitted", NativeAbsence::ClaudeShellNotSubmitted),
+            (
+                "ClaudeShellNotSubmitted",
+                NativeAbsence::ClaudeShellNotSubmitted,
+            ),
             ("CodexThreadNotOpened", NativeAbsence::CodexThreadNotOpened),
         ] {
-            corpus.row_formerly(&format!("native_absences/{variant}"), |words| NativeAbsenceRecord {
-                request: launch_request_id(words),
-                proof,
-                intent: native_launch_intent(words),
-                pane: herdr_pane_binding(words),
-                pane_done: words.flag(),
-                rejection: sf::StartRejection::AddressAwake,
+            corpus.row_formerly(&format!("native_absences/{variant}"), |words| {
+                NativeAbsenceRecord {
+                    request: launch_request_id(words),
+                    proof,
+                    intent: native_launch_intent(words),
+                    pane: herdr_pane_binding(words),
+                    pane_done: words.flag(),
+                    rejection: sf::StartRejection::AddressAwake,
+                }
             });
         }
         for refused in MOVED_REFUSALS {
-            corpus.row_formerly(&format!("native_absences/{refused}"), |words| NativeAbsenceRecord {
-                request: launch_request_id(words),
-                proof: NativeAbsence::ClaudeShellNotSubmitted,
-                intent: native_launch_intent(words),
-                pane: herdr_pane_binding(words),
-                pane_done: words.flag(),
-                rejection: moved_rejection(words, refused),
+            corpus.row_formerly(&format!("native_absences/{refused}"), |words| {
+                NativeAbsenceRecord {
+                    request: launch_request_id(words),
+                    proof: NativeAbsence::ClaudeShellNotSubmitted,
+                    intent: native_launch_intent(words),
+                    pane: herdr_pane_binding(words),
+                    pane_done: words.flag(),
+                    rejection: moved_rejection(words, refused),
+                }
             });
         }
     }
@@ -1390,7 +1455,9 @@ fn launch_tables(corpus: &mut Corpus) {
         ("Closing", |_| msf::RestartPhase::Closing),
         ("Closed", |_| msf::RestartPhase::Closed),
         ("Opening", |_| msf::RestartPhase::Opening),
-        ("Spawning", |words| msf::RestartPhase::Spawning(herdr_pane_binding(words))),
+        ("Spawning", |words| {
+            msf::RestartPhase::Spawning(herdr_pane_binding(words))
+        }),
         ("Failed", |words| {
             msf::RestartPhase::Failed(msf::RestartFailure::ResumeRefused(words.text()))
         }),
@@ -1429,7 +1496,11 @@ impl Corpus {
             .find(|(candidate, _)| *candidate == variant)
             .expect("the variant is built")
             .1;
-        self.add(name, Some(refusal.archived_hex()), Some(refusal.stored_text()));
+        self.add(
+            name,
+            Some(refusal.archived_hex()),
+            Some(refusal.stored_text()),
+        );
     }
 }
 
@@ -1526,15 +1597,19 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
             route: Some(herdr_route(words)),
         }
     });
-    corpus.row_text("caller_only_registrations/Admitted", |words| m::CallerOnlyRegistration {
-        flow_id: flow_id(words),
-        address: address(words),
-        caller_only_standing: m::CallerOnlyStanding::Admitted,
+    corpus.row_text("caller_only_registrations/Admitted", |words| {
+        m::CallerOnlyRegistration {
+            flow_id: flow_id(words),
+            address: address(words),
+            caller_only_standing: m::CallerOnlyStanding::Admitted,
+        }
     });
-    corpus.row_text("caller_only_registrations/Removed", |words| m::CallerOnlyRegistration {
-        flow_id: flow_id(words),
-        address: address(words),
-        caller_only_standing: m::CallerOnlyStanding::Removed,
+    corpus.row_text("caller_only_registrations/Removed", |words| {
+        m::CallerOnlyRegistration {
+            flow_id: flow_id(words),
+            address: address(words),
+            caller_only_standing: m::CallerOnlyStanding::Removed,
+        }
     });
     corpus.row_text("pull_only_returns/value", |words| m::PullOnlyReturn {
         request_id: request_id(words),
@@ -1585,8 +1660,10 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
         launch_request_id: launch_request_id(words),
         held_launch_position: m::HeldLaunchPosition(words.number()),
     });
-    corpus.row_text("launch_start_permits/value", |words| m::StoredLaunchStartPermit {
-        launch_request_id: launch_request_id(words),
+    corpus.row_text("launch_start_permits/value", |words| {
+        m::StoredLaunchStartPermit {
+            launch_request_id: launch_request_id(words),
+        }
     });
 }
 
@@ -1612,10 +1689,12 @@ fn delivery_tables(corpus: &mut Corpus) {
             lease_step: step,
         });
     }
-    corpus.row_text("delivery_configuration/value", |words| m::DeliveryConfiguration {
-        harness_profile_vector: vec![harness_profile(words), harness_profile(words)],
-        meta_aspects: fe::MetaAspects(vec![fe::Aspect::Field]),
-        message_nexus_path_option: Some(fe::MessageNexusPath(words.text())),
+    corpus.row_text("delivery_configuration/value", |words| {
+        m::DeliveryConfiguration {
+            harness_profile_vector: vec![harness_profile(words), harness_profile(words)],
+            meta_aspects: fe::MetaAspects(vec![fe::Aspect::Field]),
+            message_nexus_path_option: Some(fe::MessageNexusPath(words.text())),
+        }
     });
     corpus.row_text("queue_delivery_counter/value", |words| m::DeliveryCounter {
         next_request: m::NextRequest(words.number()),
@@ -1637,11 +1716,13 @@ fn delivery_tables(corpus: &mut Corpus) {
             }
         });
     }
-    corpus.row_text("queue_delivery_requests/LegacyEvidence", |words| m::StoredDeliveryRequest {
-        queue_request_id: msf::QueueRequestId(words.text()),
-        address: address(words),
-        queue_evidence: legacy_queue_evidence(words),
-        request_state: m::RequestState::Queued,
+    corpus.row_text("queue_delivery_requests/LegacyEvidence", |words| {
+        m::StoredDeliveryRequest {
+            queue_request_id: msf::QueueRequestId(words.text()),
+            address: address(words),
+            queue_evidence: legacy_queue_evidence(words),
+            request_state: m::RequestState::Queued,
+        }
     });
     for (variant, _) in queue_delivery_phases(&Words::named("queue_delivery_attempts")) {
         corpus.row_text(&format!("queue_delivery_attempts/{variant}"), |words| {
@@ -1679,8 +1760,10 @@ fn delivery_tables(corpus: &mut Corpus) {
             })
         });
     }
-    corpus.row_text("queue_attempt_membership_built/value", |words| m::AttemptMembershipBuilt {
-        indexed_attempts: m::IndexedAttempts(words.number()),
+    corpus.row_text("queue_attempt_membership_built/value", |words| {
+        m::AttemptMembershipBuilt {
+            indexed_attempts: m::IndexedAttempts(words.number()),
+        }
     });
     // send_calls, one per outcome of the Send tool.
     let tool_call_key = |words: &Words| st::ToolCallKey {
@@ -1736,23 +1819,35 @@ fn delivery_tables(corpus: &mut Corpus) {
             })
         }),
         ("Store", |_| st::SendRefusal::Store),
-        ("TopicRefused", |words| st::SendRefusal::TopicRefused(fe::Topic(words.text()))),
+        ("TopicRefused", |words| {
+            st::SendRefusal::TopicRefused(fe::Topic(words.text()))
+        }),
         ("Unresolved", |_| st::SendRefusal::Unresolved),
-        ("RequestIdSpaceFull", |_| st::SendRefusal::RequestIdSpaceFull),
-        ("RequestIdDrawsCollided", |_| st::SendRefusal::RequestIdDrawsCollided),
+        ("RequestIdSpaceFull", |_| {
+            st::SendRefusal::RequestIdSpaceFull
+        }),
+        ("RequestIdDrawsCollided", |_| {
+            st::SendRefusal::RequestIdDrawsCollided
+        }),
     ];
     for (variant, refusal) in refusals {
-        corpus.row_text_formerly(&format!("send_calls/Refused/{variant}"), |words| st::SendCall {
-            tool_call_key: tool_call_key(words),
-            content_sha256: st::ContentSha256(words.text()),
-            send_outcome: st::SendOutcome::Refused(refusal(words)),
+        corpus.row_text_formerly(&format!("send_calls/Refused/{variant}"), |words| {
+            st::SendCall {
+                tool_call_key: tool_call_key(words),
+                content_sha256: st::ContentSha256(words.text()),
+                send_outcome: st::SendOutcome::Refused(refusal(words)),
+            }
         });
     }
-    corpus.row_text("send_outcome_counter/value", |words| m::SendOutcomeCounter {
-        next_id: m::NextId(words.number()),
+    corpus.row_text("send_outcome_counter/value", |words| {
+        m::SendOutcomeCounter {
+            next_id: m::NextId(words.number()),
+        }
     });
     let outcomes: Vec<Case<msf::OrdinarySendOutcome>> = vec![
-        ("Accepted", |words| msf::OrdinarySendOutcome::Accepted(send_acceptance(words))),
+        ("Accepted", |words| {
+            msf::OrdinarySendOutcome::Accepted(send_acceptance(words))
+        }),
         ("Refused", |words| {
             msf::OrdinarySendOutcome::Refused(sf::Refusal::Taken(address(words)))
         }),
@@ -1774,22 +1869,28 @@ fn delivery_tables(corpus: &mut Corpus) {
                 },
             ))
         }),
-        ("Kept", |words| msf::OrdinarySendOutcome::Kept(request_id(words))),
+        ("Kept", |words| {
+            msf::OrdinarySendOutcome::Kept(request_id(words))
+        }),
     ];
     for (variant, outcome) in outcomes {
-        corpus.row_text_formerly(&format!("send_outcomes/{variant}"), |words| m::StoredSendOutcome {
-            send_outcome_record: msf::SendOutcomeRecord {
-                send_outcome_id: msf::SendOutcomeId(words.text()),
-                process_option: Some(process(words)),
-                sent_by: sent_by(words),
-                address_option: Some(address(words)),
-                request_digest: msf::RequestDigest(words.text()),
-                ordinary_send_outcome: outcome(words),
-            },
+        corpus.row_text_formerly(&format!("send_outcomes/{variant}"), |words| {
+            m::StoredSendOutcome {
+                send_outcome_record: msf::SendOutcomeRecord {
+                    send_outcome_id: msf::SendOutcomeId(words.text()),
+                    process_option: Some(process(words)),
+                    sent_by: sent_by(words),
+                    address_option: Some(address(words)),
+                    request_digest: msf::RequestDigest(words.text()),
+                    ordinary_send_outcome: outcome(words),
+                },
+            }
         });
     }
-    corpus.row_text("logical_delivery_counter/value", |words| m::LogicalDeliveryCounter {
-        next_cursor: m::NextCursor(words.number()),
+    corpus.row_text("logical_delivery_counter/value", |words| {
+        m::LogicalDeliveryCounter {
+            next_cursor: m::NextCursor(words.number()),
+        }
     });
     for (variant, _) in delivery_states(&Words::named("logical_delivery_current")) {
         corpus.row_text_formerly(&format!("logical_delivery_current/{variant}"), |words| {
@@ -1805,10 +1906,12 @@ fn delivery_tables(corpus: &mut Corpus) {
             }
         });
     }
-    corpus.row_text_formerly("logical_delivery_current/Message", |words| m::CurrentLogicalDelivery {
-        delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Queued),
-        archived_cursor: m::ArchivedCursor(None),
-        delivery_admission: m::DeliveryAdmission::Message,
+    corpus.row_text_formerly("logical_delivery_current/Message", |words| {
+        m::CurrentLogicalDelivery {
+            delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Queued),
+            archived_cursor: m::ArchivedCursor(None),
+            delivery_admission: m::DeliveryAdmission::Message,
+        }
     });
     corpus.row_text_formerly("logical_delivery_current/HistoricalUnknown", |words| {
         m::CurrentLogicalDelivery {
@@ -1817,15 +1920,19 @@ fn delivery_tables(corpus: &mut Corpus) {
             delivery_admission: m::DeliveryAdmission::HistoricalUnknown,
         }
     });
-    corpus.row_text_formerly("logical_delivery_events/value", |words| m::LogicalDeliveryEvent {
-        delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Read),
+    corpus.row_text_formerly("logical_delivery_events/value", |words| {
+        m::LogicalDeliveryEvent {
+            delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Read),
+        }
     });
-    corpus.row_text("simplified_reply_bindings/value", |words| m::SimplifiedReplyBinding {
-        flow_id: flow_id(words),
-        input_delivery_id: m::InputDeliveryId(delivery_id(words)),
-        source: m::Source(address(words)),
-        recipient: m::Recipient(address(words)),
-        completed: m::Completed(words.flag()),
+    corpus.row_text("simplified_reply_bindings/value", |words| {
+        m::SimplifiedReplyBinding {
+            flow_id: flow_id(words),
+            input_delivery_id: m::InputDeliveryId(delivery_id(words)),
+            source: m::Source(address(words)),
+            recipient: m::Recipient(address(words)),
+            completed: m::Completed(words.flag()),
+        }
     });
     for (variant, purpose) in [
         ("Ordinary", m::DeliveryPurpose::Ordinary),
@@ -1863,17 +1970,21 @@ fn delivery_tables(corpus: &mut Corpus) {
     }
     let closures: Vec<Case<m::RequestClosure>> = vec![
         ("Open", |_| m::RequestClosure::Open),
-        ("Answered", |words| m::RequestClosure::Answered(delivery_id(words))),
+        ("Answered", |words| {
+            m::RequestClosure::Answered(delivery_id(words))
+        }),
         ("Kept", |_| m::RequestClosure::Kept),
         ("Cancelled", |_| m::RequestClosure::Cancelled),
         ("Closed", |_| m::RequestClosure::Closed),
         ("Unsent", |_| m::RequestClosure::Unsent),
     ];
     for (variant, closure) in closures {
-        corpus.row_text(&format!("request_ids/{variant}"), |words| m::RequestIdBinding {
-            request_id: request_id(words),
-            request_binding: m::RequestBinding::Delivered(delivery_id(words)),
-            request_closure: closure(words),
+        corpus.row_text(&format!("request_ids/{variant}"), |words| {
+            m::RequestIdBinding {
+                request_id: request_id(words),
+                request_binding: m::RequestBinding::Delivered(delivery_id(words)),
+                request_closure: closure(words),
+            }
         });
     }
     corpus.row_text("request_ids/Scheduled", |words| m::RequestIdBinding {
@@ -2053,11 +2164,13 @@ fn flow_state_tables(corpus: &mut Corpus) {
         }),
     ];
     for (variant, cause) in causes {
-        corpus.row_text(&format!("successor_intents/{variant}"), |words| m::SuccessorIntent {
-            address: address(words),
-            predecessor: m::Predecessor(words.text()),
-            succession_cause: cause(words),
-            launch_request_id: launch_request_id(words),
+        corpus.row_text(&format!("successor_intents/{variant}"), |words| {
+            m::SuccessorIntent {
+                address: address(words),
+                predecessor: m::Predecessor(words.text()),
+                succession_cause: cause(words),
+                launch_request_id: launch_request_id(words),
+            }
         });
     }
     corpus.row_text("turn_ends/value", |words| m::TurnEndRecord {
@@ -2100,48 +2213,52 @@ fn flow_state_tables(corpus: &mut Corpus) {
         every_minutes: msf::EveryMinutes(words.number()),
         reminder_text: msf::ReminderText(words.text()),
     });
-    corpus.row_text("heartbeat_standings/value", |words| m::StoredHeartbeatStanding {
-        address: address(words),
-        baseline_awake: m::BaselineAwake(words.number()),
-        baseline_working: m::BaselineWorking(Some(words.number())),
-        baseline_working_complete: m::BaselineWorkingComplete(words.flag()),
-        baseline_sent: m::BaselineSent(words.number()),
-        baseline_queue: m::BaselineQueue(words.number()),
-        latest_awake: m::LatestAwake(words.number()),
-        latest_working: m::LatestWorking(None),
-        latest_working_complete: m::LatestWorkingComplete(words.flag()),
-        latest_sent: m::LatestSent(words.number()),
-        latest_queue: m::LatestQueue(words.number()),
-        delivery_id_option: Some(delivery_id(words)),
+    corpus.row_text("heartbeat_standings/value", |words| {
+        m::StoredHeartbeatStanding {
+            address: address(words),
+            baseline_awake: m::BaselineAwake(words.number()),
+            baseline_working: m::BaselineWorking(Some(words.number())),
+            baseline_working_complete: m::BaselineWorkingComplete(words.flag()),
+            baseline_sent: m::BaselineSent(words.number()),
+            baseline_queue: m::BaselineQueue(words.number()),
+            latest_awake: m::LatestAwake(words.number()),
+            latest_working: m::LatestWorking(None),
+            latest_working_complete: m::LatestWorkingComplete(words.flag()),
+            latest_sent: m::LatestSent(words.number()),
+            latest_queue: m::LatestQueue(words.number()),
+            delivery_id_option: Some(delivery_id(words)),
+        }
     });
-    corpus.row_text("context_warning_policies/value", |words| m::StoredContextWarningPolicy {
-        model_name: fe::ModelName(words.text()),
-        context_warning_limit: msf::ContextWarningLimit {
-            limit_basis: msf::LimitBasis::ProvisionalPolicy,
-            warning_tokens: msf::WarningTokens(words.number()),
-            context_boundary_evidence: msf::ContextBoundaryEvidence {
-                harness_kind: harness_kind(words),
-                harness_version: msf::HarnessVersion(words.text()),
-                transcript_path: sf::TranscriptPath(words.text()),
-                boundary_identity: msf::BoundaryIdentity(words.text()),
-                coverage_gap: msf::CoverageGap(words.text()),
+    corpus.row_text("context_warning_policies/value", |words| {
+        m::StoredContextWarningPolicy {
+            model_name: fe::ModelName(words.text()),
+            context_warning_limit: msf::ContextWarningLimit {
+                limit_basis: msf::LimitBasis::ProvisionalPolicy,
+                warning_tokens: msf::WarningTokens(words.number()),
+                context_boundary_evidence: msf::ContextBoundaryEvidence {
+                    harness_kind: harness_kind(words),
+                    harness_version: msf::HarnessVersion(words.text()),
+                    transcript_path: sf::TranscriptPath(words.text()),
+                    boundary_identity: msf::BoundaryIdentity(words.text()),
+                    coverage_gap: msf::CoverageGap(words.text()),
+                },
             },
-        },
-        context_usage_projection: msf::ContextUsageProjection::ClaudeCompletedInputWithCache,
-        warning_boundary_vector: vec![
-            msf::WarningBoundary {
-                warning_stage: msf::WarningStage::Early,
-                remaining_percent: msf::RemainingPercent(words.number()),
-                warning_priority: msf::WarningPriority::Soft,
-                warning_text: msf::WarningText(words.text()),
-            },
-            msf::WarningBoundary {
-                warning_stage: msf::WarningStage::Emergency,
-                remaining_percent: msf::RemainingPercent(words.number()),
-                warning_priority: msf::WarningPriority::HardAbrupt,
-                warning_text: msf::WarningText(words.text()),
-            },
-        ],
+            context_usage_projection: msf::ContextUsageProjection::ClaudeCompletedInputWithCache,
+            warning_boundary_vector: vec![
+                msf::WarningBoundary {
+                    warning_stage: msf::WarningStage::Early,
+                    remaining_percent: msf::RemainingPercent(words.number()),
+                    warning_priority: msf::WarningPriority::Soft,
+                    warning_text: msf::WarningText(words.text()),
+                },
+                msf::WarningBoundary {
+                    warning_stage: msf::WarningStage::Emergency,
+                    remaining_percent: msf::RemainingPercent(words.number()),
+                    warning_priority: msf::WarningPriority::HardAbrupt,
+                    warning_text: msf::WarningText(words.text()),
+                },
+            ],
+        }
     });
     corpus.row_text("harness_hook_events/value", |_| {
         m::StoredHarnessHookEvents(vec![
@@ -2152,34 +2269,40 @@ fn flow_state_tables(corpus: &mut Corpus) {
             msf::HarnessHookEvent::SessionEnd,
         ])
     });
-    corpus.row_text("context_warning_progress/value", |words| m::ContextWarningProgress {
-        flow_id: flow_id(words),
-        warning_stage_progress_vector: vec![
-            m::WarningStageProgress {
-                warning_stage: msf::WarningStage::Early,
-                warning_stage_state: m::WarningStageState::Unreached,
-            },
-            m::WarningStageProgress {
-                warning_stage: msf::WarningStage::Middle,
-                warning_stage_state: m::WarningStageState::Passed,
-            },
-            m::WarningStageProgress {
-                warning_stage: msf::WarningStage::Emergency,
-                warning_stage_state: m::WarningStageState::Admitted(delivery_id(words)),
-            },
-        ],
+    corpus.row_text("context_warning_progress/value", |words| {
+        m::ContextWarningProgress {
+            flow_id: flow_id(words),
+            warning_stage_progress_vector: vec![
+                m::WarningStageProgress {
+                    warning_stage: msf::WarningStage::Early,
+                    warning_stage_state: m::WarningStageState::Unreached,
+                },
+                m::WarningStageProgress {
+                    warning_stage: msf::WarningStage::Middle,
+                    warning_stage_state: m::WarningStageState::Passed,
+                },
+                m::WarningStageProgress {
+                    warning_stage: msf::WarningStage::Emergency,
+                    warning_stage_state: m::WarningStageState::Admitted(delivery_id(words)),
+                },
+            ],
+        }
     });
 }
 
 fn meta_configuration_tables(corpus: &mut Corpus) {
-    corpus.row_text("meta_nexus_configuration/value", |words| m::StoredMetaNexusConfiguration {
-        configure_nexus: configure_nexus(words),
+    corpus.row_text("meta_nexus_configuration/value", |words| {
+        m::StoredMetaNexusConfiguration {
+            configure_nexus: configure_nexus(words),
+        }
     });
-    corpus.row_text("meta_model_configuration/value", |words| m::StoredMetaModelConfiguration {
-        configure_model: msf::ConfigureModel {
-            model: fe::Model::Sonnet,
-            native: msf::Native(words.text()),
-        },
+    corpus.row_text("meta_model_configuration/value", |words| {
+        m::StoredMetaModelConfiguration {
+            configure_model: msf::ConfigureModel {
+                model: fe::Model::Sonnet,
+                native: msf::Native(words.text()),
+            },
+        }
     });
     corpus.row_text("model_effort/value", |_| m::StoredModelEffort {
         model_effort: msf::ModelEffort {
@@ -2254,14 +2377,38 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
         }
     });
     for (name, wait_name) in [
-        ("meta_wait_configuration/AgentStart", msf::WaitName::AgentStart),
-        ("meta_wait_configuration/PaneReady", msf::WaitName::PaneReady),
-        ("meta_wait_configuration/HerdrReply", msf::WaitName::HerdrReply),
-        ("meta_wait_configuration/CurriculumExchange", msf::WaitName::CurriculumExchange),
-        ("meta_wait_configuration/PaneTitle", msf::WaitName::PaneTitle),
-        ("meta_wait_configuration/AgentRest", msf::WaitName::AgentRest),
-        ("meta_wait_configuration/PromptSubmission", msf::WaitName::PromptSubmission),
-        ("meta_wait_configuration/PaneRender", msf::WaitName::PaneRender),
+        (
+            "meta_wait_configuration/AgentStart",
+            msf::WaitName::AgentStart,
+        ),
+        (
+            "meta_wait_configuration/PaneReady",
+            msf::WaitName::PaneReady,
+        ),
+        (
+            "meta_wait_configuration/HerdrReply",
+            msf::WaitName::HerdrReply,
+        ),
+        (
+            "meta_wait_configuration/CurriculumExchange",
+            msf::WaitName::CurriculumExchange,
+        ),
+        (
+            "meta_wait_configuration/PaneTitle",
+            msf::WaitName::PaneTitle,
+        ),
+        (
+            "meta_wait_configuration/AgentRest",
+            msf::WaitName::AgentRest,
+        ),
+        (
+            "meta_wait_configuration/PromptSubmission",
+            msf::WaitName::PromptSubmission,
+        ),
+        (
+            "meta_wait_configuration/PaneRender",
+            msf::WaitName::PaneRender,
+        ),
     ] {
         corpus.row_text(name, |words| m::StoredMetaWaitConfiguration {
             step_wait: msf::StepWait {
@@ -2280,33 +2427,44 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             line_bound: msf::LineBound(words.number()),
         }
     });
+    corpus.row_text("meta_task_reminder_configuration/value", |words| {
+        m::StoredMetaTaskReminderConfiguration {
+            task_reminder_text: msf::TaskReminderText(words.text()),
+        }
+    });
     corpus.row_text("meta_protected_address_configuration/value", |words| {
         m::StoredMetaProtectedAddressConfiguration {
             address: address(words),
         }
     });
-    corpus.row_text("meta_handover_configuration/value", |words| m::StoredHandoverConfiguration {
-        handover_policies_configuration: msf::HandoverPoliciesConfiguration::Configured(vec![
-            msf::HandoverPolicy {
-                model_name: fe::ModelName(words.text()),
-                warning_share_left: msf::WarningShareLeft(words.number()),
-                reminder_text: msf::ReminderText(words.text()),
-                every_minutes: msf::EveryMinutes(words.number()),
-            },
-        ]),
-        handover_archive_configuration: msf::HandoverArchiveConfiguration::Configured(
-            msf::generated::signal::Path(words.text()),
-        ),
-        handover_count_configuration: msf::HandoverCountConfiguration::Configured(words.number()),
-        duration: msf::Duration(words.number()),
-        successor_recovery_text: msf::SuccessorRecoveryText(words.text()),
+    corpus.row_text("meta_handover_configuration/value", |words| {
+        m::StoredHandoverConfiguration {
+            handover_policies_configuration: msf::HandoverPoliciesConfiguration::Configured(vec![
+                msf::HandoverPolicy {
+                    model_name: fe::ModelName(words.text()),
+                    warning_share_left: msf::WarningShareLeft(words.number()),
+                    reminder_text: msf::ReminderText(words.text()),
+                    every_minutes: msf::EveryMinutes(words.number()),
+                },
+            ]),
+            handover_archive_configuration: msf::HandoverArchiveConfiguration::Configured(
+                msf::generated::signal::Path(words.text()),
+            ),
+            handover_count_configuration: msf::HandoverCountConfiguration::Configured(
+                words.number(),
+            ),
+            duration: msf::Duration(words.number()),
+            successor_recovery_text: msf::SuccessorRecoveryText(words.text()),
+        }
     });
-    corpus.row_text("meta_handover_configuration/unconfigured", |words| m::StoredHandoverConfiguration {
-        handover_policies_configuration: msf::HandoverPoliciesConfiguration::Unconfigured,
-        handover_archive_configuration: msf::HandoverArchiveConfiguration::Unconfigured,
-        handover_count_configuration: msf::HandoverCountConfiguration::Unconfigured,
-        duration: msf::Duration(words.number()),
-        successor_recovery_text: msf::SuccessorRecoveryText(words.text()),
+    corpus.row_text("meta_handover_configuration/unconfigured", |words| {
+        m::StoredHandoverConfiguration {
+            handover_policies_configuration: msf::HandoverPoliciesConfiguration::Unconfigured,
+            handover_archive_configuration: msf::HandoverArchiveConfiguration::Unconfigured,
+            handover_count_configuration: msf::HandoverCountConfiguration::Unconfigured,
+            duration: msf::Duration(words.number()),
+            successor_recovery_text: msf::SuccessorRecoveryText(words.text()),
+        }
     });
     {
         use super::super::socket_links::StoredSocketLinks;
@@ -2315,7 +2473,9 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             directory: Option<String>,
             ordinary_mcp: Option<String>,
         }
-        corpus.row("meta_socket_link_configuration/default", |_| StoredSocketLinks::default());
+        corpus.row("meta_socket_link_configuration/default", |_| {
+            StoredSocketLinks::default()
+        });
         corpus.row("meta_socket_link_configuration/set", |words| {
             StoredSocketLinks::from_mirror(&StoredSocketLinksMirror {
                 directory: Some(words.text()),
@@ -2372,7 +2532,10 @@ fn faculty_records(corpus: &mut Corpus) {
         faculty_id: fe::FacultyId(words.text()),
         address: address(words),
         faculty,
-        former: fe::Former(vec![faculty_of("Code", "System"), faculty_of("Review", "System")]),
+        former: fe::Former(vec![
+            faculty_of("Code", "System"),
+            faculty_of("Review", "System"),
+        ]),
         model: fe::Model::Fable,
         codex_server_option: Some(fe::CodexServer::First),
     };
@@ -2382,10 +2545,14 @@ fn faculty_records(corpus: &mut Corpus) {
         ("added_role_fixed_domain", "Review", "System"),
         ("added_role_added_domain", "Review", "Gardening"),
     ] {
-        corpus.row(&format!("meta_faculties/{variant}"), |words| StoredFaculty {
-            entry: entry(words, faculty_of(role_word, domain_word)),
+        corpus.row(&format!("meta_faculties/{variant}"), |words| {
+            StoredFaculty {
+                entry: entry(words, faculty_of(role_word, domain_word)),
+            }
         });
-        corpus.row_text(&format!("faculty_role/{variant}"), |_| faculty_of(role_word, domain_word));
+        corpus.row_text(&format!("faculty_role/{variant}"), |_| {
+            faculty_of(role_word, domain_word)
+        });
     }
     corpus.text("meta_faculties/entry_text", |words| {
         entry(words, faculty_of("Review", "Gardening"))
@@ -2407,14 +2574,8 @@ fn faculty_records(corpus: &mut Corpus) {
     // The registry, the words added to each enum, and the variants of each.
     let registry = || {
         let mut registry = fe::Registry::default();
-        registry
-            .roles
-            .add("Review")
-            .expect("a role is added");
-        registry
-            .roles
-            .add("Audition")
-            .expect("a role is added");
+        registry.roles.add("Review").expect("a role is added");
+        registry.roles.add("Audition").expect("a role is added");
         registry
             .domains
             .add("Gardening")
@@ -2478,17 +2639,23 @@ fn stored_text_requests(corpus: &mut Corpus) {
             }
         });
     }
-    corpus.text("deliver_request/HardAbrupt/Order", |words| sf::Deliver_Data {
-        lock: lock(words),
-        deliver_key: deliver_key(words),
-        sendable_message: sf::SendableMessage::HardAbrupt(sf::SendableRequest::Order(words.text())),
+    corpus.text("deliver_request/HardAbrupt/Order", |words| {
+        sf::Deliver_Data {
+            lock: lock(words),
+            deliver_key: deliver_key(words),
+            sendable_message: sf::SendableMessage::HardAbrupt(sf::SendableRequest::Order(
+                words.text(),
+            )),
+        }
     });
-    corpus.text("deliver_request/MiddleAbrupt/Order", |words| sf::Deliver_Data {
-        lock: lock(words),
-        deliver_key: deliver_key(words),
-        sendable_message: sf::SendableMessage::MiddleAbrupt(sf::SendableRequest::Order(
-            words.text(),
-        )),
+    corpus.text("deliver_request/MiddleAbrupt/Order", |words| {
+        sf::Deliver_Data {
+            lock: lock(words),
+            deliver_key: deliver_key(words),
+            sendable_message: sf::SendableMessage::MiddleAbrupt(sf::SendableRequest::Order(
+                words.text(),
+            )),
+        }
     });
     corpus.text("send_request/HardAbrupt/Order", |words| sf::SendRequest {
         address: address(words),
@@ -2882,7 +3049,12 @@ fn added_lines(entries: &[Entry]) -> Vec<(String, String)> {
     entries
         .iter()
         .filter(|entry| !recorded.contains_key(&entry.name))
-        .filter_map(|entry| entry.former.clone().map(|bytes| (entry.name.clone(), bytes)))
+        .filter_map(|entry| {
+            entry
+                .former
+                .clone()
+                .map(|bytes| (entry.name.clone(), bytes))
+        })
         .collect()
 }
 
@@ -2901,8 +3073,11 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
             .expect("the archived golden is written");
         std::fs::write(directory.join(GOLDEN_DATOM), golden_text(&datom))
             .expect("the datom golden is written");
-        std::fs::write(directory.join(RECORD_ADDED_ARCHIVED_092), golden_text(&added))
-            .expect("the added 0.92 bytes are written");
+        std::fs::write(
+            directory.join(RECORD_ADDED_ARCHIVED_092),
+            golden_text(&added),
+        )
+        .expect("the added 0.92 bytes are written");
         return;
     }
     let mut found = differences(GOLDEN_ARCHIVED, &archived);
@@ -3020,6 +3195,10 @@ const ADDED_AT_0_95: [&str; 7] = [
     "meta_readiness_configuration/value",
 ];
 
+/// The entry the corpus gained at 0.97 for the text of a Task's reminder, a
+/// family no earlier Matrix holds.
+const ADDED_AT_0_97: [&str; 1] = ["meta_task_reminder_configuration/value"];
+
 /// The 0.92 record: the bytes the source archived at the old pins, and those
 /// of the entries gained since, as the frozen 0.92 types archive them.
 fn record_092() -> BTreeMap<String, String> {
@@ -3072,8 +3251,15 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
         .filter(|(name, bytes)| record.get(*name).is_some_and(|before| before != *bytes))
         .map(|(name, _)| name.clone())
         .collect();
-    assert_eq!(differing, names(&CHANGED_BYTES), "the entries whose bytes differ");
-    let gone: Vec<&String> = record.keys().filter(|name| !now.contains_key(*name)).collect();
+    assert_eq!(
+        differing,
+        names(&CHANGED_BYTES),
+        "the entries whose bytes differ"
+    );
+    let gone: Vec<&String> = record
+        .keys()
+        .filter(|name| !now.contains_key(*name))
+        .collect();
     assert!(gone.is_empty(), "entries gone from the corpus: {gone:?}");
     let base = read_golden(RECORD_ARCHIVED_092).expect("the record of 0.92 is kept");
     let new: std::collections::BTreeSet<String> = now
@@ -3087,6 +3273,9 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
         .collect::<std::collections::BTreeSet<String>>()
         .union(&names(&ADDED_AT_0_95))
         .cloned()
+        .collect::<std::collections::BTreeSet<String>>()
+        .union(&names(&ADDED_AT_0_97))
+        .cloned()
         .collect();
     assert_eq!(new, expected_new, "the entries the corpus gained");
 
@@ -3097,12 +3286,19 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
         .filter(|(name, text)| text_before.get(*name).is_some_and(|before| before != *text))
         .map(|(name, _)| name.clone())
         .collect();
-    assert_eq!(differing_text, names(&CHANGED_TEXT), "the entries whose text differs");
+    assert_eq!(
+        differing_text,
+        names(&CHANGED_TEXT),
+        "the entries whose text differs"
+    );
     let gone_text: Vec<&String> = text_before
         .keys()
         .filter(|name| !text_now.contains_key(*name))
         .collect();
-    assert!(gone_text.is_empty(), "entries gone from the text: {gone_text:?}");
+    assert!(
+        gone_text.is_empty(),
+        "entries gone from the text: {gone_text:?}"
+    );
     let new_text: std::collections::BTreeSet<String> = text_now
         .keys()
         .filter(|name| !text_before.contains_key(*name))
@@ -3112,14 +3308,15 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
         .iter()
         .chain(ADDED_AT_0_94.iter())
         .chain(ADDED_AT_0_95.iter())
+        .chain(ADDED_AT_0_97.iter())
         .filter(|name| text_now.contains_key(**name))
         .map(|name| (*name).to_owned())
         .collect();
     assert_eq!(new_text, expected_new_text, "the entries that gained text");
     assert_eq!(
         new_text.len(),
-        20,
-        "ten of the entries added for the move, the three of 0.94 and the seven of 0.95 have text"
+        21,
+        "ten of the entries added for the move, the three of 0.94, the seven of 0.95 and the one of 0.97 have text"
     );
 }
 
@@ -3165,15 +3362,30 @@ fn every_row_of_the_nine_families_upgrades_to_its_0_93_golden() {
     for (name, old_hex) in &record {
         let table = name.split('/').next().expect("a name has a table");
         let upgraded = match table {
-            "launch_outcomes" => upgraded_hex::<before::StoredLaunchOutcome092, m::StoredLaunchOutcome>(old_hex),
-            "launch_claim_attempts" => upgraded_hex::<before::LaunchClaimAttempt092, LaunchClaimAttempt>(old_hex),
-            "launches_without_panes" => upgraded_hex::<before::LaunchNoPaneRecord092, LaunchNoPaneRecord>(old_hex),
-            "native_absences" => upgraded_hex::<before::NativeAbsenceRecord092, NativeAbsenceRecord>(old_hex),
+            "launch_outcomes" => {
+                upgraded_hex::<before::StoredLaunchOutcome092, m::StoredLaunchOutcome>(old_hex)
+            }
+            "launch_claim_attempts" => {
+                upgraded_hex::<before::LaunchClaimAttempt092, LaunchClaimAttempt>(old_hex)
+            }
+            "launches_without_panes" => {
+                upgraded_hex::<before::LaunchNoPaneRecord092, LaunchNoPaneRecord>(old_hex)
+            }
+            "native_absences" => {
+                upgraded_hex::<before::NativeAbsenceRecord092, NativeAbsenceRecord>(old_hex)
+            }
             "deliver_calls" => upgraded_hex::<before::DeliverCall092, m::DeliverCall>(old_hex),
-            "send_outcomes" => upgraded_hex::<before::StoredSendOutcome092, m::StoredSendOutcome>(old_hex),
+            "send_outcomes" => {
+                upgraded_hex::<before::StoredSendOutcome092, m::StoredSendOutcome>(old_hex)
+            }
             "send_calls" => upgraded_hex::<before::SendCall092, st::SendCall>(old_hex),
-            "logical_delivery_current" => upgraded_hex::<before::CurrentLogicalDelivery092, m::CurrentLogicalDelivery>(old_hex),
-            "logical_delivery_events" => upgraded_hex::<before::LogicalDeliveryEvent092, m::LogicalDeliveryEvent>(old_hex),
+            "logical_delivery_current" => upgraded_hex::<
+                before::CurrentLogicalDelivery092,
+                m::CurrentLogicalDelivery,
+            >(old_hex),
+            "logical_delivery_events" => {
+                upgraded_hex::<before::LogicalDeliveryEvent092, m::LogicalDeliveryEvent>(old_hex)
+            }
             _ => continue,
         };
         assert_eq!(
@@ -3254,7 +3466,12 @@ fn the_0_93_record_and_the_0_96_goldens_differ_in_exactly_the_declared_entries()
             &CHANGED_BYTES_096[..],
             "bytes",
         ),
-        (RECORD_DATOM_093, GOLDEN_DATOM, &CHANGED_TEXT_096[..], "text"),
+        (
+            RECORD_DATOM_093,
+            GOLDEN_DATOM,
+            &CHANGED_TEXT_096[..],
+            "text",
+        ),
     ] {
         let before = read_golden(record).expect("the record of 0.93 is kept");
         let now = read_golden(golden).expect("the 0.96 golden is recorded");
@@ -3263,10 +3480,20 @@ fn the_0_93_record_and_the_0_96_goldens_differ_in_exactly_the_declared_entries()
             .filter(|(name, value)| before.get(*name).is_some_and(|was| was != *value))
             .map(|(name, _)| name.clone())
             .collect();
-        assert_eq!(differing, names(declared), "the entries whose {what} differ");
-        let gone: Vec<&String> = before.keys().filter(|name| !now.contains_key(*name)).collect();
+        assert_eq!(
+            differing,
+            names(declared),
+            "the entries whose {what} differ"
+        );
+        let gone: Vec<&String> = before
+            .keys()
+            .filter(|name| !now.contains_key(*name))
+            .collect();
         assert!(gone.is_empty(), "entries gone from the {what}: {gone:?}");
-        let new: Vec<&String> = now.keys().filter(|name| !before.contains_key(*name)).collect();
+        let new: Vec<&String> = now
+            .keys()
+            .filter(|name| !before.contains_key(*name))
+            .collect();
         assert!(new.is_empty(), "entries new in the {what}: {new:?}");
     }
 }
@@ -3317,5 +3544,8 @@ fn every_row_of_the_two_families_upgrades_to_its_0_96_golden() {
         .filter(|name| name.starts_with("meta_"))
         .map(|name| (*name).to_owned())
         .collect();
-    assert_eq!(moved, declared_rows, "the rows whose bytes the upgrade changes");
+    assert_eq!(
+        moved, declared_rows,
+        "the rows whose bytes the upgrade changes"
+    );
 }

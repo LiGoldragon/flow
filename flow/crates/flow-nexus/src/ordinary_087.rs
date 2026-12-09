@@ -25,9 +25,9 @@
 //! pins the two texts to exactly that change, so a later change to either
 //! is seen before any payload is misread.
 
-use crate::incumbent_meta::translate_variants;
 use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
 use crate::retained_signal_types::project_ordinary_name_types;
+use crate::retained_signal_types::translate_variants;
 use rkyv::rancor::Error;
 use signal_flow as current;
 use signal_flow_087 as old;

@@ -437,6 +437,7 @@ mod tests {
     /// The text of a call as the current form fails to read it.
     fn current_form_error(text: &str) -> String {
         use datom_codec::{Actualizing, Potential};
+        use flow::expected_form::Refusable;
         let mut budget = super::Budget {
             remaining: 65_536,
             reader: protos::ReaderBudget::try_from(65_536).expect("a constant reader budget"),
@@ -446,7 +447,7 @@ mod tests {
         let error = Potential::<signal_flow::Input>::from(text.to_owned())
             .actualize(&mut budget)
             .expect_err("the current form does not read it");
-        format!("invalid Flow Input: {error:?}")
+        error.refusal(text)
     }
 
     #[test]
@@ -519,6 +520,53 @@ mod tests {
             };
             assert_eq!(error, current_form_error(text), "{text}");
         }
+    }
+
+    /// The line a refusal adds below the codec's error: the form expected there.
+    fn expected_line(text: &str) -> String {
+        let refusal = current_form_error(text);
+        refusal
+            .split_once("\nexpected ")
+            .unwrap_or_else(|| panic!("{refusal} names no form"))
+            .1
+            .to_owned()
+    }
+
+    #[test]
+    fn a_target_without_its_request_is_refused_with_the_form_of_the_send() {
+        let text = "Send.{ { Code FlowNexus wcvq } }";
+        assert_eq!(
+            current_form_error(text),
+            "invalid Flow Input: Error { layer: Composition, path: [1], kind: Arity { expected: 2, found: 1 } }\nexpected TargetedRequest.{ Target SendableRequest }"
+        );
+    }
+
+    #[test]
+    fn a_head_that_is_no_input_is_refused_with_the_inputs_listed() {
+        let text = "Sendd.{ x }";
+        let refusal = current_form_error(text);
+        assert!(
+            refusal.starts_with("invalid Flow Input: Error { layer: Composition, path: [], kind: Variant { expected: \"Input\", found: \"Sendd\" } }\nexpected Input.["),
+            "{refusal}"
+        );
+        assert!(refusal.matches('\n').count() > 10, "{refusal}");
+        assert!(refusal.contains("Send.TargetedRequest"), "{refusal}");
+    }
+
+    #[test]
+    fn a_result_missing_its_string_is_refused_with_the_form_of_the_result() {
+        assert_eq!(
+            expected_line("Send.{ { Mind core Sol } Result.{ ab12 } }"),
+            "Result.{ RequestId String }"
+        );
+    }
+
+    #[test]
+    fn a_word_in_the_place_of_an_integer_is_refused_with_the_declaration_of_that_place() {
+        assert_eq!(
+            expected_line("Send.{ { Mind core Sol } Task.{ soon «Review.» } }"),
+            "Minutes.Integer"
+        );
     }
 
     /// The fixture Nexus answers a greeting in the contract `C`, as Flow does.

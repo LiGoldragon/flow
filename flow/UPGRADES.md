@@ -1,3 +1,16 @@
+# Flow 0.97.1: the refusal of an invalid Flow Input names the form expected
+
+0oxe item 6. When a flow CLI request reads in no form (the current one, the
+0.95 form or the form before a message named no priority), the refusal keeps
+the codec's error and adds, on the next line, the Ethos form expected at the
+place the codec refused it: `Send.{ { Code FlowNexus wcvq } }` adds `expected
+TargetedRequest.{ Target SendableRequest }`, and a head that is no Input lists
+the Input variants. The form is found by walking the error's path along the
+input text and the declarations of `signal_flow::ETHOS` and
+`flow_ethos::ETHOS`, read only when a refusal is made. A text that is not
+Protos at all is refused with the codec's error alone. No contract, stored
+format or Nexus behaviour changes.
+
 # Flow 0.97.0: a faculty moves to another Address, an answer to the wrong kind of request is named, and a Task's reminder text is configuration
 
 A Result or Done naming a request of a kind it does not answer is refused

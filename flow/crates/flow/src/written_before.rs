@@ -8,6 +8,7 @@
 //! form, so it keeps its kind and is answered in its own contract.
 
 use crate::Invocation;
+use crate::expected_form::Refusable;
 use datom_codec::{Actualizing, Budget, Potential};
 use flow_ethos::OrdinarySocketPath;
 use signal_flow::Input;
@@ -42,7 +43,8 @@ pub enum ReadInput {
     WrittenBefore(signal_flow_079::Input),
 }
 
-/// All failing, the current form's error is answered.
+/// All failing, the current form's error is answered, with the form expected
+/// where it failed.
 pub trait ReadsFlowInput {
     fn flow_input(self, budget: &mut Budget) -> Result<ReadInput, String>;
 }
@@ -58,11 +60,11 @@ impl ReadsFlowInput for String {
                 .actualize(&mut ordinary_088_budget)
                 .map(ReadInput::Ordinary088)
                 .or_else(|_| {
-                    Potential::<signal_flow_079::Input>::from(self)
+                    Potential::<signal_flow_079::Input>::from(self.clone())
                         .actualize(&mut before_budget)
                         .map(ReadInput::WrittenBefore)
                 })
-                .map_err(|_| format!("invalid Flow Input: {current:?}")),
+                .map_err(|_| current.refusal(&self)),
         }
     }
 }

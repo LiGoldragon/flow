@@ -424,6 +424,34 @@ fn quaternary_field() -> Address {
     }
 }
 
+/// The Herdr placement is the session's name alone: `default`, Herdr's own
+/// default session, is accepted and placed; a name Herdr would not take is
+/// refused and changes nothing. The configured root is read by no code.
+#[test]
+fn configure_accepts_the_default_herdr_session_by_its_name_alone() {
+    use crate::herdr::HerdrTarget;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let mut default = ConfiguredStore::nexus(&fixture.defaults, &[TERRA, SOL, LUNA], 30);
+    default.herdr_session_name = signal_flow::HerdrSessionName("default".into());
+    default.herdr_config_root = meta_signal_flow::HerdrConfigRoot("relative/unread".into());
+    configures(&nexus, ConfigurationChange::Nexus(default.clone()));
+    assert!(matches!(
+        nexus.herdr.target.current().as_ref(),
+        HerdrTarget::Named(placed) if placed.session == "default"
+    ));
+    for refused in ["", "..", "a/b", "with space"] {
+        let mut invalid = default.clone();
+        invalid.herdr_session_name = signal_flow::HerdrSessionName(refused.into());
+        assert_eq!(
+            configure(&nexus, ConfigurationChange::Nexus(invalid)),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::StoreRefused),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(snapshot(&nexus).configured_nexus.0, default);
+}
+
 /// A Configure value applied to a running Nexus takes effect without a
 /// restart: the next launch reads the replaced Codex endpoints.
 #[test]

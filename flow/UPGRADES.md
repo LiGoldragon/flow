@@ -1,3 +1,49 @@
+# Flow 0.97.3: plain Herdr, the move into it, and a Restart's title
+
+Flow runs plain `herdr`, as its user does. Its one Herdr setting is the session
+it launches into, the Nexus's `herdr_session_name`, which may now be `default`,
+the session `herdr` opens by itself. Every Herdr call is
+`herdr --session <that session> …` in the Nexus's own environment: Flow sets no
+Herdr variable, writes no socket path, and reads no config root. The session's
+socket is the one `herdr session list --json` reports, held, and asked for again
+after a failed connection. A command naming another session is not run.
+
+Herdr 0.9.5 is required: its snapshot protocol 22 is read (20 and 21 are
+refused), and `agent_prompt_failed` or a stalled prompt is Uncertain, not a
+refusal before input.
+
+A Codex thread's endpoint pin is compared by its app-server's home and socket
+alone: a new client wrapper path moves no thread.
+
+A Restart moves a thread whose seat is in a session other than the configured
+one into the configured session, with the same native session and FlowId.
+Nothing of its old pane is read, since Herdr is not run on that session, so its
+old harness must be proven exited instead: for Claude, no live Claude process
+holding the session (Claude's own session records, each checked against the
+kernel) and any birth a restart recorded exited; for Codex, no live process
+whose arguments resume the thread. Not proven, the Restart is refused
+`ResumeRefused.ExitUnproven` and writes nothing. The old pane is not closed:
+the close owed to that session, no longer served, is settled, and its journal
+line is its record. A Claude thread whose exit was recorded while its session
+was out of reach (Exited, its Address Asleep with it as the last flow) is moved
+the same way; the one write that binds the resumed seat makes it Active and its
+Address Awake as it again, and its queue is then delivered. The move is meant
+to run after the old session's server has stopped.
+
+A Codex Restart names the resumed thread with the title a launch composes
+(`thread/name/set`), which its TUI shows as the tab's title, and labels the new
+workspace with it, before the TUI attaches. Refused, the new pane is abandoned
+as a resume that did not bind.
+
+A Claude Start that Herdr refused after its pane was made (its agent not ready)
+no longer fences its Address for good. ReleasePermaflow settles it once Herdr's
+own snapshot shows the recorded pane gone, a bare pane being closed first: the
+pane custody is orphaned, the launch reservation released, and the Address goes
+from Down.Starting to Down, so a new Start launches fresh. A pane that still
+shows its agent, or a snapshot that cannot be read, keeps the fence.
+
+No contract or stored format changes.
+
 # Flow 0.97.2: a Restart reloads a thread with its whole configured launch
 
 A Restart closes a thread's harness and reopens it in the same native session,

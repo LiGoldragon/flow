@@ -905,7 +905,7 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
         meta_signal_flow::Output::Unconfigured
     );
     let mut relative = configuration(home.path());
-    relative.herdr_config_root = meta_signal_flow::HerdrConfigRoot("relative/herdr-root".into());
+    relative.herdr_session_name = signal_flow::HerdrSessionName("not/a-session".into());
     assert!(matches!(
         meta_call(
             &place,
@@ -918,7 +918,7 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
     assert_eq!(
         meta_call(&place, &meta_signal_flow::Input::Configuration),
         meta_signal_flow::Output::Unconfigured,
-        "a relative Herdr root cannot become the initial configuration",
+        "an invalid Herdr session cannot become the initial configuration",
     );
     assert_eq!(
         meta_call(
@@ -932,7 +932,7 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
         ))
     );
     let mut relative = configuration(home.path());
-    relative.herdr_config_root = meta_signal_flow::HerdrConfigRoot("relative/replacement".into());
+    relative.herdr_session_name = signal_flow::HerdrSessionName("..".into());
     assert!(
         matches!(
             meta_call(
@@ -943,7 +943,7 @@ fn a_new_memory_starts_unconfigured_and_is_configured_over_the_meta_socket() {
             ),
             meta_signal_flow::Output::ConfigureRefused(_)
         ),
-        "an invalid replacement may not disturb the configured root"
+        "an invalid replacement may not disturb the configured session"
     );
     let meta_signal_flow::Output::Configuration(now) =
         meta_call(&place, &meta_signal_flow::Input::Configuration)

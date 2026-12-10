@@ -92,7 +92,7 @@ fn herdr_shows(fixture: &NexusFixture, panes: &[ShownPane]) -> PathBuf {
         "id": "cli:api:snapshot",
         "result": {"snapshot": {
             "agents": panes.iter().map(|pane| pane.agent.clone()).collect::<Vec<_>>(),
-            "protocol": 20, "version": "0.8.2",
+            "protocol": 22, "version": "0.9.5",
         }, "type": "session_snapshot"}
     });
     let mut labels = String::new();

@@ -3245,9 +3245,8 @@ impl AppliesConfiguration for RunningNexus {
                 .configure_readiness_lines(now.configured_readiness_lines.0);
         }
         if before.is_none_or(|before| {
-            before.configured_nexus.0.herdr_config_root != now.configured_nexus.0.herdr_config_root
-                || before.configured_nexus.0.herdr_session_name
-                    != now.configured_nexus.0.herdr_session_name
+            before.configured_nexus.0.herdr_session_name
+                != now.configured_nexus.0.herdr_session_name
         }) {
             use herdr::PlacesHerdr;
             self.herdr.place_herdr(configured.herdr_target.clone());
@@ -6047,7 +6046,7 @@ printf 'cccccc\n'
     fn herdr_world(fixture: &NexusFixture, agents: Vec<serde_json::Value>, pid: u32) {
         let snapshot = serde_json::json!({
             "id":"cli:api:snapshot",
-            "result":{"snapshot":{"agents":agents,"protocol":20,"version":"0.8.2"},
+            "result":{"snapshot":{"agents":agents,"protocol":22,"version":"0.9.5"},
             "type":"session_snapshot"}
         });
         FixtureExecutable {
@@ -6649,8 +6648,8 @@ printf 'cccccc\n'
                     "snapshot":{
                         "agents":agents,
                         "panes":panes,
-                        "protocol":20,
-                        "version":"0.8.2"
+                        "protocol":22,
+                        "version":"0.9.5"
                     },
                     "type":"session_snapshot"
                 }
@@ -6673,7 +6672,7 @@ printf 'cccccc\n'
         ) -> PathBuf {
             let snapshot = serde_json::json!({
                 "id":"cli:api:snapshot",
-                "result":{"snapshot":{"agents":agents.clone(),"protocol":20,"version":"0.8.2"},
+                "result":{"snapshot":{"agents":agents.clone(),"protocol":22,"version":"0.9.5"},
                 "type":"session_snapshot"}
             });
             let log = self.directory.path().join("herdr-operations.log");
@@ -7283,7 +7282,7 @@ printf 'cccccc\n'
             "result":{"snapshot":{
                 "agents":[],
                 "panes":[{"pane_id":launch.pane.herdr_pane_id.0,"terminal_id":launch.pane.herdr_terminal_id.0}],
-                "protocol":20,"version":"0.8.2"},
+                "protocol":22,"version":"0.9.5"},
             "type":"session_snapshot"}
         });
         let log = fixture.directory.path().join("bare-pane.log");
@@ -7379,7 +7378,6 @@ printf 'cccccc\n'
             "agent_not_ready",
             "agent_target_ambiguous",
             "empty_agent_prompt",
-            "agent_prompt_failed",
         ] {
             let fixture = NexusFixture::new();
             let operation_log = fixture.accept_pane_operations(
@@ -7404,6 +7402,7 @@ printf 'cccccc\n'
     fn typed_prompt_whose_reaction_is_unobserved_is_uncertain_once() {
         for failure in [
             "agent_prompt_stalled",
+            "agent_prompt_failed",
             "timeout",
             "agent_not_running",
             "unlisted",
@@ -9791,7 +9790,7 @@ printf 'cccccc\n'
             }}});
             let snapshot = serde_json::json!({
                 "id":"cli:api:snapshot",
-                "result":{"snapshot":{"agents":agents.clone(),"protocol":20,"version":"0.8.2"},
+                "result":{"snapshot":{"agents":agents.clone(),"protocol":22,"version":"0.9.5"},
                 "type":"session_snapshot"}
             });
             let body = format!(
@@ -10408,7 +10407,7 @@ printf 'cccccc\n'
             let mut agent = pane_row.clone();
             agent["name"] = serde_json::json!(pane.herdr_agent_name.0);
             let snapshot = serde_json::json!({
-                "version":"0.8.2","protocol":20,"focused_workspace_id":workspace,
+                "version":"0.9.5","protocol":22,"focused_workspace_id":workspace,
                 "focused_tab_id":tab,"focused_pane_id":pane_id,
                 "workspaces":[{"workspace_id":workspace,"number":1,"label":"fixture",
                     "focused":true,"pane_count":1,"tab_count":1,"active_tab_id":tab,"agent_status":"idle"}],

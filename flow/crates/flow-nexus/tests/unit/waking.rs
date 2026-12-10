@@ -1816,7 +1816,7 @@ fn launched_claude_ended_by_with(
         path: fixture.snapshot_program.clone(),
     }
     .install(&format!(
-        "#!/bin/sh\n{sessions}\nprintf '%s\\n' \"$*\" >> '{calls}'\ncase \"$*\" in\n  *\"api snapshot\"*) printf '%s\\n' '{{\"id\":\"cli:api:snapshot\",\"result\":{{\"snapshot\":{{\"agents\":[],\"protocol\":20,\"version\":\"0.8.2\"}},\"type\":\"session_snapshot\"}}}}' ;;\n  *\"pane close\"*) printf '%s\\n' '{{\"result\":{{}}}}' ;;\n  *) exit 64 ;;\nesac\n",
+        "#!/bin/sh\n{sessions}\nprintf '%s\\n' \"$*\" >> '{calls}'\ncase \"$*\" in\n  *\"api snapshot\"*) printf '%s\\n' '{{\"id\":\"cli:api:snapshot\",\"result\":{{\"snapshot\":{{\"agents\":[],\"protocol\":22,\"version\":\"0.9.5\"}},\"type\":\"session_snapshot\"}}}}' ;;\n  *\"pane close\"*) printf '%s\\n' '{{\"result\":{{}}}}' ;;\n  *) exit 64 ;;\nesac\n",
         sessions = fixture.session_listing(),
         calls = calls.display(),
     ));
@@ -3943,7 +3943,7 @@ bare_snapshot() {{
     panes=$(printf '{{"pane_id":"%s","terminal_id":"%s","workspace_id":"w%s","tab_id":"%s","focused":true,"agent_status":"unknown","revision":1}}' "$pane" "$term" "$ws" "$tab")
     layouts=$(printf '{{"workspace_id":"w%s","tab_id":"%s","zoomed":false,"area":%s,"focused_pane_id":"%s","panes":[{{"pane_id":"%s","focused":true,"rect":%s}}],"splits":[]}}' "$ws" "$tab" "$rect" "$pane" "$pane" "$rect")
   fi
-  printf '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{%s"version":"0.8.2","protocol":20,"workspaces":[%s],"tabs":[%s],"panes":[%s],"layouts":[%s],"agents":[]}}}}}}\n' "$focus" "$workspaces" "$tabs" "$panes" "$layouts"
+  printf '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{%s"version":"0.9.5","protocol":22,"workspaces":[%s],"tabs":[%s],"panes":[%s],"layouts":[%s],"agents":[]}}}}}}\n' "$focus" "$workspaces" "$tabs" "$panes" "$layouts"
 }}
 # A process's end, awaited on its pidfd (util-linux waitpid): one already
 # ended, a zombie included, is not waited for.
@@ -4054,7 +4054,7 @@ case "$*" in
       fi
     fi
     if [ -f "$S/bare-inventory-full" ]; then bare_snapshot; exit 0; fi
-    if [ -f "$S/restart-world" ]; then printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"panes":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$(agents)" "$(panes)"; else a=; [ -f "$S/harness" ] && a=$(agent); printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"protocol":20,"version":"0.8.2"}},"type":"session_snapshot"}}}}\n' "$a"; fi ;;
+    if [ -f "$S/restart-world" ]; then printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"panes":[%s],"protocol":22,"version":"0.9.5"}},"type":"session_snapshot"}}}}\n' "$(agents)" "$(panes)"; else a=; [ -f "$S/harness" ] && a=$(agent); printf '{{"id":"cli:api:snapshot","result":{{"snapshot":{{"agents":[%s],"protocol":22,"version":"0.9.5"}},"type":"session_snapshot"}}}}\n' "$a"; fi ;;
   *"pane rename "*) printf '%s' "$6" > "$S/label"; printf '%s\n' '{{"result":{{}}}}' ;;
   *"pane report-metadata "*) printf '%s' "$9" > "$S/display-agent"; printf '%s\n' '{{"result":{{}}}}' ;;
   *"pane get "*) printf '{{"result":{{"pane":{{"pane_id":"%s","terminal_id":"%s","label":"%s","display_agent":"%s"}}}}}}\n' "$pane" "$term" "$(cat "$S/label")" "$(cat "$S/display-agent")" ;;
@@ -6154,7 +6154,7 @@ fn bare_inventory_wire(
         "focused_tab_id":focus["tab_id"],
         "focused_pane_id":focus["pane_id"],
         "workspaces":workspaces, "tabs":tabs, "layouts":layouts,
-        "protocol":20, "version":"0.8.2"
+        "protocol":22, "version":"0.9.5"
     });
     match shape {
         Some(PaneField(field, malformed)) => break_field(&mut panes[0], field, malformed),
@@ -8026,7 +8026,7 @@ case "$3 $4" in
     agents=$(cat "$D/agents")
     panes='[{"pane_id":"w7:p1","terminal_id":"term-fresh"}]'
     if [ -f "$D/pane-closed" ]; then agents='[]'; panes='[]'; fi
-    printf '{"id":"cli:api:snapshot","result":{"snapshot":{"agents":%s,"panes":%s,"protocol":20,"version":"0.8.2"},"type":"session_snapshot"}}\n' "$agents" "$panes" ;;
+    printf '{"id":"cli:api:snapshot","result":{"snapshot":{"agents":%s,"panes":%s,"protocol":22,"version":"0.9.5"},"type":"session_snapshot"}}\n' "$agents" "$panes" ;;
   "pane process-info") printf '{"result":{"process_info":{"pane_id":"%s","foreground_processes":[{"pid":%s}]}}}\n' "$6" "$(cat "$D/pid")" ;;
   "pane close") : > "$D/pane-closed"; printf '%s\n' '{"result":{}}' ;;
   *) exit 64 ;;
@@ -8256,7 +8256,7 @@ fn an_interrupted_launch_whose_cleanup_fails_is_settled_and_its_cleanup_resumed(
         path: fixture.snapshot_program.clone(),
     }
     .install(&format!(
-        "#!/bin/sh\n{}\ncase \"$3 $4\" in\n  \"api snapshot\") printf '%s\\n' '{{\"id\":\"cli:api:snapshot\",\"result\":{{\"snapshot\":{{\"agents\":[],\"panes\":[],\"protocol\":20,\"version\":\"0.8.2\"}},\"type\":\"session_snapshot\"}}}}' ;;\n  *) exit 64 ;;\nesac\n",
+        "#!/bin/sh\n{}\ncase \"$3 $4\" in\n  \"api snapshot\") printf '%s\\n' '{{\"id\":\"cli:api:snapshot\",\"result\":{{\"snapshot\":{{\"agents\":[],\"panes\":[],\"protocol\":22,\"version\":\"0.9.5\"}},\"type\":\"session_snapshot\"}}}}' ;;\n  *) exit 64 ;;\nesac\n",
         fixture.session_listing()
     ));
     fixture.nexus.reconcile_interrupted_launches();

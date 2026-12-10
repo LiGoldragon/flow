@@ -493,13 +493,7 @@ impl PlacesRehearsedSession for NexusFixture {
         use crate::herdr::{HerdrTarget, NamedHerdr, PlacesHerdr};
         use crate::launching::NamesLaunchSession;
         let session = self.nexus.launch_session().unwrap();
-        let root = self.directory.path().join("dedicated");
         self.nexus.herdr.place_herdr(HerdrTarget::Named(NamedHerdr {
-            socket: root
-                .join("herdr/sessions")
-                .join(&session.0)
-                .join("herdr.sock"),
-            root,
             session: session.0.clone(),
         }));
         session

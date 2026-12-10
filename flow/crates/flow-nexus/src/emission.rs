@@ -383,17 +383,11 @@ impl SpeaksHarness for ClaudeSessionStart {
     }
 }
 
-/// One prepared Herdr child, shared by both execution paths and rehearsal.
+/// One prepared Herdr child, shared by both execution paths and rehearsal:
+/// `herdr --session <name> <words>` run in the Nexus's own environment.
 struct PreparedHerdrCommand {
     words: Vec<String>,
-    root: Option<std::path::PathBuf>,
 }
-
-const HERDR_ROUTE_OVERRIDES: [&str; 3] = [
-    "HERDR_SESSION",
-    "HERDR_SOCKET_PATH",
-    "HERDR_CLIENT_SOCKET_PATH",
-];
 
 trait PreparesHerdrCommand {
     fn prepare_herdr(&self, command: &HerdrCommand) -> Result<PreparedHerdrCommand, String>;
@@ -404,7 +398,7 @@ impl PreparesHerdrCommand for HerdrCli {
         use crate::herdr::HerdrTarget;
         use crate::live::HoldsLiveValue;
         let arguments = command.herdr_words();
-        let root = match self.target.current().as_ref() {
+        match self.target.current().as_ref() {
             HerdrTarget::Unconfigured => return Err("Herdr placement is unconfigured".into()),
             HerdrTarget::Named(route) => {
                 if let HerdrCommand::InSession(addressed) = command {
@@ -424,15 +418,14 @@ impl PreparesHerdrCommand for HerdrCli {
                         return Err("Herdr command carries a second route selector".into());
                     }
                 }
-                Some(route.root.clone())
             }
             #[cfg(test)]
-            HerdrTarget::Fixture => None,
-        };
+            HerdrTarget::Fixture => {}
+        }
         let words = std::iter::once(self.executable.to_string_lossy().into_owned())
             .chain(arguments)
             .collect();
-        Ok(PreparedHerdrCommand { words, root })
+        Ok(PreparedHerdrCommand { words })
     }
 }
 
@@ -445,26 +438,11 @@ impl BuildsHerdrChild for PreparedHerdrCommand {
     fn child(&self) -> Command {
         let mut child = Command::new(&self.words[0]);
         child.args(&self.words[1..]);
-        if let Some(root) = &self.root {
-            child.env("XDG_CONFIG_HOME", root);
-            for key in HERDR_ROUTE_OVERRIDES {
-                child.env_remove(key);
-            }
-        }
         child
     }
 
     fn rendered_words(self) -> Vec<String> {
-        let Some(root) = self.root else {
-            return self.words;
-        };
-        let mut prefix = vec!["env".into()];
-        for key in HERDR_ROUTE_OVERRIDES {
-            prefix.extend(["-u".into(), key.into()]);
-        }
-        prefix.push(format!("XDG_CONFIG_HOME={}", root.display()));
-        prefix.extend(self.words);
-        prefix
+        self.words
     }
 }
 
@@ -925,9 +903,18 @@ impl ExchangesHerdrSocketLine for HerdrSocketCall {
         if line.len() > crate::composition::HERDR_REQUEST_LINE_LIMIT {
             return Err("Herdr prompt request exceeds its line limit".into());
         }
+        use crate::herdr::PlacesHerdr;
         let socket = herdr.herdr_session_socket(&self.herdr_session_name.0)?;
-        let mut stream = std::os::unix::net::UnixStream::connect(&socket)
-            .map_err(|error| format!("Herdr socket unreachable: {error}"))?;
+        let mut stream = match std::os::unix::net::UnixStream::connect(&socket) {
+            Ok(stream) => stream,
+            Err(_) => {
+                // The held socket may be stale: Herdr is asked for it again.
+                herdr.forget_socket(&self.herdr_session_name.0);
+                let socket = herdr.herdr_session_socket(&self.herdr_session_name.0)?;
+                std::os::unix::net::UnixStream::connect(&socket)
+                    .map_err(|error| format!("Herdr socket unreachable: {error}"))?
+            }
+        };
         // How long Herdr is given to answer one socket request, as Configure
         // declares it now.
         let reply_wait = herdr.step_waits.current().herdr_reply.duration();
@@ -987,78 +974,137 @@ mod named_herdr_tests {
     use crate::herdr::{ConfiguresHerdrCli, HerdrTarget, NamedHerdr, PlacesHerdr};
     use crate::observation_lifetime::CancelsObservation;
     use crate::observe_agent::LocatesHerdrSession;
-    use std::ffi::OsStr;
-    use std::path::Path;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+
+    /// A `herdr` that counts each call and lists two sessions.
+    fn listing_herdr(directory: &Path) -> PathBuf {
+        let executable = directory.join("herdr");
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\necho x >> {count}\nprintf '%s' '{listing}'\n",
+                count = directory.join("listed").display(),
+                listing = r#"{"sessions":[{"name":"default","default":true,"running":true,"socket_path":"/herdr/herdr.sock","session_dir":"/herdr"},{"name":"old","default":false,"running":true,"socket_path":"/herdr/sessions/old/herdr.sock","session_dir":"/herdr/sessions/old"}]}"#
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        executable
+    }
+
+    fn configured(client: &HerdrCli, session: &str) {
+        client.place_herdr(HerdrTarget::Named(NamedHerdr {
+            session: session.into(),
+        }));
+    }
 
     #[test]
-    fn configured_herdr_pins_commands_and_observation_to_one_root() {
+    fn herdr_runs_plain_in_the_nexus_environment_for_the_configured_session() {
         let fixture = tempfile::tempdir().unwrap();
         let client = HerdrCli::at("/fixture/bin/herdr".into(), fixture.path().join("flows"));
-        let root = fixture.path().join("dedicated");
-        let socket = root.join("herdr/sessions/new-seat/herdr.sock");
-        client.place_herdr(HerdrTarget::Named(NamedHerdr {
-            root: root.clone(),
-            session: "new-seat".into(),
-            socket: socket.clone(),
-        }));
-        let session = signal_flow::HerdrSessionName("new-seat".into());
-        let snapshot = HerdrCommand::in_session(&session, HerdrSessionCommand::Snapshot);
-        for command in [&snapshot, &HerdrCommand::ListSessions] {
-            let child = client.prepare_herdr(command).unwrap().child();
-            let mut env = child
-                .get_envs()
-                .collect::<std::collections::BTreeMap<_, _>>();
-            assert_eq!(
-                env.remove(OsStr::new("XDG_CONFIG_HOME")),
-                Some(Some(root.as_os_str()))
-            );
-            for name in HERDR_ROUTE_OVERRIDES {
-                assert_eq!(env.remove(OsStr::new(name)), Some(None));
-            }
-            assert!(
-                env.is_empty(),
-                "unrelated child environment is not rewritten"
-            );
-        }
-        let command = client.command_line(&snapshot).unwrap();
+        configured(&client, "default");
+        let launch = signal_flow::HerdrSessionName("default".into());
+        let snapshot = HerdrCommand::in_session(&launch, HerdrSessionCommand::Snapshot);
         assert_eq!(
-            &command[command.len() - 5..],
+            client.command_line(&snapshot).unwrap(),
             [
                 "/fixture/bin/herdr",
                 "--session",
-                "new-seat",
+                "default",
                 "api",
                 "snapshot"
             ]
         );
-        assert_eq!(client.session_socket("new-seat"), Some(socket.clone()));
-        assert_eq!(client.session_socket("old-seat"), None);
-        let stop =
-            crate::observation_lifetime::ObservationCancellation::open(Default::default()).unwrap();
         assert_eq!(
-            client.session_socket_until("new-seat", &stop).unwrap(),
-            Some(socket)
+            client.command_line(&HerdrCommand::ListSessions).unwrap(),
+            ["/fixture/bin/herdr", "session", "list", "--json"]
         );
-        assert_eq!(
-            client.session_socket_until("old-seat", &stop).unwrap(),
-            None
-        );
-
-        let old = signal_flow::HerdrSessionName("old-seat".into());
-        let snapshot_old = HerdrCommand::in_session(&old, HerdrSessionCommand::Snapshot);
-        assert!(matches!(
-            snapshot_old.emit(&client),
-            ProcessReply::Unstarted(_)
-        ));
+        for command in [&snapshot, &HerdrCommand::ListSessions] {
+            let child = client.prepare_herdr(command).unwrap().child();
+            assert_eq!(
+                child.get_envs().count(),
+                0,
+                "the child's environment is the Nexus's own"
+            );
+            let words = client.command_line(command).unwrap();
+            assert!(
+                words.iter().all(|word| word != "env"
+                    && !word.contains("XDG_CONFIG_HOME")
+                    && !word.contains("HERDR_")),
+                "{words:?}"
+            );
+        }
         let rename = HerdrSessionCommand::RenamePane(crate::generated::emission::RenamePane_Data {
             herdr_pane_id: signal_flow::HerdrPaneId("pane".into()),
-            label: crate::generated::emission::Label("--session=old-seat".into()),
+            label: crate::generated::emission::Label("--session=old".into()),
         });
         assert!(
             client
-                .prepare_herdr(&HerdrCommand::in_session(&session, rename))
-                .is_err()
+                .prepare_herdr(&HerdrCommand::in_session(&launch, rename))
+                .is_err(),
+            "a second route selector is refused"
         );
         assert_eq!(client.executable, Path::new("/fixture/bin/herdr"));
+    }
+
+    #[test]
+    fn a_command_about_another_session_is_refused_and_nothing_is_run() {
+        let fixture = tempfile::tempdir().unwrap();
+        let client = HerdrCli::at(listing_herdr(fixture.path()), fixture.path().join("flows"));
+        configured(&client, "default");
+        let old = signal_flow::HerdrSessionName("old".into());
+        let snapshot = HerdrCommand::in_session(&old, HerdrSessionCommand::Snapshot);
+        assert!(client.command_line(&snapshot).is_err());
+        assert!(matches!(snapshot.emit(&client), ProcessReply::Unstarted(_)));
+        assert!(
+            !fixture.path().join("listed").exists(),
+            "no Herdr call was made"
+        );
+    }
+
+    #[test]
+    fn the_configured_sessions_socket_is_the_one_herdr_lists_held_until_missing() {
+        let fixture = tempfile::tempdir().unwrap();
+        let client = HerdrCli::at(listing_herdr(fixture.path()), fixture.path().join("flows"));
+        configured(&client, "default");
+        let counted = || {
+            std::fs::read_to_string(fixture.path().join("listed"))
+                .map(|text| text.lines().count())
+                .unwrap_or(0)
+        };
+        assert_eq!(
+            client.configured_socket("default"),
+            Some(PathBuf::from("/herdr/herdr.sock"))
+        );
+        assert_eq!(counted(), 1);
+        assert_eq!(
+            client.configured_socket("default"),
+            Some(PathBuf::from("/herdr/herdr.sock"))
+        );
+        assert_eq!(counted(), 1, "the held socket is not asked for again");
+        assert_eq!(
+            client.configured_socket("old"),
+            None,
+            "a session other than the configured one has no socket"
+        );
+        assert_eq!(counted(), 1);
+        client.forget_socket("default");
+        assert!(client.configured_socket("default").is_some());
+        assert_eq!(counted(), 2);
+        let stop =
+            crate::observation_lifetime::ObservationCancellation::open(Default::default()).unwrap();
+        assert_eq!(
+            client.session_socket_until("default", &stop).unwrap(),
+            Some(PathBuf::from("/herdr/herdr.sock"))
+        );
+        assert_eq!(client.session_socket_until("old", &stop).unwrap(), None);
+        assert_eq!(
+            client.session_socket("default"),
+            Some(PathBuf::from("/herdr/herdr.sock"))
+        );
+        assert_eq!(client.session_socket("old"), None);
+        assert_eq!(counted(), 2);
+        assert!(stop.cause().is_none());
     }
 }

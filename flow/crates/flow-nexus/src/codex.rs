@@ -317,9 +317,12 @@ pub enum CodexPlacement {
 }
 
 /// The endpoint a launch was pinned to, as its server slot held it then: the
-/// slot, the app-server's binary, its home and its control socket. A thread
-/// is reached there or not at all: a slot whose endpoint has changed since
-/// never carries the thread to another app-server.
+/// slot, its home and its control socket, which identify the app-server, and
+/// the client binary it was launched with. A thread is reached there or not
+/// at all: a slot whose app-server has changed since never carries the thread
+/// to another. The client path is only the binary Flow runs as a client; it
+/// is read from the configured endpoint wherever it is used, never from the
+/// pin, so a new wrapper path for the same app-server moves no thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinnedCodexEndpoint {
     pub server: CodexServer,
@@ -330,16 +333,15 @@ pub struct PinnedCodexEndpoint {
 
 /// An endpoint pin that tells whether the slot's endpoint is still its own.
 pub trait HoldsCodexEndpoint {
-    /// Whether the slot's endpoint now is the one pinned. Its model list is
-    /// not part of it: a model added or removed moves no thread.
+    /// Whether the slot's app-server now is the one pinned: its home and its
+    /// socket. Its client path and model list are not part of it: a new
+    /// wrapper or a model added or removed moves no thread.
     fn holds(&self, endpoint: &CodexEndpoint) -> bool;
 }
 
 impl HoldsCodexEndpoint for PinnedCodexEndpoint {
     fn holds(&self, endpoint: &CodexEndpoint) -> bool {
-        self.client_path == endpoint.client_path
-            && self.home == endpoint.home
-            && self.socket == endpoint.socket
+        self.home == endpoint.home && self.socket == endpoint.socket
     }
 }
 
@@ -3146,12 +3148,9 @@ mod tests {
     /// thread is refused, never carried to the new one.
     #[test]
     fn a_pinned_thread_is_refused_when_its_slot_names_another_endpoint() {
-        let moves: [fn(&mut CodexEndpoint); 3] = [
+        let moves: [fn(&mut CodexEndpoint); 2] = [
             |endpoint: &mut CodexEndpoint| endpoint.socket = "/run/other-codex.sock".into(),
             |endpoint: &mut CodexEndpoint| endpoint.home = PathBuf::from("/other/codex-home"),
-            |endpoint: &mut CodexEndpoint| {
-                endpoint.client_path = PathBuf::from("/profile/bin/other-codex")
-            },
         ];
         for moved in moves {
             let mut endpoints = endpoints();
@@ -3170,6 +3169,39 @@ mod tests {
                 )))
             ));
         }
+    }
+
+    /// A new wrapper store path for the same app-server moves no thread, and
+    /// the adapter runs the configured client, not the pinned one.
+    #[test]
+    fn a_pin_differing_only_in_client_path_holds() {
+        let mut endpoints = endpoints();
+        let pinned = pinned_to(&endpoints, CodexServer::Second);
+        endpoints.next.client_path = PathBuf::from("/profile/bin/other-codex");
+        let CodexPlacement::Pinned(pin) = &pinned else {
+            unreachable!()
+        };
+        assert!(pin.holds(&endpoints.next));
+        assert_eq!(
+            endpoints
+                .endpoint_for(&pinned, "gpt-6-luna")
+                .unwrap()
+                .client_path,
+            PathBuf::from("/profile/bin/other-codex")
+        );
+        assert_eq!(
+            endpoints
+                .adapter_for(&pinned, "gpt-6-luna")
+                .unwrap()
+                .executable,
+            PathBuf::from("/profile/bin/other-codex")
+        );
+        let mut elsewhere = endpoints.next.clone();
+        elsewhere.socket = "/run/other-codex.sock".into();
+        assert!(!pin.holds(&elsewhere));
+        let mut elsewhere = endpoints.next.clone();
+        elsewhere.home = PathBuf::from("/other/codex-home");
+        assert!(!pin.holds(&elsewhere));
     }
 
     #[test]

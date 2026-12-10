@@ -612,10 +612,10 @@ printf '%s
 ' "$*" >> '{}'
 case "$*" in
   *"api snapshot"*) if [ -f '{}' ]; then
-    printf '%s\n' '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{"agents":[],"panes":[],"workspaces":[],"tabs":[],"layouts":[],"protocol":20,"version":"0.8.2"}}}}}}'
+    printf '%s\n' '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{"agents":[],"panes":[],"workspaces":[],"tabs":[],"layouts":[],"protocol":22,"version":"0.9.5"}}}}}}'
     exit 0
   fi
-  printf '%s\n' '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{"agents":[{{}}],"panes":[{{}}],"workspaces":[],"tabs":[],"layouts":[],"protocol":20,"version":"0.8.2"}}}}}}'
+  printf '%s\n' '{{"id":"cli:api:snapshot","result":{{"type":"session_snapshot","snapshot":{{"agents":[{{}}],"panes":[{{}}],"workspaces":[],"tabs":[],"layouts":[],"protocol":22,"version":"0.9.5"}}}}}}'
   exit 0 ;;
 esac
 exit 1

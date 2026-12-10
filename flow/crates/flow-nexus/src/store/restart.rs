@@ -100,7 +100,9 @@ pub(crate) trait RecordsRestarts {
     /// Writes the record whole, as its phase now stands.
     fn record_restart(&self, record: RestartRecord) -> Result<(), StoreError>;
     /// Binds the resumed seat in one write: the flow's route becomes the
-    /// birth's, the birth is kept, and the restart record is removed. False,
+    /// birth's, the birth is kept, and the restart record is removed. A
+    /// moved seat whose exit left it Exited, its Address Asleep with it as
+    /// the last flow, is Active and Awake again in the same write. False,
     /// writing nothing, unless the record is Spawning in the birth's pane
     /// or an earlier observer left that exact pane Interrupted.
     fn rebind_restarted(
@@ -232,6 +234,7 @@ impl RecordsRestarts for FlowStore {
             }
             None => commit,
         };
+        let commit = self.revived(&record, commit)?;
         let commit = match self.herdr_route(&birth.flow_id.0)? {
             Some(_) => commit.mutate(self.herdr_routes, route),
             None => commit.assert(self.herdr_routes, route),
@@ -266,6 +269,47 @@ impl RecordsRestarts for FlowStore {
         Ok(match self.restart_record(flow_id)? {
             Some(_) => commit.retract(self.restarts, RecordKey::new(flow_id)),
             None => commit,
+        })
+    }
+}
+
+/// The seat a moved restart binds, Active and Awake again.
+trait RevivesMovedSeat {
+    /// Stages, into `commit`, the flow's lifecycle Active when its exit was
+    /// recorded, and its Address Awake as it when the Address sleeps with it
+    /// as its last flow; anything else is left as it stands.
+    fn revived(
+        &self,
+        record: &RestartRecord,
+        commit: AtomicCommit,
+    ) -> Result<AtomicCommit, StoreError>;
+}
+
+impl RevivesMovedSeat for FlowStore {
+    fn revived(
+        &self,
+        record: &RestartRecord,
+        commit: AtomicCommit,
+    ) -> Result<AtomicCommit, StoreError> {
+        use super::{ManagesMetaflowState, MetaflowState, StoredMetaflow};
+        use signal_flow::FlowLifecycle;
+        let commit = match self.flow(&record.flow_id.0)? {
+            Some(mut flow) if flow.flow_lifecycle == FlowLifecycle::Exited => {
+                flow.flow_lifecycle = FlowLifecycle::Active;
+                commit.mutate(self.flows, flow)
+            }
+            _ => commit,
+        };
+        Ok(match self.stored_metaflow(&record.address)? {
+            Some(StoredMetaflow { mut metaflow })
+                if metaflow.state == MetaflowState::Asleep
+                    && metaflow.past.0.last() == Some(&record.flow_id) =>
+            {
+                metaflow.past.0.retain(|past| past != &record.flow_id);
+                metaflow.state = MetaflowState::Awake(record.flow_id.clone());
+                commit.mutate(self.metaflows, StoredMetaflow { metaflow })
+            }
+            _ => commit,
         })
     }
 }

@@ -212,6 +212,20 @@ pub(super) trait ConfirmsDownStart {
     ) -> Result<AtomicCommit, StoreError>;
 }
 
+/// A refused Claude launch whose harness start was requested and which
+/// never bound a native session.
+pub(crate) trait ReadsRefusedClaudePanes {
+    /// The pane custody of an unbound launch refused after its harness start
+    /// was requested, with no native-absence or no-pane proof recorded.
+    fn refused_claude_pane(
+        &self,
+        request: &LaunchRequestId,
+    ) -> Result<Option<crate::generated::memory::StoredLaunchPane>, StoreError>;
+    /// That pane custody once Flow has orphaned it.
+    fn completed_orphaned_claude_pane(&self, request: &LaunchRequestId)
+    -> Result<bool, StoreError>;
+}
+
 pub(super) trait ChecksDownCustody {
     fn implicit_start_at(&self, address: &Address)
     -> Result<Option<ImplicitDownStart>, StoreError>;
@@ -300,6 +314,7 @@ impl ChecksDownCustody for FlowStore {
                         && self.pre_intent_claim_accounted(&attempt, outcome.as_ref())?)
                         || self.completed_native_absence(request)?
                         || self.completed_launch_no_pane(request)?
+                        || self.completed_orphaned_claude_pane(request)?
                 }
             })
     }
@@ -337,6 +352,63 @@ impl ChecksDownCustody for FlowStore {
         } else {
             commit.assert(self.flow_transitions, flow)
         })
+    }
+}
+
+impl ReadsRefusedClaudePanes for FlowStore {
+    fn refused_claude_pane(
+        &self,
+        request: &LaunchRequestId,
+    ) -> Result<Option<crate::generated::memory::StoredLaunchPane>, StoreError> {
+        use super::created_pane::ReadsCreatedLaunchPane;
+        use super::opened_thread::RecordsOpenedThreads;
+        let Some(attempt) = self.launch_attempt(&request.0)? else {
+            return Ok(None);
+        };
+        let refused = matches!(
+            self.launch_outcome(&request.0)?,
+            Some(
+                LaunchOutcome::StartRejected(_)
+                    | LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
+                        _
+                    ))
+            )
+        );
+        let claude = attempt
+            .native_launch_intent_option
+            .as_ref()
+            .is_some_and(|intent| {
+                intent.launch_request_id == *request
+                    && intent.harness_kind == signal_flow::HarnessKind::Claude
+            });
+        if !refused
+            || !claude
+            || attempt.launch_request_id != *request
+            || attempt.launch_profile.launch_request_id != *request
+            || attempt.launch_attempt_phase
+                != signal_flow::LaunchAttemptPhase::NativeLaunchIntentRecorded
+            || attempt.native_launch_binding_option.is_some()
+            || attempt.registration_acknowledgement_option.is_some()
+            || attempt.prompt_delivery_intent_option.is_some()
+            || attempt.prompt_delivery_result_option.is_some()
+            || self.opened_thread(&request.0)?.is_some()
+            || self.native_absence(request)?.is_some()
+            || self.launch_no_pane(request)?.is_some()
+        {
+            return Ok(None);
+        }
+        Ok(self
+            .launch_pane_custody(&request.0)?
+            .filter(|pane| pane.harness_start_requested.0))
+    }
+
+    fn completed_orphaned_claude_pane(
+        &self,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        Ok(self
+            .refused_claude_pane(request)?
+            .is_some_and(|pane| pane.orphaned.0))
     }
 }
 

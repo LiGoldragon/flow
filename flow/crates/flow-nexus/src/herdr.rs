@@ -172,12 +172,12 @@ impl LocatesNativeTranscripts for HerdrCli {
     }
 }
 
-/// The named Herdr server this Nexus is configured to use.
+/// The Herdr session this Nexus launches into. Flow holds no other Herdr
+/// datum: every command is `herdr --session <name> ...` in the Nexus's own
+/// environment, and a session's socket is the one Herdr reports for it.
 #[derive(Clone, Debug)]
 pub(crate) struct NamedHerdr {
     pub(crate) session: String,
-    pub(crate) root: PathBuf,
-    pub(crate) socket: PathBuf,
 }
 
 pub(crate) trait DeclaresHerdr: Sized {
@@ -187,30 +187,17 @@ pub(crate) trait DeclaresHerdr: Sized {
 impl DeclaresHerdr for NamedHerdr {
     fn from_nexus(nexus: &meta_signal_flow::ConfigureNexus) -> Option<Self> {
         let session = &nexus.herdr_session_name.0;
-        let root = PathBuf::from(&nexus.herdr_config_root.0);
-        if !root.is_absolute()
-            || root
-                .components()
-                .any(|part| matches!(part, std::path::Component::ParentDir))
-            || nexus.herdr_config_root.0.contains('\0')
-            || session.is_empty()
+        if session.is_empty()
             || session.len() > 64
-            || matches!(session.as_str(), "." | ".." | "default")
+            || matches!(session.as_str(), "." | "..")
             || !session
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
         {
             return None;
         }
-        let socket = root
-            .join("herdr")
-            .join("sessions")
-            .join(session)
-            .join("herdr.sock");
         Some(Self {
-            root,
             session: session.clone(),
-            socket,
         })
     }
 }
@@ -224,20 +211,76 @@ pub(crate) enum HerdrTarget {
 }
 
 pub(crate) trait PlacesHerdr {
+    /// The socket Herdr reports for the configured session, from
+    /// `session list --json`: held, and read again when it is missing. Any
+    /// other session has none: Flow reaches the configured session alone.
     fn configured_socket(&self, session: &str) -> Option<PathBuf>;
+    /// Forgets the held socket of a session whose connection failed.
+    fn forget_socket(&self, session: &str);
     fn place_herdr(&self, target: HerdrTarget);
 }
 
 impl PlacesHerdr for HerdrCli {
     fn configured_socket(&self, session: &str) -> Option<PathBuf> {
-        match self.target.current().as_ref() {
-            HerdrTarget::Named(route) if route.session == session => Some(route.socket.clone()),
-            _ => None,
+        let target = self.target.current();
+        let HerdrTarget::Named(launch) = target.as_ref() else {
+            return None;
+        };
+        if launch.session != session {
+            return None;
         }
+        if let Some(socket) = self.held_socket(session) {
+            return Some(socket);
+        }
+        let listing = HerdrCommand::ListSessions.emit(self).json().ok()?;
+        self.hold_sockets(&listing.sessions_in_listing()?);
+        self.held_socket(session)
+    }
+
+    fn forget_socket(&self, session: &str) {
+        self.session_sockets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(session);
     }
 
     fn place_herdr(&self, target: HerdrTarget) {
         self.target.replace(target);
+    }
+}
+
+/// The sockets Herdr has reported, by session name.
+trait HoldsSessionSockets {
+    fn held_socket(&self, session: &str) -> Option<PathBuf>;
+    fn hold_sockets(&self, sessions: &[crate::caller::HerdrSession]);
+}
+
+impl HoldsSessionSockets for HerdrCli {
+    fn held_socket(&self, session: &str) -> Option<PathBuf> {
+        self.session_sockets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(session)
+            .cloned()
+    }
+
+    /// Holds the socket of the configured session alone.
+    fn hold_sockets(&self, sessions: &[crate::caller::HerdrSession]) {
+        let target = self.target.current();
+        let HerdrTarget::Named(launch) = target.as_ref() else {
+            return;
+        };
+        let mut held = self
+            .session_sockets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        held.clear();
+        held.extend(
+            sessions
+                .iter()
+                .filter(|session| session.name == launch.session)
+                .map(|session| (session.name.clone(), session.socket.clone())),
+        );
     }
 }
 
@@ -246,6 +289,9 @@ pub struct HerdrCli {
     pub(crate) session_streams: session_stream::SessionStreams,
     pub(crate) executable: PathBuf,
     pub(crate) target: Live<HerdrTarget>,
+    /// The socket Herdr reports for the configured session, read from
+    /// `session list --json`.
+    session_sockets: std::sync::Mutex<std::collections::BTreeMap<String, PathBuf>>,
     pub(crate) flow_id_executable: PathBuf,
     /// The flows directory under the configured source root.
     pub(crate) flows_root: crate::live::Live<PathBuf>,
@@ -312,6 +358,7 @@ impl Default for HerdrCli {
             target: Live::holding(HerdrTarget::Unconfigured),
             #[cfg(test)]
             target: Live::holding(HerdrTarget::Fixture),
+            session_sockets: Default::default(),
             flow_id_executable: PathBuf::from("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
             codex_endpoints: Live::holding(CodexEndpoints {
@@ -603,21 +650,22 @@ impl ClosesBareLaunchPane for HerdrCli {
 /// bound pane. Herdr prints a success reply on stdout and an error reply on
 /// stderr, each one JSON object.
 trait ReadsPromptReply {
-    /// The wait that observes the recipient react: Herdr 0.8.2 requires a
-    /// lifecycle change within five seconds of an accepted prompt to a
-    /// non-working agent, else `agent_prompt_stalled`; any observed state
-    /// then matches.
+    /// The wait that observes the recipient react. Herdr 0.9.5 requires an
+    /// observed working or blocked state within five seconds of an accepted
+    /// prompt to a non-working agent, else `agent_prompt_stalled`; Herdr
+    /// 0.8.2 accepted any lifecycle change. A stall may follow typed input,
+    /// so it is Uncertain, never a refusal.
     fn observation() -> AgentWait;
-    /// Herdr 0.8.2 error codes answered before any input is sent to the
-    /// pane (`handle_agent_prompt` and the pre-prompt `agent get`). Every
-    /// other failure may follow typed input and is Uncertain.
-    const BEFORE_INPUT: [&'static str; 6] = [
+    /// Herdr error codes answered before any input is sent to the pane
+    /// (`handle_agent_prompt` and the pre-prompt `agent get`). Every other
+    /// failure may follow typed input and is Uncertain, `agent_prompt_failed`
+    /// among them: Herdr 0.9.5 answers it after the text may be typed.
+    const BEFORE_INPUT: [&'static str; 5] = [
         "agent_blocked",
         "agent_not_found",
         "agent_not_ready",
         "agent_target_ambiguous",
         "empty_agent_prompt",
-        "agent_prompt_failed",
     ];
     fn before_input_refusal(&self) -> Option<&'static str>;
     /// Whether Herdr answered `agent_prompted` for the exact binding the
@@ -826,6 +874,7 @@ impl ConfiguresHerdrCli for HerdrCli {
             session_streams: Default::default(),
             executable,
             target: Live::holding(HerdrTarget::Fixture),
+            session_sockets: Default::default(),
             flow_id_executable: fixture_root.join("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
             codex_endpoints: Live::holding(CodexEndpoints {
@@ -1241,8 +1290,11 @@ impl crate::caller::KnowsHerdrServers for HerdrCli {
         let listing = HerdrCommand::ListSessions.emit(self).json().ok()?;
         let mut sessions = listing.sessions_in_listing()?;
         match target.as_ref() {
-            HerdrTarget::Named(route) => {
-                sessions.retain(|item| item.name == route.session && item.socket == route.socket);
+            HerdrTarget::Named(launch) => {
+                self.hold_sockets(&sessions);
+                // Flow serves the configured session alone: Herdr's other
+                // sessions hold no flow of ours.
+                sessions.retain(|item| item.name == launch.session);
                 (sessions.len() == 1).then_some(sessions)
             }
             HerdrTarget::Unconfigured => None,
@@ -2081,7 +2133,27 @@ impl ReadsHerdrUntilCancelled for HerdrCli {
         if matches!(self.target.current().as_ref(), HerdrTarget::Fixture) {
             return self.fixture_session_socket_until(session, cancellation);
         }
-        Ok(self.configured_socket(session))
+        let target = self.target.current();
+        let HerdrTarget::Named(launch) = target.as_ref() else {
+            return Ok(None);
+        };
+        if launch.session != session {
+            return Ok(None);
+        }
+        if let Some(socket) = self.held_socket(session) {
+            return Ok(Some(socket));
+        }
+        let Some(output) = self.output_until(&HerdrCommand::ListSessions, cancellation)? else {
+            return Ok(None);
+        };
+        let Some(sessions) = serde_json::from_slice::<serde_json::Value>(&output)
+            .ok()
+            .and_then(|listing| listing.sessions_in_listing())
+        else {
+            return Ok(None);
+        };
+        self.hold_sockets(&sessions);
+        Ok(self.held_socket(session))
     }
 
     fn pane_ownership_until(

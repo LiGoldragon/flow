@@ -5020,3 +5020,159 @@ fn restart_exit_proof_proc_reads_the_kernel() {
         ended.exit_proof(&ProcFs)
     );
 }
+
+/// abc123's world with its seat out of reach: the Nexus is configured to
+/// the Herdr session "v0670", while abc123's stored route names
+/// "fixture-session". The Claude sessions directory exists and names no
+/// holder; `exited` records abc123's exit first.
+fn moved_world(fixture: &mut NexusFixture, exited: bool) -> RestartWorld {
+    let world = fixture.restart_world(false);
+    fs::create_dir_all(&fixture.nexus.herdr.claude_sessions.directory).unwrap();
+    fixture.declare_launch_session("v0670");
+    if exited {
+        use crate::store::RecordsFlowLifecycle;
+        assert!(fixture.nexus.store.record_exited(FLOW).unwrap());
+    }
+    world
+}
+
+/// The moved seat's resume as every moved restart is expected to leave it:
+/// one resume of the session in the new pane, no pane closed, no call
+/// naming the session left behind, abc123 Active and Awake as it again.
+fn moved_and_resumed(fixture: &NexusFixture, world: &RestartWorld) {
+    let resumes = world.resumes();
+    assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
+    assert!(
+        resumes[0].contains(&format!("--resume {}", world.seat.session)),
+        "{}",
+        resumes[0]
+    );
+    assert!(
+        world.calls_naming("pane close").is_empty(),
+        "{}",
+        world.fresh.calls()
+    );
+    assert!(
+        !world.calls_naming("v0670").is_empty(),
+        "the calls name the configured session: {}",
+        world.fresh.calls()
+    );
+    assert!(
+        world.calls_naming("fixture-session").is_empty(),
+        "{}",
+        world.fresh.calls()
+    );
+    assert_eq!(node(fixture).flow_lifecycle, FlowLifecycle::Active);
+    let HerdrRouteSelection::Available(route) = node(fixture).herdr_route_selection else {
+        panic!("abc123 is routed")
+    };
+    assert_eq!(route.herdr_session_name.0, "v0670");
+    assert_eq!(route.herdr_pane_id.0, NEW_PANE);
+    let metaflow = stored(fixture, Model::Sol);
+    assert_eq!(
+        metaflow.state,
+        State::Awake(flow_ethos::FlowId(FLOW.into()))
+    );
+    assert!(!metaflow.past.0.contains(&flow_ethos::FlowId(FLOW.into())));
+    assert_eq!(record(fixture), None);
+}
+
+/// A seat out of reach whose exit was recorded, its harness held by no
+/// process, is resumed in the configured session, Active and Awake again.
+#[test]
+fn moved_exited_claude_resumes_in_the_configured_session() {
+    let mut fixture = NexusFixture::new();
+    let world = moved_world(&mut fixture, true);
+    assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Exited);
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+    moved_and_resumed(&fixture, &world);
+}
+
+/// A seat out of reach that never recorded an exit, its harness held by no
+/// process, is resumed in the configured session as well.
+#[test]
+fn moved_awake_claude_resumes() {
+    let mut fixture = NexusFixture::new();
+    let world = moved_world(&mut fixture, false);
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+    moved_and_resumed(&fixture, &world);
+}
+
+/// A seat out of reach whose session a live Claude process still holds is
+/// refused ExitUnproven, and nothing is recorded, opened or resumed.
+#[test]
+fn moved_claude_with_a_live_holder_is_refused() {
+    let mut fixture = NexusFixture::new();
+    let world = moved_world(&mut fixture, false);
+    let holder = live_process();
+    let registry = &fixture.nexus.herdr.claude_sessions.directory;
+    fs::write(
+        registry.join(format!("{}.json", holder.1.pid.0)),
+        serde_json::json!({
+            "sessionId": world.seat.session,
+            "pid": holder.1.pid.0,
+            "procStart": holder.1.started.0,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let before = native_effects(&world);
+    assert_eq!(restarted(&fixture), resume_refused("ExitUnproven"));
+    assert_eq!(record(&fixture), None);
+    assert_eq!(native_effects(&world), before);
+    assert!(world.calls_naming("workspace create").is_empty());
+    assert!(world.resumes().is_empty());
+    assert_eq!(node(&fixture).flow_lifecycle, FlowLifecycle::Active);
+    assert_eq!(
+        stored(&fixture, Model::Sol).state,
+        State::Awake(flow_ethos::FlowId(FLOW.into()))
+    );
+}
+
+/// The Codex scan sees a live process whose arguments hold `resume <id>`,
+/// and no process before one runs.
+#[test]
+fn moved_codex_scan_sees_a_resuming_process() {
+    use crate::restarting::FindsThreadResumers;
+    let id = format!(
+        "thread-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    );
+    assert_eq!(ProcFs.resumes_thread(&id), Some(false));
+    let mut resumer = std::process::Command::new("sh")
+        .args(["-c", "sleep 30; :", "resume", &id])
+        .spawn()
+        .expect("a resuming process");
+    let seen = ProcFs.resumes_thread(&id);
+    resumer.kill().unwrap();
+    resumer.wait().unwrap();
+    assert_eq!(seen, Some(true));
+}
+
+/// A seat in the configured session whose exit was recorded is still
+/// refused Asleep, as before the move.
+#[test]
+fn moved_seat_in_reach_still_answers_asleep() {
+    let mut fixture = NexusFixture::new();
+    use crate::store::RecordsFlowLifecycle;
+    let world = fixture.restart_world(false);
+    fs::create_dir_all(&fixture.nexus.herdr.claude_sessions.directory).unwrap();
+    assert!(fixture.nexus.store.record_exited(FLOW).unwrap());
+    assert_eq!(
+        restarted(&fixture),
+        Output::RestartRefused(RestartRefusal::Asleep(flow_ethos::FlowId(FLOW.into())))
+    );
+    assert!(world.resumes().is_empty());
+    assert_eq!(record(&fixture), None);
+}

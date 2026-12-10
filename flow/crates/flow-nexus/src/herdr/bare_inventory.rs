@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use serde_core::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value};
 
-// The SessionSnapshot schema and producer at the pinned Herdr v0.8.2.
-const HERDR_SNAPSHOT_PROTOCOL: u64 = 20;
+// The SessionSnapshot schema and producer at the pinned Herdr v0.9.5.
+const HERDR_SNAPSHOT_PROTOCOL: u64 = 22;
 
 /// Unlike a plain Value decode, retain the fact that a member occurred
 /// more than once in stdout. The pinned Herdr CLI decodes and reserializes
@@ -113,7 +113,7 @@ impl ParsesBareSnapshot for Value {
     }
 }
 
-/// The proof projection of Herdr v0.8.2 PaneInfo and AgentInfo. Both
+/// The proof projection of Herdr v0.9.5 PaneInfo and AgentInfo. Both
 /// carry these required fields; AgentInfo is built from the same PaneInfo.
 /// Presentation-only optional fields are not evidence of a native agent.
 #[derive(PartialEq, Eq)]
@@ -631,7 +631,7 @@ mod tests {
             agents.push(agent);
         }
         json!({
-            "version":"0.8.2","protocol":20,
+            "version":"0.9.5","protocol":22,
             "focused_workspace_id":"w1","focused_tab_id":"w1:t1","focused_pane_id":"w1:p1",
             "workspaces":[{
                 "workspace_id":"w1","number":1,"label":"fixture","focused":true,
@@ -676,6 +676,41 @@ mod tests {
             snapshot(Some("claude")).recorded_launch_pane(&unrelated, "claude"),
             None
         );
+    }
+
+    #[test]
+    fn launch_inventory_reads_protocol_22() {
+        use RecordedLaunchPanePresence::{Bare, Present};
+        let binding = binding();
+        // A 0.9.5 snapshot: protocol 22 and the optional fields it adds.
+        let with_optional_fields = |harness: Option<&str>| {
+            let mut snapshot = snapshot(harness);
+            snapshot["panes"][0]["restore_error"] = json!("pane could not be restored");
+            if harness.is_some() {
+                snapshot["agents"][0]["restore_error"] = json!("pane could not be restored");
+                snapshot["agents"][0]["completion_seq"] = json!(3);
+            }
+            snapshot
+        };
+        assert_eq!(snapshot(None)["protocol"], json!(22));
+        assert_eq!(snapshot(None)["version"], json!("0.9.5"));
+        assert_eq!(
+            snapshot(None).recorded_launch_pane(&binding, "claude"),
+            Some(Bare)
+        );
+        assert_eq!(
+            with_optional_fields(None).recorded_launch_pane(&binding, "claude"),
+            Some(Bare)
+        );
+        assert_eq!(
+            with_optional_fields(Some("claude")).recorded_launch_pane(&binding, "claude"),
+            Some(Present)
+        );
+        for other in [20, 21] {
+            let mut snapshot = snapshot(None);
+            snapshot["protocol"] = json!(other);
+            assert_eq!(snapshot.recorded_launch_pane(&binding, "claude"), None);
+        }
     }
 
     #[test]

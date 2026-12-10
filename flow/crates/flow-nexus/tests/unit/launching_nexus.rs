@@ -213,3 +213,86 @@ fn endpoint(root: &std::path::Path, name: &str) -> meta_signal_flow::CodexEndpoi
         model_name_vector: vec![flow_ethos::ModelName(format!("{name}-model"))],
     }
 }
+
+/// The configured harness hook names the client directory: unconfigured, the
+/// flow tool and the PATH directory are beside this Nexus's executable, as
+/// before; Configured at `<state>/current/bin/flow-hook`, they are in that
+/// directory, as configured, with no restart of the Nexus; and Codex's MCP
+/// command and shell PATH follow.
+#[test]
+fn the_configured_harness_hook_names_the_directory_of_the_flow_clients() {
+    use crate::performing::ComposesLaunchSockets;
+    use crate::socket_link::{NamesFlowCliDirectory, NamesFlowClients, NamesFlowTool};
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    let directory = tempfile::tempdir().expect("fixture root");
+    let main = place(directory.path(), "main");
+    configured(&main, directory.path());
+    let nexus = RunningNexus::open(&main).expect("configured Nexus opens");
+    let links = directory.path().join("links");
+    nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(links.to_string_lossy().into_owned()),
+        )))
+        .unwrap();
+    nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::OrdinaryMcp(Some(
+            meta_signal_flow::OrdinaryMcpExecutable("/ignored/flow-mcp".into()),
+        )))
+        .unwrap();
+
+    let beside = std::env::current_exe()
+        .expect("test executable")
+        .parent()
+        .expect("executable directory")
+        .to_path_buf();
+    assert_eq!(
+        nexus.herdr.flow_clients().flow_cli_directory(),
+        Some(beside.clone())
+    );
+    assert_eq!(
+        nexus.herdr.flow_clients().flow_tool(),
+        Some(beside.join("flow-mcp"))
+    );
+    assert_eq!(
+        nexus.launch_sockets_now().unwrap().mcp,
+        Some(beside.join("flow-mcp"))
+    );
+
+    let clients = directory.path().join("state/nexus/main/current/bin");
+    let declared = ConfigurationChange::HarnessHook(meta_signal_flow::generated::signal::Path(
+        clients.join("flow-hook").to_string_lossy().into_owned(),
+    ));
+    assert_eq!(
+        nexus.dispatch_meta(meta_signal_flow::Input::Configure(declared.clone())),
+        meta_signal_flow::Output::Configured(declared)
+    );
+    assert_eq!(
+        nexus.herdr.flow_clients().flow_cli_directory(),
+        Some(clients.clone())
+    );
+    assert_eq!(
+        nexus.herdr.flow_clients().flow_tool(),
+        Some(clients.join("flow-mcp"))
+    );
+    let sockets = nexus.launch_sockets_now().unwrap();
+    assert_eq!(sockets.mcp, Some(clients.join("flow-mcp")));
+    // Claude's MCP config names that path, never a resolved one.
+    use crate::socket_link::DeclaresClaudeMcpServers;
+    let config = sockets
+        .claude_mcp_config(&links.join("abc123.sock"))
+        .unwrap()
+        .expect("threads get a flow tool");
+    assert_eq!(
+        config["mcpServers"]["flow"]["command"],
+        clients.join("flow-mcp").to_string_lossy().as_ref()
+    );
+    // The hook the settings carry is the configured path itself.
+    for command in hook_commands(&nexus) {
+        assert!(
+            command.starts_with(&format!("'{}' ", clients.join("flow-hook").display())),
+            "{command}"
+        );
+    }
+}

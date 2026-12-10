@@ -466,10 +466,14 @@ struct ResumeLaunch {
     harness_arguments: Vec<String>,
 }
 
-/// A restart under way, and the launch it resumes with.
+/// A restart under way, and the launch it resumes with. A Codex thread's
+/// restart carries the configuration its thread is to be given
+/// (`codex_refresh`), applied once its old TUI is closed and never again by
+/// a reopen, which attaches a TUI to the thread as it then runs.
 struct PreparedRestart {
     record: RestartRecord,
     resume_launch: ResumeLaunch,
+    codex_refresh: Option<crate::codex_refresh::CodexRefresh>,
 }
 
 /// A run not bound, its pane shown gone, and the record written Failed, its
@@ -885,6 +889,18 @@ impl RestartsInSteps for RunningNexus {
         let resume_launch = self
             .resume_launch(&record)
             .map_err(|failure| Box::new(failure.answer(flow_id)))?;
+        // A Codex thread is given the clients now configured: its
+        // configuration composed here, where a refusal closes nothing.
+        let codex_refresh = match node.harness_kind {
+            HarnessKind::Codex => {
+                use crate::codex_refresh::RefreshesCodexThread;
+                Some(
+                    self.composed_codex_refresh(&record, &resume_launch.composed_launch)
+                        .map_err(|failure| Box::new(failure.answer(flow_id)))?,
+                )
+            }
+            HarnessKind::Claude => None,
+        };
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         if !EffectAuthority::owns(&record.address)
             || !matches!(self.store.flow_node(flow_id), Ok(Some(current)) if current == node)
@@ -902,6 +918,7 @@ impl RestartsInSteps for RunningNexus {
         Ok(PreparedRestart {
             record,
             resume_launch,
+            codex_refresh,
         })
     }
 
@@ -910,6 +927,7 @@ impl RestartsInSteps for RunningNexus {
         let PreparedRestart {
             record,
             resume_launch,
+            codex_refresh,
         } = prepared;
         if EffectAuthority::revoked() {
             return Err(Box::new(StoreError::StateInvariant.refused()));
@@ -960,9 +978,23 @@ impl RestartsInSteps for RunningNexus {
         if !self.written(&closed) {
             return Err(Box::new(StoreError::StateInvariant.refused()));
         }
+        // No TUI and no responder is subscribed to the Idle thread now: it
+        // is loaded again with the configuration of the clients now
+        // configured, before a TUI attaches to it.
+        if let Some(refresh) = codex_refresh {
+            use crate::codex_refresh::RefreshesCodexThread;
+            if let Err(failure) = self.applied_codex_refresh(&closed, refresh) {
+                eprintln!(
+                    "flow-nexus: restart of flow {flow_id} did not give its thread the clients now configured: {failure:?}",
+                    flow_id = closed.flow_id.0
+                );
+                return Err(Box::new(self.failed(closed, failure)));
+            }
+        }
         Ok(PreparedRestart {
             record: closed,
             resume_launch,
+            codex_refresh: None,
         })
     }
 
@@ -985,6 +1017,7 @@ impl RestartsInSteps for RunningNexus {
         let PreparedRestart {
             record,
             resume_launch,
+            codex_refresh: _,
         } = prepared;
         let ResumeLaunch {
             composed_launch: launch,
@@ -1150,6 +1183,7 @@ impl RestartsInSteps for RunningNexus {
         Reopening::Reopened(Box::new(PreparedRestart {
             record: reopening,
             resume_launch,
+            codex_refresh: None,
         }))
     }
 

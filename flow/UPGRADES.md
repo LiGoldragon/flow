@@ -1,3 +1,36 @@
+# Flow 0.97.2: a Restart reloads a thread with its whole configured launch
+
+A Restart closes a thread's harness and reopens it in the same native session,
+with the same FlowId and conversation, sends it nothing, and now gives it the
+launch a start gives it.
+
+A Claude thread is resumed through the command a start composes, `--resume`
+for `--session-id`: its per-flow socket link (the link it already holds is kept
+when publishing finds it), its Flow MCP registration (`--mcp-config`, the flow
+tool given that link), the link as its hook socket, and the pane's PATH and
+`FLOW_SOCKET`. Its declared model, effort, tool flags and leave-out effects
+(Book's executable profile among them) are composed from the declaration as it
+stands, as before. Before, a Restart passed no MCP config and no link.
+
+A Codex thread is given its configuration anew: the Restart composes it as a
+launch does (flow-mcp, binding file, tool-shell PATH, FLOW_ID, FLOW_DIRECTORY,
+FLOW_SOCKET) before anything is closed, so a refusal closes nothing; it
+replaces the thread's stored configuration; the send-tool responder leaves the
+thread while the restart record stands; once the old TUI is closed the Idle
+thread is resumed with the new configuration, so the app-server loads it cold
+and applies it; and a child of the app-server must be seen running the new
+flow-mcp with the new binding, else the Restart fails
+`ResumeRefused.«ConfigNotApplied: …»`. The new TUI then attaches to the
+thread. Before, a Restart only attached a TUI to the thread as it ran.
+
+The Flow clients a thread is given, `flow-mcp` and the `flow` CLI on its PATH,
+are found in the directory of the configured HarnessHook. A deployment that
+configures the hook at `<state>/current/bin/flow-hook` gives every launch and
+Restart the clients of the Flow `current` names. Unconfigured, the directory is
+the Nexus's own executable's, as before.
+
+No contract or stored format changes.
+
 # Flow 0.97.1: the refusal of an invalid Flow Input names the form expected
 
 0oxe item 6. When a flow CLI request reads in no form (the current one, the

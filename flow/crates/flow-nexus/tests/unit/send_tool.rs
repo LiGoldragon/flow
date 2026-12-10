@@ -43,7 +43,7 @@ const CHILD_THREAD: &str = "01a0b22c-0000-7000-8000-00000000000c";
 const TURN: &str = "01a0b22c-0000-7000-8000-0000000000f0";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct TestRequest {
+pub(super) struct TestRequest {
     sent_by: SentBy,
     request: Request,
 }
@@ -510,7 +510,7 @@ pub(super) fn launched_as(
     ));
 }
 
-trait SeatsCodexFlows {
+pub(super) trait SeatsCodexFlows {
     /// A live Codex flow `flow_id` on `thread`, in pane `pane`, launched
     /// for `model`, its metaflow at `at` Awake as it.
     fn codex_seat(&self, flow_id: &str, thread: &str, pane: &str, model: &str, at: Address);

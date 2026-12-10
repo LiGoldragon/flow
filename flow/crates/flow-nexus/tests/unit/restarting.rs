@@ -728,6 +728,84 @@ fn restart_awake_resting_claude_resumes_same_session() {
     );
 }
 
+/// A restart composes the harness command a start does: with the hook
+/// configured at `<state>/current/bin/flow-hook`, the resumed Claude has the
+/// flow's link as its hook socket, an MCP config naming
+/// `<state>/current/bin/flow-mcp` with that link, and a pane PATH that begins
+/// with `<state>/current/bin`, the paths as configured and none resolved.
+#[test]
+fn restart_of_claude_composes_the_configured_clients_a_start_does() {
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    let clients = fixture.directory.path().join("current/bin");
+    let links = fixture.directory.path().join("links");
+    fs::create_dir_all(&links).unwrap();
+    fixture
+        .nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(links.to_string_lossy().into_owned()),
+        )))
+        .unwrap();
+    fixture
+        .nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::OrdinaryMcp(Some(
+            meta_signal_flow::OrdinaryMcpExecutable(
+                clients.join("flow-mcp").to_string_lossy().into_owned(),
+            ),
+        )))
+        .unwrap();
+    let hook = meta_signal_flow::ConfigurationChange::HarnessHook(
+        meta_signal_flow::generated::signal::Path(
+            clients.join("flow-hook").to_string_lossy().into_owned(),
+        ),
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta_signal_flow::Input::Configure(hook.clone())),
+        meta_signal_flow::Output::Configured(hook)
+    );
+
+    assert_eq!(
+        restarted(&fixture),
+        Output::Restarted(flow_ethos::FlowId(FLOW.into()))
+    );
+
+    let resumes = world.resumes();
+    assert_eq!(resumes.len(), 1, "{}", world.fresh.calls());
+    let resume = &resumes[0];
+    let link = links.join(format!("{FLOW}.sock"));
+    assert!(
+        resume.contains(&format!("{}/flow-hook", clients.display())),
+        "the hook is the configured path: {resume}"
+    );
+    assert!(
+        resume.contains(&format!("{} 64", link.display())),
+        "the hook reports through the flow's link: {resume}"
+    );
+    assert!(resume.contains("--mcp-config"), "{resume}");
+    assert!(
+        resume.contains(&format!("{}/flow-mcp", clients.display())),
+        "the MCP server is the configured path: {resume}"
+    );
+    assert!(
+        resume.contains(&link.display().to_string()),
+        "the MCP server is given the link: {resume}"
+    );
+    let environment = world.calls_naming("pane run");
+    assert!(
+        environment.iter().any(|call| call.contains(&format!(
+            "export FLOW_SOCKET='{}' && export PATH='{}':\"$PATH\"",
+            link.display(),
+            clients.display()
+        ))),
+        "the pane's PATH begins with the configured directory: {environment:?}"
+    );
+}
+
 /// A working seat's Restart answers RestartQueued and closes nothing; at
 /// its next Stop, background work still in flight, the restart is carried
 /// out as a resting seat's is: the old pane closed, the same session

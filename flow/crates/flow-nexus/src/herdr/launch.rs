@@ -155,6 +155,7 @@ pub(crate) trait ResumesHarness {
         pane: &HerdrPaneBinding,
         flow_id: &str,
         native_session_id: &str,
+        sockets: &crate::socket_link::LaunchSockets,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure>;
 }
@@ -166,18 +167,22 @@ impl ResumesHarness for HerdrCli {
         pane: &HerdrPaneBinding,
         flow_id: &str,
         native_session_id: &str,
+        sockets: &crate::socket_link::LaunchSockets,
         harness_arguments: &[String],
     ) -> Result<(), SpawnFailure> {
         if flow_id.is_empty() || native_session_id.is_empty() {
             return Err("a resumed harness needs its FlowId and native session".into());
         }
         match launch.harness_kind {
-            HarnessKind::Claude => self.spawn_native_harness(
+            // A start's composition, `--resume` for `--session-id`: the
+            // flow's link, its MCP servers, its clients' directory and the
+            // hook, each as now configured.
+            HarnessKind::Claude => self.spawn_claude_with_sockets(
                 launch,
                 pane,
-                Some(flow_id),
+                flow_id,
                 ClaudeSession::Resumed(native_session_id.to_owned()),
-                None,
+                sockets,
                 harness_arguments,
             ),
             // The resumed thread stays on the server it was pinned to.
@@ -190,6 +195,69 @@ impl ResumesHarness for HerdrCli {
                 harness_arguments,
             ),
         }
+    }
+}
+
+/// A Claude harness started with the flow's sockets: a start and a restart's
+/// resume compose the same command, which differ only in the session flag.
+trait SpawnsClaudeWithSockets {
+    fn spawn_claude_with_sockets(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        flow_id: &str,
+        session: ClaudeSession,
+        sockets: &crate::socket_link::LaunchSockets,
+        harness_arguments: &[String],
+    ) -> Result<(), SpawnFailure>;
+}
+
+impl SpawnsClaudeWithSockets for HerdrCli {
+    fn spawn_claude_with_sockets(
+        &self,
+        launch: &ComposedLaunch,
+        pane: &HerdrPaneBinding,
+        flow_id: &str,
+        session: ClaudeSession,
+        sockets: &crate::socket_link::LaunchSockets,
+        harness_arguments: &[String],
+    ) -> Result<(), SpawnFailure> {
+        use crate::socket_link::{
+            DeclaresClaudeMcpServers, LinksOrdinarySocket, ObservesSocketLinks,
+            RetargetsExistingLink,
+        };
+        let alias = signal_flow::FlowId(flow_id.to_owned());
+        // A flow's link is published once; a resume finds it again, and a
+        // link another target holds stays the thread's own.
+        let socket = match sockets.publish_link(&alias, &self.ordinary_socket) {
+            Ok(socket) => socket,
+            Err(error) => match (
+                matches!(session, ClaudeSession::Resumed(_)),
+                sockets.existing_link(&alias),
+            ) {
+                (true, Ok(existing)) => existing.link_path().to_owned(),
+                _ => {
+                    return Err(SpawnFailure::NotSubmitted(format!(
+                        "cannot publish Flow socket link: {error}"
+                    )));
+                }
+            },
+        };
+        let mut arguments = harness_arguments.to_vec();
+        if let Some(config) = sockets
+            .claude_mcp_config(&socket)
+            .map_err(|error| SpawnFailure::NotSubmitted(error.to_string()))?
+        {
+            arguments.extend(["--mcp-config".into(), config.to_string()]);
+        }
+        self.spawn_native_harness(
+            launch,
+            pane,
+            Some(flow_id),
+            session,
+            Some(&socket),
+            &arguments,
+        )
     }
 }
 
@@ -626,9 +694,9 @@ impl PreparesClaudePane for HerdrCli {
         reserved: Option<&str>,
         socket: Option<&Path>,
     ) -> Result<(), String> {
-        use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
+        use crate::socket_link::{NamesFlowCliDirectory, NamesFlowClients};
         let flow_shell = reserved.map(|_| {
-            let directory = NexusExecutable.flow_cli_directory();
+            let directory = self.flow_clients().flow_cli_directory();
             if directory.is_none() {
                 eprintln!(
                     "flow-nexus: the directory of the Nexus's own executable is unknown: \
@@ -2055,26 +2123,10 @@ impl StartsConfiguredNativeHerdrHarness for HerdrCli {
             Some(session) => ClaudeSession::Chosen(session),
             None => ClaudeSession::Unchosen,
         };
-        use crate::socket_link::{DeclaresClaudeMcpServers, LinksOrdinarySocket};
         let flow_id = reserved.ok_or_else(|| {
             SpawnFailure::NotSubmitted("a Claude start requires its reserved FlowId".into())
         })?;
-        let socket = sockets
-            .publish_link(
-                &signal_flow::FlowId(flow_id.to_owned()),
-                &self.ordinary_socket,
-            )
-            .map_err(|error| {
-                SpawnFailure::NotSubmitted(format!("cannot publish Flow socket link: {error}"))
-            })?;
-        let mut arguments = harness_arguments.to_vec();
-        if let Some(config) = sockets
-            .claude_mcp_config(&socket)
-            .map_err(|error| SpawnFailure::NotSubmitted(error.to_string()))?
-        {
-            arguments.extend(["--mcp-config".into(), config.to_string()]);
-        }
-        self.spawn_native_harness(launch, pane, reserved, session, Some(&socket), &arguments)
+        self.spawn_claude_with_sockets(launch, pane, flow_id, session, sockets, harness_arguments)
     }
 
     fn attach_configured_codex_harness(

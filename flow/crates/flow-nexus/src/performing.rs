@@ -473,12 +473,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                 use crate::socket_link::{
                     DeclaresCodexSocketBinding, LinksOrdinarySocket, RemembersLaunchLeftovers,
                 };
-                use crate::store::socket_links::ConfiguresSocketLinks;
-                let sockets = match self.store.launch_sockets() {
-                    Ok(sockets) => crate::socket_link::LaunchSockets {
-                        fixed_mcp: self.fixed_mcp_pair.clone(),
-                        ..sockets
-                    },
+                let sockets = match self.launch_sockets_now() {
+                    Ok(sockets) => sockets,
                     Err(error) => {
                         eprintln!("flow-nexus: cannot read launch socket settings: {error}");
                         return NativeLaunchRefusal {
@@ -518,6 +514,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                         &composed_launch.launch_profile.model_name.0,
                     )
                         .and_then(|adapter| self.leaving_out_codex_features(adapter, &composed_launch))
+                        .map(|adapter| self.giving_flow_clients(adapter))
                         .and_then(|adapter| {
                             let refused = |error: std::io::Error|
                                 crate::codex::CodexAdapterUnavailable::Protocol(error.to_string());
@@ -822,11 +819,25 @@ impl ReportsSpawnEvidence for RunningNexus {
                         "a resume needs its FlowId and native session".into(),
                     );
                 };
+                // The resume composes what a start does: the flow's link, its
+                // MCP servers and its clients' directory, as now configured.
+                let sockets = match self.launch_sockets_now() {
+                    Ok(sockets) => sockets,
+                    Err(error) => {
+                        eprintln!("flow-nexus: cannot read launch socket settings: {error}");
+                        return NativeLaunchRefusal {
+                            native_launch_stage: NativeLaunchStage::Spawn,
+                            native_launch_failure: NativeLaunchFailure::AdapterRefused,
+                        }
+                        .logged();
+                    }
+                };
                 match self.herdr.resume_configured_harness(
                     &composed_launch,
                     &herdr_pane_binding,
                     &flow_id.0,
                     &session.0,
+                    &sockets,
                     &harness_arguments.0,
                 ) {
                     Ok(()) => Outcome::Spawned(None),
@@ -1671,6 +1682,47 @@ impl LeavesOutCodexFeatures for RunningNexus {
                 )
             })
             .map_err(|error| crate::codex::CodexAdapterUnavailable::Protocol(error.to_string()))
+    }
+}
+
+/// The launch sockets as the configuration stands now: the stored link
+/// directory and fixed pair, and the flow tool of the configured clients
+/// ([`crate::socket_link::FlowClients`]), read at each composition.
+pub(crate) trait ComposesLaunchSockets {
+    fn launch_sockets_now(&self) -> Result<crate::socket_link::LaunchSockets, crate::StoreError>;
+}
+
+impl ComposesLaunchSockets for RunningNexus {
+    fn launch_sockets_now(&self) -> Result<crate::socket_link::LaunchSockets, crate::StoreError> {
+        use crate::socket_link::{GivesFlowTool, NamesFlowClients, NamesFlowTool};
+        use crate::store::socket_links::ConfiguresSocketLinks;
+        let sockets = self.store.launch_sockets()?;
+        Ok(crate::socket_link::LaunchSockets {
+            fixed_mcp: self.fixed_mcp_pair.clone(),
+            ..sockets.with_flow_tool(self.herdr.flow_clients().flow_tool())
+        })
+    }
+}
+
+/// An adapter that composes a thread's configuration with the clients'
+/// directory now configured.
+pub(crate) trait GivesCodexFlowClients {
+    fn giving_flow_clients(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+    ) -> crate::codex::CodexAdapter;
+}
+
+impl GivesCodexFlowClients for RunningNexus {
+    fn giving_flow_clients(
+        &self,
+        adapter: crate::codex::CodexAdapter,
+    ) -> crate::codex::CodexAdapter {
+        use crate::socket_link::{NamesFlowCliDirectory, NamesFlowClients};
+        crate::codex::CodexAdapter {
+            flow_clients: self.herdr.flow_clients().flow_cli_directory(),
+            ..adapter
+        }
     }
 }
 

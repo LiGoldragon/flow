@@ -172,6 +172,10 @@ pub struct CodexAdapter {
     /// declaration, each as the harness spells it; none until
     /// `leaving_out` names them.
     pub codex_settings: Vec<flow_ethos::Setting_Data>,
+    /// The directory of the Flow clients the thread's shell finds first, the
+    /// configured harness hook's (`socket_link::FlowClients`); none leaves
+    /// this Nexus's executable's.
+    pub flow_clients: Option<PathBuf>,
 }
 
 /// A Codex thread's launch configuration: every configuration key its
@@ -467,6 +471,7 @@ impl SelectsCodexEndpoint for CodexEndpoints {
             workspace_root: self.workspace_root.clone(),
             nonces: self.nonces.clone(),
             codex_settings: Vec::new(),
+            flow_clients: None,
         }
     }
 }
@@ -1302,6 +1307,49 @@ impl StopsCodexProxy for ProxySession {
     }
 }
 
+/// The app-server this adapter's socket reaches, as the kernel names it.
+pub(crate) trait NamesAppServerProcess {
+    /// The process listening on the adapter's socket; none when it cannot be
+    /// reached or named.
+    fn app_server_process(&self) -> Option<crate::caller::CallerProcess>;
+}
+
+impl NamesAppServerProcess for CodexAdapter {
+    fn app_server_process(&self) -> Option<crate::caller::CallerProcess> {
+        use crate::caller::IdentifiesPeer;
+        std::os::unix::net::UnixStream::connect(&self.socket)
+            .ok()?
+            .peer_process()
+    }
+}
+
+/// A thread given its configuration anew, once it is loaded no more.
+pub(crate) trait ColdResumesCodexThread {
+    /// Sends one `thread/resume` carrying `configuration` on a short
+    /// connection of its own, and closes the connection. The app-server
+    /// applies a resume's configuration only when it loads the thread: it
+    /// ignores it, and still answers success, for a thread it holds loaded
+    /// with a subscriber, and cold-loads an Idle thread no connection is
+    /// subscribed to, so the caller proves the configuration applied.
+    fn cold_resume_thread(
+        &self,
+        thread: &str,
+        configuration: &CodexThreadConfiguration,
+    ) -> Result<(), CodexAdapterUnavailable>;
+}
+
+impl ColdResumesCodexThread for CodexAdapter {
+    fn cold_resume_thread(
+        &self,
+        thread: &str,
+        configuration: &CodexThreadConfiguration,
+    ) -> Result<(), CodexAdapterUnavailable> {
+        // The connection ends with the subscription.
+        drop(self.subscribe_user_items(thread, configuration)?);
+        Ok(())
+    }
+}
+
 pub trait LocatesFlowDirectory {
     /// The flow's directory under the configured source root.
     fn flow_directory(&self, flow_id: &str) -> PathBuf;
@@ -1329,16 +1377,17 @@ trait NamesShellReach {
 
 impl NamesShellReach for CodexAdapter {
     fn app_server_path(&self) -> Option<String> {
-        use crate::caller::{IdentifiesPeer, ReadsEnvironmentMark};
-        std::os::unix::net::UnixStream::connect(&self.socket)
-            .ok()?
-            .peer_process()?
-            .environment_mark("PATH")
+        use crate::caller::ReadsEnvironmentMark;
+        self.app_server_process()?.environment_mark("PATH")
     }
 
     fn shell_path(&self) -> Option<String> {
         use crate::socket_link::{NamesFlowCliDirectory, NexusExecutable};
-        match (NexusExecutable.flow_cli_directory(), self.app_server_path()) {
+        let directory = self
+            .flow_clients
+            .clone()
+            .or_else(|| NexusExecutable.flow_cli_directory());
+        match (directory, self.app_server_path()) {
             (Some(directory), Some(path)) => {
                 Some(format!("{}:{path}", directory.to_string_lossy()))
             }
@@ -2948,6 +2997,7 @@ mod tests {
             workspace_root: std::env::current_dir().unwrap(),
             nonces: Arc::new(SampleNonce),
             codex_settings: Vec::new(),
+            flow_clients: None,
         }
     }
 

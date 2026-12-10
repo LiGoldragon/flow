@@ -48,6 +48,7 @@ pub mod claude;
 pub mod codex;
 mod codex_authority;
 pub mod codex_observation;
+pub(crate) mod codex_refresh;
 pub mod codex_turns;
 pub mod compacting;
 pub mod composition;
@@ -4458,6 +4459,7 @@ mod tests {
     use crate::herdr::ReadsHerdrPanes;
     use crate::live::{HoldsLiveValue, Live};
     mod admission;
+    mod codex_refresh;
     pub(crate) mod codex_turns;
     pub(crate) mod configuring;
     mod counters;

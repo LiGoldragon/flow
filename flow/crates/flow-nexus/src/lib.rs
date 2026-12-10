@@ -97,6 +97,7 @@ mod ordinary_079;
 mod ordinary_087;
 mod ordinary_088;
 mod ordinary_089;
+mod ordinary_090;
 pub mod overriding;
 pub mod peer;
 pub mod performing;
@@ -110,6 +111,7 @@ pub mod request_waking;
 pub mod rest_watching;
 mod retained_meta_138;
 mod retained_meta_139;
+mod retained_meta_140;
 mod retained_meta_types;
 mod retained_ordinary;
 mod retained_signal_types;
@@ -1055,11 +1057,16 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         }
     }
 
-    fn current(&self, address: &signal_flow::Address) -> Result<signal_flow::Current_Data, Output> {
+    // Current names its flow as Send does, by a faculty's name or by an
+    // Address, resolved by the faculty directory on each call, since a
+    // Readdress can move a faculty to another Address. A name no faculty
+    // answers to is answered UnknownFaculty, as a Send to it is.
+    fn current(&self, target: &signal_flow::Target) -> Result<signal_flow::Current_Data, Output> {
         use crate::generated::memory::SeatStanding;
         use crate::store::ChecksStartup;
         use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
         use crate::store::down::{DownPhase, RecordsDown};
+        use crate::store::faculties::ReadsFaculties;
         use crate::store::metaflow::ReadsSuccession;
         use crate::waking::HoldsWakingMetaflows;
         use signal_flow::Current_Data;
@@ -1068,6 +1075,11 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         let refused = |error: crate::store::StoreError| {
             Output::Refused(signal_flow::Refusal::Store(error.to_string()))
         };
+        let address = &nexus
+            .store
+            .resolve_target(target)
+            .map_err(refused)?
+            .ok_or_else(|| Output::UnknownFaculty(target.clone()))?;
         let uncertain = || {
             Output::Refused(signal_flow::Refusal::Store(
                 "Current owner at this place is unresolved".into(),
@@ -3528,7 +3540,7 @@ impl ServesConnection for Connection {
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
         use crate::tagged_entrance::{
             ServesOrdinary079, ServesOrdinary087, ServesOrdinary088, ServesOrdinary089,
-            ServesTaggedFlow095, ServesTaggedFlow096,
+            ServesOrdinary090, ServesTaggedFlow095, ServesTaggedFlow096, ServesTaggedFlow097,
         };
         use crate::undecodable::ReadsOrdinaryFrames;
         // The greeting selects the exact request and reply types on this
@@ -3550,6 +3562,11 @@ impl ServesConnection for Connection {
                 .offer::<flow_mcp_signal::retained_0_96::ordinary::FromFlowId>(
                     Self::serve_tagged_089,
                 ),
+            SignalEntrance::Ordinary090.offer::<signal_flow_090::Input>(Self::serve_direct_090),
+            SignalEntrance::TaggedOrdinary090
+                .offer::<flow_mcp_signal::retained_0_97::ordinary::FromFlowId>(
+                    Self::serve_tagged_090,
+                ),
         ];
         match self.greet::<Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
@@ -3570,7 +3587,7 @@ impl ServesConnection for Connection {
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::ServesTaggedFlow096;
+        use crate::tagged_entrance::{ServesTaggedFlow096, ServesTaggedFlow097};
         let alternatives = [
             SignalEntrance::Tagged
                 .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
@@ -3593,6 +3610,18 @@ impl ServesConnection for Connection {
             SignalEntrance::TaggedMeta139
                 .offer::<flow_mcp_signal::retained_0_96::meta::FromFlowId>(
                     Self::serve_tagged_meta_139,
+                ),
+            SignalEntrance::Meta140.offer::<::meta_signal_flow_140::Input>(
+                |mut connection, nexus| {
+                    use crate::retained_meta_140::ReadsMeta140Request;
+                    use connection_adapter::AdaptsDecodedConnection;
+                    let input = connection.peer.read_frame()?.read_meta_140_request()?;
+                    connection.serve_decoded_meta(nexus, input, None)
+                },
+            ),
+            SignalEntrance::TaggedMeta140
+                .offer::<flow_mcp_signal::retained_0_97::meta::FromFlowId>(
+                    Self::serve_tagged_meta_140,
                 ),
         ];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
@@ -5533,7 +5562,11 @@ printf 'cccccc\n'
         fixture.restarted();
         fixture.nexus.recover_wakes();
         assert_eq!(
-            fixture.nexus.dispatch(Input::Current(address.clone())),
+            fixture
+                .nexus
+                .dispatch(Input::Current(signal_flow::Target::Addressed(
+                    address.clone()
+                ))),
             Output::Current(Current_Data::Asleep)
         );
         assert!(
@@ -7672,7 +7705,9 @@ printf 'cccccc\n'
             )))
             .unwrap();
         assert_eq!(
-            visitor.nexus.dispatch(Input::Current(address)),
+            visitor
+                .nexus
+                .dispatch(Input::Current(signal_flow::Target::Addressed(address))),
             Output::Current(signal_flow::Current_Data::Awake(id))
         );
     }

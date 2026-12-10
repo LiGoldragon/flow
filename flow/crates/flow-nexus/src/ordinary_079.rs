@@ -57,20 +57,35 @@ impl ProjectsInput079 for old::Input {
                 unit: [ClearAll, Queues, Hot];
                 typed: [
                     StartProfile, Refresh, ResolveRecipient, Stop, Replace, ResolveCaller, Report, Lock,
-                    Bind, Identify, Deliver, ArchiveRequest, Release, Current, IdentifyThread,
+                    Bind, Identify, Deliver, ArchiveRequest, Release, IdentifyThread,
                     ObserveSender, DeliverAll, Launch, Rehearse, BindSeat, Adopt, Restart, Keep, Drop,
                     Glance, Read, Cancel, Silence, Clear, Push, Remind, CloseRequest, Start, TakeDown,
                 ];
                 payload: [
                     LaunchStatus, Acknowledge, ObserveSends, ObserveDeliveries, SnapshotSends,
                 ];
-                projected: [Observe.observe];
+                projected: [Observe.observe, Current.current_by_address];
                 kept: [Send.as_written, SendSeveral.as_written, Answer.answer_as_written];
                 // The old Metaflows read, and the old Observe of the Metaflows
                 // selection, are refused: the retained contract has no answer
                 // to give them.
                 absent: [Metaflows];
             ),
+        )))
+    }
+}
+
+/// An old Current names its flow by an Address alone; the current Current
+/// takes a Target, a faculty's name or an Address, so the Address is read as
+/// `Target::Addressed`.
+trait ReadsCurrent079 {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure>;
+}
+
+impl ReadsCurrent079 for old::Address {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure> {
+        Ok(current::Input::Current(current::Target::Addressed(
+            self.to_current()?,
         )))
     }
 }

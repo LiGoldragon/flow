@@ -91,7 +91,9 @@ mod datom {
             match datom.struct_fields() {
                 Some(2) => Ok(Self::Named(Faculty::compose(datom, budget)?)),
                 Some(3) => Ok(Self::Addressed(Address::compose(datom, budget)?)),
-                _ => Err(datom.refused_form("a name, { Role Domain }, or an address, { Aspect Topic Model }")),
+                _ => Err(datom.refused_form(
+                    "a name, { Role Domain }, or an address, { Aspect Topic Model }",
+                )),
             }
         }
     }

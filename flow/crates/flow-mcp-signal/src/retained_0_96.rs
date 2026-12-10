@@ -9,7 +9,7 @@
 //! 0.5.0, and the greeting joins them as 0.5.0 joined them: the entrance's
 //! source, then the base sources it was built on and the flow-ethos text. The
 //! greeting differs from the current entrance's, which fingerprints the
-//! ordinary 0.90 and meta 0.140 texts.
+//! current ordinary and meta texts.
 
 macro_rules! retained {
     ($name:ident, $file:literal, $input:ty, $output:ty, [$($base:expr),+]) => {

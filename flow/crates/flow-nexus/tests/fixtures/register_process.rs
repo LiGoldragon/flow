@@ -281,8 +281,10 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
         .unwrap(),
         signal_flow::HandshakeReceipt::Greeted(signal_flow::Input::contract_digest())
     );
-    peer.write_query(&signal_flow::Input::Current(address.clone()))
-        .unwrap();
+    peer.write_query(&signal_flow::Input::Current(
+        signal_flow::Target::Addressed(address.clone()),
+    ))
+    .unwrap();
     assert_eq!(
         peer.read_response().unwrap(),
         signal_flow::Output::Current(signal_flow::Current_Data::Down)
@@ -699,7 +701,10 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
     register(&a);
     register(&b);
     assert_eq!(fs::read_link(&link).unwrap(), b.ordinary_socket());
-    let mut prior = codex_witness_ordinary(&a, signal_flow::Input::Current(address.clone()));
+    let mut prior = codex_witness_ordinary(
+        &a,
+        signal_flow::Input::Current(signal_flow::Target::Addressed(address.clone())),
+    );
     assert_eq!(
         prior.read_response().unwrap(),
         signal_flow::Output::Current(signal_flow::Current_Data::Down),

@@ -196,3 +196,22 @@ fn a_meta_0_139_peer_is_refused_with_this_digest() {
         ))
     );
 }
+
+/// A peer built on meta-signal-flow 0.140.0 has this contract's own text, but
+/// nests ordinary 0.90, whose Current took an Address alone: it greets with
+/// the digest of this text, the ordinary 0.90 text and the flow-ethos text,
+/// and is refused with 0.141's, before any of its inputs is read. The Nexus
+/// reads it at its own retained entrance.
+#[test]
+fn a_meta_0_140_peer_is_refused_with_this_digest() {
+    let ordinary = include_str!("../../signal-flow/tests/fixtures/signal-flow-0.90.ethos");
+    assert_ne!(ordinary, signal_flow::ETHOS);
+    let former = Handshake::of_source(&format!("{CONTRACT}\n{ordinary}\n{}", flow_ethos::ETHOS));
+    assert_ne!(former, Input::greeting());
+    assert_eq!(
+        Input::receipt(&former),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}

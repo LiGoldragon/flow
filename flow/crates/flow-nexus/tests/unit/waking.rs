@@ -1519,7 +1519,11 @@ impl BoundPeer {
 
 fn current(fixture: &NexusFixture, address: Address) -> signal_flow::Output {
     use crate::Dispatches;
-    fixture.nexus.dispatch(signal_flow::Input::Current(address))
+    fixture
+        .nexus
+        .dispatch(signal_flow::Input::Current(signal_flow::Target::Addressed(
+            address,
+        )))
 }
 
 /// Wait on the exact ordinary peer's pidfd as the route supervisor does,

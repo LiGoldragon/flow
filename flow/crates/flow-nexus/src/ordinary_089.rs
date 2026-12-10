@@ -7,9 +7,11 @@
 //! Ordinary 0.89 is built on the current flow-ethos, so every flow-ethos type
 //! it names is the current one. Ordinary 0.90 appended one variant to
 //! `Refusal` and to `VisibleRefusal`, `WrongAnswer.{ RequestId RequestKind }`,
-//! and nothing else changed. Every request an ordinary 0.89 peer writes is
-//! therefore a current request, and what crosses is each variant's payload,
-//! restored as the current type of the same declaration.
+//! and ordinary 0.91 made `Current` take a Target where it took an Address.
+//! A Current an ordinary 0.89 peer writes is projected to
+//! `Current.Target::Addressed`; every other request it writes is a current
+//! request, and what crosses is each variant's payload, restored as the
+//! current type of the same declaration.
 //!
 //! A reply holds a refusal in the types that carry one: the replies Refused,
 //! SendRefused, Failed, SentSeveral, SendAccepted, and the send observations
@@ -21,7 +23,7 @@
 //! The test `the_ordinary_0_89_entrance_differs_only_in_the_wrong_answer` pins the text,
 //! so a later change to either is seen before any payload is misread.
 
-use crate::retained_ordinary::{ProjectsToOld, WordsProjectionFailure};
+use crate::retained_ordinary::{ProjectionFailure, ProjectsToOld, WordsProjectionFailure};
 use crate::retained_signal_types::translate_variants;
 use rkyv::rancor::Error;
 use signal_flow as current;
@@ -44,15 +46,32 @@ impl ReadsInput089 for old::Input {
                 payload: [
                     StartProfile, Refresh, ResolveRecipient, Stop, Replace, LaunchStatus, Observe,
                     ResolveCaller, Report, Lock, Bind, Identify, Deliver, Acknowledge,
-                    ArchiveRequest, Release, Current, IdentifyThread, Send, ObserveSends,
+                    ArchiveRequest, Release, IdentifyThread, Send, ObserveSends,
                     ObserveSender, ObserveDeliveries, DeliverAll, Launch, Rehearse, BindSeat,
                     Adopt, Restart, Keep, Drop, Glance, Read, Cancel, Silence, Clear, Push,
                     Remind, Answer, CloseRequest, SnapshotSends, Start, TakeDown, SendSeveral,
                     Interrupt, StartWithHandover,
                 ];
                 absent: [];
+                projected: [Current.current_by_address];
             ),
         )
+    }
+}
+
+/// An ordinary 0.89 Current names its flow by an Address alone; the current
+/// Current takes a Target, a faculty's name or an Address, so the Address is
+/// read as `Target::Addressed`. The two payloads are different types, so it
+/// never crosses by its archive. Its Address is the current flow-ethos's.
+trait ReadsCurrent089 {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure>;
+}
+
+impl ReadsCurrent089 for old::Address {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure> {
+        Ok(current::Input::Current(current::Target::Addressed(
+            self.clone(),
+        )))
     }
 }
 

@@ -1,3 +1,31 @@
+# Flow 0.97.4: Current takes a faculty's name
+
+`Current` names its flow as `Send` does, by a faculty's name or by an Address
+(signal-flow 0.91.0, `Current.Target`): `Current.{ Direction System }` answers
+as `Current.{ Mind flowNexusNext Opus }` does for the Address that faculty is
+at. Before, a name was refused `Arity { expected: 3, found: 2 }`. The name is
+resolved through the faculty directory on each call, as a Send's is, so after
+a Readdress it answers for the Address the faculty moved to. A name no faculty
+answers to is answered `UnknownFaculty.Target`, as a Send to it is; an Address
+no faculty holds is read as itself, as before. The output is unchanged, and
+every Current text written before still reads, now as `Target::Addressed`.
+
+The ordinary contract's text changes, and the meta greeting fingerprints it, so
+both greetings change (signal-flow 0.91.0, meta-signal-flow 0.141.0, whose own
+text is unchanged; flow-mcp-signal 0.7.0). The contracts of 0.97.0 to 0.97.3
+stay as retained entrances, so the clients still running are answered after the
+deploy: ordinary 0.90 (`Ordinary090`), which the flow CLI and hooks of 0.97.3
+greet with, and meta 0.140 (`Meta140`), which flow-meta greets with, frozen as
+signal-flow-090 and meta-signal-flow-140 (on the current flow-ethos, which did
+not change); and the two tagged entrances flow-mcp 0.97.3 writes
+(`TaggedOrdinary090`, `TaggedMeta140`; flow-mcp-signal 0.6.0's, now
+`retained_0_97`, their digests pinned). A 0.90 Current crosses into the current
+one as `Target::Addressed`, by projection; every other request and every reply
+crosses by the archive of its payload, each type declared the same on both
+sides. The retained readers of ordinary 0.79, 0.87, 0.88 and 0.89 project their
+Current the same way, where they crossed it by its archive, which would now read
+an Address's bytes as a Target. No entrance is retired. No stored format change.
+
 # Flow 0.97.3: plain Herdr, the move into it, and a Restart's title
 
 Flow runs plain `herdr`, as its user does. Its one Herdr setting is the session

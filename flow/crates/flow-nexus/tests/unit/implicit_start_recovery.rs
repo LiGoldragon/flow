@@ -488,7 +488,9 @@ exec '{base}' "$@"
         assert!(!matches!(
             self.fixture
                 .nexus
-                .dispatch(Input::Current(self.address.clone())),
+                .dispatch(Input::Current(signal_flow::Target::Addressed(
+                    self.address.clone(),
+                ))),
             Output::Current(_)
         ));
     }
@@ -533,7 +535,9 @@ fn a_refused_claude_start_whose_pane_is_gone_is_settled_by_release_permaflow() {
         start
             .fixture
             .nexus
-            .dispatch(Input::Current(start.address.clone())),
+            .dispatch(Input::Current(signal_flow::Target::Addressed(
+                start.address.clone(),
+            ))),
         Output::Current(Current_Data::Down)
     );
     // A new Start launches fresh, with a new request.

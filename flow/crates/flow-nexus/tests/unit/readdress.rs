@@ -70,7 +70,11 @@ fn readdress(fixture: &NexusFixture, target: Target, to: &Address) -> meta::Outp
 }
 
 fn current(fixture: &NexusFixture, address: &Address) -> Current_Data {
-    match fixture.nexus.dispatch(Input::Current(address.clone())) {
+    match fixture
+        .nexus
+        .dispatch(Input::Current(signal_flow::Target::Addressed(
+            address.clone(),
+        ))) {
         Output::Current(state) => state,
         answer => panic!("current {address:?}: {answer:?}"),
     }
@@ -482,4 +486,45 @@ fn work_bound_to_the_address_is_refused_as_pending() {
         meta::ReaddressRefusal::Pending(meta::ReaddressPending::SuccessorIntent)
     );
     stays(&fixture, &from, &to, &flow);
+}
+
+/// Current names its flow as Send does. By a faculty's name it answers as by
+/// the Address the faculty is at, and the name is resolved on each call, so
+/// after a Readdress it answers as by the Address the faculty moved to.
+#[test]
+fn current_by_a_faculty_name_answers_as_by_its_address() {
+    let Faculty {
+        fixture,
+        from,
+        to,
+        flow,
+    } = faculty("named");
+    let name = Target::Named(from.fixture_faculty());
+    let by_name = || fixture.nexus.dispatch(Input::Current(name.clone()));
+    assert_eq!(current(&fixture, &from), Current_Data::Awake(flow.clone()));
+    assert_eq!(
+        by_name(),
+        Output::Current(Current_Data::Awake(flow.clone()))
+    );
+    hold(&fixture, &from);
+    assert!(matches!(
+        readdress(&fixture, name.clone(), &to),
+        meta::Output::Readdressed(_)
+    ));
+    assert_eq!(current(&fixture, &from), Current_Data::Unknown);
+    assert_eq!(by_name(), Output::Current(Current_Data::Awake(flow)));
+}
+
+/// A name no faculty answers to is answered UnknownFaculty, as a Send to it
+/// is; an Address no faculty holds is read as itself, as before.
+#[test]
+fn current_by_an_unknown_faculty_name_answers_unknown_faculty() {
+    let Faculty { fixture, .. } = faculty("unnamed");
+    let nobody = at("nobody");
+    let name = Target::Named(nobody.fixture_faculty());
+    assert_eq!(
+        fixture.nexus.dispatch(Input::Current(name.clone())),
+        Output::UnknownFaculty(name)
+    );
+    assert_eq!(current(&fixture, &nobody), Current_Data::Unknown);
 }

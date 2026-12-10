@@ -8,6 +8,7 @@ include!(concat!(env!("OUT_DIR"), "/ingresses.rs"));
 
 pub mod retained_0_95;
 pub mod retained_0_96;
+pub mod retained_0_97;
 
 macro_rules! contract {
     ($name:ident, $file:literal, $($base:ident),+) => {
@@ -48,5 +49,23 @@ mod tests {
             .len(),
             4,
         );
+    }
+
+    /// The four current entrances and the four Flow 0.97.0 to 0.97.3 spoke,
+    /// direct and tagged, each greet with a digest of its own, so a greeting
+    /// selects exactly one of them.
+    #[test]
+    fn the_current_and_the_0_97_entrances_have_distinct_contract_digests() {
+        let digests = [
+            signal_flow::Input::contract_digest(),
+            meta_signal_flow::Input::contract_digest(),
+            ordinary::FromFlowId::contract_digest(),
+            meta::FromFlowId::contract_digest(),
+            signal_flow_090::Input::contract_digest(),
+            meta_signal_flow_140::Input::contract_digest(),
+            retained_0_97::ordinary::FromFlowId::contract_digest(),
+            retained_0_97::meta::FromFlowId::contract_digest(),
+        ];
+        assert_eq!(digests.iter().collect::<BTreeSet<_>>().len(), digests.len());
     }
 }

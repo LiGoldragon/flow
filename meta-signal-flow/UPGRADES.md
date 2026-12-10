@@ -1,3 +1,11 @@
+## 0.141.0: the nested ordinary Current takes a faculty's name
+
+The meta Ethos text is unchanged. The ordinary source it nests, signal-flow
+0.91.0, makes the input `Current.Address` a `Current.Target`. The greeting is
+the digest of both sources, so it changes: use matched callers. The contract
+of 0.140.0 stays whole as `meta-signal-flow-140`, on `signal-flow-090`, for the
+meta peers built on Flow 0.97.0 to 0.97.3.
+
 ## 0.140.0: Readdress, and the task reminder's text is configuration
 
 - `Readdress.{ Target Address }` moves a faculty to another Address in one

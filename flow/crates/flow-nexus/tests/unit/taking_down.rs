@@ -51,7 +51,11 @@ fn native_effects(world: &FreshWorld) -> Vec<String> {
 }
 
 fn current(fixture: &NexusFixture, address: &Address) -> Current_Data {
-    match fixture.nexus.dispatch(Input::Current(address.clone())) {
+    match fixture
+        .nexus
+        .dispatch(Input::Current(signal_flow::Target::Addressed(
+            address.clone(),
+        ))) {
         Output::Current(state) => state,
         answer => panic!("current {address:?}: {answer:?}"),
     }

@@ -454,7 +454,8 @@ Signal
   Acknowledge.⟦ DeliverKey ⟧
   ArchiveRequest.RequestId
   Release.:flow_ethos:Lock
-  Current.Address
+  ; Current names its flow as Send does: by a faculty's name or by an Address.
+  Current.Target
   Metaflows
   IdentifyThread.{ Process NativeSessionId }
   Send.TargetedRequest

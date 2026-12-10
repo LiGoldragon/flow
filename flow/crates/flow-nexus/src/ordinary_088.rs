@@ -17,14 +17,18 @@
 //! with the leaves of `faculty_crossing`), because a name has a different
 //! layout in the two flow-ethos: the inputs Send, SendSeveral and Interrupt,
 //! and the outputs Listed, Answered, UnknownFaculty, ListedWithIds, Queues,
-//! SendsObserved, SendChanged, DeliveriesObserved and SendsSnapshotted. Every
-//! other input and output holds no name and crosses by its archive.
+//! SendsObserved, SendChanged, DeliveriesObserved and SendsSnapshotted. A
+//! Current, whose Address the current contract (ordinary 0.91) reads as a
+//! Target, is projected to `Target::Addressed`. Every other input and output
+//! holds no name and crosses by its archive.
 //!
 //! The test `the_ordinary_0_88_entrance_has_the_current_text_and_its_own_greeting`
 //! pins the two texts, so a later change to either is seen before any payload
 //! is misread.
 
-use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
+use crate::retained_ordinary::{
+    ProjectionFailure, ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure,
+};
 use crate::retained_signal_types::project_ordinary_name_types;
 use crate::retained_signal_types::translate_variants;
 use rkyv::rancor::Error;
@@ -48,15 +52,34 @@ impl ReadsInput088 for old::Input {
                 payload: [
                     StartProfile, Refresh, ResolveRecipient, Stop, Replace, LaunchStatus, Observe,
                     ResolveCaller, Report, Lock, Bind, Identify, Deliver, Acknowledge,
-                    ArchiveRequest, Release, Current, IdentifyThread, ObserveSends,
+                    ArchiveRequest, Release, IdentifyThread, ObserveSends,
                     ObserveSender, ObserveDeliveries, DeliverAll, Launch, Rehearse, BindSeat,
                     Adopt, Restart, Keep, Drop, Glance, Read, Cancel, Silence, Clear, Push,
                     Remind, Answer, CloseRequest, SnapshotSends, Start, TakeDown,
                     StartWithHandover,
                 ];
                 absent: [];
+                projected: [Current.current_by_address];
             ),
         )
+    }
+}
+
+/// An ordinary 0.88 Current names its flow by an Address alone; the current
+/// Current takes a Target, a faculty's name or an Address, so the Address is
+/// read as `Target::Addressed`. The two payloads are different types, so it
+/// never crosses by its archive. Its Address is the frozen flow-ethos's,
+/// declared as the current one is, and crosses as a leaf.
+trait ReadsCurrent088 {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure>;
+}
+
+impl ReadsCurrent088 for old::Address {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure> {
+        use crate::retained_ordinary::cross;
+        Ok(current::Input::Current(current::Target::Addressed(cross!(
+            self
+        ))))
     }
 }
 

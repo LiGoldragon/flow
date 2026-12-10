@@ -164,3 +164,21 @@ fn a_signal_flow_0_89_peer_is_refused_with_this_digest() {
         ))
     );
 }
+
+/// A peer built on signal-flow 0.90.0, whose Current took an Address alone,
+/// greets with the digest of 0.90's text and the flow-ethos text, and is
+/// refused with 0.91's, before any of its inputs is read. The Nexus reads it
+/// at its own retained entrance.
+#[test]
+fn a_signal_flow_0_90_peer_is_refused_with_this_digest() {
+    let older = include_str!("fixtures/signal-flow-0.90.ethos");
+    assert_ne!(older, ETHOS);
+    let former = Handshake::of_source(&format!("{older}\n{}", flow_ethos::ETHOS));
+    assert_ne!(former, Input::greeting());
+    assert_eq!(
+        Input::receipt(&former),
+        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
+            Input::contract_digest()
+        ))
+    );
+}

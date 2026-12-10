@@ -559,17 +559,23 @@ pub(crate) use project_refusal_types;
 // contract's name. A typed arm projects its whole body by
 // the trait method named after `via`; a payload arm is archived only where
 // its whole type tree is declared identically at both pins and holds no
-// flow-ethos type. Never pass the bytes of an Input or Output through as
-// another root enum, and keep no clone of one crate's type as the other's.
+// flow-ethos type. A `projected` arm is a variant whose payload is a
+// different type on the two sides, such as an Address that the current side
+// reads as a Target: the method named after it makes the whole value of the
+// other side from the payload. Never pass the bytes of an Input or Output
+// through as another root enum, and keep no clone of one crate's type as the
+// other's.
 macro_rules! translate_variants {
     ($value:expr, $from:ident => $to:ident via $via:ident in $contract:literal;
         empty: [$($empty:ident),* $(,)?];
         typed: [$($typed:ident),* $(,)?];
         payload: [$($payload:ident),* $(,)?];
         absent: [$($absent:ident),* $(,)?];
+        $(projected: [$($projected:ident . $projection:ident),* $(,)?];)?
         $(renamed: [$($new:ident => $old:ident),* $(,)?];)?
     ) => {
         match $value {
+            $($($from::$projected(body) => body.$projection().map_err(|error| error.worded($contract))?,)*)?
             $($from::$empty => $to::$empty,)*
             $($from::$typed(body) => $to::$typed(
                 body.$via().map_err(|error| error.worded($contract))?,

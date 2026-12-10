@@ -6,26 +6,30 @@
 //!
 //! Ordinary 0.87 is built on the frozen flow-ethos whose faculty name is a
 //! Role carrying its Domain, `Design.System`; the current one's is a Faculty
-//! of two fields. Its Ethos text is the current one's but for one change: the
-//! current `Refusal` and `VisibleRefusal` append `HeldElsewhere.Address`.
+//! of two fields. Its Ethos text is ordinary 0.89's but for one change: the
+//! 0.89 `Refusal` and `VisibleRefusal` append `HeldElsewhere.Address`.
 //!
 //! Every variant that holds a name is projected by its type, field by field
 //! (`retained_signal_types::project_ordinary_name_types`, with the leaves of
 //! `faculty_crossing`), because a name has a different layout in the two
 //! flow-ethos: the inputs Send, SendSeveral and Interrupt, and the outputs
 //! Listed, Answered, UnknownFaculty, ListedWithIds, Queues, SendsObserved,
-//! SendChanged, DeliveriesObserved and SendsSnapshotted. Every other input
-//! and output holds no name and crosses by its archive: a reply that holds no
-//! HeldElsewhere is the same value in both declarations, and one that holds
-//! it fails the 0.87 declaration's validation, so its reply is not written
-//! and the peer reads a direct refusal naming why. A refusal that is
-//! HeldElsewhere itself is named before any archive is made.
+//! SendChanged, DeliveriesObserved and SendsSnapshotted. A Current, whose
+//! Address the current contract (ordinary 0.91) reads as a Target, is
+//! projected to `Target::Addressed`. Every other input and output holds no
+//! name and crosses by its archive: a reply that holds no HeldElsewhere is
+//! the same value in both declarations, and one that holds it fails the 0.87
+//! declaration's validation, so its reply is not written and the peer reads a
+//! direct refusal naming why. A refusal that is HeldElsewhere itself is named
+//! before any archive is made.
 //!
 //! The test `the_ordinary_0_87_entrance_differs_only_in_the_held_elsewhere_refusal`
 //! pins the two texts to exactly that change, so a later change to either
 //! is seen before any payload is misread.
 
-use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
+use crate::retained_ordinary::{
+    ProjectionFailure, ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure,
+};
 use crate::retained_signal_types::project_ordinary_name_types;
 use crate::retained_signal_types::translate_variants;
 use rkyv::rancor::Error;
@@ -49,15 +53,34 @@ impl ReadsInput087 for old::Input {
                 payload: [
                     StartProfile, Refresh, ResolveRecipient, Stop, Replace, LaunchStatus, Observe,
                     ResolveCaller, Report, Lock, Bind, Identify, Deliver, Acknowledge,
-                    ArchiveRequest, Release, Current, IdentifyThread, ObserveSends,
+                    ArchiveRequest, Release, IdentifyThread, ObserveSends,
                     ObserveSender, ObserveDeliveries, DeliverAll, Launch, Rehearse, BindSeat,
                     Adopt, Restart, Keep, Drop, Glance, Read, Cancel, Silence, Clear, Push,
                     Remind, Answer, CloseRequest, SnapshotSends, Start, TakeDown,
                     StartWithHandover,
                 ];
                 absent: [];
+                projected: [Current.current_by_address];
             ),
         )
+    }
+}
+
+/// An ordinary 0.87 Current names its flow by an Address alone; the current
+/// Current takes a Target, a faculty's name or an Address, so the Address is
+/// read as `Target::Addressed`. The two payloads are different types, so it
+/// never crosses by its archive. Its Address is the frozen flow-ethos's,
+/// declared as the current one is, and crosses as a leaf.
+trait ReadsCurrent087 {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure>;
+}
+
+impl ReadsCurrent087 for old::Address {
+    fn current_by_address(&self) -> Result<current::Input, ProjectionFailure> {
+        use crate::retained_ordinary::cross;
+        Ok(current::Input::Current(current::Target::Addressed(cross!(
+            self
+        ))))
     }
 }
 

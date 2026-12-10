@@ -516,7 +516,7 @@ fn the_configured_endpoint_is_the_only_place_used() {
         topic: flow_ethos::Topic("assistance".into()),
         model: signal_flow::Model::Opus,
     };
-    let current = Input::Current(address.clone());
+    let current = Input::Current(signal_flow::Target::Addressed(address.clone()));
     let send = Input::Send(signal_flow::TargetedRequest {
         target: signal_flow::Target::Addressed(address.clone()),
         sendable_request: signal_flow::SendableRequest::Notice("configured endpoint only".into()),

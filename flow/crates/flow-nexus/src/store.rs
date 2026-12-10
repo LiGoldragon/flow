@@ -4328,7 +4328,14 @@ impl AppliesFlowQuery for FlowStore {
                     "handover requires running Nexus caller".into(),
                 )))
             }
-            Input::Current(address) => self.current_metaflow(&address),
+            // A faculty's name is resolved as the running Nexus resolves it.
+            Input::Current(target) => {
+                use faculties::ReadsFaculties;
+                match self.resolve_target(&target)? {
+                    Some(address) => self.current_metaflow(&address),
+                    None => Ok(Output::UnknownFaculty(target)),
+                }
+            }
             Input::Metaflows => {
                 use faculties::ListsFaculties;
                 self.listed_faculties().map(Output::Listed)

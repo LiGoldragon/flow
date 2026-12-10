@@ -1,5 +1,16 @@
 # Upgrades
 
+## 0.91.0: Current takes a faculty's name
+
+`Current.Address` becomes `Current.Target`, as `Send` and `Interrupt` take it:
+`Current.{ Direction System }` names the faculty, and `Current.{ Mind
+flowNexusNext Opus }` names an Address as before, so every text a 0.90 peer
+wrote still reads. A name no faculty answers to is answered
+`UnknownFaculty.Target`, as a Send to it is. The Current output is unchanged.
+The input's payload is a different type, so its archive is not 0.90's and the
+greeting changes. The contract of 0.90.0 stays whole as `signal-flow-090`, for
+the peers built on Flow 0.97.0 to 0.97.3.
+
 ## 0.90.0: an answer that names a request it does not answer names its cause
 
 `Refusal` and `VisibleRefusal` append `WrongAnswer.{ RequestId RequestKind }`.

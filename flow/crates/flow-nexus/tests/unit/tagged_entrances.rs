@@ -1932,17 +1932,23 @@ mod flow_0_95_flow_mcp {
 
 /// Ordinary 0.89 is the current text but for the one refusal variant ordinary
 /// 0.90 appended to `Refusal` and to `VisibleRefusal`, `WrongAnswer`, and the
-/// `RequestKind` it names. It is built on the current flow-ethos, so it greets
-/// with its own text and that text, as the current contract does.
+/// `RequestKind` it names, and for the input Current, which took an Address
+/// where ordinary 0.91 takes a Target. It is built on the current flow-ethos,
+/// so it greets with its own text and that text, as the current contract does.
 #[test]
 fn the_ordinary_0_89_entrance_differs_only_in_the_wrong_answer() {
     assert_eq!(
         written_beyond(signal_flow_089::ETHOS, signal_flow::ETHOS),
-        ["HeldElsewhere.Address ]", "HeldElsewhere.Address ]",]
+        [
+            "Current.Address",
+            "HeldElsewhere.Address ]",
+            "HeldElsewhere.Address ]",
+        ]
     );
     assert_eq!(
         written_beyond(signal_flow::ETHOS, signal_flow_089::ETHOS),
         [
+            "Current.Target",
             "HeldElsewhere.Address",
             "HeldElsewhere.Address",
             "RequestKind.[ Order Question Living Result Notice Task Done Reminder ]",
@@ -2002,6 +2008,10 @@ fn an_ordinary_0_89_peer_is_greeted_and_answered() {
     assert_eq!(
         old::Input::Answer(flow_ethos::RequestId("ab12".into())).current_input(),
         Ok(Input::Answer(flow_ethos::RequestId("ab12".into())))
+    );
+    assert_eq!(
+        old::Input::Current(at.clone()).current_input(),
+        Ok(Input::Current(signal_flow::Target::Addressed(at)))
     );
 }
 
@@ -2400,6 +2410,307 @@ mod flow_0_96_flow_mcp {
                 retained::meta::FromFlowId {
                     flow_id: unbound.clone(),
                     input: meta_signal_flow_139::Input::Faculties
+                },
+                retained::meta::Reply
+            ),
+            retained::meta::Reply::UnknownFlow(unbound)
+        );
+    }
+}
+
+/// A Current a retained ordinary peer writes names its flow by an Address
+/// alone. It crosses into the current Current as `Target::Addressed`, by
+/// projection and never by its archive, whose bytes are an Address's and not
+/// a Target's.
+#[test]
+fn a_retained_current_crosses_into_an_addressed_target() {
+    use crate::ordinary_079::ProjectsInput079;
+    use crate::ordinary_087::ReadsInput087;
+    use crate::ordinary_088::ReadsInput088;
+    use crate::ordinary_089::ReadsInput089;
+    use crate::ordinary_090::ReadsInput090;
+    use crate::retained_ordinary::Arrival;
+    let at = signal_flow::Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("core".into()),
+        model: Model::Opus,
+    };
+    let addressed = || Input::Current(signal_flow::Target::Addressed(at.clone()));
+    assert_eq!(
+        signal_flow_090::Input::Current(at.clone()).current_input(),
+        Ok(addressed())
+    );
+    assert_eq!(
+        signal_flow_089::Input::Current(at.clone()).current_input(),
+        Ok(addressed())
+    );
+    assert_eq!(
+        signal_flow_088::Input::Current(restored!(&at)).current_input(),
+        Ok(addressed())
+    );
+    assert_eq!(
+        signal_flow_087::Input::Current(restored!(&at)).current_input(),
+        Ok(addressed())
+    );
+    assert_eq!(
+        signal_flow_079::Input::Current(signal_flow_079::Address {
+            aspect: signal_flow_079::Aspect::Psyche,
+            topic: signal_flow_079::Topic("core".into()),
+            model: signal_flow_079::Model::Opus,
+        })
+        .arrival()
+        .ok(),
+        Some(Arrival::Current(Box::new(addressed())))
+    );
+}
+
+/// Ordinary 0.90 is the current text but for the input Current, which took
+/// an Address where ordinary 0.91 takes a Target. It is built on the current
+/// flow-ethos, so it greets with its own text and that text, as the current
+/// contract does, and that digest is the one the flow CLI and hooks of Flow
+/// 0.97.3 greet with.
+#[test]
+fn the_ordinary_0_90_entrance_differs_only_in_the_current_target() {
+    assert_eq!(
+        written_beyond(signal_flow_090::ETHOS, signal_flow::ETHOS),
+        ["Current.Address"]
+    );
+    assert_eq!(
+        written_beyond(signal_flow::ETHOS, signal_flow_090::ETHOS),
+        ["Current.Target"]
+    );
+    assert_eq!(
+        <signal_flow_090::Input as Contracted>::contract_digest(),
+        signal::Handshake::of_source(&format!(
+            "{}\n{}",
+            signal_flow_090::ETHOS,
+            flow_ethos::ETHOS
+        ))
+        .contract_digest
+    );
+    assert_eq!(
+        <signal_flow_090::Input as Contracted>::contract_digest().0,
+        -3_381_104_060_865_735_048
+    );
+    assert_ne!(
+        <signal_flow_090::Input as Contracted>::contract_digest(),
+        Input::contract_digest()
+    );
+    assert_ne!(
+        <signal_flow_090::Input as Contracted>::contract_digest(),
+        <signal_flow_089::Input as Contracted>::contract_digest()
+    );
+}
+
+/// An ordinary 0.90 peer is greeted and answered in its own contract, at its
+/// own entrance and no other: its Current, by an Address, is answered
+/// Current.
+#[test]
+fn an_ordinary_0_90_peer_is_greeted_and_answered() {
+    use signal_flow_090 as old;
+    let fixture = NexusFixture::new();
+    let at = signal_flow::Address {
+        aspect: Aspect::Psyche,
+        topic: flow_ethos::Topic("core".into()),
+        model: Model::Opus,
+    };
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        address: at.clone(),
+        state: flow_ethos::State::Asleep,
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    let (reply, served) = exchange_serving!(
+        &fixture.nexus,
+        serve_ordinary,
+        old::Input,
+        old::Input::Current(at),
+        old::Output
+    );
+    served.unwrap();
+    assert_eq!(
+        reply,
+        old::Output::Current(old::Current_Data::Asleep),
+        "an ordinary 0.90 Current is answered Current"
+    );
+}
+
+/// Meta 0.140 is the current meta text, and nests ordinary 0.90, whose
+/// Current took an Address: it greets with its own text, the ordinary 0.90
+/// text and the flow-ethos text, the digest flow-meta of Flow 0.97.3 greets
+/// with.
+#[test]
+fn the_meta_0_140_entrance_has_the_current_text_and_its_own_greeting() {
+    assert_eq!(meta_signal_flow_140::ETHOS, meta_signal_flow::ETHOS);
+    assert_eq!(
+        <meta_signal_flow_140::Input as Contracted>::contract_digest(),
+        signal::Handshake::of_source(&format!(
+            "{}\n{}\n{}",
+            meta_signal_flow_140::ETHOS,
+            signal_flow_090::ETHOS,
+            flow_ethos::ETHOS
+        ))
+        .contract_digest
+    );
+    assert_eq!(
+        <meta_signal_flow_140::Input as Contracted>::contract_digest().0,
+        8_782_414_174_450_503_267
+    );
+    assert_ne!(
+        <meta_signal_flow_140::Input as Contracted>::contract_digest(),
+        meta_signal_flow::Input::contract_digest()
+    );
+    assert_ne!(
+        <meta_signal_flow_140::Input as Contracted>::contract_digest(),
+        <meta_signal_flow_139::Input as Contracted>::contract_digest()
+    );
+}
+
+/// A meta 0.140 peer is greeted and answered in its own contract, at its own
+/// entrance.
+#[test]
+fn a_meta_0_140_peer_is_greeted_and_answered() {
+    use meta_signal_flow_140 as old;
+    let fixture = NexusFixture::new();
+    let old::Output::FacultyDirectory(_) = exchange!(
+        &fixture.nexus,
+        serve_meta,
+        old::Input,
+        old::Input::Faculties,
+        old::Output
+    ) else {
+        panic!("a meta 0.140 peer reads the faculty directory");
+    };
+}
+
+/// The tagged requests the flow-mcp of Flow 0.97.0 to 0.97.3 writes, ordinary
+/// 0.90 and meta 0.140 each inside its FromFlowId, are greeted by their own
+/// digest, which is none of the other entrances', and are answered inside the
+/// old Reply.
+mod flow_0_97_flow_mcp {
+    use super::flow_0_95_flow_mcp::bound_flow;
+    use super::*;
+    use flow_mcp_signal::retained_0_97 as retained;
+    use signal_flow_090 as old;
+
+    #[test]
+    fn the_retained_greetings_are_their_own() {
+        let digests = [
+            Input::contract_digest(),
+            meta_signal_flow::Input::contract_digest(),
+            ordinary::FromFlowId::contract_digest(),
+            meta::FromFlowId::contract_digest(),
+            old::Input::contract_digest(),
+            meta_signal_flow_140::Input::contract_digest(),
+            retained::ordinary::FromFlowId::contract_digest(),
+            retained::meta::FromFlowId::contract_digest(),
+            signal_flow_089::Input::contract_digest(),
+            meta_signal_flow_139::Input::contract_digest(),
+            flow_mcp_signal::retained_0_96::ordinary::FromFlowId::contract_digest(),
+            flow_mcp_signal::retained_0_96::meta::FromFlowId::contract_digest(),
+            flow_mcp_signal::retained_0_95::ordinary::FromFlowId::contract_digest(),
+        ];
+        assert_eq!(
+            digests
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            digests.len()
+        );
+        // The two retained ones are the digests Flow 0.97.3's flow-mcp-signal
+        // 0.6.0 greeted with.
+        assert_eq!(
+            retained::ordinary::FromFlowId::contract_digest().0,
+            -2_437_742_839_184_755_729
+        );
+        assert_eq!(
+            retained::meta::FromFlowId::contract_digest().0,
+            -7_105_849_258_149_330_586
+        );
+    }
+
+    #[test]
+    fn a_0_97_ordinary_request_is_answered_in_the_old_ordinary() {
+        use crate::Dispatches;
+        let fixture = NexusFixture::new();
+        let flow_id = bound_flow(&fixture);
+        let retained::ordinary::Reply::Answered(old::Output::Listed(_)) = exchange!(
+            &fixture.nexus,
+            serve_ordinary,
+            retained::ordinary::FromFlowId,
+            retained::ordinary::FromFlowId {
+                flow_id: flow_id.clone(),
+                input: old::Input::Metaflows
+            },
+            retained::ordinary::Reply
+        ) else {
+            panic!("a 0.97 ordinary request is answered with the old listing");
+        };
+        // Its Current, by an Address, is answered as the current one is.
+        assert_eq!(
+            exchange!(
+                &fixture.nexus,
+                serve_ordinary,
+                retained::ordinary::FromFlowId,
+                retained::ordinary::FromFlowId {
+                    flow_id: flow_id.clone(),
+                    input: old::Input::Current(signal_flow::Address {
+                        aspect: Aspect::Psyche,
+                        topic: flow_ethos::Topic("core".into()),
+                        model: Model::Opus,
+                    })
+                },
+                retained::ordinary::Reply
+            ),
+            retained::ordinary::Reply::Answered(restored!(&fixture.nexus.dispatch(
+                Input::Current(signal_flow::Target::Addressed(signal_flow::Address {
+                    aspect: Aspect::Psyche,
+                    topic: flow_ethos::Topic("core".into()),
+                    model: Model::Opus,
+                }))
+            )))
+        );
+        let unbound = FlowId(format!("{}ef", flow_id.0));
+        assert_eq!(
+            exchange!(
+                &fixture.nexus,
+                serve_ordinary,
+                retained::ordinary::FromFlowId,
+                retained::ordinary::FromFlowId {
+                    flow_id: unbound.clone(),
+                    input: old::Input::Metaflows
+                },
+                retained::ordinary::Reply
+            ),
+            retained::ordinary::Reply::UnknownFlow(unbound)
+        );
+    }
+
+    #[test]
+    fn a_0_97_meta_request_is_answered_in_the_old_meta() {
+        let fixture = NexusFixture::new();
+        let flow_id = bound_flow(&fixture);
+        let retained::meta::Reply::Answered(meta_signal_flow_140::Output::FacultyDirectory(_)) = exchange!(
+            &fixture.nexus,
+            serve_meta,
+            retained::meta::FromFlowId,
+            retained::meta::FromFlowId {
+                flow_id: flow_id.clone(),
+                input: meta_signal_flow_140::Input::Faculties
+            },
+            retained::meta::Reply
+        ) else {
+            panic!("a 0.97 meta request is answered with the old directory");
+        };
+        let unbound = FlowId(format!("{}ef", flow_id.0));
+        assert_eq!(
+            exchange!(
+                &fixture.nexus,
+                serve_meta,
+                retained::meta::FromFlowId,
+                retained::meta::FromFlowId {
+                    flow_id: unbound.clone(),
+                    input: meta_signal_flow_140::Input::Faculties
                 },
                 retained::meta::Reply
             ),

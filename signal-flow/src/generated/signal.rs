@@ -2148,7 +2148,7 @@ pub enum Input {
     Acknowledge(alloc::vec::Vec<DeliverKey>),
     ArchiveRequest(flow_ethos::RequestId),
     Release(flow_ethos::Lock),
-    Current(flow_ethos::Address),
+    Current(flow_ethos::Target),
     Metaflows,
     IdentifyThread(IdentifyThread_Data),
     Send(TargetedRequest),
@@ -2373,7 +2373,7 @@ pub trait Answering {
     fn release(&self, lock: &flow_ethos::Lock) -> core::result::Result<(), Output>;
     fn current(
         &self,
-        address: &flow_ethos::Address,
+        target: &flow_ethos::Target,
     ) -> core::result::Result<Current_Data, Output>;
     fn metaflows(
         &self,

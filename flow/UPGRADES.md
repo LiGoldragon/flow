@@ -1,3 +1,28 @@
+# Flow 0.98.6: permission defaults from the harnesses
+
+Deploy this package with the matching Claude launcher. Neither the daemon
+nor the installed Claude launcher should force a bypass flag. Codex reads
+`approval_policy` and `sandbox_mode` from the selected app-server's runtime
+configuration; the managed defaults are `never` and `danger-full-access`.
+A seat's existing Codex `Setting` effects can override these values in
+`thread/start.config`. A deliberately restricted endpoint keeps its own
+policy and tool settings.
+
+Claude normally loads `permissions.defaultMode` from its settings sources.
+The managed user default is `bypassPermissions`. A Flow seat that disables all
+ordinary settings sources still gets just that default, by merging the value
+from the Claude user settings file into its inline launch settings. Explicit
+Claude mode flags and inline permission modes take precedence; existing hooks,
+tool flags and permission lists are kept. The wrapper does not load the other
+user settings on such a seat.
+
+Before switching, read back the selected Codex app-server configuration
+(including any restricted endpoints) and the Claude settings file as seen
+from the target Herdr panes. Rehearse representative ordinary and restricted
+declarations; qualify the matched package on new, isolated launch fixtures.
+Do not restart existing native sessions for this change. The Flow Matrix and
+Signal contracts are unchanged from 0.98.5.
+
 # Flow 0.98.5: configurable Codex app-server endpoints
 
 The Nexus routes Codex through records keyed by endpoint. Each record gives the

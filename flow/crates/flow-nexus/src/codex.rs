@@ -1740,14 +1740,15 @@ impl OpensCodexThread for CodexAdapter {
         // Even a transport failure or malformed reply from here can
         // conceal a real thread. Do not derive absence from its error.
         *progress = ThreadOpenProgress::MayHaveOpened;
+        // The endpoint's runtime settings supply permissions. Top-level
+        // approvalPolicy/sandbox here would override both that default and
+        // the seat's explicit settings in config.
         let started = ask(
             2,
             "thread/start",
             serde_json::json!({
                 "model": launch.launch_profile.model_name.0,
                 "cwd": root,
-                "approvalPolicy": "never",
-                "sandbox": "danger-full-access",
                 "baseInstructions": launch.system_prompt.system_prompt_text.0,
                 "ephemeral": false,
                 "config": configuration.0,
@@ -3818,10 +3819,21 @@ mod tests {
         // thread's shell keeps after this Nexus's own directory.
         let served = workspace.path().join("app-server.sock");
         let _listener = std::os::unix::net::UnixListener::bind(&served).expect("listener binds");
-        let adapter = CodexAdapter {
+        let mut adapter = CodexAdapter {
             socket: served.to_string_lossy().into_owned(),
             ..lean_adapter_at(executable, &launch)
         };
+        adapter.codex_settings.extend(
+            [
+                ("approval_policy", "on-request"),
+                ("sandbox_mode", "read-only"),
+                ("features.shell_tool", "false"),
+            ]
+            .map(|(name, value)| flow_ethos::Setting_Data {
+                setting_name: flow_ethos::SettingName(name.into()),
+                setting_value: flow_ethos::SettingValue(value.into()),
+            }),
+        );
         let mut given = Vec::new();
         let executable = workspace.path().join("flow-mcp");
         let binding = LaunchSockets {
@@ -3874,6 +3886,11 @@ mod tests {
             start["config"],
             serde_json::Value::Object(configuration.0.clone())
         );
+        assert!(start.get("approvalPolicy").is_none());
+        assert!(start.get("sandbox").is_none());
+        assert_eq!(start["config"]["approval_policy"], "on-request");
+        assert_eq!(start["config"]["sandbox_mode"], "read-only");
+        assert_eq!(start["config"]["features.shell_tool"], false);
         assert_eq!(start["cwd"], workspace.path().to_string_lossy().as_ref());
         assert_eq!(
             start["baseInstructions"],
@@ -4010,6 +4027,11 @@ mod tests {
                     "thread/archive"
                 ]
             );
+            let start = &requests[2]["params"];
+            assert!(start.get("approvalPolicy").is_none());
+            assert!(start.get("sandbox").is_none());
+            assert!(start["config"].get("approval_policy").is_none());
+            assert!(start["config"].get("sandbox_mode").is_none());
             assert_eq!(requests[5]["params"]["threadId"], "thread-lean");
         }
     }

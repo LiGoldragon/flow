@@ -588,16 +588,8 @@ pub(crate) trait PreparesClaudePane {
         "FLOW_ID",
         "FLOW_SOCKET",
     ];
-    /// The installed `claude` (CriomOS-home's claude-code package) already
-    /// execs `.claude-wrapped --dangerously-skip-permissions "$@"`, and
-    /// 88475f's pane showed the flag twice when Flow passed it as well.
-    /// Flow therefore never passes it: the launch's own permission mode is
-    /// carried by the flag settings below.
-    /// Claude offers "Make auto mode your default permission mode?" when the
-    /// user settings name a non-auto default mode and no other settings
-    /// source names one. Flag settings are such a source: naming the mode the
-    /// launch already runs in suppresses the offer without touching any
-    /// settings file. They carry `flow-hook` on exactly the configured
+    /// The harness takes its permission default from runtime settings.
+    /// This document carries `flow-hook` on exactly the configured
     /// native events, each reaching Flow as a Report: a Stop is
     /// the flow's turn end, a submitted prompt the receipt of a queued
     /// request, and a session's end the flow's exit.
@@ -670,7 +662,6 @@ impl PreparesClaudePane for HerdrCli {
             hooks.insert(name.into(), setting);
         }
         let settings = serde_json::json!({
-            "permissions": { "defaultMode": "bypassPermissions" },
             "hooks": hooks,
         });
         // Each setting the launch's leave-outs compose is the literal its
@@ -4024,13 +4015,21 @@ esac
             "1234567812344abc8def123456789abc",
             &agent_name,
         );
-        let adapter =
-            adapter.with_launch_effects(std::sync::Arc::new(PinnedEffects(claude_effects(&[
-                "SkillTool",
-                "WorkflowTool",
-                "GitInstructions",
-                "AttributionReminder",
-            ]))));
+        let mut effects = claude_effects(&[
+            "SkillTool",
+            "WorkflowTool",
+            "GitInstructions",
+            "AttributionReminder",
+        ]);
+        effects
+            .0
+            .push(flow_ethos::Effect::Setting(flow_ethos::Setting_Data {
+                setting_name: flow_ethos::SettingName("permissions".into()),
+                setting_value: flow_ethos::SettingValue(
+                    r#"{"defaultMode":"default","deny":["Bash"]}"#.into(),
+                ),
+            }));
+        let adapter = adapter.with_launch_effects(std::sync::Arc::new(PinnedEffects(effects)));
         let pane = adapter.create_launch_pane(&launch).expect("created pane");
         adapter
             .start_native_harness(&launch, &pane, Some("123456"))
@@ -4039,6 +4038,8 @@ esac
         assert!(calls.contains(" --disable-slash-commands"));
         assert!(calls.contains(" --disallowedTools Skill,Workflow"));
         assert!(calls.contains(r#""attribution":{"commit":"","pr":""}"#));
+        assert_eq!(calls.matches(r#""permissions":"#).count(), 1);
+        assert!(calls.contains(r#""permissions":{"defaultMode":"default","deny":["Bash"]}"#));
         let prepared = calls
             .lines()
             .find(|line| line.contains("pane run"))
@@ -4617,14 +4618,10 @@ esac
         assert!(start_call.ends_with(&format!(
             "-- --settings {settings} --remote-control {title} --name {title} --system-prompt-file {system_prompt_file} --session-id {session} --model model-current --effort high",
         )));
-        // The flag settings name the launch's own mode, which suppresses the
-        // auto-mode default offer, and carry the harness hook on SessionStart,
-        // every PostToolUse, UserPromptSubmit, Stop and SessionEnd; no
-        // settings file is written.
+        // Flow passes hook settings, but no built-in permission policy.
         assert_eq!(start_call.matches(" --settings ").count(), 1);
-        // Each flag once in the pane's argv: the installed wrapper execs
-        // `.claude-wrapped --dangerously-skip-permissions "$@"`, so Flow's
-        // own arguments never carry that flag.
+        let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
+        assert!(settings.get("permissions").is_none());
         let flow_arguments = start_call
             .split_once(" -- ")
             .expect("agent arguments")
@@ -4632,20 +4629,17 @@ esac
             .split(' ')
             .filter(|argument| !SYSTEM_TEXT.split(' ').any(|word| word == *argument))
             .collect::<Vec<_>>();
-        let pane_argv = std::iter::once("--dangerously-skip-permissions")
-            .chain(flow_arguments.iter().copied())
-            .collect::<Vec<_>>();
-        for flag in pane_argv
+        for flag in flow_arguments
             .iter()
             .filter(|argument| argument.starts_with("--"))
         {
             assert_eq!(
-                pane_argv
+                flow_arguments
                     .iter()
                     .filter(|argument| *argument == flag)
                     .count(),
                 1,
-                "{flag} appears more than once in {pane_argv:?}"
+                "{flag} appears more than once in {flow_arguments:?}"
             );
         }
         assert!(!start_call.contains("launch-42"));

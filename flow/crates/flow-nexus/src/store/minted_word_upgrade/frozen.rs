@@ -272,7 +272,12 @@ pub(super) mod operation_memory {
     }
     #[derive(Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
     pub(in super::super) struct StoredMetaMetaflowConfiguration {
-        pub(super) configure_metaflow: super::meta::ConfigureMetaflow,
+        pub(in super::super) configure_metaflow: super::meta::ConfigureMetaflow,
+    }
+    /// One model's typed effort, as 0.97 and 0.98.4 both held it.
+    #[derive(Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+    pub(in super::super) struct StoredModelEffort {
+        pub(in super::super) model_effort: ::predecessor_meta_signal_flow::ModelEffort,
     }
     #[derive(Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
     pub(in super::super) struct StoredMetaNexusConfiguration {
@@ -509,21 +514,23 @@ pub(super) mod meta {
         pub(super) faculty: ::predecessor_flow_ethos::Faculty,
         pub(super) harness_flag_text: ::meta_signal_flow::HarnessFlagText,
     }
+    /// Its effort is the typed one of 0.98.4, which the predecessor contract
+    /// declares with the same layout.
     #[derive(Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
     pub(in super::super) struct ConfigureMetaflow {
-        pub(super) faculty: ::predecessor_flow_ethos::Faculty,
-        pub(super) model: ::flow_ethos::Model,
-        pub(super) root_option: Option<::meta_signal_flow::Root>,
-        pub(super) leave_outs: ::signal_flow::LeaveOuts,
-        pub(super) system_modules: ::signal_flow::SystemModules,
-        pub(super) prompt_modules: ::signal_flow::PromptModules,
-        pub(super) flow_kind: ::signal_flow::FlowKind,
-        pub(super) tool_set: ::signal_flow::ToolSet,
-        pub(super) continuity: ::meta_signal_flow::Continuity,
-        pub(super) refresh_mode: ::meta_signal_flow::RefreshMode,
-        pub(super) purpose: ::meta_signal_flow::Purpose,
-        pub(super) records: ::meta_signal_flow::Records,
-        pub(super) effort: ::meta_signal_flow::Effort,
+        pub(in super::super) faculty: ::predecessor_flow_ethos::Faculty,
+        pub(in super::super) model: ::flow_ethos::Model,
+        pub(in super::super) root_option: Option<::meta_signal_flow::Root>,
+        pub(in super::super) leave_outs: ::signal_flow::LeaveOuts,
+        pub(in super::super) system_modules: ::signal_flow::SystemModules,
+        pub(in super::super) prompt_modules: ::signal_flow::PromptModules,
+        pub(in super::super) flow_kind: ::signal_flow::FlowKind,
+        pub(in super::super) tool_set: ::signal_flow::ToolSet,
+        pub(in super::super) continuity: ::meta_signal_flow::Continuity,
+        pub(in super::super) refresh_mode: ::meta_signal_flow::RefreshMode,
+        pub(in super::super) purpose: ::meta_signal_flow::Purpose,
+        pub(in super::super) records: ::meta_signal_flow::Records,
+        pub(in super::super) effort: ::predecessor_meta_signal_flow::Effort,
     }
     #[derive(Clone, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
     pub(in super::super) struct ConfigureNexus {

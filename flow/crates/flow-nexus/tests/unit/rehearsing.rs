@@ -299,9 +299,11 @@ fn production_rehearse_success_and_refusal_create_nothing() {
     assert!(command.0.contains("'<thread>'"));
     assert!(command.0.ends_with("'resume' '<thread>'"));
     assert!(command.0.contains("'--literal' 'Artifact*'"));
+    // A model with no ModelEffort row launches at the harness's own level.
+    assert_eq!(command.0.matches("model_reasoning_effort").count(), 0);
     assert_eq!(
-        command.0.matches("model_reasoning_effort=medium").count(),
-        1
+        fixture.nexus.store.configuration_snapshot().unwrap(),
+        before_configuration
     );
     fixture
         .nexus
@@ -309,33 +311,27 @@ fn production_rehearse_success_and_refusal_create_nothing() {
         .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
             meta_signal_flow::ModelEffort {
                 model: Model::Sol,
-                effort: meta_signal_flow::Effort::Sol(meta_signal_flow::SolEffort::ExtraHigh),
+                effort: meta_signal_flow::Effort::Native("xhigh".into()),
             },
         ))
         .unwrap();
+    let before_configuration = fixture.nexus.store.configuration_snapshot().unwrap();
     let signal_flow::Output::Rehearsed(extra_high) = fixture
         .nexus
         .dispatch(signal_flow::Input::Rehearse(request.clone()))
     else {
-        panic!("ExtraHigh rehearsal answers its command")
+        panic!("xhigh rehearsal answers its command")
     };
     assert_eq!(
-        extra_high.0,
-        command.0.replace(
-            "model_reasoning_effort=medium",
-            "model_reasoning_effort=xhigh"
-        )
+        extra_high.0.matches("model_reasoning_effort=xhigh").count(),
+        1
     );
-    fixture
-        .nexus
-        .store
-        .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
-            meta_signal_flow::ModelEffort {
-                model: Model::Sol,
-                effort: meta_signal_flow::Effort::Sol(meta_signal_flow::SolEffort::Medium),
-            },
-        ))
-        .unwrap();
+    assert_eq!(
+        extra_high
+            .0
+            .replace("'-c' 'model_reasoning_effort=xhigh' ", ""),
+        command.0
+    );
     assert_eq!(
         fixture.nexus.store.configuration_snapshot().unwrap(),
         before_configuration
@@ -388,58 +384,21 @@ fn production_rehearse_success_and_refusal_create_nothing() {
 }
 
 #[test]
-fn all_model_efforts_render_once_and_harness_default_is_omitted() {
+fn a_native_effort_renders_as_written_once_and_harness_default_is_omitted() {
     use crate::store::effort_configuration::NativeEffort;
-    use meta_signal_flow::{
-        AstraEffort, Effort, FableEffort, HaikuEffort, LunaEffort, OpusEffort, SolEffort,
-        SonnetEffort, TerraEffort,
-    };
+    use meta_signal_flow::Effort;
     let herdr = HerdrCli::default();
+    // Flow holds no list of levels: whatever spelling is written is passed on,
+    // including one no model has today.
     let efforts = [
         (Effort::Default, ""),
-        (Effort::Fable(FableEffort::Low), "low"),
-        (Effort::Fable(FableEffort::Medium), "medium"),
-        (Effort::Fable(FableEffort::High), "high"),
-        (Effort::Fable(FableEffort::ExtraHigh), "xhigh"),
-        (Effort::Fable(FableEffort::Max), "max"),
-        (Effort::Opus(OpusEffort::Low), "low"),
-        (Effort::Opus(OpusEffort::Medium), "medium"),
-        (Effort::Opus(OpusEffort::High), "high"),
-        (Effort::Opus(OpusEffort::ExtraHigh), "xhigh"),
-        (Effort::Opus(OpusEffort::Max), "max"),
-        (Effort::Sonnet(SonnetEffort::Low), "low"),
-        (Effort::Sonnet(SonnetEffort::Medium), "medium"),
-        (Effort::Sonnet(SonnetEffort::High), "high"),
-        (Effort::Sonnet(SonnetEffort::ExtraHigh), "xhigh"),
-        (Effort::Sonnet(SonnetEffort::Max), "max"),
-        (Effort::Haiku(HaikuEffort::Low), "low"),
-        (Effort::Haiku(HaikuEffort::Medium), "medium"),
-        (Effort::Haiku(HaikuEffort::High), "high"),
-        (Effort::Haiku(HaikuEffort::ExtraHigh), "xhigh"),
-        (Effort::Haiku(HaikuEffort::Max), "max"),
-        (Effort::Astra(AstraEffort::Low), "low"),
-        (Effort::Astra(AstraEffort::Medium), "medium"),
-        (Effort::Astra(AstraEffort::High), "high"),
-        (Effort::Astra(AstraEffort::ExtraHigh), "xhigh"),
-        (Effort::Astra(AstraEffort::Max), "max"),
-        (Effort::Astra(AstraEffort::Ultra), "ultra"),
-        (Effort::Sol(SolEffort::Low), "low"),
-        (Effort::Sol(SolEffort::Medium), "medium"),
-        (Effort::Sol(SolEffort::High), "high"),
-        (Effort::Sol(SolEffort::ExtraHigh), "xhigh"),
-        (Effort::Sol(SolEffort::Max), "max"),
-        (Effort::Sol(SolEffort::Ultra), "ultra"),
-        (Effort::Luna(LunaEffort::Low), "low"),
-        (Effort::Luna(LunaEffort::Medium), "medium"),
-        (Effort::Luna(LunaEffort::High), "high"),
-        (Effort::Luna(LunaEffort::ExtraHigh), "xhigh"),
-        (Effort::Luna(LunaEffort::Max), "max"),
-        (Effort::Terra(TerraEffort::Low), "low"),
-        (Effort::Terra(TerraEffort::Medium), "medium"),
-        (Effort::Terra(TerraEffort::High), "high"),
-        (Effort::Terra(TerraEffort::ExtraHigh), "xhigh"),
-        (Effort::Terra(TerraEffort::Max), "max"),
-        (Effort::Terra(TerraEffort::Ultra), "ultra"),
+        (Effort::Native("low".into()), "low"),
+        (Effort::Native("medium".into()), "medium"),
+        (Effort::Native("high".into()), "high"),
+        (Effort::Native("xhigh".into()), "xhigh"),
+        (Effort::Native("max".into()), "max"),
+        (Effort::Native("ultra".into()), "ultra"),
+        (Effort::Native("deliberate".into()), "deliberate"),
     ];
     for harness in [HarnessKind::Claude, HarnessKind::Codex] {
         for (effort, expected) in efforts.clone() {

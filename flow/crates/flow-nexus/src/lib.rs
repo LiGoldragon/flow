@@ -1586,14 +1586,6 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         }
     }
 
-    fn inspect_model_effort(
-        &self,
-        model: &flow_ethos::Model,
-    ) -> Result<meta_signal_flow::ModelEffortRange, meta_signal_flow::Output> {
-        use store::effort_configuration::DeclaresEffortRange;
-        Ok(model.declared_effort_range())
-    }
-
     // A declared family replaces the committed family whole, and this Nexus
     // takes the changed configuration at once.
     fn configure(
@@ -3660,16 +3652,6 @@ impl CommitsConfiguration for RunningNexus {
                     meta_signal_flow::ConfigureRefusal::DuplicateEntry,
                 )
             }
-            Err(store::StoreError::EffortModelMismatch(model)) => {
-                meta_signal_flow::Output::ConfigureRefused(
-                    meta_signal_flow::ConfigureRefusal::EffortModelMismatch(model),
-                )
-            }
-            Err(store::StoreError::UndeclaredModelRange(model)) => {
-                meta_signal_flow::Output::ConfigureRefused(
-                    meta_signal_flow::ConfigureRefusal::UndeclaredModelRange(model),
-                )
-            }
             Err(store::StoreError::CodexModelsOverlap) => {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::CodexModelsOverlap,
@@ -5127,8 +5109,7 @@ printf 'cccccc\n'
         use crate::herdr::launch::NamesHerdrHarness;
         use crate::live::HoldsLiveValue;
         use crate::store::ReadsFlowRoles;
-        use crate::store::effort_configuration::DeclaresEffortRange;
-        use meta_signal_flow::{ConfigurationChange, ConfigureModel, Input, Output};
+        use meta_signal_flow::{ConfigurationChange, ConfigureModel, Input, Native, Output};
         use std::sync::mpsc;
 
         let mut fixture = NexusFixture::new();
@@ -5163,7 +5144,7 @@ printf 'cccccc\n'
         fixture.nexus.herdr.flow_id_executable = identity;
         let nexus = &fixture.nexus;
         let call = assignment_call(&faculty, "hand", "fixture-session");
-        let next_model = Model::Sol.declared_effort_range().native;
+        let next_model = Native("gpt-6.2-sol".into());
         assert_ne!(next_model.0, "gpt-sol");
         let edit = Input::Configure(ConfigurationChange::Models(vec![ConfigureModel {
             model: Model::Sol,
@@ -11291,6 +11272,25 @@ printf 'cccccc\n'
                 "Publish the newest edition.".into(),
             ),
         };
+        // A model with no ModelEffort row launches with no effort.
+        let Ok((bare, None)) = fixture
+            .nexus
+            .declared_profile(launch(declared.clone()), false)
+        else {
+            panic!("a declared down Faculty has a profile but no predecessor");
+        };
+        assert_eq!(bare.effort, signal_flow::Effort(String::new()));
+        assert!(matches!(
+            fixture
+                .nexus
+                .dispatch_meta(meta_signal_flow::Input::Configure(
+                    ConfigurationChange::ModelEffort(meta_signal_flow::ModelEffort {
+                        model: Model::Terra,
+                        effort: meta_signal_flow::Effort::Native("low".into()),
+                    })
+                )),
+            meta_signal_flow::Output::Configured(_)
+        ));
         let Ok((profile, None)) = fixture
             .nexus
             .declared_profile(launch(declared.clone()), false)

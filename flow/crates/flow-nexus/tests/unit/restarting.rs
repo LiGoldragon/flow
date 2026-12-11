@@ -554,6 +554,17 @@ fn force_assign_set_resting_and_restart_use_the_named_claude_session() {
     use crate::generated::transitions::{AskedFlow, RecordsTransitions};
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
+    // The effort its Address configures: no model carries one until declared.
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
+            meta_signal_flow::ModelEffort {
+                model: Model::Sol,
+                effort: meta_signal_flow::Effort::Native("medium".into()),
+            },
+        ))
+        .unwrap();
     install_force_assign_identity(&mut fixture);
     fs::write(world.fresh.state.join("force-include-old-pane"), "").unwrap();
     let old = world.old_harness();
@@ -651,6 +662,17 @@ fn force_assign_answers_during_restart_resume_without_old_settlement() {
 fn restart_awake_resting_claude_resumes_same_session() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
+    // The effort its Address configures: no model carries one until declared.
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::ModelEffort(
+            meta_signal_flow::ModelEffort {
+                model: Model::Sol,
+                effort: meta_signal_flow::Effort::Native("medium".into()),
+            },
+        ))
+        .unwrap();
     let old = world.old_harness();
 
     assert_eq!(

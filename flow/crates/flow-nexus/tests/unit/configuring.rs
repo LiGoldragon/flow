@@ -899,6 +899,9 @@ fn each_family_is_its_last_declaration() {
             configured_flow_mcp_server_name: meta_signal_flow::ConfiguredFlowMcpServerName(
                 meta_signal_flow::McpServerName("flow".into())
             ),
+            configured_remembering_depth: meta_signal_flow::ConfiguredRememberingDepth(
+                signal_flow::RememberingDepth(1)
+            ),
         }
     );
     // An empty declaration empties the family.
@@ -1299,7 +1302,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] 3 100 10000 67108864 flow }}"
+            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] 3 100 10000 67108864 flow 1 }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -2478,225 +2481,133 @@ fn one_live_store_value_reaches_both_composers_without_reconstructing_the_source
     }
 }
 
+/// Models is the one list of native ids: any id is taken as written, and
+/// Flow checks none against a model.
 #[test]
-fn inspect_model_effort_declares_each_model_native_and_independent_range() {
-    use meta_signal_flow::{
-        AstraEffort, Effort, FableEffort, HaikuEffort, LunaEffort, ModelEffortRange, Native,
-        OpusEffort, SolEffort, SonnetEffort, TerraEffort,
-    };
+fn a_models_declaration_takes_any_native_id_as_written() {
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
-
-    let ranges = [
-        (
-            Model::Fable,
-            "claude-fable-5-2",
-            vec![
-                Effort::Fable(FableEffort::Low),
-                Effort::Fable(FableEffort::Medium),
-                Effort::Fable(FableEffort::High),
-                Effort::Fable(FableEffort::ExtraHigh),
-                Effort::Fable(FableEffort::Max),
-            ],
-        ),
-        (
-            Model::Opus,
-            "claude-opus-5-5",
-            vec![
-                Effort::Opus(OpusEffort::Low),
-                Effort::Opus(OpusEffort::Medium),
-                Effort::Opus(OpusEffort::High),
-                Effort::Opus(OpusEffort::ExtraHigh),
-                Effort::Opus(OpusEffort::Max),
-            ],
-        ),
-        (
-            Model::Sonnet,
-            "claude-sonnet-5-5",
-            vec![
-                Effort::Sonnet(SonnetEffort::Low),
-                Effort::Sonnet(SonnetEffort::Medium),
-                Effort::Sonnet(SonnetEffort::High),
-                Effort::Sonnet(SonnetEffort::ExtraHigh),
-                Effort::Sonnet(SonnetEffort::Max),
-            ],
-        ),
-        (
-            Model::Haiku,
-            "claude-haiku-5-5",
-            vec![
-                Effort::Haiku(HaikuEffort::Low),
-                Effort::Haiku(HaikuEffort::Medium),
-                Effort::Haiku(HaikuEffort::High),
-                Effort::Haiku(HaikuEffort::ExtraHigh),
-                Effort::Haiku(HaikuEffort::Max),
-            ],
-        ),
-        (
-            Model::Astra,
-            "gpt-6.2-astra",
-            vec![
-                Effort::Astra(AstraEffort::Low),
-                Effort::Astra(AstraEffort::Medium),
-                Effort::Astra(AstraEffort::High),
-                Effort::Astra(AstraEffort::ExtraHigh),
-                Effort::Astra(AstraEffort::Max),
-                Effort::Astra(AstraEffort::Ultra),
-            ],
-        ),
-        (
-            Model::Sol,
-            "gpt-6.2-sol",
-            vec![
-                Effort::Sol(SolEffort::Low),
-                Effort::Sol(SolEffort::Medium),
-                Effort::Sol(SolEffort::High),
-                Effort::Sol(SolEffort::ExtraHigh),
-                Effort::Sol(SolEffort::Max),
-                Effort::Sol(SolEffort::Ultra),
-            ],
-        ),
-        (
-            Model::Luna,
-            "gpt-6-luna",
-            vec![
-                Effort::Luna(LunaEffort::Low),
-                Effort::Luna(LunaEffort::Medium),
-                Effort::Luna(LunaEffort::High),
-                Effort::Luna(LunaEffort::ExtraHigh),
-                Effort::Luna(LunaEffort::Max),
-            ],
-        ),
-        (
-            Model::Terra,
-            "gpt-6.1-terra",
-            vec![
-                Effort::Terra(TerraEffort::Low),
-                Effort::Terra(TerraEffort::Medium),
-                Effort::Terra(TerraEffort::High),
-                Effort::Terra(TerraEffort::ExtraHigh),
-                Effort::Terra(TerraEffort::Max),
-                Effort::Terra(TerraEffort::Ultra),
-            ],
-        ),
-    ];
-
-    for (model, native, effort_vector) in ranges {
-        assert_eq!(
-            nexus.dispatch_meta(meta_signal_flow::Input::InspectModelEffort(model.clone())),
-            MetaResponse::ModelEffortInspected(ModelEffortRange {
-                model,
-                native: Native(native.into()),
-                effort_vector,
-            })
-        );
-    }
-}
-
-#[test]
-fn a_wrong_native_model_rebind_is_refused_without_mutation() {
-    let fixture = ConfiguredStore::new();
-    let nexus = fixture.open();
-    let before = snapshot(&nexus);
     let rows = other_rows(&nexus);
-    let wrong = ConfigureModel {
+    let other = ConfigureModel {
         model: Model::Sol,
         native: meta_signal_flow::Native("gpt-6.2-astra".into()),
     };
+    let invented = ConfigureModel {
+        model: Model::Opus,
+        native: meta_signal_flow::Native("vendor:invented:model-id".into()),
+    };
+    // Sorted by Model name, as the snapshot reads them.
+    let declared = vec![invented.clone(), other.clone()];
 
-    assert_eq!(
-        configure(&nexus, ConfigurationChange::Models(vec![wrong.clone()])),
-        MetaResponse::ConfigureRefused(ConfigureRefusal::UndeclaredModelRange(wrong))
-    );
-    assert_eq!(snapshot(&nexus), before);
-    assert_eq!(other_rows(&nexus), rows);
+    configures(&nexus, ConfigurationChange::Models(declared.clone()));
+    assert_eq!(snapshot(&nexus).configured_models.0, declared);
+    assert_ne!(other_rows(&nexus).models, rows.models);
     drop(nexus);
 
     let reopened = fixture.open();
-    assert_eq!(snapshot(&reopened), before);
-    assert_eq!(other_rows(&reopened), rows);
+    assert_eq!(snapshot(&reopened).configured_models.0, declared);
 }
 
+/// A new Memory holds no ModelEffort row; a ModelEffort of any spelling is
+/// Configured and read back as written, across a reopen.
 #[test]
-fn another_models_effort_is_refused_for_model_defaults_and_permaflow_overrides() {
-    use meta_signal_flow::{Change, Effort, ModelEffort, OpusEffort};
+fn a_model_effort_of_any_spelling_is_configured_and_read_back_as_written() {
+    use meta_signal_flow::{Effort, ModelEffort};
 
-    let (_fixture, nexus, alpha, _) = amend_world();
-    let before = snapshot(&nexus);
-    let rows = other_rows(&nexus);
-    let wrong_default = Effort::Opus(OpusEffort::High);
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    assert!(snapshot(&nexus).configured_model_efforts.0.is_empty());
 
-    let error = nexus
-        .store
-        .configure_change(ConfigurationChange::ModelEffort(ModelEffort {
-            model: Model::Sol,
-            effort: wrong_default.clone(),
-        }))
-        .unwrap_err();
-    assert!(matches!(
-        error,
-        crate::store::StoreError::EffortModelMismatch(Model::Sol)
-    ));
-    assert_eq!(snapshot(&nexus), before);
-
-    let mut wrong_metaflow = alpha.clone();
-    wrong_metaflow.effort = wrong_default.clone();
-    for change in [
-        ConfigurationChange::Metaflows(vec![wrong_metaflow]),
-        amend(&alpha.faculty, Change::Effort(wrong_default)),
+    for (model, spelling) in [
+        (Model::Fable, "low"),
+        (Model::Opus, "xhigh"),
+        (Model::Sonnet, "max"),
+        (Model::Sol, "ultra"),
+        (Model::Luna, "deliberate"),
+        (Model::Terra, "Mixed-Case_7"),
     ] {
-        assert_eq!(
-            configure(&nexus, change),
-            MetaResponse::ConfigureRefused(ConfigureRefusal::EffortModelMismatch(Model::Sol))
-        );
-        assert_eq!(snapshot(&nexus), before);
-        assert_eq!(other_rows(&nexus), rows);
+        let change = ConfigurationChange::ModelEffort(ModelEffort {
+            model: model.clone(),
+            effort: Effort::Native(spelling.into()),
+        });
+        configures(&nexus, change);
+        let held = snapshot(&nexus).configured_model_efforts.0;
+        let row = held.iter().find(|row| row.model == model).unwrap();
+        assert_eq!(row.effort, Effort::Native(spelling.into()));
     }
+    // A spelling is replaced by the next declaration of its Model, and Default
+    // is a declaration too.
+    configures(
+        &nexus,
+        ConfigurationChange::ModelEffort(ModelEffort {
+            model: Model::Opus,
+            effort: Effort::Default,
+        }),
+    );
+    let held = snapshot(&nexus).configured_model_efforts.0;
+    assert_eq!(held.len(), 6);
+    assert_eq!(
+        held.iter()
+            .find(|row| row.model == Model::Opus)
+            .unwrap()
+            .effort,
+        Effort::Default
+    );
+    let expected = snapshot(&nexus);
+    drop(nexus);
+
+    let reopened = fixture.open();
+    assert_eq!(snapshot(&reopened), expected);
 }
 
 #[test]
 fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
     use crate::store::effort_configuration::ReadsEffort;
-    use meta_signal_flow::{Change, Effort, ModelEffort, SolEffort};
+    use meta_signal_flow::{Change, Effort, ModelEffort};
 
     let (fixture, nexus, alpha, beta) = amend_world();
     let before = snapshot(&nexus);
-    assert_eq!(before.configured_model_efforts.0.len(), 8);
-    for entry in &before.configured_model_efforts.0 {
-        let expected = match &entry.model {
-            Model::Fable => Effort::Fable(meta_signal_flow::FableEffort::Medium),
-            Model::Opus => Effort::Opus(meta_signal_flow::OpusEffort::Medium),
-            Model::Sonnet => Effort::Sonnet(meta_signal_flow::SonnetEffort::Medium),
-            Model::Haiku => Effort::Haiku(meta_signal_flow::HaikuEffort::Medium),
-            Model::Astra => Effort::Astra(meta_signal_flow::AstraEffort::Medium),
-            Model::Sol => Effort::Sol(SolEffort::Medium),
-            Model::Luna => Effort::Luna(meta_signal_flow::LunaEffort::Medium),
-            Model::Terra => Effort::Terra(meta_signal_flow::TerraEffort::Low),
-        };
-        assert_eq!(entry.effort, expected);
-    }
+    // A new Memory holds no model effort: a launch carries none.
+    assert!(before.configured_model_efforts.0.is_empty());
+    assert_eq!(nexus.store.configured_effort(&alpha.faculty).unwrap(), "");
+    assert_eq!(nexus.store.configured_effort(&beta.faculty).unwrap(), "");
 
+    let native = |spelling: &str| Effort::Native(spelling.into());
     let choices = |default_text: &'static str| {
         vec![
             (Effort::Default, default_text),
-            (Effort::Sol(SolEffort::High), "high"),
-            (Effort::Sol(SolEffort::Medium), "medium"),
-            (Effort::Sol(SolEffort::Low), "low"),
-            (Effort::Sol(SolEffort::ExtraHigh), "xhigh"),
-            (Effort::Sol(SolEffort::Max), "max"),
-            (Effort::Sol(SolEffort::Ultra), "ultra"),
+            (native("high"), "high"),
+            (native("medium"), "medium"),
+            (native("low"), "low"),
+            (native("xhigh"), "xhigh"),
+            (native("max"), "max"),
+            (native("ultra"), "ultra"),
+            (native("deliberate"), "deliberate"),
         ]
     };
 
+    // Beta runs another model: its row is never alpha's.
+    configures(
+        &nexus,
+        ConfigurationChange::ModelEffort(ModelEffort {
+            model: beta.model.clone(),
+            effort: native("medium"),
+        }),
+    );
     for (model_effort, model_text) in choices("") {
         let mut expected = snapshot(&nexus);
         expected
             .configured_model_efforts
             .0
-            .iter_mut()
-            .find(|entry| entry.model == alpha.model)
-            .unwrap()
-            .effort = model_effort.clone();
+            .retain(|entry| entry.model != alpha.model);
+        expected.configured_model_efforts.0.push(ModelEffort {
+            model: alpha.model.clone(),
+            effort: model_effort.clone(),
+        });
+        expected
+            .configured_model_efforts
+            .0
+            .sort_by_key(|entry| format!("{:?}", entry.model));
         configures(
             &nexus,
             ConfigurationChange::ModelEffort(ModelEffort {
@@ -2704,7 +2615,11 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
                 effort: model_effort,
             }),
         );
-        assert_eq!(snapshot(&nexus), expected);
+        let mut held = snapshot(&nexus);
+        held.configured_model_efforts
+            .0
+            .sort_by_key(|entry| format!("{:?}", entry.model));
+        assert_eq!(held, expected);
         for (effort, text) in choices(model_text) {
             let mut changed = alpha.clone();
             changed.effort = effort.clone();
@@ -2724,7 +2639,131 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
     assert_eq!(snapshot(&reopened), expected);
     assert_eq!(
         reopened.store.configured_effort(&alpha.faculty).unwrap(),
+        "deliberate"
+    );
+}
+
+/// A permaflow's declared effort is its own whatever model it runs: it
+/// starts the same on a model of either harness and is kept when its Model
+/// is amended. A model with no ModelEffort row launches with no effort.
+#[test]
+fn a_declared_native_effort_is_used_on_any_model_and_kept_across_a_model_amend() {
+    use crate::store::NamesConfiguredModel;
+    use crate::store::effort_configuration::ReadsEffort;
+    use meta_signal_flow::{Change, Effort, ModelEffort};
+
+    let (_fixture, nexus, alpha, beta) = amend_world();
+    let xhigh = Effort::Native("xhigh".into());
+    // Alpha runs Sol (Codex), beta runs Opus (Claude); each declares xhigh.
+    for declared in [&alpha, &beta] {
+        configures(
+            &nexus,
+            amend(&declared.faculty, Change::Effort(xhigh.clone())),
+        );
+    }
+    configures(
+        &nexus,
+        ConfigurationChange::ModelEffort(ModelEffort {
+            model: Model::Fable,
+            effort: Effort::Native("low".into()),
+        }),
+    );
+    for faculty in [&alpha.faculty, &beta.faculty] {
+        assert_eq!(nexus.store.configured_effort(faculty).unwrap(), "xhigh");
+        // Whichever model the faculty is asked on, and whether or not the
+        // model has a row of its own.
+        for model in [Model::Fable, Model::Opus, Model::Sol, Model::Luna] {
+            assert_eq!(
+                nexus.store.effort_of_model(faculty, &model).unwrap(),
+                "xhigh",
+                "{faculty:?} on {model:?}"
+            );
+        }
+    }
+
+    // Amending the Model (NextModel) keeps the declared effort: the next
+    // launch is on the other model and takes the same spelling, Codex or Claude.
+    configures(
+        &nexus,
+        ConfigurationChange::Models(vec![
+            ConfigureModel {
+                model: Model::Astra,
+                native: meta_signal_flow::Native("gpt-6.2-astra".into()),
+            },
+            ConfigureModel {
+                model: Model::Opus,
+                native: meta_signal_flow::Native("claude-opus-5-5".into()),
+            },
+            ConfigureModel {
+                model: Model::Sonnet,
+                native: meta_signal_flow::Native("claude-sonnet-5-5".into()),
+            },
+            ConfigureModel {
+                model: Model::Sol,
+                native: meta_signal_flow::Native(SOL.into()),
+            },
+        ]),
+    );
+    for (faculty, model, native) in [
+        (&alpha.faculty, Model::Astra, "gpt-6.2-astra"),
+        (&beta.faculty, Model::Sonnet, "claude-sonnet-5-5"),
+        (&alpha.faculty, Model::Opus, "claude-opus-5-5"),
+        (&beta.faculty, Model::Sol, SOL),
+    ] {
+        configures(
+            &nexus,
+            ConfigurationChange::NextModel(meta_signal_flow::NextModel_Data {
+                faculty: faculty.clone(),
+                model,
+            }),
+        );
+        assert_eq!(
+            nexus.store.configured_model(faculty).unwrap().as_deref(),
+            Some(native)
+        );
+        assert_eq!(nexus.store.configured_effort(faculty).unwrap(), "xhigh");
+    }
+    let held = snapshot(&nexus).configured_metaflows.0;
+    for declared in [&alpha, &beta] {
+        let row = held
+            .iter()
+            .find(|row| row.faculty == declared.faculty)
+            .unwrap();
+        assert_eq!(row.effort, xhigh);
+    }
+
+    // A permaflow declared Default takes its model's row (Fable's "low"), and
+    // a model with no row takes the harness's own level: no effort at all.
+    configures(
+        &nexus,
+        amend(&alpha.faculty, Change::Effort(Effort::Default)),
+    );
+    assert_eq!(nexus.store.configured_effort(&alpha.faculty).unwrap(), "");
+    for (model, row) in [(Model::Fable, "low"), (Model::Sol, ""), (Model::Astra, "")] {
+        assert_eq!(
+            nexus.store.effort_of_model(&alpha.faculty, &model).unwrap(),
+            row,
+            "{model:?}"
+        );
+    }
+    configures(
+        &nexus,
+        ConfigurationChange::ModelEffort(ModelEffort {
+            model: Model::Opus,
+            effort: Effort::Native("ultra".into()),
+        }),
+    );
+    // Alpha's next model is Opus now: its row is read, no other model's.
+    assert_eq!(
+        nexus.store.configured_effort(&alpha.faculty).unwrap(),
         "ultra"
+    );
+    assert_eq!(
+        nexus
+            .store
+            .effort_of_model(&alpha.faculty, &Model::Sol)
+            .unwrap(),
+        ""
     );
 }
 
@@ -3275,7 +3314,19 @@ mod faculty_directory {
                 },
             ]),
         );
+        // No model has a row until one is declared: the launch carries none.
+        assert_eq!(nexus.store.configured_effort(&beta.faculty).unwrap(), "");
+        for (model, spelling) in [(Model::Opus, "medium"), (Model::Fable, "xhigh")] {
+            configures(
+                &nexus,
+                ConfigurationChange::ModelEffort(meta_signal_flow::ModelEffort {
+                    model,
+                    effort: meta_signal_flow::Effort::Native(spelling.into()),
+                }),
+            );
+        }
         let opus_effort = nexus.store.configured_effort(&beta.faculty).unwrap();
+        assert_eq!(opus_effort, "medium");
         assert_eq!(
             nexus
                 .store
@@ -3304,6 +3355,7 @@ mod faculty_directory {
             Some("claude-fable-5-2")
         );
         let fable_effort = nexus.store.configured_effort(&trial).unwrap();
+        assert_eq!(fable_effort, "xhigh");
         assert_eq!(
             fable_effort,
             nexus.store.effort_of_model(&trial, &Model::Fable).unwrap()
@@ -4086,6 +4138,76 @@ fn a_new_memory_holds_the_seeded_curriculum_answer_limit_and_configure_replaces_
     let reopened = fixture.open();
     assert_eq!(snapshot(&reopened), held);
     assert_eq!(*reopened.curriculum_answer_limit.current(), ByteBound(8192));
+}
+
+/// A new Memory holds the remembering depth the code held before it was
+/// configuration, 1; a Configure replaces it, 0 or more, and it reads back
+/// whole. A depth below 0 is refused and nothing changes; the declaration is
+/// kept across a reopen.
+#[test]
+fn a_new_memory_holds_the_seeded_remembering_depth_and_configure_replaces_it() {
+    use meta_signal_flow::ConfiguredRememberingDepth;
+    use signal_flow::RememberingDepth;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    assert_eq!(
+        snapshot(&nexus).configured_remembering_depth,
+        ConfiguredRememberingDepth(RememberingDepth(1))
+    );
+
+    configures(
+        &nexus,
+        ConfigurationChange::RememberingDepth(RememberingDepth(3)),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_remembering_depth,
+        ConfiguredRememberingDepth(RememberingDepth(3))
+    );
+    // The least depth it takes: a successor that remembers nothing.
+    configures(
+        &nexus,
+        ConfigurationChange::RememberingDepth(RememberingDepth(0)),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_remembering_depth,
+        ConfiguredRememberingDepth(RememberingDepth(0))
+    );
+    configures(
+        &nexus,
+        ConfigurationChange::RememberingDepth(RememberingDepth(3)),
+    );
+
+    // A depth below 0 is refused, and nothing changes.
+    let held = snapshot(&nexus);
+    let held_bytes = store_bytes(&fixture);
+    for value in [-1, i64::MIN] {
+        assert_eq!(
+            configure(
+                &nexus,
+                ConfigurationChange::RememberingDepth(RememberingDepth(value))
+            ),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::RememberingDepthRefused)
+        );
+    }
+    assert_eq!(snapshot(&nexus), held);
+    assert!(
+        store_bytes(&fixture) == held_bytes,
+        "a refusal writes nothing"
+    );
+
+    // The declaration is the Memory's, across a restart.
+    configures_nothing(
+        &fixture,
+        &nexus,
+        ConfigurationChange::RememberingDepth(RememberingDepth(3)),
+    );
+    drop(nexus);
+    let reopened = fixture.open();
+    assert_eq!(snapshot(&reopened), held);
+    assert_eq!(
+        snapshot(&reopened).configured_remembering_depth,
+        ConfiguredRememberingDepth(RememberingDepth(3))
+    );
 }
 
 /// A new Memory holds `flow`, the name Flow's own MCP server stood under

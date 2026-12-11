@@ -179,6 +179,19 @@
 ; was given until it is restarted. An empty name, or one a further MCP
 ; server holds, is refused.
 ;
+; Models is the one list of native model ids Flow holds: the native model
+; each Model runs. ModelEffort declares one Model's effort, the level a flow
+; of that Model starts at unless its permaflow declares its own. A Model
+; with no effort declared starts at the harness's own level. An effort is
+; the harness's spelling, passed as written: a level the model does not
+; support ends the launch.
+;
+; RememberingDepth replaces how many of its permaflow's last flows a
+; successor started on a refresh remembers, oldest first: the records
+; Curriculum gives it of each. A new Memory holds the value the code held
+; until one is declared: 1. It is read as each successor is composed. A
+; negative depth is refused.
+;
 ; A model's refresh threshold is the context, in tokens, past which a flow
 ; running that model is refreshed: it is given no new message, Flow keeps
 ; the metaflow's next messages for its next flow, and the flow is replaced
@@ -405,10 +418,9 @@
 ; of its own.
 
 Signal
-[ :signal_flow:[ FlowNode FlowId ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId Reading VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending RefreshRejection SeatPane ]
+[ :signal_flow:[ FlowNode FlowId ModelName RememberingDepth HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId Reading VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending RefreshRejection SeatPane ]
   :flow_ethos:[ Context Verbatim MessageSender NativeInput QueueEntry OrdinarySocketPath MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles MetaFaculties MessageNexusPath MessageNexusBinary Lease Subaspect Model DeliveryId RequestId Metaflow MetaflowState.State Lock CamelId CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName HarnessName HarnessFeatures ] ]
 [ Configuration
-  InspectModelEffort.Model                    ; the native model and effort range of one Model
   Configure.ConfigurationChange
   ConsumeReset.ResetRequest
   RegisterFlow.FlowNode
@@ -457,7 +469,6 @@ Signal
   RemoveCallerOnly.FlowId
   RegisterVisitor.{ Faculty Session } ]
 [ Configuration.ConfigurationSnapshot
-  ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
   ResetConsumed.ResetOutcome
   FlowRegistered.FlowNode
@@ -582,8 +593,6 @@ Signal
   ; The native model a seat of one Model runs, for every faculty; a Start
   ; naming another native model for that seat is refused.
   ConfigureModel.{ Model Native.String }
-  ; The exact qualified native model id and model-specific choices (never Default).
-  ModelEffortRange.{ Model Native ⟦ Effort ⟧ }
   ; The refresh threshold of the flows that run one model, in tokens.
   ConfigureThreshold.{ ModelName RefreshThreshold.Integer }
   ; The model policy governing handover warning and reminder behavior.
@@ -652,23 +661,10 @@ Signal
   ; context modules a Launch of its Faculty composes into the system prompt
   ; and into the first user message, its kind and tool set, how it
   ; continues, its purpose and the records it rests on.
-  FableEffort.[ Low Medium High ExtraHigh Max ]
-  OpusEffort.[ Low Medium High ExtraHigh Max ]
-  SonnetEffort.[ Low Medium High ExtraHigh Max ]
-  HaikuEffort.[ Low Medium High ExtraHigh Max ]
-  AstraEffort.[ Low Medium High ExtraHigh Max Ultra ]
-  SolEffort.[ Low Medium High ExtraHigh Max Ultra ]
-  LunaEffort.[ Low Medium High ExtraHigh Max ]
-  TerraEffort.[ Low Medium High ExtraHigh Max Ultra ]
-  Effort.[ Default
-           Fable.FableEffort
-           Opus.OpusEffort
-           Sonnet.SonnetEffort
-           Haiku.HaikuEffort
-           Astra.AstraEffort
-           Sol.SolEffort
-           Luna.LunaEffort
-           Terra.TerraEffort ]
+  ; A level of effort as the harness spells it, passed to it unchanged and
+  ; judged by it alone. Default is the harness's own level for a Model, and
+  ; the Model's own for a permaflow.
+  Effort.[ Default Native.String ]
   ModelEffort.{ Model Effort }
   ; Manual preserves the current seat at rest; explicit Refresh remains available.
   RefreshMode.[ Automatic Manual ]
@@ -847,7 +843,11 @@ Signal
                          ; One value, replaces the committed one: the name
                          ; Flow's own MCP server stands under in a thread's MCP
                          ; configuration.
-                         FlowMcpServerName.McpServerName ]
+                         FlowMcpServerName.McpServerName
+                         ; One value, replaces the committed one: how many of
+                         ; its permaflow's last flows a refresh's successor
+                         ; remembers.
+                         RememberingDepth ]
   ; One declaration taken away, by its key.
   Removal.[ HarnessProfile.HarnessKind
             Refresh.ModelName
@@ -870,7 +870,7 @@ Signal
   DeclaredNameDiffers.{ DeclaredName.Faculty HeldName.Faculty }
   ; A plain Send is never an Escape: only an Interrupt is HardAbrupt.
   PlainPriority.[ MiddleAbrupt Soft ]
-  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Faculty> ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedFaculties.⟦ Faculty ⟧ ConfiguredPresentationFaculties.⟦ Faculty ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound ConfiguredWorkspaceTrusts.⟦ WorkspaceTrust ⟧ ConfiguredMcpServers.⟦ McpServer ⟧ ConfiguredCodexColdResumes.ResumeBound ConfiguredCodexChildPoll.Duration ConfiguredCodexAppServerTimeout.Duration ConfiguredCurriculumAnswerLimit.ByteBound ConfiguredFlowMcpServerName.McpServerName }
+  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Faculty> ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedFaculties.⟦ Faculty ⟧ ConfiguredPresentationFaculties.⟦ Faculty ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound ConfiguredWorkspaceTrusts.⟦ WorkspaceTrust ⟧ ConfiguredMcpServers.⟦ McpServer ⟧ ConfiguredCodexColdResumes.ResumeBound ConfiguredCodexChildPoll.Duration ConfiguredCodexAppServerTimeout.Duration ConfiguredCurriculumAnswerLimit.ByteBound ConfiguredFlowMcpServerName.McpServerName ConfiguredRememberingDepth.RememberingDepth }
   IdempotencyKey.String
   CreditId.String
   CreditSelection.[ Next
@@ -880,7 +880,7 @@ Signal
   HandoverConfigurationRefusal.[ InvalidWarningShareLeft InvalidEveryMinutes InvalidHandoverCount NegativeHandoverCount InvalidPublicationDeadline DuplicatePolicy DuplicateArchive StoreRefused ]
   ; A Rename is refused FacultyActing, naming the faculty, while an
   ; effect is under way at the name it leaves or the name it takes.
-  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Faculty NameTaken.Faculty NameUnregistered.CamelId NameDiffers.DeclaredNameDiffers UnknownPermaflow.Faculty ReadinessLinesRefused FacultyActing.Faculty WorkspaceTrustRefused.WorkspaceTrustDeclarationFault McpServerRefused.McpServerFault CodexColdResumesRefused CodexChildPollRefused CodexAppServerTimeoutRefused CurriculumAnswerLimitRefused FlowMcpServerNameRefused.FlowMcpServerNameFault ]
+  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused UnknownFaculty.Faculty NameTaken.Faculty NameUnregistered.CamelId NameDiffers.DeclaredNameDiffers UnknownPermaflow.Faculty ReadinessLinesRefused FacultyActing.Faculty WorkspaceTrustRefused.WorkspaceTrustDeclarationFault McpServerRefused.McpServerFault CodexColdResumesRefused CodexChildPollRefused CodexAppServerTimeoutRefused CurriculumAnswerLimitRefused FlowMcpServerNameRefused.FlowMcpServerNameFault RememberingDepthRefused ]
   ResetRejection.[ AdapterUnavailable ProtocolRefused ]
   FlowRegistrationRejection.[ StoreRefused UnknownOrUnclaimedIdentity ConflictingBinding ]
   ProcessId.Integer

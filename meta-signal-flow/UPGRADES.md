@@ -1,3 +1,34 @@
+# 0.147.0: an effort is the harness's spelling; the remembering depth is configuration
+
+`Effort` is `[ Default Native.String ]`: a level as the harness spells it,
+passed to the harness as written and judged by it alone. The per-model
+level enums (`FableEffort` … `TerraEffort`) are gone, and so is every
+answer that rested on them: the input `InspectModelEffort`, its output
+`ModelEffortInspected`, `ModelEffortRange`, and the refusals
+`EffortModelMismatch` and `UndeclaredModelRange`. Flow holds no list of
+levels and no model id in code: `Models` is the one list of native ids, and
+a model's effort, or a permaflow's, is whatever spelling was declared.
+Rewrite every typed effort in a declaration as its spelling: `Opus.ExtraHigh`
+becomes `Native.xhigh`, and Low, Medium, High, ExtraHigh, Max and Ultra are
+`low`, `medium`, `high`, `xhigh`, `max` and `ultra`.
+
+`ConfigurationChange` appends `RememberingDepth`, how many of its
+permaflow's last flows a refresh's successor remembers, one value that
+replaces the committed one. `ConfigurationSnapshot` appends
+`ConfiguredRememberingDepth.RememberingDepth` after
+`ConfiguredFlowMcpServerName`, and `ConfigureRefusal` appends
+`RememberingDepthRefused`, for a depth below 0. A new Memory holds 1 until
+one is declared. Two variants left the middle of `ConfigureRefusal` and two
+the inputs and outputs, so later ordinals move. The Ethos text changes, so
+the greeting digest does: use matched callers.
+
+```datom
+Configure.ModelEffort.{ Sol Native.xhigh }
+Configure.Amend.{ { Code flowNexus } Effort.Native.high }
+Configure.RememberingDepth.1
+Configured.RememberingDepth.1
+```
+
 # 0.146.0 — the Signal 13 train
 
 The lists of added roles and domains take the codec's `CamelId`. A fixed

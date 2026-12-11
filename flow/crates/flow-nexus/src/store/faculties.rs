@@ -10,7 +10,6 @@
 //! its current one or one it has had, is resolved to the faculty's current
 //! name before anything else is done.
 
-use super::effort_configuration::NativeEffort;
 use super::{
     ConfigurationCommit, EngineRecord, FamilyName, FlowStore, MemoryDefinition, MemoryVersion,
     MetaConfigurationTables, QueryPlan, ReadsFlowMemory, RecordKey, SchemaHash, StoreError,
@@ -751,7 +750,6 @@ impl ConfiguresNamedPermaflows for FlowStore {
             Change::Name(_) => Err(ConfigureRefusal::StoreRefused.refused()),
             Change::Model(model) => {
                 let definition = stored.configure_metaflow;
-                definition.effort.check_model(&model)?;
                 Self::check_leave_outs(engine, tables, &model, &definition.leave_outs.0)?;
                 let mut next = entry.clone();
                 next.model = model;

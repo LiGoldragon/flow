@@ -193,10 +193,10 @@ harness_hook_events/value [ SessionStart PostToolUse UserPromptSubmit Stop Sessi
 context_warning_progress/value { «back\\slash and "quote"» [ { Early Unreached } { Middle Passed } { Emergency Admitted.255 } ] }
 meta_nexus_configuration/value { { «square [ and ] with dot . end» { «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» [ «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» ] } { x «» plain [ «two words here» «paren ( and ) pair» ] } [ { Codex [ «double ⟦ bracket ⟧ pair» ] [ «guillemet « and » pair» ] [ «brace { and } pair» «square [ and ] with dot . end» ] } ] [ { Design System } { Design opus } { Design sonnet } { Design haiku } { Design astra } { Design sol } { Design luna } { Design terra } { Code System } { Code opus } { Code sonnet } { Code haiku } { Code astra } { Code sol } { Code luna } { Code terra } ] Some.«line one\nline two» Some.«unbalanced \\« open» «unbalanced \\» close» 9223372036854775807 Some.«back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x } }
 meta_model_configuration/value { { Sonnet «guillemet « and » pair» } }
-model_effort/value { { Astra Astra.Ultra } }
+model_effort/value { { Astra Native.ultra } }
 meta_model_threshold_configuration/value { { «back\\slash and "quote"» 1800000000 } }
 meta_send_server_configuration/value { { «line one\nline two» «unbalanced \\« open» } }
-meta_metaflow_configuration/value { { { review gardening } Luna Some.«brace { and } pair» [ «square [ and ] with dot . end» ] [ «line one\nline two» ] [ «unbalanced \\« open» ] Regular Explicit.[ «unbalanced \\» close» ] Maintained Manual «back\\slash and "quote"» [ «all ( ) ⟦ ⟧ « » { } [ ] . together» ] Fable.High } }
+meta_metaflow_configuration/value { { { review gardening } Luna Some.«brace { and } pair» [ «square [ and ] with dot . end» ] [ «line one\nline two» ] [ «unbalanced \\« open» ] Regular Explicit.[ «unbalanced \\» close» ] Maintained Manual «back\\slash and "quote"» [ «all ( ) ⟦ ⟧ « » { } [ ] . together» ] Native.high } }
 meta_investigation_configuration/value { { Code sol } }
 meta_request_policy_configuration/value { 65536 1800000000 }
 meta_harness_flags_configuration/value { { { assistance haiku } «paren ( and ) pair» } }

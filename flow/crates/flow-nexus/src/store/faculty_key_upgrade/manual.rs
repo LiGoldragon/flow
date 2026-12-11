@@ -3,6 +3,7 @@
 //! one. The generated crossings (`crossing.rs`) call these; the upgrade
 //! calls the request id's directly.
 
+use super::super::typed_effort::SpellsTypedEffort;
 use super::context::{Context, Crosses, Refusal, cross};
 use super::frozen;
 use ::predecessor_flow_ethos as old_ethos;
@@ -80,7 +81,8 @@ impl Crosses for old_ethos::FacultyDirectoryEntry {
 }
 
 /// A permaflow's declaration names its faculty, as 0.97 already did beside
-/// its Address; the Address's model is the declaration's model now.
+/// its Address; the Address's model is the declaration's model now, and its
+/// typed effort is the harness's spelling of it.
 impl Crosses for old_meta::ConfigureMetaflow {
     type Current = meta_signal_flow::ConfigureMetaflow;
 
@@ -98,7 +100,7 @@ impl Crosses for old_meta::ConfigureMetaflow {
             refresh_mode: cross(&self.refresh_mode)?,
             purpose: cross(&self.purpose)?,
             records: cross(&self.records)?,
-            effort: cross(&self.effort)?,
+            effort: self.effort.spelled(),
         })
     }
 }

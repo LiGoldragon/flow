@@ -5,7 +5,7 @@
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
-// archived-0.99.txt and datom-0.99.txt at the current pins;
+// archived-0.100.txt and datom-0.100.txt at the current pins;
 // archived-0.98.txt and datom-0.98.txt as recorded before minted words changed;
 // archived-0.96.txt and datom-0.96.txt, kept as the record of 0.96 and 0.97
 // (extended with the entry 0.97 added); archived-0.93.txt and datom-0.93.txt,
@@ -29,7 +29,7 @@
 // request id keeps its binding and drops its state, and the rows of the
 // families that tracked requests are gone, as the upgrade drops them.
 //
-// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.99 goldens; without it the test
+// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.100 goldens; without it the test
 // compares every entry and fails naming every one that differs.
 //
 // The module stands inside the store (see memory_bytes.rs), so the records
@@ -48,10 +48,10 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The goldens of the pins this source stands at: flow-nexus 0.99.
-const GOLDEN_ARCHIVED: &str = "archived-0.99.txt";
+/// The goldens of the pins this source stands at: flow-nexus 0.100.
+const GOLDEN_ARCHIVED: &str = "archived-0.100.txt";
 const RECORD_ARCHIVED_098: &str = "archived-0.98.txt";
-const GOLDEN_DATOM: &str = "datom-0.99.txt";
+const GOLDEN_DATOM: &str = "datom-0.100.txt";
 const RECORD_DATOM_098: &str = "datom-0.98.txt";
 /// The record of 0.96, kept as it was written at the pins of 0.96 and
 /// extended at 0.97 with the entry that format added: what the source
@@ -631,8 +631,8 @@ fn harness_profile(words: &Words) -> fe::HarnessProfile {
 fn effort(words: &Words) -> msf::Effort {
     match words.pick(3) {
         0 => msf::Effort::Default,
-        1 => msf::Effort::Fable(msf::FableEffort::High),
-        _ => msf::Effort::Sol(msf::SolEffort::Ultra),
+        1 => msf::Effort::Native("high".into()),
+        _ => msf::Effort::Native("ultra".into()),
     }
 }
 
@@ -2330,7 +2330,7 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
     corpus.row_text("model_effort/value", |_| m::StoredModelEffort {
         model_effort: msf::ModelEffort {
             model: fe::Model::Astra,
-            effort: msf::Effort::Astra(msf::AstraEffort::Ultra),
+            effort: msf::Effort::Native("ultra".into()),
         },
     });
     corpus.row_text("meta_model_threshold_configuration/value", |words| {
@@ -2531,6 +2531,15 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             "meta_flow_mcp_server_name_configuration/value",
             |words| StoredFlowMcpServerName {
                 mcp_server_name: msf::McpServerName(words.text()),
+            },
+        );
+        // Added at 0.100: the depth of remembering, a family no earlier Matrix
+        // holds (an earlier Matrix opens with the family seeded).
+        use super::super::remembering_depth::StoredRememberingDepth;
+        corpus.row(
+            "meta_remembering_depth_configuration/value",
+            |words| StoredRememberingDepth {
+                remembering_depth: sf::RememberingDepth(words.number()),
             },
         );
     }

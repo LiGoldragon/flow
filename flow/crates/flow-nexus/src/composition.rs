@@ -1060,6 +1060,8 @@ pub struct FreshSeat {
     pub flow_kind: signal_flow::FlowKind,
     pub tool_set: signal_flow::ToolSet,
     pub prompt: String,
+    /// How many of the permaflow's last flows it remembers, as configured.
+    pub remembering_depth: signal_flow::RememberingDepth,
 }
 
 /// A module identity names its kind, topic and explicit canonical decimal
@@ -1117,8 +1119,8 @@ impl JoinsPurpose for str {
 
 /// The launch profile of a fresh wake: the queued work is its brief, and
 /// its context is the module identities the metaflow's last launch named,
-/// composed again through the same route as any Start. It remembers its
-/// predecessor: the raw records of the metaflow's last flow.
+/// composed again through the same route as any Start. It remembers the
+/// metaflow's last flows, as many as the configured depth: their raw records.
 impl ProfilesFreshSeat for FreshSeat {
     fn fresh_profile(&self) -> LaunchProfile {
         LaunchProfile {
@@ -1129,7 +1131,7 @@ impl ProfilesFreshSeat for FreshSeat {
             model_name: signal_flow::ModelName(self.model_name.clone()),
             effort: signal_flow::Effort(self.effort.clone()),
             flow_id_option: None,
-            remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1)),
+            remembering: signal_flow::Remembering::Predecessors(self.remembering_depth),
             herdr_session_name: signal_flow::HerdrSessionName(self.herdr_session_name.clone()),
             leave_outs_option: self.leave_outs_option.clone().map(signal_flow::LeaveOuts),
             flow_kind: self.flow_kind.clone(),

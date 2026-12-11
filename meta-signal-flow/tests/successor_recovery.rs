@@ -77,7 +77,7 @@ mod textual {
         );
         for current in ["initial-guidance", "changed-guidance"] {
             let text = format!(
-                "{{ {preceding} {current} 64 [] [] 64 50 [] [] 3 100 10000 67108864 flow }}"
+                "{{ {preceding} {current} 64 [] [] 64 50 [] [] 3 100 10000 67108864 flow 1 }}"
             );
             let snapshot = Potential::<ConfigurationSnapshot>::from(text)
                 .actualize(&mut budget())

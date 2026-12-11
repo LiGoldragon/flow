@@ -132,7 +132,7 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50"
         );
         let text = format!(
-            "{{ {preceding} [ {{ Claude UnderHome.«.claude.json» [ Key.«projects» TrustRoot Key.«hasTrustDialogAccepted» ] «true» RepositoryMainCheckout }} ] [] 3 100 10000 67108864 flow }}"
+            "{{ {preceding} [ {{ Claude UnderHome.«.claude.json» [ Key.«projects» TrustRoot Key.«hasTrustDialogAccepted» ] «true» RepositoryMainCheckout }} ] [] 3 100 10000 67108864 flow 1 }}"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())

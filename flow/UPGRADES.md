@@ -1,3 +1,39 @@
+# Flow 0.100.0: an effort is the harness's spelling, the model ids are configuration alone, and the remembering depth is configuration
+
+Flow holds no model id and no effort level in its code. The native model a
+Model runs is what `Configure.Models` declares, and nothing else: any id is
+taken. An effort is the harness's own spelling (meta-signal-flow 0.147.0,
+`Effort.[ Default Native.String ]`), passed to the harness as written; the
+harness alone judges it, and a level its model does not support ends the
+launch. A permaflow's declared effort is its own whatever model it runs; its
+Default takes its model's `ModelEffort`, and a model with no `ModelEffort`
+starts at the harness's own level: the launch carries no effort. A new
+Memory holds no model effort: declare one for each model that needs one.
+`InspectModelEffort` is gone; `Configuration` reads back `Models` and
+`ModelEfforts` as declared.
+
+A successor started on a refresh remembers its permaflow's last flows, as
+many as `RememberingDepth` says (before, a fixed 1). A new Memory, and an
+older one on its first open, is seeded with 1; a depth below 0 is refused.
+The family is optional in the store catalog. A Start of a permaflow that is
+Down still remembers none but its crystals, and a Launch or Start names its
+own depth, as before.
+
+The Matrix format changes, so this is a new subversion. On open, a Matrix
+0.98.4 or 0.97 wrote crosses each typed effort, in the model efforts and in
+every permaflow's declaration, to its spelling: Low, Medium, High,
+ExtraHigh, Max and Ultra become `low`, `medium`, `high`, `xhigh`, `max` and
+`ultra`, and Default stays Default. A permaflow whose typed effort named
+another model than the one it runs, which gave way to that model's own
+before, now keeps its spelling. A Matrix 0.99.0 wrote is refused unread, as
+any other format: 0.99.0 was not deployed. Rewrite every typed effort in the
+configuration sent to Flow as its spelling (`Effort.Opus.ExtraHigh` becomes
+`Effort.Native.xhigh`, `Configure.ModelEffort.{ Sol Sol.High }` becomes
+`Configure.ModelEffort.{ Sol Native.high }`), and send `Configure.Models`
+and `Configure.ModelEffort` for each model before the first launch on a new
+Memory. Clients and servers move together: the meta contract's digest
+changes.
+
 # Flow 0.99.0: the Signal 13 train and lowercase minted faculty words
 
 Flow takes Signal 13.0.0, Datom Codec 0.40.0, Protos 0.37.0, Ethos Zero

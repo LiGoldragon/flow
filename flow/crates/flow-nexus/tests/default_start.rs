@@ -834,11 +834,10 @@ fn refusal(nexus: StartedNexus) -> (ExitStatus, String) {
 }
 
 #[test]
-fn a_fresh_place_serves_and_persists_its_typed_model_effort_over_matched_meta() {
+fn a_fresh_place_serves_and_persists_its_native_model_effort_over_matched_meta() {
     use flow_ethos::Model;
     use meta_signal_flow::{
-        ConfigurationChange, ConfigureModel, ConfigureRefusal, Effort, Input, LunaEffort,
-        ModelEffort, Native, Output,
+        ConfigurationChange, ConfigureModel, Effort, Input, ModelEffort, Native, Output,
     };
 
     let home = tempfile::tempdir().unwrap();
@@ -852,44 +851,43 @@ fn a_fresh_place_serves_and_persists_its_typed_model_effort_over_matched_meta() 
         Output::Unconfigured
     ));
     let model = Model::Luna;
-    let Output::ModelEffortInspected(range) =
-        meta_call(&place, &Input::InspectModelEffort(model.clone()))
-    else {
-        panic!("the matched meta socket inspects its model definition");
-    };
-    assert_eq!(range.model, model);
-    assert_eq!(range.native, Native("gpt-6-luna".into()));
-    assert_eq!(range.effort_vector.len(), 5);
-    assert!(range.effort_vector.contains(&Effort::Luna(LunaEffort::Max)));
     let nexus = ConfigurationChange::Nexus(configuration(home.path()));
     assert_eq!(configure(nexus.clone()), Output::Configured(nexus));
     let wanted = ConfigureModel {
         model: model.clone(),
-        native: range.native,
+        native: Native("gpt-6-luna".into()),
     };
     let models = ConfigurationChange::Models(vec![wanted.clone()]);
     assert_eq!(configure(models.clone()), Output::Configured(models));
-    let wrong = ConfigureModel {
+    // Models is the one list of native ids: any id is taken, as written.
+    let other = ConfigureModel {
         model: model.clone(),
         native: Native("other-native".into()),
     };
-    assert_eq!(
-        configure(ConfigurationChange::Models(vec![wrong.clone()])),
-        Output::ConfigureRefused(ConfigureRefusal::UndeclaredModelRange(wrong)),
-    );
+    let others = ConfigurationChange::Models(vec![other.clone()]);
+    assert_eq!(configure(others.clone()), Output::Configured(others));
+    let Output::Configuration(snapshot) = meta_call(&place, &Input::Configuration) else {
+        panic!("the matched meta socket reads its configuration");
+    };
+    assert_eq!(snapshot.configured_models.0, vec![other.clone()]);
+    // A new Memory declares no model effort.
+    assert!(snapshot.configured_model_efforts.0.is_empty());
+    let models = ConfigurationChange::Models(vec![wanted.clone()]);
+    assert_eq!(configure(models.clone()), Output::Configured(models));
+    // An effort is the harness's spelling, kept as written.
     let selected = ModelEffort {
         model,
-        effort: Effort::Luna(LunaEffort::Max),
+        effort: Effort::Native("deliberate".into()),
     };
     let set = ConfigurationChange::ModelEffort(selected.clone());
     assert_eq!(configure(set.clone()), Output::Configured(set));
     assert!(daemon.terminate().success());
     let reopened = start_ready(home.path(), &place, &[]);
     let Output::Configuration(snapshot) = meta_call(&place, &Input::Configuration) else {
-        panic!("the exact typed declarations reopen on a fresh-place store");
+        panic!("the exact native declarations reopen on a fresh-place store");
     };
     assert_eq!(snapshot.configured_models.0, vec![wanted]);
-    assert!(snapshot.configured_model_efforts.0.contains(&selected));
+    assert_eq!(snapshot.configured_model_efforts.0, vec![selected]);
     assert!(reopened.terminate().success());
 }
 

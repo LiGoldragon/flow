@@ -168,10 +168,9 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
     b.place_name.0 = "b".into();
     let setup = |place: &Place| {
         let daemon = start_ready(root, place, &[("PATH", tools.to_str().unwrap())]);
-        let Output::ModelEffortInspected(range) =
-            meta_call(place, &Input::InspectModelEffort(signal_flow::Model::Sol))
-        else {
-            panic!("model range was not available");
+        let range = ConfigureModel {
+            model: signal_flow::Model::Sol,
+            native: meta_signal_flow::Native("gpt-6.2-sol".into()),
         };
         let configure = |change: ConfigurationChange| {
             assert_eq!(
@@ -643,10 +642,9 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
     let tools = abs("bin");
     let environment = [("PATH", tools.as_str())];
     let configure_place = |place: &Place| {
-        let Output::ModelEffortInspected(range) =
-            meta_call(place, &Input::InspectModelEffort(signal_flow::Model::Sol))
-        else {
-            panic!("model range was not available");
+        let range = ConfigureModel {
+            model: signal_flow::Model::Sol,
+            native: meta_signal_flow::Native("gpt-6.2-sol".into()),
         };
         let configure = |change: ConfigurationChange| {
             assert_eq!(

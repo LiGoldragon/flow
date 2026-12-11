@@ -3252,6 +3252,7 @@ impl WakesInParts for RunningNexus {
         let faculty = metaflow.faculty.clone();
         // The successor's context is the running metaflow's declaration.
         use crate::launching::NamesLaunchSession;
+        use crate::store::remembering_depth::ReadsRememberingDepth;
         let declaration = self.store.metaflow_declaration(&faculty).ok().flatten()?;
         let session = self.launch_session().ok()?;
         let model = self.store.configured_model(&faculty).ok().flatten()?;
@@ -3267,6 +3268,7 @@ impl WakesInParts for RunningNexus {
             flow_kind: declaration.flow_kind,
             tool_set: declaration.tool_set,
             prompt: "".with_purpose(&declaration.purpose.0),
+            remembering_depth: self.store.remembering_depth().ok()?,
         };
         let mut profile = seat.fresh_profile();
         profile.flow_id_option = Some(signal_flow::FlowId(flow_id.to_owned()));

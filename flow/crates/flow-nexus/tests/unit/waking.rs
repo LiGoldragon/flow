@@ -8724,6 +8724,69 @@ fn a_launch_remembers_its_metaflow_s_last_flows_to_its_depth_or_those_it_names()
     }
 }
 
+/// The successor a refresh starts is composed with the depth Configure last
+/// declared: its launch profile remembers that many of the permaflow's last
+/// flows, 1 in a new Memory, and a depth below 0 is refused and leaves it.
+#[test]
+fn a_refresh_successor_remembers_to_the_configured_remembering_depth() {
+    use crate::waking::WakesInParts;
+    use meta_signal_flow::ConfigurationChange;
+    use signal_flow::{Remembering, RememberingDepth};
+    let fixture = NexusFixture::new();
+    let launch = fixture.staged_launch("old-remembering-depth", Some("abc123"));
+    declare_launch_of_record(&fixture, &launch.profile, Model::Sol);
+    let metaflow = flow_ethos::Metaflow {
+        faculty: launch.profile.faculty.clone(),
+        state: State::Awake(flow_ethos::FlowId("abc123".into())),
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    };
+    fixture.nexus.store.seed_metaflow(metaflow.clone());
+    let remembered = || {
+        fixture
+            .nexus
+            .successor_profile("abc123", &metaflow, "successor-request".into())
+            .expect("the permaflow's successor is placeable")
+            .remembering
+    };
+
+    assert_eq!(
+        remembered(),
+        Remembering::Predecessors(RememberingDepth(1)),
+        "a new Memory remembers one flow"
+    );
+    for depth in [0, 3, 12, 1] {
+        fixture
+            .nexus
+            .store
+            .configure_change(ConfigurationChange::RememberingDepth(RememberingDepth(
+                depth,
+            )))
+            .unwrap();
+        assert_eq!(
+            remembered(),
+            Remembering::Predecessors(RememberingDepth(depth))
+        );
+    }
+    fixture
+        .nexus
+        .store
+        .configure_change(ConfigurationChange::RememberingDepth(RememberingDepth(3)))
+        .unwrap();
+    assert!(
+        fixture
+            .nexus
+            .store
+            .configure_change(ConfigurationChange::RememberingDepth(RememberingDepth(-1)))
+            .is_err()
+    );
+    assert_eq!(
+        remembered(),
+        Remembering::Predecessors(RememberingDepth(3)),
+        "a refused depth changes nothing"
+    );
+}
+
 /// Legacy Exit intents are readable but grant no launch authority.
 #[test]
 fn boot_forgets_historical_exit_intents() {

@@ -112,7 +112,7 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50 [] [] 3 100 10000 67108864"
         );
         let snapshot =
-            Potential::<ConfigurationSnapshot>::from(format!("{{ {preceding} flowNexus }}"))
+            Potential::<ConfigurationSnapshot>::from(format!("{{ {preceding} flowNexus 1 }}"))
                 .actualize(&mut budget())
                 .unwrap();
         assert_eq!(
@@ -126,7 +126,7 @@ mod textual {
             output
         );
         let rendered = output.datomize(vec![]).protosize().compact();
-        assert!(rendered.ends_with(" 67108864 flowNexus }"), "{rendered}");
+        assert!(rendered.ends_with(" 67108864 flowNexus 1 }"), "{rendered}");
         assert_eq!(
             Potential::<Output>::from(rendered)
                 .actualize(&mut budget())

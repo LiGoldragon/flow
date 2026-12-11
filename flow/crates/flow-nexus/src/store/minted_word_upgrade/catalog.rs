@@ -1,15 +1,62 @@
-//! The 0.98 families whose rows transitively held a faculty or its registry.
+//! The 0.98 families whose rows transitively held a faculty or its registry,
+//! and the two whose rows held a typed effort.
 
+use super::super::typed_effort::SpellsTypedEffort;
 use super::*;
 
 pub(super) trait ConvertsWordFamilies: Sized {
     fn convert_families(self, from_faculty_key: bool) -> Result<Self, StoreError>;
 }
 
+/// A permaflow's declaration as 0.98.4 held it: its typed effort is the
+/// harness's spelling now, and every other field is re-archived.
+fn metaflow_configuration_crossed(
+    old: &frozen::operation_memory::StoredMetaMetaflowConfiguration,
+) -> Result<crate::generated::memory::StoredMetaMetaflowConfiguration, rancor::Error> {
+    let old = &old.configure_metaflow;
+    Ok(crate::generated::memory::StoredMetaMetaflowConfiguration {
+        configure_metaflow: meta_signal_flow::ConfigureMetaflow {
+            faculty: rearchived(&old.faculty)?,
+            model: old.model.clone(),
+            root_option: old.root_option.clone(),
+            leave_outs: old.leave_outs.clone(),
+            system_modules: old.system_modules.clone(),
+            prompt_modules: old.prompt_modules.clone(),
+            flow_kind: old.flow_kind.clone(),
+            tool_set: old.tool_set.clone(),
+            continuity: old.continuity.clone(),
+            refresh_mode: old.refresh_mode.clone(),
+            purpose: old.purpose.clone(),
+            records: old.records.clone(),
+            effort: old.effort.spelled(),
+        },
+    })
+}
+
+/// One model's effort as 0.98.4 held it, typed: the harness's spelling now.
+fn model_effort_crossed(
+    old: &frozen::operation_memory::StoredModelEffort,
+) -> Result<crate::generated::memory::StoredModelEffort, rancor::Error> {
+    Ok(crate::generated::memory::StoredModelEffort {
+        model_effort: meta_signal_flow::ModelEffort {
+            model: rearchived(&old.model_effort.model)?,
+            effort: old.model_effort.effort.spelled(),
+        },
+    })
+}
+
 macro_rules! families {
-    (@finish) => { std::convert::identity };
-    (@finish $finish:path) => { $finish };
-    ($( $old:ty, $new:ty, $table:literal, $v:literal, $label:literal $(, $finish:path)?; )*) => {
+    (@cross $old:ty, $new:ty) => {
+        (|old: &$old| rearchived::<$old, $new>(old)) as fn(&$old) -> Result<$new, rancor::Error>
+    };
+    (@cross $old:ty, $new:ty, finish $finish:path) => {
+        (|old: &$old| rearchived::<$old, $new>(old).map($finish))
+            as fn(&$old) -> Result<$new, rancor::Error>
+    };
+    (@cross $old:ty, $new:ty, cross $cross:path) => {
+        $cross as fn(&$old) -> Result<$new, rancor::Error>
+    };
+    ($( $old:ty, $new:ty, $table:literal, $v:literal, $label:literal $(, $how:ident $path:path)?; )*) => {
         $(impl MemoryDefinition for $old {
             fn memory_version() -> MemoryVersion { MemoryVersion::new($v) }
             fn schema_hash() -> SchemaHash { SchemaHash::for_label($label) }
@@ -18,7 +65,7 @@ macro_rules! families {
         impl ConvertsWordFamilies for MintedWordUpgrade<'_> {
             fn convert_families(mut self, from_faculty_key: bool) -> Result<Self, StoreError> {
                 $(if !from_faculty_key || !super::super::faculty_key_upgrade::converts_family($table) {
-                    self = self.convert::<$old,$new>($table, families!(@finish $($finish)?))?;
+                    self = self.convert::<$old,$new>($table, families!(@cross $old, $new $(, $how $path)?))?;
                 })*
                 Ok(self)
             }
@@ -44,10 +91,8 @@ macro_rules! families {
             match table {
                 $($table => Some((|| {
                     let old = rkyv::from_bytes::<$old, rancor::Error>(bytes)?;
-                    let normalized = rkyv::to_bytes::<rancor::Error>(&old)?;
-                    let current = rkyv::from_bytes::<$new, rancor::Error>(&normalized)?;
-                    let finished = families!(@finish $($finish)?)(current);
-                    Ok(rkyv::to_bytes::<rancor::Error>(&finished)?.to_vec())
+                    let current = (families!(@cross $old, $new $(, $how $path)?))(&old)?;
+                    Ok(rkyv::to_bytes::<rancor::Error>(&current)?.to_vec())
                 })()),)*
                 _ => None
             }
@@ -83,19 +128,20 @@ families! {
     frozen::operation_memory::StoredMetaHarnessFlagsConfiguration, crate::generated::memory::StoredMetaHarnessFlagsConfiguration, "flow_nexus_meta_harness_flags_configuration", 3, "flow-nexus-meta-harness-flags-configuration-v3";
     frozen::operation_memory::StoredMetaHeartbeatConfiguration, crate::generated::memory::StoredMetaHeartbeatConfiguration, "flow_nexus_meta_heartbeat_configuration", 3, "flow-nexus-meta-heartbeat-configuration-v3";
     frozen::operation_memory::StoredMetaInvestigationConfiguration, crate::generated::memory::StoredMetaInvestigationConfiguration, "flow_nexus_meta_investigation_configuration", 3, "flow-nexus-meta-investigation-configuration-v3";
-    frozen::operation_memory::StoredMetaMetaflowConfiguration, crate::generated::memory::StoredMetaMetaflowConfiguration, "flow_nexus_meta_metaflow_configuration", 13, "flow-nexus-meta-metaflow-configuration-v13";
+    frozen::operation_memory::StoredMetaMetaflowConfiguration, crate::generated::memory::StoredMetaMetaflowConfiguration, "flow_nexus_meta_metaflow_configuration", 13, "flow-nexus-meta-metaflow-configuration-v13", cross metaflow_configuration_crossed;
     frozen::operation_memory::StoredMetaNexusConfiguration, crate::generated::memory::StoredMetaNexusConfiguration, "flow_nexus_meta_nexus_configuration", 7, "flow-nexus-meta-nexus-configuration-v7";
     frozen::operation_memory::StoredMetaPresentationFacultyConfiguration, crate::generated::memory::StoredMetaPresentationFacultyConfiguration, "flow_nexus_meta_presentation_faculty_configuration", 1, "flow-nexus-meta-presentation-faculty-configuration-v1";
     frozen::operation_memory::StoredMetaProtectedFacultyConfiguration, crate::generated::memory::StoredMetaProtectedFacultyConfiguration, "flow_nexus_meta_protected_address_configuration", 2, "flow-nexus-meta-protected-address-configuration-v2";
     frozen::operation_memory::StoredMetaflow, crate::generated::memory::StoredMetaflow, "flow_nexus_metaflows", 10, "flow-nexus-metaflow-v10";
     frozen::operation_memory::StoredMetaflowLock, crate::generated::memory::StoredMetaflowLock, "flow_nexus_metaflow_locks", 3, "flow-nexus-metaflow-lock-v3";
     frozen::operation_memory::StoredMetaflowProcess, crate::generated::memory::StoredMetaflowProcess, "flow_nexus_metaflow_processes", 3, "flow-nexus-metaflow-process-v3";
+    frozen::operation_memory::StoredModelEffort, crate::generated::memory::StoredModelEffort, "flow_nexus_model_effort", 2, "flow-nexus-model-effort-v2", cross model_effort_crossed;
     frozen::operation_memory::StoredPermaflowHold, crate::generated::memory::StoredPermaflowHold, "flow_nexus_permaflow_holds", 2, "flow-nexus-permaflow-holds-v2";
     frozen::operation_memory::StoredRestart, crate::generated::memory::StoredRestart, "flow_nexus_restarts", 2, "flow-nexus-restart-v2";
     frozen::operation_memory::StoredRole, crate::generated::memory::StoredRole, "flow_nexus_roles", 3, "flow-nexus-role-v3";
     frozen::operation_memory::StoredSendOutcome, crate::generated::memory::StoredSendOutcome, "flow_nexus_send_outcomes", 12, "flow-nexus-send-outcome-v12";
     frozen::operation_memory::SuccessorIntent, crate::generated::memory::SuccessorIntent, "flow_nexus_successor_intents", 6, "flow-nexus-successor-intent-v6";
-    frozen::operation_memory::TurnEndRecord, crate::generated::memory::TurnEndRecord, "flow_nexus_turn_ends", 2, "flow-nexus-turn-end-v2", RebuildsTurnEndKey::with_current_key;
+    frozen::operation_memory::TurnEndRecord, crate::generated::memory::TurnEndRecord, "flow_nexus_turn_ends", 2, "flow-nexus-turn-end-v2", finish RebuildsTurnEndKey::with_current_key;
     frozen::operation_send_tool::SendCall, crate::generated::send_tool::SendCall, "flow_nexus_send_calls", 12, "flow-nexus-send-call-v12";
     frozen::store_down::DownRecord, crate::store::down::DownRecord, "flow_nexus_down_permaflows", 2, "flow-nexus-down-permaflow-v2";
     frozen::store_down::ImplicitDownStart, crate::store::down::ImplicitDownStart, "flow_nexus_implicit_down_starts", 2, "flow-nexus-implicit-down-start-v2";

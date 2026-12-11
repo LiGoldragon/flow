@@ -47,9 +47,7 @@ use launch_reservation_owner::{
 };
 use unbegun_launch::{DescribesUnbegunLaunchTable, TracksUnbegunLaunches};
 pub(crate) mod retired_families;
-use effort_configuration::{
-    DeclaresEffortRange, NativeEffort, RegistersModelEfforts, StoredModelEffort,
-};
+use effort_configuration::{RegistersModelEfforts, StoredModelEffort};
 pub(crate) mod current_seat;
 pub(crate) mod delivery_record_key;
 pub mod delivery_retirement;
@@ -87,14 +85,17 @@ pub(crate) mod queue_delivery;
 pub mod recipient_retries;
 pub(crate) mod registration;
 pub(crate) mod rekey;
+pub(crate) mod remembering_depth;
 pub(crate) mod repair;
 pub(crate) mod socket_links;
+mod typed_effort;
 pub(crate) mod workspace_trust;
 use codex_pacing::{
     HoldsCodexValue, StoredCodexAppServerTimeout, StoredCodexChildPoll, StoredCodexColdResumes,
 };
 use curriculum_answer_limit::{HoldsCurriculumAnswerLimit, StoredCurriculumAnswerLimit};
 use flow_mcp_server_name::{HoldsFlowMcpServerName, StoredFlowMcpServerName};
+use remembering_depth::{HoldsRememberingDepth, StoredRememberingDepth};
 use socket_links::DescribesSocketLinkSettings;
 pub(crate) mod restart;
 pub(crate) mod scheduled_reminder;
@@ -378,6 +379,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     codex_pacing::APP_SERVER_TIMEOUT_TABLE,
     curriculum_answer_limit::TABLE,
     flow_mcp_server_name::TABLE,
+    remembering_depth::TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -461,6 +463,7 @@ const RUNNING_TABLES: &[&str] = &[
     codex_pacing::APP_SERVER_TIMEOUT_TABLE,
     curriculum_answer_limit::TABLE,
     flow_mcp_server_name::TABLE,
+    remembering_depth::TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -1921,10 +1924,6 @@ pub enum StoreError {
     ConfigurationReadViewChanged,
     #[error("a configuration declaration names one key twice")]
     DuplicateConfigurationEntry,
-    #[error("effort is not of model {0:?}")]
-    EffortModelMismatch(Model),
-    #[error("native model has no declared effort range: {0:?}")]
-    UndeclaredModelRange(ConfigureModel),
     #[error("handover configuration refused: {0:?}")]
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
     #[error("0.98 faculty-key Memory upgrade failed: {0}")]
@@ -2023,6 +2022,7 @@ pub(crate) struct MetaConfigurationTables {
     codex_app_server_timeout: TableReference<StoredCodexAppServerTimeout>,
     curriculum_answer_limit: TableReference<StoredCurriculumAnswerLimit>,
     flow_mcp_server_name: TableReference<StoredFlowMcpServerName>,
+    remembering_depth: TableReference<StoredRememberingDepth>,
 }
 
 trait RegistersMetaConfigurationTables: Sized {
@@ -2073,6 +2073,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             curriculum_answer_limit: engine
                 .register_table(StoredCurriculumAnswerLimit::descriptor())?,
             flow_mcp_server_name: engine.register_table(StoredFlowMcpServerName::descriptor())?,
+            remembering_depth: engine.register_table(StoredRememberingDepth::descriptor())?,
             metaflows: engine.register_table(
                 <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor(),
             )?,
@@ -2274,6 +2275,8 @@ impl SeedsLaunchConfiguration for FlowStore {
             engine.match_records(QueryPlan::all(tables.curriculum_answer_limit))?;
         let flow_mcp_server_name_rows =
             engine.match_records(QueryPlan::all(tables.flow_mcp_server_name))?;
+        let remembering_depth_rows =
+            engine.match_records(QueryPlan::all(tables.remembering_depth))?;
         let mut seeded = false;
         for wait_name in <meta_signal_flow::WaitName as NamesWaitRow>::EVERY {
             let milliseconds = wait_name.seeded_milliseconds();
@@ -2339,6 +2342,10 @@ impl SeedsLaunchConfiguration for FlowStore {
                 tables.flow_mcp_server_name,
                 StoredFlowMcpServerName::seeded(),
             );
+            seeded = true;
+        }
+        if remembering_depth_rows.records().is_empty() {
+            commit = commit.assert(tables.remembering_depth, StoredRememberingDepth::seeded());
             seeded = true;
         }
         Ok(seeded.then_some(commit))
@@ -2460,6 +2467,7 @@ pub struct ConfiguredFamilies {
     pub codex_app_server_timeout: meta_signal_flow::Duration,
     pub curriculum_answer_limit: meta_signal_flow::ByteBound,
     pub flow_mcp_server_name: meta_signal_flow::McpServerName,
+    pub remembering_depth: signal_flow::RememberingDepth,
 }
 
 pub trait CompletesSnapshot {
@@ -2542,6 +2550,9 @@ impl CompletesSnapshot for ConfiguredFamilies {
             ),
             configured_flow_mcp_server_name: meta_signal_flow::ConfiguredFlowMcpServerName(
                 self.flow_mcp_server_name,
+            ),
+            configured_remembering_depth: meta_signal_flow::ConfiguredRememberingDepth(
+                self.remembering_depth,
             ),
         }
     }
@@ -2633,6 +2644,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let codex_app_server_timeout_descriptor = StoredCodexAppServerTimeout::descriptor();
         let curriculum_answer_limit_descriptor = StoredCurriculumAnswerLimit::descriptor();
         let flow_mcp_server_name_descriptor = StoredFlowMcpServerName::descriptor();
+        let remembering_depth_descriptor = StoredRememberingDepth::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2671,6 +2683,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&codex_app_server_timeout_descriptor)
                 .with_family(&curriculum_answer_limit_descriptor)
                 .with_family(&flow_mcp_server_name_descriptor)
+                .with_family(&remembering_depth_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2718,6 +2731,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             codex_app_server_timeout: engine.register_table(codex_app_server_timeout_descriptor)?,
             curriculum_answer_limit: engine.register_table(curriculum_answer_limit_descriptor)?,
             flow_mcp_server_name: engine.register_table(flow_mcp_server_name_descriptor)?,
+            remembering_depth: engine.register_table(remembering_depth_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -3287,6 +3301,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&StoredCodexAppServerTimeout::descriptor())
                 .with_family(&StoredCurriculumAnswerLimit::descriptor())
                 .with_family(&StoredFlowMcpServerName::descriptor())
+                .with_family(&StoredRememberingDepth::descriptor())
                 .with_family(&meta_handover_descriptor)
                 .with_family(&compactions_descriptor)
                 .with_family(&successor_intents_descriptor)
@@ -6874,6 +6889,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             flow_mcp_server_name::TABLE => {
                 (flow_mcp_server_name::FAMILY, flow_mcp_server_name::SCHEMA)
             }
+            remembering_depth::TABLE => (remembering_depth::FAMILY, remembering_depth::SCHEMA),
             plain_send_priority::TABLE => (plain_send_priority::FAMILY, plain_send_priority::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             harness_features::PIN_TABLE => (harness_features::PIN_FAMILY, harness_features::PIN_SCHEMA),
@@ -7152,6 +7168,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == codex_pacing::APP_SERVER_TIMEOUT_TABLE
                     || *name == curriculum_answer_limit::TABLE
                     || *name == flow_mcp_server_name::TABLE
+                    || *name == remembering_depth::TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7479,6 +7496,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             engine.match_records(QueryPlan::all(tables.curriculum_answer_limit))?;
         let flow_mcp_server_name_rows =
             engine.match_records(QueryPlan::all(tables.flow_mcp_server_name))?;
+        let remembering_depth_rows =
+            engine.match_records(QueryPlan::all(tables.remembering_depth))?;
         let handover = handover_rows
             .records()
             .first()
@@ -7508,6 +7527,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || codex_app_server_timeout_rows.database_marker() != marker
             || curriculum_answer_limit_rows.database_marker() != marker
             || flow_mcp_server_name_rows.database_marker() != marker
+            || remembering_depth_rows.database_marker() != marker
             || policy_rows.database_marker() != marker
             || hook_event_rows.database_marker() != marker
             || engine.current_database_marker()? != marker
@@ -7583,6 +7603,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             StoredCurriculumAnswerLimit::held(curriculum_answer_limit_rows.records())?;
         let flow_mcp_server_name =
             StoredFlowMcpServerName::held(flow_mcp_server_name_rows.records())?;
+        let remembering_depth = StoredRememberingDepth::held(remembering_depth_rows.records())?;
         let harness_hook = match harness_hook_rows.records() {
             [] => meta_signal_flow::HarnessHookConfiguration::Unconfigured,
             [stored] => meta_signal_flow::HarnessHookConfiguration::Configured(stored.path.clone()),
@@ -7689,6 +7710,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             codex_app_server_timeout,
             curriculum_answer_limit,
             flow_mcp_server_name,
+            remembering_depth,
         }))
     }
 
@@ -8004,10 +8026,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             Change::Kind(flow_kind) => metaflow.flow_kind = flow_kind,
             Change::Continuity(continuity) => metaflow.continuity = continuity,
             Change::RefreshMode(refresh_mode) => metaflow.refresh_mode = refresh_mode,
-            Change::Effort(effort) => {
-                effort.check_model(model)?;
-                metaflow.effort = effort;
-            }
+            Change::Effort(effort) => metaflow.effort = effort,
             Change::Add(Element::SystemModule(identity)) => {
                 if !metaflow.system_modules.0.contains(&identity) {
                     resolved(&identity)?;
@@ -8137,6 +8156,13 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     engine,
                     tables.flow_mcp_server_name,
                     vec![StoredFlowMcpServerName::declared(name, &further)?],
+                )
+            }
+            ConfigurationChange::RememberingDepth(remembering_depth) => {
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.remembering_depth,
+                    vec![StoredRememberingDepth::declared(remembering_depth)?],
                 )
             }
             ConfigurationChange::PlainSendPriority(priority) => {
@@ -8293,7 +8319,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 )
             }
             ConfigurationChange::ModelEffort(model_effort) => {
-                model_effort.effort.check_model(&model_effort.model)?;
                 FlowStore::declare_configuration_entry(
                     engine,
                     tables.model_efforts,
@@ -8305,11 +8330,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     models[..index].iter().any(|seen| seen.model == model.model)
                 }) {
                     return Err(StoreError::DuplicateConfigurationEntry);
-                }
-                for model in &models {
-                    if model.native != model.model.declared_effort_range().native {
-                        return Err(StoreError::UndeclaredModelRange(model.clone()));
-                    }
                 }
                 FlowStore::replace_configuration_family(
                     engine,
@@ -8335,7 +8355,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ConfigurationChange::Permaflow(definition) => {
                 use faculties::DeclaresPermaflow;
                 let metaflow = definition.declared();
-                metaflow.effort.check_model(&metaflow.model)?;
                 FlowStore::check_leave_outs(
                     engine,
                     tables,
@@ -8380,7 +8399,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             }
             ConfigurationChange::Metaflows(metaflows) => {
                 for metaflow in &metaflows {
-                    metaflow.effort.check_model(&metaflow.model)?;
                     FlowStore::check_leave_outs(
                         engine,
                         tables,

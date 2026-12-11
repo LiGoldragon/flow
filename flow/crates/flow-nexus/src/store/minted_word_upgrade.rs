@@ -3,7 +3,9 @@
 //! The old typed rows decode those leaves through the historical word reader;
 //! no free text or opaque bytes in a row are searched or edited. Re-archiving
 //! the decoded row then yields its current type. EngineRecord supplies its
-//! key, including the families with composite keys.
+//! key, including the families with composite keys. The two families that
+//! held a typed effort cross by hand: the effort becomes the harness's
+//! spelling, and the rest of the row is re-archived as every other row is.
 
 use self::catalog::ConvertsWordFamilies as _;
 use super::writer_version::{ReadsStampedWriter as _, VersionsState as _};
@@ -48,11 +50,26 @@ impl RebuildsTurnEndKey for crate::generated::memory::TurnEndRecord {
     }
 }
 
+/// An old row re-archived as its current type: the layout is the current
+/// one, but for the words the historical reader has normalized on restore.
+fn rearchived<Old, New>(old: &Old) -> Result<New, rancor::Error>
+where
+    Old: EngineStoredValue,
+    Old::Archived: rkyv::Deserialize<Old, HighDeserializer<rancor::Error>>
+        + for<'v> CheckBytes<HighValidator<'v, rancor::Error>>,
+    New: EngineStoredValue,
+    New::Archived: rkyv::Deserialize<New, HighDeserializer<rancor::Error>>
+        + for<'v> CheckBytes<HighValidator<'v, rancor::Error>>,
+{
+    rkyv::to_bytes::<rancor::Error>(old)
+        .and_then(|archive| rkyv::from_bytes::<New, rancor::Error>(&archive))
+}
+
 trait ConvertsWordRows: Sized {
     fn convert<Old, New>(
         self,
         table: &'static str,
-        finish: fn(New) -> New,
+        cross: fn(&Old) -> Result<New, rancor::Error>,
     ) -> Result<Self, StoreError>
     where
         Old: MemoryDefinition + EngineStoredValue + Send + Sync + 'static,
@@ -69,7 +86,7 @@ impl ConvertsWordRows for MintedWordUpgrade<'_> {
     fn convert<Old, New>(
         mut self,
         table: &'static str,
-        finish: fn(New) -> New,
+        cross: fn(&Old) -> Result<New, rancor::Error>,
     ) -> Result<Self, StoreError>
     where
         Old: MemoryDefinition + EngineStoredValue + Send + Sync + 'static,
@@ -97,9 +114,7 @@ impl ConvertsWordRows for MintedWordUpgrade<'_> {
             .rows()
             .iter()
             .map(|(key, old)| {
-                let encoded = rkyv::to_bytes::<rancor::Error>(old)
-                    .and_then(|archive| rkyv::from_bytes::<New, rancor::Error>(&archive));
-                encoded.map(finish).map_err(|error| {
+                cross(old).map_err(|error| {
                     StoreError::MintedWordUpgrade(format!("{table} {key:?}: {error}"))
                 })
             })

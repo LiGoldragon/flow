@@ -178,17 +178,6 @@ pub struct ConfigureModel {
     pub native: Native,
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct ModelEffortRange {
-    pub model: flow_ethos::Model,
-    pub native: Native,
-    pub effort_vector: alloc::vec::Vec<Effort>,
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
@@ -591,123 +580,9 @@ pub struct Records(pub alloc::vec::Vec<RecordPath>);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum FableEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum OpusEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum SonnetEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum HaikuEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum AstraEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-    Ultra,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum SolEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-    Ultra,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum LunaEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum TerraEffort {
-    Low,
-    Medium,
-    High,
-    ExtraHigh,
-    Max,
-    Ultra,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Effort {
     Default,
-    Fable(FableEffort),
-    Opus(OpusEffort),
-    Sonnet(SonnetEffort),
-    Haiku(HaikuEffort),
-    Astra(AstraEffort),
-    Sol(SolEffort),
-    Luna(LunaEffort),
-    Terra(TerraEffort),
+    Native(alloc::string::String),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1179,6 +1054,7 @@ pub enum ConfigurationChange {
     CodexAppServerTimeout(Duration),
     CurriculumAnswerLimit(ByteBound),
     FlowMcpServerName(McpServerName),
+    RememberingDepth(signal_flow::RememberingDepth),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1506,6 +1382,13 @@ pub struct ConfiguredFlowMcpServerName(pub McpServerName);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct ConfiguredRememberingDepth(pub signal_flow::RememberingDepth);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct ConfigurationSnapshot {
     pub configured_nexus: ConfiguredNexus,
     pub configured_models: ConfiguredModels,
@@ -1540,6 +1423,7 @@ pub struct ConfigurationSnapshot {
     pub configured_codex_app_server_timeout: ConfiguredCodexAppServerTimeout,
     pub configured_curriculum_answer_limit: ConfiguredCurriculumAnswerLimit,
     pub configured_flow_mcp_server_name: ConfiguredFlowMcpServerName,
+    pub configured_remembering_depth: ConfiguredRememberingDepth,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1624,8 +1508,6 @@ pub enum ConfigureRefusal {
     EndedTurnRetentionRefused,
     WaitRefused(WaitName),
     AncestryLimitRefused,
-    EffortModelMismatch(flow_ethos::Model),
-    UndeclaredModelRange(ConfigureModel),
     UnknownFaculty(flow_ethos::Faculty),
     NameTaken(flow_ethos::Faculty),
     NameUnregistered(flow_ethos::CamelId),
@@ -1640,6 +1522,7 @@ pub enum ConfigureRefusal {
     CodexAppServerTimeoutRefused,
     CurriculumAnswerLimitRefused,
     FlowMcpServerNameRefused(FlowMcpServerNameFault),
+    RememberingDepthRefused,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2709,7 +2592,6 @@ pub struct RegisterVisitor_Data {
 )]
 pub enum Input {
     Configuration,
-    InspectModelEffort(flow_ethos::Model),
     Configure(ConfigurationChange),
     ConsumeReset(ResetRequest),
     RegisterFlow(signal_flow::FlowNode),
@@ -3003,7 +2885,6 @@ pub enum SocketLinkRefused_Data {
 )]
 pub enum Output {
     Configuration(ConfigurationSnapshot),
-    ModelEffortInspected(ModelEffortRange),
     Configured(ConfigurationChange),
     ResetConsumed(ResetOutcome),
     FlowRegistered(signal_flow::FlowNode),
@@ -3081,10 +2962,6 @@ pub enum Output {
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
 pub trait Answering {
     fn configuration(&self) -> core::result::Result<ConfigurationSnapshot, Output>;
-    fn inspect_model_effort(
-        &self,
-        model: &flow_ethos::Model,
-    ) -> core::result::Result<ModelEffortRange, Output>;
     fn configure(
         &self,
         configuration_change: &ConfigurationChange,
@@ -3255,11 +3132,6 @@ impl Answerable for Input {
                 nexus
                     .configuration()
                     .map_or_else(|refusal| refusal, Output::Configuration)
-            }
-            Input::InspectModelEffort(carried) => {
-                nexus
-                    .inspect_model_effort(carried)
-                    .map_or_else(|refusal| refusal, Output::ModelEffortInspected)
             }
             Input::Configure(carried) => {
                 nexus

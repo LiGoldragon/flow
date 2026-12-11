@@ -586,6 +586,9 @@ mod tests {
             configured_flow_mcp_server_name: meta_signal_flow::ConfiguredFlowMcpServerName(
                 meta_signal_flow::McpServerName("flow".into()),
             ),
+            configured_remembering_depth: meta_signal_flow::ConfiguredRememberingDepth(
+                signal_flow::RememberingDepth(1),
+            ),
         };
         let printed = Output::Configuration(snapshot)
             .datomize(vec![])

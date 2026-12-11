@@ -26,9 +26,9 @@ Library
                  ContextRefusal SystemPrompt
                  PromptDeliveryResult Output Launched
                  NativeLaunchFailure ]
-  :flow_nexus:[ StartupSelection StartupComposition ContextProvenance CompositionError VerifiedContext OperationOutcome CallerProcess ]
+  :crate:[ StartupSelection StartupComposition ContextProvenance CompositionError VerifiedContext OperationOutcome CallerProcess ]
   :flow_ethos:[ Effect ]
-  :serde_json:JsonValue.Value ]
+  :crate:foreign:JsonValue.Value ]
 [ ; The flows a launch remembers, as Flow resolved its Remembering: their
   ; raw vision and notion records are composed into its first message.
   RememberedFlows.⟦ FlowId ⟧
@@ -87,7 +87,7 @@ Library
   ComposesFlowContext.[ compose_flow_context.{ [ ContextRequesting ] [ Result<StartupComposition ContextRefusal> ] } ]
   OpensCurriculumComposer.[ at:{ [ Textual ] [ Self ] } ]
   ; Canonical textual configuration meets the typed Curriculum wire here.
-  ParsesCurriculumIdentity.[ curriculum_identity.[ Option<:signal_curriculum_nexus:ModuleIdentity> ] ]
+  ParsesCurriculumIdentity.[ curriculum_identity.[ Option<:crate:foreign:ModuleIdentity> ] ]
   RendersCurriculumIdentity.[ identity_text.[ String ]
                               matches_binding.{ [ Textual ] [ Boolean ] } ]
   SelectsStartup.[ startup_selection.[ Result<StartupSelection ContextRefusal> ] ]

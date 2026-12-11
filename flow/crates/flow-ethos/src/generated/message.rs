@@ -20,14 +20,36 @@ pub struct Minutes(pub i64);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct Context(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for Context {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct Verbatim(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for Verbatim {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -139,7 +161,18 @@ pub struct QueueEntry {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct HeldId(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for HeldId {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -159,3 +192,8 @@ pub enum HeldFamily {
     FacultyHoldV3,
     SendOutcome,
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(2713916110208759452i64),
+    &[crate::generated::library::DIGEST],
+);

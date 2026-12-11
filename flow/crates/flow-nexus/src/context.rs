@@ -23,7 +23,9 @@
 //! launch's faculty, and the composed launch keeps it with the identities
 //! asked for it.
 
-use crate::generated::emission::{CurriculumExchange, Emittable};
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
+use crate::generated::emission::{CurriculumExchange};
 pub use crate::generated::starter::{
     ComposesFlowContext, ContextRequest, ContextRequesting, CutsRenderedText,
     OpensCurriculumComposer, ParsesCurriculumIdentity, ProvenanceListing, ReadsVerifiedContext,
@@ -274,7 +276,7 @@ impl ResolvesModule for CurriculumComposer {
         let Some(typed) = identity.0.as_str().curriculum_identity() else {
             return ModuleStanding::Unknown;
         };
-        match CurriculumQuery::ResolveSources(vec![typed]).emit(self) {
+        match CurriculumQuery::ResolveSources(vec![typed]).carried_with(self).emit() {
             CurriculumExchange::Answered(CurriculumOutcome::SourcesResolved(modules))
                 if modules
                     .iter()
@@ -371,7 +373,7 @@ impl ComposesFlowContext for CurriculumComposer {
         input: N,
     ) -> Result<StartupComposition, ContextRefusal> {
         match CurriculumQuery::ComposeStartup(input.context_request().startup_selection()?)
-            .emit(self)
+            .carried_with(self).emit()
         {
             CurriculumExchange::Answered(CurriculumOutcome::StartupComposed(composition)) => {
                 Ok(composition)

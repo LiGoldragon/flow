@@ -6,26 +6,18 @@
 
 include!(concat!(env!("OUT_DIR"), "/ingresses.rs"));
 
+/// A tagged entrance greets with the digest its generated namespace carries:
+/// its own declaration composed with every namespace its imports reach.
 macro_rules! contract {
-    ($name:ident, $file:literal, $($base:ident),+) => {
+    ($name:ident) => {
         impl signal::Contracted for $name::FromFlowId {
-            const CONTRACT_SOURCE: &'static str =
-                include_str!(concat!("../ethos/", $file, ".ethos"));
-
-            fn greeting() -> signal::Handshake {
-                // The projection imports the base types, and the meta base
-                // nests the ordinary one. Fingerprint every source so changes
-                // to nested wire types change this greeting.
-                signal::Handshake::of_source(&[Self::CONTRACT_SOURCE, $($base::ETHOS),+].join("\n"))
-            }
+            const CONTRACT_DIGEST: signal::ContractDigest = $name::DIGEST;
         }
     };
 }
 
-// flow-ethos is fingerprinted too: a faculty's name is a flow-ethos type, and
-// the ordinary Ethos text did not change when the name became a struct.
-contract!(ordinary, "ordinary", signal_flow, flow_ethos);
-contract!(meta, "meta", meta_signal_flow, signal_flow, flow_ethos);
+contract!(ordinary);
+contract!(meta);
 
 #[cfg(test)]
 mod tests {
@@ -37,10 +29,10 @@ mod tests {
     fn the_four_entrances_have_distinct_contract_digests() {
         assert_eq!(
             BTreeSet::from([
-                signal_flow::Input::contract_digest(),
-                meta_signal_flow::Input::contract_digest(),
-                ordinary::FromFlowId::contract_digest(),
-                meta::FromFlowId::contract_digest(),
+                signal_flow::Input::CONTRACT_DIGEST,
+                meta_signal_flow::Input::CONTRACT_DIGEST,
+                ordinary::FromFlowId::CONTRACT_DIGEST,
+                meta::FromFlowId::CONTRACT_DIGEST,
             ])
             .len(),
             4,

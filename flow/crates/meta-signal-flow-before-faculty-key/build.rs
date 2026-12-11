@@ -15,7 +15,7 @@ fn main() {
         .generate()
         .unwrap_or_else(|_| panic!("generate {name}"));
     assert_eq!(
-        generated,
+        generated.rust,
         std::fs::read_to_string(root.join(&generated_path)).expect("generated"),
         "{generated_path} is stale; regenerate it from {source_path}"
     );

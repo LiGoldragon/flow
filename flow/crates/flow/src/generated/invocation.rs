@@ -34,3 +34,8 @@ pub struct HookConfiguration {
     pub ordinary_socket_path: flow_ethos::OrdinarySocketPath,
     pub ancestor_bound: AncestorBound,
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(8274014232081189080i64),
+    &[::flow_ethos::DIGEST, ::signal_flow::DIGEST],
+);

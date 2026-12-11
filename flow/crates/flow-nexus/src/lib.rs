@@ -40,6 +40,16 @@ pub use caller::CallerProcess;
 pub use composition::CompositionError;
 pub use context::VerifiedContext;
 pub use store::StoreError;
+/// The foreign types the generated Libraries name, re-exported in the
+/// crate so that their imports are `:crate:` names. A hand-written
+/// `:crate:` name adds nothing to a Library's digest (ethos-zero 41),
+/// where an import from the foreign crate would need a `DIGEST` that crate
+/// does not have.
+pub mod foreign {
+    pub use sema_engine::TableDescriptor;
+    pub use serde_json::Value;
+    pub use signal_curriculum_nexus::ModuleIdentity;
+}
 pub(crate) mod admission;
 mod assignment_authority;
 pub mod binding;
@@ -4295,7 +4305,7 @@ impl GreetsPeers for Connection {
                     })
                     .unwrap_or_else(|| (C::receipt(&greeting), None)),
                 Err(_) => (
-                    signal::HandshakeReceipt::ContractMismatch(C::contract_digest()),
+                    signal::HandshakeReceipt::ContractMismatch(C::CONTRACT_DIGEST),
                     None,
                 ),
             };
@@ -6702,8 +6712,9 @@ printf 'cccccc\n'
     /// The receipt a refused ordinary greeting is answered with: this
     /// contract's own digest.
     pub(crate) fn refused_ordinary_greeting() -> signal::HandshakeReceipt {
-        use signal::Contracted;
-        signal::HandshakeReceipt::ContractMismatch(signal_flow::Input::contract_digest())
+        signal::HandshakeReceipt::ContractMismatch(
+            <signal_flow::Input as signal_flow::Contracted>::CONTRACT_DIGEST,
+        )
     }
 
     /// A test peer of the ordinary socket greets as every client does.
@@ -6725,7 +6736,9 @@ printf 'cccccc\n'
             .expect("greeting written");
             assert_eq!(
                 self.receipt(),
-                signal::HandshakeReceipt::Greeted(signal_flow::Input::contract_digest())
+                signal::HandshakeReceipt::Greeted(
+                    <signal_flow::Input as signal_flow::Contracted>::CONTRACT_DIGEST
+                )
             );
         }
 
@@ -11647,7 +11660,7 @@ printf 'cccccc\n'
                     assert_eq!(
                         receipt,
                         signal::HandshakeReceipt::Greeted(
-                            meta_signal_flow::Input::contract_digest()
+                            <meta_signal_flow::Input as meta_signal_flow::Contracted>::CONTRACT_DIGEST
                         )
                     );
                     client
@@ -11672,7 +11685,7 @@ printf 'cccccc\n'
                     assert_eq!(
                         receipt,
                         signal::HandshakeReceipt::ContractMismatch(
-                            meta_signal_flow::Input::contract_digest()
+                            <meta_signal_flow::Input as meta_signal_flow::Contracted>::CONTRACT_DIGEST
                         )
                     );
                     assert!(

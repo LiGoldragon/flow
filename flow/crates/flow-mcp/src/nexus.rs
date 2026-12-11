@@ -91,7 +91,7 @@ fn greet<Entrance: Contracted>(peer: &mut UnixStream) -> Result<(), String> {
     let receipt = rkyv::from_bytes::<HandshakeReceipt, rkyv::rancor::Error>(&peer.read_frame()?)
         .map_err(|error| format!("greeting unreadable: {error}"))?;
     match receipt {
-        HandshakeReceipt::Greeted(digest) if digest == Entrance::contract_digest() => Ok(()),
+        HandshakeReceipt::Greeted(digest) if digest == Entrance::CONTRACT_DIGEST => Ok(()),
         receipt => Err(format!("greeting refused: {receipt:?}")),
     }
 }

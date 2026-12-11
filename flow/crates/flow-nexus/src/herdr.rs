@@ -1,5 +1,7 @@
 //! Herdr roster validation for durable Flow routes.
 
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
 use crate::claude::{ProjectsClaudeReadiness, ReadsClaudeSessions};
 mod bare_inventory;
 pub(crate) mod claude_paste;
@@ -12,7 +14,7 @@ pub(crate) mod session_stream;
 use crate::codex::{CodexEndpoint, CodexEndpoints};
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply};
 use crate::generated::emission::{
-    AgentStatus, AgentWait, Emittable, HerdrCommand, HerdrSessionCommand, Milliseconds,
+    AgentStatus, AgentWait, HerdrCommand, HerdrSessionCommand, Milliseconds,
     ProcessReply,
 };
 use crate::live::{HoldsLiveValue, Live};
@@ -97,7 +99,7 @@ impl ReadsRecordedLaunchPane for HerdrCli {
             return RecordedLaunchPanePresence::Unknown;
         }
         HerdrCommand::in_session(&binding.herdr_session_name, HerdrSessionCommand::Snapshot)
-            .emit(self)
+            .carried_with(self).emit()
             .printed()
             .and_then(serde_json::Value::parse_bare_snapshot)
             .and_then(|snapshot| snapshot.recorded_launch_pane(binding, harness.expected_harness()))
@@ -232,7 +234,7 @@ impl PlacesHerdr for HerdrCli {
         if let Some(socket) = self.held_socket(session) {
             return Some(socket);
         }
-        let listing = HerdrCommand::ListSessions.emit(self).json().ok()?;
+        let listing = HerdrCommand::ListSessions.carried_with(self).emit().json().ok()?;
         self.hold_sockets(&listing.sessions_in_listing()?);
         self.held_socket(session)
     }
@@ -604,7 +606,7 @@ impl OperatesHerdrPane for HerdrCli {
             &route.herdr_session_name,
             HerdrSessionCommand::ClosePane(route.herdr_pane_id.clone()),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .succeeded()
     }
 }
@@ -630,7 +632,7 @@ impl ClosesBareLaunchPane for HerdrCli {
             // view that collapsed duplicate JSON member names.
             let reply =
                 HerdrCommand::in_session(&route.herdr_session_name, HerdrSessionCommand::Snapshot)
-                    .emit(herdr);
+                    .carried_with(herdr).emit();
             let snapshot = serde_json::Value::parse_bare_snapshot(reply.printed()?)?;
             snapshot.bare_pane(&route.herdr_pane_id.0, &route.herdr_terminal_id.0)
         }
@@ -641,7 +643,7 @@ impl ClosesBareLaunchPane for HerdrCli {
                     &route.herdr_session_name,
                     HerdrSessionCommand::ClosePane(route.herdr_pane_id.clone()),
                 )
-                .emit(self)
+                .carried_with(self).emit()
                 .succeeded()
                     && bare_inventory(self, route) == Some(false)
             }
@@ -1144,7 +1146,7 @@ impl ReadsHerdrPanes for HerdrCli {
             &signal_flow::HerdrSessionName(herdr_session_name.to_owned()),
             HerdrSessionCommand::GetPane(signal_flow::HerdrPaneId(herdr_pane_id.to_owned())),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()
         .ok()?
         .pointer("/result/pane/label")
@@ -1157,7 +1159,7 @@ impl ReadsHerdrPanes for HerdrCli {
             &route.herdr_session_name,
             HerdrSessionCommand::ReadPaneProcesses(route.herdr_pane_id.clone()),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()
         .ok()?
         .foreground_processes_of(route)
@@ -1268,7 +1270,7 @@ impl ReadsHerdrPanes for HerdrCli {
             &signal_flow::HerdrSessionName(herdr_session_name.to_owned()),
             HerdrSessionCommand::Snapshot,
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()
         .ok()
     }
@@ -1278,7 +1280,7 @@ impl crate::caller::KnowsHerdrServers for HerdrCli {
     /// `herdr session list --json` names each session with its socket.
     fn herdr_sessions(&self) -> Option<Vec<crate::caller::HerdrSession>> {
         let target = self.target.current();
-        let listing = HerdrCommand::ListSessions.emit(self).json().ok()?;
+        let listing = HerdrCommand::ListSessions.carried_with(self).emit().json().ok()?;
         let mut sessions = listing.sessions_in_listing()?;
         match target.as_ref() {
             HerdrTarget::Named(launch) => {
@@ -2102,10 +2104,10 @@ impl ReadsHerdrUntilCancelled for HerdrCli {
         command: &HerdrCommand,
         cancellation: &crate::observation_lifetime::ObservationCancellation,
     ) -> Result<Option<Vec<u8>>, crate::observation_lifetime::ObservationCancellationCause> {
-        let reply = command.emit(&crate::emission::CancellableHerdr {
+        let reply = command.carried_with(&crate::emission::CancellableHerdr {
             herdr: self,
             cancellation,
-        });
+        }).emit();
         reply
             .observed(cancellation)
             .map(|printed| printed.map(|printed| printed.as_bytes().to_vec()))

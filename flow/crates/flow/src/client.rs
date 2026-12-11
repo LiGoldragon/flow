@@ -54,7 +54,7 @@ impl GreetsFlowNexus for UnixStream {
             rkyv::from_bytes::<signal_flow::HandshakeReceipt, rkyv::rancor::Error>(&frame)
                 .map_err(|error| format!("ordinary greeting unreadable: {error}"))?;
         match receipt {
-            signal_flow::HandshakeReceipt::Greeted(digest) if digest == C::contract_digest() => {
+            signal_flow::HandshakeReceipt::Greeted(digest) if digest == C::CONTRACT_DIGEST => {
                 Ok(())
             }
             receipt => Err(format!("ordinary greeting refused: {receipt:?}")),

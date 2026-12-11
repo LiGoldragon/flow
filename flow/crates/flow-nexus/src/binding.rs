@@ -1,6 +1,8 @@
 //! What MetaBindExisting checks of a container and each flow it binds
 //! before any binding reaches the store.
 
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
 use crate::{
     RunningNexus,
     restarting::{ExitProof, ProcFs, ProvesExit},
@@ -245,7 +247,7 @@ impl VerifiesExistingBinding for crate::herdr::HerdrCli {
         binding: &FlowBinding,
     ) -> Result<(), FlowBindingRefusalReason> {
         use crate::emission::{AddressesHerdrSession, ReadsProcessReply};
-        use crate::generated::emission::{Emittable, HerdrCommand, HerdrSessionCommand};
+        use crate::generated::emission::{HerdrCommand, HerdrSessionCommand};
         use crate::herdr::launch::{
             ClaimsNativeIdentity, NamesCodexThread, NamesHerdrHarness, ReadsLaunchFiles,
         };
@@ -290,7 +292,7 @@ impl VerifiesExistingBinding for crate::herdr::HerdrCli {
             &signal_flow::HerdrSessionName(herdr_session_name.into()),
             HerdrSessionCommand::ReadPaneProcesses(binding.herdr_pane_id.clone()),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()
         .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?;
         let information = processes

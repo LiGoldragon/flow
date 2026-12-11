@@ -284,7 +284,9 @@ fn write_meta(peer: &mut UnixStream, query: &meta_signal_flow::Input) {
     .expect("receipt decodes");
     assert_eq!(
         receipt,
-        signal::HandshakeReceipt::Greeted(meta_signal_flow::Input::contract_digest())
+        signal::HandshakeReceipt::Greeted(
+            <meta_signal_flow::Input as meta_signal_flow::Contracted>::CONTRACT_DIGEST
+        )
     );
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(query).expect("meta query encodes");
     peer.write_frame(&bytes).expect("meta query written");
@@ -321,7 +323,9 @@ fn metaflows_listed(place: &Place) -> bool {
         .expect("receipt decodes");
         assert_eq!(
             receipt,
-            signal_flow::HandshakeReceipt::Greeted(signal_flow::Input::contract_digest())
+            signal_flow::HandshakeReceipt::Greeted(
+                <signal_flow::Input as signal_flow::Contracted>::CONTRACT_DIGEST
+            )
         );
     }
     ordinary

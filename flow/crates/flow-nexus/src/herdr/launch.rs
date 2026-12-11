@@ -7,13 +7,15 @@
 //! typed through Herdr's socket API, one JSON request line, never as a
 //! process argument.
 
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
 use super::{DecodesFlowClaim, FlowClaim, HerdrCli, claude_paste};
 use crate::codex::NamesBoundCodexThread;
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply, SpeaksHarness};
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeCommandLine, ClaudeEnvironment, ClaudeSessionStart,
     ClaudeSettings, CodexCommandLine, CodexExecutable, CodexSocket, ConfiguredHarnessArguments,
-    CreateWorkspace_Data, Emittable, FlowCliDirectory, FlowIdentityClaim, FlowShell,
+    CreateWorkspace_Data, FlowCliDirectory, FlowIdentityClaim, FlowShell,
     FlowSocketPath, FlowsRoot, Focus, HarnessCommandLine, HerdrCommand, HerdrSessionCommand,
     HerdrSocketCall, HerdrSocketReply, Label, LineCount, Milliseconds, OutputMatch, OutputSource,
     ProcessReply, PromptAgentByName, PromptText, ReadinessMarker, RenamePane_Data,
@@ -526,7 +528,7 @@ impl ProvesPaneReady for HerdrCli {
                 milliseconds: self.step_waits.current().pane_ready,
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()?;
         let observed_pane = response
             .pointer("/result/pane_id")
@@ -560,7 +562,7 @@ impl ProvesPaneReady for HerdrCli {
                 readiness_marker: ReadinessMarker(marker_suffix),
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .status()?;
         if self.pane_printed_marker(pane, &marker)? {
             Ok(())
@@ -737,7 +739,7 @@ impl PreparesClaudePane for HerdrCli {
                 },
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .status()?;
         if !self.pane_printed_marker(pane, &marker)? {
             return Err(
@@ -880,7 +882,7 @@ impl ClaimsNativeIdentity for HerdrCli {
             flows_root,
             native_session_id: signal_flow::NativeSessionId(native_session_id.to_owned()),
         })
-        .emit(self)
+        .carried_with(self).emit()
         {
             ProcessReply::Succeeded(printout) => printout.stdout.0,
             ProcessReply::Failed(printout) => {
@@ -929,7 +931,7 @@ impl ClaimsNativeIdentity for HerdrCli {
             &pane.herdr_session_name,
             HerdrSessionCommand::GetAgent(AgentTarget::Pane(pane.herdr_pane_id.clone())),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()
         .map_err(NativeTargetRefusal::HerdrUnreadable)?;
         let agent = response.pointer("/result/agent").ok_or_else(|| {
@@ -1740,7 +1742,7 @@ impl TitlesClaudeSession for HerdrCli {
                 display_agent: crate::generated::emission::DisplayAgent(title.text().to_owned()),
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .status()
     }
 
@@ -1873,7 +1875,7 @@ impl TitlesClaudeSession for HerdrCli {
                 label: Label(expected.clone()),
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()?;
         // Herdr shows a pane's agent by its reported display agent, else by
         // its agent name; Flow reports the title, unexpiring and unguarded,
@@ -1883,7 +1885,7 @@ impl TitlesClaudeSession for HerdrCli {
             &pane.herdr_session_name,
             HerdrSessionCommand::GetPane(pane.herdr_pane_id.clone()),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()?;
         let read = response
             .pointer("/result/pane")
@@ -1915,7 +1917,7 @@ impl TitlesClaudeSession for HerdrCli {
                 label: Label(title.text().to_owned()),
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()?;
         self.report_display_agent(pane, title)?;
         Ok(())
@@ -1934,13 +1936,13 @@ impl TitlesClaudeSession for HerdrCli {
                 label: Label(expected.clone()),
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()?;
         let response = HerdrCommand::in_session(
             &pane.herdr_session_name,
             HerdrSessionCommand::GetWorkspace(pane.herdr_workspace_id.clone()),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()?;
         let read = response
             .pointer("/result/workspace")
@@ -2037,7 +2039,7 @@ impl OpensLaunchPaneWithEvidence for HerdrCli {
                 focus: Focus::Unfocused,
             }),
         )
-        .emit(self);
+        .carried_with(self).emit();
         if let ProcessReply::Unstarted(error) = &reply {
             return Err(NotIssued(
                 NoPaneEvidence::WorkspaceProcessUnstarted,
@@ -2547,7 +2549,7 @@ pub(crate) trait StartsHerdrAgent {
 
 impl StartsHerdrAgent for HerdrCli {
     fn run_agent_start(&self, command: &HerdrCommand) -> Result<(), SpawnFailure> {
-        match command.emit(self) {
+        match command.carried_with(self).emit() {
             ProcessReply::Unstarted(error) => Err(SpawnFailure::NotSubmitted(format!(
                 "Herdr command could not start: {error}"
             ))),
@@ -2641,7 +2643,7 @@ impl WaitsForPaneRest for HerdrCli {
                 },
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .status()
         .map_err(|_| Self::NOT_READY.to_owned())
     }
@@ -2719,7 +2721,7 @@ impl ObservesBoundPane for HerdrCli {
             &pane.herdr_session_name,
             HerdrSessionCommand::GetAgent(AgentTarget::Agent(pane.herdr_agent_name.clone())),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .json()?;
         let agent = response
             .pointer("/result/agent")
@@ -2947,7 +2949,7 @@ impl SubmitsStartupPart for HerdrCli {
                 prompt_text: PromptText(part.prompt_part_text.0.clone()),
             },
         })
-        .emit(self)
+        .carried_with(self).emit()
         {
             HerdrSocketReply::Answered(_) => {}
             HerdrSocketReply::Refused(error) => {

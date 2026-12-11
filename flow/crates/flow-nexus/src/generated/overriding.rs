@@ -35,7 +35,7 @@ pub struct Seat {
 )]
 pub struct Transitioned {
     pub seat: Seat,
-    pub transition: flow_nexus::generated::memory::Transition,
+    pub transition: crate::generated::memory::Transition,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -44,7 +44,7 @@ pub struct Transitioned {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Holding {
-    Held(flow_nexus::generated::memory::Moment),
+    Held(crate::generated::memory::Moment),
     Acting,
 }
 #[rustfmt::skip]
@@ -63,7 +63,18 @@ pub enum FacultyLease {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct CodexThread(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for CodexThread {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -97,41 +108,41 @@ pub trait RemembersOverrides {
     fn record_transition(
         &self,
         input: Transitioned,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
     fn transitions(
         &self,
     ) -> core::result::Result<
-        alloc::vec::Vec<flow_nexus::generated::memory::Flow>,
-        flow_nexus::store::StoreError,
+        alloc::vec::Vec<crate::generated::memory::Flow>,
+        crate::store::StoreError,
     >;
-    fn holding(&self) -> core::result::Result<Holding, flow_nexus::store::StoreError>;
+    fn holding(&self) -> core::result::Result<Holding, crate::store::StoreError>;
     fn switch(
         &self,
         input: Holding,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
     fn permaflow_held<N: NamesFaculty>(
         &self,
         input: N,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
     fn hold_permaflow<N: NamesFaculty>(
         &self,
         input: N,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
     fn release_permaflow<N: NamesFaculty>(
         &self,
         input: N,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
     fn forget_flow(
         &self,
         input: Transitioned,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
     fn seat(
         &self,
         input: Subject,
-    ) -> core::result::Result<core::option::Option<Seat>, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<core::option::Option<Seat>, crate::store::StoreError>;
     fn seats(
         &self,
-    ) -> core::result::Result<alloc::vec::Vec<Seat>, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<alloc::vec::Vec<Seat>, crate::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait HeedsOverrides {
@@ -159,14 +170,14 @@ pub trait HeedsOverrides {
 }
 #[rustfmt::skip]
 pub trait SerializesPermaflowEffects {
-    fn effect<N: NamesFaculty>(&self, input: N) -> flow_nexus::waking::WakingLease;
+    fn effect<N: NamesFaculty>(&self, input: N) -> crate::waking::WakingLease;
 }
 #[rustfmt::skip]
 pub trait SerializesPermaflowHolds {
     fn establish_permaflow_hold<N: NamesFaculty>(
         &self,
         input: N,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait AdmitsPermaflowControl {
@@ -174,14 +185,14 @@ pub trait AdmitsPermaflowControl {
         &self,
         input: Subject,
     ) -> core::result::Result<
-        core::option::Option<flow_nexus::waking::WakingLease>,
+        core::option::Option<crate::waking::WakingLease>,
         meta_signal_flow::generated::signal::Output,
     >;
     fn ordinary_control(
         &self,
         input: Subject,
     ) -> core::result::Result<
-        core::option::Option<flow_nexus::waking::WakingLease>,
+        core::option::Option<crate::waking::WakingLease>,
         signal_flow::Output,
     >;
 }
@@ -192,18 +203,18 @@ pub trait ParksHeldLaunches {
         input: N,
     ) -> core::result::Result<
         signal_flow::LaunchAttemptReservation,
-        flow_nexus::store::StoreError,
+        crate::store::StoreError,
     >;
     fn held_launches(
         &self,
     ) -> core::result::Result<
-        alloc::vec::Vec<flow_nexus::generated::memory::StoredHeldLaunch>,
-        flow_nexus::store::StoreError,
+        alloc::vec::Vec<crate::generated::memory::StoredHeldLaunch>,
+        crate::store::StoreError,
     >;
     fn marked_held_launch<N: HeldLaunch>(
         &self,
         input: N,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait RecoverableRestart {
@@ -234,17 +245,17 @@ pub trait RecognizesInterruptedLaunches {
     fn launch_is_interrupted<N: LaunchAttemptCarrying>(
         &self,
         input: N,
-    ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
+    ) -> core::result::Result<bool, crate::store::StoreError>;
 }
 #[rustfmt::skip]
 pub trait DescribesOverrideTable {
-    fn descriptor() -> sema_engine::TableDescriptor<Self>
+    fn descriptor() -> crate::foreign::TableDescriptor<Self>
     where
         Self: Sized;
 }
 #[rustfmt::skip]
 pub trait EntersByOverride {
-    fn overridden(&self) -> flow_nexus::generated::memory::Transition;
+    fn overridden(&self) -> crate::generated::memory::Transition;
 }
 #[rustfmt::skip]
 pub trait InterruptsRunningTurns {
@@ -255,10 +266,7 @@ pub trait InterruptsCodexThreads {
     fn interrupt_thread(
         &self,
         input: CodexThread,
-    ) -> core::result::Result<
-        TurnInterruption,
-        flow_nexus::codex::CodexAdapterUnavailable,
-    >;
+    ) -> core::result::Result<TurnInterruption, crate::codex::CodexAdapterUnavailable>;
 }
 #[rustfmt::skip]
 const _: () = {
@@ -268,38 +276,36 @@ const _: () = {
 #[rustfmt::skip]
 const _: () = {
     fn assert_flowstore_remembersoverrides<T: RemembersOverrides>() {}
-    let _ = assert_flowstore_remembersoverrides::<flow_nexus::store::FlowStore>;
+    let _ = assert_flowstore_remembersoverrides::<crate::store::FlowStore>;
     fn assert_flowstore_parksheldlaunches<T: ParksHeldLaunches>() {}
-    let _ = assert_flowstore_parksheldlaunches::<flow_nexus::store::FlowStore>;
+    let _ = assert_flowstore_parksheldlaunches::<crate::store::FlowStore>;
     fn assert_flowstore_recognizesinterruptedlaunches<T: RecognizesInterruptedLaunches>() {}
-    let _ = assert_flowstore_recognizesinterruptedlaunches::<
-        flow_nexus::store::FlowStore,
-    >;
+    let _ = assert_flowstore_recognizesinterruptedlaunches::<crate::store::FlowStore>;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_runningnexus_heedsoverrides<T: HeedsOverrides>() {}
-    let _ = assert_runningnexus_heedsoverrides::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_heedsoverrides::<crate::RunningNexus>;
     fn assert_runningnexus_serializespermaflowholds<T: SerializesPermaflowHolds>() {}
-    let _ = assert_runningnexus_serializespermaflowholds::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_serializespermaflowholds::<crate::RunningNexus>;
     fn assert_runningnexus_admitspermaflowcontrol<T: AdmitsPermaflowControl>() {}
-    let _ = assert_runningnexus_admitspermaflowcontrol::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_admitspermaflowcontrol::<crate::RunningNexus>;
     fn assert_runningnexus_resumesheldlaunches<T: ResumesHeldLaunches>() {}
-    let _ = assert_runningnexus_resumesheldlaunches::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_resumesheldlaunches::<crate::RunningNexus>;
     fn assert_runningnexus_resumespermaflowwork<T: ResumesPermaflowWork>() {}
-    let _ = assert_runningnexus_resumespermaflowwork::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_resumespermaflowwork::<crate::RunningNexus>;
     fn assert_runningnexus_resumespermaflowcleanup<T: ResumesPermaflowCleanup>() {}
-    let _ = assert_runningnexus_resumespermaflowcleanup::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_resumespermaflowcleanup::<crate::RunningNexus>;
     fn assert_runningnexus_recoversrecordedrestarts<T: RecoversRecordedRestarts>() {}
-    let _ = assert_runningnexus_recoversrecordedrestarts::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_recoversrecordedrestarts::<crate::RunningNexus>;
     fn assert_runningnexus_interruptsrunningturns<T: InterruptsRunningTurns>() {}
-    let _ = assert_runningnexus_interruptsrunningturns::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_interruptsrunningturns::<crate::RunningNexus>;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_wakingmetaflows_serializespermafloweffects<T: SerializesPermaflowEffects>() {}
     let _ = assert_wakingmetaflows_serializespermafloweffects::<
-        flow_nexus::waking::WakingMetaflows,
+        crate::waking::WakingMetaflows,
     >;
 };
 #[rustfmt::skip]
@@ -310,45 +316,43 @@ const _: () = {
 #[rustfmt::skip]
 const _: () = {
     fn assert_codexadapter_interruptscodexthreads<T: InterruptsCodexThreads>() {}
-    let _ = assert_codexadapter_interruptscodexthreads::<
-        flow_nexus::codex::CodexAdapter,
-    >;
+    let _ = assert_codexadapter_interruptscodexthreads::<crate::codex::CodexAdapter>;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_flow_describesoverridetable<T: DescribesOverrideTable>() {}
-    let _ = assert_flow_describesoverridetable::<flow_nexus::generated::memory::Flow>;
+    let _ = assert_flow_describesoverridetable::<crate::generated::memory::Flow>;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_storedhold_describesoverridetable<T: DescribesOverrideTable>() {}
     let _ = assert_storedhold_describesoverridetable::<
-        flow_nexus::generated::memory::StoredHold,
+        crate::generated::memory::StoredHold,
     >;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_storedpermaflowhold_describesoverridetable<T: DescribesOverrideTable>() {}
     let _ = assert_storedpermaflowhold_describesoverridetable::<
-        flow_nexus::generated::memory::StoredPermaflowHold,
+        crate::generated::memory::StoredPermaflowHold,
     >;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_storedheldlaunch_describesoverridetable<T: DescribesOverrideTable>() {}
     let _ = assert_storedheldlaunch_describesoverridetable::<
-        flow_nexus::generated::memory::StoredHeldLaunch,
+        crate::generated::memory::StoredHeldLaunch,
     >;
     fn assert_storedheldlaunch_heldlaunch<T: HeldLaunch>() {}
     let _ = assert_storedheldlaunch_heldlaunch::<
-        flow_nexus::generated::memory::StoredHeldLaunch,
+        crate::generated::memory::StoredHeldLaunch,
     >;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_launchreservation_parkedlaunch<T: ParkedLaunch>() {}
     let _ = assert_launchreservation_parkedlaunch::<
-        flow_nexus::generated::operation::LaunchReservation,
+        crate::generated::operation::LaunchReservation,
     >;
 };
 #[rustfmt::skip]
@@ -368,3 +372,14 @@ const _: () = {
     fn assert_state_entersbyoverride<T: EntersByOverride>() {}
     let _ = assert_state_entersbyoverride::<meta_signal_flow::generated::signal::State>;
 };
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-4978509439226194612i64),
+    &[
+        ::signal_flow::DIGEST,
+        ::meta_signal_flow::DIGEST,
+        crate::generated::starter::DIGEST,
+        ::meta_signal_flow::generated::signal::DIGEST,
+        crate::generated::turn_ledger::DIGEST,
+    ],
+);

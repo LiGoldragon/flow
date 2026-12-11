@@ -41,16 +41,16 @@
 ; told, and why.
 
 Library
-[ :flow_nexus:store:[ FlowStore StoreError ]                ; imports
-  :sema_engine:[ TableDescriptor ]
-  :flow_nexus:[ RunningNexus ]
-  :flow_nexus:waking:[ WakingMetaflows WakingLease ]
-  :flow_nexus:generated:operation:LaunchReservation
-  :flow_nexus:generated:memory:[ Flow Transition Moment StoredHold StoredPermaflowHold StoredHeldLaunch ]
+[ :crate:store:[ FlowStore StoreError ]                ; imports
+  :crate:foreign:[ TableDescriptor ]
+  :crate:[ RunningNexus ]
+  :crate:waking:[ WakingMetaflows WakingLease ]
+  :crate:generated:operation:LaunchReservation
+  :crate:generated:memory:[ Flow Transition Moment StoredHold StoredPermaflowHold StoredHeldLaunch ]
   :signal_flow:[ ComposedLaunch Origin LaunchAttempt LaunchAttemptReservation LaunchRequestId ]
   :signal_flow:OrdinaryOutput.Output
   :meta_signal_flow:generated:signal:[ State RestartRecord MetaOutput.Output ]
-  :flow_nexus:codex:[ CodexAdapter CodexAdapterUnavailable ]
+  :crate:codex:[ CodexAdapter CodexAdapterUnavailable ]
   :signal_flow:[ FlowId Faculty ] ]
 [ Subject.[ Named.FlowId                                    ; types: what an override names
             Permaflow.Faculty ]

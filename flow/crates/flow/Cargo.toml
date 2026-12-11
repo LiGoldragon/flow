@@ -21,6 +21,7 @@ protos.workspace = true
 rkyv.workspace = true
 serde_json.workspace = true
 signal-flow = { workspace = true, features = ["datom"] }
+signal.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 # The place files a CLI test writes, as the Nexus reads them.

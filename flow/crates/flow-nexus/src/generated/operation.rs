@@ -15,7 +15,7 @@ extern crate alloc;
 )]
 pub struct Record_Data_Settled_Data {
     pub launch_request_id: signal_flow::LaunchRequestId,
-    pub launch_outcome: flow_nexus::LaunchOutcome,
+    pub launch_outcome: crate::LaunchOutcome,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -79,8 +79,8 @@ pub struct Record_Data_Awoken_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Record_Data_ReapOwed_Data {
-    pub pending_reap: flow_nexus::PendingReap,
-    pub replaced_record: flow_nexus::ReplacedRecord,
+    pub pending_reap: crate::PendingReap,
+    pub replaced_record: crate::ReplacedRecord,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -99,8 +99,8 @@ pub struct Record_Data_ReapRefused_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Record_Data_HandoverOwed_Data {
-    pub pending_handover: flow_nexus::PendingHandover,
-    pub launched_record: flow_nexus::LaunchedRecord,
+    pub pending_handover: crate::PendingHandover,
+    pub launched_record: crate::LaunchedRecord,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -128,7 +128,7 @@ pub enum Record_Data {
     Stopped(signal_flow::FlowId),
     Retired(signal_flow::FlowId),
     Exited(signal_flow::FlowId),
-    Replacing(flow_nexus::Replacement),
+    Replacing(crate::Replacement),
     Withdrawn(signal_flow::LaunchRequestId),
     Settled(Record_Data_Settled_Data),
     Harness(Record_Data_Harness_Data),
@@ -136,20 +136,20 @@ pub enum Record_Data {
     Asleep(Record_Data_Asleep_Data),
     Awoken(Record_Data_Awoken_Data),
     Restart(meta_signal_flow::RestartRecord),
-    Rebound(flow_nexus::SeatBirth),
+    Rebound(crate::SeatBirth),
     ReapOwed(Record_Data_ReapOwed_Data),
     ReapRefused(Record_Data_ReapRefused_Data),
     Reaped(signal_flow::FlowId),
     HandoverOwed(Record_Data_HandoverOwed_Data),
     HandoverRefused(Record_Data_HandoverRefused_Data),
     HandedOver(signal_flow::Faculty),
-    StartedHandedOver(flow_nexus::LaunchedRecord),
-    Transitioned(flow_nexus::Transitioned),
-    Switched(flow_nexus::Holding),
+    StartedHandedOver(crate::LaunchedRecord),
+    Transitioned(crate::Transitioned),
+    Switched(crate::Holding),
     PermaflowHeld(signal_flow::Faculty),
     PermaflowReleased(signal_flow::Faculty),
-    Forgotten(flow_nexus::Transitioned),
-    Caused(flow_nexus::Caused),
+    Forgotten(crate::Transitioned),
+    Caused(crate::Caused),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -321,3 +321,14 @@ pub struct PaneLaunch {
     pub native_session_id_option: core::option::Option<signal_flow::NativeSessionId>,
     pub harness_arguments: HarnessArguments,
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-4978509439226194612i64),
+    &[
+        ::signal_flow::DIGEST,
+        ::meta_signal_flow::DIGEST,
+        crate::generated::starter::DIGEST,
+        ::meta_signal_flow::generated::signal::DIGEST,
+        crate::generated::turn_ledger::DIGEST,
+    ],
+);

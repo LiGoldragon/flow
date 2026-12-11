@@ -1,9 +1,11 @@
 //! Publication of closed handovers into a configured Git archive.
 
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
 use crate::emission::ArchiveGit;
 use crate::event_wait::{AwaitsDescriptors, OpensExitDescriptor};
 use crate::generated::emission::{
-    ArchivePath, ArchivedAt_Data, Emittable, GitBlob, GitCommand, GitCommit, GitRevision,
+    ArchivePath, ArchivedAt_Data, GitBlob, GitCommand, GitCommit, GitRevision,
     ProcessReply,
 };
 use crate::{
@@ -326,7 +328,7 @@ impl ChecksArchiveTree for ExistingGitHandoverArchive {
         if !repository.is_dir() {
             return Err(HandoverArchiveRefusal::Unconfigured);
         }
-        match GitCommand::ShowsWorkTree.emit(&self.git(deadline)) {
+        match GitCommand::ShowsWorkTree.carried_with(&self.git(deadline)).emit() {
             ProcessReply::Succeeded(printout) if printout.stdout.0.trim() == "true" => Ok(()),
             ProcessReply::Succeeded(_)
             | ProcessReply::Failed(_)
@@ -424,7 +426,7 @@ impl RunsArchiveGit for ArchiveGit<'_> {
     }
 
     fn run_git_output(&self, command: GitCommand) -> Result<String, HandoverArchiveRefusal> {
-        match command.emit(self) {
+        match command.carried_with(self).emit() {
             ProcessReply::Succeeded(printout) => Ok(printout.stdout.0),
             ProcessReply::Failed(printout) => {
                 Err(HandoverArchiveRefusal::Git(printout.stderr.0.trim().into()))

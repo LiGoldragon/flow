@@ -1,16 +1,30 @@
 use signal_flow::{Contracted, ETHOS, Handshake, HandshakeReceipt, Input};
 
+/// The contract is identified on the wire by the digest ethos-zero generates
+/// with the Signal: its own declaration composed with every namespace it
+/// imports, flow-ethos's among them. A change to a library type, such as the
+/// faculty name, changes this greeting, so two layouts never greet as one.
 #[test]
-fn a_peer_built_from_this_source_is_greeted() {
-    // The contract's text and the flow-ethos text its types come from: a
-    // change to a faculty's name in the library is a change of contract.
-    let source = format!("{ETHOS}\n{}", flow_ethos::ETHOS);
-    let digest = Input::contract_digest();
-    assert_eq!(digest, Handshake::of_source(&source).contract_digest);
+fn a_peer_built_from_this_contract_is_greeted() {
+    let digest = Input::CONTRACT_DIGEST;
+    assert_eq!(digest, signal_flow::DIGEST);
     assert_eq!(
-        Input::receipt(&Handshake::of_source(&source)),
+        Input::greeting(),
+        Handshake {
+            contract_digest: digest
+        }
+    );
+    assert_eq!(
+        Input::receipt(&Handshake {
+            contract_digest: signal_flow::DIGEST
+        }),
         HandshakeReceipt::Greeted(digest)
     );
+    // The digest reaches past the contract's own text: it is not the digest
+    // of the Ethos source alone, nor of that source and the library's.
+    let source = format!("{ETHOS}\n{}", flow_ethos::ETHOS);
+    assert_ne!(digest, Handshake::of_source(ETHOS).contract_digest);
+    assert_ne!(digest, Handshake::of_source(&source).contract_digest);
 }
 
 #[test]
@@ -18,7 +32,7 @@ fn a_peer_built_from_another_source_is_refused_with_this_digest() {
     let older = format!("{ETHOS}\n");
     assert_eq!(
         Input::receipt(&Handshake::of_source(&older)),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -31,7 +45,7 @@ fn an_ordinary_0_88_peer_of_the_same_text_is_refused_with_this_digest() {
     assert_ne!(former, Input::greeting());
     assert_eq!(
         Input::receipt(&former),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -43,7 +57,7 @@ fn a_signal_flow_67_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -56,7 +70,7 @@ fn a_signal_flow_0_68_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -68,7 +82,7 @@ fn a_signal_flow_0_69_peer_is_refused_before_shifted_outputs_are_read() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -84,7 +98,7 @@ fn the_greeting_and_its_receipt_round_trip_as_frames() {
     let frame = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt).unwrap();
     assert_eq!(
         rkyv::from_bytes::<HandshakeReceipt, rkyv::rancor::Error>(&frame).unwrap(),
-        HandshakeReceipt::Greeted(Input::contract_digest())
+        HandshakeReceipt::Greeted(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -99,7 +113,7 @@ fn a_signal_flow_0_85_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -113,7 +127,7 @@ fn a_signal_flow_0_86_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -127,7 +141,7 @@ fn a_signal_flow_0_87_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }
 
@@ -143,6 +157,6 @@ fn a_signal_flow_0_89_peer_is_refused_with_this_digest() {
     assert_ne!(former, Input::greeting());
     assert_eq!(
         Input::receipt(&former),
-        HandshakeReceipt::ContractMismatch(Input::contract_digest())
+        HandshakeReceipt::ContractMismatch(Input::CONTRACT_DIGEST)
     );
 }

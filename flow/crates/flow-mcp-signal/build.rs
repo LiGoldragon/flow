@@ -12,7 +12,7 @@ fn main() {
             .actualize()
             .expect("read ingress contract");
         let generated = file.generate().expect("generate ingress contract");
-        projection.push_str(&format!("pub mod {name} {{\n{generated}\n}}\n"));
+        projection.push_str(&format!("pub mod {name} {{\n{}\n}}\n", generated.rust));
     }
     fs::write(out.join("ingresses.rs"), projection).expect("write ingress projection");
 }

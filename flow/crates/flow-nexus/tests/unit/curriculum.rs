@@ -9,6 +9,8 @@
 //! composer, given each answer on a socket, refuses the first with
 //! Curriculum's text kept whole and verifies the second.
 
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
 use crate::context::{
     CONTEXT_OPENING, ComposesFlowContext, ContextRequest, CurriculumComposer,
     OpensCurriculumComposer, RendersCurriculumIdentity, SelectsStartup, VerifiedContext,
@@ -168,7 +170,7 @@ fn a_real_60609_startup_composed_frame_reads_and_verifies() {
 #[test]
 fn an_answer_frame_over_the_configured_limit_is_refused_and_one_within_it_is_read() {
     use crate::context::BoundsCurriculumAnswer as _;
-    use crate::generated::emission::{CurriculumExchange, Emittable};
+    use crate::generated::emission::{CurriculumExchange};
     use crate::live::{HoldsLiveValue as _, Live};
     let length = i64::try_from(STARTUP_COMPOSED_ANSWER.len()).unwrap();
     let query = Input::ComposeStartup(
@@ -181,7 +183,7 @@ fn an_answer_frame_over_the_configured_limit_is_refused_and_one_within_it_is_rea
 
     let (composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
     let composer = composer.with_answer_limit(limit.clone());
-    let CurriculumExchange::Unexchanged(reason) = query.emit(&composer) else {
+    let CurriculumExchange::Unexchanged(reason) = query.carried_with(&composer).emit() else {
         panic!("a frame over the limit is refused")
     };
     assert_eq!(reason, "answer frame exceeds its limit");
@@ -191,7 +193,7 @@ fn an_answer_frame_over_the_configured_limit_is_refused_and_one_within_it_is_rea
     let (composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
     let composer = composer.with_answer_limit(limit);
     assert!(matches!(
-        query.emit(&composer),
+        query.carried_with(&composer).emit(),
         CurriculumExchange::Answered(Output::StartupComposed(_))
     ));
     assert_eq!(server.join().expect("served"), STARTUP_COMPOSED_QUERY);
@@ -205,7 +207,7 @@ fn an_answer_frame_over_the_configured_limit_is_refused_and_one_within_it_is_rea
 fn a_configured_curriculum_answer_limit_bounds_a_composer_built_from_the_nexus_limit() {
     use crate::Dispatches as _;
     use crate::context::BoundsCurriculumAnswer as _;
-    use crate::generated::emission::{CurriculumExchange, Emittable};
+    use crate::generated::emission::{CurriculumExchange};
     use meta_signal_flow::{ByteBound, ConfigurationChange};
     let fixture = super::configuring::ConfiguredStore::new();
     let nexus = fixture.open();
@@ -227,7 +229,7 @@ fn a_configured_curriculum_answer_limit_bounds_a_composer_built_from_the_nexus_l
     let (composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
     let composer = composer.with_answer_limit(nexus.curriculum_answer_limit.clone());
     assert!(matches!(
-        query.emit(&composer),
+        query.carried_with(&composer).emit(),
         CurriculumExchange::Answered(Output::StartupComposed(_))
     ));
     assert_eq!(server.join().expect("served"), STARTUP_COMPOSED_QUERY);
@@ -237,7 +239,7 @@ fn a_configured_curriculum_answer_limit_bounds_a_composer_built_from_the_nexus_l
     configure(ByteBound(length - 1));
     let (replayed_composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
     let composer = replayed_composer.with_answer_limit(nexus.curriculum_answer_limit.clone());
-    let CurriculumExchange::Unexchanged(reason) = query.emit(&composer) else {
+    let CurriculumExchange::Unexchanged(reason) = query.carried_with(&composer).emit() else {
         panic!("a frame one byte over the configured limit is refused")
     };
     assert_eq!(reason, "answer frame exceeds its limit");
@@ -331,7 +333,7 @@ fn real_numeric_binding_and_exact_span_frames_keep_actual_provenance() {
 fn the_paired_curriculum_serves_state_on_demand_outside_every_startup() {
     use crate::context::{ParsesCurriculumIdentity, ResolvesModule};
     use crate::event_wait::AwaitsDirectory;
-    use crate::generated::emission::{CurriculumExchange, Emittable};
+    use crate::generated::emission::{CurriculumExchange};
     use sha2::{Digest, Sha256};
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -432,7 +434,7 @@ fn the_paired_curriculum_serves_state_on_demand_outside_every_startup() {
     let knowledge = "knowledge:control:0".curriculum_identity().unwrap();
 
     let CurriculumExchange::Answered(Output::ModulesVerbose(catalog)) =
-        Input::ModulesVerbose.emit(&composer)
+        Input::ModulesVerbose.carried_with(&composer).emit()
     else {
         panic!("the shared discovery request must list module descriptions");
     };
@@ -452,7 +454,7 @@ fn the_paired_curriculum_serves_state_on_demand_outside_every_startup() {
 
     let resolve = |identity| {
         let CurriculumExchange::Answered(Output::SourcesResolved(mut rows)) =
-            Input::ResolveSources(vec![identity]).emit(&composer)
+            Input::ResolveSources(vec![identity]).carried_with(&composer).emit()
         else {
             panic!("the on-demand request must resolve the module");
         };

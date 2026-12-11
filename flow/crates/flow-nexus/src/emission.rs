@@ -5,7 +5,7 @@
 use crate::assignment_authority::StewardsFacultyAuthority;
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeEnvironment, ClaudeSessionStart, CurriculumExchange,
-    Emittable, FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
+    FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
     HerdrSessionCommand, HerdrSocketCall, HerdrSocketReply, OutputSource, Printout, ProcessReply,
     PromptAgentByName, RunReadinessInPane_Data, Stderr, Stdout,
 };
@@ -14,6 +14,32 @@ use crate::herdr::{HerdrCli, SpansMilliseconds as _};
 use crate::live::HoldsLiveValue as _;
 use crate::observation_lifetime::{ObservationCancellation, ObservationCancellationCause};
 use std::process::Command;
+use translator_contract::Emittable;
+
+/// An emission handed over with what its call is made with, as the Nexus
+/// keeps it: a configured executable, a socket and its bounds, a
+/// cancellation, a runner. `translator_contract::Emittable` takes no
+/// translator, so an emission bears it carrying these, one pairing of an
+/// emission with its inputs to an impl: the same command spoken plainly and
+/// under a cancellation are two emissions.
+pub(crate) struct Carrying<'call, Emission, Inputs> {
+    pub(crate) emission: &'call Emission,
+    pub(crate) inputs: &'call Inputs,
+}
+
+/// An emission handed over with the inputs its call is made with.
+pub(crate) trait CarriedWith<Inputs>: Sized {
+    fn carried_with<'call>(&'call self, inputs: &'call Inputs) -> Carrying<'call, Self, Inputs>;
+}
+
+impl<Emission, Inputs> CarriedWith<Inputs> for Emission {
+    fn carried_with<'call>(&'call self, inputs: &'call Inputs) -> Carrying<'call, Self, Inputs> {
+        Carrying {
+            emission: self,
+            inputs,
+        }
+    }
+}
 
 /// The words a typed Herdr command is spoken in, after the `herdr`
 /// executable.
@@ -500,9 +526,12 @@ impl ReadsPrintedText for std::process::ExitStatus {
 }
 
 /// One `herdr` process: its words, its status and what it printed.
-impl Emittable<HerdrCli> for HerdrCommand {
-    fn emit(&self, herdr: &HerdrCli) -> ProcessReply {
-        self.emit_with_spawner(herdr, crate::assignment_authority::EffectAuthority::spawn)
+impl Emittable for Carrying<'_, HerdrCommand, HerdrCli> {
+    type Outcome = ProcessReply;
+
+    fn emit(&self) -> ProcessReply {
+        self.emission
+            .emit_with_spawner(self.inputs, crate::assignment_authority::EffectAuthority::spawn)
     }
 }
 
@@ -551,8 +580,12 @@ pub(crate) struct CancellableHerdr<'observation> {
     pub(crate) cancellation: &'observation ObservationCancellation,
 }
 
-impl Emittable<CancellableHerdr<'_>> for HerdrCommand {
-    fn emit(&self, translator: &CancellableHerdr<'_>) -> ProcessReply {
+impl Emittable for Carrying<'_, HerdrCommand, CancellableHerdr<'_>> {
+    type Outcome = ProcessReply;
+
+    fn emit(&self) -> ProcessReply {
+        let command = self.emission;
+        let translator = self.inputs;
         use crate::event_wait::{AwaitsDescriptors, OpensExitDescriptor};
         use crate::observation_lifetime::CancelsObservation;
         use std::io::Read;
@@ -561,7 +594,7 @@ impl Emittable<CancellableHerdr<'_>> for HerdrCommand {
         if cancellation.cause().is_some() {
             return ProcessReply::Cancelled;
         }
-        let prepared = match translator.herdr.prepare_herdr(self) {
+        let prepared = match translator.herdr.prepare_herdr(command) {
             Ok(prepared) => prepared,
             Err(error) => return ProcessReply::Unstarted(error),
         };
@@ -710,14 +743,20 @@ impl AddressesHerdrSession for HerdrCommand {
 
 /// One query to the Curriculum Nexus: one big-endian u32 length-prefixed
 /// rkyv `Query` frame out on a fresh connection, one `Outcome` frame back.
-impl Emittable<crate::context::CurriculumComposer> for crate::CurriculumQuery {
-    fn emit(&self, composer: &crate::context::CurriculumComposer) -> CurriculumExchange {
+impl Emittable for Carrying<'_, crate::CurriculumQuery, crate::context::CurriculumComposer> {
+    type Outcome = CurriculumExchange;
+
+    fn emit(&self) -> CurriculumExchange {
+        let composer = self.inputs;
         // How long one exchange may take on the Curriculum socket, as
         // Configure declares it now.
         let exchange_wait = composer.exchange_wait.current().duration();
         // The longest answer frame read, as Configure declares it now.
         let answer_limit = *composer.answer_limit.current();
-        match self.framed_exchange(&composer.socket, exchange_wait, answer_limit) {
+        match self
+            .emission
+            .framed_exchange(&composer.socket, exchange_wait, answer_limit)
+        {
             Ok(outcome) => CurriculumExchange::Answered(outcome),
             Err(error) => CurriculumExchange::Unexchanged(error),
         }
@@ -777,21 +816,24 @@ impl ExchangesCurriculumFrame for crate::CurriculumQuery {
 /// The flow-id helper, run once for one claim: the harness name, the flows
 /// directory, and the native session, as an argument for Claude and in the
 /// environment for Codex.
-impl Emittable<HerdrCli> for FlowIdentityClaim {
-    fn emit(&self, herdr: &HerdrCli) -> ProcessReply {
+impl Emittable for Carrying<'_, FlowIdentityClaim, HerdrCli> {
+    type Outcome = ProcessReply;
+
+    fn emit(&self) -> ProcessReply {
+        let (claim, herdr) = (self.emission, self.inputs);
         let mut command = Command::new(&herdr.flow_id_executable);
         command
-            .arg(self.harness_kind.expected_harness())
+            .arg(claim.harness_kind.expected_harness())
             .arg("--flows-root")
-            .arg(&self.flows_root.0);
-        match self.harness_kind {
+            .arg(&claim.flows_root.0);
+        match claim.harness_kind {
             signal_flow::HarnessKind::Codex => {
-                command.env("CODEX_SESSION_ID", &self.native_session_id.0);
+                command.env("CODEX_SESSION_ID", &claim.native_session_id.0);
             }
             signal_flow::HarnessKind::Claude => {
                 command
                     .arg("--parent-session")
-                    .arg(&self.native_session_id.0);
+                    .arg(&claim.native_session_id.0);
             }
         }
         let child = match crate::assignment_authority::EffectAuthority::spawn(
@@ -864,10 +906,13 @@ impl SpeaksGit for GitCommand {
 
 /// One Git process through the archive's runner: what it printed, or that
 /// the publication's deadline passed first.
-impl Emittable<ArchiveGit<'_>> for GitCommand {
-    fn emit(&self, git: &ArchiveGit<'_>) -> ProcessReply {
+impl Emittable for Carrying<'_, GitCommand, ArchiveGit<'_>> {
+    type Outcome = ProcessReply;
+
+    fn emit(&self) -> ProcessReply {
         use crate::handover_archive::HandoverArchiveRefusal;
-        let words = self.git_words();
+        let git = self.inputs;
+        let words = self.emission.git_words();
         let arguments = words.iter().map(String::as_str).collect::<Vec<_>>();
         match git.runner.run(git.repository, &arguments, git.deadline) {
             Ok(output) => Ok(output).process_reply(),
@@ -881,9 +926,12 @@ impl Emittable<ArchiveGit<'_>> for GitCommand {
 /// Herdr's socket API, spoken directly: one JSON request line out, one JSON
 /// reply line back, on the socket `herdr session list` names for the
 /// session. Herdr 0.8.2 reads a request line up to 1 MiB.
-impl Emittable<HerdrCli> for HerdrSocketCall {
-    fn emit(&self, herdr: &HerdrCli) -> HerdrSocketReply {
-        self.exchanged_line(herdr)
+impl Emittable for Carrying<'_, HerdrSocketCall, HerdrCli> {
+    type Outcome = HerdrSocketReply;
+
+    fn emit(&self) -> HerdrSocketReply {
+        self.emission
+            .exchanged_line(self.inputs)
             .unwrap_or_else(HerdrSocketReply::Unexchanged)
     }
 }
@@ -1057,7 +1105,7 @@ mod named_herdr_tests {
         let old = signal_flow::HerdrSessionName("old".into());
         let snapshot = HerdrCommand::in_session(&old, HerdrSessionCommand::Snapshot);
         assert!(client.command_line(&snapshot).is_err());
-        assert!(matches!(snapshot.emit(&client), ProcessReply::Unstarted(_)));
+        assert!(matches!(snapshot.carried_with(&client).emit(), ProcessReply::Unstarted(_)));
         assert!(
             !fixture.path().join("listed").exists(),
             "no Herdr call was made"

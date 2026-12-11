@@ -24,22 +24,3 @@ pub const ETHOS: &str = include_str!("../ethos/signal.ethos");
 /// panel standing at its root.
 pub const CONTRACT: &str = ETHOS;
 pub const WIRE_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// The contract is identified on the wire by the digest of its authored
-/// Ethos source and of the ordinary Ethos source whose types it nests; the
-/// querying side greets with it. A change to a nested ordinary type, such as
-/// the send acceptance a send outcome carries, or to a library type, such as
-/// the faculty name, changes this greeting, so two meta layouts never greet
-/// as one.
-impl signal::Contracted for Input {
-    const CONTRACT_SOURCE: &'static str = CONTRACT;
-
-    fn greeting() -> Handshake {
-        Handshake::of_source(&format!(
-            "{}\n{}\n{}",
-            Self::CONTRACT_SOURCE,
-            signal_flow::ETHOS,
-            flow_ethos::ETHOS
-        ))
-    }
-}

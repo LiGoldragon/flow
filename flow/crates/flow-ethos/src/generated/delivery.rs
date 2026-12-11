@@ -28,3 +28,8 @@ pub enum Delivery {
     Queue,
     Wake,
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-4975380562676546573i64),
+    &[],
+);

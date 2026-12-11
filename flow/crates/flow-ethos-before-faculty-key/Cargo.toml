@@ -1,6 +1,6 @@
 [package]
 name = "flow-ethos-before-faculty-key"
-version = "0.60.1"
+version = "0.60.2"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -23,6 +23,7 @@ datom = ["dep:protos"]
 
 [dependencies]
 datom-codec.workspace = true
+signal.workspace = true
 # Cargo tells a git source by its rev string: protos, datom-codec and
 # ethos-zero are pinned by the strings their other consumers write, so one
 # source of each stands in the graph.

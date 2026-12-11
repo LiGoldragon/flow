@@ -2,11 +2,11 @@
 ; events write the separate current-seat record used for decisions. No open
 ; operation folds history to discover the current state.
 Library
-[ :flow_nexus:store:[ FlowStore StoreError ]                                     ; imports
-  :flow_nexus:[ RunningNexus ]
-  :flow_nexus:generated:memory:[ Event Cause Transition Moment Flow ]
-  :flow_nexus:generated:overriding:[ Seat ]
-  :flow_nexus:generated:turn_ledger:[ ThreadStanding ]
+[ :crate:store:[ FlowStore StoreError ]                                     ; imports
+  :crate:[ RunningNexus ]
+  :crate:generated:memory:[ Event Cause Transition Moment Flow ]
+  :crate:generated:overriding:[ Seat ]
+  :crate:generated:turn_ledger:[ ThreadStanding ]
   :meta_signal_flow:generated:signal:[ State ]
   :signal_flow:[ FlowId Tokens HookEvent.Event ] ]
 [ Caused.{ Seat Cause Moment }                                                   ; types: one cause at one seat

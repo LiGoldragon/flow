@@ -29,7 +29,7 @@
 
 Library
 [ :signal_flow:[ Faculty Message SendAcceptance SendPayloadSize RequestId SentBy ]
-  :serde_json:JsonValue.Value ]
+  :crate:foreign:JsonValue.Value ]
 [ SendKind.[ Order Question Result.RequestId Notice ]
   Body.String
   ; What the model passes the tool, typed. Send is plain sending, admitted

@@ -12,7 +12,7 @@ fn main() {
         .generate()
         .unwrap_or_else(|_| panic!("generate Signal"));
     assert_eq!(
-        generated,
+        generated.rust,
         std::fs::read_to_string(root.join("src/generated/signal.rs")).expect("generated")
     );
 }

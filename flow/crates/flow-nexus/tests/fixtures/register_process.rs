@@ -332,7 +332,9 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
             &peer.read_frame().unwrap()
         )
         .unwrap(),
-        signal_flow::HandshakeReceipt::Greeted(signal_flow::Input::contract_digest())
+        signal_flow::HandshakeReceipt::Greeted(
+            <signal_flow::Input as signal_flow::Contracted>::CONTRACT_DIGEST
+        )
     );
     peer.write_query(&signal_flow::Input::Current(faculty.clone()))
         .unwrap();
@@ -493,7 +495,9 @@ fn codex_witness_ordinary(place: &Place, query: signal_flow::Input) -> UnixStrea
             &peer.read_frame().unwrap()
         )
         .unwrap(),
-        signal_flow::HandshakeReceipt::Greeted(signal_flow::Input::contract_digest())
+        signal_flow::HandshakeReceipt::Greeted(
+            <signal_flow::Input as signal_flow::Contracted>::CONTRACT_DIGEST
+        )
     );
     peer.write_query(&query).unwrap();
     peer

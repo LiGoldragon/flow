@@ -13,3 +13,10 @@ pub use naming::{MessageSender, Target};
 pub use generated::message;
 
 pub const ETHOS: &str = include_str!("../ethos/library.ethos");
+
+/// The digest of the generated namespaces this root re-exports, delivery's
+/// then library's, in the order of their `pub use`; it shadows their glob
+/// constants. The hand-written modules add nothing (ethos-zero 41). The
+/// message namespace keeps its own at `message::DIGEST`.
+pub const DIGEST: signal::ContractDigest =
+    signal::Handshake::composed(generated::delivery::DIGEST, &[generated::library::DIGEST]);

@@ -10,7 +10,7 @@ fn main() {
         .expect("read Library");
     let generated = file.generate().expect("generate Library");
     assert_eq!(
-        generated,
+        generated.rust,
         std::fs::read_to_string(root.join("src/generated/invocation.rs")).expect("generated")
     );
 }

@@ -23,13 +23,16 @@ signal-flow = { path = "signal-flow" }
 meta-signal-flow = { path = "meta-signal-flow" }
 
 # The one Signal, one Datom Codec, one Protos, one Ethos Zero, one Translator,
-# one Sema and one Sema Engine of the whole build graph, declared here and
-# nowhere else.
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461" }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c", features = ["rkyv"] }
+# one Sema and one Sema Engine of the run-time graph, declared here and
+# nowhere else. signal-curriculum-nexus's build script still takes
+# ethos-zero 36.0.0 (e6081fcc) with datom-codec 0.40.0 (740e59ca), on the
+# build side alone.
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "f8483cd7f8ad45ccf4067768bc8999a6b3ecfa6f" }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "f95dddeecaddf1a2ce9314e653c68862cc575e4d", features = ["rkyv"] }
 protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3", features = ["rkyv"] }
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "e6081fccf52a60b8facd8f66b79f733f5e093689" }
-translator = { git = "https://github.com/LiGoldragon/translator", rev = "ec271be3eb25b2b5399e46707dc2e6df27e8262c" }
+ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "ab7a180db70193a0e6cd0a6e4467b49aab977e74" }
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "ec4980317a06b2d0c2d3430e6d4f9e6dd47c7eb0" }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "2d7f0e5360bfbf086366c3de422a2dcb3dc0f080" }
 # The same strings memory-engine's own manifest writes for its sema, so cargo
 # tells one source.
 sema = { git = "https://github.com/LiGoldragon/memory.git", rev = "a63c381d3f400d06d9f3ed6908c33497a1161cfe" }

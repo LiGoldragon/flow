@@ -44,7 +44,18 @@ pub struct HarnessedProfile {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct Purpose(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for Purpose {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -112,14 +123,36 @@ pub struct LastPartAnswered(pub bool);
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct NativeTurn(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for NativeTurn {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct PartTurn(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for PartTurn {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -172,11 +205,11 @@ pub trait ContextRequesting {
 }
 #[rustfmt::skip]
 pub trait StartupComposing {
-    fn composition(&self) -> flow_nexus::StartupComposition;
+    fn composition(&self) -> crate::StartupComposition;
 }
 #[rustfmt::skip]
 pub trait ProvenanceListing {
-    fn provenance(&self) -> alloc::vec::Vec<flow_nexus::ContextProvenance>;
+    fn provenance(&self) -> alloc::vec::Vec<crate::ContextProvenance>;
 }
 #[rustfmt::skip]
 pub trait SegmentListing {
@@ -193,7 +226,7 @@ pub trait SystemPrompted {
 }
 #[rustfmt::skip]
 pub trait JsonRow {
-    fn row(&self) -> serde_json::Value;
+    fn row(&self) -> crate::foreign::Value;
 }
 #[rustfmt::skip]
 pub trait DeliveryIntended {
@@ -205,7 +238,7 @@ pub trait Progressing {
 }
 #[rustfmt::skip]
 pub trait OutcomeCarrying {
-    fn outcome(&self) -> flow_nexus::OperationOutcome;
+    fn outcome(&self) -> crate::OperationOutcome;
 }
 #[rustfmt::skip]
 pub trait LaunchedRecording {
@@ -213,17 +246,14 @@ pub trait LaunchedRecording {
 }
 #[rustfmt::skip]
 pub trait CallerProcessing {
-    fn caller_process(&self) -> core::option::Option<flow_nexus::CallerProcess>;
+    fn caller_process(&self) -> core::option::Option<crate::CallerProcess>;
 }
 #[rustfmt::skip]
 pub trait ComposesFlowContext {
     fn compose_flow_context<N: ContextRequesting>(
         &self,
         input: N,
-    ) -> core::result::Result<
-        flow_nexus::StartupComposition,
-        signal_flow::ContextRefusal,
-    >;
+    ) -> core::result::Result<crate::StartupComposition, signal_flow::ContextRefusal>;
 }
 #[rustfmt::skip]
 pub trait OpensCurriculumComposer {
@@ -235,7 +265,7 @@ pub trait OpensCurriculumComposer {
 pub trait ParsesCurriculumIdentity {
     fn curriculum_identity(
         &self,
-    ) -> core::option::Option<signal_curriculum_nexus::ModuleIdentity>;
+    ) -> core::option::Option<crate::foreign::ModuleIdentity>;
 }
 #[rustfmt::skip]
 pub trait RendersCurriculumIdentity {
@@ -246,7 +276,7 @@ pub trait RendersCurriculumIdentity {
 pub trait SelectsStartup {
     fn startup_selection(
         &self,
-    ) -> core::result::Result<flow_nexus::StartupSelection, signal_flow::ContextRefusal>;
+    ) -> core::result::Result<crate::StartupSelection, signal_flow::ContextRefusal>;
 }
 #[rustfmt::skip]
 pub trait VerifiesContext {
@@ -303,20 +333,20 @@ pub trait ResolvesLeaveOuts {
     fn effective_leave_outs<N: LeaveOutListing>(
         &self,
         input: N,
-    ) -> core::result::Result<signal_flow::LeaveOuts, flow_nexus::CompositionError>;
+    ) -> core::result::Result<signal_flow::LeaveOuts, crate::CompositionError>;
 }
 #[rustfmt::skip]
 pub trait ComposesVerifiedContext {
     fn verified_context<N: Profiled>(
         &self,
         input: N,
-    ) -> core::result::Result<flow_nexus::VerifiedContext, flow_nexus::CompositionError>;
+    ) -> core::result::Result<crate::VerifiedContext, crate::CompositionError>;
     fn launch_system_prompt<N: Profiled, O: ReadsVerifiedContext, P: SegmentListing>(
         &self,
         input_0: N,
         input_1: O,
         input_2: P,
-    ) -> core::result::Result<signal_flow::SystemPrompt, flow_nexus::CompositionError>;
+    ) -> core::result::Result<signal_flow::SystemPrompt, crate::CompositionError>;
 }
 #[rustfmt::skip]
 pub trait AssemblesComposedLaunch {
@@ -340,7 +370,7 @@ pub trait ComposesLaunch {
         &self,
         input_0: N,
         input_1: O,
-    ) -> core::result::Result<signal_flow::ComposedLaunch, flow_nexus::CompositionError>;
+    ) -> core::result::Result<signal_flow::ComposedLaunch, crate::CompositionError>;
 }
 #[rustfmt::skip]
 pub trait CarriesFlowId {
@@ -411,3 +441,8 @@ pub trait DerivesHarness {
     fn harness_for<N: Textual>(&self, input: N) -> signal_flow::HarnessKind;
     fn launches_exactly<N: Textual>(&self, input: N) -> bool;
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-5967560108812967756i64),
+    &[::signal_flow::DIGEST, ::flow_ethos::DIGEST],
+);

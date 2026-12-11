@@ -9,10 +9,12 @@
 //! does. A prompt to a working Codex 0.153 lands as a steer "submitted after
 //! next tool call" and is taken in the same turn.
 
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
 use super::{HerdrCli, VerifiesFlowClaim};
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply};
 use crate::generated::emission::{
-    AgentStatus, AgentTarget, AgentWait, Emittable, HerdrCommand, HerdrSessionCommand, LineCount,
+    AgentStatus, AgentTarget, AgentWait, HerdrCommand, HerdrSessionCommand, LineCount,
     Milliseconds, OutputSource, ProcessReply, PromptAgent_Data, PromptText, ReadAgent_Data,
     SendKeys_Data, WaitForAgent_Data,
 };
@@ -264,7 +266,7 @@ impl WritesPane for HerdrCli {
                 line_count: LineCount(Self::COMPOSER_LINES),
             }),
         )
-        .emit(self);
+        .carried_with(self).emit();
         let rendered = reply.printed();
         let text = rendered.and_then(|screen| Composer::of(harness_kind).text(screen));
         if text.is_none() {
@@ -293,7 +295,7 @@ impl WritesPane for HerdrCli {
                     .collect(),
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .succeeded()
     }
 
@@ -306,7 +308,7 @@ impl WritesPane for HerdrCli {
                 agent_wait_option: observe.then(ProcessReply::observation),
             }),
         )
-        .emit(self);
+        .carried_with(self).emit();
         if matches!(reply, ProcessReply::Unstarted(_)) {
             eprintln!(
                 "flow-nexus: Herdr emission pane={} operation=prompt result=unstarted",
@@ -342,7 +344,7 @@ impl WritesPane for HerdrCli {
                 },
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .succeeded()
     }
 
@@ -357,7 +359,7 @@ impl WritesPane for HerdrCli {
                 },
             }),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .succeeded()
     }
 }

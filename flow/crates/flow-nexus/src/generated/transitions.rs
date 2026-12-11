@@ -14,9 +14,9 @@ extern crate alloc;
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Caused {
-    pub seat: flow_nexus::generated::overriding::Seat,
-    pub cause: flow_nexus::generated::memory::Cause,
-    pub moment: flow_nexus::generated::memory::Moment,
+    pub seat: crate::generated::overriding::Seat,
+    pub cause: crate::generated::memory::Cause,
+    pub moment: crate::generated::memory::Moment,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -24,14 +24,14 @@ pub struct Caused {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct Before(pub flow_nexus::generated::turn_ledger::ThreadStanding);
+pub struct Before(pub crate::generated::turn_ledger::ThreadStanding);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct After(pub flow_nexus::generated::turn_ledger::ThreadStanding);
+pub struct After(pub crate::generated::turn_ledger::ThreadStanding);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -49,7 +49,7 @@ pub struct Stepped_Data {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Measured_Data {
-    pub thread_standing: flow_nexus::generated::turn_ledger::ThreadStanding,
+    pub thread_standing: crate::generated::turn_ledger::ThreadStanding,
     pub tokens: signal_flow::Tokens,
 }
 #[rustfmt::skip]
@@ -81,7 +81,7 @@ pub struct ClaudeReport {
 )]
 pub struct ReportedEvent {
     pub flow_id: signal_flow::FlowId,
-    pub event: flow_nexus::generated::memory::Event,
+    pub event: crate::generated::memory::Event,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -107,8 +107,8 @@ pub struct AskedFlow(pub signal_flow::FlowId);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum TransitionWrite {
-    Appended(flow_nexus::generated::memory::Flow),
-    Opened(flow_nexus::generated::memory::Flow),
+    Appended(crate::generated::memory::Flow),
+    Opened(crate::generated::memory::Flow),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -142,7 +142,7 @@ pub trait TypesCodexReport {
     fn codex_event(
         &self,
         input: core::option::Option<signal_flow::Tokens>,
-    ) -> core::option::Option<flow_nexus::generated::memory::Event>;
+    ) -> core::option::Option<crate::generated::memory::Event>;
 }
 #[rustfmt::skip]
 pub trait RecordsTransitions {
@@ -150,22 +150,22 @@ pub trait RecordsTransitions {
         &self,
         input: Caused,
     ) -> core::result::Result<
-        core::option::Option<flow_nexus::generated::memory::Transition>,
-        flow_nexus::store::StoreError,
+        core::option::Option<crate::generated::memory::Transition>,
+        crate::store::StoreError,
     >;
     fn arrivals(
         &self,
         input: alloc::vec::Vec<Arrival>,
     ) -> core::result::Result<
         alloc::vec::Vec<TransitionWrite>,
-        flow_nexus::store::StoreError,
+        crate::store::StoreError,
     >;
     fn state_of(
         &self,
         input: AskedFlow,
     ) -> core::result::Result<
         core::option::Option<meta_signal_flow::generated::signal::State>,
-        flow_nexus::store::StoreError,
+        crate::store::StoreError,
     >;
 }
 #[rustfmt::skip]
@@ -173,14 +173,14 @@ pub trait ReportsEvents {
     fn claude_event(
         &self,
         input: ClaudeReport,
-    ) -> core::option::Option<flow_nexus::generated::memory::Event>;
+    ) -> core::option::Option<crate::generated::memory::Event>;
     fn report_event(&self, input: ReportedEvent) -> bool;
     fn report_codex(&self, input: CodexFlowReport) -> bool;
 }
 #[rustfmt::skip]
 const _: () = {
     fn assert_cause_leadstostate<T: LeadsToState>() {}
-    let _ = assert_cause_leadstostate::<flow_nexus::generated::memory::Cause>;
+    let _ = assert_cause_leadstostate::<crate::generated::memory::Cause>;
 };
 #[rustfmt::skip]
 const _: () = {
@@ -200,10 +200,21 @@ const _: () = {
 #[rustfmt::skip]
 const _: () = {
     fn assert_flowstore_recordstransitions<T: RecordsTransitions>() {}
-    let _ = assert_flowstore_recordstransitions::<flow_nexus::store::FlowStore>;
+    let _ = assert_flowstore_recordstransitions::<crate::store::FlowStore>;
 };
 #[rustfmt::skip]
 const _: () = {
     fn assert_runningnexus_reportsevents<T: ReportsEvents>() {}
-    let _ = assert_runningnexus_reportsevents::<flow_nexus::RunningNexus>;
+    let _ = assert_runningnexus_reportsevents::<crate::RunningNexus>;
 };
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(-4978509439226194612i64),
+    &[
+        ::signal_flow::DIGEST,
+        ::meta_signal_flow::DIGEST,
+        crate::generated::starter::DIGEST,
+        ::meta_signal_flow::generated::signal::DIGEST,
+        crate::generated::turn_ledger::DIGEST,
+    ],
+);

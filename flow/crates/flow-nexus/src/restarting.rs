@@ -40,6 +40,8 @@
 //! seat; other records remain as evidence of what may already have been
 //! issued. Fresh Start must not race unresolved native custody.
 
+use crate::emission::CarriedWith as _;
+use translator_contract::Emittable as _;
 use crate::RunningNexus;
 use crate::assignment_authority::{
     ClosesRevokedSpare, EffectAuthority, OrdersAssignmentEffects, StewardsFacultyAuthority,
@@ -557,12 +559,12 @@ impl DiscardsCreatedPane for HerdrCli {
             Some(true) => {}
         }
         use crate::emission::{AddressesHerdrSession, ReadsProcessReply};
-        use crate::generated::emission::{Emittable, HerdrCommand, HerdrSessionCommand};
+        use crate::generated::emission::{HerdrCommand, HerdrSessionCommand};
         let closed = HerdrCommand::in_session(
             &pane.herdr_session_name,
             HerdrSessionCommand::ClosePane(pane.herdr_pane_id.clone()),
         )
-        .emit(self)
+        .carried_with(self).emit()
         .succeeded();
         closed && self.shows_created(pane) == Some(false)
     }

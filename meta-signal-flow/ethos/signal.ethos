@@ -629,6 +629,13 @@ Signal
   ; HerdrConfigRoot is the absolute configuration root of that Herdr session.
   HerdrConfigRoot.String
   ConfigureNexus.{ SourceRoot CodexEndpoint CodexEndpoint HarnessProfiles MetaFaculties Option<MessageNexusPath> Option<MessageNexusBinary> CurriculumNexusPath Lease Option<PresentationPrompt> HerdrSessionName HerdrConfigRoot }
+  ; Legacy keys refer to the two endpoints in ConfigureNexus; named keys
+  ; refer to separately declared endpoints.
+  CodexEndpointName.String
+  CodexEndpointKey.[ Legacy.CodexServer Named.CodexEndpointName ]
+  CodexEndpointRecord.{ CodexEndpointKey CodexEndpoint }
+  ; A faculty selects an endpoint for its next fresh launch, not its running thread.
+  CodexEndpointSelection.{ Faculty Option<CodexEndpointKey> }
   CodexAppServerBinary.String
   McpSendServerBinary.String
   ConfigureSendServer.{ CodexAppServerBinary McpSendServerBinary }
@@ -847,7 +854,10 @@ Signal
                          ; One value, replaces the committed one: the name
                          ; Flow's own MCP server stands under in a thread's MCP
                          ; configuration.
-                         FlowMcpServerName.McpServerName ]
+                         FlowMcpServerName.McpServerName
+                         CodexEndpoint.CodexEndpointRecord
+                         NextCodexEndpoint.CodexEndpointSelection
+                         DefaultCodexEndpoint.Option<CodexEndpointKey> ]
   ; One declaration taken away, by its key.
   Removal.[ HarnessProfile.HarnessKind
             Refresh.ModelName
@@ -855,7 +865,8 @@ Signal
             Harness.HarnessName
             Permaflow.Faculty
             WorkspaceTrust.HarnessKind
-            McpServer.McpServerName ]
+            McpServer.McpServerName
+            CodexEndpoint.CodexEndpointKey ]
   ; Every faculty, the roles and domains added while the Nexus runs, and
   ; the Codex server of a faculty that names none.
   FacultyDirectory.{ Directory.⟦ FacultyDirectoryEntry ⟧
@@ -870,7 +881,10 @@ Signal
   DeclaredNameDiffers.{ DeclaredName.Faculty HeldName.Faculty }
   ; A plain Send is never an Escape: only an Interrupt is HardAbrupt.
   PlainPriority.[ MiddleAbrupt Soft ]
-  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Faculty> ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedFaculties.⟦ Faculty ⟧ ConfiguredPresentationFaculties.⟦ Faculty ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound ConfiguredWorkspaceTrusts.⟦ WorkspaceTrust ⟧ ConfiguredMcpServers.⟦ McpServer ⟧ ConfiguredCodexColdResumes.ResumeBound ConfiguredCodexChildPoll.Duration ConfiguredCodexAppServerTimeout.Duration ConfiguredCurriculumAnswerLimit.ByteBound ConfiguredFlowMcpServerName.McpServerName }
+  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Faculty> ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedFaculties.⟦ Faculty ⟧ ConfiguredPresentationFaculties.⟦ Faculty ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound ConfiguredWorkspaceTrusts.⟦ WorkspaceTrust ⟧ ConfiguredMcpServers.⟦ McpServer ⟧ ConfiguredCodexColdResumes.ResumeBound ConfiguredCodexChildPoll.Duration ConfiguredCodexAppServerTimeout.Duration ConfiguredCurriculumAnswerLimit.ByteBound ConfiguredFlowMcpServerName.McpServerName
+                          ConfiguredCodexEndpoints.⟦ CodexEndpointRecord ⟧
+                          ConfiguredCodexEndpointSelections.⟦ CodexEndpointSelection ⟧
+                          ConfiguredDefaultCodexEndpoint.Option<CodexEndpointKey> }
   IdempotencyKey.String
   CreditId.String
   CreditSelection.[ Next

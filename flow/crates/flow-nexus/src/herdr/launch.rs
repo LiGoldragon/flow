@@ -3306,6 +3306,7 @@ pub(crate) mod tests {
         ObservesNativeTargetReceipt, StartsNativeHerdrHarness, StartupProgress, SubmitsStartupPart,
         TitlesNativeFlow,
     };
+    use crate::codex::FixturesCodexEndpoints;
     use crate::composition::{FitsOneMessage, SplitsStartupMessage};
     use crate::fixture_executable::{FixtureExecutable, InstallsScript};
     use crate::herdr::ConfiguresHerdrCli;
@@ -3662,10 +3663,14 @@ printf '%s\n' "$alias"
         // model-current is listed by the first server alone.
         let next = {
             use crate::live::HoldsLiveValue;
-            adapter.codex_endpoints.current().next.clone()
+            adapter
+                .codex_endpoints
+                .current()
+                .legacy(flow_ethos::CodexServer::Second)
+                .clone()
         };
         let pinned = crate::codex::CodexPlacement::Pinned(crate::codex::PinnedCodexEndpoint {
-            server: flow_ethos::CodexServer::Second,
+            server: meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second),
             client_path: next.client_path,
             home: next.home,
             socket: next.socket,
@@ -6469,17 +6474,21 @@ esac
         .install(&format!(
                 "#!/bin/sh\nwhile IFS= read -r line; do line=$(printf '%s' \"$line\" | tr -d '\\r'); [ -z \"$line\" ] && break; done\nprintf '%b' 'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n'\nprintf '%b' '{frames}'\nsleep 2\n"
             ));
-        adapter.codex_endpoints.edit().stable.client_path = proxy;
         adapter
             .codex_endpoints
             .edit()
-            .stable
+            .legacy_mut(flow_ethos::CodexServer::First)
+            .client_path = proxy;
+        adapter
+            .codex_endpoints
+            .edit()
+            .legacy_mut(flow_ethos::CodexServer::First)
             .model_names
             .insert("gpt-6-astra".into());
         adapter
             .codex_endpoints
             .edit()
-            .next
+            .legacy_mut(flow_ethos::CodexServer::Second)
             .model_names
             .remove("gpt-6-astra");
         let pane = adapter.create_launch_pane(&launch).unwrap();
@@ -6574,17 +6583,21 @@ esac
         .install(&format!(
                 "#!/bin/sh\nwhile IFS= read -r line; do line=$(printf '%s' \"$line\" | tr -d '\\r'); [ -z \"$line\" ] && break; done\nprintf '%b' 'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n'\nprintf '%b' '{frames}'\nsleep 2\n"
             ));
-        adapter.codex_endpoints.edit().stable.client_path = proxy;
         adapter
             .codex_endpoints
             .edit()
-            .stable
+            .legacy_mut(flow_ethos::CodexServer::First)
+            .client_path = proxy;
+        adapter
+            .codex_endpoints
+            .edit()
+            .legacy_mut(flow_ethos::CodexServer::First)
             .model_names
             .insert("gpt-6-astra".into());
         adapter
             .codex_endpoints
             .edit()
-            .next
+            .legacy_mut(flow_ethos::CodexServer::Second)
             .model_names
             .remove("gpt-6-astra");
         let pane = adapter.create_launch_pane(&launch).expect("created pane");

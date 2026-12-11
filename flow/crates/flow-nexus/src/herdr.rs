@@ -9,7 +9,11 @@ pub mod pane;
 pub mod reservation;
 pub(crate) mod session_stream;
 
-use crate::codex::{CodexEndpoint, CodexEndpoints};
+#[cfg(not(test))]
+use crate::codex::BuildsCodexEndpoints;
+#[cfg(test)]
+use crate::codex::CodexEndpoint;
+use crate::codex::CodexEndpoints;
 use crate::emission::{AddressesHerdrSession, ReadsProcessReply};
 use crate::generated::emission::{
     AgentStatus, AgentWait, Emittable, HerdrCommand, HerdrSessionCommand, Milliseconds,
@@ -337,12 +341,14 @@ pub struct HerdrCli {
 
 impl Default for HerdrCli {
     fn default() -> Self {
+        #[cfg(test)]
         use crate::store::codex_pacing::{HoldsCodexValue, StoredCodexAppServerTimeout};
         use crate::store::{LaysOutDefaults, ReadsAnchors};
         let defaults = crate::store::DefaultConfiguration::from_environment();
         let home = defaults.home.clone();
         // The Codex endpoints here are placeholders: the Nexus replaces them
         // with the configured ones (`with_codex_endpoints`).
+        #[cfg(test)]
         let codex_home = home.join(".codex");
         let claude_home = std::env::var_os("CLAUDE_CONFIG_DIR")
             .map(PathBuf::from)
@@ -359,31 +365,45 @@ impl Default for HerdrCli {
             session_sockets: Default::default(),
             flow_id_executable: PathBuf::from("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
+            #[cfg(not(test))]
+            codex_endpoints: Live::holding(CodexEndpoints::from_records(
+                Vec::new(),
+                workspace_root,
+            )),
+            #[cfg(test)]
             codex_endpoints: Live::holding(CodexEndpoints {
-                stable: CodexEndpoint {
-                    client_path: PathBuf::from("/fixture/codex"),
-                    home: codex_home.clone(),
-                    socket: home
-                        .join(".codex/app-server-control/app-server-control.sock")
-                        .to_string_lossy()
-                        .into_owned(),
-                    transcript_root: codex_home.join("sessions"),
-                    model_names: BTreeSet::from(["gpt-5.6-sol".into()]),
-                },
-                next: CodexEndpoint {
-                    client_path: PathBuf::from("/fixture/codex-next"),
-                    home: home.join(".codex-next"),
-                    socket: home
-                        .join(".codex-next/app-server-control/app-server-control.sock")
-                        .to_string_lossy()
-                        .into_owned(),
-                    transcript_root: home.join(".codex-next/sessions"),
-                    model_names: BTreeSet::from([
-                        "gpt-6-astra".into(),
-                        "gpt-6-sol".into(),
-                        "gpt-6-luna".into(),
-                    ]),
-                },
+                records: vec![
+                    (
+                        meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::First),
+                        CodexEndpoint {
+                            client_path: PathBuf::from("/fixture/codex"),
+                            home: codex_home.clone(),
+                            socket: home
+                                .join(".codex/app-server-control/app-server-control.sock")
+                                .to_string_lossy()
+                                .into_owned(),
+                            transcript_root: codex_home.join("sessions"),
+                            model_names: BTreeSet::from(["gpt-5.6-sol".into()]),
+                        },
+                    ),
+                    (
+                        meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second),
+                        CodexEndpoint {
+                            client_path: PathBuf::from("/fixture/codex-next"),
+                            home: home.join(".codex-next"),
+                            socket: home
+                                .join(".codex-next/app-server-control/app-server-control.sock")
+                                .to_string_lossy()
+                                .into_owned(),
+                            transcript_root: home.join(".codex-next/sessions"),
+                            model_names: BTreeSet::from([
+                                "gpt-6-astra".into(),
+                                "gpt-6-sol".into(),
+                                "gpt-6-luna".into(),
+                            ]),
+                        },
+                    ),
+                ],
                 // The configured timeout replaces the seed when the Nexus opens.
                 timeout: StoredCodexAppServerTimeout::SEED.duration(),
                 workspace_root: workspace_root.clone(),
@@ -870,20 +890,31 @@ impl ConfiguresHerdrCli for HerdrCli {
             flow_id_executable: fixture_root.join("flow-id"),
             flows_root: Live::holding(flows_root.clone()),
             codex_endpoints: Live::holding(CodexEndpoints {
-                stable: CodexEndpoint {
-                    client_path: PathBuf::from("/fixture/codex"),
-                    home: fixture_root.join("codex-home"),
-                    socket: "/tmp/stable-codex.sock".into(),
-                    transcript_root: fixture_root.join("codex"),
-                    model_names: BTreeSet::from(["model-current".into(), "fixture-model".into()]),
-                },
-                next: CodexEndpoint {
-                    client_path: PathBuf::from("/fixture/codex-next"),
-                    home: fixture_root.join("codex-next-home"),
-                    socket: "/tmp/next-codex.sock".into(),
-                    transcript_root: fixture_root.join("codex-next"),
-                    model_names: BTreeSet::from(["gpt-6-sol".into(), "gpt-6-luna".into()]),
-                },
+                records: vec![
+                    (
+                        meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::First),
+                        CodexEndpoint {
+                            client_path: PathBuf::from("/fixture/codex"),
+                            home: fixture_root.join("codex-home"),
+                            socket: "/tmp/stable-codex.sock".into(),
+                            transcript_root: fixture_root.join("codex"),
+                            model_names: BTreeSet::from([
+                                "model-current".into(),
+                                "fixture-model".into(),
+                            ]),
+                        },
+                    ),
+                    (
+                        meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second),
+                        CodexEndpoint {
+                            client_path: PathBuf::from("/fixture/codex-next"),
+                            home: fixture_root.join("codex-next-home"),
+                            socket: "/tmp/next-codex.sock".into(),
+                            transcript_root: fixture_root.join("codex-next"),
+                            model_names: BTreeSet::from(["gpt-6-sol".into(), "gpt-6-luna".into()]),
+                        },
+                    ),
+                ],
                 timeout: std::time::Duration::from_millis(100),
                 workspace_root: flows_root
                     .parent()

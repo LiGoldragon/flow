@@ -111,10 +111,11 @@ mod textual {
         let preceding = format!(
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50 [] [] 3 100 10000 67108864"
         );
-        let snapshot =
-            Potential::<ConfigurationSnapshot>::from(format!("{{ {preceding} flowNexus }}"))
-                .actualize(&mut budget())
-                .unwrap();
+        let snapshot = Potential::<ConfigurationSnapshot>::from(format!(
+            "{{ {preceding} flowNexus [] [] None }}"
+        ))
+        .actualize(&mut budget())
+        .unwrap();
         assert_eq!(
             snapshot.configured_flow_mcp_server_name,
             ConfiguredFlowMcpServerName(McpServerName("flowNexus".into()))
@@ -126,7 +127,10 @@ mod textual {
             output
         );
         let rendered = output.datomize(vec![]).protosize().compact();
-        assert!(rendered.ends_with(" 67108864 flowNexus }"), "{rendered}");
+        assert!(
+            rendered.ends_with(" 67108864 flowNexus [] [] None }"),
+            "{rendered}"
+        );
         assert_eq!(
             Potential::<Output>::from(rendered)
                 .actualize(&mut budget())

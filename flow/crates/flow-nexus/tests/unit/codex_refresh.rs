@@ -59,7 +59,7 @@ impl World {
         let server = UnixListener::bind(&socket).expect("app-server socket");
         {
             let endpoints = fixture.nexus.codex_endpoints.edit();
-            for endpoint in [&mut endpoints.stable, &mut endpoints.next] {
+            for (_, endpoint) in &mut endpoints.records {
                 if endpoint.model_names.contains("gpt-sol") {
                     endpoint.socket = socket.to_string_lossy().into_owned();
                 }

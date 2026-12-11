@@ -82,6 +82,7 @@ pub trait RunsHeartbeat {
 
 impl RunsHeartbeat for crate::RunningNexus {
     fn heartbeat_evidence(&self, recipients: &[Faculty]) -> Result<Evidence, crate::StoreError> {
+        use crate::codex::SelectsCodexEndpoint;
         use crate::herdr::ReadsHerdrPanes;
         use crate::store::{ManagesMetaflowState, ReadsFlowRows};
         let metaflows = self.store.list_metaflows()?;
@@ -92,12 +93,18 @@ impl RunsHeartbeat for crate::RunningNexus {
         let purposes = self.store.delivery_purposes()?;
         let mut panes = BTreeSet::new();
         let mut coverage_complete = true;
+        let endpoints = self.codex_endpoints.current();
+        // Preserve the existing observation scope; no new named server
+        // becomes a heartbeat recipient merely by being configured.
+        let second = endpoints.endpoint_at(&meta_signal_flow::CodexEndpointKey::Legacy(
+            flow_ethos::CodexServer::Second,
+        ));
         for node in self.store.flow_nodes()? {
             let signal_flow::EndpointSelection::Available(endpoint) = &node.endpoint_selection
             else {
                 continue;
             };
-            if endpoint.endpoint_path.0 != self.codex_endpoints.current().next.socket {
+            if second.is_none_or(|second| endpoint.endpoint_path.0 != second.socket) {
                 continue;
             }
             match &node.herdr_route_selection {

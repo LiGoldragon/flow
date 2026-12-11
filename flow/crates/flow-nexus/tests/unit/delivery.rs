@@ -7,6 +7,7 @@ use super::{
     flow_container, middle_abrupt, prompts, rendered, with_bound_world,
 };
 use crate::Dispatches;
+use crate::codex::FixturesCodexEndpoints;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::live::HoldsLiveValue;
 use crate::store::faculty_fixture::NamesFixtureFaculty as _;
@@ -142,7 +143,12 @@ fn registered_working_codex_seat(
 
     let address = "workingReceiptMindSol".fixture_faculty();
     super::model::configure(fixture, &[(Model::Sol, "gpt-sol")]);
-    fixture.nexus.codex_endpoints.edit().stable.client_path = client.to_owned();
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::First)
+        .client_path = client.to_owned();
     fixture.nexus.codex_endpoints.edit().timeout = std::time::Duration::from_millis(100);
     let node = fixture.node();
     fixture

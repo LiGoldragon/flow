@@ -10,12 +10,18 @@ use crate::store::force_assign::{DescribesAssignmentTable, PlacesForcedSeats};
 #[cfg(test)]
 use crate::test_faults;
 pub(crate) mod codex_bindings;
+pub(crate) mod codex_endpoint_settings;
 pub mod codex_server_pin;
 pub(crate) mod codex_thread_configuration;
 pub(crate) mod faculty_hold;
 pub(crate) mod responder_authority;
 use codex_bindings::PublishesCodexBindings;
-use codex_server_pin::{CodexServerPin, DescribesCodexServerPin};
+use codex_endpoint_settings::{
+    DescribesCodexEndpointSettings, ProjectsCodexEndpointSettings, StoredCodexEndpointSetting,
+};
+use codex_server_pin::{
+    CodexEndpointPin, CodexServerPin, DescribesCodexEndpointPin, DescribesCodexServerPin,
+};
 use codex_thread_configuration::{CodexThreadConfigurationRow, DescribesCodexThreadConfiguration};
 use responder_authority::{
     DescribesResponderAuthority, ResponderAuthority, StagesResponderAuthority,
@@ -372,6 +378,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     OPTIONAL_PRESENTATION_FACULTY_TABLE,
     workspace_trust::TABLE,
     mcp_servers::TABLE,
+    codex_endpoint_settings::TABLE,
     codex_pacing::COLD_RESUMES_TABLE,
     codex_pacing::CHILD_POLL_TABLE,
     codex_pacing::APP_SERVER_TIMEOUT_TABLE,
@@ -402,6 +409,7 @@ const RUNNING_TABLES: &[&str] = &[
     "flow_nexus_native_owner_proofs",
     responder_authority::TABLE,
     codex_server_pin::TABLE,
+    codex_server_pin::ENDPOINT_PIN_TABLE,
     codex_thread_configuration::TABLE,
     "flow_nexus_flow_context_sizes",
     "flow_nexus_address_holds",
@@ -455,6 +463,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_PRESENTATION_FACULTY_TABLE,
     workspace_trust::TABLE,
     mcp_servers::TABLE,
+    codex_endpoint_settings::TABLE,
     codex_pacing::COLD_RESUMES_TABLE,
     codex_pacing::CHILD_POLL_TABLE,
     codex_pacing::APP_SERVER_TIMEOUT_TABLE,
@@ -2010,6 +2019,7 @@ pub(crate) struct MetaConfigurationTables {
     harness_features: TableReference<harness_features::StoredHarnessFeatures>,
     workspace_trusts: TableReference<workspace_trust::StoredWorkspaceTrust>,
     mcp_servers: TableReference<mcp_servers::StoredMcpServer>,
+    codex_endpoint_settings: TableReference<StoredCodexEndpointSetting>,
     plain_send_priority: TableReference<plain_send_priority::StoredPlainSendPriority>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
     waits: TableReference<StoredMetaWaitConfiguration>,
@@ -2057,6 +2067,8 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             harness_features: engine.register_table(<harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor())?,
             workspace_trusts: engine.register_table(<workspace_trust::StoredWorkspaceTrust as workspace_trust::DescribesWorkspaceTrustTable>::descriptor())?,
             mcp_servers: engine.register_table(<mcp_servers::StoredMcpServer as mcp_servers::DescribesMcpServerTable>::descriptor())?,
+            codex_endpoint_settings: engine
+                .register_table(StoredCodexEndpointSetting::descriptor())?,
             plain_send_priority: engine.register_table(<plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor())?,
             turn_retention: engine
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
@@ -2093,6 +2105,7 @@ pub struct FlowStore {
     native_owner_proofs: TableReference<NativeOwnerProofRecord>,
     codex_responder_authority: TableReference<ResponderAuthority>,
     codex_server_pins: TableReference<CodexServerPin>,
+    codex_endpoint_pins: TableReference<CodexEndpointPin>,
     codex_thread_configurations: TableReference<CodexThreadConfigurationRow>,
     state: TableReference<FlowStoreState>,
     metaflows: TableReference<StoredMetaflow>,
@@ -2452,6 +2465,9 @@ pub struct ConfiguredFamilies {
     pub readiness_lines: meta_signal_flow::LineBound,
     pub workspace_trusts: Vec<meta_signal_flow::WorkspaceTrust>,
     pub mcp_servers: Vec<meta_signal_flow::McpServer>,
+    pub codex_endpoints: Vec<meta_signal_flow::CodexEndpointRecord>,
+    pub codex_endpoint_selections: Vec<meta_signal_flow::CodexEndpointSelection>,
+    pub default_codex_endpoint: Option<meta_signal_flow::CodexEndpointKey>,
     pub codex_cold_resumes: meta_signal_flow::ResumeBound,
     pub codex_child_poll: meta_signal_flow::Duration,
     pub codex_app_server_timeout: meta_signal_flow::Duration,
@@ -2525,6 +2541,14 @@ impl CompletesSnapshot for ConfiguredFamilies {
                 self.workspace_trusts,
             ),
             configured_mcp_servers: meta_signal_flow::ConfiguredMcpServers(self.mcp_servers),
+            configured_codex_endpoints: meta_signal_flow::ConfiguredCodexEndpoints(
+                self.codex_endpoints,
+            ),
+            configured_codex_endpoint_selections:
+                meta_signal_flow::ConfiguredCodexEndpointSelections(self.codex_endpoint_selections),
+            configured_default_codex_endpoint: meta_signal_flow::ConfiguredDefaultCodexEndpoint(
+                self.default_codex_endpoint,
+            ),
             configured_codex_cold_resumes: meta_signal_flow::ConfiguredCodexColdResumes(
                 self.codex_cold_resumes,
             ),
@@ -2634,6 +2658,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let codex_app_server_timeout_descriptor = StoredCodexAppServerTimeout::descriptor();
         let curriculum_answer_limit_descriptor = StoredCurriculumAnswerLimit::descriptor();
         let flow_mcp_server_name_descriptor = StoredFlowMcpServerName::descriptor();
+        let codex_endpoint_settings_descriptor = StoredCodexEndpointSetting::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2662,6 +2687,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&harness_features_descriptor)
                 .with_family(&workspace_trust_descriptor)
                 .with_family(&mcp_server_descriptor)
+                .with_family(&StoredCodexEndpointSetting::descriptor())
                 .with_family(&plain_send_priority_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_waits_descriptor)
@@ -2672,6 +2698,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&codex_app_server_timeout_descriptor)
                 .with_family(&curriculum_answer_limit_descriptor)
                 .with_family(&flow_mcp_server_name_descriptor)
+                .with_family(&codex_endpoint_settings_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2719,6 +2746,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             codex_app_server_timeout: engine.register_table(codex_app_server_timeout_descriptor)?,
             curriculum_answer_limit: engine.register_table(curriculum_answer_limit_descriptor)?,
             flow_mcp_server_name: engine.register_table(flow_mcp_server_name_descriptor)?,
+            codex_endpoint_settings: engine.register_table(codex_endpoint_settings_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -3161,6 +3189,7 @@ impl OpensFlowStore for FlowStore {
         let native_owner_proofs_descriptor = NativeOwnerProofRecord::descriptor();
         let responder_authority_descriptor = ResponderAuthority::descriptor();
         let codex_server_pin_descriptor = CodexServerPin::descriptor();
+        let codex_endpoint_pin_descriptor = CodexEndpointPin::descriptor();
         let codex_thread_configuration_descriptor = CodexThreadConfigurationRow::descriptor();
         let state_descriptor = FlowStoreState::descriptor();
         let metaflows_descriptor = <FlowStore as DescribesMetaflowTable>::metaflow_descriptor();
@@ -3261,6 +3290,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&native_owner_proofs_descriptor)
                 .with_family(&responder_authority_descriptor)
                 .with_family(&codex_server_pin_descriptor)
+                .with_family(&codex_endpoint_pin_descriptor)
                 .with_family(&codex_thread_configuration_descriptor)
                 .with_family(&metaflows_descriptor)
                 .with_family(&metaflow_processes_descriptor)
@@ -3287,6 +3317,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&StoredMetaPresentationFacultyConfiguration::descriptor())
                 .with_family(&<workspace_trust::StoredWorkspaceTrust as workspace_trust::DescribesWorkspaceTrustTable>::descriptor())
                 .with_family(&<mcp_servers::StoredMcpServer as mcp_servers::DescribesMcpServerTable>::descriptor())
+                .with_family(&StoredCodexEndpointSetting::descriptor())
                 .with_family(&StoredCodexColdResumes::descriptor())
                 .with_family(&StoredCodexChildPoll::descriptor())
                 .with_family(&StoredCodexAppServerTimeout::descriptor())
@@ -3327,6 +3358,7 @@ impl OpensFlowStore for FlowStore {
         let native_owner_proofs = engine.register_table(native_owner_proofs_descriptor)?;
         let codex_responder_authority = engine.register_table(responder_authority_descriptor)?;
         let codex_server_pins = engine.register_table(codex_server_pin_descriptor)?;
+        let codex_endpoint_pins = engine.register_table(codex_endpoint_pin_descriptor)?;
         let codex_thread_configurations =
             engine.register_table(codex_thread_configuration_descriptor)?;
         let state = engine.register_table(state_descriptor)?;
@@ -3432,6 +3464,7 @@ impl OpensFlowStore for FlowStore {
             native_owner_proofs,
             codex_responder_authority,
             codex_server_pins,
+            codex_endpoint_pins,
             codex_thread_configurations,
             state,
             metaflows,
@@ -3561,6 +3594,7 @@ impl OpensFlowStore for FlowStore {
         let native_owner_proofs = engine.register_table(NativeOwnerProofRecord::descriptor())?;
         let codex_responder_authority = engine.register_table(ResponderAuthority::descriptor())?;
         let codex_server_pins = engine.register_table(CodexServerPin::descriptor())?;
+        let codex_endpoint_pins = engine.register_table(CodexEndpointPin::descriptor())?;
         let codex_thread_configurations =
             engine.register_table(CodexThreadConfigurationRow::descriptor())?;
         let state = engine.register_table(TableDescriptor::new(
@@ -3735,6 +3769,7 @@ impl OpensFlowStore for FlowStore {
             native_owner_proofs,
             codex_responder_authority,
             codex_server_pins,
+            codex_endpoint_pins,
             codex_thread_configurations,
             state,
             metaflows,
@@ -6867,6 +6902,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             harness_features::TABLE => (harness_features::FAMILY, harness_features::SCHEMA),
             workspace_trust::TABLE => (workspace_trust::FAMILY, workspace_trust::SCHEMA),
             mcp_servers::TABLE => (mcp_servers::FAMILY, mcp_servers::SCHEMA),
+            codex_endpoint_settings::TABLE => (
+                codex_endpoint_settings::FAMILY,
+                codex_endpoint_settings::SCHEMA,
+            ),
             codex_pacing::COLD_RESUMES_TABLE => {
                 (codex_pacing::COLD_RESUMES_FAMILY, codex_pacing::COLD_RESUMES_SCHEMA)
             }
@@ -7057,6 +7096,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 (responder_authority::FAMILY, responder_authority::SCHEMA)
             }
             codex_server_pin::TABLE => (codex_server_pin::FAMILY, codex_server_pin::SCHEMA),
+            codex_server_pin::ENDPOINT_PIN_TABLE => (
+                codex_server_pin::ENDPOINT_PIN_FAMILY,
+                codex_server_pin::ENDPOINT_PIN_SCHEMA,
+            ),
             codex_thread_configuration::TABLE => (
                 codex_thread_configuration::FAMILY,
                 codex_thread_configuration::SCHEMA,
@@ -7156,6 +7199,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_PRESENTATION_FACULTY_TABLE
                     || *name == workspace_trust::TABLE
                     || *name == mcp_servers::TABLE
+                    || *name == codex_endpoint_settings::TABLE
                     || *name == codex_pacing::COLD_RESUMES_TABLE
                     || *name == codex_pacing::CHILD_POLL_TABLE
                     || *name == codex_pacing::APP_SERVER_TIMEOUT_TABLE
@@ -7173,6 +7217,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == current_seat::TABLE
                     || *name == responder_authority::TABLE
                     || *name == codex_server_pin::TABLE
+                    || *name == codex_server_pin::ENDPOINT_PIN_TABLE
                     || *name == codex_thread_configuration::TABLE
                     || *name == force_assign::TABLE
                     || *name == force_assign::REVOKED_TABLE
@@ -7478,6 +7523,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
         let workspace_trust_rows = engine.match_records(QueryPlan::all(tables.workspace_trusts))?;
         let mcp_server_rows = engine.match_records(QueryPlan::all(tables.mcp_servers))?;
+        let codex_endpoint_rows =
+            engine.match_records(QueryPlan::all(tables.codex_endpoint_settings))?;
+        let faculty_rows = engine.match_records(QueryPlan::all(tables.faculties))?;
+        let faculty_settings_rows =
+            engine.match_records(QueryPlan::all(tables.faculty_settings))?;
         let codex_cold_resumes_rows =
             engine.match_records(QueryPlan::all(tables.codex_cold_resumes))?;
         let codex_child_poll_rows =
@@ -7512,6 +7562,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || readiness_rows.database_marker() != marker
             || workspace_trust_rows.database_marker() != marker
             || mcp_server_rows.database_marker() != marker
+            || codex_endpoint_rows.database_marker() != marker
+            || faculty_rows.database_marker() != marker
+            || faculty_settings_rows.database_marker() != marker
             || codex_cold_resumes_rows.database_marker() != marker
             || codex_child_poll_rows.database_marker() != marker
             || codex_app_server_timeout_rows.database_marker() != marker
@@ -7660,6 +7713,22 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             .map(|row| row.model_effort.clone())
             .collect::<Vec<_>>();
         model_efforts.sort_by_key(|entry| FlowStore::model_record_key(&entry.model));
+        let endpoint_settings = codex_endpoint_rows.records();
+        let codex_endpoints =
+            endpoint_settings.endpoint_records(&RuntimeConfiguration::from(&nexus));
+        let mut codex_endpoint_selections: Vec<_> = faculty_rows
+            .records()
+            .iter()
+            .filter_map(|row| endpoint_settings.faculty_preference(&row.entry))
+            .collect();
+        codex_endpoint_selections
+            .sort_by_key(|selection| FlowStore::faculty_record_key(&selection.faculty));
+        let legacy_default = match faculty_settings_rows.records() {
+            [] => None,
+            [row] => row.default_codex_server.clone(),
+            _ => return Err(StoreError::StateInvariant),
+        };
+        let default_codex_endpoint = endpoint_settings.default_preference(legacy_default);
         Ok(Some(ConfiguredFamilies {
             nexus,
             models,
@@ -7693,6 +7762,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             mcp_servers: <FlowStore as mcp_servers::OrdersMcpServers>::ordered_mcp_servers(
                 mcp_server_rows.records(),
             ),
+            codex_endpoints,
+            codex_endpoint_selections,
+            default_codex_endpoint,
             codex_cold_resumes,
             codex_child_poll,
             codex_app_server_timeout,
@@ -7903,6 +7975,14 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 use workspace_trust::ConfiguresWorkspaceTrust;
                 FlowStore::remove_workspace_trust(engine, tables, harness_kind)
             }
+            meta_signal_flow::Removal::CodexEndpoint(key) => {
+                StoredCodexEndpointSetting::check_endpoint_key(&key)?;
+                FlowStore::declare_configuration_entry(
+                    engine,
+                    tables.codex_endpoint_settings,
+                    StoredCodexEndpointSetting::Endpoint(key, None),
+                )
+            }
             meta_signal_flow::Removal::McpServer(name) => {
                 use mcp_servers::ConfiguresMcpServers;
                 FlowStore::remove_mcp_server(engine, tables, name)
@@ -7920,6 +8000,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         tables: &MetaConfigurationTables,
         model: &Model,
     ) -> Result<Option<HarnessKind>, StoreError> {
+        use crate::codex::{BuildsCodexEndpoints, CodexEndpoints};
         use crate::generated::starter::DerivesHarness as _;
         let nexus = engine
             .match_records(QueryPlan::all(tables.nexus))?
@@ -7934,13 +8015,16 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             .records()
             .first()
             .map(|stored| stored.configure_model.native.0.clone());
-        Ok(match (nexus, native) {
-            (Some(nexus), Some(native)) => Some(
-                crate::codex::CodexEndpoints::from(&RuntimeConfiguration::from(&nexus))
-                    .harness_for(native.as_str()),
-            ),
-            _ => None,
-        })
+        let (Some(nexus), Some(native)) = (nexus, native) else {
+            return Ok(None);
+        };
+        let runtime = RuntimeConfiguration::from(&nexus);
+        let settings = engine.match_records(QueryPlan::all(tables.codex_endpoint_settings))?;
+        let endpoints = CodexEndpoints::from_records(
+            settings.records().endpoint_records(&runtime),
+            std::path::PathBuf::from(&runtime.source_root.0),
+        );
+        Ok(Some(endpoints.harness_for(native.as_str())))
     }
 
     /// A permaflow's leave-outs are each a feature of the harness its Model
@@ -8091,10 +8175,23 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             faculty @ (ConfigurationChange::NextModel(_)
             | ConfigurationChange::NextCodexServer(_)
             | ConfigurationChange::DefaultCodexServer(_)
+            | ConfigurationChange::NextCodexEndpoint(_)
+            | ConfigurationChange::DefaultCodexEndpoint(_)
             | ConfigurationChange::Roles(_)
             | ConfigurationChange::Domains(_)) => {
                 use faculties::ConfiguresFaculties;
                 FlowStore::configure_faculty(engine, tables, faculty)
+            }
+            ConfigurationChange::CodexEndpoint(record) => {
+                StoredCodexEndpointSetting::check_endpoint_key(&record.codex_endpoint_key)?;
+                FlowStore::declare_configuration_entry(
+                    engine,
+                    tables.codex_endpoint_settings,
+                    StoredCodexEndpointSetting::Endpoint(
+                        record.codex_endpoint_key,
+                        Some(record.codex_endpoint),
+                    ),
+                )
             }
             ConfigurationChange::Harness(harness) => {
                 use harness_features::ConfiguresHarnessFeatures;
@@ -13846,6 +13943,7 @@ mod tests {
         use super::codex_server_pin::{PinsCodexLaunches, ReadsCodexPlacement};
         use crate::codex::CodexPlacement;
         use flow_ethos::CodexServer;
+        use meta_signal_flow::CodexEndpointKey;
         let fixture = StoreFixture::new();
         let store = fixture.store();
         // Both servers list the model, so only a chosen server places it.
@@ -13898,24 +13996,24 @@ mod tests {
         let across = bound("codex-across", "a1c055", Some(CodexServer::Second));
         assert_eq!(
             server(store.codex_placement_of_launch("codex-across").unwrap()),
-            Some(CodexServer::Second)
+            Some(CodexEndpointKey::Legacy(CodexServer::Second))
         );
         // Back: the faculty's server is changed and its successor launched;
         // the successor runs on First, the predecessor still on Second.
         bound("codex-back", "ba0c4e", Some(CodexServer::First));
         assert_eq!(
             server(store.codex_placement_of_flow("ba0c4e").unwrap()),
-            Some(CodexServer::First)
+            Some(CodexEndpointKey::Legacy(CodexServer::First))
         );
         assert_eq!(
             server(store.codex_placement_of_flow("a1c055").unwrap()),
-            Some(CodexServer::Second)
+            Some(CodexEndpointKey::Legacy(CodexServer::Second))
         );
         // A launch already pinned keeps its pin, whatever is chosen since.
         store.pin_codex_launch(&across).unwrap();
         assert_eq!(
             server(store.codex_placement_of_launch("codex-across").unwrap()),
-            Some(CodexServer::Second)
+            Some(CodexEndpointKey::Legacy(CodexServer::Second))
         );
         // A thread no pin names, as every thread before pins, is placed by
         // its model.
@@ -13948,6 +14046,7 @@ mod tests {
             SelectsCodexEndpoint,
         };
         use flow_ethos::CodexServer;
+        use meta_signal_flow::CodexEndpointKey;
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let mut launch = fixture.composed_launch("codex-moved", &"5".repeat(64));
@@ -13983,7 +14082,7 @@ mod tests {
         assert!(matches!(
             after.endpoint_for(&CodexPlacement::Pinned(pinned), "gpt-6-astra"),
             Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
-                CodexServer::Second
+                CodexEndpointKey::Legacy(CodexServer::Second)
             )))
         ));
         want_codex_server(&store, &launch.launch_profile.faculty, None);
@@ -13992,6 +14091,7 @@ mod tests {
     #[test]
     fn a_chosen_codex_server_that_does_not_list_the_model_refuses_the_reservation() {
         use flow_ethos::CodexServer;
+        use meta_signal_flow::CodexEndpointKey;
         let fixture = StoreFixture::new();
         let store = fixture.store();
         let mut launch = fixture.composed_launch("codex-unlisted", &"4".repeat(64));
@@ -14007,7 +14107,10 @@ mod tests {
         assert!(matches!(
             refused,
             Err(super::StoreError::CodexServerUnserved(
-                crate::codex::CodexServerUnserved::Unlisted(CodexServer::First, _)
+                crate::codex::CodexServerUnserved::Unlisted(
+                    CodexEndpointKey::Legacy(CodexServer::First),
+                    _
+                )
             ))
         ));
         assert!(store.launch_attempt("codex-unlisted").unwrap().is_none());

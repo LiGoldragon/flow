@@ -5,6 +5,7 @@
 //! once, without a restart, and a subscription sees it.
 
 use super::handover_configuration::APPROVED_RECOVERY_TEXT;
+use crate::codex::FixturesCodexEndpoints;
 use crate::generated::operation::{Operation, Outcome};
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
@@ -486,7 +487,12 @@ fn snapshot(nexus: &RunningNexus) -> ConfigurationSnapshot {
 }
 
 fn stable_models(nexus: &RunningNexus) -> BTreeSet<String> {
-    nexus.codex_endpoints.current().stable.model_names.clone()
+    nexus
+        .codex_endpoints
+        .current()
+        .legacy(flow_ethos::CodexServer::First)
+        .model_names
+        .clone()
 }
 
 fn configure(nexus: &RunningNexus, change: ConfigurationChange) -> MetaResponse {
@@ -824,6 +830,25 @@ fn each_family_is_its_last_declaration() {
     assert_eq!(
         snapshot(&reopened),
         ConfigurationSnapshot {
+            configured_codex_endpoints: meta_signal_flow::ConfiguredCodexEndpoints(vec![
+                meta_signal_flow::CodexEndpointRecord {
+                    codex_endpoint_key: meta_signal_flow::CodexEndpointKey::Legacy(
+                        flow_ethos::CodexServer::First
+                    ),
+                    codex_endpoint: nexus_before.0.first_codex_endpoint.clone(),
+                },
+                meta_signal_flow::CodexEndpointRecord {
+                    codex_endpoint_key: meta_signal_flow::CodexEndpointKey::Legacy(
+                        flow_ethos::CodexServer::Second
+                    ),
+                    codex_endpoint: nexus_before.0.second_codex_endpoint.clone(),
+                },
+            ]),
+            configured_codex_endpoint_selections:
+                meta_signal_flow::ConfiguredCodexEndpointSelections(vec![]),
+            configured_default_codex_endpoint: meta_signal_flow::ConfiguredDefaultCodexEndpoint(
+                None
+            ),
             configured_model_efforts: snapshot(&reopened).configured_model_efforts,
             successor_recovery_text: meta_signal_flow::SuccessorRecoveryText(
                 APPROVED_RECOVERY_TEXT.into()
@@ -1298,8 +1323,8 @@ fn configured_counters_are_kept_across_a_reopen() {
     let reopened = fixture.open();
     let kept = ask(&reopened, "Configuration");
     assert!(
-        kept.ends_with(&format!(
-            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] 3 100 10000 67108864 flow }}"
+        kept.contains(&format!(
+            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] 3 100 10000 67108864 flow ["
         )),
         "kept across a reopen: {kept}"
     );
@@ -3851,7 +3876,10 @@ fn a_new_memory_holds_the_seeded_codex_pacing_and_configure_replaces_each_value_
             endpoints.timeout,
             nexus.herdr.codex_endpoints.current().timeout,
             endpoints
-                .adapter_of(&endpoints.stable, "fixture-model")
+                .adapter_of(
+                    endpoints.legacy(flow_ethos::CodexServer::First),
+                    "fixture-model",
+                )
                 .timeout,
         )
     };

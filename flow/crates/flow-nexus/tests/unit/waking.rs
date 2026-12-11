@@ -3,6 +3,7 @@
 //! never started by that work.
 
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
+use crate::codex::FixturesCodexEndpoints;
 use crate::composition::ComposesLaunch;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::operation::{Operation, Outcome};
@@ -4186,10 +4187,17 @@ esac
             state = state.display(),
             counter = invocations.display(),
         ));
-        self.nexus.codex_endpoints.edit().stable.client_path = app_server;
+        self.nexus
+            .codex_endpoints
+            .edit()
+            .legacy_mut(flow_ethos::CodexServer::First)
+            .client_path = app_server;
         // A Codex TUI is started only against an absolute endpoint socket.
-        self.nexus.codex_endpoints.edit().stable.socket =
-            root.join("codex.sock").to_string_lossy().into_owned();
+        self.nexus
+            .codex_endpoints
+            .edit()
+            .legacy_mut(flow_ethos::CodexServer::First)
+            .socket = root.join("codex.sock").to_string_lossy().into_owned();
         let endpoints = (*self.nexus.codex_endpoints.current()).clone();
         let flows = root.join("flows");
         let herdr = std::mem::replace(
@@ -4833,8 +4841,8 @@ fn declare_live_codex_servers(fixture: &NexusFixture) {
                 source_root: flow_ethos::SourceRoot(
                     fixture.directory.path().to_string_lossy().into_owned(),
                 ),
-                first_codex_endpoint: declared(&endpoints.stable),
-                second_codex_endpoint: declared(&endpoints.next),
+                first_codex_endpoint: declared(endpoints.legacy(flow_ethos::CodexServer::First)),
+                second_codex_endpoint: declared(endpoints.legacy(flow_ethos::CodexServer::Second)),
                 harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
                 meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                 message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
@@ -4919,15 +4927,23 @@ fn a_codex_thread_moves_to_the_second_server_and_back() {
         .into_owned();
     {
         let endpoints = fixture.nexus.codex_endpoints.edit();
-        endpoints.next.client_path = second_app_server;
-        endpoints.next.socket = second_socket.clone();
-        endpoints.next.model_names = endpoints.stable.model_names.clone();
+        endpoints
+            .legacy_mut(flow_ethos::CodexServer::Second)
+            .client_path = second_app_server;
+        endpoints.legacy_mut(flow_ethos::CodexServer::Second).socket = second_socket.clone();
+        let first_models = endpoints
+            .legacy(flow_ethos::CodexServer::First)
+            .model_names
+            .clone();
+        endpoints
+            .legacy_mut(flow_ethos::CodexServer::Second)
+            .model_names = first_models;
     }
     let first_socket = fixture
         .nexus
         .codex_endpoints
         .current()
-        .stable
+        .legacy(flow_ethos::CodexServer::First)
         .socket
         .clone();
     let endpoints = (*fixture.nexus.codex_endpoints.current()).clone();
@@ -4945,7 +4961,7 @@ fn a_codex_thread_moves_to_the_second_server_and_back() {
         .nexus
         .codex_endpoints
         .current()
-        .next
+        .legacy(flow_ethos::CodexServer::Second)
         .transcript_root
         .clone();
     fs::create_dir_all(&second_transcripts).unwrap();
@@ -5026,7 +5042,7 @@ fn a_codex_thread_moves_to_the_second_server_and_back() {
     let live = fixture.nexus.codex_endpoints.current();
     let pinned = |server: CodexServer, endpoint: &crate::codex::CodexEndpoint| {
         CodexPlacement::Pinned(crate::codex::PinnedCodexEndpoint {
-            server,
+            server: meta_signal_flow::CodexEndpointKey::Legacy(server),
             client_path: endpoint.client_path.clone(),
             home: endpoint.home.clone(),
             socket: endpoint.socket.clone(),
@@ -5038,7 +5054,10 @@ fn a_codex_thread_moves_to_the_second_server_and_back() {
             .store
             .codex_placement_of_flow(FRESH_CODEX_FLOW)
             .unwrap(),
-        pinned(CodexServer::Second, &live.next)
+        pinned(
+            CodexServer::Second,
+            live.legacy(flow_ethos::CodexServer::Second)
+        )
     );
     assert_eq!(
         fixture
@@ -5046,8 +5065,208 @@ fn a_codex_thread_moves_to_the_second_server_and_back() {
             .store
             .codex_placement_of_flow(NEXT_REFUSAL_FLOW)
             .unwrap(),
-        pinned(CodexServer::First, &live.stable)
+        pinned(
+            CodexServer::First,
+            live.legacy(flow_ethos::CodexServer::First)
+        )
     );
+}
+
+/// A named endpoint uses exactly the same launch, attach and reconnect
+/// placement as the legacy pair. The third endpoint comes only from Configure.
+#[test]
+fn a_third_configured_codex_endpoint_opens_the_thread_and_keeps_its_pin() {
+    use super::send_tool::ReadsClientFrames;
+    use crate::Dispatches;
+    use crate::codex::{
+        CodexAdapterUnavailable, CodexPlacement, CodexServerUnserved, CodexUnplaced,
+        PlacesCodexThreads, SelectsCodexEndpoint,
+    };
+    use crate::herdr::ConfiguresHerdrCli;
+    use crate::store::codex_server_pin::ReadsCodexPlacement;
+    use meta_signal_flow as meta;
+    let mut fixture = NexusFixture::new();
+    ended_claude(&fixture);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let setup = fixture.first_turn_send(address(Model::Sol));
+    maintain_without_prompt(&fixture, setup.sender.faculty.clone(), Model::Luna);
+    fs::remove_file(setup.world.state.join("first-call")).unwrap();
+    declare_live_codex_servers(&fixture);
+
+    let key = meta::CodexEndpointKey::Named(meta::CodexEndpointName("isolated-preview".into()));
+    let root = fixture.directory.path();
+    let herdr = std::mem::replace(
+        &mut fixture.nexus.herdr,
+        crate::herdr::HerdrCli::at(fixture.snapshot_program.clone(), root.join("flows")),
+    );
+    fixture.nexus.herdr = herdr.with_codex_placements(fixture.nexus.store.clone());
+    let third = root.join("preview-world");
+    let client = root.join("preview-codex");
+    let socket = third.join("control.sock").to_string_lossy().into_owned();
+    let sessions = third.join("home/sessions");
+    fs::create_dir_all(&sessions).unwrap();
+    FixtureExecutable {
+        path: client.clone(),
+    }
+    .install(
+        &fs::read_to_string(root.join("fresh-codex"))
+            .unwrap()
+            .replace(
+                &setup.world.state.display().to_string(),
+                &third.display().to_string(),
+            ),
+    );
+    let rollout = format!("rollout-{FRESH_THREAD}.jsonl");
+    fs::rename(
+        root.join("native-transcripts/codex").join(&rollout),
+        sessions.join(&rollout),
+    )
+    .unwrap();
+    let configure = |nexus: &crate::RunningNexus, change: meta::ConfigurationChange| {
+        assert_eq!(
+            nexus.dispatch_meta(meta::Input::Configure(change.clone())),
+            meta::Output::Configured(change),
+        );
+    };
+    let endpoint = flow_ethos::CodexEndpoint {
+        client_path: flow_ethos::ClientPath(client.to_string_lossy().into_owned()),
+        home: flow_ethos::Home(third.join("home").to_string_lossy().into_owned()),
+        control_socket_path: flow_ethos::ControlSocketPath(socket.clone()),
+        model_name_vector: vec![flow_ethos::ModelName("fixture-model".into())],
+    };
+    configure(
+        &fixture.nexus,
+        meta::ConfigurationChange::CodexEndpoint(meta::CodexEndpointRecord {
+            codex_endpoint_key: key.clone(),
+            codex_endpoint: endpoint.clone(),
+        }),
+    );
+    let meta::Output::Configuration(snapshot) =
+        fixture.nexus.dispatch_meta(meta::Input::Configuration)
+    else {
+        panic!("configured endpoint list did not read back");
+    };
+    assert_eq!(snapshot.configured_codex_endpoints.0.len(), 3);
+    assert!(
+        snapshot
+            .configured_codex_endpoints
+            .0
+            .contains(&meta::CodexEndpointRecord {
+                codex_endpoint_key: key.clone(),
+                codex_endpoint: endpoint.clone(),
+            })
+    );
+    assert!(matches!(
+        fixture
+            .nexus
+            .codex_endpoints
+            .current()
+            .server_for_launch(None, "fixture-model"),
+        Err(CodexServerUnserved::Ambiguous(_))
+    ));
+    configure(
+        &fixture.nexus,
+        meta::ConfigurationChange::NextCodexEndpoint(meta::CodexEndpointSelection {
+            faculty: setup.sender.faculty.clone(),
+            codex_endpoint_key_option: Some(key.clone()),
+        }),
+    );
+
+    // The fixture's static WebSocket acceptance is for the sample nonce.
+    // Configuration supplies the route; only the mock handshake is seeded.
+    let nonce = std::sync::Arc::new(crate::codex::SampleNonce);
+    fixture.nexus.codex_endpoints.edit().nonces = nonce.clone();
+    fixture.nexus.herdr.codex_endpoints.edit().nonces = nonce;
+
+    let reply = fixture
+        .nexus
+        .dispatch(signal_flow::Input::StartProfile(setup.sender.clone()));
+    let signal_flow::Output::Started(launched) = reply else {
+        panic!(
+            "named endpoint launch failed: {reply:?}; {}",
+            setup.world.calls()
+        );
+    };
+    let flow = &launched.flow_id.0;
+    assert_eq!(flow, FRESH_CODEX_FLOW);
+    let node = fixture.nexus.store.flow_node(flow).unwrap().unwrap();
+    assert_eq!(node.session_id.0, FRESH_THREAD);
+    let methods: Vec<_> = fs::read_dir(&third)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("record-"))
+        .flat_map(|entry| entry.path().client_messages())
+        .filter_map(|message| {
+            message
+                .get("method")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect();
+    assert!(
+        methods.iter().any(|m| m == "thread/start") && methods.iter().any(|m| m == "turn/start"),
+        "{methods:?}"
+    );
+    assert!(!setup.world.state.join("codex-invocations").exists());
+    let calls = setup.world.calls();
+    let attaches: Vec<_> = calls
+        .lines()
+        .filter(|line| line.contains("agent start") && line.contains("--remote"))
+        .collect();
+    assert_eq!(attaches.len(), 1, "{calls}");
+    assert!(
+        attaches[0].contains(&format!("--remote unix://{socket}")),
+        "{calls}"
+    );
+    assert!(
+        matches!(fixture.nexus.store.codex_placement_of_flow(flow).unwrap(),
+        CodexPlacement::Pinned(pin) if pin.server==key && pin.socket==socket)
+    );
+
+    // The old own-choice command changes only a future launch. The
+    // running thread's resolver continues to choose its pinned endpoint.
+    configure(
+        &fixture.nexus,
+        meta::ConfigurationChange::NextCodexServer(meta::NextCodexServer_Data {
+            faculty: setup.sender.faculty.clone(),
+            codex_server_option: Some(flow_ethos::CodexServer::First),
+        }),
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .flow_codex_endpoint(flow, "fixture-model")
+            .unwrap()
+            .socket,
+        socket
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .flow_node(flow)
+            .unwrap()
+            .unwrap()
+            .session_id
+            .0,
+        FRESH_THREAD
+    );
+    assert_eq!(
+        fixture
+            .nexus
+            .dispatch_meta(meta::Input::Remove(meta::Removal::CodexEndpoint(
+                key.clone()
+            ))),
+        meta::Output::Removed(meta::Removal::CodexEndpoint(key.clone()))
+    );
+    assert!(
+        matches!(fixture.nexus.flow_codex_adapter(flow,"fixture-model"),
+        Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(missing))) if missing == key)
+    );
+    assert!(!setup.world.state.join("codex-invocations").exists());
 }
 
 /// A durable opened thread is not a crash while its exact owner is in
@@ -7602,7 +7821,12 @@ fn interrupted_launch(fixture: &mut NexusFixture) -> FirstTurnSend {
         "#!/bin/sh\nS='{state}'\nn=$(cat \"$S/restart-invocations\" 2>/dev/null || printf 0); n=$((n + 1)); printf '%s' \"$n\" > \"$S/restart-invocations\"\nwhile IFS= read -r line; do line=$(printf '%s' \"$line\" | tr -d '\\r'); [ -z \"$line\" ] && break; done\nexec 3<&0; cat <&3 > \"$S/restart-record-$n\" &\nprintf '%b' 'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n'\ncase \"$((n % 3))\" in\n  1) printf '%b' '{probe}' ;;\n  2) printf '%b' '{resumed}'; replay() {{ for c in first-call second-call; do [ -e \"$S/$c\" ] && printf '%b' \"$(cat \"$S/$c\")\"; done; }}; replay; printf '%b' '{barrier}'; replay; printf '%b' '{answers_read}' ;;\n  0) if [ -e \"$S/archive-refused\" ]; then printf '%b' '{archive_refused}'; else printf '%b' '{account}'; fi ;;\nesac\nwait\n",
         state = setup.world.state.display(),
     ));
-    fixture.nexus.codex_endpoints.edit().stable.client_path = app_server;
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::First)
+        .client_path = app_server;
     setup
 }
 
@@ -8395,14 +8619,19 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
         .nexus
         .codex_endpoints
         .current()
-        .stable
+        .legacy(flow_ethos::CodexServer::First)
         .client_path
         .clone();
     let written = fixture.directory.path().join("flow.sema");
     let mut restarted = NexusFixture::with_store(|store| {
         fs::copy(&written, store).expect("the store as written");
     });
-    restarted.nexus.codex_endpoints.edit().stable.client_path = app_server;
+    restarted
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::First)
+        .client_path = app_server;
 
     restarted.nexus.reconcile_interrupted_launches();
 

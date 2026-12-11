@@ -1,3 +1,68 @@
+# Flow 0.98.5: configurable Codex app-server endpoints
+
+The Nexus routes Codex through records keyed by endpoint. Each record gives the
+client executable, Codex home, control socket and exact model names. The home
+still determines where that endpoint's Codex transcripts are read. An empty
+endpoint-edit table inherits the two endpoints in the existing
+`Configure.Nexus` declaration as `Legacy.First` and `Legacy.Second`; no existing
+endpoint, selector, launch pin or native session is rewritten on upgrade.
+
+Declare or replace one record with `Configure.CodexEndpoint`, remove it with
+`Remove.CodexEndpoint`, and read the effective list and selections at the end
+of `Configuration`. These are examples, not installed paths or values:
+
+```datom
+Configure.CodexEndpoint.{
+  Named.preview
+  { /example/bin/codex
+    /example/codex-home
+    /example/run/codex.sock
+    [ gpt-example ] } }
+Configure.NextCodexEndpoint.{ { Code System } Some.Named.preview }
+```
+
+`Configure.NextCodexEndpoint` names the faculty's next fresh launch;
+`Configure.DefaultCodexEndpoint` sets the choice for faculties that name none.
+`None` clears the choice at that level. The old First/Second selector commands
+continue to write the same levels; a later edit of a level replaces its
+previous choice. The legacy positional endpoints remain compatibility input.
+A per-record edit to a legacy key takes precedence over that positional input;
+a removed key stays absent until redeclared. To update a per-record override,
+use the per-record command rather than editing the older positional field.
+
+The launch still takes a faculty choice, then the configured default, then a
+unique exact model match. An explicit endpoint must list the model. More than
+one match without a choice still refuses; endpoint order gives no preference.
+A running pinned thread remains on its exact endpoint key, home, and socket.
+Changed client executables or model lists do not move it. A removed endpoint or
+changed home/socket refuses a pinned thread instead of sending to another
+endpoint. The legacy no-pin case still resolves by unique model. The existing
+subagent lookup searches the configured transcript roots and still requires a
+unique rollout. Send-tool gates, native session and exact process checks,
+reconnect behavior and Codex restrictions are unchanged. Reset credits and
+heartbeat keep their existing scope on the legacy Second endpoint; including
+additional endpoints in either is a separate routing decision.
+
+## Later switch and rollback
+
+This is a follow-on, not part of the 0.98.4 side-by-side rollout. Before the
+later authorized switch, stop the relevant writer and preserve the exact
+pre-open Matrix and package/configuration. Rehearse the new opener against an
+isolated checkpoint. No manual conversion of First/Second or their pins is
+needed: two optional Matrix families are added, and prior 0.98 archives are
+left intact. An older 0.98 binary does not recognize a catalog after the new
+families have been registered, so roll back with the untouched pre-open
+checkpoint, not the expanded Matrix. Keep the matched workspace package
+together. Meta-signal-flow is 0.147.0; the meta greeting and the tagged meta
+entrance's fingerprint change. The ordinary contract is unchanged.
+
+After an authorized switch, read back the inherited endpoints and selections
+before changing them. An endpoint with already-bound threads is not a
+substitute for another: keep its home and socket until those threads no
+longer need it. Add a new endpoint with its own configured paths and models,
+read it back, then select it only for the intended fresh launches. Do not
+repurpose a stored endpoint key for an unrelated app-server.
+
 # Flow 0.98.4: a slow first answer confirms its Codex launch at a turn end; the Curriculum answer limit and the name of Flow's own MCP server are configuration
 
 A Codex launch waits for its first prompt's receipt only as long as its place

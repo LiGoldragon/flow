@@ -7,6 +7,7 @@
 use super::{ControlsHerdrSnapshot, NexusFixture};
 use crate::Dispatches;
 use crate::HoldsStopRequest;
+use crate::codex::FixturesCodexEndpoints;
 use crate::codex::{CodexAdapter, ResponderSignal, SelectsCodexEndpoint};
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::send_tool::DeclaresSendTool;
@@ -609,10 +610,18 @@ impl SeatsCodexFlows for NexusFixture {
     fn adapter(&mut self, model: &str, fake: &FakeAppServer) -> CodexAdapter {
         let endpoints = self.nexus.codex_endpoints.edit();
         endpoints.timeout = Duration::from_secs(5);
-        if endpoints.stable.model_names.contains(model) {
-            endpoints.stable.client_path = fake.executable.clone();
+        if endpoints
+            .legacy(flow_ethos::CodexServer::First)
+            .model_names
+            .contains(model)
+        {
+            endpoints
+                .legacy_mut(flow_ethos::CodexServer::First)
+                .client_path = fake.executable.clone();
         } else {
-            endpoints.next.client_path = fake.executable.clone();
+            endpoints
+                .legacy_mut(flow_ethos::CodexServer::Second)
+                .client_path = fake.executable.clone();
         }
         endpoints
             .adapter_for(&crate::codex::CodexPlacement::ByModel, model)
@@ -1630,8 +1639,18 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
     let socket = std::env::var("FLOW_SEND_TOOL_WITNESS_SOCKET").expect("app-server socket");
     let home = PathBuf::from(std::env::var_os("FLOW_SEND_TOOL_WITNESS_HOME").expect("codex home"));
     let mut fixture = NexusFixture::new();
-    fixture.nexus.codex_endpoints.edit().next.client_path = PathBuf::from(client);
-    fixture.nexus.codex_endpoints.edit().next.socket = socket;
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .client_path = PathBuf::from(client);
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .socket = socket;
     fixture.nexus.codex_endpoints.edit().timeout = Duration::from_secs(60);
     let adapter = fixture
         .nexus
@@ -1800,8 +1819,18 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
     let socket = std::env::var("FLOW_SEND_TOOL_WITNESS_SOCKET").expect("app-server socket");
     let home = PathBuf::from(std::env::var_os("FLOW_SEND_TOOL_WITNESS_HOME").expect("codex home"));
     let mut fixture = NexusFixture::new();
-    fixture.nexus.codex_endpoints.edit().next.client_path = PathBuf::from(client);
-    fixture.nexus.codex_endpoints.edit().next.socket = socket;
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .client_path = PathBuf::from(client);
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .socket = socket;
     fixture.nexus.codex_endpoints.edit().timeout = Duration::from_secs(60);
     let adapter = fixture
         .nexus
@@ -1940,8 +1969,18 @@ fn witness_interrupted_launch_first_half_exits_with_its_call_pending() {
     let state =
         PathBuf::from(std::env::var_os("FLOW_INTERRUPTED_LAUNCH_STATE").expect("state directory"));
     let mut fixture = NexusFixture::new();
-    fixture.nexus.codex_endpoints.edit().next.client_path = PathBuf::from(client);
-    fixture.nexus.codex_endpoints.edit().next.socket = socket;
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .client_path = PathBuf::from(client);
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .socket = socket;
     fixture.nexus.codex_endpoints.edit().timeout = Duration::from_secs(60);
     let adapter = fixture
         .nexus
@@ -2062,8 +2101,18 @@ fn witness_interrupted_launch_second_half_is_reconciled_at_restart() {
     let mut fixture = NexusFixture::with_store(|store| {
         std::fs::copy(state.join("flow.sema"), store).expect("store restored");
     });
-    fixture.nexus.codex_endpoints.edit().next.client_path = PathBuf::from(client);
-    fixture.nexus.codex_endpoints.edit().next.socket = socket;
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .client_path = PathBuf::from(client);
+    fixture
+        .nexus
+        .codex_endpoints
+        .edit()
+        .legacy_mut(flow_ethos::CodexServer::Second)
+        .socket = socket;
     fixture.nexus.codex_endpoints.edit().timeout = Duration::from_secs(60);
 
     fixture.nexus.reconcile_interrupted_launches();

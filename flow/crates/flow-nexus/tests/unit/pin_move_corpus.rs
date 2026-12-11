@@ -1098,6 +1098,7 @@ fn corpus() -> Corpus {
     meta_configuration_tables(&mut corpus);
     faculty_records(&mut corpus);
     stored_text_requests(&mut corpus);
+    codex_endpoint_tables(&mut corpus);
     corpus
 }
 
@@ -2768,6 +2769,43 @@ fn stored_text_requests(corpus: &mut Corpus) {
     });
 }
 
+/// The endpoint identities added at 0.98.5. Keep these at the end so the
+/// recorded order of the preexisting rows does not change.
+fn codex_endpoint_tables(corpus: &mut Corpus) {
+    use super::super::codex_endpoint_settings::StoredCodexEndpointSetting;
+    use super::super::codex_server_pin::CodexEndpointPin;
+
+    let named = |words: &Words| msf::CodexEndpointKey::Named(msf::CodexEndpointName(words.text()));
+    let keys: [Case<msf::CodexEndpointKey>; 2] = [
+        ("Legacy", |_| msf::CodexEndpointKey::Legacy(fe::CodexServer::Second)),
+        ("Named", named),
+    ];
+    for (case, key) in keys {
+        corpus.row(&format!("codex_endpoint_pin/{case}"), |words| CodexEndpointPin {
+            launch_request_id: launch_request_id(words),
+            key: key(words),
+            client_path: fe::ClientPath(words.text()),
+            home: fe::Home(words.text()),
+            control_socket_path: fe::ControlSocketPath(words.text()),
+        });
+    }
+    corpus.row("meta_codex_endpoint_settings/Upsert", |words| {
+        StoredCodexEndpointSetting::Endpoint(named(words), Some(codex_endpoint(words)))
+    });
+    corpus.row("meta_codex_endpoint_settings/Removed", |_| {
+        StoredCodexEndpointSetting::Endpoint(
+            msf::CodexEndpointKey::Legacy(fe::CodexServer::First),
+            None,
+        )
+    });
+    corpus.row("meta_codex_endpoint_settings/Faculty", |words| {
+        StoredCodexEndpointSetting::Faculty(fe::FacultyId(words.text()), Some(named(words)))
+    });
+    corpus.row("meta_codex_endpoint_settings/DefaultCleared", |_| {
+        StoredCodexEndpointSetting::Default(None)
+    });
+}
+
 // ---- the goldens ----
 
 fn golden_directory() -> PathBuf {
@@ -3256,9 +3294,9 @@ const CHANGED_TEXT_098: [&str; 18] = [
 /// presentation goes to and the workspace trust declarations, at 0.98.1
 /// the further MCP servers, at 0.98.2 a Codex restart's cold resumes and
 /// child poll and the Codex app-server timeout, and at 0.98.4 the
-/// Curriculum answer limit and the name Flow's own MCP server stands under,
-/// families no earlier Matrix holds.
-const ADDED_AT_0_98: [&str; 9] = [
+/// Curriculum answer limit and the name Flow's own MCP server stands under.
+/// 0.98.5 adds the endpoint settings and pins, also absent from older Matrices.
+const ADDED_AT_0_98: [&str; 15] = [
     "meta_presentation_faculty_configuration/value",
     "meta_workspace_trust_configuration/UnderHome",
     "meta_workspace_trust_configuration/Absolute",
@@ -3268,6 +3306,12 @@ const ADDED_AT_0_98: [&str; 9] = [
     "meta_codex_app_server_timeout_configuration/value",
     "meta_curriculum_answer_limit_configuration/value",
     "meta_flow_mcp_server_name_configuration/value",
+    "codex_endpoint_pin/Legacy",
+    "codex_endpoint_pin/Named",
+    "meta_codex_endpoint_settings/Upsert",
+    "meta_codex_endpoint_settings/Removed",
+    "meta_codex_endpoint_settings/Faculty",
+    "meta_codex_endpoint_settings/DefaultCleared",
 ];
 
 /// The entries the corpus lost at 0.98: the rows of the request tracking
@@ -3283,7 +3327,7 @@ const RETIRED_AT_0_98: [&str; 6] = [
 
 /// The entries the corpus gained at 0.98 that have Datom text: the
 /// workspace trust, MCP server, Codex pacing, Curriculum answer limit and
-/// Flow MCP server name rows have no Datom codec.
+/// Flow MCP server name rows, and the endpoint settings and pins have no Datom codec.
 const ADDED_TEXT_AT_0_98: [&str; 1] = ["meta_presentation_faculty_configuration/value"];
 
 /// The corpus at 0.98 differs from the record of 0.96 and 0.97 only in rows

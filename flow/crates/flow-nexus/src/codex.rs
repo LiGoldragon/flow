@@ -10,6 +10,7 @@ use crate::submission::{NotesAppServerMessage, NothingNoted};
 use crate::title::NativeTitle;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use flow_ethos::CodexServer;
+use meta_signal_flow::{CodexEndpointKey, CodexEndpointRecord};
 use serde_core::de::{DeserializeSeed, MapAccess, Visitor};
 use sha1::{Digest, Sha1};
 use signal_flow::{ComposedLaunch, HarnessKind, PromptDeliveryIntent, PromptDeliveryResult};
@@ -301,8 +302,7 @@ pub struct CodexEndpoint {
 
 #[derive(Clone)]
 pub struct CodexEndpoints {
-    pub stable: CodexEndpoint,
-    pub next: CodexEndpoint,
+    pub(crate) records: Vec<(CodexEndpointKey, CodexEndpoint)>,
     pub timeout: Duration,
     pub workspace_root: PathBuf,
     pub nonces: Arc<dyn ProducesNonce>,
@@ -325,7 +325,7 @@ pub enum CodexPlacement {
 /// pin, so a new wrapper path for the same app-server moves no thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinnedCodexEndpoint {
-    pub server: CodexServer,
+    pub server: CodexEndpointKey,
     pub client_path: PathBuf,
     pub home: PathBuf,
     pub socket: String,
@@ -349,8 +349,8 @@ impl HoldsCodexEndpoint for PinnedCodexEndpoint {
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum CodexServerUnserved {
     #[error("the {0:?} Codex server does not list the model {1}")]
-    Unlisted(CodexServer, String),
-    #[error("the model {0} is listed by both Codex servers and no server is chosen")]
+    Unlisted(CodexEndpointKey, String),
+    #[error("the model {0} is listed by more than one Codex server and no server is chosen")]
     Ambiguous(String),
     #[error("no Codex server lists the model {0}")]
     Unknown(String),
@@ -362,22 +362,20 @@ pub enum CodexUnplaced {
     #[error(transparent)]
     Unserved(#[from] CodexServerUnserved),
     #[error("the {0:?} Codex server's endpoint is no longer the one the thread was pinned to")]
-    Moved(CodexServer),
+    Moved(CodexEndpointKey),
 }
 
 pub trait SelectsCodexEndpoint {
-    fn endpoint_at(&self, server: &CodexServer) -> &CodexEndpoint;
-    /// Whether either server lists the model.
+    fn endpoint_at(&self, key: &CodexEndpointKey) -> Option<&CodexEndpoint>;
+    /// Whether any configured endpoint lists the model.
     fn serves(&self, model: &str) -> bool;
-    /// The one server that lists the model.
-    fn server_by_model(&self, model: &str) -> Result<CodexServer, CodexServerUnserved>;
     /// The server a fresh launch takes: the one wanted, which must list the
     /// model, else the one server that lists it.
     fn server_for_launch(
         &self,
-        wanted: Option<&CodexServer>,
+        wanted: Option<&CodexEndpointKey>,
         model: &str,
-    ) -> Result<CodexServer, CodexServerUnserved>;
+    ) -> Result<CodexEndpointKey, CodexServerUnserved>;
     fn endpoint_for(
         &self,
         placement: &CodexPlacement,
@@ -392,43 +390,59 @@ pub trait SelectsCodexEndpoint {
     fn adapter_of(&self, endpoint: &CodexEndpoint, model: &str) -> CodexAdapter;
 }
 
-impl SelectsCodexEndpoint for CodexEndpoints {
-    fn endpoint_at(&self, server: &CodexServer) -> &CodexEndpoint {
-        match server {
-            CodexServer::First => &self.stable,
-            CodexServer::Second => &self.next,
+trait FindsCodexModel {
+    fn unique_model(
+        &self,
+        model: &str,
+    ) -> Result<(&CodexEndpointKey, &CodexEndpoint), CodexServerUnserved>;
+}
+
+impl FindsCodexModel for CodexEndpoints {
+    fn unique_model(
+        &self,
+        model: &str,
+    ) -> Result<(&CodexEndpointKey, &CodexEndpoint), CodexServerUnserved> {
+        let mut matches = self
+            .records
+            .iter()
+            .filter(|(_, endpoint)| endpoint.model_names.contains(model));
+        match (matches.next(), matches.next()) {
+            (Some((key, endpoint)), None) => Ok((key, endpoint)),
+            (Some(_), Some(_)) => Err(CodexServerUnserved::Ambiguous(model.to_owned())),
+            (None, _) => Err(CodexServerUnserved::Unknown(model.to_owned())),
         }
+    }
+}
+
+impl SelectsCodexEndpoint for CodexEndpoints {
+    fn endpoint_at(&self, key: &CodexEndpointKey) -> Option<&CodexEndpoint> {
+        self.records
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, endpoint)| endpoint)
     }
 
     fn serves(&self, model: &str) -> bool {
-        self.stable.model_names.contains(model) || self.next.model_names.contains(model)
-    }
-
-    fn server_by_model(&self, model: &str) -> Result<CodexServer, CodexServerUnserved> {
-        let first = self.stable.model_names.contains(model);
-        let second = self.next.model_names.contains(model);
-        match (first, second) {
-            (true, false) => Ok(CodexServer::First),
-            (false, true) => Ok(CodexServer::Second),
-            (true, true) => Err(CodexServerUnserved::Ambiguous(model.to_owned())),
-            (false, false) => Err(CodexServerUnserved::Unknown(model.to_owned())),
-        }
+        self.records
+            .iter()
+            .any(|(_, endpoint)| endpoint.model_names.contains(model))
     }
 
     fn server_for_launch(
         &self,
-        wanted: Option<&CodexServer>,
+        wanted: Option<&CodexEndpointKey>,
         model: &str,
-    ) -> Result<CodexServer, CodexServerUnserved> {
+    ) -> Result<CodexEndpointKey, CodexServerUnserved> {
         match wanted {
-            Some(server) if self.endpoint_at(server).model_names.contains(model) => {
-                Ok(server.clone())
+            Some(key)
+                if self
+                    .endpoint_at(key)
+                    .is_some_and(|endpoint| endpoint.model_names.contains(model)) =>
+            {
+                Ok(key.clone())
             }
-            Some(server) => Err(CodexServerUnserved::Unlisted(
-                server.clone(),
-                model.to_owned(),
-            )),
-            None => self.server_by_model(model),
+            Some(key) => Err(CodexServerUnserved::Unlisted(key.clone(), model.to_owned())),
+            None => self.unique_model(model).map(|(key, _)| key.clone()),
         }
     }
 
@@ -438,18 +452,15 @@ impl SelectsCodexEndpoint for CodexEndpoints {
         model: &str,
     ) -> Result<&CodexEndpoint, CodexAdapterUnavailable> {
         match placement {
-            CodexPlacement::Pinned(pinned) => {
-                let endpoint = self.endpoint_at(&pinned.server);
-                match pinned.holds(endpoint) {
-                    true => Ok(endpoint),
-                    false => Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
-                        pinned.server.clone(),
-                    ))),
-                }
-            }
+            CodexPlacement::Pinned(pinned) => self
+                .endpoint_at(&pinned.server)
+                .filter(|endpoint| pinned.holds(endpoint))
+                .ok_or_else(|| {
+                    CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(pinned.server.clone()))
+                }),
             CodexPlacement::ByModel => self
-                .server_by_model(model)
-                .map(|server| self.endpoint_at(&server))
+                .unique_model(model)
+                .map(|(_, endpoint)| endpoint)
                 .map_err(|unserved| CodexAdapterUnavailable::Unplaced(unserved.into())),
         }
     }
@@ -609,21 +620,76 @@ impl From<&flow_ethos::CodexEndpoint> for CodexEndpoint {
     }
 }
 
-/// The endpoints the runtime configuration names, each exchange waiting the
-/// app-server timeout a new Memory is seeded with: a running Nexus gives them
-/// the configured timeout (`ConfiguredRunner`), and choosing a server reads
-/// no timeout.
-impl From<&RuntimeConfiguration> for CodexEndpoints {
-    fn from(configuration: &RuntimeConfiguration) -> Self {
+/// Only the compatibility projection knows about the old positional pair.
+pub(crate) trait BuildsCodexEndpoints {
+    fn legacy_records(configuration: &RuntimeConfiguration) -> Vec<CodexEndpointRecord>;
+    fn from_records(records: Vec<CodexEndpointRecord>, workspace_root: PathBuf) -> Self;
+}
+
+impl BuildsCodexEndpoints for CodexEndpoints {
+    fn legacy_records(configuration: &RuntimeConfiguration) -> Vec<CodexEndpointRecord> {
+        [
+            (CodexServer::First, &configuration.stable_codex.0),
+            (CodexServer::Second, &configuration.next_codex.0),
+        ]
+        .into_iter()
+        .map(|(server, endpoint)| CodexEndpointRecord {
+            codex_endpoint_key: CodexEndpointKey::Legacy(server),
+            codex_endpoint: endpoint.clone(),
+        })
+        .collect()
+    }
+
+    fn from_records(records: Vec<CodexEndpointRecord>, workspace_root: PathBuf) -> Self {
         use crate::herdr::SpansMilliseconds;
         use crate::store::codex_pacing::{HoldsCodexValue, StoredCodexAppServerTimeout};
         Self {
-            stable: CodexEndpoint::from(&configuration.stable_codex.0),
-            next: CodexEndpoint::from(&configuration.next_codex.0),
+            records: records
+                .into_iter()
+                .map(|record| {
+                    (
+                        record.codex_endpoint_key,
+                        CodexEndpoint::from(&record.codex_endpoint),
+                    )
+                })
+                .collect(),
             timeout: StoredCodexAppServerTimeout::SEED.duration(),
-            workspace_root: PathBuf::from(&configuration.source_root.0),
+            workspace_root,
             nonces: Arc::new(RandomNonce),
         }
+    }
+}
+
+/// Fixtures declaring only the compatibility pair exercise the same runtime list.
+#[cfg(test)]
+impl From<&RuntimeConfiguration> for CodexEndpoints {
+    fn from(configuration: &RuntimeConfiguration) -> Self {
+        Self::from_records(
+            Self::legacy_records(configuration),
+            PathBuf::from(&configuration.source_root.0),
+        )
+    }
+}
+
+#[cfg(test)]
+pub(crate) trait FixturesCodexEndpoints {
+    fn legacy(&self, server: CodexServer) -> &CodexEndpoint;
+    fn legacy_mut(&mut self, server: CodexServer) -> &mut CodexEndpoint;
+}
+
+#[cfg(test)]
+impl FixturesCodexEndpoints for CodexEndpoints {
+    fn legacy(&self, server: CodexServer) -> &CodexEndpoint {
+        self.endpoint_at(&CodexEndpointKey::Legacy(server))
+            .expect("fixture legacy endpoint")
+    }
+
+    fn legacy_mut(&mut self, server: CodexServer) -> &mut CodexEndpoint {
+        self.records
+            .iter_mut()
+            .find(|(key, _)| *key == CodexEndpointKey::Legacy(server.clone()))
+            .map(|(_, endpoint)| endpoint)
+            .expect("fixture legacy endpoint")
     }
 }
 
@@ -3038,24 +3104,34 @@ mod tests {
 
     fn endpoints() -> CodexEndpoints {
         CodexEndpoints {
-            stable: CodexEndpoint {
-                client_path: PathBuf::from("/profile/bin/codex"),
-                home: PathBuf::from("/home/test/.codex"),
-                socket: "/home/test/.codex/app-server-control/app-server-control.sock".into(),
-                transcript_root: PathBuf::from("/home/test/.codex/sessions"),
-                model_names: BTreeSet::from(["gpt-5.6-sol".into()]),
-            },
-            next: CodexEndpoint {
-                client_path: PathBuf::from("/profile/bin/codex-next"),
-                home: PathBuf::from("/home/test/.codex-next"),
-                socket: "/home/test/.codex-next/app-server-control/app-server-control.sock".into(),
-                transcript_root: PathBuf::from("/home/test/.codex-next/sessions"),
-                model_names: BTreeSet::from([
-                    "gpt-6-astra".into(),
-                    "gpt-6-sol".into(),
-                    "gpt-6-luna".into(),
-                ]),
-            },
+            records: vec![
+                (
+                    meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::First),
+                    CodexEndpoint {
+                        client_path: PathBuf::from("/profile/bin/codex"),
+                        home: PathBuf::from("/home/test/.codex"),
+                        socket: "/home/test/.codex/app-server-control/app-server-control.sock"
+                            .into(),
+                        transcript_root: PathBuf::from("/home/test/.codex/sessions"),
+                        model_names: BTreeSet::from(["gpt-5.6-sol".into()]),
+                    },
+                ),
+                (
+                    meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second),
+                    CodexEndpoint {
+                        client_path: PathBuf::from("/profile/bin/codex-next"),
+                        home: PathBuf::from("/home/test/.codex-next"),
+                        socket: "/home/test/.codex-next/app-server-control/app-server-control.sock"
+                            .into(),
+                        transcript_root: PathBuf::from("/home/test/.codex-next/sessions"),
+                        model_names: BTreeSet::from([
+                            "gpt-6-astra".into(),
+                            "gpt-6-sol".into(),
+                            "gpt-6-luna".into(),
+                        ]),
+                    },
+                ),
+            ],
             timeout: Duration::from_secs(10),
             workspace_root: PathBuf::from("/home/test/primary"),
             nonces: Arc::new(SampleNonce),
@@ -3089,7 +3165,10 @@ mod tests {
     #[test]
     fn a_model_both_servers_list_is_placed_only_by_a_chosen_server() {
         let mut endpoints = endpoints();
-        endpoints.stable.model_names.insert("gpt-6-luna".into());
+        endpoints
+            .legacy_mut(CodexServer::First)
+            .model_names
+            .insert("gpt-6-luna".into());
         // An unpinned thread of that model, as every thread before pins,
         // is refused rather than guessed onto either server.
         assert!(matches!(
@@ -3103,12 +3182,18 @@ mod tests {
             Err(CodexServerUnserved::Ambiguous("gpt-6-luna".into()))
         );
         assert_eq!(
-            endpoints.server_for_launch(Some(&CodexServer::First), "gpt-6-luna"),
-            Ok(CodexServer::First)
+            endpoints.server_for_launch(
+                Some(&CodexEndpointKey::Legacy(CodexServer::First)),
+                "gpt-6-luna"
+            ),
+            Ok(CodexEndpointKey::Legacy(CodexServer::First))
         );
         assert_eq!(
-            endpoints.server_for_launch(Some(&CodexServer::Second), "gpt-6-luna"),
-            Ok(CodexServer::Second)
+            endpoints.server_for_launch(
+                Some(&CodexEndpointKey::Legacy(CodexServer::Second)),
+                "gpt-6-luna"
+            ),
+            Ok(CodexEndpointKey::Legacy(CodexServer::Second))
         );
         assert_eq!(
             crate::generated::starter::DerivesHarness::harness_for(&endpoints, "gpt-6-luna"),
@@ -3119,18 +3204,21 @@ mod tests {
     #[test]
     fn a_chosen_server_must_list_the_model() {
         assert_eq!(
-            endpoints().server_for_launch(Some(&CodexServer::First), "gpt-6-luna"),
+            endpoints().server_for_launch(
+                Some(&CodexEndpointKey::Legacy(CodexServer::First)),
+                "gpt-6-luna"
+            ),
             Err(CodexServerUnserved::Unlisted(
-                CodexServer::First,
+                CodexEndpointKey::Legacy(CodexServer::First),
                 "gpt-6-luna".into()
             ))
         );
     }
 
     fn pinned_to(endpoints: &CodexEndpoints, server: CodexServer) -> CodexPlacement {
-        let endpoint = endpoints.endpoint_at(&server);
+        let endpoint = endpoints.legacy(server.clone());
         CodexPlacement::Pinned(PinnedCodexEndpoint {
-            server,
+            server: CodexEndpointKey::Legacy(server),
             client_path: endpoint.client_path.clone(),
             home: endpoint.home.clone(),
             socket: endpoint.socket.clone(),
@@ -3141,7 +3229,10 @@ mod tests {
     fn a_pinned_thread_stays_on_its_server_whatever_the_model_lists_say() {
         let mut endpoints = endpoints();
         let pinned = pinned_to(&endpoints, CodexServer::Second);
-        endpoints.next.model_names.clear();
+        endpoints
+            .legacy_mut(CodexServer::Second)
+            .model_names
+            .clear();
         let endpoint = endpoints.endpoint_for(&pinned, "gpt-6-luna").unwrap();
         assert_eq!(
             endpoint.client_path,
@@ -3160,17 +3251,17 @@ mod tests {
         for moved in moves {
             let mut endpoints = endpoints();
             let pinned = pinned_to(&endpoints, CodexServer::Second);
-            moved(&mut endpoints.next);
+            moved(endpoints.legacy_mut(CodexServer::Second));
             assert!(matches!(
                 endpoints.endpoint_for(&pinned, "gpt-6-luna"),
                 Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
-                    CodexServer::Second
+                    CodexEndpointKey::Legacy(CodexServer::Second)
                 )))
             ));
             assert!(matches!(
                 endpoints.adapter_for(&pinned, "gpt-6-luna"),
                 Err(CodexAdapterUnavailable::Unplaced(CodexUnplaced::Moved(
-                    CodexServer::Second
+                    CodexEndpointKey::Legacy(CodexServer::Second)
                 )))
             ));
         }
@@ -3182,11 +3273,12 @@ mod tests {
     fn a_pin_differing_only_in_client_path_holds() {
         let mut endpoints = endpoints();
         let pinned = pinned_to(&endpoints, CodexServer::Second);
-        endpoints.next.client_path = PathBuf::from("/profile/bin/other-codex");
+        endpoints.legacy_mut(CodexServer::Second).client_path =
+            PathBuf::from("/profile/bin/other-codex");
         let CodexPlacement::Pinned(pin) = &pinned else {
             unreachable!()
         };
-        assert!(pin.holds(&endpoints.next));
+        assert!(pin.holds(endpoints.legacy(CodexServer::Second)));
         assert_eq!(
             endpoints
                 .endpoint_for(&pinned, "gpt-6-luna")
@@ -3201,10 +3293,10 @@ mod tests {
                 .executable,
             PathBuf::from("/profile/bin/other-codex")
         );
-        let mut elsewhere = endpoints.next.clone();
+        let mut elsewhere = endpoints.legacy(CodexServer::Second).clone();
         elsewhere.socket = "/run/other-codex.sock".into();
         assert!(!pin.holds(&elsewhere));
-        let mut elsewhere = endpoints.next.clone();
+        let mut elsewhere = endpoints.legacy(CodexServer::Second).clone();
         elsewhere.home = PathBuf::from("/other/codex-home");
         assert!(!pin.holds(&elsewhere));
     }
@@ -4012,8 +4104,8 @@ mod tests {
         ];
         let (_proxy, executable, record) = RecordingFakeProxy.install_probed(&frames);
         let mut codex_endpoints = endpoints();
-        codex_endpoints.next.client_path = executable;
-        codex_endpoints.next.socket = "/tmp/fake-codex-next.sock".into();
+        codex_endpoints.legacy_mut(CodexServer::Second).client_path = executable;
+        codex_endpoints.legacy_mut(CodexServer::Second).socket = "/tmp/fake-codex-next.sock".into();
         codex_endpoints.timeout = Duration::from_secs(5);
         codex_endpoints.workspace_root = std::env::current_dir().unwrap();
         let opened = codex_endpoints

@@ -139,7 +139,7 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50 [] []"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(format!(
-            "{{ {preceding} 5 250 20000 67108864 flow }}"
+            "{{ {preceding} 5 250 20000 67108864 flow [] [] None }}"
         ))
         .actualize(&mut budget())
         .unwrap();

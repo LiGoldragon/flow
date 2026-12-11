@@ -1,6 +1,6 @@
 //! A further MCP server is one value on the meta socket: declared whole by
 //! Configure.McpServer, taken away by Remove.McpServer by its name, refused
-//! McpServerRefused, and shown last in the snapshot.
+//! McpServerRefused, and shown in the snapshot after the workspace trusts.
 
 use meta_signal_flow::{
     ConfigurationChange, ConfigureRefusal, Input, McpServer, McpServerArguments, McpServerCommand,
@@ -115,13 +115,13 @@ mod textual {
     }
 
     #[test]
-    fn the_snapshot_shows_every_server_last() {
+    fn the_snapshot_shows_every_server_after_the_workspace_trusts() {
         let nexus = "{ /home/li/primary { /bin/stable /tmp/stable /tmp/stable.sock [ stable-model ] } { /bin/next /tmp/next /tmp/next.sock [ next-model ] } [] [] None None /tmp/curriculum.sock 60 None main /srv/herdr-config }";
         let preceding = format!(
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50 []"
         );
         let text = format!(
-            "{{ {preceding} [ {{ communication /home/li/.nix-profile/bin/communication-mcp [ «{{ communication «Hand the living something through the Communication Nexus: it is posted to him on Matrix as a thread of its own, and his reply comes back to the named faculty as a Living.» «One Communication Nexus Input datom, e.g. Communicate.{{ {{ Code Communication }} «The reset rule» «Is it ready to ship?» }}» }}» ] [ XDG_CONFIG_HOME XDG_RUNTIME_DIR ] }} ] }}"
+            "{{ {preceding} [ {{ communication /home/li/.nix-profile/bin/communication-mcp [ «{{ communication «Hand the living something through the Communication Nexus: it is posted to him on Matrix as a thread of its own, and his reply comes back to the named faculty as a Living.» «One Communication Nexus Input datom, e.g. Communicate.{{ {{ Code Communication }} «The reset rule» «Is it ready to ship?» }}» }}» ] [ XDG_CONFIG_HOME XDG_RUNTIME_DIR ] }} ] 3 100 10000 }}"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())

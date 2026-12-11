@@ -337,6 +337,7 @@ pub struct HerdrCli {
 
 impl Default for HerdrCli {
     fn default() -> Self {
+        use crate::store::codex_pacing::{HoldsCodexValue, StoredCodexAppServerTimeout};
         use crate::store::{LaysOutDefaults, ReadsAnchors};
         let defaults = crate::store::DefaultConfiguration::from_environment();
         let home = defaults.home.clone();
@@ -383,7 +384,8 @@ impl Default for HerdrCli {
                         "gpt-6-luna".into(),
                     ]),
                 },
-                timeout: std::time::Duration::from_secs(10),
+                // The configured timeout replaces the seed when the Nexus opens.
+                timeout: StoredCodexAppServerTimeout::SEED.duration(),
                 workspace_root: workspace_root.clone(),
                 nonces: std::sync::Arc::new(crate::codex::RandomNonce),
             }),
@@ -503,6 +505,12 @@ pub(crate) trait SpansMilliseconds {
 }
 
 impl SpansMilliseconds for Milliseconds {
+    fn duration(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(u64::try_from(self.0).unwrap_or(0))
+    }
+}
+
+impl SpansMilliseconds for meta_signal_flow::Duration {
     fn duration(&self) -> std::time::Duration {
         std::time::Duration::from_millis(u64::try_from(self.0).unwrap_or(0))
     }

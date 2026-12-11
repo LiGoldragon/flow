@@ -18,28 +18,71 @@ use crate::codex::{
     ComposesCodexThreadConfiguration, LocatesFlowDirectory, NamesAppServerProcess,
     NamesCodexThread, PlacesCodexThreads,
 };
+use crate::herdr::SpansMilliseconds;
+use crate::live::HoldsLiveValue;
 use crate::performing::{ComposesLaunchSockets, GivesCodexFlowClients, LeavesOutCodexFeatures};
 use crate::socket_link::{
     CodexSocketBinding, DeclaresCodexSocketBinding, DeclaresCodexStartConfig, LinksOrdinarySocket,
     NamesShellSocket,
 };
+use crate::store::codex_pacing::{HoldsCodexValue, StoredCodexChildPoll, StoredCodexColdResumes};
 use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
-use meta_signal_flow::{RestartFailure, RestartRecord};
+use meta_signal_flow::{ConfigurationSnapshot, RestartFailure, RestartRecord, ResumeBound};
 use signal_flow::ComposedLaunch;
 use std::{
     fs,
+    num::NonZeroU32,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-/// How many times the thread is resumed before its configuration is called
-/// unapplied: a resume sent while the stopped responder's connection is not
-/// yet seen closed is ignored, a later one is not.
-const COLD_RESUMES: u32 = 3;
+/// How a restart paces its cold resumes of a Codex thread, as the
+/// configuration declares it (CodexColdResumes, CodexChildPoll): how many
+/// times the thread is resumed before its configuration is called
+/// unapplied, since a resume sent while the stopped responder's connection
+/// is not yet seen closed is ignored and a later one is not; and how often
+/// the app-server's children are read while the loaded thread's servers
+/// start, since the kernel announces no new child of another process. Each
+/// resume waits the app-server timeout divided by the resumes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ColdResumePacing {
+    resumes: NonZeroU32,
+    child_poll: Duration,
+}
 
-/// How often the app-server's children are read while a loaded thread's
-/// servers start: the kernel announces no new child of another process.
-const CHILD_POLL: Duration = Duration::from_millis(100);
+/// The pacing a new Memory is seeded with, and the pacing a configuration
+/// declares.
+pub(crate) trait DeclaresColdResumePacing: Sized {
+    fn seeded() -> Self;
+    fn declared(snapshot: &ConfigurationSnapshot) -> Self;
+    fn of(resumes: ResumeBound, child_poll: meta_signal_flow::Duration) -> Self;
+}
+
+impl DeclaresColdResumePacing for ColdResumePacing {
+    fn seeded() -> Self {
+        Self::of(StoredCodexColdResumes::SEED, StoredCodexChildPoll::SEED)
+    }
+
+    fn declared(snapshot: &ConfigurationSnapshot) -> Self {
+        Self::of(
+            snapshot.configured_codex_cold_resumes.0,
+            snapshot.configured_codex_child_poll.0,
+        )
+    }
+
+    /// Configure takes 1 or more resumes, so a count below 1 is 1; a count
+    /// past what a u32 holds is as many as it holds.
+    fn of(resumes: ResumeBound, child_poll: meta_signal_flow::Duration) -> Self {
+        Self {
+            resumes: u32::try_from(resumes.0)
+                .ok()
+                .or((resumes.0 > 0).then_some(u32::MAX))
+                .and_then(NonZeroU32::new)
+                .unwrap_or(NonZeroU32::MIN),
+            child_poll: child_poll.duration(),
+        }
+    }
+}
 
 /// The environment variable by which a flow-mcp learns its binding file.
 const BINDING_VARIABLE: &str = "FLOW_MCP_CODEX_BINDINGS";
@@ -190,6 +233,9 @@ impl RefreshesCodexThread for RunningNexus {
         refresh: CodexRefresh,
     ) -> Result<(), RestartFailure> {
         let refused = |reason: String| RestartFailure::ResumeRefused(reason);
+        // The pacing as it stands when the refresh begins; a Configure after
+        // reaches the next refresh.
+        let pacing = *self.cold_resume_pacing.current();
         let CodexRefresh {
             adapter,
             configuration,
@@ -216,8 +262,8 @@ impl RefreshesCodexThread for RunningNexus {
                 .map_err(|_| refused("StoreRefused".into()))?;
         }
         let expected = flow_server.and_then(|name| configuration.expected_server(&name));
-        let patience = adapter.timeout / COLD_RESUMES;
-        for _ in 0..COLD_RESUMES {
+        let patience = adapter.timeout / pacing.resumes.get();
+        for _ in 0..pacing.resumes.get() {
             adapter
                 .cold_resume_thread(thread, &configuration)
                 .map_err(|error| refused(format!("ConfigNotApplied: thread/resume: {error}")))?;
@@ -236,7 +282,7 @@ impl RefreshesCodexThread for RunningNexus {
                 if Instant::now() >= deadline {
                     break;
                 }
-                std::thread::sleep(CHILD_POLL);
+                std::thread::sleep(pacing.child_poll);
             }
         }
         let expected = expected.expect("a verified resume names its server");

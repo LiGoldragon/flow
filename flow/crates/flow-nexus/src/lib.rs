@@ -190,6 +190,9 @@ pub struct RunningNexus {
     /// declares it; each composer holds this same value, so a Configure
     /// reaches the composer already built.
     pub(crate) curriculum_exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
+    /// How a restart paces its cold resumes of a Codex thread, as Configure
+    /// declares it; a refresh reads it once as it begins.
+    pub(crate) cold_resume_pacing: Live<codex_refresh::ColdResumePacing>,
     /// Serializes dispatch; see `dispatch_serially`.
     pub dispatch_gate: Mutex<()>,
     /// The exclusive hold on each pane Flow is writing; see
@@ -2916,6 +2919,13 @@ impl OpensPlacedNexus for RunningNexus {
         let curriculum_exchange_wait = Arc::new(Live::holding(
             herdr::StepWaits::declared(&step_waits).curriculum_exchange,
         ));
+        let cold_resume_pacing = {
+            use codex_refresh::DeclaresColdResumePacing;
+            snapshot.as_ref().map_or_else(
+                codex_refresh::ColdResumePacing::seeded,
+                codex_refresh::ColdResumePacing::declared,
+            )
+        };
         // The socket this Nexus serves is its place's, never the store's.
         let herdr = herdr::HerdrCli::default()
             .with_source_root(&configured.source_root)
@@ -2941,6 +2951,7 @@ impl OpensPlacedNexus for RunningNexus {
                 configured.composer(store.clone(), curriculum_exchange_wait.clone()),
             ),
             curriculum_exchange_wait,
+            cold_resume_pacing: Live::holding(cold_resume_pacing),
             dispatch_gate: Mutex::new(()),
             pane_leases: delivery::lease::PaneLeases::default(),
             waking: waking::WakingMetaflows::default(),
@@ -3009,9 +3020,10 @@ impl ReportsDisputedClaims for RunningNexus {
 }
 
 /// What a running Nexus derives from its committed configuration and
-/// holds between uses: the Codex endpoints, the source root its flows
-/// directory lies under, and the composer's Curriculum socket, presentation
-/// prompt and the faculties that receive it.
+/// holds between uses: the Codex endpoints, waiting the configured
+/// app-server timeout, the source root its flows directory lies under, and
+/// the composer's Curriculum socket, presentation prompt and the faculties
+/// that receive it.
 struct ConfiguredRunner {
     codex_endpoints: CodexEndpoints,
     source_root: PathBuf,
@@ -3023,9 +3035,12 @@ struct ConfiguredRunner {
 
 impl From<&meta_signal_flow::ConfigurationSnapshot> for ConfiguredRunner {
     fn from(snapshot: &meta_signal_flow::ConfigurationSnapshot) -> Self {
-        use herdr::DeclaresHerdr;
+        use herdr::{DeclaresHerdr, SpansMilliseconds};
         let runtime = store::RuntimeConfiguration::from(&snapshot.configured_nexus.0);
-        let codex_endpoints = CodexEndpoints::from(&runtime);
+        let codex_endpoints = CodexEndpoints {
+            timeout: snapshot.configured_codex_app_server_timeout.0.duration(),
+            ..CodexEndpoints::from(&runtime)
+        };
         Self {
             codex_endpoints,
             source_root: PathBuf::from(&runtime.source_root.0),
@@ -3133,6 +3148,8 @@ impl AppliesConfiguration for RunningNexus {
                 || before.configured_nexus.0.second_codex_endpoint
                     != now.configured_nexus.0.second_codex_endpoint
                 || before.configured_harness_hook != now.configured_harness_hook
+                || before.configured_codex_app_server_timeout
+                    != now.configured_codex_app_server_timeout
         });
         let composing_changed = before.is_none_or(|before| {
             before.configured_nexus.0.curriculum_nexus_path
@@ -3175,6 +3192,16 @@ impl AppliesConfiguration for RunningNexus {
         }) {
             self.herdr
                 .configure_readiness_lines(now.configured_readiness_lines.0);
+        }
+        // The next Codex restart resumes and polls as configured; one under
+        // way keeps the pacing it began with.
+        if before.is_none_or(|before| {
+            before.configured_codex_cold_resumes != now.configured_codex_cold_resumes
+                || before.configured_codex_child_poll != now.configured_codex_child_poll
+        }) {
+            use codex_refresh::DeclaresColdResumePacing;
+            self.cold_resume_pacing
+                .replace(codex_refresh::ColdResumePacing::declared(&now));
         }
         if before.is_none_or(|before| {
             before.configured_nexus.0.herdr_session_name
@@ -6203,6 +6230,9 @@ printf 'cccccc\n'
                         crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
                     ),
                 )),
+                cold_resume_pacing: Live::holding(
+                    <crate::codex_refresh::ColdResumePacing as crate::codex_refresh::DeclaresColdResumePacing>::seeded(),
+                ),
                 dispatch_gate: std::sync::Mutex::new(()),
                 pane_leases: crate::delivery::lease::PaneLeases::default(),
                 waking: crate::waking::WakingMetaflows::default(),

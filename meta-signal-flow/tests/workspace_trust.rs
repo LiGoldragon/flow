@@ -126,13 +126,13 @@ mod textual {
     }
 
     #[test]
-    fn the_snapshot_shows_every_declaration_last() {
+    fn the_snapshot_shows_every_declaration_after_the_readiness_lines() {
         let nexus = "{ /home/li/primary { /bin/stable /tmp/stable /tmp/stable.sock [ stable-model ] } { /bin/next /tmp/next /tmp/next.sock [ next-model ] } [] [] None None /tmp/curriculum.sock 60 None main /srv/herdr-config }";
         let preceding = format!(
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50"
         );
         let text = format!(
-            "{{ {preceding} [ {{ Claude UnderHome.«.claude.json» [ Key.«projects» TrustRoot Key.«hasTrustDialogAccepted» ] «true» RepositoryMainCheckout }} ] [] }}"
+            "{{ {preceding} [ {{ Claude UnderHome.«.claude.json» [ Key.«projects» TrustRoot Key.«hasTrustDialogAccepted» ] «true» RepositoryMainCheckout }} ] [] 3 100 10000 }}"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())

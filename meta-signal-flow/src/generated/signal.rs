@@ -644,6 +644,10 @@ pub struct StepWait {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct LineBound(pub i64);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ResumeBound(pub i64);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum TrustFileLocation {
@@ -817,6 +821,9 @@ pub enum ConfigurationChange {
     ReadinessLines(LineBound),
     WorkspaceTrust(WorkspaceTrust),
     McpServer(McpServer),
+    CodexColdResumes(ResumeBound),
+    CodexChildPoll(Duration),
+    CodexAppServerTimeout(Duration),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -990,6 +997,18 @@ pub struct ConfiguredWorkspaceTrusts(pub alloc::vec::Vec<WorkspaceTrust>);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfiguredMcpServers(pub alloc::vec::Vec<McpServer>);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredCodexColdResumes(pub ResumeBound);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredCodexChildPoll(pub Duration);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredCodexAppServerTimeout(pub Duration);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfigurationSnapshot {
@@ -1021,6 +1040,9 @@ pub struct ConfigurationSnapshot {
     pub configured_readiness_lines: ConfiguredReadinessLines,
     pub configured_workspace_trusts: ConfiguredWorkspaceTrusts,
     pub configured_mcp_servers: ConfiguredMcpServers,
+    pub configured_codex_cold_resumes: ConfiguredCodexColdResumes,
+    pub configured_codex_child_poll: ConfiguredCodexChildPoll,
+    pub configured_codex_app_server_timeout: ConfiguredCodexAppServerTimeout,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1096,6 +1118,9 @@ pub enum ConfigureRefusal {
     FacultyActing(flow_ethos::Faculty),
     WorkspaceTrustRefused(WorkspaceTrustDeclarationFault),
     McpServerRefused(McpServerFault),
+    CodexColdResumesRefused,
+    CodexChildPollRefused,
+    CodexAppServerTimeoutRefused,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

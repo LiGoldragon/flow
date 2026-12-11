@@ -1,3 +1,36 @@
+# Flow 0.98.2: a Codex restart's resumes and poll and the app-server timeout are configuration
+
+Three values join the Configure vocabulary (meta-signal-flow 0.144.0), each set
+alone and read back at the end of the Configuration snapshot.
+`CodexAppServerTimeout` is how long one exchange with a Codex app-server is
+waited on (before, a fixed 10 seconds). `CodexColdResumes` is how many times a
+restart resumes a Codex thread cold before it calls the thread's configuration
+unapplied (before, a fixed 3); each resume waits the timeout divided by the
+resumes for the new flow-mcp to run. `CodexChildPoll` is how often a restart
+reads the app-server's children while the resumed thread's servers start
+(before, a fixed 100 milliseconds). A new Memory, and an older one on its first
+open, is seeded with those values: 10000 milliseconds, 3 resumes and 100
+milliseconds. Each is read while the Nexus runs, with no restart: the timeout
+rides on the Codex endpoints, in the Nexus's copy and in Herdr's, so every
+adapter built after the Configure waits the new timeout; a restart reads the
+resumes and the poll as it begins, and one already under way keeps the values
+it began with. A value below 1 is refused (`CodexColdResumesRefused`,
+`CodexChildPollRefused`, `CodexAppServerTimeoutRefused`) and changes nothing:
+0 resumes would divide the timeout by nothing, and a poll or a timeout of
+nothing would spin.
+
+Each value is a family of its own, one row, optional in the store catalog. The
+Matrix format does not change and no upgrade is written: a Matrix Flow 0.98.0
+or 0.98.1 wrote opens as it stands, running or for configuration only, and the open
+registers the three families and writes each one's seed. A family that holds
+no row reads as its seed. A binary of an earlier 0.98 revision refuses a Matrix
+this one has opened, since it holds three families that binary does not
+author: return to it only with the Matrix as it was before.
+
+The meta contract's text changes, so its greeting does, and with it the tagged
+meta entrance's, which fingerprints the meta text: use a `flow-meta` and a
+`flow-mcp` of this Flow. The ordinary contract is unchanged.
+
 # Flow 0.98.1: further MCP servers beside Flow's own
 
 Flow hands every thread the further MCP servers its configuration names,

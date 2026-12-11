@@ -1,3 +1,27 @@
+## 0.144.0: a Codex restart's resumes and poll and the app-server timeout are configuration
+
+`ConfigurationChange` appends `CodexColdResumes.ResumeBound`, the times a
+restart resumes a Codex thread cold before its configuration is called
+unapplied, `CodexChildPoll.Duration`, how often the app-server's children are
+read while the resumed thread's servers start, and
+`CodexAppServerTimeout.Duration`, how long one exchange with a Codex
+app-server is waited on, each one value that replaces the committed one;
+`ResumeBound.Integer` is new. The `ConfigurationSnapshot` appends
+`ConfiguredCodexColdResumes.ResumeBound`, `ConfiguredCodexChildPoll.Duration`
+and `ConfiguredCodexAppServerTimeout.Duration` after
+`ConfiguredMcpServers`, and `ConfigureRefusal` appends
+`CodexColdResumesRefused`, `CodexChildPollRefused` and
+`CodexAppServerTimeoutRefused`, each for a value below 1. A new Memory holds
+3 resumes, 100 milliseconds and 10000 milliseconds until one is declared.
+Each is added at the end of its type, so no earlier ordinal moves. The Ethos
+text changes, so the greeting digest does: use matched callers.
+
+```datom
+Configure.CodexAppServerTimeout.20000
+Configured.CodexColdResumes.5
+ConfigureRefused.CodexChildPollRefused
+```
+
 ## 0.143.0: further MCP servers are configuration
 
 Every thread can be given further MCP servers beside Flow's own. Appended

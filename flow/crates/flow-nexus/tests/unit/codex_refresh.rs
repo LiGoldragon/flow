@@ -382,3 +382,62 @@ fn a_restart_finds_flow_mcp_by_its_name_beside_a_server_that_sorts_before_it() {
     );
     assert_eq!(fresh.expected_server("communication"), None);
 }
+
+/// A restart resumes the thread as many times as the configured pacing it
+/// began with says before it calls the configuration unapplied: one resume
+/// more is one app-server connection more.
+#[test]
+fn a_restart_resumes_as_many_times_as_the_configured_pacing_says() {
+    use crate::codex_refresh::{ColdResumePacing, DeclaresColdResumePacing};
+    let connections = |resumes: i64| {
+        let world = World::new();
+        world
+            .fixture
+            .nexus
+            .cold_resume_pacing
+            .replace(ColdResumePacing::of(
+                meta_signal_flow::ResumeBound(resumes),
+                meta_signal_flow::Duration(1),
+            ));
+        let before = world.fake().runs();
+        let (result, _) = applied(&world, false);
+        let Err(RestartFailure::ResumeRefused(reason)) = result else {
+            panic!("{result:?}")
+        };
+        assert!(reason.starts_with("ConfigNotApplied"), "{reason}");
+        world.fake().runs() - before
+    };
+    assert_eq!(connections(2), connections(1) + 1);
+}
+
+/// A restart reads the app-server's children as often as the configured
+/// pacing it began with says: a poll longer than its patience for the one
+/// resume is slept whole before the configuration is called unapplied, where
+/// the seeded poll would have ended the wait at the patience.
+#[test]
+fn a_restart_polls_the_app_servers_children_as_the_configured_pacing_says() {
+    use crate::codex_refresh::{ColdResumePacing, DeclaresColdResumePacing};
+    let world = World::new();
+    let patience = world.fixture.nexus.codex_endpoints.current().timeout;
+    let poll = patience + std::time::Duration::from_secs(1);
+    world
+        .fixture
+        .nexus
+        .cold_resume_pacing
+        .replace(ColdResumePacing::of(
+            meta_signal_flow::ResumeBound(1),
+            meta_signal_flow::Duration(i64::try_from(poll.as_millis()).unwrap()),
+        ));
+    let began = std::time::Instant::now();
+    let (result, _) = applied(&world, false);
+    let waited = began.elapsed();
+    let Err(RestartFailure::ResumeRefused(reason)) = result else {
+        panic!("{result:?}")
+    };
+    // The resume itself was answered: what is unapplied is the configuration.
+    assert!(
+        reason.contains(&format!("{}/flow-mcp", world.clients.display())),
+        "{reason}"
+    );
+    assert!(waited >= poll, "waited {waited:?}, the poll is {poll:?}");
+}

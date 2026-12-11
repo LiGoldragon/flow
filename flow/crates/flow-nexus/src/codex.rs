@@ -366,7 +366,6 @@ pub enum CodexUnplaced {
 }
 
 pub trait SelectsCodexEndpoint {
-    const APP_SERVER_TIMEOUT: Duration = Duration::from_secs(10);
     fn endpoint_at(&self, server: &CodexServer) -> &CodexEndpoint;
     /// Whether either server lists the model.
     fn serves(&self, model: &str) -> bool;
@@ -610,12 +609,18 @@ impl From<&flow_ethos::CodexEndpoint> for CodexEndpoint {
     }
 }
 
+/// The endpoints the runtime configuration names, each exchange waiting the
+/// app-server timeout a new Memory is seeded with: a running Nexus gives them
+/// the configured timeout (`ConfiguredRunner`), and choosing a server reads
+/// no timeout.
 impl From<&RuntimeConfiguration> for CodexEndpoints {
     fn from(configuration: &RuntimeConfiguration) -> Self {
+        use crate::herdr::SpansMilliseconds;
+        use crate::store::codex_pacing::{HoldsCodexValue, StoredCodexAppServerTimeout};
         Self {
             stable: CodexEndpoint::from(&configuration.stable_codex.0),
             next: CodexEndpoint::from(&configuration.next_codex.0),
-            timeout: Self::APP_SERVER_TIMEOUT,
+            timeout: StoredCodexAppServerTimeout::SEED.duration(),
             workspace_root: PathBuf::from(&configuration.source_root.0),
             nonces: Arc::new(RandomNonce),
         }

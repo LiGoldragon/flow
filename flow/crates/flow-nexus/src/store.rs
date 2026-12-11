@@ -64,6 +64,7 @@ pub(crate) mod metaflow_declaration;
 pub mod metaflow_watch;
 pub(crate) mod native_absence;
 use native_absence::{DescribesNativeAbsenceTable, MatchesNativeAbsenceOutcome};
+pub(crate) mod codex_pacing;
 pub(crate) mod faculties;
 #[cfg(test)]
 pub(crate) mod faculty_fixture;
@@ -86,6 +87,9 @@ pub(crate) mod rekey;
 pub(crate) mod repair;
 pub(crate) mod socket_links;
 pub(crate) mod workspace_trust;
+use codex_pacing::{
+    HoldsCodexValue, StoredCodexAppServerTimeout, StoredCodexChildPoll, StoredCodexColdResumes,
+};
 use socket_links::DescribesSocketLinkSettings;
 pub(crate) mod restart;
 pub(crate) mod scheduled_reminder;
@@ -364,6 +368,9 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     OPTIONAL_PRESENTATION_FACULTY_TABLE,
     workspace_trust::TABLE,
     mcp_servers::TABLE,
+    codex_pacing::COLD_RESUMES_TABLE,
+    codex_pacing::CHILD_POLL_TABLE,
+    codex_pacing::APP_SERVER_TIMEOUT_TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -442,6 +449,9 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_PRESENTATION_FACULTY_TABLE,
     workspace_trust::TABLE,
     mcp_servers::TABLE,
+    codex_pacing::COLD_RESUMES_TABLE,
+    codex_pacing::CHILD_POLL_TABLE,
+    codex_pacing::APP_SERVER_TIMEOUT_TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -1997,6 +2007,9 @@ pub(crate) struct MetaConfigurationTables {
     waits: TableReference<StoredMetaWaitConfiguration>,
     ancestry: TableReference<StoredMetaAncestryConfiguration>,
     readiness: TableReference<StoredMetaReadinessConfiguration>,
+    codex_cold_resumes: TableReference<StoredCodexColdResumes>,
+    codex_child_poll: TableReference<StoredCodexChildPoll>,
+    codex_app_server_timeout: TableReference<StoredCodexAppServerTimeout>,
 }
 
 trait RegistersMetaConfigurationTables: Sized {
@@ -2040,6 +2053,10 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             waits: engine.register_table(StoredMetaWaitConfiguration::descriptor())?,
             ancestry: engine.register_table(StoredMetaAncestryConfiguration::descriptor())?,
             readiness: engine.register_table(StoredMetaReadinessConfiguration::descriptor())?,
+            codex_cold_resumes: engine.register_table(StoredCodexColdResumes::descriptor())?,
+            codex_child_poll: engine.register_table(StoredCodexChildPoll::descriptor())?,
+            codex_app_server_timeout: engine
+                .register_table(StoredCodexAppServerTimeout::descriptor())?,
             metaflows: engine.register_table(
                 <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor(),
             )?,
@@ -2207,10 +2224,10 @@ impl ReadsRequestPolicy for FlowStore {
     }
 }
 
-/// The waits, the ancestry limit and the readiness line window a Memory
-/// holds once opened: each row Configure has not
-/// declared is written with the value the code held before it was
-/// configuration.
+/// The waits, the ancestry limit, the readiness line window, and a Codex
+/// restart's cold resumes and child poll and the Codex app-server timeout a
+/// Memory holds once opened: each row Configure has not declared is written
+/// with the value the code held before it was configuration.
 trait SeedsLaunchConfiguration {
     /// The one commit that seeds every row the Memory lacks, none when it
     /// holds them all.
@@ -2230,6 +2247,12 @@ impl SeedsLaunchConfiguration for FlowStore {
         let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
         let mut commit = engine.begin_atomic_commit();
         let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
+        let codex_cold_resumes_rows =
+            engine.match_records(QueryPlan::all(tables.codex_cold_resumes))?;
+        let codex_child_poll_rows =
+            engine.match_records(QueryPlan::all(tables.codex_child_poll))?;
+        let codex_app_server_timeout_rows =
+            engine.match_records(QueryPlan::all(tables.codex_app_server_timeout))?;
         let mut seeded = false;
         for wait_name in <meta_signal_flow::WaitName as NamesWaitRow>::EVERY {
             let milliseconds = wait_name.seeded_milliseconds();
@@ -2265,6 +2288,21 @@ impl SeedsLaunchConfiguration for FlowStore {
                 StoredMetaReadinessConfiguration {
                     line_bound: meta_signal_flow::LineBound(SEEDED_READINESS_LINES),
                 },
+            );
+            seeded = true;
+        }
+        if codex_cold_resumes_rows.records().is_empty() {
+            commit = commit.assert(tables.codex_cold_resumes, StoredCodexColdResumes::seeded());
+            seeded = true;
+        }
+        if codex_child_poll_rows.records().is_empty() {
+            commit = commit.assert(tables.codex_child_poll, StoredCodexChildPoll::seeded());
+            seeded = true;
+        }
+        if codex_app_server_timeout_rows.records().is_empty() {
+            commit = commit.assert(
+                tables.codex_app_server_timeout,
+                StoredCodexAppServerTimeout::seeded(),
             );
             seeded = true;
         }
@@ -2382,6 +2420,9 @@ pub struct ConfiguredFamilies {
     pub readiness_lines: meta_signal_flow::LineBound,
     pub workspace_trusts: Vec<meta_signal_flow::WorkspaceTrust>,
     pub mcp_servers: Vec<meta_signal_flow::McpServer>,
+    pub codex_cold_resumes: meta_signal_flow::ResumeBound,
+    pub codex_child_poll: meta_signal_flow::Duration,
+    pub codex_app_server_timeout: meta_signal_flow::Duration,
 }
 
 pub trait CompletesSnapshot {
@@ -2450,6 +2491,15 @@ impl CompletesSnapshot for ConfiguredFamilies {
                 self.workspace_trusts,
             ),
             configured_mcp_servers: meta_signal_flow::ConfiguredMcpServers(self.mcp_servers),
+            configured_codex_cold_resumes: meta_signal_flow::ConfiguredCodexColdResumes(
+                self.codex_cold_resumes,
+            ),
+            configured_codex_child_poll: meta_signal_flow::ConfiguredCodexChildPoll(
+                self.codex_child_poll,
+            ),
+            configured_codex_app_server_timeout: meta_signal_flow::ConfiguredCodexAppServerTimeout(
+                self.codex_app_server_timeout,
+            ),
         }
     }
 }
@@ -2539,6 +2589,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let meta_waits_descriptor = StoredMetaWaitConfiguration::descriptor();
         let meta_ancestry_descriptor = StoredMetaAncestryConfiguration::descriptor();
         let meta_readiness_descriptor = StoredMetaReadinessConfiguration::descriptor();
+        let codex_cold_resumes_descriptor = StoredCodexColdResumes::descriptor();
+        let codex_child_poll_descriptor = StoredCodexChildPoll::descriptor();
+        let codex_app_server_timeout_descriptor = StoredCodexAppServerTimeout::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2572,6 +2625,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_waits_descriptor)
                 .with_family(&meta_ancestry_descriptor)
                 .with_family(&meta_readiness_descriptor)
+                .with_family(&codex_cold_resumes_descriptor)
+                .with_family(&codex_child_poll_descriptor)
+                .with_family(&codex_app_server_timeout_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2614,6 +2670,9 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             waits: engine.register_table(meta_waits_descriptor)?,
             ancestry: engine.register_table(meta_ancestry_descriptor)?,
             readiness: engine.register_table(meta_readiness_descriptor)?,
+            codex_cold_resumes: engine.register_table(codex_cold_resumes_descriptor)?,
+            codex_child_poll: engine.register_table(codex_child_poll_descriptor)?,
+            codex_app_server_timeout: engine.register_table(codex_app_server_timeout_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -3182,6 +3241,9 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&StoredMetaPresentationFacultyConfiguration::descriptor())
                 .with_family(&<workspace_trust::StoredWorkspaceTrust as workspace_trust::DescribesWorkspaceTrustTable>::descriptor())
                 .with_family(&<mcp_servers::StoredMcpServer as mcp_servers::DescribesMcpServerTable>::descriptor())
+                .with_family(&StoredCodexColdResumes::descriptor())
+                .with_family(&StoredCodexChildPoll::descriptor())
+                .with_family(&StoredCodexAppServerTimeout::descriptor())
                 .with_family(&meta_handover_descriptor)
                 .with_family(&compactions_descriptor)
                 .with_family(&successor_intents_descriptor)
@@ -6757,6 +6819,16 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             harness_features::TABLE => (harness_features::FAMILY, harness_features::SCHEMA),
             workspace_trust::TABLE => (workspace_trust::FAMILY, workspace_trust::SCHEMA),
             mcp_servers::TABLE => (mcp_servers::FAMILY, mcp_servers::SCHEMA),
+            codex_pacing::COLD_RESUMES_TABLE => {
+                (codex_pacing::COLD_RESUMES_FAMILY, codex_pacing::COLD_RESUMES_SCHEMA)
+            }
+            codex_pacing::CHILD_POLL_TABLE => {
+                (codex_pacing::CHILD_POLL_FAMILY, codex_pacing::CHILD_POLL_SCHEMA)
+            }
+            codex_pacing::APP_SERVER_TIMEOUT_TABLE => (
+                codex_pacing::APP_SERVER_TIMEOUT_FAMILY,
+                codex_pacing::APP_SERVER_TIMEOUT_SCHEMA,
+            ),
             plain_send_priority::TABLE => (plain_send_priority::FAMILY, plain_send_priority::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             harness_features::PIN_TABLE => (harness_features::PIN_FAMILY, harness_features::PIN_SCHEMA),
@@ -7030,6 +7102,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_PRESENTATION_FACULTY_TABLE
                     || *name == workspace_trust::TABLE
                     || *name == mcp_servers::TABLE
+                    || *name == codex_pacing::COLD_RESUMES_TABLE
+                    || *name == codex_pacing::CHILD_POLL_TABLE
+                    || *name == codex_pacing::APP_SERVER_TIMEOUT_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7347,6 +7422,12 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
         let workspace_trust_rows = engine.match_records(QueryPlan::all(tables.workspace_trusts))?;
         let mcp_server_rows = engine.match_records(QueryPlan::all(tables.mcp_servers))?;
+        let codex_cold_resumes_rows =
+            engine.match_records(QueryPlan::all(tables.codex_cold_resumes))?;
+        let codex_child_poll_rows =
+            engine.match_records(QueryPlan::all(tables.codex_child_poll))?;
+        let codex_app_server_timeout_rows =
+            engine.match_records(QueryPlan::all(tables.codex_app_server_timeout))?;
         let handover = handover_rows
             .records()
             .first()
@@ -7371,6 +7452,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || readiness_rows.database_marker() != marker
             || workspace_trust_rows.database_marker() != marker
             || mcp_server_rows.database_marker() != marker
+            || codex_cold_resumes_rows.database_marker() != marker
+            || codex_child_poll_rows.database_marker() != marker
+            || codex_app_server_timeout_rows.database_marker() != marker
             || policy_rows.database_marker() != marker
             || hook_event_rows.database_marker() != marker
             || engine.current_database_marker()? != marker
@@ -7432,6 +7516,13 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             [stored] if stored.line_bound.0 >= 0 => stored.line_bound,
             _ => return Err(StoreError::StateInvariant),
         };
+        // A Codex restart's cold resumes and child poll and the Codex
+        // app-server timeout, seeded or declared, or the seed while a family
+        // holds none.
+        let codex_cold_resumes = StoredCodexColdResumes::held(codex_cold_resumes_rows.records())?;
+        let codex_child_poll = StoredCodexChildPoll::held(codex_child_poll_rows.records())?;
+        let codex_app_server_timeout =
+            StoredCodexAppServerTimeout::held(codex_app_server_timeout_rows.records())?;
         let harness_hook = match harness_hook_rows.records() {
             [] => meta_signal_flow::HarnessHookConfiguration::Unconfigured,
             [stored] => meta_signal_flow::HarnessHookConfiguration::Configured(stored.path.clone()),
@@ -7533,6 +7624,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             mcp_servers: <FlowStore as mcp_servers::OrdersMcpServers>::ordered_mcp_servers(
                 mcp_server_rows.records(),
             ),
+            codex_cold_resumes,
+            codex_child_poll,
+            codex_app_server_timeout,
         }))
     }
 
@@ -7942,6 +8036,28 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ConfigurationChange::McpServer(declared) => {
                 use mcp_servers::ConfiguresMcpServers;
                 FlowStore::configure_mcp_server(engine, tables, declared)
+            }
+            // One value each, 1 or more, replaces the committed one.
+            ConfigurationChange::CodexColdResumes(bound) => {
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.codex_cold_resumes,
+                    vec![StoredCodexColdResumes::declared(bound)?],
+                )
+            }
+            ConfigurationChange::CodexChildPoll(duration) => {
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.codex_child_poll,
+                    vec![StoredCodexChildPoll::declared(duration)?],
+                )
+            }
+            ConfigurationChange::CodexAppServerTimeout(duration) => {
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.codex_app_server_timeout,
+                    vec![StoredCodexAppServerTimeout::declared(duration)?],
+                )
             }
             ConfigurationChange::PlainSendPriority(priority) => {
                 use plain_send_priority::ConfiguresPlainSendPriority;
@@ -12021,6 +12137,150 @@ mod tests {
         drop(
             super::FlowStore::open_configured(&fixture.path())
                 .expect("completed running catalog reopens"),
+        );
+    }
+
+    /// A Matrix Flow 0.98.0 wrote holds none of the three Codex families,
+    /// and its catalog is whole without them. A configuration-only open and
+    /// a running open each register them and write each one's seed, the
+    /// value the code held; a value Configure declares replaces the seed and
+    /// is kept across a reopen.
+    #[test]
+    fn a_matrix_without_the_codex_pacing_families_opens_and_holds_their_seeds() {
+        use super::codex_pacing::{
+            APP_SERVER_TIMEOUT_TABLE, CHILD_POLL_TABLE, COLD_RESUMES_TABLE, HoldsCodexValue,
+            StoredCodexAppServerTimeout, StoredCodexChildPoll, StoredCodexColdResumes,
+        };
+        use meta_signal_flow::{ConfigurationChange, Duration, ResumeBound};
+        let families = [
+            COLD_RESUMES_TABLE,
+            CHILD_POLL_TABLE,
+            APP_SERVER_TIMEOUT_TABLE,
+        ];
+        let strip = |path: &std::path::Path| {
+            let database = redb::Database::open(path).expect("store opens raw");
+            let write = database.begin_write().expect("write starts");
+            {
+                let mut catalog = write
+                    .open_table(super::SEMA_CATALOG_TABLE)
+                    .expect("catalog opens");
+                for table in families {
+                    assert!(
+                        catalog
+                            .remove(table)
+                            .expect("catalog entry removes")
+                            .is_some(),
+                        "{table} was registered"
+                    );
+                }
+            }
+            for table in families {
+                write
+                    .delete_table(redb::TableDefinition::<String, &[u8]>::new(table))
+                    .expect("family table drops");
+            }
+            write.commit().expect("strip commits");
+        };
+        let seeds = (ResumeBound(3), Duration(100), Duration(10_000));
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        let path = fixture.path();
+
+        for catalog in [super::RUNNING_TABLES, super::CONFIGURATION_ONLY_TABLES] {
+            let without = catalog
+                .iter()
+                .filter(|table| !families.contains(table))
+                .map(|table| (*table).to_owned())
+                .collect::<std::collections::BTreeSet<_>>();
+            assert!(super::FlowStore::has_expected_flow_catalog(&without));
+        }
+
+        strip(&path);
+        let only = super::ConfigurationOnlyStore::open(&path)
+            .expect("a Matrix without the families opens for configuration");
+        let held = only
+            .configuration_snapshot()
+            .expect("the families read")
+            .expect("the Nexus is declared");
+        assert_eq!(
+            (
+                held.codex_cold_resumes,
+                held.codex_child_poll,
+                held.codex_app_server_timeout
+            ),
+            seeds
+        );
+        drop(only);
+
+        strip(&path);
+        let running =
+            FlowStore::open_configured(&path).expect("a Matrix without the families opens running");
+        let tables = &running.meta_configuration_tables;
+        assert_eq!(
+            (
+                running
+                    .engine
+                    .match_records(QueryPlan::all(tables.codex_cold_resumes))
+                    .unwrap()
+                    .records()
+                    .to_vec(),
+                running
+                    .engine
+                    .match_records(QueryPlan::all(tables.codex_child_poll))
+                    .unwrap()
+                    .records()
+                    .to_vec(),
+                running
+                    .engine
+                    .match_records(QueryPlan::all(tables.codex_app_server_timeout))
+                    .unwrap()
+                    .records()
+                    .to_vec(),
+            ),
+            (
+                vec![StoredCodexColdResumes::seeded()],
+                vec![StoredCodexChildPoll::seeded()],
+                vec![StoredCodexAppServerTimeout::seeded()],
+            ),
+            "the open writes each seed"
+        );
+        let snapshot = running
+            .configuration_snapshot()
+            .expect("the configuration reads")
+            .expect("the Nexus is declared");
+        assert_eq!(
+            (
+                snapshot.configured_codex_cold_resumes.0,
+                snapshot.configured_codex_child_poll.0,
+                snapshot.configured_codex_app_server_timeout.0
+            ),
+            seeds
+        );
+
+        for change in [
+            ConfigurationChange::CodexColdResumes(ResumeBound(5)),
+            ConfigurationChange::CodexChildPoll(Duration(250)),
+            ConfigurationChange::CodexAppServerTimeout(Duration(20_000)),
+        ] {
+            assert_eq!(
+                running.configure_change(change).expect("the value commits"),
+                super::ConfigurationCommit::Written
+            );
+        }
+        drop(running);
+        let reopened = FlowStore::open_configured(&path).expect("the Matrix reopens");
+        let snapshot = reopened
+            .configuration_snapshot()
+            .expect("the configuration reads")
+            .expect("the Nexus is declared");
+        assert_eq!(
+            (
+                snapshot.configured_codex_cold_resumes.0,
+                snapshot.configured_codex_child_poll.0,
+                snapshot.configured_codex_app_server_timeout.0
+            ),
+            (ResumeBound(5), Duration(250), Duration(20_000))
         );
     }
 

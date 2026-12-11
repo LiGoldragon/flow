@@ -3713,6 +3713,9 @@ impl OpensSecondNexus for NexusFixture {
                     crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
                 ),
             )),
+            cold_resume_pacing: crate::live::Live::holding(
+                <crate::codex_refresh::ColdResumePacing as crate::codex_refresh::DeclaresColdResumePacing>::seeded(),
+            ),
             dispatch_gate: std::sync::Mutex::new(()),
             pane_leases: crate::delivery::lease::PaneLeases::default(),
             waking: crate::waking::WakingMetaflows::default(),

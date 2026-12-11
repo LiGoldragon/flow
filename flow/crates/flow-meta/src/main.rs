@@ -572,6 +572,15 @@ mod tests {
             ),
             configured_workspace_trusts: meta_signal_flow::ConfiguredWorkspaceTrusts(vec![]),
             configured_mcp_servers: meta_signal_flow::ConfiguredMcpServers(vec![]),
+            configured_codex_cold_resumes: meta_signal_flow::ConfiguredCodexColdResumes(
+                meta_signal_flow::ResumeBound(3),
+            ),
+            configured_codex_child_poll: meta_signal_flow::ConfiguredCodexChildPoll(
+                meta_signal_flow::Duration(100),
+            ),
+            configured_codex_app_server_timeout: meta_signal_flow::ConfiguredCodexAppServerTimeout(
+                meta_signal_flow::Duration(10_000),
+            ),
         };
         let printed = Output::Configuration(snapshot)
             .datomize(vec![])

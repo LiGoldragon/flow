@@ -889,6 +889,15 @@ fn each_family_is_its_last_declaration() {
             ),
             configured_workspace_trusts: meta_signal_flow::ConfiguredWorkspaceTrusts(vec![]),
             configured_mcp_servers: meta_signal_flow::ConfiguredMcpServers(vec![]),
+            configured_codex_cold_resumes: meta_signal_flow::ConfiguredCodexColdResumes(
+                meta_signal_flow::ResumeBound(3)
+            ),
+            configured_codex_child_poll: meta_signal_flow::ConfiguredCodexChildPoll(
+                meta_signal_flow::Duration(100)
+            ),
+            configured_codex_app_server_timeout: meta_signal_flow::ConfiguredCodexAppServerTimeout(
+                meta_signal_flow::Duration(10_000)
+            ),
         }
     );
     // An empty declaration empties the family.
@@ -1289,7 +1298,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] }}"
+            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] 3 100 10000 }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -3816,6 +3825,196 @@ fn a_new_memory_holds_the_seeded_waits_ancestry_limit_and_readiness_lines_and_co
     assert_eq!(
         *reopened.herdr.step_waits.current(),
         crate::herdr::StepWaits::seeded()
+    );
+}
+
+/// A new Memory holds a Codex restart's seeded cold resumes and child poll and
+/// the seeded Codex app-server timeout, and the running Nexus holds them; a
+/// Configure replaces one value at a time, in the Memory and in the running
+/// Nexus at once: the timeout in both copies of the Codex endpoints, and so
+/// in every adapter built after it, the resumes and the poll in the pacing
+/// the next refresh reads. A value below 1 is refused and nothing changes.
+#[test]
+fn a_new_memory_holds_the_seeded_codex_pacing_and_configure_replaces_each_value_live() {
+    use crate::codex::SelectsCodexEndpoint;
+    use crate::codex_refresh::{ColdResumePacing, DeclaresColdResumePacing};
+    use meta_signal_flow::{Duration, ResumeBound};
+    use std::time::Duration as Span;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    // The timeout the Nexus's endpoints, Herdr's endpoints and an adapter
+    // built from the Nexus's endpoints now wait.
+    let timeouts = |nexus: &RunningNexus| {
+        let endpoints = nexus.codex_endpoints.current();
+        (
+            endpoints.timeout,
+            nexus.herdr.codex_endpoints.current().timeout,
+            endpoints
+                .adapter_of(&endpoints.stable, "fixture-model")
+                .timeout,
+        )
+    };
+    let before = snapshot(&nexus);
+    assert_eq!(
+        (
+            before.configured_codex_cold_resumes,
+            before.configured_codex_child_poll,
+            before.configured_codex_app_server_timeout,
+        ),
+        (
+            meta_signal_flow::ConfiguredCodexColdResumes(ResumeBound(3)),
+            meta_signal_flow::ConfiguredCodexChildPoll(Duration(100)),
+            meta_signal_flow::ConfiguredCodexAppServerTimeout(Duration(10_000)),
+        )
+    );
+    assert_eq!(
+        *nexus.cold_resume_pacing.current(),
+        ColdResumePacing::seeded()
+    );
+    assert_eq!(
+        *nexus.cold_resume_pacing.current(),
+        ColdResumePacing::of(ResumeBound(3), Duration(100))
+    );
+    assert_eq!(
+        timeouts(&nexus),
+        (
+            Span::from_secs(10),
+            Span::from_secs(10),
+            Span::from_secs(10)
+        )
+    );
+
+    configures(
+        &nexus,
+        ConfigurationChange::CodexColdResumes(ResumeBound(5)),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_codex_cold_resumes,
+        meta_signal_flow::ConfiguredCodexColdResumes(ResumeBound(5))
+    );
+    assert_eq!(
+        *nexus.cold_resume_pacing.current(),
+        ColdResumePacing::of(ResumeBound(5), Duration(100))
+    );
+    configures(&nexus, ConfigurationChange::CodexChildPoll(Duration(250)));
+    assert_eq!(
+        snapshot(&nexus).configured_codex_child_poll,
+        meta_signal_flow::ConfiguredCodexChildPoll(Duration(250))
+    );
+    assert_eq!(
+        *nexus.cold_resume_pacing.current(),
+        ColdResumePacing::of(ResumeBound(5), Duration(250))
+    );
+    configures(
+        &nexus,
+        ConfigurationChange::CodexAppServerTimeout(Duration(20_000)),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_codex_app_server_timeout,
+        meta_signal_flow::ConfiguredCodexAppServerTimeout(Duration(20_000))
+    );
+    assert_eq!(
+        timeouts(&nexus),
+        (
+            Span::from_secs(20),
+            Span::from_secs(20),
+            Span::from_secs(20)
+        )
+    );
+    // The smallest value each takes.
+    configures(
+        &nexus,
+        ConfigurationChange::CodexColdResumes(ResumeBound(1)),
+    );
+    configures(&nexus, ConfigurationChange::CodexChildPoll(Duration(1)));
+    configures(
+        &nexus,
+        ConfigurationChange::CodexAppServerTimeout(Duration(1)),
+    );
+    assert_eq!(
+        *nexus.cold_resume_pacing.current(),
+        ColdResumePacing::of(ResumeBound(1), Duration(1))
+    );
+    assert_eq!(
+        timeouts(&nexus),
+        (
+            Span::from_millis(1),
+            Span::from_millis(1),
+            Span::from_millis(1)
+        )
+    );
+    configures(
+        &nexus,
+        ConfigurationChange::CodexColdResumes(ResumeBound(4)),
+    );
+    configures(&nexus, ConfigurationChange::CodexChildPoll(Duration(50)));
+    configures(
+        &nexus,
+        ConfigurationChange::CodexAppServerTimeout(Duration(12_000)),
+    );
+
+    // A value below 1 is refused, and nothing changes.
+    let held = snapshot(&nexus);
+    let held_bytes = store_bytes(&fixture);
+    for value in [0, -1] {
+        for (change, refusal) in [
+            (
+                ConfigurationChange::CodexColdResumes(ResumeBound(value)),
+                ConfigureRefusal::CodexColdResumesRefused,
+            ),
+            (
+                ConfigurationChange::CodexChildPoll(Duration(value)),
+                ConfigureRefusal::CodexChildPollRefused,
+            ),
+            (
+                ConfigurationChange::CodexAppServerTimeout(Duration(value)),
+                ConfigureRefusal::CodexAppServerTimeoutRefused,
+            ),
+        ] {
+            assert_eq!(
+                configure(&nexus, change),
+                MetaResponse::ConfigureRefused(refusal)
+            );
+        }
+    }
+    assert_eq!(snapshot(&nexus), held);
+    assert!(
+        store_bytes(&fixture) == held_bytes,
+        "a refusal writes nothing"
+    );
+    assert_eq!(
+        *nexus.cold_resume_pacing.current(),
+        ColdResumePacing::of(ResumeBound(4), Duration(50))
+    );
+    assert_eq!(
+        timeouts(&nexus),
+        (
+            Span::from_secs(12),
+            Span::from_secs(12),
+            Span::from_secs(12)
+        )
+    );
+
+    // The declaration is the Memory's, across a restart.
+    configures_nothing(
+        &fixture,
+        &nexus,
+        ConfigurationChange::CodexChildPoll(Duration(50)),
+    );
+    drop(nexus);
+    let reopened = fixture.open();
+    assert_eq!(snapshot(&reopened), held);
+    assert_eq!(
+        *reopened.cold_resume_pacing.current(),
+        ColdResumePacing::of(ResumeBound(4), Duration(50))
+    );
+    assert_eq!(
+        timeouts(&reopened),
+        (
+            Span::from_secs(12),
+            Span::from_secs(12),
+            Span::from_secs(12)
+        )
     );
 }
 

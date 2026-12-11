@@ -71,6 +71,7 @@ pub(crate) mod faculty_key_upgrade;
 pub(crate) mod family_descriptors;
 pub(crate) mod force_assign;
 pub(crate) mod harness_features;
+pub(crate) mod mcp_servers;
 pub(crate) mod nexus_configuration;
 pub(crate) mod opened_thread;
 pub(crate) mod ordered_replacement;
@@ -362,6 +363,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     OPTIONAL_READINESS_TABLE,
     OPTIONAL_PRESENTATION_FACULTY_TABLE,
     workspace_trust::TABLE,
+    mcp_servers::TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -439,6 +441,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_READINESS_TABLE,
     OPTIONAL_PRESENTATION_FACULTY_TABLE,
     workspace_trust::TABLE,
+    mcp_servers::TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -1988,6 +1991,7 @@ pub(crate) struct MetaConfigurationTables {
     faculty_settings: TableReference<faculties::StoredFacultySettings>,
     harness_features: TableReference<harness_features::StoredHarnessFeatures>,
     workspace_trusts: TableReference<workspace_trust::StoredWorkspaceTrust>,
+    mcp_servers: TableReference<mcp_servers::StoredMcpServer>,
     plain_send_priority: TableReference<plain_send_priority::StoredPlainSendPriority>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
     waits: TableReference<StoredMetaWaitConfiguration>,
@@ -2029,6 +2033,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             faculty_settings: engine.register_table(<faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor())?,
             harness_features: engine.register_table(<harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor())?,
             workspace_trusts: engine.register_table(<workspace_trust::StoredWorkspaceTrust as workspace_trust::DescribesWorkspaceTrustTable>::descriptor())?,
+            mcp_servers: engine.register_table(<mcp_servers::StoredMcpServer as mcp_servers::DescribesMcpServerTable>::descriptor())?,
             plain_send_priority: engine.register_table(<plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor())?,
             turn_retention: engine
                 .register_table(StoredMetaTurnRetentionConfiguration::descriptor())?,
@@ -2376,6 +2381,7 @@ pub struct ConfiguredFamilies {
     pub ancestry_limit: meta_signal_flow::AncestorBound,
     pub readiness_lines: meta_signal_flow::LineBound,
     pub workspace_trusts: Vec<meta_signal_flow::WorkspaceTrust>,
+    pub mcp_servers: Vec<meta_signal_flow::McpServer>,
 }
 
 pub trait CompletesSnapshot {
@@ -2443,6 +2449,7 @@ impl CompletesSnapshot for ConfiguredFamilies {
             configured_workspace_trusts: meta_signal_flow::ConfiguredWorkspaceTrusts(
                 self.workspace_trusts,
             ),
+            configured_mcp_servers: meta_signal_flow::ConfiguredMcpServers(self.mcp_servers),
         }
     }
 }
@@ -2525,6 +2532,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             <faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor();
         let harness_features_descriptor = <harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor();
         let workspace_trust_descriptor = <workspace_trust::StoredWorkspaceTrust as workspace_trust::DescribesWorkspaceTrustTable>::descriptor();
+        let mcp_server_descriptor =
+            <mcp_servers::StoredMcpServer as mcp_servers::DescribesMcpServerTable>::descriptor();
         let plain_send_priority_descriptor = <plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor();
         let meta_turn_retention_descriptor = StoredMetaTurnRetentionConfiguration::descriptor();
         let meta_waits_descriptor = StoredMetaWaitConfiguration::descriptor();
@@ -2557,6 +2566,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&faculty_settings_descriptor)
                 .with_family(&harness_features_descriptor)
                 .with_family(&workspace_trust_descriptor)
+                .with_family(&mcp_server_descriptor)
                 .with_family(&plain_send_priority_descriptor)
                 .with_family(&meta_turn_retention_descriptor)
                 .with_family(&meta_waits_descriptor)
@@ -2598,6 +2608,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             faculty_settings: engine.register_table(faculty_settings_descriptor)?,
             harness_features: engine.register_table(harness_features_descriptor)?,
             workspace_trusts: engine.register_table(workspace_trust_descriptor)?,
+            mcp_servers: engine.register_table(mcp_server_descriptor)?,
             plain_send_priority: engine.register_table(plain_send_priority_descriptor)?,
             turn_retention: engine.register_table(meta_turn_retention_descriptor)?,
             waits: engine.register_table(meta_waits_descriptor)?,
@@ -3170,6 +3181,7 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&StoredMetaProtectedFacultyConfiguration::descriptor())
                 .with_family(&StoredMetaPresentationFacultyConfiguration::descriptor())
                 .with_family(&<workspace_trust::StoredWorkspaceTrust as workspace_trust::DescribesWorkspaceTrustTable>::descriptor())
+                .with_family(&<mcp_servers::StoredMcpServer as mcp_servers::DescribesMcpServerTable>::descriptor())
                 .with_family(&meta_handover_descriptor)
                 .with_family(&compactions_descriptor)
                 .with_family(&successor_intents_descriptor)
@@ -6744,6 +6756,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             faculties::SETTINGS_TABLE => (faculties::SETTINGS_FAMILY, faculties::SETTINGS_SCHEMA),
             harness_features::TABLE => (harness_features::FAMILY, harness_features::SCHEMA),
             workspace_trust::TABLE => (workspace_trust::FAMILY, workspace_trust::SCHEMA),
+            mcp_servers::TABLE => (mcp_servers::FAMILY, mcp_servers::SCHEMA),
             plain_send_priority::TABLE => (plain_send_priority::FAMILY, plain_send_priority::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             harness_features::PIN_TABLE => (harness_features::PIN_FAMILY, harness_features::PIN_SCHEMA),
@@ -7016,6 +7029,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_READINESS_TABLE
                     || *name == OPTIONAL_PRESENTATION_FACULTY_TABLE
                     || *name == workspace_trust::TABLE
+                    || *name == mcp_servers::TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7332,6 +7346,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let ancestry_rows = engine.match_records(QueryPlan::all(tables.ancestry))?;
         let readiness_rows = engine.match_records(QueryPlan::all(tables.readiness))?;
         let workspace_trust_rows = engine.match_records(QueryPlan::all(tables.workspace_trusts))?;
+        let mcp_server_rows = engine.match_records(QueryPlan::all(tables.mcp_servers))?;
         let handover = handover_rows
             .records()
             .first()
@@ -7355,6 +7370,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || ancestry_rows.database_marker() != marker
             || readiness_rows.database_marker() != marker
             || workspace_trust_rows.database_marker() != marker
+            || mcp_server_rows.database_marker() != marker
             || policy_rows.database_marker() != marker
             || hook_event_rows.database_marker() != marker
             || engine.current_database_marker()? != marker
@@ -7514,6 +7530,9 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 <FlowStore as workspace_trust::OrdersWorkspaceTrusts>::ordered_workspace_trusts(
                     workspace_trust_rows.records(),
                 ),
+            mcp_servers: <FlowStore as mcp_servers::OrdersMcpServers>::ordered_mcp_servers(
+                mcp_server_rows.records(),
+            ),
         }))
     }
 
@@ -7719,6 +7738,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 use workspace_trust::ConfiguresWorkspaceTrust;
                 FlowStore::remove_workspace_trust(engine, tables, harness_kind)
             }
+            meta_signal_flow::Removal::McpServer(name) => {
+                use mcp_servers::ConfiguresMcpServers;
+                FlowStore::remove_mcp_server(engine, tables, name)
+            }
         }
     }
 
@@ -7915,6 +7938,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ConfigurationChange::WorkspaceTrust(declared) => {
                 use workspace_trust::ConfiguresWorkspaceTrust;
                 FlowStore::configure_workspace_trust(engine, tables, declared)
+            }
+            ConfigurationChange::McpServer(declared) => {
+                use mcp_servers::ConfiguresMcpServers;
+                FlowStore::configure_mcp_server(engine, tables, declared)
             }
             ConfigurationChange::PlainSendPriority(priority) => {
                 use plain_send_priority::ConfiguresPlainSendPriority;
@@ -11078,6 +11105,60 @@ mod tests {
             version.revision.0 += 7;
         });
         FlowStore::open_configured(&fixture.path()).expect("its own format reopens");
+    }
+
+    /// A store 0.98.0 wrote holds no family of further MCP servers: each
+    /// open takes it as it stands, with the family empty, and a launch reads
+    /// no further server from it.
+    #[test]
+    fn a_store_written_before_the_mcp_server_family_opens_with_it_empty() {
+        use super::mcp_servers::ReadsMcpServers as _;
+        use super::socket_links::ConfiguresSocketLinks as _;
+        // The store as 0.98.0 left it: the family neither in the catalog nor
+        // held, and 0.98.0 its last writer.
+        let strip = |path: &std::path::Path| {
+            let database = redb::Database::open(path).expect("store opens directly");
+            let write = database.begin_write().expect("catalog transaction starts");
+            {
+                let mut catalog = write
+                    .open_table(super::SEMA_CATALOG_TABLE)
+                    .expect("catalog opens");
+                catalog
+                    .remove(super::mcp_servers::TABLE)
+                    .expect("the MCP server family leaves the catalog")
+                    .expect("the store registers the MCP server family");
+            }
+            // An empty family may have no table of its own yet.
+            write
+                .delete_table(redb::TableDefinition::<String, &[u8]>::new(
+                    super::mcp_servers::TABLE,
+                ))
+                .expect("the MCP server table deletes, if it was made");
+            write.commit().expect("catalog commits");
+            drop(database);
+            stamp_writer_version(path, |version| version.revision.0 = 0);
+        };
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        let path = fixture.path();
+        strip(&path);
+        drop(ConfigurationOnlyStore::open(&path).expect("the configuration store opens"));
+        strip(&path);
+        let store = FlowStore::open_configured(&path).expect("a 0.98.0 store opens");
+        assert!(
+            store
+                .configured_mcp_servers()
+                .expect("the family reads")
+                .is_empty()
+        );
+        assert!(
+            store
+                .launch_sockets()
+                .expect("the launch sockets read")
+                .configured_mcp
+                .is_empty()
+        );
     }
 
     /// A Memory v3 store holding a family under the identity an earlier

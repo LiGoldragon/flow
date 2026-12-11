@@ -129,6 +129,155 @@ fn heartbeat_configuration_requires_a_positive_period_and_unique_recipients() {
     );
 }
 
+/// A further MCP server under `name`, running `command` with `arguments`
+/// and forwarding `environment`.
+fn mcp_server(
+    name: &str,
+    command: &str,
+    arguments: &[&str],
+    environment: &[&str],
+) -> meta_signal_flow::McpServer {
+    let owned = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    meta_signal_flow::McpServer {
+        mcp_server_name: meta_signal_flow::McpServerName(name.into()),
+        mcp_server_command: meta_signal_flow::McpServerCommand(command.into()),
+        mcp_server_arguments: meta_signal_flow::McpServerArguments(owned(arguments)),
+        mcp_server_environment: meta_signal_flow::McpServerEnvironment(owned(environment)),
+    }
+}
+
+/// The further MCP servers a launch reads, in the order of their names.
+fn launched_mcp_servers(nexus: &RunningNexus) -> Vec<meta_signal_flow::McpServer> {
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    nexus
+        .store
+        .launch_sockets()
+        .expect("the launch sockets read")
+        .configured_mcp
+}
+
+/// A further MCP server is declared whole under its name, replaced by a
+/// Configure of its name, taken away by Remove, and kept across a reopen;
+/// the snapshot and every launch read them in the order of their names. A
+/// store no server was declared in holds none. A server whose command is not
+/// an absolute path, or that takes the name Flow's own server has, is
+/// refused and changes nothing. A store opened for configuration only
+/// declares one the same way.
+#[test]
+fn further_mcp_servers_are_configured_replaced_removed_and_kept_across_a_reopen() {
+    use meta_signal_flow::{Input, McpServerFault, McpServerName, Removal};
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    assert!(snapshot(&nexus).configured_mcp_servers.0.is_empty());
+    assert!(launched_mcp_servers(&nexus).is_empty());
+    let communication = mcp_server(
+        "communication",
+        "/opt/communication/bin/communication-mcp",
+        &["{ communication «Hand the living something.» «One datom.» }"],
+        &["XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"],
+    );
+    let archive = mcp_server("archive", "/opt/archive/bin/archive-mcp", &[], &[]);
+    configures(
+        &nexus,
+        ConfigurationChange::McpServer(communication.clone()),
+    );
+    configures(&nexus, ConfigurationChange::McpServer(archive.clone()));
+    configures_nothing(
+        &fixture,
+        &nexus,
+        ConfigurationChange::McpServer(archive.clone()),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_mcp_servers.0,
+        vec![archive.clone(), communication.clone()]
+    );
+    // A Configure of a name held replaces that server whole.
+    let replaced = mcp_server(
+        "communication",
+        "/opt/communication-next/bin/communication-mcp",
+        &["--quiet"],
+        &[],
+    );
+    configures(&nexus, ConfigurationChange::McpServer(replaced.clone()));
+    assert_eq!(
+        launched_mcp_servers(&nexus),
+        vec![archive.clone(), replaced.clone()]
+    );
+    for (declared, fault) in [
+        (
+            mcp_server("relative", "bin/relative-mcp", &[], &[]),
+            McpServerFault::CommandNotAbsolute,
+        ),
+        (
+            mcp_server(
+                crate::socket_link::FLOW_MCP_SERVER_NAME,
+                "/opt/other/bin/flow-mcp",
+                &[],
+                &[],
+            ),
+            McpServerFault::NameIsFlows,
+        ),
+    ] {
+        let before = store_bytes(&fixture);
+        assert_eq!(
+            configure(&nexus, ConfigurationChange::McpServer(declared)),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::McpServerRefused(fault))
+        );
+        assert!(store_bytes(&fixture) == before, "a refusal writes nothing");
+    }
+    drop(nexus);
+    let reopened = fixture.open();
+    assert_eq!(
+        snapshot(&reopened).configured_mcp_servers.0,
+        vec![archive.clone(), replaced.clone()]
+    );
+    assert_eq!(
+        launched_mcp_servers(&reopened),
+        vec![archive.clone(), replaced]
+    );
+    let removal = Removal::McpServer(McpServerName("communication".into()));
+    assert_eq!(
+        reopened.dispatch_meta(Input::Remove(removal.clone())),
+        MetaResponse::Removed(removal.clone())
+    );
+    assert_eq!(launched_mcp_servers(&reopened), vec![archive.clone()]);
+    // Removed again, with no server of that name held, nothing is written.
+    let before = store_bytes(&fixture);
+    assert_eq!(
+        reopened.dispatch_meta(Input::Remove(removal.clone())),
+        MetaResponse::Removed(removal)
+    );
+    assert!(
+        store_bytes(&fixture) == before,
+        "the store is byte-identical"
+    );
+    drop(reopened);
+    let configuration =
+        ConfigurationOnlyStore::open(fixture.path()).expect("the configuration store opens");
+    assert_eq!(
+        configuration
+            .configure_change(ConfigurationChange::McpServer(communication.clone()))
+            .expect("the configuration store declares it"),
+        crate::store::ConfigurationCommit::Written
+    );
+    assert!(matches!(
+        configuration.configure_change(ConfigurationChange::McpServer(mcp_server(
+            "relative",
+            "relative-mcp",
+            &[],
+            &[]
+        ))),
+        Err(crate::store::StoreError::ConfigureRefused(
+            ConfigureRefusal::McpServerRefused(McpServerFault::CommandNotAbsolute)
+        ))
+    ));
+    drop(configuration);
+    assert_eq!(
+        launched_mcp_servers(&fixture.open()),
+        vec![archive, communication]
+    );
+}
+
 const TERRA: &str = "gpt-6.1-terra";
 const SOL: &str = "gpt-6.2-sol";
 const LUNA: &str = "gpt-6-luna";
@@ -739,6 +888,7 @@ fn each_family_is_its_last_declaration() {
                 meta_signal_flow::LineBound(crate::store::SEEDED_READINESS_LINES)
             ),
             configured_workspace_trusts: meta_signal_flow::ConfiguredWorkspaceTrusts(vec![]),
+            configured_mcp_servers: meta_signal_flow::ConfiguredMcpServers(vec![]),
         }
     );
     // An empty declaration empties the family.
@@ -1139,7 +1289,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] }}"
+            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] }}"
         )),
         "kept across a reopen: {kept}"
     );

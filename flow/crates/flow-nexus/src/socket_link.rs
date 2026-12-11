@@ -2,6 +2,7 @@
 //! existing link, and neither operation changes the running harness.
 use crate::generated::{emission::FixedMcpPair, memory::VisitorRegistration};
 use flow_ethos::{FlowId, socket_link::NamesSocketLink};
+use meta_signal_flow::{McpServer, McpServerFault};
 use std::{
     collections::BTreeMap,
     fs,
@@ -15,6 +16,75 @@ pub(crate) struct LaunchSockets {
     pub(crate) directory: Option<PathBuf>,
     pub(crate) mcp: Option<PathBuf>,
     pub(crate) fixed_mcp: Option<FixedMcpPair>,
+    /// The further MCP servers the configuration gives every thread beside
+    /// Flow's own, in the order of their names.
+    pub(crate) configured_mcp: Vec<McpServer>,
+}
+
+/// The name Flow's own MCP server stands under in a thread's MCP
+/// configuration, unless a fixed pair names its two: the name no configured
+/// further server may take.
+pub(crate) const FLOW_MCP_SERVER_NAME: &str = "flow";
+
+/// Why a further MCP server cannot be given to threads as declared.
+pub(crate) trait ChecksMcpServer {
+    /// CommandNotAbsolute for a command that is not an absolute path,
+    /// NameIsFlows for the name Flow's own server has; none for a server
+    /// that can be given.
+    fn mcp_server_fault(&self) -> Option<McpServerFault>;
+}
+
+impl ChecksMcpServer for McpServer {
+    fn mcp_server_fault(&self) -> Option<McpServerFault> {
+        if !Path::new(&self.mcp_server_command.0).is_absolute() {
+            Some(McpServerFault::CommandNotAbsolute)
+        } else if self.mcp_server_name.0 == FLOW_MCP_SERVER_NAME {
+            Some(McpServerFault::NameIsFlows)
+        } else {
+            None
+        }
+    }
+}
+
+/// The configured further MCP servers as each harness declares a stdio
+/// server: Claude gives one its whole environment, so its entry names no
+/// variable; Codex gives one only a few of its own and those its entry
+/// forwards by name (`env_vars`).
+trait DescribesConfiguredMcpServers {
+    fn claude_entries(&self) -> BTreeMap<String, serde_json::Value>;
+    fn codex_entries(&self) -> BTreeMap<String, serde_json::Value>;
+}
+
+impl DescribesConfiguredMcpServers for [McpServer] {
+    fn claude_entries(&self) -> BTreeMap<String, serde_json::Value> {
+        self.iter()
+            .map(|server| {
+                (
+                    server.mcp_server_name.0.clone(),
+                    serde_json::json!({
+                        "type": "stdio",
+                        "command": server.mcp_server_command.0,
+                        "args": server.mcp_server_arguments.0,
+                    }),
+                )
+            })
+            .collect()
+    }
+
+    fn codex_entries(&self) -> BTreeMap<String, serde_json::Value> {
+        self.iter()
+            .map(|server| {
+                (
+                    format!("mcp_servers.{}", server.mcp_server_name.0),
+                    serde_json::json!({
+                        "command": server.mcp_server_command.0,
+                        "args": server.mcp_server_arguments.0,
+                        "env_vars": server.mcp_server_environment.0,
+                    }),
+                )
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone)]
@@ -59,7 +129,7 @@ impl NamesMcpServers for LaunchSockets {
                     )
                 })
                 .collect(),
-            None => vec![("flow".into(), legacy)],
+            None => vec![(FLOW_MCP_SERVER_NAME.into(), legacy)],
         };
         Ok(Some(McpServers {
             executable: executable.clone(),
@@ -103,15 +173,40 @@ pub(crate) trait DeclaresClaudeMcpServers {
 }
 
 impl DeclaresClaudeMcpServers for LaunchSockets {
+    /// Every configured further server, then Flow's own, which stand over
+    /// a further one of the same name; none while there is neither.
     fn claude_mcp_config(&self, legacy_socket: &Path) -> io::Result<Option<serde_json::Value>> {
-        let Some(servers) = self.mcp_servers(McpSocket::Fixed(legacy_socket.to_owned()))? else {
-            return Ok(None);
-        };
-        let mut entries = servers.stdio_configs()?;
-        for entry in entries.values_mut() {
-            entry["type"] = "stdio".into();
+        let mut entries = self.configured_mcp.claude_entries();
+        if let Some(servers) = self.mcp_servers(McpSocket::Fixed(legacy_socket.to_owned()))? {
+            for (name, mut entry) in servers.stdio_configs()? {
+                entry["type"] = "stdio".into();
+                entries.insert(name, entry);
+            }
         }
-        Ok(Some(serde_json::json!({ "mcpServers": entries })))
+        Ok((!entries.is_empty()).then(|| serde_json::json!({ "mcpServers": entries })))
+    }
+}
+
+pub(crate) trait DeclaresCodexStartConfig {
+    /// What a Codex thread starts with: every configured further server,
+    /// then Flow's own servers and the shell environment the binding
+    /// declares, which stand over a further server of the same name.
+    fn codex_start_config(
+        &self,
+        binding: Option<&CodexSocketBinding>,
+    ) -> io::Result<CodexStartConfig>;
+}
+
+impl DeclaresCodexStartConfig for LaunchSockets {
+    fn codex_start_config(
+        &self,
+        binding: Option<&CodexSocketBinding>,
+    ) -> io::Result<CodexStartConfig> {
+        let mut entries = self.configured_mcp.codex_entries();
+        if let Some(binding) = binding {
+            entries.extend(binding.start_config()?.0);
+        }
+        Ok(CodexStartConfig(entries))
     }
 }
 
@@ -484,6 +579,9 @@ pub(crate) trait DeclaresCodexSocketBinding {
     /// app-server runs the thread's commands, and the thread has no FlowId
     /// yet, so its shell `flow` finds its link through the binding.
     fn start_config(&self) -> io::Result<CodexStartConfig>;
+    /// The name Flow's own server stands under: the first of its servers,
+    /// the one a fixed pair names Current.
+    fn flow_server_name(&self) -> Option<&str>;
     /// Writes the binding and keeps the file; its path is the file's.
     fn bind(self, native: &str, flow_id: &FlowId) -> io::Result<PathBuf>;
 }
@@ -515,6 +613,10 @@ impl DeclaresCodexSocketBinding for CodexSocketBinding {
             text(&self.directory)?.into(),
         );
         Ok(CodexStartConfig(entries))
+    }
+
+    fn flow_server_name(&self) -> Option<&str> {
+        self.servers.entries.first().map(|(name, _)| name.as_str())
     }
 
     fn bind(mut self, native: &str, flow_id: &FlowId) -> io::Result<PathBuf> {
@@ -800,6 +902,7 @@ mod tests {
             directory: Some(root.path().to_owned()),
             mcp: Some(root.path().join("flow-mcp")),
             fixed_mcp: None,
+            configured_mcp: Vec::new(),
         };
         let binding = links.prepare_codex_binding().unwrap().unwrap();
         let configs = binding.start_config().unwrap();
@@ -825,6 +928,165 @@ mod tests {
         );
     }
 
+    /// A further server as the Communication MCP is declared: its command
+    /// absolute, one argument holding spaces and guillemets, and the two
+    /// variables Codex forwards by name.
+    fn communication() -> McpServer {
+        McpServer {
+            mcp_server_name: meta_signal_flow::McpServerName("communication".into()),
+            mcp_server_command: meta_signal_flow::McpServerCommand(
+                "/opt/communication/bin/communication-mcp".into(),
+            ),
+            mcp_server_arguments: meta_signal_flow::McpServerArguments(vec![
+                "{ communication «Hand the living something.» «One datom, e.g. Communicate.{ { Code Communication } «A» «B» }» }".into(),
+            ]),
+            mcp_server_environment: meta_signal_flow::McpServerEnvironment(vec![
+                "XDG_CONFIG_HOME".into(),
+                "XDG_RUNTIME_DIR".into(),
+            ]),
+        }
+    }
+
+    #[test]
+    fn a_further_server_with_a_relative_command_or_flows_own_name_is_faulted() {
+        assert_eq!(communication().mcp_server_fault(), None);
+        let relative = McpServer {
+            mcp_server_command: meta_signal_flow::McpServerCommand("bin/communication-mcp".into()),
+            ..communication()
+        };
+        assert_eq!(
+            relative.mcp_server_fault(),
+            Some(McpServerFault::CommandNotAbsolute)
+        );
+        let flows = McpServer {
+            mcp_server_name: meta_signal_flow::McpServerName(FLOW_MCP_SERVER_NAME.into()),
+            ..communication()
+        };
+        assert_eq!(flows.mcp_server_fault(), Some(McpServerFault::NameIsFlows));
+    }
+
+    /// A Codex thread's start configuration holds Flow's own server, bound,
+    /// and every configured further server under its own key, with its
+    /// command, its arguments whole and the variables it forwards; the
+    /// further server sorts before Flow's and is not Flow's.
+    #[test]
+    fn a_codex_thread_starts_with_flows_server_and_every_configured_one() {
+        let root = tempfile::tempdir().unwrap();
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            mcp: Some(root.path().join("flow-mcp")),
+            fixed_mcp: None,
+            configured_mcp: vec![communication()],
+        };
+        let binding = links.prepare_codex_binding().unwrap().unwrap();
+        assert_eq!(binding.flow_server_name(), Some(FLOW_MCP_SERVER_NAME));
+        let configs = links.codex_start_config(Some(&binding)).unwrap().0;
+        assert_eq!(
+            configs["mcp_servers.communication"],
+            serde_json::json!({
+                "command": "/opt/communication/bin/communication-mcp",
+                "args": [communication().mcp_server_arguments.0[0]],
+                "env_vars": ["XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"],
+            })
+        );
+        let flow = &configs["mcp_servers.flow"];
+        assert_eq!(
+            flow["command"],
+            root.path().join("flow-mcp").to_str().unwrap()
+        );
+        assert_eq!(flow["args"][0], "--socket-links");
+        assert!(flow["env"]["FLOW_MCP_CODEX_BINDINGS"].is_string());
+        assert_eq!(
+            configs
+                .keys()
+                .filter(|key| key.starts_with("mcp_servers."))
+                .collect::<Vec<_>>(),
+            ["mcp_servers.communication", "mcp_servers.flow"]
+        );
+        // A thread given no flow tool is given the further servers alone.
+        let toolless = LaunchSockets {
+            mcp: None,
+            ..links.clone()
+        };
+        assert!(toolless.prepare_codex_binding().unwrap().is_none());
+        assert_eq!(
+            toolless
+                .codex_start_config(None)
+                .unwrap()
+                .0
+                .keys()
+                .collect::<Vec<_>>(),
+            ["mcp_servers.communication"]
+        );
+    }
+
+    /// Flow's own servers stand over a further server of the same name: a
+    /// fixed pair's names are the place's, not the configuration's.
+    #[test]
+    fn flows_own_servers_stand_over_a_further_server_of_their_name() {
+        let root = tempfile::tempdir().unwrap();
+        let shadowed = McpServer {
+            mcp_server_name: meta_signal_flow::McpServerName("flow-next".into()),
+            ..communication()
+        };
+        let links = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            mcp: Some(root.path().join("flow-mcp")),
+            fixed_mcp: Some(root.path().fixed_mcp_fixture()),
+            configured_mcp: vec![communication(), shadowed],
+        };
+        let binding = links.prepare_codex_binding().unwrap().unwrap();
+        assert_eq!(binding.flow_server_name(), Some("flow"));
+        let configs = links.codex_start_config(Some(&binding)).unwrap().0;
+        assert_eq!(
+            configs["mcp_servers.flow-next"]["args"],
+            serde_json::json!([root.path().join("next.sock")])
+        );
+        assert!(configs.contains_key("mcp_servers.communication"));
+        let claude = links
+            .claude_mcp_config(&root.path().join("legacy.sock"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            claude["mcpServers"]["flow-next"]["command"],
+            root.path().join("flow-mcp").to_str().unwrap()
+        );
+        assert_eq!(
+            claude["mcpServers"]["communication"],
+            serde_json::json!({
+                "type": "stdio",
+                "command": "/opt/communication/bin/communication-mcp",
+                "args": [communication().mcp_server_arguments.0[0]],
+            })
+        );
+        // With no flow tool and no further server there is no MCP config;
+        // a further server alone is one.
+        let bare = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            ..LaunchSockets::default()
+        };
+        assert_eq!(
+            bare.claude_mcp_config(&root.path().join("legacy.sock"))
+                .unwrap(),
+            None
+        );
+        let further = LaunchSockets {
+            configured_mcp: vec![communication()],
+            ..bare
+        };
+        assert_eq!(
+            further
+                .claude_mcp_config(&root.path().join("legacy.sock"))
+                .unwrap()
+                .unwrap()["mcpServers"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .collect::<Vec<_>>(),
+            ["communication"]
+        );
+    }
+
     #[test]
     fn the_start_sweep_takes_away_only_unheld_links_to_this_nexus_and_their_bindings() {
         let root = tempfile::tempdir().unwrap();
@@ -832,6 +1094,7 @@ mod tests {
             directory: Some(root.path().to_owned()),
             mcp: Some(root.path().join("flow-mcp")),
             fixed_mcp: None,
+            configured_mcp: Vec::new(),
         };
         let ordinary = root.path().join("flow.sock");
         let _listener = UnixListener::bind(&ordinary).unwrap();
@@ -896,6 +1159,7 @@ mod tests {
             directory: Some(root.path().to_owned()),
             mcp: Some(root.path().join("flow-mcp")),
             fixed_mcp: None,
+            configured_mcp: Vec::new(),
         };
         let ordinary = root.path().join("flow.sock");
         let _listener = UnixListener::bind(&ordinary).unwrap();

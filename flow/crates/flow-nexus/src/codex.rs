@@ -3731,6 +3731,7 @@ mod tests {
             directory: Some(workspace.path().to_owned()),
             mcp: Some(executable.clone()),
             fixed_mcp: Some(workspace.path().fixed_mcp_fixture()),
+            configured_mcp: Vec::new(),
         }
         .prepare_codex_binding()
         .unwrap()

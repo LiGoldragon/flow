@@ -571,6 +571,7 @@ mod tests {
                 meta_signal_flow::LineBound(50),
             ),
             configured_workspace_trusts: meta_signal_flow::ConfiguredWorkspaceTrusts(vec![]),
+            configured_mcp_servers: meta_signal_flow::ConfiguredMcpServers(vec![]),
         };
         let printed = Output::Configuration(snapshot)
             .datomize(vec![])

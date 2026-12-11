@@ -3411,6 +3411,7 @@ fn a_reap_does_not_close_the_exact_predecessor_registered_elsewhere() {
         directory: Some(links.path().to_owned()),
         mcp: None,
         fixed_mcp: None,
+        configured_mcp: Vec::new(),
     };
     let id = signal_flow::FlowId(PREDECESSOR.into());
     let link = sockets.publish_link(&id, &local).unwrap();
@@ -3468,6 +3469,7 @@ fn a_reap_closes_the_predecessor_whose_link_reaches_this_nexus_through_an_alias(
         directory: Some(links.path().to_owned()),
         mcp: None,
         fixed_mcp: None,
+        configured_mcp: Vec::new(),
     };
     let id = signal_flow::FlowId(PREDECESSOR.into());
     // The visitor's link names the old Nexus's socket path, as the old

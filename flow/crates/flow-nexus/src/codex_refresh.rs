@@ -20,7 +20,8 @@ use crate::codex::{
 };
 use crate::performing::{ComposesLaunchSockets, GivesCodexFlowClients, LeavesOutCodexFeatures};
 use crate::socket_link::{
-    CodexSocketBinding, DeclaresCodexSocketBinding, LinksOrdinarySocket, NamesShellSocket,
+    CodexSocketBinding, DeclaresCodexSocketBinding, DeclaresCodexStartConfig, LinksOrdinarySocket,
+    NamesShellSocket,
 };
 use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
 use meta_signal_flow::{RestartFailure, RestartRecord};
@@ -61,25 +62,23 @@ pub(crate) struct ExpectedServer {
 }
 
 pub(crate) trait NamesExpectedServer {
-    /// The first MCP server the configuration gives, with its binding;
-    /// none when it gives the thread no flow tool.
-    fn expected_server(&self) -> Option<ExpectedServer>;
+    /// The flow-mcp the configuration gives under `name`, Flow's own
+    /// server's, with its binding; none when it gives the thread none
+    /// there. A further server stands under its own name, so whatever name
+    /// sorts before Flow's is never taken for it.
+    fn expected_server(&self, name: &str) -> Option<ExpectedServer>;
 }
 
 impl NamesExpectedServer for CodexThreadConfiguration {
-    fn expected_server(&self) -> Option<ExpectedServer> {
-        self.0
-            .iter()
-            .filter(|(key, _)| key.starts_with("mcp_servers."))
-            .find_map(|(_, server)| {
-                Some(ExpectedServer {
-                    command: PathBuf::from(server.get("command")?.as_str()?),
-                    binding: server
-                        .pointer(&format!("/env/{BINDING_VARIABLE}"))?
-                        .as_str()?
-                        .to_owned(),
-                })
-            })
+    fn expected_server(&self, name: &str) -> Option<ExpectedServer> {
+        let server = self.0.get(&format!("mcp_servers.{name}"))?;
+        Some(ExpectedServer {
+            command: PathBuf::from(server.get("command")?.as_str()?),
+            binding: server
+                .pointer(&format!("/env/{BINDING_VARIABLE}"))?
+                .as_str()?
+                .to_owned(),
+        })
     }
 }
 
@@ -169,12 +168,9 @@ impl RefreshesCodexThread for RunningNexus {
         let binding = sockets
             .prepare_codex_binding()
             .map_err(|error| refused(format!("BindingRefused: {error}")))?;
-        let start = binding
-            .as_ref()
-            .map(|binding| binding.start_config())
-            .transpose()
-            .map_err(|error| refused(format!("BindingRefused: {error}")))?
-            .unwrap_or_default();
+        let start = sockets
+            .codex_start_config(binding.as_ref())
+            .map_err(|error| refused(format!("BindingRefused: {error}")))?;
         let shell_socket = sockets.shell_socket(&record.flow_id, &self.herdr.ordinary_socket);
         let configuration = adapter.thread_configuration(launch, start).named(
             flow_id,
@@ -200,6 +196,11 @@ impl RefreshesCodexThread for RunningNexus {
             binding,
         } = refresh;
         let thread = record.native_session_id.0.as_str();
+        // Flow's own server is looked up by the name its binding gives it;
+        // a thread given no flow tool has none.
+        let flow_server = binding
+            .as_ref()
+            .and_then(|binding| binding.flow_server_name().map(str::to_owned));
         if let Some(binding) = binding {
             binding
                 .bind(thread, &record.flow_id)
@@ -214,7 +215,7 @@ impl RefreshesCodexThread for RunningNexus {
                 .replace_codex_thread_configuration(thread, &configuration)
                 .map_err(|_| refused("StoreRefused".into()))?;
         }
-        let expected = configuration.expected_server();
+        let expected = flow_server.and_then(|name| configuration.expected_server(&name));
         let patience = adapter.timeout / COLD_RESUMES;
         for _ in 0..COLD_RESUMES {
             adapter

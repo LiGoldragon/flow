@@ -691,6 +691,38 @@ pub enum WorkspaceTrustDeclarationFault {
     ValueNotJson,
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct McpServerName(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct McpServerCommand(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct McpServerArguments(pub alloc::vec::Vec<alloc::string::String>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct McpServerEnvironment(pub alloc::vec::Vec<alloc::string::String>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct McpServer {
+    pub mcp_server_name: McpServerName,
+    pub mcp_server_command: McpServerCommand,
+    pub mcp_server_arguments: McpServerArguments,
+    pub mcp_server_environment: McpServerEnvironment,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum McpServerFault {
+    CommandNotAbsolute,
+    NameIsFlows,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct HeartbeatPeriodSeconds(pub i64);
@@ -784,6 +816,7 @@ pub enum ConfigurationChange {
     Amend(Amend_Data),
     ReadinessLines(LineBound),
     WorkspaceTrust(WorkspaceTrust),
+    McpServer(McpServer),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -795,6 +828,7 @@ pub enum Removal {
     Harness(flow_ethos::HarnessName),
     Permaflow(flow_ethos::Faculty),
     WorkspaceTrust(signal_flow::HarnessKind),
+    McpServer(McpServerName),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -954,6 +988,10 @@ pub struct ConfiguredWorkspaceTrusts(pub alloc::vec::Vec<WorkspaceTrust>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredMcpServers(pub alloc::vec::Vec<McpServer>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfigurationSnapshot {
     pub configured_nexus: ConfiguredNexus,
     pub configured_models: ConfiguredModels,
@@ -982,6 +1020,7 @@ pub struct ConfigurationSnapshot {
     pub configured_ancestry_limit: ConfiguredAncestryLimit,
     pub configured_readiness_lines: ConfiguredReadinessLines,
     pub configured_workspace_trusts: ConfiguredWorkspaceTrusts,
+    pub configured_mcp_servers: ConfiguredMcpServers,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1056,6 +1095,7 @@ pub enum ConfigureRefusal {
     ReadinessLinesRefused,
     FacultyActing(flow_ethos::Faculty),
     WorkspaceTrustRefused(WorkspaceTrustDeclarationFault),
+    McpServerRefused(McpServerFault),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

@@ -722,6 +722,23 @@ Signal
   ; TrustRootNotOnce, a key path that names TrustRoot other than once;
   ; ValueNotJson, a value that is not JSON text.
   WorkspaceTrustDeclarationFault.[ FileNotPlaced TrustRootNotOnce ValueNotJson ]
+  ; A further MCP server every thread is given beside Flow's own, at its
+  ; start and at every launch after: its name, the key it stands under in the
+  ; thread's MCP configuration (Claude names its tools
+  ; mcp__<name>__<tool>); its command, an absolute path; its arguments, in
+  ; order; and its environment, the names of the variables passed through to
+  ; it. Claude gives an MCP server its whole environment, so the names add
+  ; nothing there; Codex gives one only a few variables of its own (HOME,
+  ; PATH, TMPDIR among them), and passes the named ones through from the
+  ; environment of the app-server that starts it.
+  McpServerName.String
+  McpServerCommand.String
+  McpServerArguments.⟦ String ⟧
+  McpServerEnvironment.⟦ String ⟧
+  McpServer.{ McpServerName McpServerCommand McpServerArguments McpServerEnvironment }
+  ; Why an McpServer is refused: CommandNotAbsolute, a command that is not
+  ; an absolute path; NameIsFlows, the name Flow's own MCP server has.
+  McpServerFault.[ CommandNotAbsolute NameIsFlows ]
   HeartbeatPeriodSeconds.Integer
   HeartbeatRecipients.⟦ Faculty ⟧
   HeartbeatConfig.{ HeartbeatPeriodSeconds HeartbeatRecipients }
@@ -775,14 +792,18 @@ Signal
                          ReadinessLines.LineBound
                          ; One harness's workspace trust, whole, added or
                          ; replaced; Remove takes one away. Its HarnessKind keys it.
-                         WorkspaceTrust ]
+                         WorkspaceTrust
+                         ; One further MCP server, whole, added or replaced;
+                         ; Remove takes one away. Its McpServerName keys it.
+                         McpServer ]
   ; One declaration taken away, by its key.
   Removal.[ HarnessProfile.HarnessKind
             Refresh.ModelName
             ContextWarning.ModelName
             Harness.HarnessName
             Permaflow.Faculty
-            WorkspaceTrust.HarnessKind ]
+            WorkspaceTrust.HarnessKind
+            McpServer.McpServerName ]
   ; Every faculty, the roles and domains added while the Nexus runs, and
   ; the Codex server of a faculty that names none.
   FacultyDirectory.{ Directory.⟦ FacultyDirectoryEntry ⟧
@@ -797,7 +818,7 @@ Signal
   DeclaredNameDiffers.{ DeclaredName.Faculty HeldName.Faculty }
   ; A plain Send is never an Escape: only an Interrupt is HardAbrupt.
   PlainPriority.[ MiddleAbrupt Soft ]
-  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Faculty> ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedFaculties.⟦ Faculty ⟧ ConfiguredPresentationFaculties.⟦ Faculty ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound ConfiguredWorkspaceTrusts.⟦ WorkspaceTrust ⟧ }
+  ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ ConfiguredHandoverPolicies.HandoverPoliciesConfiguration ConfiguredHandoverArchive.HandoverArchiveConfiguration ConfiguredHandoverCount.HandoverCountConfiguration ConfiguredPublicationDeadline.Duration ConfiguredSendServers.⟦ ConfigureSendServer ⟧ ConfiguredMetaflows.⟦ ConfigureMetaflow ⟧ ConfiguredHarnessFlags.⟦ ConfigureHarnessFlags ⟧ ConfiguredInvestigation.Option<Faculty> ConfiguredHeartbeat.Option<HeartbeatConfig> ConfiguredProtectedFaculties.⟦ Faculty ⟧ ConfiguredPresentationFaculties.⟦ Faculty ⟧ ConfiguredCounters.ConfigureCounters ConfiguredRequestIdDraws.DrawBound ConfiguredAnnouncementTries.TryBound ConfiguredHarnessHook.HarnessHookConfiguration ConfiguredContextWarningPolicies.⟦ ContextWarningPolicy ⟧ ConfiguredHarnessHookEvents.⟦ HarnessHookEvent ⟧ SuccessorRecoveryText ConfiguredEndedTurnRetention.TurnRetentionBound ConfiguredModelEfforts.⟦ ModelEffort ⟧ ConfiguredWaits.⟦ StepWait ⟧ ConfiguredAncestryLimit.AncestorBound ConfiguredReadinessLines.LineBound ConfiguredWorkspaceTrusts.⟦ WorkspaceTrust ⟧ ConfiguredMcpServers.⟦ McpServer ⟧ }
   IdempotencyKey.String
   CreditId.String
   CreditSelection.[ Next
@@ -807,7 +828,7 @@ Signal
   HandoverConfigurationRefusal.[ InvalidWarningShareLeft InvalidEveryMinutes InvalidHandoverCount NegativeHandoverCount InvalidPublicationDeadline DuplicatePolicy DuplicateArchive StoreRefused ]
   ; A Rename is refused FacultyActing, naming the faculty, while an
   ; effect is under way at the name it leaves or the name it takes.
-  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Faculty NameTaken.Faculty NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers VariantFixed.VariantName UnknownPermaflow.Faculty ReadinessLinesRefused FacultyActing.Faculty WorkspaceTrustRefused.WorkspaceTrustDeclarationFault ]
+  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Faculty NameTaken.Faculty NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers VariantFixed.VariantName UnknownPermaflow.Faculty ReadinessLinesRefused FacultyActing.Faculty WorkspaceTrustRefused.WorkspaceTrustDeclarationFault McpServerRefused.McpServerFault ]
   ResetRejection.[ AdapterUnavailable ProtocolRefused ]
   FlowRegistrationRejection.[ StoreRefused UnknownOrUnclaimedIdentity ConflictingBinding ]
   ProcessId.Integer

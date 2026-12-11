@@ -92,7 +92,7 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance"
         );
         for bound in [0, 64] {
-            let text = format!("{{ {preceding} {bound} [] [] 64 50 [] }}");
+            let text = format!("{{ {preceding} {bound} [] [] 64 50 [] [] }}");
             let snapshot = Potential::<ConfigurationSnapshot>::from(text)
                 .actualize(&mut budget())
                 .unwrap();

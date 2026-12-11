@@ -1,6 +1,7 @@
 //! A harness's workspace trust is one value on the meta socket: declared
 //! whole by Configure.WorkspaceTrust, taken away by Remove.WorkspaceTrust,
-//! refused WorkspaceTrustRefused, and shown last in the snapshot.
+//! refused WorkspaceTrustRefused, and shown in the snapshot after the readiness
+//! lines.
 
 use meta_signal_flow::{
     ConfigurationChange, ConfigureRefusal, HarnessKind, Input, Output, Removal, TrustFileLocation,
@@ -131,7 +132,7 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50"
         );
         let text = format!(
-            "{{ {preceding} [ {{ Claude UnderHome.«.claude.json» [ Key.«projects» TrustRoot Key.«hasTrustDialogAccepted» ] «true» RepositoryMainCheckout }} ] }}"
+            "{{ {preceding} [ {{ Claude UnderHome.«.claude.json» [ Key.«projects» TrustRoot Key.«hasTrustDialogAccepted» ] «true» RepositoryMainCheckout }} ] [] }}"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())

@@ -5244,6 +5244,7 @@ printf 'cccccc\n'
             directory: Some(links.path().to_owned()),
             mcp: None,
             fixed_mcp: None,
+            configured_mcp: Vec::new(),
         };
         let link = link_settings.publish_link(&id, &before_target).unwrap();
         let observe = || ObservedRegistration {
@@ -7263,6 +7264,7 @@ printf 'cccccc\n'
             directory: Some(links.path().to_owned()),
             mcp: None,
             fixed_mcp: None,
+            configured_mcp: Vec::new(),
         };
         old.nexus
             .store
@@ -7343,6 +7345,7 @@ printf 'cccccc\n'
             directory: Some(links.path().to_owned()),
             mcp: None,
             fixed_mcp: None,
+            configured_mcp: Vec::new(),
         };
         let faculty = "registerVisitor".fixture_faculty();
         declared_assignment_fixture(&visitor, &[(faculty.clone(), Model::Sol)]);
@@ -7440,6 +7443,7 @@ printf 'cccccc\n'
                 directory: Some(links.path().to_owned()),
                 mcp: None,
                 fixed_mcp: None,
+                configured_mcp: Vec::new(),
             };
             let faculty = "withdrawVisitor".fixture_faculty();
             declare_bound_faculty(&receiving, &faculty);
@@ -7670,6 +7674,7 @@ printf 'cccccc\n'
                 directory: Some(links.path().to_owned()),
                 mcp: None,
                 fixed_mcp: None,
+                configured_mcp: Vec::new(),
             };
             let faculty = "registerVisitor".fixture_faculty();
             declare_bound_faculty(&nexus, &faculty);

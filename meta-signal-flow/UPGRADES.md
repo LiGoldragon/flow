@@ -1,3 +1,29 @@
+## 0.143.0: further MCP servers are configuration
+
+Every thread can be given further MCP servers beside Flow's own. Appended
+only: no variant, field or type is removed or moved.
+
+- `McpServer.{ McpServerName McpServerCommand McpServerArguments
+  McpServerEnvironment }`: the server's name, the key it stands under in a
+  thread's MCP configuration; its command, an absolute path; its arguments,
+  in order; and the names of the environment variables it is given from the
+  thread's environment, which Codex forwards (`env_vars`) and Claude, which
+  gives a server its whole environment, does not read. Each field is its own
+  type: `McpServerName.String`, `McpServerCommand.String`,
+  `McpServerArguments.⟦ String ⟧`, `McpServerEnvironment.⟦ String ⟧`.
+- `ConfigurationChange` appends `McpServer`, one server whole, added or
+  replaced under its name; `Removal` appends `McpServer.McpServerName`.
+- `ConfigureRefusal` appends `McpServerRefused.McpServerFault`, with
+  `McpServerFault.[ CommandNotAbsolute NameIsFlows ]`: a command that is not
+  an absolute path, or the name Flow's own server has (`flow`).
+- `ConfigurationSnapshot` appends `ConfiguredMcpServers.⟦ McpServer ⟧`, in
+  the order of their names, empty until one is configured: a snapshot's text
+  gains a final vector.
+
+The contract's text changes, so its greeting changes, and with it the tagged
+meta entrance's, which fingerprints this text: use matched callers (flow-meta
+and flow-meta-mcp). The ordinary contract is unchanged.
+
 ## 0.142.0: the faculty name replaces the address
 
 A flow is reached by its faculty name, `{ Role Domain }`, alone. The
@@ -32,12 +58,12 @@ callers. The Nexus greets this contract alone; no earlier contract is kept.
   `ConfiguredProtectedAddresses` to `ConfiguredProtectedFaculties`;
   `FlowBindingRefusalReason.AddressOwnerLive` and `AddressOwnerUnknown` to
   `FacultyOwnerLive` and `FacultyOwnerUnknown`.
-- Where the faculty-named twin already stood, the renamed variant takes the
-  suffix `Faculty`: `DeliverAtAddress` to `DeliverFaculty`,
-  `DeliveredAtAddress` to `DeliveredFaculty`, `PermaflowAtAddress` to
-  `PermaflowFaculty` (in `ConfigurationChange` and in `Removal`),
-  `AmendAtAddress` to `AmendFaculty`, and `UnknownPermaflowAtAddress` to
-  `UnknownPermaflowFaculty`.
+- Where a faculty-named twin already stood, the address variant is removed
+  and the twin takes its place: `DeliverAtAddress` (use `Deliver.Faculty`),
+  `DeliveredAtAddress`, `PermaflowAtAddress` in `ConfigurationChange` and in
+  `Removal` (use `Permaflow`), `AmendAtAddress` (use `Amend`), and
+  `UnknownPermaflowAtAddress` (use `UnknownPermaflow`). (Corrected in 0.143.0:
+  this entry first named them as renamed with the suffix `Faculty`.)
 - signal-flow 0.92.0 no longer has `VisibleSender` or `VisibleNativeInput`.
   `Letter` and the legacy queue evidence carry the library's `MessageSender`
   (`{ Design System }`, `Flow`, `Unbound` or `Unknown`; the former

@@ -84,6 +84,7 @@ impl ConfiguresSocketLinks for FlowStore {
     }
 
     fn launch_sockets(&self) -> Result<LaunchSockets, StoreError> {
+        use super::mcp_servers::ReadsMcpServers;
         use crate::socket_link::{NamesFlowTool, NexusExecutable};
         let settings = self.stored_socket_links()?;
         Ok(LaunchSockets {
@@ -94,6 +95,9 @@ impl ConfiguresSocketLinks for FlowStore {
                 .ordinary_mcp
                 .and_then(|_| NexusExecutable.flow_tool()),
             fixed_mcp: None,
+            // The further servers stand apart from OrdinaryMcp: a thread is
+            // given them with or without a flow tool.
+            configured_mcp: self.configured_mcp_servers()?,
         })
     }
 

@@ -4318,6 +4318,7 @@ esac
             directory: Some(root.path().to_owned()),
             mcp: Some(executable.clone()),
             fixed_mcp: Some(root.path().fixed_mcp_fixture()),
+            configured_mcp: Vec::new(),
         };
         let pane = adapter.create_launch_pane(&launch).unwrap();
         adapter
@@ -4358,6 +4359,83 @@ esac
             "export FLOW_SOCKET='{}'",
             root.path().join("123456.sock").display()
         )));
+    }
+
+    /// A Claude thread is given every configured further MCP server in the
+    /// one `--mcp-config` that names Flow's own, at its start and at its
+    /// resume, each argument whole.
+    #[test]
+    fn a_claude_start_and_resume_give_flow_and_the_configured_servers_in_one_mcp_config() {
+        use super::{ResumesHarness, StartsConfiguredNativeHerdrHarness};
+        use crate::herdr::reservation::ChoosesNativeSession;
+        use crate::socket_link::LaunchSockets;
+        let launch = launch(HarnessKind::Claude);
+        let session = HerdrCli::default()
+            .with_ordinary_socket(Path::new("/fixture/run/flow-next/flow/flow.sock"))
+            .reserved_native_session_id(&launch)
+            .unwrap();
+        let (root, adapter) = fixture_herdr(
+            "claude",
+            &session,
+            &session.replace('-', ""),
+            &launch.launch_agent_name(),
+        );
+        let executable = root.path().join("flow-mcp");
+        let argument = "{ communication «Hand the living something.» «One datom, e.g. Communicate.{ { Code Communication } «A» «B» }» }";
+        let sockets = LaunchSockets {
+            directory: Some(root.path().to_owned()),
+            mcp: Some(executable.clone()),
+            fixed_mcp: None,
+            configured_mcp: vec![meta_signal_flow::McpServer {
+                mcp_server_name: meta_signal_flow::McpServerName("communication".into()),
+                mcp_server_command: meta_signal_flow::McpServerCommand(
+                    "/opt/communication/bin/communication-mcp".into(),
+                ),
+                mcp_server_arguments: meta_signal_flow::McpServerArguments(vec![argument.into()]),
+                mcp_server_environment: meta_signal_flow::McpServerEnvironment(vec![
+                    "XDG_CONFIG_HOME".into(),
+                    "XDG_RUNTIME_DIR".into(),
+                ]),
+            }],
+        };
+        let pane = adapter.create_launch_pane(&launch).unwrap();
+        adapter
+            .start_configured_native_harness(&launch, &pane, Some("123456"), &sockets, &[])
+            .unwrap();
+        adapter
+            .resume_configured_harness(&launch, &pane, "123456", &session, &sockets, &[])
+            .unwrap();
+        let calls = fs::read_to_string(root.path().join("calls")).unwrap();
+        let starts = calls
+            .lines()
+            .filter(|line| line.contains("agent start"))
+            .collect::<Vec<_>>();
+        assert_eq!(starts.len(), 2, "{calls}");
+        assert!(starts[0].contains(&format!(" --session-id {session} ")));
+        assert!(starts[1].contains(&format!(" --resume {session} ")));
+        let expected = serde_json::json!({ "mcpServers": {
+            "communication": {
+                "type": "stdio",
+                "command": "/opt/communication/bin/communication-mcp",
+                "args": [argument],
+            },
+            "flow": {
+                "type": "stdio",
+                "command": executable,
+                "args": [root.path().join("123456.sock")],
+            },
+        }});
+        for start in starts {
+            // The fake records the words joined by spaces; the config is
+            // the first JSON value after its flag, whatever follows it.
+            let config =
+                serde_json::Deserializer::from_str(start.split_once(" --mcp-config ").unwrap().1)
+                    .into_iter::<serde_json::Value>()
+                    .next()
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(config, expected);
+        }
     }
 
     #[test]

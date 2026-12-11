@@ -315,3 +315,70 @@ fn the_responder_waits_off_the_thread_while_its_restart_record_stands() {
         .unwrap();
     assert!(!responders.wanted(&world.fixture.nexus).contains_key(THREAD));
 }
+
+/// A further MCP server whose name sorts before Flow's own is never taken
+/// for flow-mcp: the restart gives the thread both, finds flow-mcp by its
+/// name and proves it running.
+#[test]
+fn a_restart_finds_flow_mcp_by_its_name_beside_a_server_that_sorts_before_it() {
+    use crate::codex_refresh::NamesExpectedServer as _;
+    use crate::store::ManagesMetaflowState as _;
+    let world = World::new();
+    let communication = meta_signal_flow::McpServer {
+        mcp_server_name: meta_signal_flow::McpServerName("communication".into()),
+        mcp_server_command: meta_signal_flow::McpServerCommand(
+            "/opt/communication/bin/communication-mcp".into(),
+        ),
+        mcp_server_arguments: meta_signal_flow::McpServerArguments(vec![
+            "{ communication «Hand the living something.» «One datom.» }".into(),
+        ]),
+        mcp_server_environment: meta_signal_flow::McpServerEnvironment(vec![
+            "XDG_CONFIG_HOME".into(),
+            "XDG_RUNTIME_DIR".into(),
+        ]),
+    };
+    world
+        .fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::McpServer(
+            communication,
+        ))
+        .unwrap();
+
+    let (result, resume) = applied(&world, true);
+    assert_eq!(result, Ok(()));
+
+    let fresh = world.stored().expect("the thread holds a row");
+    assert_eq!(
+        fresh
+            .0
+            .keys()
+            .filter(|key| key.starts_with("mcp_servers."))
+            .collect::<Vec<_>>(),
+        ["mcp_servers.communication", "mcp_servers.flow"]
+    );
+    assert_eq!(
+        entry(&fresh, "mcp_servers.communication"),
+        serde_json::json!({
+            "command": "/opt/communication/bin/communication-mcp",
+            "args": ["{ communication «Hand the living something.» «One datom.» }"],
+            "env_vars": ["XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"],
+        })
+    );
+    assert_eq!(
+        resume["params"]["config"],
+        serde_json::Value::Object(fresh.0.clone())
+    );
+    let expected = fresh
+        .expected_server(crate::socket_link::FLOW_MCP_SERVER_NAME)
+        .expect("flow-mcp is found by its name");
+    assert_eq!(expected.command, world.clients.join("flow-mcp"));
+    assert_eq!(
+        expected.binding,
+        entry(&fresh, "mcp_servers.flow")["env"]["FLOW_MCP_CODEX_BINDINGS"]
+            .as_str()
+            .unwrap()
+    );
+    assert_eq!(fresh.expected_server("communication"), None);
+}

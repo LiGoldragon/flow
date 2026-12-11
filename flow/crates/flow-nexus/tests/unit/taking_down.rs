@@ -1416,6 +1416,7 @@ fn a_start_at_an_address_held_elsewhere_is_refused_with_that_cause() {
         directory: Some(links.path().to_owned()),
         mcp: None,
         fixed_mcp: None,
+        configured_mcp: Vec::new(),
     }
     .publish_link(&signal_flow::FlowId(predecessor.into()), &other)
     .unwrap();

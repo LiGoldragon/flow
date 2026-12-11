@@ -1,3 +1,47 @@
+# Flow 0.98.1: further MCP servers beside Flow's own
+
+Flow hands every thread the further MCP servers its configuration names,
+beside its own flow-mcp, so a server such as the Communication MCP reaches a
+thread with no shell. A new meta setting, `McpServer` (meta-signal-flow
+0.143.0), declares one server whole: its name, its command (an absolute
+path), its arguments, and the names of the environment variables it is given
+from the thread's environment. The servers are a family of their own, keyed
+by name and empty by default: a Configure of a name held replaces that
+server, `Remove.McpServer.<name>` takes it away, and the snapshot shows them
+last, as `ConfiguredMcpServers`. A command that is not absolute is refused
+`McpServerRefused.CommandNotAbsolute`, and the name Flow's own server has,
+`flow`, `McpServerRefused.NameIsFlows`.
+
+Every launch composes the servers as they are configured then: a start, a
+wake, a refresh, a replacement and a Restart, a Claude spawn and a Claude
+resume. Claude is given them in the same `--mcp-config` object as `flow`,
+under `--strict-mcp-config` still, as `{ "type": "stdio", "command",
+"args" }`. Codex is given them in the thread's app-server configuration, as
+`mcp_servers.<name>` with `command`, `args` and `env_vars`, the variables
+named. Codex starts an MCP server with a cleared environment: only HOME,
+LOGNAME, PATH, SHELL, USER, LANG, LC_ALL, TERM, TMPDIR and TZ from the
+app-server's own environment, and the names `env_vars` lists (codex-rs
+`rmcp-client/src/utils.rs`, 0.171.0 and 0.174.0). Claude gives a server its
+whole environment and reads no names. A thread given no flow tool
+(OrdinaryMcp unset) is given the further servers alone. Flow's own servers
+stand over a further one of the same name, as a fixed pair's place-given
+names can be. A running thread gets the servers at its next launch or
+Restart; a Codex thread attached on resume keeps the configuration it
+started, or was last restarted, with.
+
+A Codex Restart finds its flow-mcp by the name Flow gave it, where it took
+the first `mcp_servers` entry: a further server whose name sorts before
+`flow` is never taken for it.
+
+No Matrix format change: a 0.98.0 Matrix opens with the family empty, and
+nothing is upgraded. The ordinary contracts are unchanged, so every running
+thread's hook, CLI and flow-mcp keeps greeting; the meta greeting changes,
+so flow-meta and flow-meta-mcp must be this build's.
+
+For the Communication MCP (Communication Nexus 0.2.1), which finds its Nexus
+from `XDG_CONFIG_HOME` and `XDG_RUNTIME_DIR`:
+`Configure.McpServer.{ communication /home/li/.nix-profile/bin/communication-mcp [ «{ communication «Hand the living something through the Communication Nexus: it is posted to him on Matrix as a thread of its own, and his reply comes back to the named faculty as a Living.» «One Communication Nexus Input datom, e.g. Communicate.{ { Code Communication } «The reset rule» «Is it ready to ship?» }» }» ] [ XDG_CONFIG_HOME XDG_RUNTIME_DIR ] }`.
+
 # Flow 0.98.0: a flow is named by its faculty; request tracking is gone
 
 A flow is reached by its faculty name, `{ Role Domain }`, alone. The

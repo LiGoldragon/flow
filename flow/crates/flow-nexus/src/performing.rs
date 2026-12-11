@@ -453,7 +453,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                 // it is idle; its first turn is started at Submit, once the
                 // pane is bound.
                 use crate::socket_link::{
-                    DeclaresCodexSocketBinding, LinksOrdinarySocket, RemembersLaunchLeftovers,
+                    DeclaresCodexSocketBinding, DeclaresCodexStartConfig, LinksOrdinarySocket,
+                    RemembersLaunchLeftovers,
                 };
                 let sockets = match self.launch_sockets_now() {
                     Ok(sockets) => sockets,
@@ -501,8 +502,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                             let refused = |error: std::io::Error|
                                 crate::codex::CodexAdapterUnavailable::Protocol(error.to_string());
                             let mut binding = sockets.prepare_codex_binding().map_err(refused)?;
-                            let start = binding.as_ref().map(|binding| binding.start_config())
-                                .transpose().map_err(refused)?.unwrap_or_default();
+                            let start = sockets.codex_start_config(binding.as_ref()).map_err(refused)?;
                             use crate::codex::ComposesCodexThreadConfiguration;
                             let configuration = adapter.thread_configuration(&composed_launch, start);
                             adapter.open_thread_with_progress(

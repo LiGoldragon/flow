@@ -135,11 +135,12 @@ fn successor_closes_an_immutable_snapshot_and_starts_with_unknown_touch() {
         .close_handover_for_successor(&address, "pred01", "succ01")
         .unwrap();
     let closed = store.handover_memory(&address).unwrap().unwrap();
-    assert_eq!(closed.section_vector, vec![section("one", "d", "before")]);
+    // The successor starts with none of its predecessor's sections.
+    assert!(closed.section_vector.is_empty());
     assert_eq!(closed.touch_option, None);
     assert_eq!(
         closed.closed_handover_vector[0].section_vector,
-        closed.section_vector
+        vec![section("one", "d", "before")]
     );
     store
         .keep_handover(
@@ -153,6 +154,65 @@ fn successor_closes_an_immutable_snapshot_and_starts_with_unknown_touch() {
     assert_eq!(
         changed.closed_handover_vector[0].section_vector,
         vec![section("one", "d", "before")]
+    );
+}
+
+#[test]
+fn a_successor_starts_with_no_section_and_each_closed_generation_is_its_flow_s_alone() {
+    let fixture = NexusFixture::new();
+    let address = address("handoverEachAlone");
+    let store = &fixture.nexus.store;
+    let writer = seat_writer(store, &address, "gen1");
+    store
+        .keep_handover_for_flow(&writer, section("first", "d", "one"), Touch::Unknown)
+        .unwrap();
+    store
+        .keep_handover_for_flow(&writer, section("second", "d", "two"), Touch::Unknown)
+        .unwrap();
+    store
+        .close_handover_for_successor(&address, "gen1", "gen2")
+        .unwrap();
+    // The successor's live handover starts empty; its predecessor's is its
+    // own, whole.
+    let row = store.handover_memory(&address).unwrap().unwrap();
+    assert!(row.section_vector.is_empty());
+    assert_eq!(
+        row.flow_id_option.as_ref().map(|value| value.0.as_str()),
+        Some("gen2")
+    );
+    assert!(store.handover(&address).unwrap().is_empty());
+    let first = vec![section("first", "d", "one"), section("second", "d", "two")];
+    assert_eq!(
+        store.handover_for_flow(&address, "gen1").unwrap(),
+        Some(first.clone())
+    );
+    assert_eq!(
+        store.handover_for_flow(&address, "gen2").unwrap(),
+        Some(Vec::new())
+    );
+    // What the successor keeps is its handover alone at the next closing.
+    let writer = seat_writer(store, &address, "gen2");
+    store
+        .keep_handover_for_flow(&writer, section("third", "d", "three"), Touch::Unknown)
+        .unwrap();
+    store
+        .close_handover_for_successor(&address, "gen2", "gen3")
+        .unwrap();
+    let row = store.handover_memory(&address).unwrap().unwrap();
+    assert_eq!(row.closed_handover_vector.len(), 2);
+    assert_eq!(row.closed_handover_vector[0].section_vector, first);
+    assert_eq!(
+        row.closed_handover_vector[1].section_vector,
+        vec![section("third", "d", "three")]
+    );
+    assert!(row.section_vector.is_empty());
+    assert_eq!(
+        store.handover_for_flow(&address, "gen1").unwrap(),
+        Some(first)
+    );
+    assert_eq!(
+        store.handover_for_flow(&address, "gen2").unwrap(),
+        Some(vec![section("third", "d", "three")])
     );
 }
 
@@ -216,7 +276,11 @@ fn closed_generation_reopens_and_retry_keeps_one_snapshot() {
         Some("succ")
     );
     assert_eq!(row.touch_option, None);
-    assert_eq!(row.section_vector, vec![section("old", "d", "body")]);
+    assert!(row.section_vector.is_empty());
+    assert_eq!(
+        row.closed_handover_vector[0].section_vector,
+        vec![section("old", "d", "body")]
+    );
 }
 
 #[test]
@@ -342,9 +406,13 @@ fn exact_retirement_identity_preserves_new_live_and_closed_rows() {
         Output::RetirementChanged(RetirementChange::GenerationRemoved(_))
     ));
     let row = store.handover_memory(&address).unwrap().unwrap();
-    assert_eq!(row.section_vector, vec![section("live", "d", "new")]);
+    assert!(row.section_vector.is_empty());
     assert_eq!(row.closed_handover_vector.len(), 1);
     assert_eq!(row.closed_handover_vector[0].predecessor.0, "succ");
+    assert_eq!(
+        row.closed_handover_vector[0].section_vector,
+        vec![section("live", "d", "new")]
+    );
 }
 
 #[test]

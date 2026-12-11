@@ -970,17 +970,18 @@ impl ClosesHandovers for FlowStore {
         if owner == successor || owner.is_empty() {
             return Ok(nothing(gate));
         }
-        let sections = row.section_vector.clone();
+        // The closed generation keeps what its flow kept, and the successor
+        // starts with none of it: each flow's handover is its own alone.
+        let sections = std::mem::take(&mut row.section_vector);
         let touch = row.touch_option.take();
         let closed = ClosedHandover {
             handover_generation: row.handover_generation,
             predecessor: crate::generated::memory::Predecessor(owner),
             successor: signal_flow::Successor(flow_ethos::FlowId(successor.into())),
-            section_vector: sections.clone(),
+            section_vector: sections,
             touch_option: touch,
         };
         row.closed_handover_vector.push(closed.clone());
-        row.section_vector = sections;
         row.touch_option = None;
         row.flow_id_option = Some(flow_ethos::FlowId(successor.into()));
         row.handover_generation.0 += 1;

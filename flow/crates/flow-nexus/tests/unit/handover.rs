@@ -104,6 +104,12 @@ fn refused_for(predecessor: &str, fault: HandoverFault) -> CompositionRefusal {
     })
 }
 
+/// Remembering the predecessor alone: a launch holds its predecessor's
+/// handover when it remembers at least one predecessor.
+fn remembering_one() -> signal_flow::Remembering {
+    signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1))
+}
+
 /// An explicit Start after the old seat ended. Any old queued request stays
 /// separate from the supplied first instruction.
 fn explicitly_started(left: Left<'_>, past: Vec<&str>) -> (NexusFixture, FreshWorld, Output) {
@@ -113,6 +119,7 @@ fn explicitly_started(left: Left<'_>, past: Vec<&str>) -> (NexusFixture, FreshWo
     leave(fixture.directory.path(), "abc123", left);
     profile.launch_request_id = signal_flow::LaunchRequestId("handover-explicit-start".into());
     profile.flow_id_option = past.last().map(|id| signal_flow::FlowId((*id).into()));
+    profile.remembering = remembering_one();
     profile.instruction_prompt = signal_flow::InstructionPrompt("The explicit instruction.".into());
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
@@ -388,9 +395,10 @@ fn a_refresh_whose_handover_cannot_be_read_keeps_its_predecessor() {
 #[test]
 fn composition_does_not_resolve_an_invalid_predecessor_path() {
     let fixture = NexusFixture::new();
-    let profile = fixture
+    let mut profile = fixture
         .staged_launch("invalid-predecessor", Some("../abc123"))
         .profile;
+    profile.remembering = remembering_one();
     assert_eq!(
         fixture.nexus.perform(Operation::Compose(profile)),
         Outcome::Failed(Failed_Data::CompositionRefused(refused_for(
@@ -470,6 +478,7 @@ fn composed(
         .staged_launch("handover-compose", predecessor)
         .profile;
     profile.model_name = flow_ethos::ModelName(model_name.into());
+    profile.remembering = remembering_one();
     change(&mut profile);
     match fixture.nexus.perform(Operation::Compose(profile)) {
         Outcome::Composed(launch) => launch,
@@ -977,7 +986,7 @@ fn memory_source_reads_only_the_last_closed_generation_whatever_the_root() {
     );
     assert_eq!(
         source.handover(&at, "def456", root_a.path()),
-        Handover::Text("## old\nd\none\n\n## new\nd\ntwo".into())
+        Handover::Text("## new\nd\ntwo".into())
     );
     assert_eq!(
         source.handover(&at, "missing", root_a.path()),

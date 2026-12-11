@@ -384,80 +384,153 @@ impl ReadsEmergencyPredecessor for LaunchComposer {
 }
 
 trait ReadsHandover {
-    fn handover_text(
+    fn handovers(
         &self,
         profile: &LaunchProfile,
+        remembered: &crate::generated::starter::RememberedFlows,
         launch_root: HandoverRoot<'_>,
         recovery: Option<&crate::generated::memory::EmergencyRefreshWithoutHandover_Data>,
-    ) -> Result<Option<String>, CompositionError>;
+    ) -> Result<Vec<String>, CompositionError>;
 }
 
 impl ReadsHandover for LaunchComposer {
-    /// The text of a successor's handover, placed after the brief in its
-    /// first prompt: what the source yields for the launch's predecessor.
-    /// None for a launch with no predecessor, for one composed with no
-    /// root, and when the source holds none. A handover the source could
-    /// not read whole, or a root that could not be resolved, refuses the
-    /// launch `HandoverUnreadable`, naming the predecessor and the fault.
-    fn handover_text(
+    /// The handovers placed after the brief in a successor's first prompt,
+    /// each whole, as its source yields it, oldest first and the
+    /// predecessor's last. A launch remembering its predecessors to a depth
+    /// holds that many: its predecessor's, then those of the flows it
+    /// remembers before it. A launch naming the flows it remembers holds its
+    /// predecessor's alone. None for a launch with no predecessor, for one
+    /// composed with no root, and where the source holds none. A handover
+    /// the source could not read whole, or a root that could not be
+    /// resolved, refuses the launch `HandoverUnreadable`, naming the flow
+    /// whose handover it is and the fault.
+    fn handovers(
         &self,
         profile: &LaunchProfile,
+        remembered: &crate::generated::starter::RememberedFlows,
         launch_root: HandoverRoot<'_>,
         recovery: Option<&crate::generated::memory::EmergencyRefreshWithoutHandover_Data>,
-    ) -> Result<Option<String>, CompositionError> {
+    ) -> Result<Vec<String>, CompositionError> {
         if let HandoverRoot::Frozen(crystals) = launch_root {
             if profile.flow_id_option.is_some() {
                 return Err(ContextRefusal::PayloadMismatch.into());
             }
-            return Ok((!crystals.is_empty()).then(|| crystals.to_owned()));
+            return Ok(if crystals.is_empty() {
+                Vec::new()
+            } else {
+                vec![crystals.to_owned()]
+            });
         }
         let Some(predecessor) = profile
             .flow_id_option
             .as_ref()
             .map(|value| value.0.as_str())
         else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
-        let refused = |fault| CompositionError::HandoverUnreadable {
-            predecessor: predecessor.to_owned(),
+        let refused = |flow: &str, fault| CompositionError::HandoverUnreadable {
+            predecessor: flow.to_owned(),
             fault,
         };
         let launch_root = match launch_root {
-            HandoverRoot::Unread | HandoverRoot::Frozen(_) => return Ok(None),
+            HandoverRoot::Unread | HandoverRoot::Frozen(_) => return Ok(Vec::new()),
             HandoverRoot::At(root) => root,
             HandoverRoot::Unresolved if self.handover.requires_launch_root() => {
-                return Err(refused(HandoverFault::RootUnresolved));
+                return Err(refused(predecessor, HandoverFault::RootUnresolved));
             }
             HandoverRoot::Unresolved => Path::new(""),
         };
-        match self
-            .handover
-            .handover(&profile.faculty, predecessor, launch_root)
-        {
-            Handover::Text(text) => Ok(Some(text)),
-            Handover::Absent => {
-                match recovery {
-                    None => Ok(None),
-                    Some(provenance) => {
-                        let text =
-                            self.successor_recovery
-                                .successor_recovery_text()
-                                .map_err(|error| CompositionError::RecoveryUnavailable {
-                                    faculty: profile.faculty.clone(),
-                                    predecessor: signal_flow::FlowId(predecessor.to_owned()),
-                                    reason: error.to_string(),
-                                })?;
-                        let cause = crate::generated::memory::SuccessionCause::EmergencyRefreshWithoutHandover(provenance.clone());
-                        Ok(Some(format!(
-                            "{}\n\n{}",
-                            text.0,
-                            cause.datomize(Vec::new()).protosize().compact()
-                        )))
+        let mut handovers = Vec::new();
+        for flow in profile.handover_flows(predecessor, remembered) {
+            match self.handover.handover(&profile.faculty, flow, launch_root) {
+                Handover::Text(text) => handovers.push(text),
+                Handover::Absent if flow == predecessor => {
+                    if let Some(provenance) = recovery {
+                        handovers.push(self.recovered(profile, predecessor, provenance)?);
                     }
                 }
+                Handover::Absent => {}
+                Handover::Unreadable(fault) => return Err(refused(flow, fault)),
             }
-            Handover::Unreadable(fault) => Err(refused(fault)),
         }
+        Ok(handovers)
+    }
+}
+
+/// What a successor whose predecessor left no handover is given in its
+/// place: the recovery text and the cause of its succession.
+trait RecoversSuccessor {
+    fn recovered(
+        &self,
+        profile: &LaunchProfile,
+        predecessor: &str,
+        provenance: &crate::generated::memory::EmergencyRefreshWithoutHandover_Data,
+    ) -> Result<String, CompositionError>;
+}
+
+impl RecoversSuccessor for LaunchComposer {
+    fn recovered(
+        &self,
+        profile: &LaunchProfile,
+        predecessor: &str,
+        provenance: &crate::generated::memory::EmergencyRefreshWithoutHandover_Data,
+    ) -> Result<String, CompositionError> {
+        let text = self
+            .successor_recovery
+            .successor_recovery_text()
+            .map_err(|error| CompositionError::RecoveryUnavailable {
+                faculty: profile.faculty.clone(),
+                predecessor: signal_flow::FlowId(predecessor.to_owned()),
+                reason: error.to_string(),
+            })?;
+        let cause = crate::generated::memory::SuccessionCause::EmergencyRefreshWithoutHandover(
+            provenance.clone(),
+        );
+        Ok(format!(
+            "{}\n\n{}",
+            text.0,
+            cause.datomize(Vec::new()).protosize().compact()
+        ))
+    }
+}
+
+/// The flows whose handovers a launch with a predecessor holds, oldest
+/// first and the predecessor last: as many as its depth of remembering,
+/// the predecessor and the remembered flows before it; the predecessor
+/// alone when the launch names the flows it remembers.
+trait NamesHandoverFlows {
+    fn handover_flows<'a>(
+        &'a self,
+        predecessor: &'a str,
+        remembered: &'a crate::generated::starter::RememberedFlows,
+    ) -> Vec<&'a str>;
+}
+
+impl NamesHandoverFlows for LaunchProfile {
+    fn handover_flows<'a>(
+        &'a self,
+        predecessor: &'a str,
+        remembered: &'a crate::generated::starter::RememberedFlows,
+    ) -> Vec<&'a str> {
+        let depth = match &self.remembering {
+            signal_flow::Remembering::Custom(_) => 1,
+            signal_flow::Remembering::Predecessors(depth) => {
+                usize::try_from(depth.0).unwrap_or_default()
+            }
+        };
+        if depth == 0 {
+            return Vec::new();
+        }
+        let mut flows: Vec<&str> = remembered
+            .0
+            .iter()
+            .map(|flow| flow.0.as_str())
+            .filter(|flow| *flow != predecessor)
+            .collect();
+        let older = flows.len().saturating_sub(depth - 1);
+        let mut flows = flows.split_off(older);
+        flows.push(predecessor);
+        flows
     }
 }
 
@@ -966,15 +1039,20 @@ impl ComposesInRoot for LaunchComposer {
             // instruction remains the first user message; an empty one does
             // not create a context-only startup turn.
             let system_prompt = self.launch_system_prompt(&harnessed, &verified, &segments)?;
-            let handover = if brief.is_empty() && recovery.is_none() && !frozen_start {
-                None
+            let handovers = if brief.is_empty() && recovery.is_none() && !frozen_start {
+                Vec::new()
             } else {
-                self.handover_text(&harnessed.launch_profile, launch_root, recovery.as_ref())?
+                self.handovers(
+                    &harnessed.launch_profile,
+                    &harnessed.remembered_flows,
+                    launch_root,
+                    recovery.as_ref(),
+                )?
             };
-            let brief = match &handover {
-                Some(handover) => vec![brief].placed_last(handover).concat(),
-                None => brief,
-            };
+            let brief = handovers
+                .iter()
+                .fold(vec![brief], |pieces, handover| pieces.placed_last(handover))
+                .concat();
             let parts = if brief.is_empty() {
                 Vec::new()
             } else {
@@ -996,7 +1074,7 @@ impl ComposesInRoot for LaunchComposer {
         // another, so the start is one model call.
         let system_prompt =
             self.launch_system_prompt(&harnessed, &verified, Vec::<String>::new())?;
-        // The handover follows the brief, the last piece of the message.
+        // The handovers follow the brief, the last pieces of the message.
         // A Codex launch heading is not by itself a reason to open a turn.
         // Frozen crystals still reach an otherwise context-free Start whole.
         let mut pieces = if frozen_start
@@ -1008,10 +1086,13 @@ impl ComposesInRoot for LaunchComposer {
         } else {
             segments.joined_with(&brief)
         };
-        if let Some(handover) =
-            &self.handover_text(&harnessed.launch_profile, launch_root, recovery.as_ref())?
-        {
-            pieces = pieces.placed_last(handover);
+        for handover in self.handovers(
+            &harnessed.launch_profile,
+            &harnessed.remembered_flows,
+            launch_root,
+            recovery.as_ref(),
+        )? {
+            pieces = pieces.placed_last(&handover);
         }
         let body = pieces.concat();
         let parts = if frozen_start && body.is_empty() {
@@ -2569,6 +2650,166 @@ pub(crate) mod tests {
         let mut composer = fixture_composer();
         composer.successor_recovery = recovery;
         composer.with_handover_source(Arc::new(RecoveryHandoverFixture { value: handover }))
+    }
+
+    /// A handover source holding one handover per flow, as the store does.
+    #[derive(Debug)]
+    struct PerFlowHandoverFixture(Vec<(&'static str, Handover)>);
+    impl YieldsHandover for PerFlowHandoverFixture {
+        fn handover(&self, _faculty: &Faculty, predecessor: &str, _root: &Path) -> Handover {
+            self.0
+                .iter()
+                .find(|(flow, _)| *flow == predecessor)
+                .map(|(_, handover)| handover.clone())
+                .unwrap_or(Handover::Absent)
+        }
+    }
+
+    const OLDEST_FLOW: &str = "0ld001";
+    const OLDER_FLOW: &str = "0ld002";
+
+    /// A launch whose predecessor is the fixture's, remembering as given,
+    /// with the older flows it remembers, composed through both
+    /// compositions; each yields the body of its first prompt.
+    fn handover_bodies(
+        remembering: Remembering,
+        handovers: Vec<(&'static str, Handover)>,
+    ) -> Vec<Result<String, CompositionError>> {
+        let mut profile = fixture_profile();
+        profile.remembering = remembering;
+        let predecessor = profile.flow_id_option.clone().unwrap();
+        let remembered = crate::generated::starter::RememberedFlows(vec![
+            flow_ethos::FlowId(OLDEST_FLOW.into()),
+            flow_ethos::FlowId(OLDER_FLOW.into()),
+            predecessor,
+        ]);
+        // A simplified flow is given a brief, which it takes with the
+        // handovers as its first message.
+        let mut simplified = profile.clone();
+        simplified.flow_kind = signal_flow::FlowKind::Simplified;
+        [profile, simplified]
+            .into_iter()
+            .map(|launch| {
+                let composer = fixture_composer()
+                    .with_handover_source(Arc::new(PerFlowHandoverFixture(handovers.clone())));
+                composer
+                    .compose_in_root(
+                        HarnessedProfile {
+                            remembered_flows: remembered.clone(),
+                            harness_kind: HarnessKind::Claude,
+                            launch_profile: launch,
+                        },
+                        Vec::<LeaveOut>::new(),
+                        HandoverRoot::At(Path::new("/fixture")),
+                    )
+                    .map(|composed| composed.first_prompt_payload.first_prompt_body.0)
+            })
+            .collect()
+    }
+
+    fn three_handovers() -> Vec<(&'static str, Handover)> {
+        vec![
+            (OLDEST_FLOW, Handover::Text("Oldest flow handover.".into())),
+            (OLDER_FLOW, Handover::Text("Older flow handover.".into())),
+            ("1b8ac0", Handover::Text("Predecessor handover.".into())),
+        ]
+    }
+
+    fn predecessors(depth: i64) -> Remembering {
+        Remembering::Predecessors(signal_flow::RememberingDepth(depth))
+    }
+
+    #[test]
+    fn depth_one_holds_the_predecessors_handover_alone() {
+        for body in handover_bodies(predecessors(1), three_handovers()) {
+            let body = body.unwrap();
+            assert!(body.contains("Predecessor handover."), "{body}");
+            assert!(!body.contains("Older flow handover."), "{body}");
+            assert!(!body.contains("Oldest flow handover."), "{body}");
+        }
+    }
+
+    #[test]
+    fn depth_two_holds_the_older_handover_then_the_predecessors_both_whole() {
+        for body in handover_bodies(predecessors(2), three_handovers()) {
+            let body = body.unwrap();
+            let older = body.find("Older flow handover.").expect("the older one");
+            let predecessor = body
+                .find("Predecessor handover.")
+                .expect("the predecessor's");
+            assert!(older < predecessor, "{body}");
+            assert_eq!(body.matches("Older flow handover.").count(), 1, "{body}");
+            assert_eq!(body.matches("Predecessor handover.").count(), 1, "{body}");
+            assert!(!body.contains("Oldest flow handover."), "{body}");
+            // The predecessor's is the last piece of the message.
+            assert!(body.trim_end().ends_with("Predecessor handover."), "{body}");
+        }
+    }
+
+    #[test]
+    fn depth_three_holds_the_remembered_handovers_oldest_first() {
+        for body in handover_bodies(predecessors(3), three_handovers()) {
+            let body = body.unwrap();
+            let oldest = body.find("Oldest flow handover.").expect("the oldest");
+            let older = body.find("Older flow handover.").expect("the older");
+            let predecessor = body.find("Predecessor handover.").expect("the predecessor");
+            assert!(oldest < older && older < predecessor, "{body}");
+        }
+    }
+
+    #[test]
+    fn depth_zero_holds_no_handover() {
+        for body in handover_bodies(predecessors(0), three_handovers()) {
+            let body = body.unwrap();
+            assert!(!body.contains("Predecessor handover."), "{body}");
+            assert!(!body.contains("Older flow handover."), "{body}");
+            assert!(!body.contains("Oldest flow handover."), "{body}");
+        }
+    }
+
+    #[test]
+    fn custom_remembering_holds_the_predecessors_handover_alone() {
+        let custom = Remembering::Custom(vec![
+            flow_ethos::FlowId(OLDEST_FLOW.into()),
+            flow_ethos::FlowId(OLDER_FLOW.into()),
+        ]);
+        for body in handover_bodies(custom, three_handovers()) {
+            let body = body.unwrap();
+            assert!(body.contains("Predecessor handover."), "{body}");
+            assert!(!body.contains("Older flow handover."), "{body}");
+            assert!(!body.contains("Oldest flow handover."), "{body}");
+        }
+    }
+
+    #[test]
+    fn an_absent_older_handover_is_skipped() {
+        let handovers = vec![
+            (OLDER_FLOW, Handover::Absent),
+            ("1b8ac0", Handover::Text("Predecessor handover.".into())),
+        ];
+        for body in handover_bodies(predecessors(2), handovers) {
+            let body = body.unwrap();
+            assert_eq!(body.matches("handover.").count(), 1, "{body}");
+            assert!(body.contains("Predecessor handover."), "{body}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_older_handover_refuses_naming_the_older_flow() {
+        let fault = signal_flow::HandoverFault::Unreadable("older bytes unreadable".into());
+        let handovers = vec![
+            (OLDER_FLOW, Handover::Unreadable(fault.clone())),
+            ("1b8ac0", Handover::Text("Predecessor handover.".into())),
+        ];
+        for body in handover_bodies(predecessors(2), handovers) {
+            assert_eq!(
+                body.unwrap_err(),
+                CompositionError::HandoverUnreadable {
+                    predecessor: OLDER_FLOW.into(),
+                    fault: fault.clone(),
+                }
+            );
+        }
     }
 
     /// Gap 1. Each identity guard refuses alone: a recorded faculty, an

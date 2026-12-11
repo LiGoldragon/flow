@@ -1,3 +1,24 @@
+# Flow 0.100.2: a start holds its predecessor's handover alone
+
+A successor's first prompt holds its predecessor's handover alone, whole,
+as text, never every section ever kept at its Address. How many handovers
+it holds is its `RememberingDepth`, one by default: remembering deeper, it
+is given the handovers of the flows it remembers before its predecessor,
+oldest first and the predecessor's last. A launch naming the flows it
+remembers (`Custom`) is given its predecessor's alone, and a depth of zero
+gives none.
+
+A flow's handover is now what it kept itself. When a generation closes,
+the closed generation keeps its flow's sections and the successor's
+generation starts empty; until now the successor's started with every
+section of the one before, so sections accumulated across generations.
+A thread writes its whole handover each generation; `Read` of an Address
+shows only what its current flow kept.
+
+The Matrix format does not change. A flow live at the upgrade still holds
+the sections it was given at its start, and its successor is given them
+once more; that flow may `Drop` the ones it did not write.
+
 # Flow 0.100.1: a new Memory's Codex endpoints list no model
 
 The default Codex endpoints a new Memory is seeded with list no model id:

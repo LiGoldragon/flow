@@ -431,7 +431,8 @@ and asks Curriculum to compose those flows' raw vision and notion records
 (`StartupSelection` names them; `StartupComposition` carries `RecordsText`
 and its digest, which Flow verifies). The records follow the USER modules in
 the first message, ahead of the brief. A wake, a refresh and an exit's
-successor remember their predecessor, `Predecessors.1`.
+successor remember their predecessors to the configured
+`RememberingDepth`, one by default.
 
 A module is placed by its kind, whichever list of the launch names it:
 spirit and intent (`spirit:…`, `intent:…`, or a legacy name before its
@@ -461,9 +462,16 @@ The first prompt is the brief, and the seat's first answer performs it. The
 brief ends asking for a presentation, as does queued work that carries the
 living's words; a message from another flow carries no such line. A
 successor of a refresh or a waking is given its predecessor's handover,
-whole, after the brief, read through one source (`handover::YieldsHandover`)
-the composer holds: the sections the predecessor kept in Memory, or, when
-it kept none, its `flows/<FlowId>/handover.md` under the launch root. After the handover, last, it is given the requests its permaflow
+whole, as text, after the brief; remembering its predecessors deeper, it is
+given as many handovers as its depth, oldest first and its predecessor's
+last, and a launch naming the flows it remembers is given its
+predecessor's alone. Each is read through one source
+(`handover::YieldsHandover`) the composer holds: the sections that flow
+kept in Memory, or, when it kept none, its `flows/<FlowId>/handover.md`
+under the launch root. A flow's handover is what it kept itself: a
+generation closes with the sections its flow kept, and the successor's
+starts empty, never holding every section ever kept at the Address. After
+the handovers, last, it is given the requests its permaflow
 still owes an answer: each Order, Question or Task a sender's delivery
 reached any flow of the Address, its id not yet closed by a Result or Done,
 oldest first, as one vector datom in the form it was delivered in, under

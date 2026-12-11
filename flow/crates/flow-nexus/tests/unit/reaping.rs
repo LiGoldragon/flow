@@ -2540,7 +2540,12 @@ fn a_pending_handover_is_taken_up_by_the_started_flows_own_handover_write() {
     let world = HandoverWorld::at(Owner::Live);
     world.launched("drop", N1, None);
     assert!(world.fixture.nexus.store.record_stopped(OWNER).unwrap());
-    assert!(matches!(world.drop_section("owned"), Output::Dropped(_)));
+    // The transfer runs, and the started flow, holding none of its
+    // predecessor's sections, has no "owned" to drop.
+    assert!(matches!(
+        world.drop_section("owned"),
+        Output::DropRefused(signal_flow::HandoverRefusal::MissingTitle)
+    ));
     assert!(world.pending().is_none());
     assert_eq!(world.generations(), vec![(OWNER.into(), N1.into())]);
     // The derived handover: C2 refused, no row; the write runs C1 first.

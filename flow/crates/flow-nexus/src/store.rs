@@ -75,6 +75,7 @@ pub(crate) mod flow_mcp_server_name;
 pub(crate) mod force_assign;
 pub(crate) mod harness_features;
 pub(crate) mod mcp_servers;
+pub(crate) mod minted_word_upgrade;
 pub(crate) mod nexus_configuration;
 pub(crate) mod opened_thread;
 pub(crate) mod ordered_replacement;
@@ -207,7 +208,7 @@ const META_INVESTIGATION_CONFIGURATION_TABLE_NAME: TableName =
     TableName::new("flow_nexus_meta_investigation_configuration");
 const META_INVESTIGATION_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-investigation-configuration";
 const META_INVESTIGATION_CONFIGURATION_SCHEMA: &str =
-    "flow-nexus-meta-investigation-configuration-v3";
+    "flow-nexus-meta-investigation-configuration-v4";
 const META_REQUEST_POLICY_CONFIGURATION_TABLE_NAME: TableName =
     TableName::new("flow_nexus_meta_request_policy_configuration");
 const META_REQUEST_POLICY_CONFIGURATION_FAMILY: &str =
@@ -220,17 +221,17 @@ const META_HARNESS_FLAGS_CONFIGURATION_TABLE_NAME: TableName =
     TableName::new("flow_nexus_meta_harness_flags_configuration");
 const META_HARNESS_FLAGS_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-harness-flags-configuration";
 const META_HARNESS_FLAGS_CONFIGURATION_SCHEMA: &str =
-    "flow-nexus-meta-harness-flags-configuration-v3";
+    "flow-nexus-meta-harness-flags-configuration-v4";
 const META_HEARTBEAT_CONFIGURATION_TABLE_NAME: TableName =
     TableName::new("flow_nexus_meta_heartbeat_configuration");
 const META_HEARTBEAT_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-heartbeat-configuration";
-const META_HEARTBEAT_CONFIGURATION_SCHEMA: &str = "flow-nexus-meta-heartbeat-configuration-v3";
+const META_HEARTBEAT_CONFIGURATION_SCHEMA: &str = "flow-nexus-meta-heartbeat-configuration-v4";
 const META_PROTECTED_FACULTY_CONFIGURATION_TABLE_NAME: TableName =
     TableName::new("flow_nexus_meta_protected_address_configuration");
 const META_PROTECTED_FACULTY_CONFIGURATION_FAMILY: &str =
     "flow-nexus-meta-protected-address-configuration";
 const META_PROTECTED_FACULTY_CONFIGURATION_SCHEMA: &str =
-    "flow-nexus-meta-protected-address-configuration-v2";
+    "flow-nexus-meta-protected-address-configuration-v3";
 /// Added in 0.98.0: the faculties that receive the configured presentation
 /// prompt, one row per faculty. A store written before holds none, and is
 /// opened with the family empty: no faculty receives it.
@@ -241,7 +242,7 @@ const META_PRESENTATION_FACULTY_CONFIGURATION_TABLE_NAME: TableName =
 const META_PRESENTATION_FACULTY_CONFIGURATION_FAMILY: &str =
     "flow-nexus-meta-presentation-faculty-configuration";
 const META_PRESENTATION_FACULTY_CONFIGURATION_SCHEMA: &str =
-    "flow-nexus-meta-presentation-faculty-configuration-v1";
+    "flow-nexus-meta-presentation-faculty-configuration-v2";
 /// The families 0.53.1 added. A store 0.53.0 wrote holds every other
 /// family and none of these; it is opened, and each is registered empty.
 const ADDED_IN_0531: &[&str] = &["flow_nexus_meta_protected_address_configuration"];
@@ -338,7 +339,7 @@ const OPTIONAL_DELIVER_CALL_TABLE: &str = "flow_nexus_deliver_calls";
 const OPTIONAL_REQUEST_POLICY_TABLE: &str = "flow_nexus_meta_request_policy_configuration";
 const HEARTBEAT_STANDING_TABLE_NAME: TableName = TableName::new("flow_nexus_heartbeat_standings");
 const HEARTBEAT_STANDING_FAMILY: &str = "flow-nexus-heartbeat-standing";
-const HEARTBEAT_STANDING_SCHEMA: &str = "flow-nexus-heartbeat-standing-v3";
+const HEARTBEAT_STANDING_SCHEMA: &str = "flow-nexus-heartbeat-standing-v4";
 /// The leave-out family 0.55.0 retires: a store 0.54.7 wrote holds it, and
 /// after its upgrade still holds it, empty and read by nothing; a new store
 /// never has it.
@@ -824,11 +825,11 @@ impl EngineRecord for StoredMetaflow {
 
 impl MemoryDefinition for StoredMetaflow {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(10)
+        MemoryVersion::new(11)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-metaflow-v10")
+        SchemaHash::for_label("flow-nexus-metaflow-v11")
     }
 }
 
@@ -855,11 +856,11 @@ impl EngineRecord for StoredMetaflowProcess {
 
 impl MemoryDefinition for StoredMetaflowProcess {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-metaflow-process-v3")
+        SchemaHash::for_label("flow-nexus-metaflow-process-v4")
     }
 }
 
@@ -871,11 +872,11 @@ impl EngineRecord for StoredMetaflowLock {
 
 impl MemoryDefinition for StoredMetaflowLock {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-metaflow-lock-v3")
+        SchemaHash::for_label("flow-nexus-metaflow-lock-v4")
     }
 }
 
@@ -938,7 +939,7 @@ impl EngineRecord for StoredMetaInvestigationConfiguration {
 
 impl MemoryDefinition for StoredMetaInvestigationConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -1000,7 +1001,7 @@ impl EngineRecord for StoredMetaHarnessFlagsConfiguration {
 
 impl MemoryDefinition for StoredMetaHarnessFlagsConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -1030,7 +1031,7 @@ impl EngineRecord for StoredMetaHeartbeatConfiguration {
 
 impl MemoryDefinition for StoredMetaHeartbeatConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -1257,7 +1258,7 @@ impl EngineRecord for StoredMetaProtectedFacultyConfiguration {
 
 impl MemoryDefinition for StoredMetaProtectedFacultyConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -1273,7 +1274,7 @@ impl EngineRecord for StoredMetaPresentationFacultyConfiguration {
 
 impl MemoryDefinition for StoredMetaPresentationFacultyConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -1327,7 +1328,7 @@ impl EngineRecord for StoredHeartbeatStanding {
 
 impl MemoryDefinition for StoredHeartbeatStanding {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(HEARTBEAT_STANDING_SCHEMA)
@@ -1504,11 +1505,11 @@ impl EngineRecord for StoredLaunchAttempt {
 
 impl MemoryDefinition for StoredLaunchAttempt {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(7)
+        MemoryVersion::new(8)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-launch-attempt-v7")
+        SchemaHash::for_label("flow-nexus-launch-attempt-v8")
     }
 }
 
@@ -1761,11 +1762,11 @@ impl EngineRecord for StoredLaunchOutcome {
 
 impl MemoryDefinition for StoredLaunchOutcome {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(14)
+        MemoryVersion::new(15)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-launch-outcome-v14")
+        SchemaHash::for_label("flow-nexus-launch-outcome-v15")
     }
 }
 
@@ -1928,6 +1929,8 @@ pub enum StoreError {
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
     #[error("0.98 faculty-key Memory upgrade failed: {0}")]
     FacultyKeyUpgrade(String),
+    #[error("capitalized faculty word upgrade failed: {0}")]
+    MintedWordUpgrade(String),
     #[error("heartbeat period must be positive")]
     InvalidHeartbeatPeriod,
     #[error("store path must be an absolute file path")]
@@ -2572,14 +2575,10 @@ pub trait ConfiguresOnlyStore: Sized {
 
 impl ConfiguresOnlyStore for ConfigurationOnlyStore {
     /// Opens the same versioned store as normal startup without invoking its
-    /// seeding or settlement path. A store this Flow did not write, an
-    /// earlier Flow's among them, is refused before anything is written.
+    /// seeding or settlement path. A supported predecessor crosses to the
+    /// current Matrix format before the configured store is opened.
     fn open(path: &Path) -> Result<Self, StoreError> {
-        // A Matrix a 0.97 writer left is upgraded whole, in one commit, before
-        // anything else reads it.
-        <FlowStore as faculty_key_upgrade::UpgradesBeforeFacultyKey>::upgrade_before_faculty_key(
-            path,
-        )?;
+        <FlowStore as minted_word_upgrade::UpgradesHistoricalMemory>::upgrade_historical(path)?;
         StagedOpen::run_configuration(path, |copy| Self::open_in_place(copy).map(drop))?;
         Self::open_in_place(path)
     }
@@ -2901,8 +2900,8 @@ pub trait OpensFlowStore {
         Self: Sized;
 
     /// Opens a recognized Flow Memory store, configured or not yet, without
-    /// seeding defaults or settling prior work. A store an earlier Flow
-    /// wrote is refused, never upgraded.
+    /// seeding defaults or settling prior work. Supported predecessor
+    /// formats upgrade on open.
     fn open_configured(path: &Path) -> Result<Self, StoreError>
     where
         Self: Sized;
@@ -3136,11 +3135,7 @@ impl OpensFlowStore for FlowStore {
     /// running families on a staged copy that replaces the store only once
     /// the whole open has succeeded.
     fn open_configured(path: &Path) -> Result<Self, StoreError> {
-        // A Matrix a 0.97 writer left is upgraded whole, in one commit, before
-        // anything else reads it.
-        <FlowStore as faculty_key_upgrade::UpgradesBeforeFacultyKey>::upgrade_before_faculty_key(
-            path,
-        )?;
+        <FlowStore as minted_word_upgrade::UpgradesHistoricalMemory>::upgrade_historical(path)?;
         if !FlowStore::recognize_flow_memory(path)? {
             return Err(StoreError::NotConfigured);
         }
@@ -3542,11 +3537,7 @@ impl OpensFlowStore for FlowStore {
     }
 
     fn open_seeded(path: &Path, defaults: &DefaultConfiguration) -> Result<Self, StoreError> {
-        // A Matrix a 0.97 writer left is upgraded whole, in one commit, before
-        // anything else reads it.
-        <FlowStore as faculty_key_upgrade::UpgradesBeforeFacultyKey>::upgrade_before_faculty_key(
-            path,
-        )?;
+        <FlowStore as minted_word_upgrade::UpgradesHistoricalMemory>::upgrade_historical(path)?;
         let origin = if path.exists() {
             HookConfigurationOrigin::ExistingStore
         } else {
@@ -6795,19 +6786,19 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 family_descriptors::ROLE_FAMILY,
                 family_descriptors::ROLE_SCHEMA,
             ),
-            "flow_nexus_metaflows" => ("flow-nexus-metaflow", "flow-nexus-metaflow-v10"),
+            "flow_nexus_metaflows" => ("flow-nexus-metaflow", "flow-nexus-metaflow-v11"),
             "flow_nexus_metaflow_processes" => (
                 "flow-nexus-metaflow-process",
-                "flow-nexus-metaflow-process-v3",
+                "flow-nexus-metaflow-process-v4",
             ),
             "flow_nexus_metaflow_locks" => {
-                ("flow-nexus-metaflow-lock", "flow-nexus-metaflow-lock-v3")
+                ("flow-nexus-metaflow-lock", "flow-nexus-metaflow-lock-v4")
             }
             "flow_nexus_deliveries" => ("flow-nexus-delivery", "flow-nexus-delivery-v1"),
             "flow_nexus_pane_leases" => ("flow-nexus-pane-lease", "flow-nexus-pane-lease-v1"),
             "flow_nexus_delivery_configuration" => (
                 "flow-nexus-delivery-configuration",
-                "flow-nexus-delivery-configuration-v3",
+                "flow-nexus-delivery-configuration-v4",
             ),
             "flow_nexus_meta_nexus_configuration" => {
                 return Some((
@@ -6963,11 +6954,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ),
             "flow_nexus_simplified_reply_bindings" => (
                 "flow-nexus-simplified-reply-binding",
-                "flow-nexus-simplified-reply-binding-v3",
+                "flow-nexus-simplified-reply-binding-v4",
             ),
             "flow_nexus_logical_delivery_purposes" => (
                 "flow-nexus-logical-delivery-purpose",
-                "flow-nexus-logical-delivery-purpose-v3",
+                "flow-nexus-logical-delivery-purpose-v4",
             ),
             "flow_nexus_request_ids" => (
                 logical_delivery::REQUEST_ID_FAMILY,
@@ -7084,11 +7075,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             ),
             "flow_nexus_queue_delivery_requests" => (
                 "flow-nexus-queue-delivery-request",
-                "flow-nexus-queue-delivery-request-v10",
+                "flow-nexus-queue-delivery-request-v11",
             ),
             "flow_nexus_queue_delivery_attempts" => (
                 "flow-nexus-queue-delivery-attempt",
-                "flow-nexus-queue-delivery-attempt-v12",
+                "flow-nexus-queue-delivery-attempt-v13",
             ),
             _ => return None,
         };
@@ -7338,8 +7329,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
 
         // The writer the state names decides first: a store of another Matrix
         // format is refused as one, read-only and before any open writes, and
-        // left as it is. A store a 0.97 writer left is upgraded before this
-        // read (`faculty_key_upgrade`); every other earlier store is refused.
+        // left as it is. Supported 0.97 and 0.98 writers cross before
+        // this read (`upgrade_historical`).
         let writer = {
             let table = read
                 .open_table(FLOW_STATE_RAW_TABLE)
@@ -11319,9 +11310,11 @@ mod tests {
     fn a_store_written_before_the_mcp_server_family_opens_with_it_empty() {
         use super::mcp_servers::ReadsMcpServers as _;
         use super::socket_links::ConfiguresSocketLinks as _;
-        // The store as 0.98.0 left it: the family neither in the catalog nor
-        // held, and 0.98.0 its last writer.
         let strip = |path: &std::path::Path| {
+            // A fresh copy for each opener; both must cross real 0.98 rows.
+            // Remove only this additive family set; do not forge a writer stamp.
+            std::fs::copy(super::minted_word_upgrade::PREVIOUS_MATRIX, path)
+                .expect("the previous writer's populated fixture copies");
             let database = redb::Database::open(path).expect("store opens directly");
             let write = database.begin_write().expect("catalog transaction starts");
             {
@@ -11341,16 +11334,14 @@ mod tests {
                 .expect("the MCP server table deletes, if it was made");
             write.commit().expect("catalog commits");
             drop(database);
-            stamp_writer_version(path, |version| version.revision.0 = 0);
         };
         let fixture = StoreFixture::new();
-        fixture.configured();
-        drop(fixture.configured_store());
         let path = fixture.path();
         strip(&path);
         drop(ConfigurationOnlyStore::open(&path).expect("the configuration store opens"));
         strip(&path);
-        let store = FlowStore::open_configured(&path).expect("a 0.98.0 store opens");
+        let store = FlowStore::open_configured(&path)
+            .expect("a previous-format store without the family opens");
         assert!(
             store
                 .configured_mcp_servers()
@@ -12247,6 +12238,10 @@ mod tests {
             APP_SERVER_TIMEOUT_TABLE,
         ];
         let strip = |path: &std::path::Path| {
+            // A fresh copy for each opener; both must cross real 0.98 rows.
+            // Remove only this additive family set; do not forge a writer stamp.
+            std::fs::copy(super::minted_word_upgrade::PREVIOUS_MATRIX, path)
+                .expect("the previous writer's populated fixture copies");
             let database = redb::Database::open(path).expect("store opens raw");
             let write = database.begin_write().expect("write starts");
             {
@@ -12272,8 +12267,6 @@ mod tests {
         };
         let seeds = (ResumeBound(3), Duration(100), Duration(10_000));
         let fixture = StoreFixture::new();
-        fixture.configured();
-        drop(fixture.configured_store());
         let path = fixture.path();
 
         for catalog in [super::RUNNING_TABLES, super::CONFIGURATION_ONLY_TABLES] {
@@ -12391,6 +12384,10 @@ mod tests {
             super::flow_mcp_server_name::TABLE,
         ];
         let strip = |path: &std::path::Path| {
+            // A fresh copy for each opener; both must cross real 0.98 rows.
+            // Remove only this additive family set; do not forge a writer stamp.
+            std::fs::copy(super::minted_word_upgrade::PREVIOUS_MATRIX, path)
+                .expect("the previous writer's populated fixture copies");
             let database = redb::Database::open(path).expect("store opens raw");
             let write = database.begin_write().expect("write starts");
             {
@@ -12416,8 +12413,6 @@ mod tests {
         };
         let seeds = (ByteBound(67_108_864), McpServerName("flow".into()));
         let fixture = StoreFixture::new();
-        fixture.configured();
-        drop(fixture.configured_store());
         let path = fixture.path();
 
         for catalog in [super::RUNNING_TABLES, super::CONFIGURATION_ONLY_TABLES] {

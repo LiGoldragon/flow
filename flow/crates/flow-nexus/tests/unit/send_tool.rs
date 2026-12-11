@@ -1222,7 +1222,7 @@ fn dynamic_send_to_a_down_seat_keeps_nothing() {
         assert_eq!(response["success"], false);
         assert_eq!(
             response["contentItems"][0]["text"],
-            "Down.{ Code FlowMindSol }"
+            "Down.{ Code flowMindSol }"
         );
         assert!(store.send_call(&key).unwrap().is_none());
     }
@@ -1274,14 +1274,14 @@ fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
         51,
         "launch-a-call",
         "first launch",
-        "{ Code AlphaMindLuna }",
+        "{ Code alphaMindLuna }",
     );
     let fake_b = open(
         THREAD_B,
         52,
         "launch-b-call",
         "second launch",
-        "{ Code BetaMindLuna }",
+        "{ Code betaMindLuna }",
     );
 
     let mut fixture = NexusFixture::new();
@@ -1487,9 +1487,9 @@ fn a_malformed_call_is_refused_and_recorded() {
     );
 }
 
-/// A faculty whose role or domain is not a variant name is no name: the
-/// call is refused Malformed, and a lowercase word is never raised into
-/// the faculty it would then name. The refusal is the call's recorded
+/// A faculty whose role or domain is not a fixed word or a camel id is no
+/// name: the call is refused Malformed, and a capitalized word is never
+/// lowered into the faculty it would then name. The refusal is the call's recorded
 /// answer, and a replay is answered the same.
 #[test]
 fn a_call_to_a_faculty_that_is_no_name_is_refused_as_malformed() {
@@ -1497,10 +1497,15 @@ fn a_call_to_a_faculty_that_is_no_name_is_refused_as_malformed() {
     fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
     fixture.awake_target();
     let domain = target().fixture_word();
+    let capitalized: String = {
+        let mut letters = domain.chars();
+        let initial = letters.next().map(|initial| initial.to_ascii_uppercase());
+        initial.into_iter().chain(letters).collect()
+    };
     for (call_id, role, domain) in [
-        ("call-lower", "Code", domain.to_lowercase()),
+        ("call-capital", "Code", capitalized),
         ("call-snake", "Code", format!("{domain}_two")),
-        ("call-role", "code", domain.clone()),
+        ("call-role", "Coder", domain.clone()),
     ] {
         let mut call = tool_call(THREAD_A, call_id, "x");
         call.arguments = crate::generated::send_tool::Arguments(
@@ -1752,7 +1757,7 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
                 .any(|rollout| {
                     rollout.lines().any(|line| {
                         (line.contains("tool_call_output") || line.contains("function_call_output"))
-                            && line.contains("Down.{ Code FlowMindSol }")
+                            && line.contains("Down.{ Code flowMindSol }")
                     })
                 })
         };
@@ -1910,7 +1915,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
     assert!(
         outputs
             .iter()
-            .any(|line| line.contains("Down.{ Code FlowMindSol }")),
+            .any(|line| line.contains("Down.{ Code flowMindSol }")),
         "{outputs:?}"
     );
     let held = fixture.stored_at(&asleep_target());
@@ -2143,9 +2148,9 @@ fn a_queued_request_is_rendered_as_its_datom_in_one_vector() {
     let prompt = super::prompt_of(&queue);
     assert_eq!(
         prompt,
-        "[ Order.{ { Code AlphaMindLuna } test «Carry on.» } Notice.{ Unknown test kept } ]"
+        "[ Order.{ { Code alphaMindLuna } test «Carry on.» } Notice.{ Unknown test kept } ]"
     );
-    assert!(!prompt.contains("{ Code FlowMindSol }"));
+    assert!(!prompt.contains("{ Code flowMindSol }"));
 }
 
 /// The fixture's Codex seat 908786: its thread, and the Address its
@@ -2873,7 +2878,7 @@ fn a_codex_native_event_delivers_the_oldest_cohort_through_its_pane() {
             && typed.find("Your brief.") < typed.find("Then report."),
         "the whole Codex cohort is placed oldest first: {typed}"
     );
-    assert!(typed.contains("{ Code CorePsycheOpus }"));
+    assert!(typed.contains("{ Code corePsycheOpus }"));
     assert_eq!(fixture.seat_queue(), vec![]);
 }
 

@@ -24,7 +24,7 @@ use signal_flow::Faculty;
 pub(super) const SUCCESSOR_INTENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_successor_intents");
 pub(super) const SUCCESSOR_INTENT_FAMILY: &str = "flow-nexus-successor-intent";
-pub(super) const SUCCESSOR_INTENT_SCHEMA: &str = "flow-nexus-successor-intent-v6";
+pub(super) const SUCCESSOR_INTENT_SCHEMA: &str = "flow-nexus-successor-intent-v7";
 
 impl EngineRecord for SuccessorIntent {
     fn record_key(&self) -> RecordKey {
@@ -34,7 +34,7 @@ impl EngineRecord for SuccessorIntent {
 
 impl MemoryDefinition for SuccessorIntent {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(6)
+        MemoryVersion::new(7)
     }
 
     fn schema_hash() -> SchemaHash {

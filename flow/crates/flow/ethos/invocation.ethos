@@ -5,8 +5,8 @@
 ; session: the AncestryLimit the Nexus held when it launched the thread.
 
 Library
-[ flow_ethos:OrdinarySocketPath
-  signal_flow:Input ]
+[ :flow_ethos:OrdinarySocketPath
+  :signal_flow:Input ]
 [ Invocation.{ OrdinarySocketPath Input }
   AncestorBound.Integer
   HookConfiguration.{ OrdinarySocketPath AncestorBound } ]

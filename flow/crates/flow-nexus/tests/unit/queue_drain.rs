@@ -245,7 +245,7 @@ fn a_claude_main_end_turn_with_a_running_sidechain_drains_on_its_own_stop() {
         fixture
             .typed()
             .unwrap_or_default()
-            .contains("Order.{ { Code CorePsycheOpus } ")
+            .contains("Order.{ { Code corePsycheOpus } ")
     );
     assert_eq!(queue(&fixture), vec![], "both in one payload");
     assert_eq!(
@@ -855,8 +855,8 @@ fn waiting_prompt_shape_at_pane_submission() {
         request: Request::Notice("still here".into()),
         delivery: Delivery::Queue,
     };
-    let a = "Order.{ { Code CorePsycheOpus } aa01 «Keep {this} text.» }";
-    let b = "Notice.{ { Code OtherFieldLuna } bb02 «still here» }";
+    let a = "Order.{ { Code corePsycheOpus } aa01 «Keep {this} text.» }";
+    let b = "Notice.{ { Code otherFieldLuna } bb02 «still here» }";
     let vector = format!("[ {a} {b} ]");
     for (waiting, expected) in [
         (vec![], None),

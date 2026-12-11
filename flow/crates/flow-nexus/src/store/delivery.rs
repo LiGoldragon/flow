@@ -61,10 +61,10 @@ impl SettlesInterruptedLease for PaneLease {
 
 impl MemoryDefinition for DeliveryConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-delivery-configuration-v3")
+        SchemaHash::for_label("flow-nexus-delivery-configuration-v4")
     }
 }
 

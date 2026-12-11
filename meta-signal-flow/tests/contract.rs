@@ -1025,7 +1025,7 @@ fn leave_outs_are_the_permaflow_s_and_a_foreign_one_is_an_unknown_feature() {
 #[test]
 fn amend_changes_one_value_of_one_permaflow() {
     for text in [
-        "Configure.Amend.{ { Code FlowZero } Purpose.«Alpha after» }",
+        "Configure.Amend.{ { Code flowZero } Purpose.«Alpha after» }",
         "Configure.Amend.{ { Design System } Workspace.Some./home/li/book }",
         "Configure.Amend.{ { Design System } Workspace.None }",
         "Configure.Amend.{ { Design System } Kind.Simplified }",
@@ -1107,6 +1107,30 @@ fn amend_changes_one_value_of_one_permaflow() {
             .unwrap_or_else(|error| panic!("{text}: {error:?}"));
         assert_eq!(response, Output::ConfigureRefused(rejection));
         assert_eq!(response.datomize(vec![]).protosize().compact(), text);
+    }
+}
+
+#[test]
+fn added_faculty_words_are_lower_camel_and_capitalized_words_are_not_minted() {
+    for text in [
+        "Configure.Roles.[ research ]",
+        "Configure.Domains.[ flowZero ]",
+    ] {
+        let input = Potential::<Input>::from(text)
+            .actualize(&mut budget())
+            .unwrap_or_else(|error| panic!("{text}: {error:?}"));
+        assert_eq!(input.datomize(vec![]).protosize().compact(), text);
+    }
+    for text in [
+        "Configure.Roles.[ Design ]",
+        "Configure.Domains.[ FlowZero ]",
+    ] {
+        assert!(
+            Potential::<Input>::from(text)
+                .actualize(&mut budget())
+                .is_err(),
+            "{text} minted a capitalized word"
+        );
     }
 }
 

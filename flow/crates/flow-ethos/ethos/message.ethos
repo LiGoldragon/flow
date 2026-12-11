@@ -1,11 +1,11 @@
 ; The shared message contract (bie3-1, ruled): who sent, what was said,
 ; and the one vector a waking is. Signal, Meta-Signal and Memory import it
-; as flow_ethos::message. It is its own namespace because its names are the
+; as :flow_ethos::message. It is its own namespace because its names are the
 ; ones library.ethos still gives the shapes the store holds at its current
 ; memory versions; the store migration retires those and this file becomes
 ; the only message vocabulary.
 Library
-[ crate:[ FlowId Faculty DeliveryId Delivery ] ] ; imports, old form: the installed ethos-zero refuses the colon form :flow:ethos:[ ... ]
+[ :crate:[ FlowId Faculty DeliveryId Delivery ] ] ; imports rooted for Ethos Zero 36
 [ ; Minutes is a whole number of minutes; the wire carries a bare Integer.
   ; The Nexus owns the rule at admission: above zero, and a deadline that
   ; fits the clock, else it answers MinutesRefused. Ethos has no syntax for

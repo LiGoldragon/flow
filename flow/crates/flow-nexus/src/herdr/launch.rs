@@ -4382,7 +4382,7 @@ esac
             &launch.launch_agent_name(),
         );
         let executable = root.path().join("flow-mcp");
-        let argument = "{ communication «Hand the living something.» «One datom, e.g. Communicate.{ { Code Communication } «A» «B» }» }";
+        let argument = "{ communication «Hand the living something.» «One datom, e.g. Communicate.{ { Code communication } «A» «B» }» }";
         let sockets = LaunchSockets {
             directory: Some(root.path().to_owned()),
             mcp: Some(executable.clone()),
@@ -6198,7 +6198,7 @@ esac
         let mut launch = launch(HarnessKind::Claude);
         launch.launch_profile.faculty = flow_ethos::Faculty {
             role: flow_ethos::Role::named("Design", ()).unwrap(),
-            domain: flow_ethos::Domain::named("NexusOne", ()).unwrap(),
+            domain: flow_ethos::Domain::named("nexusOne", ()).unwrap(),
         };
         let (root, adapter, _, pane) = reserved_claude(&launch);
         adapter
@@ -6210,14 +6210,14 @@ esac
         let title = adapter
             .title_native_flow(&launch, &binding)
             .expect("a faculty's flow is titled");
-        assert_eq!(title.text(), "{ Design NexusOne }");
+        assert_eq!(title.text(), "{ Design nexusOne }");
         let calls = fs::read_to_string(root.path().join("calls")).unwrap();
-        assert!(calls.contains("{ Design NexusOne }"), "{calls}");
+        assert!(calls.contains("{ Design nexusOne }"), "{calls}");
         assert_eq!(
             fs::read_to_string(root.path().join("pane-label"))
                 .unwrap()
                 .trim_end(),
-            "{ Design NexusOne }"
+            "{ Design nexusOne }"
         );
     }
 
@@ -6507,7 +6507,7 @@ esac
         use crate::herdr::reservation::{ChoosesNativeSession, ReservesFlowIdentity};
         use flow_ethos::OpenEnum as _;
         let mut launch = launch(kind.clone());
-        launch.launch_profile.faculty.domain = flow_ethos::Domain::named("NexusTwo", ()).unwrap();
+        launch.launch_profile.faculty.domain = flow_ethos::Domain::named("nexusTwo", ()).unwrap();
         let agent_name = launch.launch_agent_name();
         let title = match kind {
             HarnessKind::Claude => {
@@ -6613,7 +6613,7 @@ esac
     fn both_harnesses_label_the_workspace_with_the_title_and_never_the_agent_name() {
         for kind in [HarnessKind::Claude, HarnessKind::Codex] {
             let (root, agent_name, title) = titled_launch(kind.clone(), "aa034fb");
-            assert_eq!(title, "{ Code NexusTwo }", "{kind:?}");
+            assert_eq!(title, "{ Code nexusTwo }", "{kind:?}");
             for label in visible_labels(&root) {
                 assert_eq!(label, title, "{kind:?}");
                 assert!(!label.contains(&agent_name), "{kind:?}");
@@ -6666,8 +6666,8 @@ esac
         for kind in [HarnessKind::Claude, HarnessKind::Codex] {
             let (first_root, first_agent, first) = titled_launch(kind.clone(), "123456");
             let (second_root, _, second) = titled_launch(kind.clone(), "abcdef");
-            assert_eq!(first, "{ Code NexusTwo }");
-            assert_eq!(second, "{ Code NexusTwo }");
+            assert_eq!(first, "{ Code nexusTwo }");
+            assert_eq!(second, "{ Code nexusTwo }");
             let first_labels = visible_labels(&first_root);
             let second_labels = visible_labels(&second_root);
             for (one, other) in first_labels.iter().zip(second_labels.iter()) {

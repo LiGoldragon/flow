@@ -19,13 +19,13 @@ use sema_engine::{
 
 pub(super) const TRANSITIONS_TABLE: &str = "flow_nexus_flow_transitions";
 pub(super) const TRANSITIONS_FAMILY: &str = "flow-nexus-flow-transitions";
-pub(super) const TRANSITIONS_SCHEMA: &str = "flow-nexus-flow-transitions-v2";
+pub(super) const TRANSITIONS_SCHEMA: &str = "flow-nexus-flow-transitions-v3";
 pub(super) const HOLD_TABLE: &str = "flow_nexus_hold";
 pub(super) const HOLD_FAMILY: &str = "flow-nexus-hold";
 pub(super) const HOLD_SCHEMA: &str = "flow-nexus-hold-v1";
 pub(super) const PERMAFLOW_HOLD_TABLE: &str = "flow_nexus_permaflow_holds";
 pub(super) const PERMAFLOW_HOLD_FAMILY: &str = "flow-nexus-permaflow-holds";
-pub(super) const PERMAFLOW_HOLD_SCHEMA: &str = "flow-nexus-permaflow-holds-v2";
+pub(super) const PERMAFLOW_HOLD_SCHEMA: &str = "flow-nexus-permaflow-holds-v3";
 /// The switch is one row.
 const HOLD_KEY: &str = "hold";
 
@@ -37,7 +37,7 @@ impl EngineRecord for Flow {
 
 impl MemoryDefinition for Flow {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -89,7 +89,7 @@ impl EngineRecord for StoredPermaflowHold {
 
 impl MemoryDefinition for StoredPermaflowHold {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

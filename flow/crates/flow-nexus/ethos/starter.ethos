@@ -18,7 +18,7 @@
 ; a generated type's fields are public.
 
 Library
-[ signal_flow:[ Faculty HarnessKind LaunchProfile
+[ :signal_flow:[ Faculty HarnessKind LaunchProfile
                  PromptDeliveryIntent NativeTargetReceipt FlowId
                  SessionId Origin SystemModules PromptModules
                  HerdrSessionName LeaveOuts FlowKind ToolSet
@@ -26,9 +26,9 @@ Library
                  ContextRefusal SystemPrompt
                  PromptDeliveryResult Output Launched
                  NativeLaunchFailure ]
-  flow_nexus:[ StartupSelection StartupComposition ContextProvenance CompositionError VerifiedContext OperationOutcome CallerProcess ]
-  flow_ethos:[ Effect ]
-  serde_json:JsonValue.Value ]
+  :flow_nexus:[ StartupSelection StartupComposition ContextProvenance CompositionError VerifiedContext OperationOutcome CallerProcess ]
+  :flow_ethos:[ Effect ]
+  :serde_json:JsonValue.Value ]
 [ ; The flows a launch remembers, as Flow resolved its Remembering: their
   ; raw vision and notion records are composed into its first message.
   RememberedFlows.⟦ FlowId ⟧

@@ -18,7 +18,7 @@ use sema_engine::AtomicCommit;
 use signal_flow::{DeliveryState, NativeReceipt, PromptDeliveryResult};
 pub(super) const TABLE: &str = "flow_nexus_fresh_launch_cohorts";
 pub(super) const FAMILY: &str = "flow-nexus-fresh-launch-cohort";
-pub(super) const SCHEMA: &str = "flow-nexus-fresh-launch-cohort-v2";
+pub(super) const SCHEMA: &str = "flow-nexus-fresh-launch-cohort-v3";
 
 /// Reserved alone does not prove that no native effect was possible if a
 /// malformed old row nevertheless contains evidence of a later phase.
@@ -144,7 +144,7 @@ impl DescribesFreshCohorts for FreshLaunchCohort {
 }
 impl MemoryDefinition for FreshLaunchCohort {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

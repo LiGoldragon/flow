@@ -10,7 +10,7 @@ use signal_flow::{Faculty, PrivateSendResponse, Process, SentBy};
 pub(super) const COUNTER_FAMILY: &str = "flow-nexus-send-outcome-counter";
 pub(super) const COUNTER_SCHEMA: &str = "flow-nexus-send-outcome-counter-v1";
 pub(super) const OUTCOME_FAMILY: &str = "flow-nexus-send-outcome";
-pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v12";
+pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v13";
 
 const COUNTER_KEY: &str = "counter";
 const SEND_OUTCOME_COUNTER_TABLE_NAME: TableName =
@@ -41,7 +41,7 @@ impl EngineRecord for StoredSendOutcome {
 
 impl MemoryDefinition for StoredSendOutcome {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(12)
+        MemoryVersion::new(13)
     }
 
     fn schema_hash() -> SchemaHash {

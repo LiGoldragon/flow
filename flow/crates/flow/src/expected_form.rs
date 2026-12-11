@@ -49,7 +49,7 @@ impl Grouping for [Protos] {
             let angled = matches!(
                 child,
                 Protos::Enclosed {
-                    enclosure: Enclosure::Angled,
+                    enclosure: Enclosure::Directional,
                     ..
                 }
             );
@@ -99,7 +99,7 @@ impl Group<'_> {
                     .collect(),
             ),
             Protos::Enclosed {
-                enclosure: Enclosure::WhiteBracketed,
+                enclosure: Enclosure::Formal,
                 children,
                 ..
             } => match children.groups().as_slice() {
@@ -107,12 +107,12 @@ impl Group<'_> {
                 _ => Form::Opaque,
             },
             Protos::Enclosed {
-                enclosure: Enclosure::Braced,
+                enclosure: Enclosure::Articulated,
                 children,
                 ..
             } => Form::Struct(children.groups().iter().map(Group::shape).collect()),
             Protos::Enclosed {
-                enclosure: Enclosure::Bracketed,
+                enclosure: Enclosure::Orderly,
                 children,
                 ..
             } => Form::Enum(children.groups().iter().map(Group::variant).collect()),

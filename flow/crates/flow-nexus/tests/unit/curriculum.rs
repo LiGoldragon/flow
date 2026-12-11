@@ -3,7 +3,7 @@
 //! each frame raw: a ComposeStartup naming a module it lacks, answered
 //! `Rejected` (a typed Output variant), and one it
 //! composes, answered `StartupComposed`. The queries were captured again from
-//! Curriculum 0.3.26's own CLI for the faculty caller (curriculum-60609's
+//! Curriculum 0.3.26's own CLI for the current faculty caller (curriculum-099's
 //! README). Flow asks as that CLI asks, byte
 //! for byte; its schema reads each answer as written; and its production
 //! composer, given each answer on a socket, refuses the first with
@@ -20,12 +20,11 @@ use signal_flow::{ContextRefusal, Faculty, HarnessKind};
 use std::io::{Read, Write};
 
 /// The typed missing-module query, as the accepted producer CLI sent it.
-const MISSING_MODULE_QUERY: &[u8] = include_bytes!("curriculum-60609/missing-module.query.rkyv");
+const MISSING_MODULE_QUERY: &[u8] = include_bytes!("curriculum-099/missing-module.query.rkyv");
 /// Its answer: `Rejected.«missing module intent:absent:0»`.
 const MISSING_MODULE_ANSWER: &[u8] = include_bytes!("curriculum-60609/missing-module.answer.rkyv");
 /// The typed positive startup query, as the accepted producer CLI sent it.
-const STARTUP_COMPOSED_QUERY: &[u8] =
-    include_bytes!("curriculum-60609/startup-composed.query.rkyv");
+const STARTUP_COMPOSED_QUERY: &[u8] = include_bytes!("curriculum-099/startup-composed.query.rkyv");
 /// Its answer: the composed startup.
 const STARTUP_COMPOSED_ANSWER: &[u8] =
     include_bytes!("curriculum-60609/startup-composed.answer.rkyv");
@@ -269,13 +268,13 @@ fn real_numeric_binding_and_exact_span_frames_keep_actual_provenance() {
     for (identity, query, answer, expected) in [
         (
             "spirit:binding:1",
-            include_bytes!("curriculum-60609/binding1-singleton.query.rkyv").as_slice(),
+            include_bytes!("curriculum-099/binding1-singleton.query.rkyv").as_slice(),
             include_bytes!("curriculum-60609/binding1-singleton.answer.rkyv").as_slice(),
             vec!["spirit:binding:1", "spirit:binding:0-1", "intent:energy:0"],
         ),
         (
             "spirit:binding:0-1",
-            include_bytes!("curriculum-60609/binding0-1-span.query.rkyv").as_slice(),
+            include_bytes!("curriculum-099/binding0-1-span.query.rkyv").as_slice(),
             include_bytes!("curriculum-60609/binding0-1-span.answer.rkyv").as_slice(),
             vec!["spirit:binding:0-1", "intent:energy:0"],
         ),

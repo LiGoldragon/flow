@@ -34,10 +34,10 @@ use signal_flow::{
 
 pub(super) const TABLE: &str = "flow_nexus_down_permaflows";
 pub(super) const FAMILY: &str = "flow-nexus-down-permaflow";
-pub(super) const SCHEMA: &str = "flow-nexus-down-permaflow-v2";
+pub(super) const SCHEMA: &str = "flow-nexus-down-permaflow-v3";
 pub(super) const IMPLICIT_START_TABLE: &str = "flow_nexus_implicit_down_starts";
 pub(super) const IMPLICIT_START_FAMILY: &str = "flow-nexus-implicit-down-start";
-pub(super) const IMPLICIT_START_SCHEMA: &str = "flow-nexus-implicit-down-start-v2";
+pub(super) const IMPLICIT_START_SCHEMA: &str = "flow-nexus-implicit-down-start-v3";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DownPhase {
@@ -74,7 +74,7 @@ impl EngineRecord for ImplicitDownStart {
 
 impl MemoryDefinition for ImplicitDownStart {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -111,7 +111,7 @@ impl EngineRecord for DownRecord {
 
 impl MemoryDefinition for DownRecord {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

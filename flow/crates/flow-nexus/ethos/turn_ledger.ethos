@@ -22,7 +22,7 @@
 ; for a fresh turn: the ledger stands Unreconciled until the next cut.
 
 Library
-[ meta_signal_flow:[ QueueAttemptId ] ]
+[ :meta_signal_flow:[ QueueAttemptId ] ]
 [ CodexTurnId.String                                    ; a Codex turn id, UUIDv7: a later turn's is greater
   CodexItemId.String                                    ; a thread item's id
   UnifiedExecProcessId.String                           ; a commandExecution's processId: the process the app-server keeps for it

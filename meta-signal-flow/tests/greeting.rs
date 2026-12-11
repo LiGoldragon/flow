@@ -1,6 +1,4 @@
-use meta_signal_flow::{
-    CONTRACT, Contracted, Handshake, HandshakeReceipt, HandshakeRejection, Input,
-};
+use meta_signal_flow::{CONTRACT, Contracted, Handshake, HandshakeReceipt, Input};
 
 #[test]
 fn a_peer_built_from_this_source_is_greeted() {
@@ -28,9 +26,7 @@ fn a_meta_79_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -42,9 +38,7 @@ fn a_meta_82_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -57,9 +51,7 @@ fn a_meta_83_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -72,9 +64,7 @@ fn a_meta_86_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -87,9 +77,7 @@ fn a_meta_0_90_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -99,9 +87,7 @@ fn the_meta_contract_without_refresh_mode_is_refused() {
     assert_ne!(previous, Input::greeting());
     assert_eq!(
         Input::receipt(&previous),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -109,9 +95,7 @@ fn the_meta_contract_without_refresh_mode_is_refused() {
 fn the_ordinary_contract_is_refused_on_the_meta_socket() {
     assert_eq!(
         Input::receipt(&<signal_flow::Input as Contracted>::greeting()),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -121,9 +105,7 @@ fn the_peer_whose_release_could_start_parked_launches_is_refused_before_dispatch
     assert_ne!(previous, Input::greeting());
     assert_eq!(
         Input::receipt(&previous),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -137,9 +119,7 @@ fn a_meta_0_134_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -154,9 +134,7 @@ fn a_meta_0_135_1_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }
 
@@ -171,8 +149,6 @@ fn a_meta_0_137_1_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Input::greeting());
     assert_eq!(
         Input::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Input::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Input::contract_digest())
     );
 }

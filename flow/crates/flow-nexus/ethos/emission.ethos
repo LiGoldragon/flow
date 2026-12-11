@@ -6,11 +6,11 @@
 ; one place that holds the words.
 
 Emission
-[ signal_flow:[ HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId
+[ :signal_flow:[ HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId
                 HarnessKind LaunchRequestId NativeSessionId Effort FlowId ]
-  flow_ethos:[ KeyName ModelName ]
+  :flow_ethos:[ KeyName ModelName ]
   :flow_nexus:generated:starter:LeanStart
-  flow_nexus:[ CurriculumQuery CurriculumOutcome ] ]
+  :flow_nexus:[ CurriculumQuery CurriculumOutcome ] ]
 [ ; Herdr's command line: one `herdr` process.
   Herdr.HerdrCommand
   ; One query to the Curriculum Nexus, on a connection of its own.

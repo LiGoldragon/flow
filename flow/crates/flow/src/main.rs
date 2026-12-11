@@ -224,7 +224,7 @@ mod tests {
     fn faculty(role: Role, domain: &str) -> Faculty {
         Faculty {
             role,
-            domain: Domain::named(domain, ()).expect("a fixture domain is a variant name"),
+            domain: Domain::named(domain, ()).expect("a fixture domain is a camel ID"),
         }
     }
 
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn a_faculty_without_its_request_is_refused_with_the_form_of_the_send() {
-        let text = "Send.{ { Code FlowNexus } }";
+        let text = "Send.{ { Code flowNexus } }";
         assert_eq!(
             current_form_error(text),
             "invalid Flow Input: Error { layer: Composition, path: [1], kind: Arity { expected: 2, found: 1 } }\nexpected TargetedRequest.{ Faculty SendableRequest }"
@@ -517,14 +517,14 @@ mod tests {
     fn start_and_take_down_accept_a_faculty_without_a_profile() {
         let client = FlowClient;
         let start = client
-            .parse_query(["Start.{ Code Flow }".into()].into_iter())
+            .parse_query(["Start.{ Code flow }".into()].into_iter())
             .unwrap();
-        assert_eq!(start, Input::Start(faculty(Role::Code, "Flow")));
+        assert_eq!(start, Input::Start(faculty(Role::Code, "flow")));
         assert_eq!(
             client
-                .parse_query(["TakeDown.{ Code Flow }".into()].into_iter())
+                .parse_query(["TakeDown.{ Code flow }".into()].into_iter())
                 .unwrap(),
-            Input::TakeDown(faculty(Role::Code, "Flow"))
+            Input::TakeDown(faculty(Role::Code, "flow"))
         );
     }
 
@@ -534,11 +534,11 @@ mod tests {
         assert_eq!(
             client
                 .parse_query(
-                    ["StartWithHandover.{ { Code Flow } /home/li/handover.md }".into()].into_iter()
+                    ["StartWithHandover.{ { Code flow } /home/li/handover.md }".into()].into_iter()
                 )
                 .unwrap(),
             Input::StartWithHandover(signal_flow::StartWithHandover_Data {
-                faculty: faculty(Role::Code, "Flow"),
+                faculty: faculty(Role::Code, "flow"),
                 handover_path: signal_flow::HandoverPath("/home/li/handover.md".into()),
             })
         );
@@ -549,7 +549,7 @@ mod tests {
         let client = FlowClient;
         let Input::StartProfile(request) = client
             .parse_query([
-                "StartProfile.{ request-7 [ spirit:core:0 intent:flow:0 ] [ operation:main-flow:0 compensation:behavior:0 ] Custom.[ 1b8ac0 ] { Operation Flow } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }".into(),
+                "StartProfile.{ request-7 [ spirit:core:0 intent:flow:0 ] [ operation:main-flow:0 compensation:behavior:0 ] Custom.[ 1b8ac0 ] { Operation flow } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }".into(),
             ]
             .into_iter())
             .expect("typed Start parses")
@@ -598,7 +598,7 @@ mod tests {
         assert!(
             client
                 .parse_query([
-                    "StartProfile.{ request-7 [ { Vision/flowNexus.md 54c08e7190360a308e560935c120c69b81c4aacb4975751a4841912b599f4f5a } ] [ operation:main-flow:0 ] Predecessors.0 { Operation Flow } gpt-6-astra medium None messaging-build None Regular Default «Launch.» }".into(),
+                    "StartProfile.{ request-7 [ { Vision/flowNexus.md 54c08e7190360a308e560935c120c69b81c4aacb4975751a4841912b599f4f5a } ] [ operation:main-flow:0 ] Predecessors.0 { Operation flow } gpt-6-astra medium None messaging-build None Regular Default «Launch.» }".into(),
                 ]
                 .into_iter())
                 .is_err()
@@ -635,7 +635,7 @@ mod tests {
             ))
         );
         let Input::Replace(request) = client
-            .parse_query(["Replace.{ request-8 [ spirit:core:0 ] [] Predecessors.1 { Operation Flow } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }".into()].into_iter())
+            .parse_query(["Replace.{ request-8 [ spirit:core:0 ] [] Predecessors.1 { Operation flow } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }".into()].into_iter())
             .expect("typed Replace parses")
         else {
             panic!("Replace fixture must remain a Replace query")
@@ -773,7 +773,7 @@ mod tests {
                 ),
                 input: Input::Observe(ObserveSelection::Retirement(faculty(
                     Role::Code,
-                    "RetirementCli",
+                    "retirementCli",
                 ))),
             };
             assert!(FlowClient.call(&invocation, &mut |_| {}).is_err());
@@ -831,7 +831,7 @@ mod tests {
             ),
             input: Input::Observe(ObserveSelection::Retirement(faculty(
                 Role::Code,
-                "RetirementCli",
+                "retirementCli",
             ))),
         };
         let mut seen = Vec::new();

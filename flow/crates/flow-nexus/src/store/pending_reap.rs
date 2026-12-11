@@ -56,7 +56,7 @@ pub(super) const PENDING_REAP_FAMILY: &str = "flow-nexus-pending-reap";
 /// v2 carries `ReapResponsibility`. The family is new in 0.54.7, so no v1
 /// store was ever released: a v1 store from an earlier candidate build is
 /// refused at open by its family identity.
-pub(super) const PENDING_REAP_SCHEMA: &str = "flow-nexus-pending-reap-v3";
+pub(super) const PENDING_REAP_SCHEMA: &str = "flow-nexus-pending-reap-v4";
 
 impl EngineRecord for PendingReap {
     fn record_key(&self) -> RecordKey {
@@ -66,7 +66,7 @@ impl EngineRecord for PendingReap {
 
 impl MemoryDefinition for PendingReap {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {

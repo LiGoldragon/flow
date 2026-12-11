@@ -249,8 +249,8 @@ fn a_direct_send_read_by_its_answer_returns_sent_without_a_native_receipt() {
 }
 
 /// The world a CLI send runs in: the flow CLI built beside this test, the
-/// sending seat 5e4de7 Awake as `{ Code FlowFieldTerra }` in pane w5:p1,
-/// which Herdr shows, and the recipient `{ Code FlowMindSol }` running; the Nexus
+/// sending seat 5e4de7 Awake as `{ Code flowFieldTerra }` in pane w5:p1,
+/// which Herdr shows, and the recipient `{ Code flowMindSol }` running; the Nexus
 /// serving its ordinary socket, and its meta socket, in the fixture
 /// directory.
 struct CliWorld {
@@ -473,7 +473,7 @@ fn a_send_with_nested_and_escaped_guillemets_round_trips_through_the_cli_and_the
         ("Order.«an unbalanced \\» inside»", "an unbalanced » inside"),
     ];
     for (message, _) in sent {
-        let answer = world.flow(&format!("Send.{{ {{ Code FlowMindSol }} {message} }}"));
+        let answer = world.flow(&format!("Send.{{ {{ Code flowMindSol }} {message} }}"));
         assert!(answer.starts_with("SendAccepted."), "{message}: {answer}");
     }
     let queued: Vec<signal_flow::Message> = world
@@ -505,7 +505,7 @@ fn a_send_with_nested_and_escaped_guillemets_round_trips_through_the_cli_and_the
             .collect::<Vec<_>>(),
         "the Nexus holds each string as written"
     );
-    let inspected = world.flow_meta("Inspect.{ Code FlowMindSol }");
+    let inspected = world.flow_meta("Inspect.{ Code flowMindSol }");
     for (message, words) in sent {
         let needle = if words.starts_with("Title") {
             "Belief Nexus"

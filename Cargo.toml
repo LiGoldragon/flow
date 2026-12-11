@@ -3,7 +3,7 @@ members = ["flow/crates/*", "signal-flow", "meta-signal-flow"]
 resolver = "3"
 
 [workspace.package]
-version = "0.98.4"
+version = "0.99.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -25,11 +25,11 @@ meta-signal-flow = { path = "meta-signal-flow" }
 # The one Signal, one Datom Codec, one Protos, one Ethos Zero, one Translator,
 # one Sema and one Sema Engine of the whole build graph, declared here and
 # nowhere else.
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "da0352941e31ec1f6551332ec2fc4504790ae627" }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f", features = ["rkyv"] }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb", features = ["rkyv"] }
-ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "689ad7551f02b832ba7f4cab983f062aad305a39" }
-translator = { git = "https://github.com/LiGoldragon/translator", rev = "0e51dd8e0cace82357cec56c0095c673727f757f" }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461" }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c", features = ["rkyv"] }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3", features = ["rkyv"] }
+ethos-zero = { git = "https://github.com/LiGoldragon/ethos-zero", rev = "e6081fccf52a60b8facd8f66b79f733f5e093689" }
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "ec271be3eb25b2b5399e46707dc2e6df27e8262c" }
 # The same strings memory-engine's own manifest writes for its sema, so cargo
 # tells one source.
 sema = { git = "https://github.com/LiGoldragon/memory.git", rev = "a63c381d3f400d06d9f3ed6908c33497a1161cfe" }

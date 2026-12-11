@@ -18,7 +18,7 @@ use signal_flow::{Faculty, Refusal, RequestId, SentBy};
 pub(super) const SCHEDULED_REMINDER_TABLE_NAME: TableName =
     TableName::new("flow_nexus_scheduled_reminders");
 pub(super) const SCHEDULED_REMINDER_FAMILY: &str = "flow-nexus-scheduled-reminder";
-pub(super) const SCHEDULED_REMINDER_SCHEMA: &str = "flow-nexus-scheduled-reminder-v2";
+pub(super) const SCHEDULED_REMINDER_SCHEMA: &str = "flow-nexus-scheduled-reminder-v3";
 
 /// The Minutes rule a Remind meets: above zero, and its deadline, computed
 /// from `now` with checked arithmetic, inside the clock. No policy maximum
@@ -52,7 +52,7 @@ impl EngineRecord for ScheduledReminder {
 
 impl MemoryDefinition for ScheduledReminder {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

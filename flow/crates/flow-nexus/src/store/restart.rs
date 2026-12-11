@@ -29,7 +29,7 @@ use signal_flow::Faculty;
 
 pub(super) const RESTART_TABLE_NAME: TableName = TableName::new("flow_nexus_restarts");
 pub(super) const RESTART_FAMILY: &str = "flow-nexus-restart";
-pub(super) const RESTART_SCHEMA: &str = "flow-nexus-restart-v2";
+pub(super) const RESTART_SCHEMA: &str = "flow-nexus-restart-v3";
 pub(super) const SEAT_BIRTH_TABLE_NAME: TableName = TableName::new("flow_nexus_seat_births");
 pub(super) const SEAT_BIRTH_FAMILY: &str = "flow-nexus-seat-birth";
 pub(super) const SEAT_BIRTH_SCHEMA: &str = "flow-nexus-seat-birth-v1";
@@ -42,7 +42,7 @@ impl EngineRecord for StoredRestart {
 
 impl MemoryDefinition for StoredRestart {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

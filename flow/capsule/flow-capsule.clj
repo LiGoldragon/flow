@@ -107,9 +107,9 @@
 (def brief "Answer with one word and stop.")
 ;; The capsule's seats, each a faculty configure.datom declares, named by its
 ;; Role and its Domain.
-(def quaternary "{ Design TestHaiku }")
-(def secondary "{ Design TestOpus }")
-(def tertiary "{ Design TestSonnet }")
+(def quaternary "{ Design testHaiku }")
+(def secondary "{ Design testOpus }")
+(def tertiary "{ Design testSonnet }")
 
 ;; ---------------------------------------------------------------- datom reading
 
@@ -949,7 +949,7 @@
 (declare nexus nexus-log start-nexus! accepted-delivery-id)
 
 (def base-scenarios
-  [["0 sender seat: Start { Design TestOpus } (Maintained)"
+  [["0 sender seat: Start { Design testOpus } (Maintained)"
     (fn []
       (let [reply (start-seat secondary)
             awake (when (started-positive? reply) (watch 30 #(awake-flow secondary)))]
@@ -1526,7 +1526,7 @@
           signal-file (place-file ordinary)]
       (fs/create-dirs state-root)
       (spit datom-file (str (place-datom ordinary store) "\n"))
-      (let [{:keys [exit out err]} (run {} nexus-configure (str "Compile.{ «" datom-file "» «" signal-file "» }"))]
+      (let [{:keys [exit out err]} (run {} nexus-configure (str "{ «" datom-file "» «" signal-file "» }"))]
         (when-not (and (zero? exit) (str/starts-with? (str/trim out) "Compiled."))
           (throw (ex-info "nexus-configure refused the capsule's place"
                           {:exit exit :out (str/trim out) :err (str/trim err)})))
@@ -1860,7 +1860,7 @@
                              (not-any? #(str/includes? turn %) ["Tag w1." "Tag w2."])))
          :watched (str watched "; neither refused request appears in the typed Start's first prompt")}))]])
 
-(def codex-quaternary "{ Code TestTerra }")
+(def codex-quaternary "{ Code testTerra }")
 
 (defn codex-sessions-hold
   "Whether any Codex session the capsule's app-server wrote holds needle."

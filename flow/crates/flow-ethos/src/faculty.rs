@@ -13,8 +13,8 @@
 //! added. That check is Flow's.
 
 pub use datom_codec::{
-    OpenEnum, OpenEnumAdded, OpenEnumAdding, OpenEnumRefusal, OpenEnumRegistering,
-    OpenEnumVariants, VariantName,
+    CamelId, OpenEnum, OpenEnumAdded, OpenEnumAdding, OpenEnumRefusal, OpenEnumRegistering,
+    OpenEnumVariants,
 };
 
 use crate::{Domain, Faculty, Role};
@@ -72,7 +72,7 @@ impl NameOrdering for Faculty {
 /// A name whose role or domain is a word the Nexus never added, named by
 /// that word.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NeverAdded(pub VariantName);
+pub struct NeverAdded(pub CamelId);
 
 /// The words added to the two enums of a faculty's name. It is a plain
 /// value: the Nexus keeps it, and answers a Configure by it.

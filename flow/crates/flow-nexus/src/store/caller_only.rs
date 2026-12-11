@@ -11,10 +11,10 @@ use signal_flow::{FlowId, RequestId};
 
 pub(super) const REGISTRATION_TABLE: &str = "flow_nexus_caller_only_registrations";
 pub(super) const REGISTRATION_FAMILY: &str = "flow-nexus-caller-only-registration";
-pub(super) const REGISTRATION_SCHEMA: &str = "flow-nexus-caller-only-registration-v2";
+pub(super) const REGISTRATION_SCHEMA: &str = "flow-nexus-caller-only-registration-v3";
 pub(super) const RETURN_TABLE: &str = "flow_nexus_pull_only_returns";
 pub(super) const RETURN_FAMILY: &str = "flow-nexus-pull-only-return";
-pub(super) const RETURN_SCHEMA: &str = "flow-nexus-pull-only-return-v2";
+pub(super) const RETURN_SCHEMA: &str = "flow-nexus-pull-only-return-v3";
 
 impl EngineRecord for CallerOnlyRegistration {
     fn record_key(&self) -> RecordKey {
@@ -23,7 +23,7 @@ impl EngineRecord for CallerOnlyRegistration {
 }
 impl MemoryDefinition for CallerOnlyRegistration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(REGISTRATION_SCHEMA)
@@ -36,7 +36,7 @@ impl EngineRecord for PullOnlyReturn {
 }
 impl MemoryDefinition for PullOnlyReturn {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(RETURN_SCHEMA)

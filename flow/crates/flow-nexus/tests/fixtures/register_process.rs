@@ -6,7 +6,7 @@ fn witness_faculty(word: &str) -> signal_flow::Faculty {
     use flow_ethos::OpenEnum;
     signal_flow::Faculty {
         role: flow_ethos::Role::Code,
-        domain: flow_ethos::Domain::named(word, ()).expect("a witness word is a variant name"),
+        domain: flow_ethos::Domain::named(word, ()).expect("a witness word is a camel ID"),
     }
 }
 
@@ -28,7 +28,7 @@ fn declare_witnesses(place: &Place, words: &[&str]) {
     configure(ConfigurationChange::Domains(
         words
             .iter()
-            .map(|word| word.parse().expect("a witness word is a variant name"))
+            .map(|word| word.parse().expect("a witness word is a camel ID"))
             .collect(),
     ));
     configure(ConfigurationChange::Metaflows(
@@ -55,11 +55,11 @@ fn declare_witnesses(place: &Place, words: &[&str]) {
 
 // Provider-free process witness: a hook and an MCP built apart from this
 // test know nothing of Register and only follow the socket link it moves.
-// The Nexus greets signal-flow 0.92.0 alone, so both are of that contract.
+// The Nexus greets its signal-flow contract alone, so both are of that contract.
 // The optional joined tools exercise the receiving daemon's current direct
 // and tagged SendSeveral contracts on the same seat.
 #[test]
-#[ignore = "requires an independently built hook and MCP of signal-flow 0.92.0"]
+#[ignore = "requires an independently built hook and MCP of this signal-flow contract"]
 fn register_retargets_the_unchanged_ordinary_cohort() {
     use meta_signal_flow::{
         ConfigurationChange, ConfigureModel, Input, Output, Register_Data, Session,
@@ -88,7 +88,7 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
     let session = "019ad2f1-7c3e-7000-8a1b-c2d3e4f5a6b7";
     let alias = "831cdf1";
     let flow_id = signal_flow::FlowId(alias.into());
-    let faculty = witness_faculty("RegisterWitness");
+    let faculty = witness_faculty("registerWitness");
     let exact_marker =
         "version=1\nharness=codex\nidentity=019ad2f17c3e70008a1bc2d3e4f5a6b7\nalias=831cdf1\n";
     let marker = flows.join(format!(".{alias}.flow-id"));
@@ -187,7 +187,7 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
             model: range.model,
             native: range.native,
         }]));
-        declare_witnesses(place, &["RegisterWitness", "Absent"]);
+        declare_witnesses(place, &["registerWitness", "absent"]);
         let change = SocketLinkChange::Directory(Some(SocketLinkDirectory(abs("links"))));
         assert_eq!(
             meta_call(place, &Input::ConfigureSocketLink(change.clone())),
@@ -274,7 +274,7 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
     assert_eq!(init["result"]["serverInfo"]["name"], "flow-mcp");
     let mut current = |id: &str| {
         let reply = rpc(json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
-            "params":{"name":"flow","arguments":{"request":"Current.{ Code RegisterWitness }"},
+            "params":{"name":"flow","arguments":{"request":"Current.{ Code registerWitness }"},
             "_meta":{"threadId":session}}}));
         assert_eq!(
             reply["result"]["content"][0]["text"],
@@ -359,8 +359,8 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
         fs::write(config.join("nexus/flow-nexus.datom"), "{ b }\n").unwrap();
         let batch = |cohort: &str| {
             format!(
-                "SendSeveral.[ ToOne.{{ {{ Code RegisterWitness }} Notice.«{cohort} one» }} \
-                 ToSeveral.{{ [ {{ Code Absent }} {{ Code RegisterWitness }} ] Notice.«{cohort} several» }} ]"
+                "SendSeveral.[ ToOne.{{ {{ Code registerWitness }} Notice.«{cohort} one» }} \
+                 ToSeveral.{{ [ {{ Code absent }} {{ Code registerWitness }} ] Notice.«{cohort} several» }} ]"
             )
         };
         let read_reached = |text: &str| {
@@ -384,7 +384,7 @@ fn register_retargets_the_unchanged_ordinary_cohort() {
             else {
                 panic!("batch did not preserve ordered admission outcomes: {reply:?}");
             };
-            assert_eq!(down, &witness_faculty("Absent"));
+            assert_eq!(down, &witness_faculty("absent"));
             assert_ne!(first, last);
             [first.clone(), last.clone()]
         };
@@ -527,7 +527,7 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
     let session = "019ad2f1-7c3e-7000-8a1b-c2d3e4f5a6b7";
     let alias = "831cdf1";
     let flow = FlowId(alias.into());
-    let faculty = witness_faculty("PassiveRegisterWitness");
+    let faculty = witness_faculty("passiveRegisterWitness");
     let pane_id = "w1:p1";
     let socket = path("stable/control.sock");
     let herdr_socket = path("herdr-config/herdr/sessions/fixture-session/herdr.sock");
@@ -664,7 +664,7 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
             model: range.model,
             native: range.native,
         }]));
-        declare_witnesses(place, &["PassiveRegisterWitness"]);
+        declare_witnesses(place, &["passiveRegisterWitness"]);
         let change = SocketLinkChange::Directory(Some(SocketLinkDirectory(abs("links"))));
         assert_eq!(
             meta_call(place, &Input::ConfigureSocketLink(change.clone())),
@@ -757,7 +757,7 @@ fn registered_codex_thread_is_passive_but_fresh_adoption_can_resume() {
     control(&format!("status {session} active"), "status");
     expect(&mut observation, AgentState::Working);
     adopt(&b); // Same exact binding: acknowledges the seat, never grants a resume.
-    let unrelated = witness_faculty("UnrelatedSupervisorChange");
+    let unrelated = witness_faculty("unrelatedSupervisorChange");
     assert_eq!(
         meta_call(&b, &Input::HoldPermaflow(unrelated.clone())),
         Output::PermaflowHeld(unrelated),

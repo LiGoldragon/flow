@@ -12,7 +12,7 @@ use signal_flow::{LaunchRequestId, NativeLaunchStage};
 
 pub(super) const TABLE: &str = "flow_nexus_launches_without_panes";
 pub(super) const FAMILY: &str = "flow-nexus-launch-no-pane";
-pub(super) const SCHEMA: &str = "flow-nexus-launch-no-pane-v4";
+pub(super) const SCHEMA: &str = "flow-nexus-launch-no-pane-v5";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LaunchNoPaneRecord {
@@ -45,7 +45,7 @@ impl EngineRecord for LaunchNoPaneRecord {
 
 impl MemoryDefinition for LaunchNoPaneRecord {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(4)
+        MemoryVersion::new(5)
     }
 
     fn schema_hash() -> SchemaHash {

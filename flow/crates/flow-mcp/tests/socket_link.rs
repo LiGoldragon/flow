@@ -97,7 +97,7 @@ fn the_same_mcp_process_follows_the_link_for_the_exact_calling_thread() {
         let datom = if index == 0 {
             "Queues"
         } else {
-            "SendSeveral.[ ToOne.{ { Code Recipient } Notice.«first» } ToSeveral.{ [ { Code Absent } { Code Undeclared } ] Notice.«second» } ]"
+            "SendSeveral.[ ToOne.{ { Code recipient } Notice.«first» } ToSeveral.{ [ { Code absent } { Code undeclared } ] Notice.«second» } ]"
         };
         writeln!(
             input,
@@ -149,17 +149,17 @@ fn the_same_mcp_process_follows_the_link_for_the_exact_calling_thread() {
                         .expect("a fixture domain is a variant name"),
                 }
             };
-            assert_eq!(first.faculty, code("Recipient"));
-            assert_eq!(rest.faculty_vector, [code("Absent"), code("Undeclared")]);
+            assert_eq!(first.faculty, code("recipient"));
+            assert_eq!(rest.faculty_vector, [code("absent"), code("undeclared")]);
             (
                 Output::SentSeveral(vec![
                     Reached::Sent(flow_ethos::RequestId("k7ph".into())),
-                    Reached::Down(code("Absent")),
+                    Reached::Down(code("absent")),
                     Reached::Refused(VisibleRefusal::Unknown(VisibleUnknown::Faculty(code(
-                        "Undeclared",
+                        "undeclared",
                     )))),
                 ]),
-                "SentSeveral.[ Sent.k7ph Down.{ Code Absent } Refused.Unknown.Faculty.{ Code Undeclared } ]",
+                "SentSeveral.[ Sent.k7ph Down.{ Code absent } Refused.Unknown.Faculty.{ Code undeclared } ]",
             )
         };
         let body = Reply::Answered(output_value);

@@ -2,30 +2,30 @@
 //! its own: the role Code, carrying a domain spelled from the word, which
 //! the test registers with Configure.Domains before it declares.
 
-use flow_ethos::{Domain, Faculty, OpenEnum, Role, VariantName};
+use flow_ethos::{CamelId, Domain, Faculty, OpenEnum, Role};
 use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow};
 
 pub(crate) trait NamesFixtureFaculty {
-    /// The domain word of this word's fixture name: the word, capital
+    /// The domain word of this word's fixture name: the word, lowercase
     /// first.
-    fn fixture_domain(&self) -> VariantName;
+    fn fixture_domain(&self) -> CamelId;
     /// The fixture name: Code, carrying that domain.
     fn fixture_faculty(&self) -> Faculty;
 }
 
 impl NamesFixtureFaculty for str {
-    fn fixture_domain(&self) -> VariantName {
+    fn fixture_domain(&self) -> CamelId {
         let mut letters = self.chars();
-        let initial = letters.next().map(|initial| initial.to_ascii_uppercase());
+        let initial = letters.next().map(|initial| initial.to_ascii_lowercase());
         let word: String = initial.into_iter().chain(letters).collect();
-        word.parse().expect("a fixture domain is a variant name")
+        word.parse().expect("a fixture domain is a camel ID")
     }
 
     fn fixture_faculty(&self) -> Faculty {
         let domain = self.fixture_domain();
         Faculty {
             role: Role::Code,
-            domain: Domain::named(domain.as_ref(), ()).expect("a fixture domain is a variant name"),
+            domain: Domain::named(domain.as_ref(), ()).expect("a fixture domain is a camel ID"),
         }
     }
 }

@@ -5,8 +5,8 @@ pub mod place;
 pub mod socket_link;
 
 pub use faculty::{
-    ListingPlace, NameOrdering, NeverAdded, OpenEnum, OpenEnumAdded, OpenEnumAdding,
-    OpenEnumRefusal, OpenEnumRegistering, OpenEnumVariants, Registry, VariantName,
+    CamelId, ListingPlace, NameOrdering, NeverAdded, OpenEnum, OpenEnumAdded, OpenEnumAdding,
+    OpenEnumRefusal, OpenEnumRegistering, OpenEnumVariants, Registry,
 };
 pub use generated::delivery::*;
 pub use generated::library::*;

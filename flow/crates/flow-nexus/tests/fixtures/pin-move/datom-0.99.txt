@@ -1,0 +1,251 @@
+state/value { 7 { 0 92 255 } }
+flows/value { «all ( ) ⟦ ⟧ « » { } [ ] . together» x Flow.{ «» plain } Some.«two words here» Claude Available.{ «paren ( and ) pair» Parked } Exited -1 }
+native_owner_proofs/value { «brace { and } pair» { 65536 1800000000 «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» Codex «unbalanced \\» close» } }
+metaflows/Awake { { { Code sol } Awake.«all ( ) ⟦ ⟧ « » { } [ ] . together» [ x «» ] [ { 1800000000 plain Sender.{ Design terra } Wake MiddleAbrupt.Order.«paren ( and ) pair» } ] } }
+metaflows/Asleep { { { assistance luna } Asleep [ «» plain ] [ { -1 «two words here» Sender.{ Code System } Wake MiddleAbrupt.Order.«double ⟦ bracket ⟧ pair» } ] } }
+metaflow_processes/value { { 65536 1800000000 } { Design opus } }
+metaflow_locks/value { { { Code sol } { Design terra } 9223372036854775807 } }
+configuration/value { x «» }
+runtime_configuration/value { «two words here» { «paren ( and ) pair» «double ⟦ bracket ⟧ pair» «guillemet « and » pair» [ «brace { and } pair» «square [ and ] with dot . end» ] } { «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» [ «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» ] } }
+herdr_routes/value { x { «» plain «two words here» «paren ( and ) pair» } }
+roles/without_visitor { { «unbalanced \\» close» { Audit sonnet } «back\\slash and "quote"» } None }
+roles/with_visitor { { «all ( ) ⟦ ⟧ « » { } [ ] . together» { Audit astra } x } Some.{ «» 0 1 { 7 255 plain «two words here» «paren ( and ) pair» Claude «double ⟦ bracket ⟧ pair» } } }
+launch_attempts/value { { «unbalanced \\« open» { «unbalanced \\» close» [ «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» ] [ x ] Custom.[ «» plain ] { assistance haiku } «paren ( and ) pair» «double ⟦ bracket ⟧ pair» Some.«guillemet « and » pair» «brace { and } pair» Some.[ «square [ and ] with dot . end» ] Simplified Explicit.[ «line one\nline two» «unbalanced \\« open» ] «unbalanced \\» close» } «back\\slash and "quote"» Flow.{ «all ( ) ⟦ ⟧ « » { } [ ] . together» x } PromptAmbiguous Some.{ «» plain «two words here» Codex «paren ( and ) pair» «double ⟦ bracket ⟧ pair» [ «guillemet « and » pair» ] } Some.{ «brace { and } pair» «square [ and ] with dot . end» «line one\nline two» Claude { «unbalanced \\« open» «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x «» } } Some.{ plain «two words here» «paren ( and ) pair» { «double ⟦ bracket ⟧ pair» «guillemet « and » pair» «brace { and } pair» «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» } } Some.{ «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x Codex «» plain [ «two words here» ] 255 65536 [ «paren ( and ) pair» ] { «double ⟦ bracket ⟧ pair» «guillemet « and » pair» «brace { and } pair» «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» } Existing.{ «unbalanced \\» close» Claude «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» 1800000000 x } } Some.Observed.{ «» plain «two words here» «paren ( and ) pair» «double ⟦ bracket ⟧ pair» «guillemet « and » pair» «brace { and } pair» «square [ and ] with dot . end» [ «line one\nline two» ] } } }
+launch_panes/value { { «brace { and } pair» «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» «back\\slash and "quote"» } True False }
+launch_outcomes/Started { plain Started.{ «double ⟦ bracket ⟧ pair» «guillemet « and » pair» Flow.{ «brace { and } pair» «square [ and ] with dot . end» } } }
+launch_outcomes/Replaced { «two words here» Replaced.{ «unbalanced \\« open» { «unbalanced \\» close» «back\\slash and "quote"» Flow.{ «all ( ) ⟦ ⟧ « » { } [ ] . together» x } } } }
+launch_outcomes/ReapPending { «back\\slash and "quote"» ReapPending.{ «unbalanced \\« open» { «unbalanced \\» close» «back\\slash and "quote"» Flow.{ «all ( ) ⟦ ⟧ « » { } [ ] . together» x } } } }
+launch_outcomes/HandoverPending { «all ( ) ⟦ ⟧ « » { } [ ] . together» HandoverPending.{ plain «two words here» Flow.{ «paren ( and ) pair» «double ⟦ bracket ⟧ pair» } } }
+launch_outcomes/HandoverSuperseded { plain HandoverSuperseded.{ { Code sol } «unbalanced \\« open» { «unbalanced \\» close» «back\\slash and "quote"» Flow.{ «all ( ) ⟦ ⟧ « » { } [ ] . together» x } } «» } }
+launch_outcomes/StartRejected/CompositionRefused { «line one\nline two» StartRejected.CompositionRefused.RecoveryPredecessorMismatch.{ { Design terra } { assistance opus } «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» } }
+launch_outcomes/StartRejected/MalformedHarnessFlags { «double ⟦ bracket ⟧ pair» StartRejected.MalformedHarnessFlags.TrailingEscape }
+launch_outcomes/StartRejected/LaunchRequestConflict { «unbalanced \\» close» StartRejected.LaunchRequestConflict }
+launch_outcomes/StartRejected/LaunchPersistenceRefused { «brace { and } pair» StartRejected.LaunchPersistenceRefused }
+launch_outcomes/StartRejected/NativeLaunchRefused { «brace { and } pair» StartRejected.NativeLaunchRefused.{ Spawn NativeSessionMissing } }
+launch_outcomes/StartRejected/BindingRefused { x StartRejected.BindingRefused.NotReady }
+launch_outcomes/StartRejected/RegistrationRefused { «paren ( and ) pair» StartRejected.RegistrationRefused.NativeTarget.PaneMismatch }
+launch_outcomes/StartRejected/IntentPersistenceRefused { «unbalanced \\« open» StartRejected.IntentPersistenceRefused }
+launch_outcomes/StartRejected/OriginUnavailable { «brace { and } pair» StartRejected.OriginUnavailable }
+launch_outcomes/StartRejected/AddressAwake { «paren ( and ) pair» StartRejected.FacultyAwake }
+launch_outcomes/StartRejected/ContextRefused { «guillemet « and » pair» StartRejected.ContextRefused.ComposerRejected.«line one\nline two» }
+launch_outcomes/StartRejected/LeaveOutRefused { «guillemet « and » pair» StartRejected.LeaveOutRefused.«unbalanced \\« open» }
+launch_outcomes/StartRejected/HarnessSpawnRefused { x StartRejected.HarnessSpawnRefused.{ Herdr.{ Some.«double ⟦ bracket ⟧ pair» «guillemet « and » pair» } Some.{ «brace { and } pair» Unanswered ArchiveRefused } } }
+launch_outcomes/StartRejected/ModelRefused { «guillemet « and » pair» StartRejected.ModelRefused.Differs.x }
+launch_outcomes/StartRejected/Undeclared { «guillemet « and » pair» StartRejected.Undeclared }
+launch_outcomes/StartRejected/TopicRefused { «unbalanced \\« open» StartRejected.Undeclared }
+launch_outcomes/StartRejected/ToolCatalogRefused { «unbalanced \\« open» StartRejected.ToolCatalogRefused.{ Codex { [ «guillemet « and » pair» «brace { and } pair» ] [ «square [ and ] with dot . end» ] Some.[ «line one\nline two» ] } } }
+launch_outcomes/StartRejected/ParkedLaunchDropped { «brace { and } pair» StartRejected.ParkedLaunchDropped }
+launch_outcomes/StartRejected/StartRequired { «guillemet « and » pair» StartRejected.StartRequired }
+launch_outcomes/ReplaceRejected/PredecessorAbsent { «» ReplaceRejected.PredecessorAbsent }
+launch_outcomes/ReplaceRejected/UnknownPredecessor { «unbalanced \\« open» ReplaceRejected.UnknownPredecessor }
+launch_outcomes/ReplaceRejected/PredecessorStopped { «unbalanced \\» close» ReplaceRejected.PredecessorStopped }
+launch_outcomes/ReplaceRejected/LaunchRefused { «square [ and ] with dot . end» ReplaceRejected.LaunchRefused.ToolCatalogRefused.{ Claude { [ «paren ( and ) pair» «double ⟦ bracket ⟧ pair» ] [ «guillemet « and » pair» ] Some.[ «brace { and } pair» ] } } }
+launch_outcomes/ReplaceRejected/Locked { «line one\nline two» ReplaceRejected.Locked }
+replacements/value { «brace { and } pair» «square [ and ] with dot . end» }
+pending_reaps/LaunchSuccessor { «double ⟦ bracket ⟧ pair» «guillemet « and » pair» { Code sol } HandoverRefused.Owner.Live.«square [ and ] with dot . end» LaunchSuccessor }
+pending_reaps/TakenOver { «line one\nline two» «unbalanced \\« open» { Code sonnet } Owed TakenOver.«back\\slash and "quote"» }
+pending_reaps/AddressHeld { «all ( ) ⟦ ⟧ « » { } [ ] . together» x { assistance luna } CloseRefused FacultyHeld }
+pending_handovers/value { { Design terra } «» plain «two words here» Owner.Missing.«paren ( and ) pair» }
+launch_cleanups/value { «» plain Done Pending }
+launch_opened_threads/value { «» plain }
+ordered_replacements/Refresh { { assistance luna } x Refresh.FacultyFlow.«» }
+ordered_replacements/RefreshElsewhere { { assistance luna } x Refresh.Elsewhere.Flow.{ «» plain } }
+ordered_replacements/Launch { { Design terra } «square [ and ] with dot . end» Launch.{ { «line one\nline two» [ «unbalanced \\« open» «unbalanced \\» close» ] [ «back\\slash and "quote"» ] Custom.[ «all ( ) ⟦ ⟧ « » { } [ ] . together» x ] { assistance opus } plain «two words here» Some.«paren ( and ) pair» «double ⟦ bracket ⟧ pair» Some.[ «guillemet « and » pair» ] Simplified Explicit.[ «brace { and } pair» «square [ and ] with dot . end» ] «line one\nline two» } Flow.{ «unbalanced \\« open» «unbalanced \\» close» } «back\\slash and "quote"» } }
+ordered_replacements/Restart { { Design opus } plain Restart }
+fresh_launch_cohorts/value { { Code sonnet } «unbalanced \\« open» [ -1 9223372036854775807 ] }
+restarts/Closing { { «square [ and ] with dot . end» «line one\nline two» { Design opus } { { «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x } Some.{ 255 65536 } } Closing 1800000000 } }
+restarts/Closed { { «double ⟦ bracket ⟧ pair» «guillemet « and » pair» { Code sol } { { «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» } Some.{ -1 9223372036854775807 } } Closed 0 } }
+restarts/Opening { { «double ⟦ bracket ⟧ pair» «guillemet « and » pair» { Code sol } { { «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» } Some.{ -1 9223372036854775807 } } Opening 0 } }
+restarts/Spawning { { x «» { Design terra } { { «two words here» «paren ( and ) pair» «double ⟦ bracket ⟧ pair» «guillemet « and » pair» } Some.{ 1 7 } } Spawning.{ «brace { and } pair» «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» «back\\slash and "quote"» } 255 } }
+restarts/Failed { { «unbalanced \\« open» «unbalanced \\» close» { assistance haiku } { { «all ( ) ⟦ ⟧ « » { } [ ] . together» x «» plain } Some.{ 9223372036854775807 0 } } Failed.ResumeRefused.«two words here» 1 } }
+restarts/Interrupted { { «line one\nline two» «unbalanced \\« open» { Code sonnet } { { «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x «» } Some.{ 0 1 } } Interrupted.Some.{ plain «two words here» «paren ( and ) pair» «double ⟦ bracket ⟧ pair» «guillemet « and » pair» «brace { and } pair» } 7 } }
+restart_refusal/UnknownFlow UnknownFlow.«all ( ) ⟦ ⟧ « » { } [ ] . together»
+restart_refusal/NoHeldSession NoHeldSession.«unbalanced \\« open»
+restart_refusal/TranscriptAbsent TranscriptAbsent.x
+restart_refusal/Busy Busy.«unbalanced \\» close»
+restart_refusal/CloseRefused CloseRefused.«brace { and } pair»
+restart_refusal/ResumeRefused ResumeRefused.{ «double ⟦ bracket ⟧ pair» «guillemet « and » pair» }
+restart_refusal/Interrupted Interrupted.«guillemet « and » pair»
+restart_refusal/Unsupported Unsupported.x
+restart_refusal/Asleep Asleep.«paren ( and ) pair»
+restart_refusal/ToolCatalogRefused ToolCatalogRefused.{ x { Claude { [ «» plain ] [ «two words here» ] Some.[ «paren ( and ) pair» ] } } }
+seat_births/value { «square [ and ] with dot . end» { «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» «back\\slash and "quote"» } { 9223372036854775807 0 } }
+current_seats/Alive { «guillemet « and » pair» Some.Alive.Working 1800000000 [ { «brace { and } pair» Other.«square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» } ] }
+current_seats/Ended { «brace { and } pair» Some.Ended 7 [] }
+caller_only_registrations/Admitted { «back\\slash and "quote"» { Code sol } Admitted }
+caller_only_registrations/Removed { «guillemet « and » pair» { assistance luna } Removed }
+pull_only_returns/value { x «» { Design terra } }
+flow_transitions/value { «unbalanced \\» close» { Code sonnet } [ { Acting Reported.Started 7 } { Resting Reported.Working.0 255 } { Crystallizing Reported.Idle.1 65536 } { Asleep Reported.Compacting 1800000000 } { Down Reported.Ended -1 } { Acting CoolingDue 9223372036854775807 } { Resting Arrived.«line one\nline two» 0 } { Crystallizing Crystallized.Continuing.«unbalanced \\« open» 1 } { Asleep Crystallized.Resting 7 } { Down Overridden 255 } ] }
+hold/value { 7 }
+permaflow_holds/value { { Design opus } }
+held_launches/value { «line one\nline two» 65536 }
+launch_start_permits/value { «unbalanced \\» close» }
+deliveries/value { { x «» Observed Presented } }
+pane_leases/Acquired { «» plain «two words here» Acquired }
+pane_leases/Interrupted { «brace { and } pair» «square [ and ] with dot . end» «line one\nline two» Interrupted }
+pane_leases/Placed { x «» plain Placed }
+pane_leases/Submitted { «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x Submitted }
+delivery_configuration/value { [ { Claude [ «line one\nline two» ] [ «unbalanced \\« open» ] [ «unbalanced \\» close» «back\\slash and "quote"» ] } { Codex [ «all ( ) ⟦ ⟧ « » { } [ ] . together» ] [ x ] [ «» plain ] } ] [ { assistance System } { assistance opus } { assistance sonnet } { assistance haiku } { assistance astra } { assistance sol } { assistance luna } { assistance terra } ] Some.«two words here» }
+queue_delivery_counter/value { 7 255 }
+queue_delivery_requests/Queued { «brace { and } pair» { Design terra } Logical.{ 7 «line one\nline two» Sender.{ assistance opus } Wake MiddleAbrupt.Order.«unbalanced \\» close» } Queued }
+queue_delivery_requests/Settled { «line one\nline two» { Code sonnet } Logical.{ 7 «unbalanced \\» close» Sender.{ Design astra } Wake MiddleAbrupt.Order.«all ( ) ⟦ ⟧ « » { } [ ] . together» } Settled }
+queue_delivery_requests/Unsent { «two words here» { assistance haiku } Logical.{ 0 «double ⟦ bracket ⟧ pair» Sender.{ Code sol } Wake MiddleAbrupt.Order.«brace { and } pair» } Unsent }
+queue_delivery_requests/Parked { «» { Design opus } Logical.{ 0 «two words here» Sender.{ assistance haiku } Wake MiddleAbrupt.Order.«double ⟦ bracket ⟧ pair» } Parked }
+queue_delivery_requests/InFlight { «» { Design opus } Logical.{ 65536 «two words here» Sender.{ assistance haiku } Wake MiddleAbrupt.Order.«double ⟦ bracket ⟧ pair» } InFlight }
+queue_delivery_requests/LegacyEvidence { «unbalanced \\« open» { assistance haiku } Legacy.{ Sender.{ Code sol } Living.{ «all ( ) ⟦ ⟧ « » { } [ ] . together» x } } Queued }
+queue_delivery_attempts/Prepared { «unbalanced \\« open» «unbalanced \\» close» 255 «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» Codex ClaudeTranscript.{ 65536 1800000000 -1 } { Code System } Logical.{ 9223372036854775807 «» Sender.{ Design sonnet } Wake MiddleAbrupt.Order.«two words here» } Prepared }
+queue_delivery_attempts/Uncertain { x «» 1800000000 plain «two words here» Claude ClaudeTranscript.{ -1 9223372036854775807 0 } { Code sol } Logical.{ 1 «double ⟦ bracket ⟧ pair» Sender.{ Design terra } Wake MiddleAbrupt.Order.«brace { and } pair» } Uncertain.Some.Ambiguous }
+queue_delivery_attempts/ReceiptRecorded { «double ⟦ bracket ⟧ pair» «guillemet « and » pair» 65536 «brace { and } pair» «square [ and ] with dot . end» Claude ClaudeTranscript.{ 1800000000 -1 9223372036854775807 } { assistance haiku } Logical.{ 0 «unbalanced \\« open» Sender.{ Code sol } Wake MiddleAbrupt.Order.«back\\slash and "quote"» } ReceiptRecorded.{ 255 plain «two words here» «paren ( and ) pair» } }
+queue_delivery_attempts/Settled { «square [ and ] with dot . end» «line one\nline two» 1800000000 «unbalanced \\« open» «unbalanced \\» close» Codex ClaudeTranscript.{ -1 9223372036854775807 0 } { assistance luna } Logical.{ 1 «all ( ) ⟦ ⟧ « » { } [ ] . together» Sender.{ Code System } Wake MiddleAbrupt.Order.«» } Settled.{ 1800000000 «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» } }
+queue_delivery_attempts/Read { «brace { and } pair» «square [ and ] with dot . end» 65536 «line one\nline two» «unbalanced \\« open» Claude ClaudeTranscript.{ 1800000000 -1 9223372036854775807 } { Code sol } Logical.{ 0 «back\\slash and "quote"» Sender.{ Design terra } Wake MiddleAbrupt.Order.x } Read.{ «unbalanced \\« open» Some.{ 1800000000 «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» } } }
+queue_delivery_attempts/Absent { «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» 9223372036854775807 x «» Claude ClaudeTranscript.{ 0 1 7 } { assistance haiku } Logical.{ 255 «two words here» Sender.{ Code sol } Wake MiddleAbrupt.Order.«double ⟦ bracket ⟧ pair» } Absent.{ HistoryAbsent «double ⟦ bracket ⟧ pair» } }
+queue_delivery_attempts/Resolved { «two words here» «paren ( and ) pair» -1 «double ⟦ bracket ⟧ pair» «guillemet « and » pair» Codex ClaudeTranscript.{ 9223372036854775807 0 1 } { Code System } Logical.{ 7 «square [ and ] with dot . end» Sender.{ Design sonnet } Wake MiddleAbrupt.Order.«unbalanced \\« open» } Resolved.{ Delivered { { 0 1 «unbalanced \\» close» } Some.«back\\slash and "quote"» } «all ( ) ⟦ ⟧ « » { } [ ] . together» 7 } }
+queue_delivery_attempts/Abandoned { «unbalanced \\» close» «back\\slash and "quote"» 0 «all ( ) ⟦ ⟧ « » { } [ ] . together» x Codex ClaudeTranscript.{ 1 7 255 } { Code sonnet } Logical.{ 65536 plain Sender.{ Design astra } Wake MiddleAbrupt.Order.«paren ( and ) pair» } Abandoned.{ Owner.{ { 1800000000 -1 «square [ and ] with dot . end» } Some.«line one\nline two» } «unbalanced \\« open» 9223372036854775807 } }
+queue_delivery_attempts/CodexAnchor { «guillemet « and » pair» «brace { and } pair» 255 «square [ and ] with dot . end» «line one\nline two» Claude CodexTurns.Some.x { Design terra } Logical.{ 9223372036854775807 «unbalanced \\» close» Sender.{ assistance opus } Wake MiddleAbrupt.Order.«all ( ) ⟦ ⟧ « » { } [ ] . together» } Prepared }
+queue_attempt_memberships/ByLogicalDelivery ByLogicalDelivery.{ 255 plain }
+queue_attempt_memberships/ByAddress ByFaculty.{ { Code sol } «guillemet « and » pair» }
+queue_attempt_memberships/Unsettled Unsettled.{ { Design terra } «» }
+queue_attempt_memberships/Unfinished Unfinished.{ { Code sonnet } «unbalanced \\« open» }
+queue_attempt_membership_built/value { 0 }
+send_calls/Accepted { { «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» } x Accepted.{ Sender.{ assistance luna } { Code System } { 9223372036854775807 «square [ and ] with dot . end» Delivered.{ Claude «line one\nline two» «unbalanced \\« open» } } } }
+send_calls/LegacyUnknown { { «guillemet « and » pair» «brace { and } pair» «square [ and ] with dot . end» } «line one\nline two» LegacyUnknown.{ Sender.{ Design astra } { assistance luna } } }
+send_calls/Archived { { «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» } x Archived.{ Sender.{ Code sonnet } { Design astra } } }
+send_calls/Kept { { «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» } «back\\slash and "quote"» Kept.{ Sender.{ Design terra } «square [ and ] with dot . end» } }
+send_calls/Down { { «square [ and ] with dot . end» «line one\nline two» «unbalanced \\« open» } «unbalanced \\» close» Down.{ Design terra } }
+send_calls/Refused/UnknownTool { { «unbalanced \\« open» «unbalanced \\» close» «back\\slash and "quote"» } «all ( ) ⟦ ⟧ « » { } [ ] . together» Refused.UnknownTool }
+send_calls/Refused/Malformed { { «» plain «two words here» } «paren ( and ) pair» Refused.Malformed }
+send_calls/Refused/ThreadUnowned { { «guillemet « and » pair» «brace { and } pair» «square [ and ] with dot . end» } «line one\nline two» Refused.ThreadUnowned }
+send_calls/Refused/FlowEnded { { «unbalanced \\« open» «unbalanced \\» close» «back\\slash and "quote"» } «all ( ) ⟦ ⟧ « » { } [ ] . together» Refused.FlowEnded }
+send_calls/Refused/NotAwake { { x «» plain } «two words here» Refused.NotAwake }
+send_calls/Refused/KeyReused { { «two words here» «paren ( and ) pair» «double ⟦ bracket ⟧ pair» } «guillemet « and » pair» Refused.KeyReused }
+send_calls/Refused/UnknownRecipient { { «double ⟦ bracket ⟧ pair» «guillemet « and » pair» «brace { and } pair» } «square [ and ] with dot . end» Refused.UnknownRecipient.{ Code sol } }
+send_calls/Refused/Held { { «» plain «two words here» } «paren ( and ) pair» Refused.Held }
+send_calls/Refused/Oversized { { «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» } x Refused.Oversized.{ 0 1 } }
+send_calls/Refused/Store { { «» plain «two words here» } «paren ( and ) pair» Refused.Store }
+send_calls/Refused/TopicRefused { { «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» } «back\\slash and "quote"» Refused.Unresolved }
+send_calls/Refused/Unresolved { { «two words here» «paren ( and ) pair» «double ⟦ bracket ⟧ pair» } «guillemet « and » pair» Refused.Unresolved }
+send_calls/Refused/RequestIdSpaceFull { { «all ( ) ⟦ ⟧ « » { } [ ] . together» x «» } plain Refused.RequestIdSpaceFull }
+send_calls/Refused/RequestIdDrawsCollided { { «unbalanced \\» close» «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» } x Refused.RequestIdDrawsCollided }
+send_outcome_counter/value { 255 }
+send_outcomes/Accepted { { «square [ and ] with dot . end» Some.{ 9223372036854775807 0 } Sender.{ Design opus } Some.{ assistance haiku } «unbalanced \\» close» Accepted.{ 1 «back\\slash and "quote"» Delivered.{ Codex «all ( ) ⟦ ⟧ « » { } [ ] . together» x } } } }
+send_outcomes/Refused { { «line one\nline two» Some.{ 0 1 } Sender.{ Code sonnet } Some.{ Design astra } «back\\slash and "quote"» Refused.Taken.{ assistance luna } } }
+send_outcomes/PriorAdmission { { «unbalanced \\« open» Some.{ 9223372036854775807 0 } Sender.{ assistance haiku } Some.{ Code sol } «all ( ) ⟦ ⟧ « » { } [ ] . together» PriorAdmission.Delivered } }
+send_outcomes/Sent { { «» Some.{ 0 1 } Sender.{ Design opus } Some.{ assistance haiku } «paren ( and ) pair» Sent.{ 7 «double ⟦ bracket ⟧ pair» } } }
+send_outcomes/Failed { { «paren ( and ) pair» Some.{ 1800000000 -1 } Sender.{ Design astra } Some.{ assistance luna } «brace { and } pair» Failed.Admitted.{ 9223372036854775807 «square [ and ] with dot . end» NotSent.«line one\nline two» } } }
+send_outcomes/Kept { { «» Some.{ -1 9223372036854775807 } Sender.{ Design opus } Some.{ assistance haiku } «paren ( and ) pair» Kept.«double ⟦ bracket ⟧ pair» } }
+logical_delivery_counter/value { 7 }
+logical_delivery_current/Queued { { -1 9223372036854775807 plain Sender.{ Design sonnet } { assistance astra } Queued } Some.0 Ordinary }
+logical_delivery_current/Attempting { { 0 1 plain Sender.{ Design sonnet } { assistance astra } Attempting } Some.7 Ordinary }
+logical_delivery_current/Retryable { { 1 7 «line one\nline two» Sender.{ Design sonnet } { assistance astra } Retryable.WakeRefused.FacultyAwake } Some.255 Ordinary }
+logical_delivery_current/Uncertain { { 0 1 plain Sender.{ Design sonnet } { assistance astra } Uncertain } Some.7 Ordinary }
+logical_delivery_current/Delivered { { 255 65536 «all ( ) ⟦ ⟧ « » { } [ ] . together» Sender.{ Design terra } { assistance opus } Delivered.{ Claude «line one\nline two» «unbalanced \\« open» } } Some.1800000000 Ordinary }
+logical_delivery_current/Read { { 1 7 «unbalanced \\» close» Sender.{ assistance astra } { Code luna } Read } Some.255 Ordinary }
+logical_delivery_current/Failed { { 0 1 «guillemet « and » pair» Sender.{ Design terra } { assistance opus } Failed.Held.{ { assistance haiku } { Code sol } 9223372036854775807 } } Some.7 Ordinary }
+logical_delivery_current/Withdrawn { { 255 65536 «unbalanced \\» close» Sender.{ assistance astra } { Code luna } Withdrawn } Some.1800000000 Ordinary }
+logical_delivery_current/Archived { { 1800000000 -1 «all ( ) ⟦ ⟧ « » { } [ ] . together» Sender.{ Design terra } { assistance opus } Archived } Some.9223372036854775807 Ordinary }
+logical_delivery_current/Abandoned { { 255 65536 «all ( ) ⟦ ⟧ « » { } [ ] . together» Sender.{ Design terra } { assistance opus } Abandoned } Some.1800000000 Ordinary }
+logical_delivery_current/Message { { 1800000000 -1 «guillemet « and » pair» Sender.{ assistance luna } { Code System } Queued } None Message }
+logical_delivery_current/HistoricalUnknown { { -1 9223372036854775807 «double ⟦ bracket ⟧ pair» Sender.{ Code sol } { Design terra } Queued } None HistoricalUnknown }
+logical_delivery_events/value { { 9223372036854775807 0 «back\\slash and "quote"» Sender.{ Code sol } { Design terra } Read } }
+simplified_reply_bindings/value { plain 255 { Code sonnet } { Design astra } False }
+logical_delivery_purposes/Ordinary { 0 { Design terra } Ordinary }
+logical_delivery_purposes/Heartbeat { -1 { assistance haiku } Heartbeat }
+request_ids/Open { «brace { and } pair» Delivered.7 }
+request_ids/Answered { x Delivered.1800000000 }
+request_ids/Kept { «brace { and } pair» Delivered.-1 }
+request_ids/Cancelled { plain Delivered.1 }
+request_ids/Closed { «unbalanced \\» close» Delivered.65536 }
+request_ids/Unsent { «square [ and ] with dot . end» Delivered.1 }
+request_ids/Scheduled { «unbalanced \\« open» Scheduled }
+deliver_calls/value { { «two words here» 65536 } { assistance haiku } «double ⟦ bracket ⟧ pair» { 1800000000 «guillemet « and » pair» Delivered.{ Codex «brace { and } pair» «square [ and ] with dot . end» } } }
+deliver_calls/WakeRefused/LeaveOutRefused { { x 1 } { Design terra } plain { 7 «two words here» Retryable.WakeRefused.LeaveOutRefused.«unbalanced \\« open» } }
+send_outcomes/Accepted/WakeRefused/LeaveOutRefused { { «two words here» Some.{ -1 9223372036854775807 } Sender.{ assistance haiku } Some.{ Code sol } «guillemet « and » pair» Accepted.{ 0 «brace { and } pair» Retryable.WakeRefused.LeaveOutRefused.x } } }
+send_calls/Accepted/WakeRefused/LeaveOutRefused { { «» plain «two words here» } «paren ( and ) pair» Accepted.{ Sender.{ Design opus } { assistance haiku } { -1 «brace { and } pair» Retryable.WakeRefused.LeaveOutRefused.x } } }
+logical_delivery_current/Retryable/WakeRefused/LeaveOutRefused { { 9223372036854775807 0 plain Sender.{ assistance astra } { Code luna } Retryable.WakeRefused.LeaveOutRefused.«guillemet « and » pair» } Some.1 Ordinary }
+logical_delivery_events/WakeRefused/LeaveOutRefused { { 65536 1800000000 «line one\nline two» Sender.{ assistance astra } { Code luna } Retryable.WakeRefused.LeaveOutRefused.«all ( ) ⟦ ⟧ « » { } [ ] . together» } }
+deliver_calls/WakeRefused/ToolCatalogRefused { { «paren ( and ) pair» 9223372036854775807 } { Design astra } «guillemet « and » pair» { 0 «brace { and } pair» Retryable.WakeRefused.ToolCatalogRefused.{ Claude { [ «guillemet « and » pair» «brace { and } pair» ] [ «square [ and ] with dot . end» ] Some.[ «line one\nline two» ] } } } }
+send_outcomes/Accepted/WakeRefused/ToolCatalogRefused { { «brace { and } pair» Some.{ 7 255 } Sender.{ Design terra } Some.{ assistance opus } «unbalanced \\« open» Accepted.{ 65536 «unbalanced \\» close» Retryable.WakeRefused.ToolCatalogRefused.{ Codex { [ «unbalanced \\« open» «unbalanced \\» close» ] [ «back\\slash and "quote"» ] Some.[ «all ( ) ⟦ ⟧ « » { } [ ] . together» ] } } } } }
+send_calls/Accepted/WakeRefused/ToolCatalogRefused { { «all ( ) ⟦ ⟧ « » { } [ ] . together» x «» } plain Accepted.{ Sender.{ assistance luna } { Code System } { 7 «double ⟦ bracket ⟧ pair» Retryable.WakeRefused.ToolCatalogRefused.{ Claude { [ «paren ( and ) pair» «double ⟦ bracket ⟧ pair» ] [ «guillemet « and » pair» ] Some.[ «brace { and } pair» ] } } } } }
+logical_delivery_current/Retryable/WakeRefused/ToolCatalogRefused { { 1 7 «square [ and ] with dot . end» Sender.{ Code haiku } { Design sol } Retryable.WakeRefused.ToolCatalogRefused.{ Claude { [ «paren ( and ) pair» «double ⟦ bracket ⟧ pair» ] [ «guillemet « and » pair» ] Some.[ «brace { and } pair» ] } } } Some.255 Ordinary }
+logical_delivery_events/WakeRefused/ToolCatalogRefused { { 65536 1800000000 «line one\nline two» Sender.{ assistance astra } { Code luna } Retryable.WakeRefused.ToolCatalogRefused.{ Codex { [ «double ⟦ bracket ⟧ pair» «guillemet « and » pair» ] [ «brace { and } pair» ] Some.[ «square [ and ] with dot . end» ] } } } }
+store_identity/value { «square [ and ] with dot . end» }
+scheduled_reminders/value { «line one\nline two» { Code sonnet } Sender.{ Design astra } 0 «back\\slash and "quote"» }
+flow_events/value { «unbalanced \\« open» [ Started.Some.«unbalanced \\» close» ToolUsed.«back\\slash and "quote"» Stopped.{ Some.«all ( ) ⟦ ⟧ « » { } [ ] . together» Some.x [ { «» Other.plain «two words here» «paren ( and ) pair» } ] } PromptSubmitted.{ None Some.«double ⟦ bracket ⟧ pair» «guillemet « and » pair» } Ended.None Cleared.Some.«brace { and } pair» ] }
+flow_context_sizes/value { «two words here» 65536 }
+address_holds/with_metaflow { «unbalanced \\« open» { assistance haiku } Some.{ { Code sol } Awake.«all ( ) ⟦ ⟧ « » { } [ ] . together» [ x «» ] [ { 1800000000 plain Sender.{ Design terra } Wake MiddleAbrupt.Order.«paren ( and ) pair» } ] } }
+address_holds/without_metaflow { plain { Code sonnet } None }
+compactions/Started { «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» Some.{ Code sol } Started.«line one\nline two» }
+compactions/Queued { x «» Some.{ Design terra } Queued }
+compactions/NotConfigured { «unbalanced \\« open» «unbalanced \\» close» Some.{ assistance haiku } NotConfigured }
+compactions/Refused { «brace { and } pair» «square [ and ] with dot . end» Some.{ Design terra } Refused.«all ( ) ⟦ ⟧ « » { } [ ] . together» }
+successor_intents/Refresh { { Code sonnet } «two words here» Refresh «paren ( and ) pair» }
+successor_intents/Exit { { assistance luna } x Exit «» }
+successor_intents/Ordered { { Design terra } «» Ordered.FacultyFlow.plain «two words here» }
+successor_intents/Replace { { assistance haiku } «paren ( and ) pair» Replace «double ⟦ bracket ⟧ pair» }
+successor_intents/EmergencyRefreshWithoutHandover { { Code sonnet } «two words here» EmergencyRefreshWithoutHandover.{ «paren ( and ) pair» Some.«double ⟦ bracket ⟧ pair» } «guillemet « and » pair» }
+turn_ends/value { x { { Design terra } Codex plain 255 } }
+undecodable_frames/value { «two words here» { Some.«paren ( and ) pair» { Some.{ «double ⟦ bracket ⟧ pair» «guillemet « and » pair» } Some.«brace { and } pair» Some.«square [ and ] with dot . end» 0 { 1 7 } } } }
+handovers/value { { Code sol } [ { «all ( ) ⟦ ⟧ « » { } [ ] . together» x «» } { plain «two words here» «paren ( and ) pair» } ] Some.Known.{ «double ⟦ bracket ⟧ pair» 1 7 } 255 Some.«guillemet « and » pair» [ { 65536 «brace { and } pair» «square [ and ] with dot . end» [ { «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» } ] Some.Unknown } ] }
+handover_reminders/value { { Design astra } 0 «back\\slash and "quote"» 1 7 255 65536 «all ( ) ⟦ ⟧ « » { } [ ] . together» }
+heartbeat_standings/value { { Design opus } 1800000000 Some.-1 True 9223372036854775807 0 1 None False 7 255 Some.65536 }
+context_warning_policies/value { «unbalanced \\» close» { ProvisionalPolicy -1 { Claude «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x «» } } ClaudeCompletedInputWithCache [ { Early 9223372036854775807 Soft plain } { Emergency 0 HardAbrupt «two words here» } ] }
+harness_hook_events/value [ SessionStart PostToolUse UserPromptSubmit Stop SessionEnd ]
+context_warning_progress/value { «back\\slash and "quote"» [ { Early Unreached } { Middle Passed } { Emergency Admitted.255 } ] }
+meta_nexus_configuration/value { { «square [ and ] with dot . end» { «line one\nline two» «unbalanced \\« open» «unbalanced \\» close» [ «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» ] } { x «» plain [ «two words here» «paren ( and ) pair» ] } [ { Codex [ «double ⟦ bracket ⟧ pair» ] [ «guillemet « and » pair» ] [ «brace { and } pair» «square [ and ] with dot . end» ] } ] [ { Design System } { Design opus } { Design sonnet } { Design haiku } { Design astra } { Design sol } { Design luna } { Design terra } { Code System } { Code opus } { Code sonnet } { Code haiku } { Code astra } { Code sol } { Code luna } { Code terra } ] Some.«line one\nline two» Some.«unbalanced \\« open» «unbalanced \\» close» 9223372036854775807 Some.«back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» x } }
+meta_model_configuration/value { { Sonnet «guillemet « and » pair» } }
+model_effort/value { { Astra Astra.Ultra } }
+meta_model_threshold_configuration/value { { «back\\slash and "quote"» 1800000000 } }
+meta_send_server_configuration/value { { «line one\nline two» «unbalanced \\« open» } }
+meta_metaflow_configuration/value { { { review gardening } Luna Some.«brace { and } pair» [ «square [ and ] with dot . end» ] [ «line one\nline two» ] [ «unbalanced \\« open» ] Regular Explicit.[ «unbalanced \\» close» ] Maintained Manual «back\\slash and "quote"» [ «all ( ) ⟦ ⟧ « » { } [ ] . together» ] Fable.High } }
+meta_investigation_configuration/value { { Code sol } }
+meta_request_policy_configuration/value { 65536 1800000000 }
+meta_harness_flags_configuration/value { { { assistance haiku } «paren ( and ) pair» } }
+meta_heartbeat_configuration/value { { 65536 [ { Design terra } { assistance opus } ] } }
+meta_harness_hook_configuration/value { «unbalanced \\» close» }
+meta_turn_retention_configuration/value { -1 }
+meta_wait_configuration/AgentStart { { AgentStart 9223372036854775807 } }
+meta_wait_configuration/PaneReady { { PaneReady 1 } }
+meta_wait_configuration/HerdrReply { { HerdrReply 1 } }
+meta_wait_configuration/CurriculumExchange { { CurriculumExchange 0 } }
+meta_wait_configuration/PaneTitle { { PaneTitle -1 } }
+meta_wait_configuration/AgentRest { { AgentRest 9223372036854775807 } }
+meta_wait_configuration/PromptSubmission { { PromptSubmission 7 } }
+meta_wait_configuration/PaneRender { { PaneRender 0 } }
+meta_ancestry_configuration/value { 1 }
+meta_readiness_configuration/value { 7 }
+meta_protected_address_configuration/value { { assistance luna } }
+meta_presentation_faculty_configuration/value { { assistance luna } }
+meta_handover_configuration/value { Configured.[ { «square [ and ] with dot . end» 1800000000 «line one\nline two» -1 } ] Configured.«unbalanced \\« open» Configured.9223372036854775807 0 «unbalanced \\» close» }
+meta_handover_configuration/unconfigured { Unconfigured Unconfigured Unconfigured 255 «unbalanced \\« open» }
+meta_harness_features/harness_text { «line one\nline two» [ { «unbalanced \\« open» [ Flag.«unbalanced \\» close» Environment.{ «back\\slash and "quote"» «all ( ) ⟦ ⟧ « » { } [ ] . together» } ] } { x [ Setting.{ «» plain } ] } ] }
+faculty_role/fixed_role_fixed_domain { Design System }
+faculty_role/fixed_role_added_domain { Design gardening }
+faculty_role/added_role_fixed_domain { review System }
+faculty_role/added_role_added_domain { review gardening }
+meta_faculties/entry_text { «double ⟦ bracket ⟧ pair» { review gardening } [ { Code System } { review System } ] Fable Some.First }
+faculty_variant_name/System system
+faculty_variant_name/Gardening gardening
+faculty_variant_name/Design design
+faculty_variant_name/Review review
+faculty_domain/fixed System
+faculty_domain/added gardening
+deliver_key/value { «all ( ) ⟦ ⟧ « » { } [ ] . together» -1 }
+deliver_key/empty_namespace { «» 1 }
+deliver_request/Soft/Order { { { assistance luna } { Code System } 1800000000 } { «unbalanced \\» close» -1 } Soft.Order.«all ( ) ⟦ ⟧ « » { } [ ] . together» }
+send_request/Soft/Order { { Design astra } Soft.Order.«paren ( and ) pair» }
+deliver_request/Soft/Question { { { assistance luna } { Code System } 1 } { «unbalanced \\» close» 7 } Soft.Question.x }
+send_request/Soft/Question { { assistance haiku } Soft.Question.«unbalanced \\» close» }
+deliver_request/Soft/Living { { { Code sol } { Design terra } 65536 } { «unbalanced \\« open» 1800000000 } Soft.Living.{ x «» } }
+send_request/Soft/Living { { assistance luna } Soft.Living.{ «» plain } }
+deliver_request/Soft/Result { { { Design astra } { assistance luna } 0 } { plain 1 } Soft.Result.{ «square [ and ] with dot . end» «line one\nline two» } }
+send_request/Soft/Result { { Code sol } Soft.Result.{ «line one\nline two» «unbalanced \\« open» } }
+deliver_request/Soft/Notice { { { assistance luna } { Code System } 255 } { «unbalanced \\» close» 65536 } Soft.Notice.«double ⟦ bracket ⟧ pair» }
+send_request/Soft/Notice { { Design terra } Soft.Notice.«guillemet « and » pair» }
+deliver_request/Soft/Task { { { Design opus } { assistance haiku } 0 } { «guillemet « and » pair» 1 } Soft.Task.«» }
+send_request/Soft/Task { { Design astra } Soft.Task.«paren ( and ) pair» }
+deliver_request/Soft/Done { { { assistance haiku } { Code sol } 1800000000 } { «» -1 } Soft.Done.{ «unbalanced \\» close» «back\\slash and "quote"» } }
+send_request/Soft/Done { { assistance luna } Soft.Done.{ x «» } }
+deliver_request/HardAbrupt/Order { { { Design terra } { assistance opus } 1800000000 } { plain -1 } HardAbrupt.Order.«two words here» }
+deliver_request/MiddleAbrupt/Order { { { Code sol } { Design terra } 9223372036854775807 } { x 0 } MiddleAbrupt.Order.«» }
+send_request/HardAbrupt/Order { { Design opus } HardAbrupt.Order.plain }
+send_request/MiddleAbrupt/Order { { assistance luna } MiddleAbrupt.Order.x }

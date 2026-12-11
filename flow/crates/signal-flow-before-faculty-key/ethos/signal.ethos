@@ -437,7 +437,7 @@
 
 Signal
 [
-  flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender Target FeatureName ] ]
+  :flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender Target FeatureName ] ]
 [ StartProfile.LaunchProfile
   Refresh.Address
   ResolveRecipient.RecipientResolutionRequest

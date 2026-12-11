@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 pub(super) const TABLE: &str = "flow_nexus_forced_seats";
 pub(super) const FAMILY: &str = "flow-nexus-forced-seat";
-pub(super) const SCHEMA: &str = "flow-nexus-forced-seat-v2";
+pub(super) const SCHEMA: &str = "flow-nexus-forced-seat-v3";
 pub(super) const REVOKED_TABLE: &str = "flow_nexus_revoked_launches";
 pub(super) const REVOKED_FAMILY: &str = "flow-nexus-revoked-launch";
 pub(super) const REVOKED_SCHEMA: &str = "flow-nexus-revoked-launch-v1";
@@ -145,7 +145,7 @@ impl EngineRecord for ForcedSeat {
 
 impl MemoryDefinition for ForcedSeat {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

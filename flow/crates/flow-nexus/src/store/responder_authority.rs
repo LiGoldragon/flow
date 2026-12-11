@@ -5,7 +5,7 @@ use sema_engine::AtomicCommit;
 
 pub(super) const TABLE: &str = "flow_nexus_codex_responder_authority";
 pub(super) const FAMILY: &str = "flow-nexus-codex-responder-authority";
-pub(super) const SCHEMA: &str = "flow-nexus-codex-responder-authority-v2";
+pub(super) const SCHEMA: &str = "flow-nexus-codex-responder-authority-v3";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ResponderAuthority {
@@ -26,7 +26,7 @@ impl EngineRecord for ResponderAuthority {
 
 impl MemoryDefinition for ResponderAuthority {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

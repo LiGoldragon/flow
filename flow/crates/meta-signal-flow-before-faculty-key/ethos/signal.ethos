@@ -380,8 +380,8 @@
 ; of its own.
 
 Signal
-[ signal_flow:[ FlowNode FlowId Aspect ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId MinutesRefusal VisibleNativeInput Reading VisibleSender VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending RefreshRejection SeatPane ]
-  flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles MetaAspects MessageNexusPath MessageNexusBinary Lease Subaspect Topic Model Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes VariantName Target CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName HarnessName HarnessFeatures ] ]
+[ :signal_flow:[ FlowNode FlowId Aspect ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId MinutesRefusal VisibleNativeInput Reading VisibleSender VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending RefreshRejection SeatPane ]
+  :flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles MetaAspects MessageNexusPath MessageNexusBinary Lease Subaspect Topic Model Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes Word Target CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName HarnessName HarnessFeatures ] ]
 [ Configuration
   InspectModelEffort.Model                    ; the native model and effort range of one Model
   Configure.ConfigurationChange
@@ -779,8 +779,8 @@ Signal
                          NextModel.{ Target Model }
                          NextCodexServer.{ Target Option<CodexServer> }
                          DefaultCodexServer.Option<CodexServer>      ; for every faculty that names none
-                         Roles.⟦ VariantName ⟧                   ; roles added while the Nexus runs
-                         Domains.⟦ VariantName ⟧                 ; domains added while the Nexus runs
+                         Roles.⟦ Word ⟧                   ; roles added while the Nexus runs
+                         Domains.⟦ Word ⟧                 ; domains added while the Nexus runs
                          ; One harness's feature declaration, whole, added or replaced;
                          ; Remove takes one away. Its HarnessName keys it.
                          Harness.HarnessFeatures
@@ -802,8 +802,8 @@ Signal
   ; Every faculty, the roles and domains added while the Nexus runs, and
   ; the Codex server of a faculty that names none.
   FacultyDirectory.{ Directory.⟦ FacultyDirectoryEntry ⟧
-                     AddedRoles.⟦ VariantName ⟧
-                     AddedDomains.⟦ VariantName ⟧
+                     AddedRoles.⟦ Word ⟧
+                     AddedDomains.⟦ Word ⟧
                      DefaultServer.Option<CodexServer> }
   ; Every harness's feature declaration, in the order of its name.
   HarnessDeclarations.⟦ HarnessFeatures ⟧
@@ -821,7 +821,7 @@ Signal
   ResetRequest.{ IdempotencyKey CreditSelection }
   ResetOutcome.[ Reset NothingToReset NoCredit AlreadyRedeemed ]
   HandoverConfigurationRefusal.[ InvalidWarningShareLeft InvalidEveryMinutes InvalidHandoverCount NegativeHandoverCount InvalidPublicationDeadline DuplicatePolicy DuplicateArchive StoreRefused ]
-  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap TopicRefused.Topic MinutesRefused.MinutesRefusal CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownPermaflowAtAddress.Address UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Target NameTaken.Faculty NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers VariantFixed.VariantName UnknownPermaflow.Faculty ReadinessLinesRefused ]
+  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap TopicRefused.Topic MinutesRefused.MinutesRefusal CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownPermaflowAtAddress.Address UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Target NameTaken.Faculty NameUnregistered.Word NameDiffers.DeclaredNameDiffers VariantFixed.Word UnknownPermaflow.Faculty ReadinessLinesRefused ]
   ResetRejection.[ AdapterUnavailable ProtocolRefused ]
   FlowRegistrationRejection.[ StoreRefused UnknownOrUnclaimedIdentity ConflictingBinding ]
   ProcessId.Integer

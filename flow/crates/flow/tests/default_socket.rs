@@ -48,7 +48,7 @@ fn client(runtime: &Path, configuration_home: &Path, arguments: &[&str]) -> Outp
 
 /// Reads the client's first frame as the Signal greeting and answers it as
 /// Flow does: `Greeted` with this contract's digest, or, refusing, the typed
-/// `GreetingRefused`. True when the frame was signal-flow's greeting.
+/// `ContractMismatch`. True when the frame was signal-flow's greeting.
 fn answer_greeting(peer: &mut std::os::unix::net::UnixStream, greet: bool) -> bool {
     use signal_flow::Contracted;
     let mut length = [0; 4];
@@ -60,9 +60,7 @@ fn answer_greeting(peer: &mut std::os::unix::net::UnixStream, greet: bool) -> bo
     let receipt = if greet {
         signal_flow::Input::receipt(&greeting)
     } else {
-        signal_flow::HandshakeReceipt::GreetingRefused(
-            signal_flow::HandshakeRejection::ContractMismatch(signal_flow::ContractDigest(0)),
-        )
+        signal_flow::HandshakeReceipt::ContractMismatch(signal_flow::ContractDigest(0))
     };
     let reply = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt).expect("receipt encodes");
     peer.write_all(&(reply.len() as u32).to_be_bytes())
@@ -373,17 +371,17 @@ fn send_several_round_trips_through_the_cli() {
         let [Sending::ToOne(first), Sending::ToSeveral(rest)] = sending.as_slice() else {
             panic!("wrong sending shapes");
         };
-        assert_eq!(first.faculty, code("Recipient"));
+        assert_eq!(first.faculty, code("recipient"));
         assert_eq!(
             rest.faculty_vector,
-            [code("Absent"), code("Undeclared")],
+            [code("absent"), code("undeclared")],
             "the faculties in written order"
         );
         let reply = Output::SentSeveral(vec![
             Reached::Sent(flow_ethos::RequestId("k7ph".into())),
-            Reached::Down(code("Absent")),
+            Reached::Down(code("absent")),
             Reached::Refused(VisibleRefusal::Unknown(VisibleUnknown::Faculty(code(
-                "Undeclared",
+                "undeclared",
             )))),
         ]);
         let reply = rkyv::to_bytes::<Error>(&reply).unwrap();
@@ -394,14 +392,14 @@ fn send_several_round_trips_through_the_cli() {
         root.path(),
         &config,
         &[
-            "SendSeveral.[ ToOne.{ { Code Recipient } Notice.«first» } ToSeveral.{ [ { Code Absent } { Code Undeclared } ] Notice.«second» } ]",
+            "SendSeveral.[ ToOne.{ { Code recipient } Notice.«first» } ToSeveral.{ [ { Code absent } { Code undeclared } ] Notice.«second» } ]",
         ],
     );
     assert!(result.status.success(), "{result:?}");
     server.join().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&result.stdout).trim(),
-        "SentSeveral.[ Sent.k7ph Down.{ Code Absent } Refused.Unknown.Faculty.{ Code Undeclared } ]"
+        "SentSeveral.[ Sent.k7ph Down.{ Code absent } Refused.Unknown.Faculty.{ Code undeclared } ]"
     );
 }
 
@@ -410,7 +408,7 @@ fn code(domain: &str) -> flow_ethos::Faculty {
     use flow_ethos::OpenEnum;
     flow_ethos::Faculty {
         role: flow_ethos::Role::Code,
-        domain: flow_ethos::Domain::named(domain, ()).expect("a fixture domain is a variant name"),
+        domain: flow_ethos::Domain::named(domain, ()).expect("a fixture domain is a camel ID"),
     }
 }
 
@@ -471,7 +469,7 @@ fn the_configured_endpoint_is_the_only_place_used() {
     use signal_flow::{Current_Data as Current, FlowId, Input, Output};
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let faculty = code("Assistance");
+    let faculty = code("assistance");
     let current = Input::Current(faculty.clone());
     let send = Input::Send(signal_flow::TargetedRequest {
         faculty: faculty.clone(),
@@ -479,23 +477,23 @@ fn the_configured_endpoint_is_the_only_place_used() {
     });
     for (datom, request, local, expected) in [
         (
-            "Current.{ Code Assistance }",
+            "Current.{ Code assistance }",
             current.clone(),
             Some(Output::Current(Current::Unknown)),
             Some("Current.Unknown"),
         ),
         (
-            "Current.{ Code Assistance }",
+            "Current.{ Code assistance }",
             current.clone(),
             Some(Output::Current(Current::Down)),
             Some("Current.Down"),
         ),
-        ("Current.{ Code Assistance }", current, None, None),
+        ("Current.{ Code assistance }", current, None, None),
         (
-            "Send.{ { Code Assistance } Notice.«configured endpoint only» }",
+            "Send.{ { Code assistance } Notice.«configured endpoint only» }",
             send,
             Some(Output::Down(faculty)),
-            Some("Down.{ Code Assistance }"),
+            Some("Down.{ Code assistance }"),
         ),
     ] {
         let root = tempfile::tempdir().unwrap();

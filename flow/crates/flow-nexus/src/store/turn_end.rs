@@ -15,7 +15,7 @@ use signal_flow::{HarnessKind, TurnEnd};
 
 pub(super) const TURN_END_TABLE_NAME: TableName = TableName::new("flow_nexus_turn_ends");
 pub(super) const TURN_END_FAMILY: &str = "flow-nexus-turn-end";
-pub(super) const TURN_END_SCHEMA: &str = "flow-nexus-turn-end-v2";
+pub(super) const TURN_END_SCHEMA: &str = "flow-nexus-turn-end-v3";
 
 impl EngineRecord for TurnEndRecord {
     fn record_key(&self) -> RecordKey {
@@ -25,7 +25,7 @@ impl EngineRecord for TurnEndRecord {
 
 impl MemoryDefinition for TurnEndRecord {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

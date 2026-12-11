@@ -8,7 +8,7 @@ use std::{
 
 /// Reads the client's first frame as the Signal greeting and answers it as
 /// Flow does: `Greeted` with this contract's digest, or, refusing, the typed
-/// `GreetingRefused`. True when the frame was signal-flow's greeting.
+/// `ContractMismatch`. True when the frame was signal-flow's greeting.
 fn answer_greeting(peer: &mut std::os::unix::net::UnixStream, greet: bool) -> bool {
     use signal_flow::Contracted;
     let mut length = [0; 4];
@@ -20,9 +20,7 @@ fn answer_greeting(peer: &mut std::os::unix::net::UnixStream, greet: bool) -> bo
     let receipt = if greet {
         signal_flow::Input::receipt(&greeting)
     } else {
-        signal_flow::HandshakeReceipt::GreetingRefused(
-            signal_flow::HandshakeRejection::ContractMismatch(signal_flow::ContractDigest(0)),
-        )
+        signal_flow::HandshakeReceipt::ContractMismatch(signal_flow::ContractDigest(0))
     };
     let reply = rkyv::to_bytes::<rkyv::rancor::Error>(&receipt).expect("receipt encodes");
     peer.write_all(&(reply.len() as u32).to_be_bytes())

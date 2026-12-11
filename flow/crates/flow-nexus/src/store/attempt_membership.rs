@@ -27,7 +27,7 @@ use std::collections::BTreeSet;
 
 pub(super) const ATTEMPT_MEMBERSHIP_TABLE: &str = "flow_nexus_queue_attempt_memberships";
 pub(super) const ATTEMPT_MEMBERSHIP_FAMILY: &str = "flow-nexus-queue-attempt-membership";
-pub(super) const ATTEMPT_MEMBERSHIP_SCHEMA: &str = "flow-nexus-queue-attempt-membership-v2";
+pub(super) const ATTEMPT_MEMBERSHIP_SCHEMA: &str = "flow-nexus-queue-attempt-membership-v3";
 pub(super) const ATTEMPT_MEMBERSHIP_BUILT_TABLE: &str = "flow_nexus_queue_attempt_membership_built";
 pub(super) const ATTEMPT_MEMBERSHIP_BUILT_FAMILY: &str =
     "flow-nexus-queue-attempt-membership-built";
@@ -115,7 +115,7 @@ impl EngineRecord for AttemptMembership {
 
 impl MemoryDefinition for AttemptMembership {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

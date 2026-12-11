@@ -30,7 +30,7 @@ use signal_flow::{Faculty, LaunchProfile, StartRejection};
 
 pub(super) const FACULTY_HOLD_TABLE_NAME: TableName = TableName::new("flow_nexus_address_holds");
 pub(super) const FACULTY_HOLD_FAMILY: &str = "flow-nexus-address-hold";
-pub(super) const FACULTY_HOLD_SCHEMA: &str = "flow-nexus-address-hold-v9";
+pub(super) const FACULTY_HOLD_SCHEMA: &str = "flow-nexus-address-hold-v10";
 
 impl EngineRecord for FacultyHold {
     fn record_key(&self) -> RecordKey {
@@ -40,7 +40,7 @@ impl EngineRecord for FacultyHold {
 
 impl MemoryDefinition for FacultyHold {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(9)
+        MemoryVersion::new(10)
     }
 
     fn schema_hash() -> SchemaHash {

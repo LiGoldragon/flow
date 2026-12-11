@@ -4277,7 +4277,7 @@ impl AnnouncesReadiness for Readiness {
 /// How a greeting that did not settle the contract ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GreetingEnd {
-    /// A typed `GreetingRefused` was written and the refusal recorded,
+    /// A typed `ContractMismatch` was written and the refusal recorded,
     /// metadata alone.
     Refused,
     /// The peer went or the frame could not be read; nothing was written.
@@ -4313,9 +4313,7 @@ impl GreetsPeers for Connection {
                     })
                     .unwrap_or_else(|| (C::receipt(&greeting), None)),
                 Err(_) => (
-                    signal::HandshakeReceipt::GreetingRefused(
-                        signal::HandshakeRejection::ContractMismatch(C::contract_digest()),
-                    ),
+                    signal::HandshakeReceipt::ContractMismatch(C::contract_digest()),
                     None,
                 ),
             };
@@ -4329,7 +4327,7 @@ impl GreetsPeers for Connection {
                 self.entrance = alternative.map_or(SignalEntrance::Direct, |offer| offer.replies);
                 Ok(alternative.map(|offer| offer.serve))
             }
-            signal::HandshakeReceipt::GreetingRefused(_) => {
+            signal::HandshakeReceipt::ContractMismatch(_) => {
                 nexus.refused_greeting(self.process.as_ref(), self.peer.peer_process());
                 let _ = self.peer.shutdown(Shutdown::Both);
                 Err(GreetingEnd::Refused)
@@ -6724,9 +6722,7 @@ printf 'cccccc\n'
     /// contract's own digest.
     pub(crate) fn refused_ordinary_greeting() -> signal::HandshakeReceipt {
         use signal::Contracted;
-        signal::HandshakeReceipt::GreetingRefused(signal::HandshakeRejection::ContractMismatch(
-            signal_flow::Input::contract_digest(),
-        ))
+        signal::HandshakeReceipt::ContractMismatch(signal_flow::Input::contract_digest())
     }
 
     /// A test peer of the ordinary socket greets as every client does.
@@ -11675,10 +11671,8 @@ printf 'cccccc\n'
                 } else {
                     assert_eq!(
                         receipt,
-                        signal::HandshakeReceipt::GreetingRefused(
-                            signal::HandshakeRejection::ContractMismatch(
-                                meta_signal_flow::Input::contract_digest()
-                            ),
+                        signal::HandshakeReceipt::ContractMismatch(
+                            meta_signal_flow::Input::contract_digest()
                         )
                     );
                     assert!(

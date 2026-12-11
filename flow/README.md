@@ -101,7 +101,7 @@ translator's `nexus-configure`:
 
 ```sh
 echo '{ main /run/user/1001/nexus/main /home/li/.local/state/nexus/main }' > place.datom
-nexus-configure 'Compile.{ place.datom ~/.config/nexus/main/flow-nexus.signal }'
+nexus-configure '{ place.datom ~/.config/nexus/main/flow-nexus.signal }'
 ```
 
 Beside `flow-nexus.signal`, the daemon requires
@@ -150,7 +150,7 @@ contract's Signal greeting (`signal_flow::Input::greeting()` on `flow.sock`,
 `meta_signal_flow::Input::greeting()` on `flow-meta.sock`) and reads the
 receipt; it writes its Input only after `Greeted` names its own digest. A
 first frame that is not this contract's greeting, an older peer's greeting
-or its raw Input among them, is answered `GreetingRefused.ContractMismatch`
+or its raw Input among them, is answered `ContractMismatch`
 with this contract's digest before anything is decoded, the connection
 ends, and the refusal is recorded, metadata alone, in `Observe.Undecodable`.
 The `flow` CLI, `flow-hook` and `flow-meta` greet; a
@@ -442,15 +442,15 @@ configured endpoint lists, or a Claude model's full name as its transcript
 records it (`claude-haiku-5-5`); a launch naming an alias (`haiku`) or a
 suffixed name (`claude-opus-5-5[1m]`) is `StartRejected.CompositionRefused`.
 A permaflow is one definition: its declaration (`Configure.Permaflow`, or
-an entry of `Metaflows`) carries, after its Address, its name, then its
+an entry of `Metaflows`) carries its faculty, then its Model and its
 workspace, then the leave-outs its flows start without, each the name of a
 feature the harness its Model runs on declares, then its
 `SystemModules`, composed into the system prompt, and its `PromptModules`,
 composed into the first prompt,
-`{ { Psyche flow Opus } Design.FlowOpus None [ SkillTool WorkflowTool ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }`;
-the row's second field, `Design.FlowOpus`, is the faculty's name, a Role
-carrying a Domain, and its domain word is registered with
-`Configure.Domains.[ FlowOpus ]` before the Configure that declares it;
+`{ { Design flowOpus } Opus None [ SkillTool WorkflowTool ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }`;
+the row's first field, `{ Design flowOpus }`, is the faculty's name, a Role
+and a Domain, and its domain word is registered with
+`Configure.Domains.[ flowOpus ]` before the Configure that declares it;
 one naming a feature its harness does not declare is refused
 `UnknownFeature.<name>` while that harness is known (the Model's native
 model configured, a Nexus declared). A harness declares its features with
@@ -530,8 +530,8 @@ not pasted into the composed first prompt.
 After the Flow ID is claimed and registered, and before any prompt, Start
 sets the canonical native title. A flow at a faculty's Address is titled by
 the faculty's name as the directory holds it when the launch is titled, its
-Role and its Domain as two fields in braces: `{ Design NexusOne }`,
-`{ Direction System }`, `{ Operation Gathering }`. A Rename shows at the
+Role and its Domain as two fields in braces: `{ Design nexusOne }`,
+`{ Direction System }`, `{ Operation gathering }`. A Rename shows at the
 faculty's next start. A flow at an Address no faculty holds is titled by its
 Datom `{ <Aspect> <Topic> <Model> <FlowId> }` (for example
 `{ Field flow Terra 2712d3 }`), built from the profile's Address and the

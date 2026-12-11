@@ -954,7 +954,7 @@ mod tests {
                 "/opt/communication/bin/communication-mcp".into(),
             ),
             mcp_server_arguments: meta_signal_flow::McpServerArguments(vec![
-                "{ communication «Hand the living something.» «One datom, e.g. Communicate.{ { Code Communication } «A» «B» }» }".into(),
+                "{ communication «Hand the living something.» «One datom, e.g. Communicate.{ { Code communication } «A» «B» }» }".into(),
             ]),
             mcp_server_environment: meta_signal_flow::McpServerEnvironment(vec![
                 "XDG_CONFIG_HOME".into(),

@@ -42,11 +42,12 @@ fn design_system() -> Faculty {
     }
 }
 
-/// Every upgraded family moves one version, and the identity it moves to
+/// Each family moves once for the faculty key and, if it held minted words,
+/// once more for their spelling. The identity it moves to
 /// is the one the store names for its table: the upgrade writes what the
 /// open recognizes.
 #[test]
-fn every_upgraded_family_moves_one_version_to_the_identity_the_store_names() {
+fn every_upgraded_family_moves_to_the_current_version_and_identity_the_store_names() {
     let identities = upgraded_identities();
     assert_eq!(identities.len(), 51, "the families the upgrade converts");
     for identity in identities {
@@ -58,8 +59,15 @@ fn every_upgraded_family_moves_one_version_to_the_identity_the_store_names() {
             identity.table
         );
         assert!(
-            identity.current_version == MemoryVersion::new(u64::from(identity.former_version) + 1),
-            "{} moves more than one version",
+            identity.current_version
+                == MemoryVersion::new(
+                    u64::from(identity.former_version)
+                        + 1
+                        + u64::from(
+                            super::super::minted_word_upgrade::TABLES.contains(&identity.table)
+                        ),
+                ),
+            "{} does not advance once per format change",
             identity.table
         );
         assert!(
@@ -157,7 +165,7 @@ fn a_sender_no_faculty_held_reads_as_unknown_and_its_row_stays() {
 #[test]
 fn the_aspects_of_the_nexus_become_their_faculties_once_in_directory_order() {
     use old_ethos::{Aspect, Model};
-    let code = faculty_of(Role::Code, "Gardening");
+    let code = faculty_of(Role::Code, "gardening");
     let operation = faculty_of(Role::Operation, "System");
     let context = Context::from_directory([
         (old_at(Aspect::Mind, "garden", Model::Sol), code.clone()),

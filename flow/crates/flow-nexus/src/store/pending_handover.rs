@@ -26,7 +26,7 @@ use signal_flow::{Faculty, HandoverCloseRefusal};
 pub(super) const PENDING_HANDOVER_TABLE_NAME: TableName =
     TableName::new("flow_nexus_pending_handovers");
 pub(super) const PENDING_HANDOVER_FAMILY: &str = "flow-nexus-pending-handover";
-pub(super) const PENDING_HANDOVER_SCHEMA: &str = "flow-nexus-pending-handover-v2";
+pub(super) const PENDING_HANDOVER_SCHEMA: &str = "flow-nexus-pending-handover-v3";
 
 impl EngineRecord for PendingHandover {
     fn record_key(&self) -> RecordKey {
@@ -36,7 +36,7 @@ impl EngineRecord for PendingHandover {
 
 impl MemoryDefinition for PendingHandover {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {

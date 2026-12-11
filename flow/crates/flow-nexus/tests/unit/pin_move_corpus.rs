@@ -5,7 +5,8 @@
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
-// archived-0.98.txt and datom-0.98.txt at the pins the source stands at;
+// archived-0.99.txt and datom-0.99.txt at the current pins;
+// archived-0.98.txt and datom-0.98.txt as recorded before minted words changed;
 // archived-0.96.txt and datom-0.96.txt, kept as the record of 0.96 and 0.97
 // (extended with the entry 0.97 added); archived-0.93.txt and datom-0.93.txt,
 // kept as the record of 0.93 (extended with the entries 0.94, 0.95 and 0.97
@@ -28,7 +29,7 @@
 // request id keeps its binding and drops its state, and the rows of the
 // families that tracked requests are gone, as the upgrade drops them.
 //
-// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.98 goldens; without it the test
+// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.99 goldens; without it the test
 // compares every entry and fails naming every one that differs.
 //
 // The module stands inside the store (see memory_bytes.rs), so the records
@@ -47,9 +48,11 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The goldens of the pins this source stands at: flow-nexus 0.98.
-const GOLDEN_ARCHIVED: &str = "archived-0.98.txt";
-const GOLDEN_DATOM: &str = "datom-0.98.txt";
+/// The goldens of the pins this source stands at: flow-nexus 0.99.
+const GOLDEN_ARCHIVED: &str = "archived-0.99.txt";
+const RECORD_ARCHIVED_098: &str = "archived-0.98.txt";
+const GOLDEN_DATOM: &str = "datom-0.99.txt";
+const RECORD_DATOM_098: &str = "datom-0.98.txt";
 /// The record of 0.96, kept as it was written at the pins of 0.96 and
 /// extended at 0.97 with the entry that format added: what the source
 /// archived and printed at 0.96 and 0.97, a faculty's name an Address of
@@ -255,9 +258,9 @@ impl Corpus {
 /// 0.97 Address held (Psyche, Mind, Field), the domain by its model (Fable,
 /// Opus, Sonnet, Haiku, Astra, Sol, Luna, Terra). Fixed words and added
 /// words both stand among them.
-const ROLE_WORDS: [&str; 3] = ["Design", "Code", "Assistance"];
+const ROLE_WORDS: [&str; 3] = ["Design", "Code", "assistance"];
 const DOMAIN_WORDS: [&str; 8] = [
-    "System", "Opus", "Sonnet", "Haiku", "Astra", "Sol", "Luna", "Terra",
+    "System", "opus", "sonnet", "haiku", "astra", "sol", "luna", "terra",
 ];
 
 /// The faculty the corpus's directory names for the Address of `aspect` and
@@ -663,7 +666,7 @@ fn configure_metaflow(words: &Words) -> msf::ConfigureMetaflow {
         // The Address 0.97 declared beside the faculty: its model is the
         // declaration's model now.
         model: model_at(words),
-        faculty: faculty("Review", "Gardening"),
+        faculty: faculty("review", "gardening"),
         root_option: Some(msf::Root(words.text())),
         leave_outs: sf::LeaveOuts(vec![sf::LeaveOut(fe::FeatureName(words.text()))]),
         system_modules: sf::SystemModules(vec![sf::ModuleIdentity(words.text())]),
@@ -2618,7 +2621,7 @@ fn harness_features(words: &Words) -> fe::HarnessFeatures {
     }
 }
 
-/// The faculty records, and the Role, Domain and VariantName they store: a
+/// The faculty records, and the Role, Domain and CamelId they store: a
 /// fixed and an added word of each.
 fn faculty_records(corpus: &mut Corpus) {
     use super::super::faculties::{StoredFaculty, StoredFacultySettings};
@@ -2632,7 +2635,7 @@ fn faculty_records(corpus: &mut Corpus) {
             faculty,
             former: fe::Former(vec![
                 faculty_of("Code", "System"),
-                faculty_of("Review", "System"),
+                faculty_of("review", "System"),
             ]),
             model: fe::Model::Fable,
             codex_server_option: Some(fe::CodexServer::First),
@@ -2640,9 +2643,9 @@ fn faculty_records(corpus: &mut Corpus) {
     };
     for (variant, role_word, domain_word) in [
         ("fixed_role_fixed_domain", "Design", "System"),
-        ("fixed_role_added_domain", "Design", "Gardening"),
-        ("added_role_fixed_domain", "Review", "System"),
-        ("added_role_added_domain", "Review", "Gardening"),
+        ("fixed_role_added_domain", "Design", "gardening"),
+        ("added_role_fixed_domain", "review", "System"),
+        ("added_role_added_domain", "review", "gardening"),
     ] {
         corpus.row(&format!("meta_faculties/{variant}"), |words| {
             StoredFaculty {
@@ -2654,18 +2657,18 @@ fn faculty_records(corpus: &mut Corpus) {
         });
     }
     corpus.text("meta_faculties/entry_text", |words| {
-        entry(words, faculty_of("Review", "Gardening"))
+        entry(words, faculty_of("review", "gardening"))
     });
-    for word in ["System", "Gardening", "Design", "Review"] {
-        corpus.row_text(&format!("faculty_variant_name/{word}"), |_| {
-            word.parse::<fe::VariantName>().expect("a variant name")
+    for (entry, word) in [("System", "system"), ("Gardening", "gardening"), ("Design", "design"), ("Review", "review")] {
+        corpus.row_text(&format!("faculty_variant_name/{entry}"), |_| {
+            word.parse::<fe::CamelId>().expect("a variant name")
         });
     }
     for (variant, domain) in [
         ("fixed", fe::Domain::System),
         (
             "added",
-            fe::Domain::named("Gardening", ()).expect("a variant name"),
+            fe::Domain::named("gardening", ()).expect("a variant name"),
         ),
     ] {
         corpus.row_text(&format!("faculty_domain/{variant}"), |_| domain);
@@ -2673,11 +2676,11 @@ fn faculty_records(corpus: &mut Corpus) {
     // The registry, the words added to each enum, and the variants of each.
     let registry = || {
         let mut registry = fe::Registry::default();
-        registry.roles.add("Review").expect("a role is added");
-        registry.roles.add("Audition").expect("a role is added");
+        registry.roles.add("review").expect("a role is added");
+        registry.roles.add("audition").expect("a role is added");
         registry
             .domains
-            .add("Gardening")
+            .add("gardening")
             .expect("a domain is added");
         registry
     };
@@ -3295,14 +3298,14 @@ fn the_0_96_record_and_the_0_98_goldens_differ_only_where_the_move_upgrades() {
     for (record, golden, declared, added, what) in [
         (
             RECORD_ARCHIVED_096,
-            GOLDEN_ARCHIVED,
+            RECORD_ARCHIVED_098,
             &CHANGED_BYTES_098[..],
             &ADDED_AT_0_98[..],
             "bytes",
         ),
         (
             RECORD_DATOM_096,
-            GOLDEN_DATOM,
+            RECORD_DATOM_098,
             &CHANGED_TEXT_098[..],
             &ADDED_TEXT_AT_0_98[..],
             "text",
@@ -3363,13 +3366,13 @@ fn the_entries_gone_at_0_98_are_the_rows_of_the_retired_families() {
 
 /// Every row of every family the move upgrades, read from the bytes the
 /// record of 0.96 holds for it as its frozen 0.97 record and crossed by the
-/// corpus's directory, is the bytes of the 0.98 golden: the upgrade turns
+/// corpus's directory, is the bytes of the current golden: the upgrade turns
 /// each row 0.97 wrote into the row 0.98 writes, a refusal 0.98 renumbered
 /// read by the name it had, not by its place.
 #[test]
-fn every_row_of_the_upgraded_families_crosses_to_its_0_98_golden() {
+fn every_row_of_the_upgraded_families_crosses_to_its_current_golden() {
     let record = read_golden(RECORD_ARCHIVED_096).expect("the record of 0.96 is kept");
-    let golden = read_golden(GOLDEN_ARCHIVED).expect("the 0.98 archived golden is recorded");
+    let golden = read_golden(GOLDEN_ARCHIVED).expect("the current archived golden is recorded");
     let directory = corpus_directory();
     let mut tables = std::collections::BTreeSet::new();
     let mut found = Vec::new();
@@ -3386,7 +3389,7 @@ fn every_row_of_the_upgraded_families_crosses_to_its_0_98_golden() {
                 let now = hexed(&bytes);
                 if golden.get(name) != Some(&now) {
                     found.push(format!(
-                        "{name}: the row 0.97 wrote crosses to\n    {}\n  where 0.98 writes\n    {}",
+                        "{name}: the row 0.97 wrote crosses to\n    {}\n  where the current writer writes\n    {}",
                         shortened(&now),
                         golden.get(name).map_or("nothing".to_owned(), |hex| shortened(hex))
                     ));
@@ -3400,7 +3403,7 @@ fn every_row_of_the_upgraded_families_crosses_to_its_0_98_golden() {
     }
     assert!(
         found.is_empty(),
-        "{} rows do not cross to their 0.98 golden:\n{}",
+        "{} rows do not cross to their current golden:\n{}",
         found.len(),
         found.join("\n")
     );
@@ -3414,4 +3417,24 @@ fn every_row_of_the_upgraded_families_crosses_to_its_0_98_golden() {
         "every upgraded family the corpus holds is crossed"
     );
     assert!(moved > 0, "the move changes the rows that held an Address");
+}
+
+/// The records are the archived bytes of 0.98.4, not old-looking data
+/// produced by the train. Cross every affected table against the independent
+/// current row builders; a field equal to a word is not itself a faculty.
+#[test]
+fn the_rows_of_all_minted_word_families_cross_from_098_to_the_current_goldens() {
+    use super::super::minted_word_upgrade::{TABLES, cross_archived};
+    let before = read_golden(RECORD_ARCHIVED_098).expect("the real 0.98 archives");
+    let after = read_golden(GOLDEN_ARCHIVED).expect("the current archives");
+    let mut seen = std::collections::BTreeSet::new();
+    for (name, old) in &before {
+        let table = format!("flow_nexus_{}", name.split('/').next().unwrap());
+        if let Some(crossed) = cross_archived(&table, &unhexed(old)) {
+            let bytes = crossed.unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(after.get(name), Some(&hexed(&bytes)), "{name}");
+            seen.insert(table);
+        }
+    }
+    assert_eq!(seen, TABLES.iter().map(|s| (*s).to_owned()).collect());
 }

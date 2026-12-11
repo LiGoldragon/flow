@@ -554,7 +554,7 @@ fn quaternary_field() -> Faculty {
 }
 
 /// The domain a fixture faculty carries, as Configure.Domains registers it.
-fn fixture_domain(faculty: &Faculty) -> flow_ethos::VariantName {
+fn fixture_domain(faculty: &Faculty) -> flow_ethos::CamelId {
     use crate::store::faculty_fixture::{NamesFixtureFaculty, ReadsFixtureWord};
     faculty.fixture_word().fixture_domain()
 }
@@ -2738,7 +2738,7 @@ mod faculty_directory {
     use crate::store::faculties::{AdmitsIncarnationModel, ReadsFaculties};
     use crate::store::faculty_fixture::NamesFixtureFaculty as _;
     use crate::{Dispatches, RunningNexus};
-    use flow_ethos::{Domain, Faculty, FacultyDirectoryEntry, Role, VariantName};
+    use flow_ethos::{CamelId, Domain, Faculty, FacultyDirectoryEntry, OpenEnumRefusal, Role};
     use meta_signal_flow::{
         ConfigurationChange, ConfigureModel, ConfigureRefusal, Output as MetaResponse,
     };
@@ -2762,8 +2762,8 @@ mod faculty_directory {
             .expect("a faculty answers to the name")
     }
 
-    fn word(text: &str) -> VariantName {
-        text.parse().expect("a variant name")
+    fn word(text: &str) -> CamelId {
+        text.parse().expect("a camel ID")
     }
 
     fn name(text: &str) -> Faculty {
@@ -2949,38 +2949,38 @@ mod faculty_directory {
     fn a_renamed_faculty_answers_to_every_name_it_has_had() {
         let (fixture, nexus, alpha, beta) = amend_world();
         let id = faculty_at(&nexus, &beta.faculty).faculty_id;
-        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(&nexus, ConfigurationChange::Domains(vec![word("trial")]));
         refused(
             &nexus,
-            rename(beta.faculty.clone(), name("{ Design Untold }")),
-            ConfigureRefusal::NameUnregistered(word("Untold")),
+            rename(beta.faculty.clone(), name("{ Design untold }")),
+            ConfigureRefusal::NameUnregistered(word("untold")),
         );
         configures(
             &nexus,
-            rename(beta.faculty.clone(), name("{ Design Trial }")),
+            rename(beta.faculty.clone(), name("{ Design trial }")),
         );
         configures(
             &nexus,
-            rename(name("{ Design Trial }"), name("{ Code Trial }")),
+            rename(name("{ Design trial }"), name("{ Code trial }")),
         );
         let renamed = faculty_at(&nexus, &beta.faculty);
         assert_eq!(renamed.faculty_id, id);
-        assert_eq!(renamed.faculty, name("{ Code Trial }"));
+        assert_eq!(renamed.faculty, name("{ Code trial }"));
         assert_eq!(
             renamed.former.0,
-            vec![beta.faculty.clone(), name("{ Design Trial }")]
+            vec![beta.faculty.clone(), name("{ Design trial }")]
         );
         for former in [
             beta.faculty.clone(),
-            name("{ Design Trial }"),
-            name("{ Code Trial }"),
+            name("{ Design trial }"),
+            name("{ Code trial }"),
         ] {
             assert_eq!(
                 nexus.store.resolve_faculty(&former).unwrap(),
-                Some(name("{ Code Trial }"))
+                Some(name("{ Code trial }"))
             );
         }
-        for taken in ["{ Design Trial }", "{ Code Trial }"] {
+        for taken in ["{ Design trial }", "{ Code trial }"] {
             refused(
                 &nexus,
                 rename(alpha.faculty.clone(), name(taken)),
@@ -2989,18 +2989,18 @@ mod faculty_directory {
         }
         refused(
             &nexus,
-            rename(name("{ Audit Trial }"), name("{ Design System }")),
-            ConfigureRefusal::UnknownFaculty(name("{ Audit Trial }")),
+            rename(name("{ Audit trial }"), name("{ Design System }")),
+            ConfigureRefusal::UnknownFaculty(name("{ Audit trial }")),
         );
-        refused(
-            &nexus,
-            ConfigurationChange::Roles(vec![word("Design")]),
-            ConfigureRefusal::VariantFixed(word("Design")),
+        assert_eq!(
+            "Design".parse::<CamelId>(),
+            Err(OpenEnumRefusal::InitialNotLowercase("Design".into())),
+            "a fixed variant's capitalized word is not a minted role"
         );
         assert_eq!(
             nexus
                 .store
-                .resolve_faculty(&name("{ Audit Trial }"))
+                .resolve_faculty(&name("{ Audit trial }"))
                 .unwrap(),
             None
         );
@@ -3012,18 +3012,18 @@ mod faculty_directory {
         // into beta's: the name stands.
         assert_eq!(
             faculty_at(&reopened, &beta.faculty).faculty,
-            name("{ Code Trial }")
+            name("{ Code trial }")
         );
         configures(
             &reopened,
-            rename(name("{ Code Trial }"), name("{ Design Trial }")),
+            rename(name("{ Code trial }"), name("{ Design trial }")),
         );
         let back = faculty_at(&reopened, &beta.faculty);
         assert_eq!(back.faculty_id, id);
-        assert_eq!(back.faculty, name("{ Design Trial }"));
+        assert_eq!(back.faculty, name("{ Design trial }"));
         assert_eq!(
             back.former.0,
-            vec![beta.faculty.clone(), name("{ Code Trial }")]
+            vec![beta.faculty.clone(), name("{ Code trial }")]
         );
         {
             use datom_codec::Datomizable;
@@ -3053,8 +3053,8 @@ mod faculty_directory {
         use crate::generated::overriding::SerializesPermaflowEffects;
         use crate::waking::HoldsWakingMetaflows;
         let (_fixture, nexus, _alpha, beta) = amend_world();
-        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
-        let to = name("{ Design Trial }");
+        configures(&nexus, ConfigurationChange::Domains(vec![word("trial")]));
+        let to = name("{ Design trial }");
         {
             let _effect = nexus.waking.effect(beta.faculty.clone());
             refused(
@@ -3108,13 +3108,13 @@ mod faculty_directory {
         use crate::store::faculty_fixture::RegistersFixtureNames;
         use meta_signal_flow::ConfigureMetaflow;
         let (_fixture, nexus, alpha, beta) = amend_world();
-        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(&nexus, ConfigurationChange::Domains(vec![word("trial")]));
         configures(
             &nexus,
-            rename(beta.faculty.clone(), name("{ Design Trial }")),
+            rename(beta.faculty.clone(), name("{ Design trial }")),
         );
         let renamed = ConfigureMetaflow {
-            faculty: name("{ Design Trial }"),
+            faculty: name("{ Design trial }"),
             ..beta.clone()
         };
         let before = faculties(&nexus);
@@ -3155,24 +3155,24 @@ mod faculty_directory {
     #[test]
     fn rename_changes_the_declaration_and_the_directory_together() {
         let (_fixture, nexus, _alpha, beta) = amend_world();
-        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(&nexus, ConfigurationChange::Domains(vec![word("trial")]));
         configures(
             &nexus,
-            rename(beta.faculty.clone(), name("{ Design Trial }")),
+            rename(beta.faculty.clone(), name("{ Design trial }")),
         );
         let entry = faculty_at(&nexus, &beta.faculty);
-        assert_eq!(entry.faculty, name("{ Design Trial }"));
+        assert_eq!(entry.faculty, name("{ Design trial }"));
         assert_eq!(entry.former.0, vec![beta.faculty.clone()]);
         let declared = super::snapshot(&nexus)
             .configured_metaflows
             .0
             .into_iter()
-            .find(|row| row.faculty == name("{ Design Trial }"))
+            .find(|row| row.faculty == name("{ Design trial }"))
             .expect("beta stays declared, under its new name");
         assert_eq!(
             declared,
             meta_signal_flow::ConfigureMetaflow {
-                faculty: name("{ Design Trial }"),
+                faculty: name("{ Design trial }"),
                 ..beta
             }
         );
@@ -3184,10 +3184,10 @@ mod faculty_directory {
     #[test]
     fn the_read_back_table_replays_unchanged_after_a_rename() {
         let (_fixture, nexus, _alpha, beta) = amend_world();
-        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(&nexus, ConfigurationChange::Domains(vec![word("trial")]));
         configures(
             &nexus,
-            rename(beta.faculty.clone(), name("{ Design Trial }")),
+            rename(beta.faculty.clone(), name("{ Design trial }")),
         );
         let before = (faculties(&nexus), super::snapshot(&nexus));
         configures(
@@ -3284,10 +3284,10 @@ mod faculty_directory {
                 .as_deref(),
             Some("claude-opus-5-5")
         );
-        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(&nexus, ConfigurationChange::Domains(vec![word("trial")]));
         configures(
             &nexus,
-            rename(beta.faculty.clone(), name("{ Design Trial }")),
+            rename(beta.faculty.clone(), name("{ Design trial }")),
         );
         configures(
             &nexus,
@@ -3297,7 +3297,7 @@ mod faculty_directory {
             }),
         );
         // Every row moved with the rename: the faculty is read by its name.
-        let trial = name("{ Design Trial }");
+        let trial = name("{ Design trial }");
         assert_eq!(faculty_at(&nexus, &trial).model, Model::Fable);
         assert_eq!(
             nexus.store.configured_model(&trial).unwrap().as_deref(),
@@ -3523,7 +3523,7 @@ mod send_ways {
     }
 
     /// The Nexus of the two declared permaflows, the second renamed
-    /// { Design Trial }; the name it had is returned with it.
+    /// { Design trial }; the name it had is returned with it.
     fn named_world() -> (
         super::ConfiguredStore,
         crate::RunningNexus,
@@ -3533,11 +3533,11 @@ mod send_ways {
         let (fixture, nexus, alpha, beta) = amend_world();
         configures(
             &nexus,
-            ConfigurationChange::Domains(vec!["Trial".parse().expect("a variant name")]),
+            ConfigurationChange::Domains(vec!["trial".parse().expect("a camel id")]),
         );
         configures(
             &nexus,
-            rename(beta.faculty.clone(), name("{ Design Trial }")),
+            rename(beta.faculty.clone(), name("{ Design trial }")),
         );
         (fixture, nexus, alpha.faculty, beta.faculty)
     }
@@ -3589,12 +3589,12 @@ mod send_ways {
     #[test]
     fn a_name_the_directory_holds_is_admitted_to_that_faculty_s_current_name() {
         let (_fixture, nexus, _alpha, beta) = named_world();
-        for written in [name("{ Design Trial }"), beta] {
+        for written in [name("{ Design trial }"), beta] {
             let request = targeted(written.clone());
             let Ok(admitted) = request.admitted(&SendWay::Send, nexus.store.as_ref()) else {
                 panic!("a name the faculty has is admitted: {written:?}")
             };
-            assert_eq!(admitted.faculty, name("{ Design Trial }"));
+            assert_eq!(admitted.faculty, name("{ Design trial }"));
             assert_eq!(
                 admitted.sendable_message,
                 SendableMessage::MiddleAbrupt(order())
@@ -3605,7 +3605,7 @@ mod send_ways {
     #[test]
     fn a_named_target_no_faculty_holds_is_an_unknown_faculty_answered_as_such() {
         let (_fixture, nexus, _alpha, _beta) = named_world();
-        let target = name("{ Audit Trial }");
+        let target = name("{ Audit trial }");
         let request = targeted(target.clone());
         match request.admitted(&SendWay::Send, nexus.store.as_ref()) {
             Err(Unadmitted::UnknownFaculty(unknown)) => {

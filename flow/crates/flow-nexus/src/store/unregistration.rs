@@ -13,7 +13,7 @@ use signal_flow::{Faculty, FlowId, FlowLifecycle, HerdrRoute, NativeSessionId};
 
 pub(super) const TABLE: &str = "flow_nexus_unregistered_seats";
 pub(super) const FAMILY: &str = "flow-nexus-unregistered-seat";
-pub(super) const SCHEMA: &str = "flow-nexus-unregistered-seat-v2";
+pub(super) const SCHEMA: &str = "flow-nexus-unregistered-seat-v3";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnregisteredSeat {
@@ -32,7 +32,7 @@ impl EngineRecord for UnregisteredSeat {
 
 impl MemoryDefinition for UnregisteredSeat {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(SCHEMA)

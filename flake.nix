@@ -22,7 +22,7 @@
     # revision is the one Cargo.lock locks (checks.translator-pin), and it is
     # built on Flow's build base, so its crates are Flow's.
     translator = {
-      url = "github:LiGoldragon/translator/0e51dd8e0cace82357cec56c0095c673727f757f";
+      url = "github:LiGoldragon/translator/ec271be3eb25b2b5399e46707dc2e6df27e8262c";
       inputs.base.follows = "base";
     };
     # The accepted 0.53.2 Flow, built by its own flake, whose Memory the
@@ -49,7 +49,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.98.4";
+      version = "0.99.0";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working

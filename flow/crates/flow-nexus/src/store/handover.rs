@@ -18,7 +18,7 @@ use signal_flow::{
 
 pub(super) const HANDOVER_TABLE_NAME: TableName = TableName::new("flow_nexus_handovers");
 pub(super) const HANDOVER_FAMILY: &str = "flow-nexus-handover";
-pub(super) const HANDOVER_SCHEMA: &str = "flow-nexus-handover-v3";
+pub(super) const HANDOVER_SCHEMA: &str = "flow-nexus-handover-v4";
 
 /// Authenticated identity of the flow writing the live generation.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +57,7 @@ impl EngineRecord for HandoverMemory {
 
 impl MemoryDefinition for HandoverMemory {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {

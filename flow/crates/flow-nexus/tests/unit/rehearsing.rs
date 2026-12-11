@@ -106,7 +106,7 @@ impl RehearsalFixture for Fixture {
                     format!("unix://{}", actual.codex_socket.as_ref().unwrap())
                 }
                 "<settings>" => actual.claude_settings.clone().unwrap(),
-                "<flow-id>" => "{ Code CoreMindSol }".into(),
+                "<flow-id>" => "{ Code coreMindSol }".into(),
                 "<prompt-fd>" => actual.prompt_fd.clone().unwrap(),
                 "<claude-session>" => actual.claude_session.clone().unwrap(),
                 "<thread>" => actual.thread.clone().unwrap(),

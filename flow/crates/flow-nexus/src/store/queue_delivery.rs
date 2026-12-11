@@ -80,11 +80,11 @@ impl EngineRecord for StoredDeliveryRequest {
 
 impl MemoryDefinition for StoredDeliveryRequest {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(10)
+        MemoryVersion::new(11)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-queue-delivery-request-v10")
+        SchemaHash::for_label("flow-nexus-queue-delivery-request-v11")
     }
 }
 
@@ -145,11 +145,11 @@ impl EngineRecord for QueueDeliveryAttempt {
 
 impl MemoryDefinition for QueueDeliveryAttempt {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(12)
+        MemoryVersion::new(13)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-queue-delivery-attempt-v12")
+        SchemaHash::for_label("flow-nexus-queue-delivery-attempt-v13")
     }
 }
 

@@ -20,7 +20,7 @@ pub(super) const META_METAFLOW_CONFIGURATION_TABLE_NAME: TableName =
 pub(super) const META_METAFLOW_CONFIGURATION_FAMILY: &str =
     "flow-nexus-meta-metaflow-configuration";
 pub(super) const META_METAFLOW_CONFIGURATION_SCHEMA: &str =
-    "flow-nexus-meta-metaflow-configuration-v13";
+    "flow-nexus-meta-metaflow-configuration-v14";
 
 impl EngineRecord for StoredMetaMetaflowConfiguration {
     fn record_key(&self) -> RecordKey {
@@ -32,7 +32,7 @@ impl EngineRecord for StoredMetaMetaflowConfiguration {
 
 impl MemoryDefinition for StoredMetaMetaflowConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(13)
+        MemoryVersion::new(14)
     }
 
     fn schema_hash() -> SchemaHash {

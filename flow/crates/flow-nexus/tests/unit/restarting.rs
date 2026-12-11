@@ -671,7 +671,7 @@ fn restart_awake_resting_claude_resumes_same_session() {
         resume.contains("/fixture/run/flow-next/flow/flow.sock"),
         "the hook reports to this Nexus: {resume}"
     );
-    assert!(resume.contains("--name { Code FlowMindSol }"), "{resume}");
+    assert!(resume.contains("--name { Code flowMindSol }"), "{resume}");
     assert!(resume.contains("--model claude-fixture"), "{resume}");
     assert!(resume.contains("--effort medium"), "{resume}");
     assert!(
@@ -4514,7 +4514,7 @@ fn restart_not_composed_refused_then_recovered() {
     );
     assert_eq!(
         curriculum.callers(),
-        vec![["Code".to_owned(), "FlowMindSol".to_owned()]],
+        vec![["Code".to_owned(), "flowMindSol".to_owned()]],
         "the caller names its faculty"
     );
     let untouched = |world: &RestartWorld, fixture: &NexusFixture| {

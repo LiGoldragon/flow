@@ -624,11 +624,11 @@ pub(super) const CURRENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_logical_delivery_current");
 pub(super) const EVENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_events");
 pub(super) const CURRENT_FAMILY: &str = "flow-nexus-logical-delivery-current";
-pub(super) const CURRENT_SCHEMA: &str = "flow-nexus-logical-delivery-current-v10";
+pub(super) const CURRENT_SCHEMA: &str = "flow-nexus-logical-delivery-current-v11";
 pub(super) const EVENT_FAMILY: &str = "flow-nexus-logical-delivery-event";
-pub(super) const EVENT_SCHEMA: &str = "flow-nexus-logical-delivery-event-v9";
+pub(super) const EVENT_SCHEMA: &str = "flow-nexus-logical-delivery-event-v10";
 pub(super) const DELIVER_CALL_FAMILY: &str = "flow-nexus-deliver-call";
-pub(super) const DELIVER_CALL_SCHEMA: &str = "flow-nexus-deliver-call-v4";
+pub(super) const DELIVER_CALL_SCHEMA: &str = "flow-nexus-deliver-call-v5";
 const SIMPLIFIED_REPLY_TABLE_NAME: TableName =
     TableName::new("flow_nexus_simplified_reply_bindings");
 pub(super) const DRY_SEAT_TABLE: &str = "flow_nexus_dry_seats";
@@ -749,7 +749,7 @@ impl EngineRecord for DeliverCall {
 }
 impl MemoryDefinition for DeliverCall {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(4)
+        MemoryVersion::new(5)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(DELIVER_CALL_SCHEMA)
@@ -764,10 +764,10 @@ impl EngineRecord for LogicalDeliveryPurpose {
 
 impl MemoryDefinition for LogicalDeliveryPurpose {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-logical-delivery-purpose-v3")
+        SchemaHash::for_label("flow-nexus-logical-delivery-purpose-v4")
     }
 }
 
@@ -805,7 +805,7 @@ impl EngineRecord for CurrentLogicalDelivery {
 
 impl MemoryDefinition for CurrentLogicalDelivery {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(10)
+        MemoryVersion::new(11)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(CURRENT_SCHEMA)
@@ -820,7 +820,7 @@ impl EngineRecord for LogicalDeliveryEvent {
 
 impl MemoryDefinition for LogicalDeliveryEvent {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(9)
+        MemoryVersion::new(10)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(EVENT_SCHEMA)
@@ -886,10 +886,10 @@ impl EngineRecord for SimplifiedReplyBinding {
 
 impl MemoryDefinition for SimplifiedReplyBinding {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-simplified-reply-binding-v3")
+        SchemaHash::for_label("flow-nexus-simplified-reply-binding-v4")
     }
 }
 

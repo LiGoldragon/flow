@@ -1,3 +1,11 @@
+# 0.146.0 — the Signal 13 train
+
+The lists of added roles and domains take the codec's `CamelId`. A fixed
+capital is refused as input, before configuration runs; the old
+`VariantFixed` answer is therefore gone. Minted words in faculty values
+use the same lowercase spelling as the ordinary contract. Rebuild the
+meta client with the new contract.
+
 ## 0.145.0: the Curriculum answer limit and the name of Flow's own MCP server are configuration
 
 `ConfigurationChange` appends `CurriculumAnswerLimit.ByteBound`, the length,

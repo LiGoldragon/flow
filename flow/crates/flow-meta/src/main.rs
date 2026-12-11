@@ -226,8 +226,7 @@ mod tests {
         use flow_ethos::OpenEnum;
         flow_ethos::Faculty {
             role,
-            domain: flow_ethos::Domain::named(domain, ())
-                .expect("a fixture domain is a variant name"),
+            domain: flow_ethos::Domain::named(domain, ()).expect("a fixture domain is a camel ID"),
         }
     }
 
@@ -292,7 +291,7 @@ mod tests {
     #[test]
     fn a_family_declaration_is_one_inline_datom_carrying_the_whole_family() {
         let client = FlowMetaClient;
-        let datom = "Configure.Metaflows.[ { { Operation CoreAstra } Astra None [ AgentsMd SkillListing ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } { { Design FlowOpus } Opus None [ SkillTool WorkflowTool ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } ]";
+        let datom = "Configure.Metaflows.[ { { Operation coreAstra } Astra None [ AgentsMd SkillListing ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } { { Design flowOpus } Opus None [ SkillTool WorkflowTool ClaudeMd ] [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default } ]";
         let query = client
             .parse_query([datom.to_owned()].into_iter())
             .expect("Metaflows declaration parses");
@@ -313,7 +312,7 @@ mod tests {
             client
                 .parse_query(
                     [
-                        "Configure.LeaveOuts.[ { { Design FlowOpus } Claude [ SkillTool ClaudeMd ] } ]"
+                        "Configure.LeaveOuts.[ { { Design flowOpus } Claude [ SkillTool ClaudeMd ] } ]"
                             .to_owned()
                     ]
                     .into_iter()
@@ -321,7 +320,7 @@ mod tests {
                 .is_err()
         );
         // One value of one permaflow is one inline datom too.
-        let amend = "Configure.Amend.{ { Code FlowZero } Add.LeaveOut.GitInstructions }";
+        let amend = "Configure.Amend.{ { Code flowZero } Add.LeaveOut.GitInstructions }";
         let query = client
             .parse_query([amend.to_owned()].into_iter())
             .expect("Amend parses");
@@ -376,13 +375,13 @@ mod tests {
         let client = FlowMetaClient;
         assert_eq!(
             client
-                .parse_query(["Renew.{ Code Flow }".to_owned()].into_iter())
+                .parse_query(["Renew.{ Code flow }".to_owned()].into_iter())
                 .expect("Renew parses"),
-            Input::Renew(faculty(flow_ethos::Role::Code, "Flow"))
+            Input::Renew(faculty(flow_ethos::Role::Code, "flow"))
         );
         for gone in [
-            "Refresh.{ Code Flow }",
-            "Override.Renew.{ Code Flow }",
+            "Refresh.{ Code flow }",
+            "Override.Renew.{ Code flow }",
             // The three-field address is no faculty.
             "Renew.{ Mind flow Sol }",
         ] {
@@ -442,7 +441,7 @@ mod tests {
                 faculty: flow_ethos::Faculty {
                     role: flow_ethos::Role::Code,
                     domain: <flow_ethos::Domain as flow_ethos::OpenEnum>::named(
-                        &format!("Printer{index}"),
+                        &format!("printer{index}"),
                         (),
                     )
                     .unwrap(),

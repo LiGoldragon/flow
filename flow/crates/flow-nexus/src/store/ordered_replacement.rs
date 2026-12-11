@@ -21,7 +21,7 @@ use signal_flow::{Faculty, LaunchAttempt, LaunchAttemptPhase};
 pub(super) const ORDERED_REPLACEMENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_ordered_replacements");
 pub(super) const ORDERED_REPLACEMENT_FAMILY: &str = "flow-nexus-ordered-replacement";
-pub(super) const ORDERED_REPLACEMENT_SCHEMA: &str = "flow-nexus-ordered-replacement-v4";
+pub(super) const ORDERED_REPLACEMENT_SCHEMA: &str = "flow-nexus-ordered-replacement-v5";
 
 impl EngineRecord for OrderedReplacement {
     fn record_key(&self) -> RecordKey {
@@ -31,7 +31,7 @@ impl EngineRecord for OrderedReplacement {
 
 impl MemoryDefinition for OrderedReplacement {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(4)
+        MemoryVersion::new(5)
     }
 
     fn schema_hash() -> SchemaHash {

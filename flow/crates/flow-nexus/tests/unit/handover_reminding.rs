@@ -81,7 +81,7 @@ fn the_warning_is_the_configured_words_the_handover_path_and_the_refresh() {
     let text = notice.notice_text("ab12cd");
     assert_eq!(
         text,
-        "continue\nflows/ab12cd/handover.md\nRefresh.{ Code CoreFieldSol }"
+        "continue\nflows/ab12cd/handover.md\nRefresh.{ Code coreFieldSol }"
     );
     assert!(!text.contains('<'), "{text}");
     assert_eq!(text.matches("handover.md").count(), 1, "{text}");
@@ -191,7 +191,7 @@ fn runtime_tick_delivers_due_middle_abrupt_notice_to_a_running_seat() {
     assert!(metaflow.queue.0.iter().any(|entry| matches!(
         &entry.message,
         flow_ethos::Message::MiddleAbrupt(flow_ethos::Request::Notice(text))
-            if text == "configured\nflows/fixture-seat/handover.md\nRefresh.{ Code CoreFieldSol }"
+            if text == "configured\nflows/fixture-seat/handover.md\nRefresh.{ Code coreFieldSol }"
     )));
     fixture
         .nexus

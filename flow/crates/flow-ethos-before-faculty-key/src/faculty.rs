@@ -1,101 +1,123 @@
-//! A faculty's name: a struct of its role and its domain, written
-//! `{ Design System }`.
-//!
-//! Role and Domain are payloadless open enums, declared in `library.ethos`
-//! and generated with their Datom and rkyv forms: the variants held from the
-//! start are Rust variants, and a word added while the Nexus runs is the
-//! `Added` arm. A
-//! fixed word always reads as its fixed variant. What every open enum shares,
-//! the checked word, the kept words and their refusal, is Datom Codec's.
-//!
-//! Which words were added is a [`Registry`] the Nexus keeps; reading a name
-//! checks its form alone, and [`Registry::admits`] checks both its words were
-//! added. That check is Flow's.
+//! The word layout shared by the 0.97 and 0.98 Matrix readers. Only the
+//! archived added arm contained a string; the fixed words were discriminants.
+//! Deserializing an old row is the single case conversion. Re-archiving its
+//! owned value therefore writes the spelling the new field expects. Other
+//! strings in the same row are not visited here.
 
-pub use datom_codec::{
-    OpenEnum, OpenEnumAdded, OpenEnumAdding, OpenEnumRefusal, OpenEnumRegistering,
-    OpenEnumVariants, VariantName,
-};
+use rkyv::{Archive, Deserialize, Serialize, rancor};
+use std::io;
 
-use crate::{Domain, Faculty, Role};
-
-/// Where one word stands among the words of its open enum: the fixed variants
-/// in the order they are declared, then the added words by their spelling.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct WordPlace {
-    fixed_index: usize,
-    added_word: String,
+trait MintedSpelling {
+    fn minted_spelling(&self, fixed: &[&str]) -> Result<String, io::Error>;
 }
 
-/// Where a name stands in a listing of faculties: its role's place, then its
-/// domain's.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ListingPlace {
-    role: WordPlace,
-    domain: WordPlace,
+impl MintedSpelling for str {
+    fn minted_spelling(&self, fixed: &[&str]) -> Result<String, io::Error> {
+        let mut bytes = self.bytes();
+        if !bytes.next().is_some_and(|c| c.is_ascii_uppercase())
+            || !bytes.all(|c| c.is_ascii_alphanumeric())
+            || fixed.contains(&self)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid archived added word: {self:?}"),
+            ));
+        }
+        // The old codec admitted precisely ASCII capitals, followed by ASCII
+        // letters and digits. Changing this one byte is injective.
+        let mut word = self.to_owned();
+        word[..1].make_ascii_lowercase();
+        Ok(word)
+    }
 }
 
-/// The place of a word of an open enum.
-trait PlacingWord: OpenEnum {
-    fn word_place(&self) -> WordPlace {
-        let word = self.variant_name();
-        match Self::FIXED.iter().position(|fixed| *fixed == word) {
-            Some(fixed_index) => WordPlace {
-                fixed_index,
-                added_word: String::new(),
-            },
-            None => WordPlace {
-                fixed_index: Self::FIXED.len(),
-                added_word: word.to_owned(),
-            },
+// These are the archived String newtypes, not a text reader for old requests.
+// The old added arm contained the word, unit carried data and a PhantomData
+// of its open enum. Only the word occupied archive space.
+macro_rules! capital_word {
+    ($name:ident, $archived:ident, [$($fixed:literal),*]) => {
+        #[derive(Archive, Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Compositional))]
+        pub struct $name(pub String);
+
+        impl<D: rancor::Fallible + ?Sized> Deserialize<$name, D> for $archived
+        where D::Error: rancor::Source {
+            fn deserialize(&self, _: &mut D) -> Result<$name, D::Error> {
+                self.0.as_str().minted_spelling(&[$($fixed),*])
+                    .map($name).map_err(<D::Error as rancor::Source>::new)
+            }
         }
     }
 }
 
-impl PlacingWord for Role {}
-impl PlacingWord for Domain {}
+capital_word!(Word, ArchivedWord, []);
+capital_word!(DomainWord, ArchivedDomainWord, ["System"]);
+capital_word!(
+    RoleWord,
+    ArchivedRoleWord,
+    ["Direction", "Design", "Code", "Audit", "Operation"]
+);
 
-/// The order faculties are listed in.
-pub trait NameOrdering {
-    fn listing_place(&self) -> ListingPlace;
-}
-
-impl NameOrdering for Faculty {
-    fn listing_place(&self) -> ListingPlace {
-        ListingPlace {
-            role: self.role.word_place(),
-            domain: self.domain.word_place(),
-        }
-    }
-}
-
-/// A name whose role or domain is a word the Nexus never added, named by
-/// that word.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NeverAdded(pub VariantName);
-
-/// The words added to the two enums of a faculty's name. It is a plain
-/// value: the Nexus keeps it, and answers a Configure by it.
-#[derive(
-    rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, Default, PartialEq, Eq,
-)]
+// Each OpenEnumVariants<E> held this vector plus a zero-sized marker.
+// Duplicate entries are refused when the normalized registry is restored as
+// the current owned type, before any commit.
+#[derive(Archive, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, Hash)]
 pub struct Registry {
-    pub roles: OpenEnumVariants<Role>,
-    pub domains: OpenEnumVariants<Domain>,
+    pub roles: Vec<RoleWord>,
+    pub domains: Vec<DomainWord>,
 }
 
-impl Registry {
-    /// A name whose role and domain were each fixed or added. A fixed word
-    /// is always admitted, so a refusal names an added word.
-    pub fn admits(&self, faculty: &Faculty) -> Result<(), NeverAdded> {
-        let role = &faculty.role;
-        if let (Err(_), Role::Added(added)) = (self.roles.admits(role), role) {
-            return Err(NeverAdded(added.variant_name().clone()));
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Domain, Faculty, Role};
+    use rkyv::rancor::Error;
+
+    // Bytes from an independent 0.98.4 writer. The second faculty uses two
+    // out-of-line strings; neither fixture was generated by this reader.
+    fn restore(hex: &str) -> Faculty {
+        let (pairs, remainder) = hex.as_bytes().as_chunks::<2>();
+        assert!(remainder.is_empty());
+        let bytes: Vec<_> = pairs
+            .iter()
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        rkyv::from_bytes::<Faculty, Error>(&bytes).expect("a faculty archived by 0.98.4")
+    }
+
+    #[test]
+    fn both_inline_and_out_of_line_words_cross_from_the_old_writer() {
+        let short = restore("05526578ffffffffff014f616bffffffffff");
+        assert_eq!(
+            short,
+            Faculty {
+                role: Role::Added(RoleWord("rex".into())),
+                domain: Domain::Added(DomainWord("oak".into()))
+            }
+        );
+        let long = restore(
+            "45787472616f7264696e6172696c794c6f6e67526f6c65486561704261636b656445787472616f7264696e6172696c794c6f6e67446f6d61696e486561704261636b656405a1000000bbffffff01a3000000d3ffffff",
+        );
+        assert_eq!(
+            long,
+            Faculty {
+                role: Role::Added(RoleWord("extraordinarilyLongRoleHeapBacked".into())),
+                domain: Domain::Added(DomainWord("extraordinarilyLongDomainHeapBacked".into()))
+            }
+        );
+    }
+
+    #[test]
+    fn old_added_arms_do_not_admit_fixed_words_or_malformed_names() {
+        for word in ["", "bad", "Bad-word", "Ångstrom", "Design"] {
+            let bytes = rkyv::to_bytes::<Error>(&RoleWord(word.into())).unwrap();
+            assert!(
+                rkyv::from_bytes::<RoleWord, Error>(&bytes).is_err(),
+                "{word}"
+            );
         }
-        let domain = &faculty.domain;
-        if let (Err(_), Domain::Added(added)) = (self.domains.admits(domain), domain) {
-            return Err(NeverAdded(added.variant_name().clone()));
-        }
-        Ok(())
+        let bytes = rkyv::to_bytes::<Error>(&DomainWord("System".into())).unwrap();
+        assert!(rkyv::from_bytes::<DomainWord, Error>(&bytes).is_err());
+        assert_eq!("CRIOMOS2".minted_spelling(&[]).unwrap(), "cRIOMOS2");
     }
 }

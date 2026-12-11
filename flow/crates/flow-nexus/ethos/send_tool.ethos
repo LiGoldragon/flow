@@ -28,8 +28,8 @@
 ; a turn on a thread through the app-server socket.
 
 Library
-[ signal_flow:[ Faculty Message SendAcceptance SendPayloadSize RequestId SentBy ]
-  serde_json:JsonValue.Value ]
+[ :signal_flow:[ Faculty Message SendAcceptance SendPayloadSize RequestId SentBy ]
+  :serde_json:JsonValue.Value ]
 [ SendKind.[ Order Question Result.RequestId Notice ]
   Body.String
   ; What the model passes the tool, typed. Send is plain sending, admitted

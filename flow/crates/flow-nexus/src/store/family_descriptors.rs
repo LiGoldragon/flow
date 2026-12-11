@@ -10,11 +10,11 @@ use crate::generated::memory::StoredRole;
 use sema_engine::{FamilyName, MemoryDefinition, MemoryVersion, SchemaHash, TableDescriptor};
 
 pub(crate) const ROLE_FAMILY: &str = "flow-nexus-role";
-pub(crate) const ROLE_SCHEMA: &str = "flow-nexus-role-v3";
+pub(crate) const ROLE_SCHEMA: &str = "flow-nexus-role-v4";
 
 impl MemoryDefinition for StoredRole {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {

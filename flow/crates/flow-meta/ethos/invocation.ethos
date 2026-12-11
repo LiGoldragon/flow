@@ -2,8 +2,8 @@
 ; existing meta Input. The Input alone crosses the Nexus wire.
 
 Library
-[ flow_ethos:MetaSocketPath
-  meta_signal_flow:Input ]
+[ :flow_ethos:MetaSocketPath
+  :meta_signal_flow:Input ]
 [ Invocation.{ MetaSocketPath Input } ]
 []
 []

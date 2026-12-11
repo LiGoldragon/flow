@@ -247,7 +247,7 @@
 ; Handshake: the peer's first frame is the greeting of the contract it was
 ; built on, Input's greeting, and Flow answers HandshakeReceipt before any
 ; Input is decoded: Greeted with this contract's digest, or
-; GreetingRefused.ContractMismatch carrying it. A first frame that is not
+; ContractMismatch carrying it. A first frame that is not
 ; this contract's greeting, a greeting of an earlier contract, an earlier
 ; client's Input or a frame too short to be a greeting, is answered that
 ; typed refusal and recorded, and the connection ends. A frame after the
@@ -415,7 +415,7 @@
 
 Signal
 [
-  flow_ethos:[ FlowId Request Context Verbatim SentBy QueueEntry NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName HarnessKind Minutes RequestId ResultPayload MessageSender FeatureName ] ]
+  :flow_ethos:[ FlowId Request Context Verbatim SentBy QueueEntry NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName HarnessKind Minutes RequestId ResultPayload MessageSender FeatureName ] ]
 [ StartProfile.LaunchProfile
   Refresh.Faculty
   ResolveRecipient.RecipientResolutionRequest

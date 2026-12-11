@@ -217,7 +217,7 @@ fn a_claude_pane_labelled_unlike_the_title_registers_and_a_pane_labelled_as_the_
     let log = herdr_shows(
         &fixture,
         &[
-            claude_pane("w1:p1", OTHER_SESSION, Some("{ Code RegisterSeatMindSol }")),
+            claude_pane("w1:p1", OTHER_SESSION, Some("{ Code registerSeatMindSol }")),
             claude_pane("w1:p2", CLAUDE_SESSION, Some("Design Ethos One")),
         ],
     );
@@ -240,7 +240,7 @@ fn a_codex_pane_labelled_unlike_the_title_registers_and_a_pane_labelled_as_the_t
     let fixture = NexusFixture::new();
     let thread = Thread::of(&fixture, HarnessKind::Codex, CODEX_SESSION);
     let (decoy, _decoy_tui) =
-        codex_pane("w1:p1", OTHER_SESSION, Some("{ Code RegisterSeatMindSol }"));
+        codex_pane("w1:p1", OTHER_SESSION, Some("{ Code registerSeatMindSol }"));
     let (exact, _tui) = codex_pane("w1:p2", CODEX_SESSION, Some("Design Nexus One"));
     let log = herdr_shows(&fixture, &[decoy, exact]);
     assert_eq!(pane_of(thread.registers(&fixture)), "w1:p2");
@@ -256,7 +256,7 @@ fn a_session_that_no_pane_runs_is_refused_for_claude_and_for_codex() {
         &[claude_pane(
             "w1:p1",
             OTHER_SESSION,
-            Some("{ Code RegisterSeatMindSol }"),
+            Some("{ Code registerSeatMindSol }"),
         )],
     );
     assert_eq!(
@@ -266,7 +266,7 @@ fn a_session_that_no_pane_runs_is_refused_for_claude_and_for_codex() {
 
     let fixture = NexusFixture::new();
     let thread = Thread::of(&fixture, HarnessKind::Codex, CODEX_SESSION);
-    let (pane, _tui) = codex_pane("w1:p1", OTHER_SESSION, Some("{ Code RegisterSeatMindSol }"));
+    let (pane, _tui) = codex_pane("w1:p1", OTHER_SESSION, Some("{ Code registerSeatMindSol }"));
     herdr_shows(&fixture, &[pane]);
     assert_eq!(
         thread.registers(&fixture).err().as_deref(),
@@ -284,7 +284,7 @@ fn a_session_that_two_panes_run_is_refused_for_claude_and_for_codex() {
             claude_pane(
                 "w1:p1",
                 CLAUDE_SESSION,
-                Some("{ Code RegisterSeatMindSol }"),
+                Some("{ Code registerSeatMindSol }"),
             ),
             claude_pane("w1:p2", CLAUDE_SESSION, None),
         ],

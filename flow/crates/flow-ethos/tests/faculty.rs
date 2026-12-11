@@ -1,6 +1,6 @@
 use flow_ethos::{
-    Domain, Faculty, Model, NeverAdded, OpenEnum, OpenEnumRefusal, OpenEnumRegistering, Registry,
-    Role, VariantName,
+    CamelId, Domain, Faculty, Model, NeverAdded, OpenEnum, OpenEnumRefusal, OpenEnumRegistering,
+    Registry, Role,
 };
 
 // A directory row as Ethos Zero writes it for `Row.{ Faculty Model }`: the
@@ -8,13 +8,13 @@ use flow_ethos::{
 // takes.
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Compositional))]
 pub struct Row {
     pub faculty: Faculty,
     pub model: Model,
 }
 
-fn word(text: &str) -> VariantName {
+fn word(text: &str) -> CamelId {
     text.parse().unwrap()
 }
 
@@ -51,69 +51,69 @@ fn a_fixed_word_has_one_identity() {
             domain: Domain::System
         }
     );
-    let added = role("Gather", "Loom");
+    let added = role("gather", "loom");
     assert!(matches!(added.role, Role::Added(_)));
     assert!(matches!(added.domain, Domain::Added(_)));
-    assert_eq!(added.role.variant_name(), "Gather");
-    assert_eq!(added.domain.variant_name(), "Loom");
+    assert_eq!(added.role.variant_name(), "gather");
+    assert_eq!(added.domain.variant_name(), "loom");
 }
 
 #[test]
-fn a_word_that_is_not_capitalized_letters_and_digits_is_refused() {
-    assert_eq!("".parse::<VariantName>(), Err(OpenEnumRefusal::Empty));
+fn a_minted_word_that_is_not_lower_camel_letters_and_digits_is_refused() {
+    assert_eq!("".parse::<CamelId>(), Err(OpenEnumRefusal::Empty));
     assert_eq!(
-        "system".parse::<VariantName>(),
-        Err(OpenEnumRefusal::InitialNotCapital("system".into()))
+        "System".parse::<CamelId>(),
+        Err(OpenEnumRefusal::InitialNotLowercase("System".into()))
     );
     assert_eq!(
-        "9Lives".parse::<VariantName>(),
-        Err(OpenEnumRefusal::InitialNotCapital("9Lives".into()))
+        "9lives".parse::<CamelId>(),
+        Err(OpenEnumRefusal::InitialNotLowercase("9lives".into()))
     );
     assert_eq!(
-        "Flow-Zero".parse::<VariantName>(),
-        Err(OpenEnumRefusal::NotLetterOrDigit("Flow-Zero".into()))
+        "flow-Zero".parse::<CamelId>(),
+        Err(OpenEnumRefusal::NotLetterOrDigit("flow-Zero".into()))
     );
     assert_eq!(
-        "Flow Zero".parse::<VariantName>(),
-        Err(OpenEnumRefusal::NotLetterOrDigit("Flow Zero".into()))
+        "flow Zero".parse::<CamelId>(),
+        Err(OpenEnumRefusal::NotLetterOrDigit("flow Zero".into()))
     );
     assert_eq!(
-        Role::named("direction", ()),
-        Err(OpenEnumRefusal::InitialNotCapital("direction".into()))
+        Role::named("Research", ()),
+        Err(OpenEnumRefusal::InitialNotLowercase("Research".into()))
     );
 }
 
 #[test]
 fn the_registry_admits_fixed_and_added_words_and_refuses_the_rest() {
     let mut registry = Registry::default();
-    let heartbeat = role("Operation", "Heartbeat");
+    let heartbeat = role("Operation", "heartbeat");
     assert_eq!(registry.admits(&role("Design", "System")), Ok(()));
     assert_eq!(
         registry.admits(&heartbeat),
-        Err(NeverAdded(word("Heartbeat")))
+        Err(NeverAdded(word("heartbeat")))
     );
-    registry.domains.add("Heartbeat").unwrap();
+    registry.domains.add("heartbeat").unwrap();
     assert_eq!(registry.admits(&heartbeat), Ok(()));
-    let research = role("Research", "Heartbeat");
+    let research = role("research", "heartbeat");
     assert_eq!(
         registry.admits(&research),
-        Err(NeverAdded(word("Research")))
+        Err(NeverAdded(word("research")))
     );
-    registry.roles.add("Research").unwrap();
+    registry.roles.add("research").unwrap();
     assert_eq!(registry.admits(&research), Ok(()));
     assert_eq!(
         registry.roles.add("Design"),
-        Err(OpenEnumRefusal::Fixed("Design".into()))
+        Err(OpenEnumRefusal::InitialNotLowercase("Design".into()))
     );
     assert_eq!(
         registry.domains.add("System"),
-        Err(OpenEnumRefusal::Fixed("System".into()))
+        Err(OpenEnumRefusal::InitialNotLowercase("System".into()))
     );
     assert_eq!(
-        registry.roles.add("Research"),
-        Err(OpenEnumRefusal::AlreadyAdded("Research".into()))
+        registry.roles.add("research"),
+        Err(OpenEnumRefusal::AlreadyAdded("research".into()))
     );
-    assert_eq!(registry.roles.added(), [word("Research")]);
+    assert_eq!(registry.roles.added(), [word("research")]);
     assert_eq!(
         Role::FIXED,
         ["Direction", "Design", "Code", "Audit", "Operation"]
@@ -123,7 +123,7 @@ fn the_registry_admits_fixed_and_added_words_and_refuses_the_rest() {
 #[test]
 fn a_row_and_a_registry_round_trip_through_their_archive() {
     let row = Row {
-        faculty: role("Design", "NexusOne"),
+        faculty: role("Design", "nexusOne"),
         model: Model::Fable,
     };
     let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&row).unwrap();
@@ -132,8 +132,8 @@ fn a_row_and_a_registry_round_trip_through_their_archive() {
         row
     );
     let mut registry = Registry::default();
-    registry.domains.add("NexusOne").unwrap();
-    registry.roles.add("Gather").unwrap();
+    registry.domains.add("nexusOne").unwrap();
+    registry.roles.add("gather").unwrap();
     let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&registry).unwrap();
     assert_eq!(
         rkyv::from_bytes::<Registry, rkyv::rancor::Error>(&archive).unwrap(),
@@ -147,7 +147,6 @@ mod datom {
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
     use flow_ethos::{Domain, Faculty, Model, Role};
     use protos::{Compactable, Protosizable, ReaderBudget};
-
     fn budget() -> Budget {
         Budget {
             remaining: 4096,
@@ -182,9 +181,10 @@ mod datom {
     fn a_name_prints_as_it_was_read() {
         for text in [
             "{ Direction System }",
-            "{ Design EthosOne }",
-            "{ Operation CriomOS }",
-            "{ Research Heartbeat }",
+            "{ Design ethosOne }",
+            "{ Operation criomOS }",
+            "{ research heartbeat }",
+            "{ direction system }",
         ] {
             let faculty: Faculty = read(text).unwrap();
             assert_eq!(written(&faculty), text);
@@ -201,7 +201,7 @@ mod datom {
                 domain: Domain::System
             }
         );
-        let added: Faculty = read("{ Gather Loom }").unwrap();
+        let added: Faculty = read("{ gather loom }").unwrap();
         assert!(matches!(added.role, Role::Added(_)));
         assert!(matches!(added.domain, Domain::Added(_)));
     }
@@ -209,9 +209,9 @@ mod datom {
     #[test]
     fn a_row_carrying_a_name_round_trips() {
         for text in [
-            "{ { Design NexusOne } Fable }",
-            "{ { Operation CriomOS } Opus }",
-            "{ { Gather System } Luna }",
+            "{ { Design nexusOne } Fable }",
+            "{ { Operation criomOS } Opus }",
+            "{ { gather System } Luna }",
         ] {
             let row: Row = read(text).unwrap();
             assert_eq!(written(&row), text);
@@ -232,25 +232,25 @@ mod datom {
     #[test]
     fn a_name_in_an_option_and_a_vector_round_trips() {
         let names: Vec<Option<Faculty>> =
-            read("[ Some.{ Design System } None Some.{ Code FlowZero } ]").unwrap();
+            read("[ Some.{ Design System } None Some.{ Code flowZero } ]").unwrap();
         assert_eq!(
             written(&names),
-            "[ Some.{ Design System } None Some.{ Code FlowZero } ]"
+            "[ Some.{ Design System } None Some.{ Code flowZero } ]"
         );
     }
 
     #[test]
     fn a_domain_is_written_bare() {
-        let domain: Domain = read("CriomOS").unwrap();
-        assert_eq!(written(&domain), "CriomOS");
+        let domain: Domain = read("criomOS").unwrap();
+        assert_eq!(written(&domain), "criomOS");
     }
 
     #[test]
     fn a_malformed_name_is_refused() {
         for text in [
             "{ Direction }",
-            "{ direction System }",
-            "{ Direction system }",
+            "{ Research System }",
+            "{ Direction EthosOne }",
             "{ Direction System Extra }",
             "{ Direction.System Extra }",
             "{ }",

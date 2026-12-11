@@ -563,7 +563,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
         "the production ordinary socket recorded the exact live kernel peer"
     );
     let down = configured.call(send(&luna, "not kept"), Some(ROOT));
-    assert_eq!(down.answer, "Down.{ Code FlowMindLuna }");
+    assert_eq!(down.answer, "Down.{ Code flowMindLuna }");
     let store = &configured.fixture.nexus.store;
     assert_eq!(store.read_send_outcomes().unwrap(), outcomes);
     assert!(store.metaflow(&luna).unwrap().unwrap().queue.0.is_empty());
@@ -1020,7 +1020,7 @@ impl NexusFixture {
 fn claude_in_pane(session: Option<&str>) -> serde_json::Value {
     let mut agent = serde_json::json!({
         "agent":"claude","agent_status":"idle","executable":"claude",
-        "name":"claude-6aafcaae640d8089d70ae839","display_agent":"{ Code FlowPsycheOpus }",
+        "name":"claude-6aafcaae640d8089d70ae839","display_agent":"{ Code flowPsycheOpus }",
         "pane_id":"w1:p3","terminal_id":"term_c1a0de","workspace_id":"w1","tab_id":"w1:t1"
     });
     if let Some(session) = session {
@@ -1063,7 +1063,7 @@ fn a_claude_seat_binds_on_an_empty_store_under_its_sessions_flow_id() {
         fixture.claude_session_file(claude.0.id(), HARNESS_SESSION);
         fixture.herdr_panes(
             vec![claude_in_pane(reported)],
-            "{ Code FlowPsycheOpus }",
+            "{ Code flowPsycheOpus }",
             claude.0.id(),
         );
         assert_eq!(
@@ -1111,7 +1111,7 @@ fn a_claude_seat_is_adopted_only_under_its_own_session() {
     fixture.claude_session_file(claude.0.id(), HARNESS_SESSION);
     fixture.herdr_panes(
         vec![claude_in_pane(Some(HARNESS_SESSION))],
-        "{ Code FlowPsycheOpus }",
+        "{ Code flowPsycheOpus }",
         claude.0.id(),
     );
     let request = |session: &str| signal_flow::Adopt_Data {

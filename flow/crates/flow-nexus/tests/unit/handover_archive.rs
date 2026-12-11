@@ -432,7 +432,7 @@ fn conflict_and_traversal_are_refused() {
 fn existing_read_error_is_not_absence() {
     let d = repo();
     let p = ExistingGitHandoverArchive::new(d.path());
-    let target = d.path().join("Code/CoreMindSol/abc123.md");
+    let target = d.path().join("Code/coreMindSol/abc123.md");
     fs::create_dir_all(&target).unwrap();
     assert!(matches!(
         p.publish(request(d.path())),
@@ -733,7 +733,7 @@ fn archive_tick_finds_closed_handover_without_a_metaflow_row() {
     assert!(
         archive
             .path()
-            .join("Code/OrphanedMindSol/predecessor.md")
+            .join("Code/orphanedMindSol/predecessor.md")
             .exists()
     );
     assert!(

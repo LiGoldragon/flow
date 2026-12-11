@@ -3,7 +3,7 @@
 ; nominal type shared by addresses, launch profiles and meta configuration.
 
 Library
-[ crate:[ Delivery Message ] ]
+[ :crate:[ Delivery Message RoleWord DomainWord ] ]
 [ FlowId.String
   ; ethos-zero 16 cannot express Topic:Name yet; check camelCase at input.
   Topic.String
@@ -54,11 +54,11 @@ Library
   CodexServer.[ First Second ]
   ; A faculty is one continuing thread of work, reached by its name: a
   ; struct of its Role and its Domain, as { Design System }, the role first.
-  ; Both are payloadless open enums: a word added while the Nexus runs is
-  ; written as a fixed one, as { Operation Commit }, and the Nexus keeps the
-  ; words it added (Registry).
-  Domain.( System )
-  Role.( Direction Design Code Audit Operation )
+  ; The two frozen open enums, as their old archives stored them.
+  ; The last discriminant holds the capital word; on read only that word
+  ; changes its initial for the new Matrix.
+  Domain.[ System Added.DomainWord ]
+  Role.[ Direction Design Code Audit Operation Added.RoleWord ]
   Faculty.{ Role Domain }
   ; One faculty as the directory holds it. Its id is forged once and never
   ; changes; the Address it was declared under stays its storage key. Its

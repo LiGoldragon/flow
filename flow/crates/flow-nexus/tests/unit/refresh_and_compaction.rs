@@ -895,7 +895,7 @@ fn a_busy_maintained_flow_is_warned_once_and_kept_until_a_successor_confirms() {
     );
     let typed = fixture.typed().expect("the warning reached the pane");
     let notice =
-        format!("{WORDS}\nflows/{CLAUDE_SEAT}/handover.md\nRefresh.{{ Code FlowMindSol }}");
+        format!("{WORDS}\nflows/{CLAUDE_SEAT}/handover.md\nRefresh.{{ Code flowMindSol }}");
     assert!(typed.contains(&notice), "{typed}");
     assert!(!typed.contains("flow-nexus"), "{typed}");
     assert!(!typed.contains("Keep"), "{typed}");

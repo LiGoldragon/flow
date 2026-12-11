@@ -17,7 +17,7 @@ pub use signal::{ByteViewable, Restorable, Signal, Signalizable};
 
 /// The greeting every meta connection opens with, re-exported so a peer
 /// greets through this contract alone.
-pub use signal::{ContractDigest, Contracted, Handshake, HandshakeReceipt, HandshakeRejection};
+pub use signal::{ContractDigest, Contracted, Handshake, HandshakeReceipt};
 
 pub const ETHOS: &str = include_str!("../ethos/signal.ethos");
 /// The whole contract this socket speaks: the meta Signal, the override

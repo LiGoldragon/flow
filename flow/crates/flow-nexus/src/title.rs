@@ -2,8 +2,8 @@
 //! Herdr pane both show.
 //!
 //! A flow is titled by its faculty's name, printed by its own codec: its
-//! Role and its Domain as two fields in braces, `{ Design NexusOne }`,
-//! `{ Direction System }`, `{ Operation Gathering }`. The launch carries the
+//! Role and its Domain as two fields in braces, `{ Design nexusOne }`,
+//! `{ Direction System }`, `{ Operation gathering }`. The launch carries the
 //! faculty, so a Rename shows at the faculty's next thread. The title holds
 //! neither the model nor the Flow ID.
 
@@ -110,9 +110,9 @@ mod tests {
     #[test]
     fn a_flow_is_titled_by_its_role_and_domain() {
         for (role, domain, expected) in [
-            ("Design", "NexusOne", "{ Design NexusOne }"),
+            ("Design", "nexusOne", "{ Design nexusOne }"),
             ("Direction", "System", "{ Direction System }"),
-            ("Operation", "Gathering", "{ Operation Gathering }"),
+            ("Operation", "gathering", "{ Operation gathering }"),
         ] {
             let title = profile(faculty(role, domain), "claude-fable-5-1")
                 .native_title(FlowId("38de5b".into()))

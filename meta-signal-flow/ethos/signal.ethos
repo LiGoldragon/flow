@@ -41,7 +41,7 @@
 ;
 ; Every connection to this socket greets first, through Signal's
 ; Handshake, before any Input is decoded: Greeted with this contract's
-; digest, or GreetingRefused.ContractMismatch carrying it. A first frame
+; digest, or ContractMismatch carrying it. A first frame
 ; that is not this contract's greeting, a greeting of an earlier contract
 ; or of the ordinary one, an Input written first or a frame too short to be
 ; a greeting, is answered that typed refusal and the connection ends; Flow
@@ -405,8 +405,8 @@
 ; of its own.
 
 Signal
-[ signal_flow:[ FlowNode FlowId ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId Reading VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending RefreshRejection SeatPane ]
-  flow_ethos:[ Context Verbatim MessageSender NativeInput QueueEntry OrdinarySocketPath MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles MetaFaculties MessageNexusPath MessageNexusBinary Lease Subaspect Model DeliveryId RequestId Metaflow MetaflowState.State Lock VariantName CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName HarnessName HarnessFeatures ] ]
+[ :signal_flow:[ FlowNode FlowId ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId Reading VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending RefreshRejection SeatPane ]
+  :flow_ethos:[ Context Verbatim MessageSender NativeInput QueueEntry OrdinarySocketPath MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles MetaFaculties MessageNexusPath MessageNexusBinary Lease Subaspect Model DeliveryId RequestId Metaflow MetaflowState.State Lock CamelId CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName HarnessName HarnessFeatures ] ]
 [ Configuration
   InspectModelEffort.Model                    ; the native model and effort range of one Model
   Configure.ConfigurationChange
@@ -815,8 +815,8 @@ Signal
                          NextModel.{ Faculty Model }
                          NextCodexServer.{ Faculty Option<CodexServer> }
                          DefaultCodexServer.Option<CodexServer>      ; for every faculty that names none
-                         Roles.⟦ VariantName ⟧                   ; roles added while the Nexus runs
-                         Domains.⟦ VariantName ⟧                 ; domains added while the Nexus runs
+                         Roles.⟦ CamelId ⟧                   ; roles added while the Nexus runs
+                         Domains.⟦ CamelId ⟧                 ; domains added while the Nexus runs
                          ; One harness's feature declaration, whole, added or replaced;
                          ; Remove takes one away. Its HarnessName keys it.
                          Harness.HarnessFeatures
@@ -859,8 +859,8 @@ Signal
   ; Every faculty, the roles and domains added while the Nexus runs, and
   ; the Codex server of a faculty that names none.
   FacultyDirectory.{ Directory.⟦ FacultyDirectoryEntry ⟧
-                     AddedRoles.⟦ VariantName ⟧
-                     AddedDomains.⟦ VariantName ⟧
+                     AddedRoles.⟦ CamelId ⟧
+                     AddedDomains.⟦ CamelId ⟧
                      DefaultServer.Option<CodexServer> }
   ; Every harness's feature declaration, in the order of its name.
   HarnessDeclarations.⟦ HarnessFeatures ⟧
@@ -880,7 +880,7 @@ Signal
   HandoverConfigurationRefusal.[ InvalidWarningShareLeft InvalidEveryMinutes InvalidHandoverCount NegativeHandoverCount InvalidPublicationDeadline DuplicatePolicy DuplicateArchive StoreRefused ]
   ; A Rename is refused FacultyActing, naming the faculty, while an
   ; effect is under way at the name it leaves or the name it takes.
-  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Faculty NameTaken.Faculty NameUnregistered.VariantName NameDiffers.DeclaredNameDiffers VariantFixed.VariantName UnknownPermaflow.Faculty ReadinessLinesRefused FacultyActing.Faculty WorkspaceTrustRefused.WorkspaceTrustDeclarationFault McpServerRefused.McpServerFault CodexColdResumesRefused CodexChildPollRefused CodexAppServerTimeoutRefused CurriculumAnswerLimitRefused FlowMcpServerNameRefused.FlowMcpServerNameFault ]
+  ConfigureRefusal.[ ContextWarningConfigurationRefused.ContextWarningConfigurationRefusal HandoverConfigurationRefused.HandoverConfigurationRefusal StoreRefused DuplicateEntry CodexModelsOverlap CountersRefused.CountersRefusal RequestIdDrawsRefused AnnouncementTriesRefused UnknownFeature.FeatureName UnknownModule.ModuleIdentity CurriculumUnavailable EndedTurnRetentionRefused WaitRefused.WaitName AncestryLimitRefused EffortModelMismatch.Model UndeclaredModelRange.ConfigureModel UnknownFaculty.Faculty NameTaken.Faculty NameUnregistered.CamelId NameDiffers.DeclaredNameDiffers UnknownPermaflow.Faculty ReadinessLinesRefused FacultyActing.Faculty WorkspaceTrustRefused.WorkspaceTrustDeclarationFault McpServerRefused.McpServerFault CodexColdResumesRefused CodexChildPollRefused CodexAppServerTimeoutRefused CurriculumAnswerLimitRefused FlowMcpServerNameRefused.FlowMcpServerNameFault ]
   ResetRejection.[ AdapterUnavailable ProtocolRefused ]
   FlowRegistrationRejection.[ StoreRefused UnknownOrUnclaimedIdentity ConflictingBinding ]
   ProcessId.Integer

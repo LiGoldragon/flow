@@ -4,10 +4,7 @@ pub mod naming;
 pub mod place;
 pub mod socket_link;
 
-pub use faculty::{
-    ListingPlace, NameOrdering, NeverAdded, OpenEnum, OpenEnumAdded, OpenEnumAdding,
-    OpenEnumRefusal, OpenEnumRegistering, OpenEnumVariants, Registry, VariantName,
-};
+pub use faculty::{DomainWord, Registry, RoleWord, Word};
 pub use generated::delivery::*;
 pub use generated::library::*;
 pub use naming::{MessageSender, Target};

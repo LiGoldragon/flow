@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.93.0: native Signal 13 greeting and minted names
+
+A refused greeting now carries `HandshakeReceipt::ContractMismatch`
+directly. In a faculty, keep fixed words capitalized and spell a minted
+role or domain with its initial lowercase. Move the ordinary client and
+daemon together; the contract and the library it greets with have changed.
+
 ## 0.92.0: a faculty's name replaces the address
 
 The three-field address `{ Aspect Topic Model }` leaves the contract; a

@@ -768,7 +768,7 @@ fn metaflows_query_and_listed_faculties_roundtrip() {
         .unwrap();
     assert_eq!(query, Input::Metaflows);
 
-    let text = "Listed.[ { Design System } { Operation Heartbeat } ]";
+    let text = "Listed.[ { Design System } { Operation heartbeat } ]";
     let restored = Potential::<Output>::from(text)
         .actualize(&mut budget())
         .unwrap();
@@ -799,7 +799,7 @@ fn metaflows_with_ids_query_and_listed_metaflows_roundtrip() {
     assert_eq!(query, Input::MetaflowsWithIds);
 
     let text =
-        "ListedWithIds.[ { { Design System } Awake.f1c841 } { { Operation Heartbeat } Asleep } ]";
+        "ListedWithIds.[ { { Design System } Awake.f1c841 } { { Operation heartbeat } Asleep } ]";
     let restored = Potential::<Output>::from(text)
         .actualize(&mut budget())
         .unwrap();
@@ -911,7 +911,7 @@ fn no_rank_refusal_is_a_datom_of_the_contract() {
         "StartRejected.NoSecondary",
         "Refused.NoneAbove",
         "Refused.NoLayer",
-        "SendChanged.{ 11 1 req1 { Code FlowZero } { Direction System } Failed.NoneAbove }",
+        "SendChanged.{ 11 1 req1 { Code flowZero } { Direction System } Failed.NoneAbove }",
     ] {
         assert!(
             Potential::<Output>::from(text)
@@ -922,7 +922,7 @@ fn no_rank_refusal_is_a_datom_of_the_contract() {
     }
     // The same failure carrying a refusal the contract keeps is a datom.
     let kept =
-        "SendChanged.{ 11 1 req1 { Code FlowZero } { Direction System } Failed.NotConfigured }";
+        "SendChanged.{ 11 1 req1 { Code flowZero } { Direction System } Failed.NotConfigured }";
     let response = Potential::<Output>::from(kept)
         .actualize(&mut budget())
         .unwrap();
@@ -981,13 +981,13 @@ fn durable_admission_and_resumable_sender_outcomes_round_trip() {
     for text in [
         "SendAccepted.{ req1 1 Queued }",
         "SendAccepted.{ req4 4 Retryable.OwnerResolvedAbsent }",
-        "SendsObserved.{ store1 12 [ { 12 2 req2 { Code FlowZero } { Direction System } Attempting } ] }",
-        "SendChanged.{ 13 3 req3 { Code FlowZero } { Direction System } Delivered }",
-        "SendChanged.{ 14 4 req4 { Code FlowZero } { Direction System } Withdrawn }",
-        "SendChanged.{ 18 8 req8 { Code FlowZero } { Direction System } Abandoned }",
-        "SendChanged.{ 15 5 req5 { Code FlowZero } { Direction System } Retryable.WakeRefused.ContextRefused.RecordMissing }",
-        "SendsObserved.{ store1 16 [ { 16 6 req6 { Code FlowZero } { Direction System } Retryable.WakeRefused.Undeclared } ] }",
-        "DeliveriesObserved.{ store1 17 [ { 17 7 req7 { Code FlowZero } { Direction System } Delivered } ] }",
+        "SendsObserved.{ store1 12 [ { 12 2 req2 { Code flowZero } { Direction System } Attempting } ] }",
+        "SendChanged.{ 13 3 req3 { Code flowZero } { Direction System } Delivered }",
+        "SendChanged.{ 14 4 req4 { Code flowZero } { Direction System } Withdrawn }",
+        "SendChanged.{ 18 8 req8 { Code flowZero } { Direction System } Abandoned }",
+        "SendChanged.{ 15 5 req5 { Code flowZero } { Direction System } Retryable.WakeRefused.ContextRefused.RecordMissing }",
+        "SendsObserved.{ store1 16 [ { 16 6 req6 { Code flowZero } { Direction System } Retryable.WakeRefused.Undeclared } ] }",
+        "DeliveriesObserved.{ store1 17 [ { 17 7 req7 { Code flowZero } { Direction System } Delivered } ] }",
         "SeatBound.6c9e08",
         "Drained.{ { Direction System } Held }",
     ] {
@@ -1820,7 +1820,7 @@ fn a_dropped_parked_launch_has_its_own_start_rejection() {
 
 #[test]
 fn faculty_queue_uses_the_same_reading_as_the_prompt() {
-    let text = "Queues.[ { { Code FlowZero } [ Notice.{ { Design System } k7ph «The build is green.» } ] } ]";
+    let text = "Queues.[ { { Code flowZero } [ Notice.{ { Design System } k7ph «The build is green.» } ] } ]";
     let queue = Potential::<Output>::from(text)
         .actualize(&mut budget())
         .unwrap();

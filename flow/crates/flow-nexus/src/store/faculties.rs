@@ -17,8 +17,8 @@ use super::{
     TableDescriptor, TableName, WritingEngine,
 };
 use flow_ethos::{
-    CodexServer, Faculty, FacultyDirectoryEntry, FacultyId, Former, Model, NameOrdering,
-    OpenEnumRegistering, Registry, State, VariantName,
+    CamelId, CodexServer, Faculty, FacultyDirectoryEntry, FacultyId, Former, Model, NameOrdering,
+    OpenEnumRegistering, Registry, State,
 };
 use meta_signal_flow::{
     Change, ConfigurationChange, ConfigureMetaflow, ConfigureRefusal, Permaflow,
@@ -26,10 +26,10 @@ use meta_signal_flow::{
 
 pub(super) const TABLE: &str = "flow_nexus_meta_faculties";
 pub(super) const FAMILY: &str = "flow-nexus-meta-faculties";
-pub(super) const SCHEMA: &str = "flow-nexus-meta-faculties-v3";
+pub(super) const SCHEMA: &str = "flow-nexus-meta-faculties-v4";
 pub(super) const SETTINGS_TABLE: &str = "flow_nexus_meta_faculty_settings";
 pub(super) const SETTINGS_FAMILY: &str = "flow-nexus-meta-faculty-settings";
-pub(super) const SETTINGS_SCHEMA: &str = "flow-nexus-meta-faculty-settings-v1";
+pub(super) const SETTINGS_SCHEMA: &str = "flow-nexus-meta-faculty-settings-v2";
 
 /// One faculty, under its id.
 #[derive(Clone, Debug, PartialEq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
@@ -45,7 +45,7 @@ impl EngineRecord for StoredFaculty {
 
 impl MemoryDefinition for StoredFaculty {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -69,7 +69,7 @@ impl EngineRecord for StoredFacultySettings {
 
 impl MemoryDefinition for StoredFacultySettings {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -793,19 +793,18 @@ trait AddsWords {
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         settings: StoredFacultySettings,
-        words: Vec<VariantName>,
+        words: Vec<CamelId>,
         registers: Registers,
     ) -> Result<ConfigurationCommit, StoreError>;
 }
 
 impl AddsWords for FlowStore {
-    /// Each word is added once; one already added is kept, and a fixed
-    /// word is refused before anything is written.
+    /// Each minted word is added once; one already added is kept.
     fn add_words(
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         mut settings: StoredFacultySettings,
-        words: Vec<VariantName>,
+        words: Vec<CamelId>,
         registers: Registers,
     ) -> Result<ConfigurationCommit, StoreError> {
         use flow_ethos::OpenEnumRefusal;
@@ -816,11 +815,8 @@ impl AddsWords for FlowStore {
             };
             match added {
                 Ok(()) | Err(OpenEnumRefusal::AlreadyAdded(_)) => {}
-                Err(OpenEnumRefusal::Fixed(_)) => {
-                    return Err(ConfigureRefusal::VariantFixed(word).refused());
-                }
-                // A VariantName is well-formed, and adding refuses nothing
-                // else of a well-formed word.
+                // Both enums are payloadless. A validated CamelId can never be
+                // the capitalized spelling of one of their fixed variants.
                 Err(other) => unreachable!("a well-formed word was refused as {other}"),
             }
         }

@@ -1,3 +1,31 @@
+# Flow 0.99.0: the Signal 13 train and lowercase minted faculty words
+
+Flow takes Signal 13.0.0, Datom Codec 0.40.0, Protos 0.37.0, Ethos Zero
+36.0.0 and Translator 0.10.0 together. Its ordinary and meta clients and
+servers must move together: they greet with the new contract and answer a
+mismatch with Signal's native `ContractMismatch`. The Curriculum startup
+edge stays on the 0.3 wire: signal-curriculum-nexus 0.3.5 carries the same
+binary inputs and outputs as 0.3.4 on the train pins.
+
+A fixed word such as `Design` or `System` keeps its spelling. A minted
+word starts with a lowercase ASCII letter: `{ Code FlowNexus }` becomes
+`{ Code flowNexus }`. Update external configuration and commands that name
+minted words, including `Configure.Roles` and `Configure.Domains`. Flow
+does not accept the former spelling as an alias. For the Place compiler,
+pass the two paths as a bare pair: `nexus-configure '{ source destination }'`.
+
+The Matrix change is the reason for the new subversion. On open, the
+historical reader changes the first letter of an archived added word, not
+letters in ordinary strings. Active and former names, nested senders and
+recipients, and the registry cross to the current kinds. The store
+recomputes keys with the current record types and changes the affected
+families and writer stamp in one transaction. The previous address-key
+upgrade is still available for a 0.97 Matrix. Recorded request digests
+remain evidence of the original call: reusing a Deliver key with a newly
+spelled faculty changes the request text and answers `DeliverKeyReused`,
+rather than admitting a duplicate. Queued prompts and reminders are opaque
+text too: if they contain an old minted spelling, it is delivered unchanged.
+
 # Flow 0.98.4: a slow first answer confirms its Codex launch at a turn end; the Curriculum answer limit and the name of Flow's own MCP server are configuration
 
 A Codex launch waits for its first prompt's receipt only as long as its place

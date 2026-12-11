@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.98.4"
+version = "0.99.0"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -47,7 +47,7 @@ sha1 = "0.10"
 sha2.workspace = true
 signal-flow.workspace = true
 # Curriculum's wire: the frames Flow asks the Curriculum Nexus for a launch's context.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "08559c7eeb142793eaeaf3934ee21645ec54dcef", features = ["datom"] }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "c5ecb37e739f20ec48a3185864452ebcd687cd6a", features = ["datom"] }
 signal.workspace = true
 tempfile.workspace = true
 getrandom = "0.3"

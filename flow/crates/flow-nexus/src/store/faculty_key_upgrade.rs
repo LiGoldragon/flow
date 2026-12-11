@@ -1,4 +1,6 @@
-//! The Matrix 0.97 wrote, read and upgraded in place by 0.98.
+//! The Matrix 0.97 wrote, upgraded in place to the current writer: the
+//! faculty-key crossing introduced at 0.98 and the minted-word crossing
+//! introduced at 0.99 are staged in the same transaction.
 //!
 //! Before 0.98 a faculty was named by an Address, the three fields
 //! `{ Aspect Topic Model }`, and every family that held a name was keyed by
@@ -13,9 +15,9 @@
 //! atomic evolution of Sema Engine: each family's rows are read with the
 //! frozen types of 0.97 (`frozen`), crossed to the 0.98 type of the same
 //! declaration, and written under the key the 0.98 row names, the old rows
-//! retracted, the family's identity moved, and the store stamped 0.98 in the
+//! retracted, the family's identity moved, and the store stamped with the running version in the
 //! same commit. A crash before the commit leaves the store as 0.97 left it;
-//! after it, as 0.98 holds it, so the upgrade has no state in between and no
+//! after it, as the running writer holds it, so the upgrade has no state in between and no
 //! resume.
 //!
 //! A row whose Address no faculty held is dropped, and logged: it names
@@ -117,15 +119,16 @@ impl FacultyKeyUpgradeReport {
         let mut lines: Vec<String> = self
             .dropped
             .iter()
-            .map(|row| format!("flow-nexus: 0.98 upgrade: {row}"))
+            .map(|row| format!("flow-nexus: faculty-key upgrade: {row}"))
             .collect();
         lines.extend(self.retired.iter().map(|(table, rows)| {
-            format!("flow-nexus: 0.98 upgrade: {table} retired: {rows} rows dropped")
+            format!("flow-nexus: faculty-key upgrade: {table} retired: {rows} rows dropped")
         }));
         let rows: usize = self.carried.iter().map(|(_, rows)| rows).sum();
         let retired: usize = self.retired.iter().map(|(_, rows)| rows).sum();
         lines.push(format!(
-            "flow-nexus: upgraded the Matrix from 0.97 to 0.98: {} families, {rows} rows carried, {} dropped; {} families retired, {retired} rows dropped",
+            "flow-nexus: upgraded the 0.97 Matrix to {}: {} families, {rows} rows carried, {} dropped; {} families retired, {retired} rows dropped",
+            env!("CARGO_PKG_VERSION"),
             self.carried.len(),
             self.dropped.len(),
             self.retired.len()
@@ -186,6 +189,8 @@ macro_rules! families {
                 _ => None,
             }
         }
+
+        pub(super) fn converts_family(table: &str) -> bool { matches!(table, $( $table )|*) }
 
         impl FacultyKeyUpgrade<'_> {
             fn convert_families(&mut self) -> Result<(), StoreError> {
@@ -605,7 +610,14 @@ impl<'engine> FacultyKeyUpgrade<'engine> {
             .evolution
             .take()
             .expect("the evolution is held after the families");
-        if self.evolved == 0 {
+        // Some 0.97 families already held a Faculty (not an Address) and
+        // needed no rekey in 0.98. Normalize those in this same transaction.
+        // Families converted above already have current keys and words.
+        use super::minted_word_upgrade::StagesMintedWords as _;
+        let (evolution, renamed) =
+            self.engine
+                .stage_minted_words(&self.registered, evolution, true)?;
+        if self.evolved + renamed == 0 {
             // A Matrix that holds none of the families: only the stamp moves,
             // and the retired families' rows leave.
             let commit = self

@@ -10,7 +10,7 @@
 //! [`crate::composition::OpensLaunchComposer::with_handover_source`]; the order
 //! of the prompt does not change.
 
-use signal_flow::{Address, FlowId, HandoverFault, HandoverFileRefusal, HandoverPath};
+use signal_flow::{Faculty, HandoverFault, HandoverFileRefusal, HandoverPath};
 use std::path::Path;
 
 /// The text file a StartWithHandover names. It is read once, with the
@@ -72,7 +72,7 @@ pub enum Handover {
 /// `launch_root` is the root the successor runs in; a source that is not
 /// kept under a root ignores it.
 pub trait YieldsHandover: std::fmt::Debug + Send + Sync {
-    fn handover(&self, address: &Address, predecessor: &str, launch_root: &Path) -> Handover;
+    fn handover(&self, faculty: &Faculty, predecessor: &str, launch_root: &Path) -> Handover;
     fn requires_launch_root(&self) -> bool {
         true
     }
@@ -101,7 +101,7 @@ impl NamesPredecessor for str {
 pub struct HandoverFile;
 
 impl YieldsHandover for HandoverFile {
-    fn handover(&self, _address: &Address, predecessor: &str, launch_root: &Path) -> Handover {
+    fn handover(&self, _faculty: &Faculty, predecessor: &str, launch_root: &Path) -> Handover {
         // A FlowId names a directory: letters, digits, hyphen and underscore.
         if !predecessor.names_predecessor() {
             return Handover::Unreadable(HandoverFault::InvalidPredecessor);
@@ -122,21 +122,5 @@ impl YieldsHandover for HandoverFile {
                 path.display()
             ))),
         }
-    }
-}
-
-/// The line placed directly before the requests a successor's predecessor
-/// left open, naming that predecessor by its FlowId.
-pub trait FramesOpenRequests {
-    fn open_requests_line(&self) -> String;
-}
-
-impl FramesOpenRequests for FlowId {
-    /// `self` is the predecessor's FlowId.
-    fn open_requests_line(&self) -> String {
-        format!(
-            "Flow {}, which this flow succeeds, left these requests open; answer each by its id.",
-            self.0
-        )
     }
 }

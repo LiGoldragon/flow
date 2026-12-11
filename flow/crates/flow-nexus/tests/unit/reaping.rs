@@ -27,7 +27,7 @@ use crate::store::pending_reap::RecordsPendingReaps;
 use crate::store::{
     AnnouncesLaunchChanges, ReadsFlowRows, RecordsFlowLifecycle, RecordsLaunchOutcome,
 };
-use crate::store::{ConfirmsStartedFlow, OpensFlowStore, ReadsFlowRoles};
+use crate::store::{ConfirmsStartedFlow, ReadsFlowRoles};
 use crate::test_faults::{CrashPoint, InjectsCrashes, RefusedWrite};
 use crate::waking::SleepsAndWakesSeats;
 use crate::{Dispatches, HoldsStopRequest};
@@ -99,11 +99,6 @@ impl LogicalState {
             })
             .collect();
         Self { tables, catalog }
-    }
-
-    /// The rows of one table.
-    pub(crate) fn rows(&self, table: &str) -> &[(String, Vec<u8>)] {
-        self.tables.get(table).map(Vec::as_slice).unwrap_or(&[])
     }
 }
 
@@ -370,7 +365,7 @@ impl StagesReap for ReapWorld {
         // The Address receives as the predecessor before its successor's
         // launch takes it.
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: launch.profile.address.clone(),
+            faculty: launch.profile.faculty.clone(),
             state: flow_ethos::State::Awake(signal_flow::FlowId(PREDECESSOR.into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -881,7 +876,7 @@ fn finish_reaps_from(fixture: &NexusFixture, opening: ReapFixturePane) {
 
 fn replaced_answer(world: &ReapWorld, standing: ReapStanding) -> Output {
     Output::ReapPending(signal_flow::ReapPending {
-        address: world.launch.profile.address.clone(),
+        faculty: world.launch.profile.faculty.clone(),
         predecessor: signal_flow::Predecessor(signal_flow::FlowId(PREDECESSOR.into())),
         launched: match world.replace_answer_launched() {
             Some(launched) => launched,
@@ -930,7 +925,7 @@ pub(super) fn inspect(world: &ReapWorld) -> Vec<meta_signal_flow::VisibleAttempt
         .fixture
         .nexus
         .dispatch_meta(meta_signal_flow::Input::Inspect(
-            world.launch.profile.address.clone(),
+            world.launch.profile.faculty.clone(),
         )) {
         meta_signal_flow::Output::Inspected(inspected) => inspected.visible_attempt_vector,
         other => panic!("Inspect answered {other:?}"),
@@ -1032,7 +1027,7 @@ fn a_reap_is_answered_pending_as_soon_as_it_is_owed_and_closed_outside_the_gate(
         .fixture
         .nexus
         .store
-        .handover_memory(&world.launch.profile.address)
+        .handover_memory(&world.launch.profile.faculty)
         .unwrap()
         .expect("the generation closed");
     assert_eq!(
@@ -1249,7 +1244,7 @@ fn a_refused_reap_owing_commit_leaves_only_the_successor_receiving() {
 fn the_receiving_flow_switches_at_confirmation_and_never_names_two() {
     let world = ReapWorld::staged("succession");
     let store = &world.fixture.nexus.store;
-    let address = world.launch.profile.address.clone();
+    let address = world.launch.profile.faculty.clone();
     let succession = |flow: &str| store.succession(flow).unwrap();
     let accepted = |flow: &str| vetted(&world.vet(flow));
     // The staged launch is past W1: the hold names the successor.
@@ -1276,7 +1271,7 @@ fn the_receiving_flow_switches_at_confirmation_and_never_names_two() {
     assert_eq!(
         succession(PREDECESSOR),
         Succession::Superseded {
-            address: address.clone(),
+            faculty: address.clone(),
             by: signal_flow::FlowId(SUCCESSOR.into()),
         }
     );
@@ -1290,7 +1285,7 @@ fn the_receiving_flow_switches_at_confirmation_and_never_names_two() {
     assert_eq!(
         succession(PREDECESSOR),
         Succession::Superseded {
-            address: address.clone(),
+            faculty: address.clone(),
             by: signal_flow::FlowId(SUCCESSOR.into()),
         }
     );
@@ -1968,7 +1963,7 @@ fn a_stale_worker_writes_nothing_and_the_address_keeps_one_receiving_flow() {
         .fixture
         .nexus
         .store
-        .handover_memory(&world.launch.profile.address)
+        .handover_memory(&world.launch.profile.faculty)
         .unwrap();
     assert!(
         generation.is_none_or(
@@ -2194,58 +2189,6 @@ fn a_nexus_start_recovers_every_obligation_without_looping() {
     assert_eq!(settled, again);
 }
 
-use crate::store::reap_upgrade::StoredLaunchOutcomeV9;
-
-/// Test 21: an older daemon refuses a 0.54.7 store: opening with the v9
-/// descriptor answers FamilyIdentityMismatch, and the logical rows and the
-/// catalog are unchanged; the current identity still registers.
-#[test]
-fn an_older_daemon_refuses_a_0_54_7_store() {
-    let mut world = ReapWorld::staged("older-daemon");
-    assert!(is_reap_pending(&world.replace(), ReapStanding::Owed));
-    let path = world.fixture.directory.path().join("flow.sema");
-    let before = world.fixture.restarted();
-    let scratch = world.fixture.directory.path().join("older-scratch");
-    fs::create_dir_all(&scratch).unwrap();
-    let placeholder = crate::store::FlowStore::open(&scratch.join("placeholder.sema")).unwrap();
-    drop(std::mem::replace(
-        &mut world.fixture.nexus.store,
-        placeholder.into(),
-    ));
-    assert_eq!(LogicalState::read(&path), before);
-    assert_eq!(before.rows("flow_nexus_pending_reaps").len(), 1);
-    let older = sema_engine::TableDescriptor::<StoredLaunchOutcomeV9>::new(
-        sema_engine::TableName::new("flow_nexus_launch_outcomes"),
-        sema_engine::FamilyName::new("flow-nexus-launch-outcome"),
-        sema_engine::SchemaHash::for_label(crate::store::reap_upgrade::LAUNCH_OUTCOME_SCHEMA_V9),
-    );
-    let refused = sema_engine::Engine::open(
-        sema_engine::EngineOpen::new(&path, sema_engine::SchemaVersion::new(1)).with_family(&older),
-    );
-    assert!(
-        matches!(
-            refused,
-            Err(sema_engine::Error::FamilyIdentityMismatch { .. })
-        ),
-        "{:?}",
-        refused.err()
-    );
-    for _ in 0..2 {
-        assert_eq!(LogicalState::read(&path), before);
-        let mut engine = sema_engine::Engine::open(sema_engine::EngineOpen::new(
-            &path,
-            sema_engine::SchemaVersion::new(1),
-        ))
-        .unwrap();
-        use crate::store::recovery_upgrade::DescribesLaunchOutcomeTables;
-        engine
-            .register_table(
-                <crate::store::FlowStore as DescribesLaunchOutcomeTables>::launch_outcome_descriptor(),
-            )
-            .expect("the current identity still registers");
-    }
-}
-
 /// The flow whose handover row an Address's next launch finds: X.
 const OWNER: &str = "abc123";
 /// The Address's last flow, stopped before the next launch: O.
@@ -2265,7 +2208,7 @@ enum Owner {
 /// `settle`, as Start settles a confirmed flow.
 struct HandoverWorld {
     fixture: NexusFixture,
-    address: signal_flow::Address,
+    address: signal_flow::Faculty,
 }
 
 trait SeatsLaunches {
@@ -2289,7 +2232,7 @@ impl SeatsLaunches for HandoverWorld {
     fn at(owner: Owner) -> Self {
         use crate::store::metaflow::SeedsMetaflow;
         let fixture = NexusFixture::new();
-        let address = fixture.staged_launch("handover-at", None).profile.address;
+        let address = fixture.staged_launch("handover-at", None).profile.faculty;
         if owner != Owner::Missing {
             fixture.register_predecessor(OWNER);
             if owner == Owner::Ended {
@@ -2301,7 +2244,7 @@ impl SeatsLaunches for HandoverWorld {
         fixture.register_predecessor(STOPPED);
         assert!(fixture.nexus.store.record_stopped(STOPPED).unwrap());
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: address.clone(),
+            faculty: address.clone(),
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![signal_flow::FlowId(STOPPED.into())]),
             queue: flow_ethos::Queue(vec![]),
@@ -2330,8 +2273,8 @@ impl SeatsLaunches for HandoverWorld {
 
     fn acknowledged(&self, id: &str, flow: &str, predecessor: Option<&str>) -> StagedLaunch {
         let mut launch = self.fixture.staged_launch(id, predecessor);
-        launch.profile.address = self.address.clone();
-        launch.composed.launch_profile.address = self.address.clone();
+        launch.profile.faculty = self.address.clone();
+        launch.composed.launch_profile.faculty = self.address.clone();
         launch.binding.flow_id = signal_flow::FlowId(flow.into());
         launch.binding.native_session_id = signal_flow::NativeSessionId(format!("session-{flow}"));
         launch.pane.herdr_pane_id = signal_flow::HerdrPaneId(format!("pane-{flow}"));
@@ -2416,7 +2359,7 @@ impl SeatsLaunches for HandoverWorld {
         self.fixture
             .nexus
             .dispatch(Input::Keep(signal_flow::Keep_Data {
-                address: self.address.clone(),
+                faculty: self.address.clone(),
                 section: signal_flow::Section {
                     title: signal_flow::Title(title.into()),
                     description: signal_flow::Description("kept".into()),
@@ -2429,7 +2372,7 @@ impl SeatsLaunches for HandoverWorld {
         self.fixture
             .nexus
             .dispatch(Input::Drop(signal_flow::Drop_Data {
-                address: self.address.clone(),
+                faculty: self.address.clone(),
                 title: signal_flow::Title(title.into()),
             }))
     }
@@ -2997,13 +2940,13 @@ fn a_crash_at_each_fresh_start_point_is_recovered_once() {
             .fixture
             .staged_launch("nothing-to-move", None)
             .profile
-            .address;
+            .faculty;
         world
             .fixture
             .nexus
             .store
             .seed_metaflow(flow_ethos::Metaflow {
-                address: world.address.clone(),
+                faculty: world.address.clone(),
                 state: flow_ethos::State::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),

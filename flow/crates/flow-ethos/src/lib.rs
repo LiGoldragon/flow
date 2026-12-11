@@ -10,7 +10,7 @@ pub use faculty::{
 };
 pub use generated::delivery::*;
 pub use generated::library::*;
-pub use naming::{MessageSender, Target};
+pub use naming::MessageSender;
 // The ruled message contract, a namespace of its own until the store
 // migration retires the shapes library.rs gives the stored records.
 pub use generated::message;

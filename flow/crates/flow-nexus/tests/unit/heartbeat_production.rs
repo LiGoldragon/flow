@@ -1,37 +1,34 @@
 use super::NexusFixture;
 use crate::heartbeat::{DeliveryPurpose, RunsHeartbeat};
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{StoredHeartbeatStanding, TracksHeartbeat};
 use flow_ethos::Metaflow;
-use signal_flow::{Address, Aspect, DeliveryState, Message, Model, Request, SentBy};
+use signal_flow::{DeliveryState, Faculty, Message, Request, SentBy};
 
 trait HeartbeatFixture {
-    fn recipient(topic: &str) -> Address;
-    fn seed(&self, address: &Address, state: flow_ethos::State);
-    fn ordinary(&self, address: &Address, body: &str) -> flow_ethos::DeliveryId;
-    fn standing(&self, address: &Address) -> StoredHeartbeatStanding;
+    fn recipient(topic: &str) -> Faculty;
+    fn seed(&self, address: &Faculty, state: flow_ethos::State);
+    fn ordinary(&self, address: &Faculty, body: &str) -> flow_ethos::DeliveryId;
+    fn standing(&self, address: &Faculty) -> StoredHeartbeatStanding;
 }
 
 impl HeartbeatFixture for NexusFixture {
-    fn recipient(topic: &str) -> Address {
-        Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic(topic.into()),
-            model: Model::Sol,
-        }
+    fn recipient(topic: &str) -> Faculty {
+        format!("{topic}FieldSol").fixture_faculty()
     }
 
-    fn seed(&self, address: &Address, state: flow_ethos::State) {
+    fn seed(&self, address: &Faculty, state: flow_ethos::State) {
         self.nexus.store.seed_metaflow(Metaflow {
-            address: address.clone(),
+            faculty: address.clone(),
             state,
             past: flow_ethos::Past(Vec::new()),
             queue: flow_ethos::Queue(Vec::new()),
         });
     }
 
-    fn ordinary(&self, address: &Address, body: &str) -> flow_ethos::DeliveryId {
+    fn ordinary(&self, address: &Faculty, body: &str) -> flow_ethos::DeliveryId {
         let signal_flow::PrivateSendResponse::SendAccepted(accepted) = self
             .nexus
             .store
@@ -49,13 +46,13 @@ impl HeartbeatFixture for NexusFixture {
         accepted.delivery_id
     }
 
-    fn standing(&self, address: &Address) -> StoredHeartbeatStanding {
+    fn standing(&self, address: &Faculty) -> StoredHeartbeatStanding {
         self.nexus
             .store
             .heartbeat_standings()
             .unwrap()
             .into_iter()
-            .find(|row| row.address == *address)
+            .find(|row| row.faculty == *address)
             .expect("recipient standing")
     }
 }
@@ -186,7 +183,7 @@ fn refused_heartbeat_admission_retains_its_durable_baseline() {
     let fixture = NexusFixture::new();
     let absent = NexusFixture::recipient("heartbeatAbsent");
     let standing = StoredHeartbeatStanding {
-        address: absent.clone(),
+        faculty: absent.clone(),
         baseline_awake: crate::generated::memory::BaselineAwake(1),
         baseline_working: crate::generated::memory::BaselineWorking(None),
         baseline_working_complete: crate::generated::memory::BaselineWorkingComplete(false),

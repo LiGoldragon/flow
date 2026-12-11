@@ -1,7 +1,7 @@
 //! The replacements ordered from outside that wait for their flow's idle
-//! event. A Refresh.Address, or a Launch or Replace naming a live flow,
+//! event. A Refresh.Faculty, or a Launch or Replace naming a live flow,
 //! never closes a working flow: when the flow does not rest, the order is
-//! recorded here, keyed by its metaflow's Address, and carried out at the
+//! recorded here, keyed by its metaflow's Faculty, and carried out at the
 //! flow's idle event, its Stop or its Codex thread's turn completed, once
 //! the flow rests. A Launch's order holds its whole profile, its origin and
 //! the digest of the first prompt it composed to, so a Nexus that starts
@@ -16,22 +16,22 @@ use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::{Address, LaunchAttempt, LaunchAttemptPhase};
+use signal_flow::{Faculty, LaunchAttempt, LaunchAttemptPhase};
 
 pub(super) const ORDERED_REPLACEMENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_ordered_replacements");
 pub(super) const ORDERED_REPLACEMENT_FAMILY: &str = "flow-nexus-ordered-replacement";
-pub(super) const ORDERED_REPLACEMENT_SCHEMA: &str = "flow-nexus-ordered-replacement-v3";
+pub(super) const ORDERED_REPLACEMENT_SCHEMA: &str = "flow-nexus-ordered-replacement-v4";
 
 impl EngineRecord for OrderedReplacement {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(FlowStore::address_record_key(&self.address))
+        RecordKey::new(FlowStore::faculty_record_key(&self.faculty))
     }
 }
 
 impl MemoryDefinition for OrderedReplacement {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -50,7 +50,6 @@ impl DescribesOrderedReplacementTable for OrderedReplacement {
             FamilyName::new(ORDERED_REPLACEMENT_FAMILY),
             SchemaHash::for_label(ORDERED_REPLACEMENT_SCHEMA),
         )
-        .with_predecessor::<super::feature_name_upgrade::frozen::OrderedReplacementBefore>()
     }
 }
 
@@ -191,7 +190,7 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
                 return Ok(None);
             }
 
-            let successor = self.successor_intent(&order.address)?;
+            let successor = self.successor_intent(&order.faculty)?;
             if successor.as_ref().is_some_and(|intent| {
                 intent.launch_request_id == *request && intent.predecessor != order.predecessor
             }) {
@@ -224,11 +223,11 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
             }
             if reason != OrderRetirement::OwedPredecessorLost
                 && successor.is_some_and(|intent| intent.launch_request_id == *request)
-                && !self.has_successor_queue_work(&order.address)?
+                && !self.has_successor_queue_work(&order.faculty)?
             {
                 commit = commit.retract(
                     self.successor_intents,
-                    RecordKey::new(FlowStore::address_record_key(&order.address)),
+                    RecordKey::new(FlowStore::faculty_record_key(&order.faculty)),
                 );
             }
             return Ok(Some(commit));
@@ -258,10 +257,10 @@ impl RetiresUntouchedOrderedLaunch for FlowStore {
 }
 
 pub(crate) trait OrdersReplacements {
-    /// The replacement waiting at `address`, if any.
+    /// The replacement waiting at `faculty`, if any.
     fn ordered_replacement(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<OrderedReplacement>, StoreError>;
     /// Every replacement waiting.
     fn ordered_replacements(&self) -> Result<Vec<OrderedReplacement>, StoreError>;
@@ -272,10 +271,10 @@ pub(crate) trait OrdersReplacements {
     ) -> Result<Option<OrderedReplacement>, StoreError>;
     /// Records the order, in its own write. A launch observer re-reads.
     fn order_replacement(&self, order: OrderedReplacement) -> Result<(), StoreError>;
-    /// Retracts the order at `address`, if one is recorded, in its own
+    /// Retracts the order at `faculty`, if one is recorded, in its own
     /// write. A launch observer re-reads.
     fn forget_ordered_replacement(&self, order: &OrderedReplacement) -> Result<(), StoreError>;
-    /// The caller owns both the address admission and exact launch effect.
+    /// The caller owns both the faculty admission and exact launch effect.
     /// Only the loss of this predecessor can retire its plain reservation.
     fn retire_lost_ordered_replacement(&self, order: &OrderedReplacement)
     -> Result<(), StoreError>;
@@ -286,7 +285,7 @@ pub(crate) trait OrdersReplacements {
         order: &OrderedReplacement,
         normalize_seat: bool,
     ) -> Result<bool, StoreError>;
-    /// The caller holds dispatch, the address admission and the exact
+    /// The caller holds dispatch, the faculty admission and the exact
     /// launch effect lease. Keep the owed decision on this seat snapshot.
     fn reconcile_owed_order(
         &self,
@@ -343,24 +342,24 @@ impl ForgetsExactOrders for FlowStore {
         order: &OrderedReplacement,
         reason: OrderRetirement,
     ) -> Result<Option<AtomicCommit>, StoreError> {
-        if self.ordered_replacement(&order.address)?.as_ref() != Some(order) {
+        if self.ordered_replacement(&order.faculty)?.as_ref() != Some(order) {
             return Ok(None);
         }
         let commit = self.engine.begin_atomic_commit().retract(
             self.ordered_replacements,
-            RecordKey::new(FlowStore::address_record_key(&order.address)),
+            RecordKey::new(FlowStore::faculty_record_key(&order.faculty)),
         );
         self.stage_retire_untouched_ordered_launch(commit, order, reason)
     }
 
     fn ordered_seat_custody(&self, order: &OrderedReplacement) -> Result<bool, StoreError> {
-        use super::address_hold::HoldsLaunchAddress;
         use super::down::RecordsDown;
+        use super::faculty_hold::HoldsLaunchFaculty;
         use super::restart::RecordsRestarts;
         let predecessor = &order.predecessor.0;
-        Ok(self.down(&order.address)?.is_some()
+        Ok(self.down(&order.faculty)?.is_some()
             || self.restart_record(predecessor)?.is_some()
-            || self.address_hold(predecessor)?.is_some())
+            || self.faculty_hold(predecessor)?.is_some())
     }
 
     fn commit_order_and_sleep(
@@ -372,7 +371,7 @@ impl ForgetsExactOrders for FlowStore {
         let retired = retirement.is_some();
         let commit = retirement.unwrap_or_else(|| self.engine.begin_atomic_commit());
         let Some(rested) =
-            self.stage_metaflow_sleep(commit, &order.address, &order.predecessor.0)?
+            self.stage_metaflow_sleep(commit, &order.faculty, &order.predecessor.0)?
         else {
             return Err(StoreError::StateInvariant);
         };
@@ -389,13 +388,13 @@ impl ForgetsExactOrders for FlowStore {
 impl OrdersReplacements for FlowStore {
     fn ordered_replacement(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<OrderedReplacement>, StoreError> {
         let records = self
             .engine
             .match_records(QueryPlan::key(
                 self.ordered_replacements,
-                RecordKey::new(FlowStore::address_record_key(address)),
+                RecordKey::new(FlowStore::faculty_record_key(faculty)),
             ))?
             .records()
             .to_vec();
@@ -434,7 +433,7 @@ impl OrdersReplacements for FlowStore {
         use super::overriding::DecidesParkedLaunches;
         use super::unbegun_launch::{TracksUnbegunLaunches, UnbegunLaunch, UnbegunOrigin};
         use crate::generated::overriding::RemembersOverrides;
-        let previous = self.ordered_replacement(&order.address)?;
+        let previous = self.ordered_replacement(&order.faculty)?;
         if previous.as_ref() == Some(&order) {
             return Ok(());
         }
@@ -461,7 +460,7 @@ impl OrdersReplacements for FlowStore {
         }
         if let Some(launch) = order.ordered_launch() {
             let profile = &launch.launch_profile;
-            if profile.address != order.address
+            if profile.faculty != order.faculty
                 || profile.flow_id_option.as_ref().map(|id| id.0.as_str())
                     != Some(order.predecessor.0.as_str())
             {
@@ -475,7 +474,7 @@ impl OrdersReplacements for FlowStore {
                     source: UnbegunOrigin::Ordered,
                 },
             )?;
-            if !self.permaflow_held(order.address.clone())? {
+            if !self.permaflow_held(order.faculty.clone())? {
                 commit = self.permit_start(commit, &profile.launch_request_id)?;
             }
         }
@@ -511,7 +510,7 @@ impl OrdersReplacements for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if self.metaflow(&order.address)?.is_some_and(|metaflow| {
+        if self.metaflow(&order.faculty)?.is_some_and(|metaflow| {
             matches!(metaflow.state, flow_ethos::State::Awake(id) if id.0 == order.predecessor.0)
         }) {
             return Ok(());
@@ -536,12 +535,12 @@ impl OrdersReplacements for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if self.ordered_replacement(&order.address)?.as_ref() != Some(order) {
+        if self.ordered_replacement(&order.faculty)?.as_ref() != Some(order) {
             return Ok(false);
         }
-        let address = &order.address;
+        let faculty = &order.faculty;
         let predecessor = &order.predecessor.0;
-        if !self.metaflow(address)?.is_some_and(|metaflow| {
+        if !self.metaflow(faculty)?.is_some_and(|metaflow| {
             matches!(metaflow.state, flow_ethos::State::Awake(id) if &id.0 == predecessor)
         }) {
             self.forget_exact_order(order, OrderRetirement::ReleaseStart)?;
@@ -579,12 +578,12 @@ impl OrdersReplacements for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(order) = self.ordered_replacement(&intent.address)?.filter(|order| {
+        let Some(order) = self.ordered_replacement(&intent.faculty)?.filter(|order| {
             intent.succession_cause == SuccessionCause::Replace
                 && order.predecessor == intent.predecessor
                 && order.ordered_launch().is_some_and(|launch| {
                     launch.launch_profile.launch_request_id == intent.launch_request_id
-                        && launch.launch_profile.address == intent.address
+                        && launch.launch_profile.faculty == intent.faculty
                         && launch
                             .launch_profile
                             .flow_id_option
@@ -594,12 +593,12 @@ impl OrdersReplacements for FlowStore {
         }) else {
             return Ok(NoMatchingOrder);
         };
-        if self.successor_intent(&intent.address)?.as_ref() != Some(intent)
+        if self.successor_intent(&intent.faculty)?.as_ref() != Some(intent)
             || self.ordered_seat_custody(&order)?
         {
             return Ok(Preserve);
         }
-        let Some(metaflow) = self.metaflow(&intent.address)? else {
+        let Some(metaflow) = self.metaflow(&intent.faculty)? else {
             return Ok(Preserve);
         };
         let normalize = match &metaflow.state {
@@ -645,11 +644,11 @@ impl OrdersReplacements for FlowStore {
         profile: &signal_flow::LaunchProfile,
         origin: &signal_flow::Origin,
     ) -> Result<bool, StoreError> {
-        Ok(order.address == profile.address
+        Ok(order.faculty == profile.faculty
             && order.ordered_launch().is_some_and(|launch| {
                 launch.launch_profile == *profile && launch.origin == *origin
             })
-            && self.ordered_replacement(&order.address)?.as_ref() == Some(order))
+            && self.ordered_replacement(&order.faculty)?.as_ref() == Some(order))
     }
 
     fn ordered_reserve_authorized(

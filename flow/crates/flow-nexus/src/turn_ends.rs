@@ -4,7 +4,7 @@
 //! A turn end is a Claude flow's `Stopped` in its own session, whatever
 //! background work it names, or a Codex flow's thread reporting a turn
 //! completed, once per turn. It is recorded for a flow a metaflow is Awake
-//! as, carrying that metaflow's Address, the flow's harness, the flow and
+//! as, carrying that metaflow's Faculty, the flow's harness, the flow and
 //! when Flow observed it; a flow Awake as no metaflow records none.
 //!
 //! `Observe.TurnEnds` opens with `TurnEndsObserved`, the last turn end of
@@ -121,7 +121,7 @@ impl Drop for TurnEndSubscription<'_> {
 }
 
 pub trait RecordsTurnEnd {
-    /// The turn of `flow_id` ended: recorded with the Address of the
+    /// The turn of `flow_id` ended: recorded with the Faculty of the
     /// metaflow it is Awake as and its harness, sent to every subscriber.
     fn turn_ended(&self, flow_id: &str);
 }
@@ -155,7 +155,7 @@ impl RecordsTurnEnd for RunningNexus {
             .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
             .unwrap_or_default();
         let turn_end = TurnEnd {
-            address: metaflow.address,
+            faculty: metaflow.faculty,
             harness_kind: node.harness_kind,
             flow_id: node.flow_id,
             observed_at: signal_flow::ObservedAt(observed_at),

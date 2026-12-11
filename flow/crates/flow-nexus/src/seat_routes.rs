@@ -92,7 +92,7 @@ impl WatchesNativeProcess for RunningNexus {
 pub(crate) trait WatchesBoundPeers {
     fn watch_bound_peer(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         id: &signal_flow::FlowId,
         process: &signal_flow::Process,
         kernel: &impl crate::restarting::ReadsProcessStatus,
@@ -101,7 +101,7 @@ pub(crate) trait WatchesBoundPeers {
 impl WatchesBoundPeers for RunningNexus {
     fn watch_bound_peer(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         id: &signal_flow::FlowId,
         process: &signal_flow::Process,
         kernel: &impl crate::restarting::ReadsProcessStatus,
@@ -121,7 +121,7 @@ impl WatchesBoundPeers for RunningNexus {
             ExitProof::Exited(_) => {}
         }
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-        if let Err(error) = self.store.end_bound_peer(address, id, process) {
+        if let Err(error) = self.store.end_bound_peer(faculty, id, process) {
             eprintln!("flow-nexus: could not settle ended ordinary binding: {error}");
         }
         None
@@ -218,9 +218,9 @@ impl ServesBoundRoutes for RunningNexus {
                 let node = match self.store.flow_node(&id.0) {
                     Ok(Some(node)) => node,
                     Ok(None) => {
-                        if let Ok(Some(peer)) = self.store.bound_process(&seat.address)
+                        if let Ok(Some(peer)) = self.store.bound_process(&seat.faculty)
                             && let Some(fd) = self.watch_bound_peer(
-                                &seat.address,
+                                &seat.faculty,
                                 &id,
                                 &peer,
                                 &crate::restarting::ProcFs,
@@ -358,7 +358,7 @@ impl ServesBoundRoutes for RunningNexus {
                     let writable = view.ownership == PaneOwnership::Owned
                         && self.herdr.route_is_available(&node);
                     if writable && !view.writable {
-                        self.route_ready(&seat.address, &id.0);
+                        self.route_ready(&seat.faculty, &id.0);
                     }
                     view.writable = writable;
                 }

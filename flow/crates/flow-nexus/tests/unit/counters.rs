@@ -61,7 +61,7 @@ fn configured() -> NexusFixture {
                 first_codex_endpoint: settings.stable_codex,
                 second_codex_endpoint: settings.next_codex,
                 harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                 message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                     settings.message_nexus_path.clone(),
                 )),
@@ -206,7 +206,7 @@ fn declared_counters_name_the_next_ids_and_a_record_ends_the_empty_store() {
 
     let seat = address(Model::Sol);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat.clone(),
+        faculty: seat.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),

@@ -26,7 +26,7 @@ fn emergency_intent(
         .clone()
         .expect("a successor's profile");
     SuccessorIntent {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(predecessor.0.clone()),
         succession_cause: SuccessionCause::EmergencyRefreshWithoutHandover(
             EmergencyRefreshWithoutHandover_Data {
@@ -70,7 +70,6 @@ fn composed_body(
             },
             Vec::<LeaveOut>::new(),
             root,
-            &[],
         )
         .expect("the successor composes")
         .first_prompt_payload
@@ -130,7 +129,7 @@ fn an_owed_emergency_intent_with_its_path_reads_back_whole_across_reopens() {
         let store = FlowStore::open_configured(fixture.path()).expect("reopened store");
         assert_eq!(
             store
-                .successor_intent(&profile.address)
+                .successor_intent(&profile.faculty)
                 .expect("intent read"),
             Some(intent.clone())
         );

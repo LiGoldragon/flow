@@ -2,7 +2,7 @@
 //! The proxy is a byte bridge, so this module owns its bounded WebSocket and
 //! JSON-RPC conversation; it never falls back to a direct Unix-socket client.
 
-use crate::assignment_authority::StewardsAddressAuthority;
+use crate::assignment_authority::StewardsFacultyAuthority;
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::send_tool::SendTool;
 use crate::store::RuntimeConfiguration;
@@ -1015,7 +1015,7 @@ impl SpawnsCodexProxy for CodexAdapter {
             Ok(mut input) if crate::assignment_authority::EffectAuthority::admit() => input
                 .write_all(upgrade.as_bytes())
                 .and_then(|_| input.flush()),
-            Ok(_) => Err(std::io::Error::other("address authority superseded")),
+            Ok(_) => Err(std::io::Error::other("faculty authority superseded")),
             Err(_) => {
                 return Err(CodexAdapterUnavailable::Proxy(
                     "Codex proxy input lock poisoned".into(),
@@ -1276,7 +1276,7 @@ impl WritesCodexProxy for ChildStdin {
         );
         if !crate::assignment_authority::EffectAuthority::admit() {
             return Err(CodexAdapterUnavailable::Proxy(
-                "address authority superseded".into(),
+                "faculty authority superseded".into(),
             ));
         }
         self.write_all(&frame)
@@ -3235,10 +3235,9 @@ mod tests {
                     signal_flow::ModuleIdentity("intent:flow:0".into()),
                 ]),
                 prompt_modules: signal_flow::PromptModules(vec![]),
-                address: signal_flow::Address {
-                    aspect: signal_flow::Aspect::Field,
-                    topic: flow_ethos::Topic("flow".into()),
-                    model: signal_flow::Model::Sol,
+                faculty: signal_flow::Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: flow_ethos::Domain::System,
                 },
                 model_name: flow_ethos::ModelName("gpt-5.6".into()),
                 effort: signal_flow::Effort("medium".into()),
@@ -3475,17 +3474,13 @@ mod tests {
         );
     }
 
-    const BOUND_TITLE: &str = "{ Field flowNexus Astra 123456a }";
+    const BOUND_TITLE: &str = "{ Code System }";
 
     fn bound_title() -> NativeTitle {
         use crate::title::TitlesFlow;
-        signal_flow::Address {
-            aspect: signal_flow::Aspect::Field,
-            topic: flow_ethos::Topic("flowNexus".into()),
-            model: signal_flow::Model::Astra,
-        }
-        .native_title(None, signal_flow::FlowId("123456a".into()))
-        .unwrap()
+        crate::composition::tests::fixture_profile()
+            .native_title(signal_flow::FlowId("123456a".into()))
+            .unwrap()
     }
 
     #[test]
@@ -3517,7 +3512,7 @@ mod tests {
         let _guard = FAKE_PROXY_LOCK.lock().expect("fake proxy test lock");
         let fake = FakeProxy;
         for (thread, name) in [
-            ("thread-1", "{ Field  flowNexus Astra 123456a }"),
+            ("thread-1", "{ Code  System }"),
             ("foreign-thread", BOUND_TITLE),
         ] {
             let frames = [
@@ -3685,17 +3680,13 @@ mod tests {
     }
 
     /// The title a test's opened thread is named with.
-    const OPENED_TITLE: &str = "{ Field flowNexus2 Sol 123456 }";
+    const OPENED_TITLE: &str = "{ Code System }";
 
     fn opened_title() -> NativeTitle {
         use crate::title::TitlesFlow;
-        signal_flow::Address {
-            aspect: signal_flow::Aspect::Field,
-            topic: flow_ethos::Topic("flowNexus2".into()),
-            model: signal_flow::Model::Sol,
-        }
-        .native_title(None, signal_flow::FlowId("123456".into()))
-        .unwrap()
+        crate::composition::tests::fixture_profile()
+            .native_title(signal_flow::FlowId("123456".into()))
+            .unwrap()
     }
 
     /// The thread is opened lean through the app-server, its readback
@@ -3790,7 +3781,7 @@ mod tests {
             launch.system_prompt.system_prompt_text.0
         );
         assert!(start["baseInstructions"].as_str().unwrap().contains(
-            "Metaflow: { Field flow Sol }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
+            "Metaflow: { Code System }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
         ));
         let current = &start["config"]["mcp_servers.flow"];
         let next = &start["config"]["mcp_servers.flow-next"];
@@ -3881,7 +3872,7 @@ mod tests {
         let launch = lean_codex_launch();
         let fake = FakeProxy;
         for (thread, name) in [
-            ("thread-lean", "{ Field  flowNexus2 Sol 123456 }"),
+            ("thread-lean", "{ Code  System }"),
             ("foreign-thread", OPENED_TITLE),
         ] {
             let frames = [

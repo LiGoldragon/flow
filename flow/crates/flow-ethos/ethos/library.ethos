@@ -1,15 +1,16 @@
 ; Flow's shared types live in this leaf package. Signal and Meta-Signal
-; import them here and re-export their original Rust paths. Aspect is one
-; nominal type shared by addresses, launch profiles and meta configuration.
+; import them here and re-export their original Rust paths. Faculty is one
+; nominal type shared by queue entries, launch profiles and meta configuration.
 
 Library
 [ crate:[ Delivery Message ] ]
 [ FlowId.String
-  ; ethos-zero 16 cannot express Topic:Name yet; check camelCase at input.
+  ; The topic part of a context-module Key; ethos-zero 16 cannot express
+  ; Topic:Name yet, so camelCase is checked at input.
   Topic.String
   ; The design type is Blake3.Bytes<32>; 16.0 uses a 64-hex-character string.
   Blake3.String
-  ; An address names its model; any model stands in any aspect.
+  ; A model is a faculty's next thread's: the directory entry holds it.
   Model.[ Fable Opus Sonnet Haiku Astra Sol Luna Terra ]
   Subaspect.[ Vision Intent Knowledge Operation Trial Compensation ]
   ; Define the component types once. Source refers to these declarations;
@@ -28,7 +29,6 @@ Library
   ; its archived row has no answerable request to name; it never resolves
   ; or closes an Order.
   Minutes.Integer
-  AnswerableTask.{ Minutes String }
   RequestId.String
   ResultPayload.[ Answered.{ DeliveryId RequestId String }
                   Historical.String ]
@@ -39,16 +39,12 @@ Library
             Living.{ Context Verbatim }
             Result.ResultPayload
             Notice.String
-            Task.AnswerableTask
+            Task.String
             Done.DonePayload
             Reminder.{ RequestId String } ]
   ; A logical delivery keeps one identity across queue retries and native
   ; submission; the id names the living's request, not a delivery attempt.
   DeliveryId.Integer
-  ; The selected request kind and routing policy are common to every
-  ; consumer of Flow messages.
-  Aspect.[ Psyche Mind Field ]
-  Address.{ Aspect Topic Model }
   ; A Codex server is one of the two endpoints the Nexus configuration
   ; holds: First its first CodexEndpoint, Second its second.
   CodexServer.[ First Second ]
@@ -61,14 +57,13 @@ Library
   Role.( Direction Design Code Audit Operation )
   Faculty.{ Role Domain }
   ; One faculty as the directory holds it. Its id is forged once and never
-  ; changes; the Address it was declared under stays its storage key. Its
-  ; name is the one its declaration gives it, changed by Rename alone; every
+  ; changes; its name is its key. Its name is the one its declaration gives
+  ; it, changed by Rename alone; every
   ; name it has had stays its own, in Former. Its model and its Codex server
   ; are its next fresh thread's: the thread running now keeps what it was
   ; launched with.
   FacultyId.String
   FacultyDirectoryEntry.{ FacultyId
-                          Address
                           Faculty
                           Former.⟦ Faculty ⟧
                           Model
@@ -91,26 +86,26 @@ Library
            Setting.{ SettingName SettingValue } ]
   Feature.{ FeatureName ⟦ Effect ⟧ }
   HarnessFeatures.{ HarnessName ⟦ Feature ⟧ }
-  ; Who a queued request is from: the Address Flow resolved for its sender
-  ; (the sender Address of a Deliver's Lock, the thread's metaflow of a
+  ; Who a queued request is from: the faculty Flow resolved for its sender
+  ; (the sender faculty of a Deliver's Lock, the thread's metaflow of a
   ; send-tool call), Unknown for a request queued before Flow kept
   ; senders, Flow for one Flow raised itself (a landing's orders, a
   ; compaction's investigation), or Unbound for one from a caller in no
   ; flow, the living at a shell among them.
-  SentBy.[ Sender.Address Unknown Flow Unbound ]
+  SentBy.[ Sender.Faculty Unknown Flow Unbound ]
   ; The durable queue entry is the identity-bearing logical request.
   QueueEntry.{ DeliveryId RequestId SentBy Delivery Message }
   ; What the native surface receives after selection: identity and origin
   ; remain observable, but policy and delivery-attempt metadata do not.
   NativeInput.{ DeliveryId SentBy Message }
-  ; A metaflow is Awake as its current flow or Asleep: a topic never dies,
+  ; A metaflow is Awake as its current flow or Asleep: a faculty never dies,
   ; it goes idle, its flows turned off.
-  Metaflow.{ Address
+  Metaflow.{ Faculty
              State.[ Awake.FlowId Asleep ]
              Past.⟦ FlowId ⟧
              Queue.⟦ QueueEntry ⟧ }
-  ; A lock: the sender's Address, then the Address it holds, until when.
-  Lock.{ Address Address Until.Integer }
+  ; A lock: the sender's faculty, then the faculty it holds, until when.
+  Lock.{ Faculty Faculty Until.Integer }
   Process.{ Pid.Integer Started.Integer }
   OrdinarySocketPath.String
   MetaSocketPath.String
@@ -146,7 +141,7 @@ Library
   SubmitKeys.⟦ KeyName ⟧
   HarnessProfile.{ HarnessKind ⟦ CommandSigil ⟧ InterruptKeys SubmitKeys }
   HarnessProfiles.⟦ HarnessProfile ⟧
-  MetaAspects.⟦ Aspect ⟧
+  MetaFaculties.⟦ Faculty ⟧
   MessageNexusPath.String
   MessageNexusBinary.String
   ; The Nexus configuration: its two Codex endpoints are the stable one,
@@ -155,7 +150,7 @@ Library
           CodexEndpoint
           CodexEndpoint
           HarnessProfiles
-          MetaAspects
+          MetaFaculties
           Option<MessageNexusPath>
           Option<MessageNexusBinary>
           Lease.Integer } ] ; Lease seconds; 60 before any Nexus payload.

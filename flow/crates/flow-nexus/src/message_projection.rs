@@ -2,15 +2,12 @@
 //! Memory and routing values; a flow receives only typed metaflow identities
 //! and the request it can act on.
 
-use crate::store::faculties::{FacultyDirectory, ReadsFaculties, ResolvesInDirectory};
-use flow_ethos::{
-    Address, DonePayload, Message, MessageSender, Request, ResultPayload, SentBy, Target,
-};
+use flow_ethos::{DonePayload, Message, MessageSender, Request, ResultPayload, SentBy};
+use meta_signal_flow::VisibleNativeInput;
 use signal_flow::{
-    DeliveredMessage, DeliveredRequest, FacultyDeliverySnapshot, FacultyQueue,
-    FacultySendObservation, Output, Reading, VisibleDonePayload, VisibleDonePayload_Answered_Data,
-    VisibleNativeInput, VisibleRequest, VisibleResultPayload, VisibleResultPayload_Answered_Data,
-    VisibleSender,
+    FacultyDeliverySnapshot, FacultySendObservation, Reading, VisibleDonePayload,
+    VisibleDonePayload_Answered_Data, VisibleRequest, VisibleResultPayload,
+    VisibleResultPayload_Answered_Data,
 };
 
 pub(crate) trait ProjectsRefusal {
@@ -27,7 +24,7 @@ impl ProjectsRefusal for signal_flow::Refusal {
             Refusal::Asleep => VisibleRefusal::Asleep,
             Refusal::Lapsed => VisibleRefusal::Lapsed,
             Refusal::Unknown(value) => VisibleRefusal::Unknown(match value {
-                Unknown_Data::Address(value) => VisibleUnknown::Address(value.clone()),
+                Unknown_Data::Faculty(value) => VisibleUnknown::Faculty(value.clone()),
                 Unknown_Data::Lock(value) => VisibleUnknown::Lock(value.clone()),
                 Unknown_Data::FlowId(_) => VisibleUnknown::Flow,
                 Unknown_Data::Key(value) => VisibleUnknown::Key(value.clone()),
@@ -40,19 +37,12 @@ impl ProjectsRefusal for signal_flow::Refusal {
             Refusal::NotSendServer(value) => VisibleRefusal::NotSendServer(value.clone()),
             Refusal::Oversized(value) => VisibleRefusal::Oversized(value.clone()),
             Refusal::Direct(value) => VisibleRefusal::Direct(value.clone()),
-            Refusal::TopicRefused(value) => VisibleRefusal::TopicRefused(value.clone()),
             Refusal::Unresolved => VisibleRefusal::Unresolved,
             Refusal::RequestIdSpaceFull => VisibleRefusal::RequestIdSpaceFull,
             Refusal::RequestIdDrawsCollided => VisibleRefusal::RequestIdDrawsCollided,
             Refusal::MinutesRefused(value) => VisibleRefusal::MinutesRefused(value.clone()),
             Refusal::PermaflowHeld(value) => VisibleRefusal::PermaflowHeld(value.clone()),
             Refusal::HeldElsewhere(value) => VisibleRefusal::HeldElsewhere(value.clone()),
-            Refusal::WrongAnswer(value) => {
-                VisibleRefusal::WrongAnswer(signal_flow::VisibleRefusal_WrongAnswer_Data {
-                    request_id: value.request_id.clone(),
-                    request_kind: value.request_kind.clone(),
-                })
-            }
         }
     }
 }
@@ -143,10 +133,7 @@ impl ProjectsSendResponse for signal_flow::PrivateSendResponse {
                 Output::Sent(signal_flow::VisibleSendReceipt(value.request_id.clone()))
             }
             PrivateSendResponse::Failed(value) => Output::Failed(value.visible_send_failure()),
-            PrivateSendResponse::Down(address) => Output::Down(address.clone()),
-            PrivateSendResponse::Kept(request_id) => {
-                Output::Sent(signal_flow::VisibleSendReceipt(request_id.clone()))
-            }
+            PrivateSendResponse::Down(faculty) => Output::Down(faculty.clone()),
         }
     }
 }
@@ -196,79 +183,88 @@ impl ProjectsRequest for Request {
     }
 }
 
-trait DeliversRequest {
-    fn delivered_request(&self, request_id: &flow_ethos::RequestId) -> DeliveredRequest;
+/// A request as the recipient reads it, under the sender it is told of.
+trait ReadsRequest {
+    fn read_as(&self, request_id: &flow_ethos::RequestId, message_sender: MessageSender)
+    -> Reading;
 }
 
-impl DeliversRequest for Request {
-    fn delivered_request(&self, request_id: &flow_ethos::RequestId) -> DeliveredRequest {
+impl ReadsRequest for Request {
+    fn read_as(
+        &self,
+        request_id: &flow_ethos::RequestId,
+        message_sender: MessageSender,
+    ) -> Reading {
+        use signal_flow::{
+            Notice_Data, Order_Data, PriorDone_Data, PriorResult_Data, Question_Data,
+            Reading_Done_Data, Reading_Living_Data, Reading_Reminder_Data, Reading_Result_Data,
+            Task_Data,
+        };
         match self {
-            Request::Order(value) => {
-                DeliveredRequest::Order(signal_flow::DeliveredRequest_Order_Data {
-                    request_id: request_id.clone(),
-                    string: value.clone(),
-                })
-            }
-            Request::Question(value) => {
-                DeliveredRequest::Question(signal_flow::DeliveredRequest_Question_Data {
-                    request_id: request_id.clone(),
-                    string: value.clone(),
-                })
-            }
-            Request::Living(value) => {
-                DeliveredRequest::Living(signal_flow::DeliveredRequest_Living_Data {
-                    request_id: request_id.clone(),
-                    context: value.context.clone(),
-                    verbatim: value.verbatim.clone(),
-                })
-            }
+            Request::Order(value) => Reading::Order(Order_Data {
+                message_sender,
+                request_id: request_id.clone(),
+                string: value.clone(),
+            }),
+            Request::Question(value) => Reading::Question(Question_Data {
+                message_sender,
+                request_id: request_id.clone(),
+                string: value.clone(),
+            }),
+            Request::Living(value) => Reading::Living(Reading_Living_Data {
+                message_sender,
+                request_id: request_id.clone(),
+                context: value.context.clone(),
+                verbatim: value.verbatim.clone(),
+            }),
             Request::Result(ResultPayload::Answered(value)) => {
-                DeliveredRequest::Result(signal_flow::DeliveredRequest_Result_Data {
+                Reading::Result(Reading_Result_Data {
+                    message_sender,
                     request_id: value.request_id.clone(),
                     string: value.string.clone(),
                 })
             }
             Request::Result(ResultPayload::Historical(value)) => {
-                DeliveredRequest::PriorResult(value.clone())
-            }
-            Request::Notice(value) => {
-                DeliveredRequest::Notice(signal_flow::DeliveredRequest_Notice_Data {
-                    request_id: request_id.clone(),
+                Reading::PriorResult(PriorResult_Data {
+                    message_sender,
                     string: value.clone(),
                 })
             }
-            Request::Task(value) => {
-                DeliveredRequest::Task(signal_flow::DeliveredRequest_Task_Data {
-                    request_id: request_id.clone(),
-                    minutes: value.minutes,
-                    string: value.string.clone(),
-                })
-            }
-            Request::Done(DonePayload::Answered(value)) => {
-                DeliveredRequest::Done(signal_flow::DeliveredRequest_Done_Data {
-                    request_id: value.request_id.clone(),
-                    string: value.string.clone(),
-                })
-            }
-            Request::Done(DonePayload::Historical(value)) => {
-                DeliveredRequest::PriorDone(value.string.clone())
-            }
-            Request::Reminder(value) => {
-                DeliveredRequest::Reminder(signal_flow::DeliveredRequest_Reminder_Data {
-                    request_id: value.request_id.clone(),
-                    string: value.string.clone(),
-                })
-            }
+            Request::Notice(value) => Reading::Notice(Notice_Data {
+                message_sender,
+                request_id: request_id.clone(),
+                string: value.clone(),
+            }),
+            Request::Task(value) => Reading::Task(Task_Data {
+                message_sender,
+                request_id: request_id.clone(),
+                string: value.clone(),
+            }),
+            Request::Done(DonePayload::Answered(value)) => Reading::Done(Reading_Done_Data {
+                message_sender,
+                request_id: value.request_id.clone(),
+                string: value.string.clone(),
+            }),
+            Request::Done(DonePayload::Historical(value)) => Reading::PriorDone(PriorDone_Data {
+                message_sender,
+                string: value.string.clone(),
+            }),
+            Request::Reminder(value) => Reading::Reminder(Reading_Reminder_Data {
+                request_id: value.request_id.clone(),
+                string: value.string.clone(),
+            }),
         }
     }
 }
 
+/// A queue entry as it stands in the public view of a queue: its priority
+/// and what its recipient reads.
 pub(crate) trait ProjectsQueueEntry {
-    fn visible_input(&self, recipient: &flow_ethos::Address) -> VisibleNativeInput;
+    fn visible_input(&self) -> VisibleNativeInput;
 }
 
 impl ProjectsQueueEntry for flow_ethos::QueueEntry {
-    fn visible_input(&self, _recipient: &flow_ethos::Address) -> VisibleNativeInput {
+    fn visible_input(&self) -> VisibleNativeInput {
         self.message.admitted_input(&self.request_id, &self.sent_by)
     }
 }
@@ -290,75 +286,25 @@ impl ProjectsAdmittedMessage for Message {
         request_id: &flow_ethos::RequestId,
         sent_by: &SentBy,
     ) -> VisibleNativeInput {
-        VisibleNativeInput {
-            visible_sender: match sent_by {
-                SentBy::Sender(address) => VisibleSender::Sender(address.clone()),
-                SentBy::Unknown => VisibleSender::Unknown,
-                SentBy::Flow => VisibleSender::Notification,
-                SentBy::Unbound => VisibleSender::Unbound,
-            },
-            delivered_message: match self {
-                Message::HardAbrupt(request) => {
-                    DeliveredMessage::HardAbrupt(request.delivered_request(request_id))
-                }
-                Message::MiddleAbrupt(request) => {
-                    DeliveredMessage::MiddleAbrupt(request.delivered_request(request_id))
-                }
-                Message::Soft(request) => {
-                    DeliveredMessage::Soft(request.delivered_request(request_id))
-                }
-            },
+        let reading = self.request().read_as(request_id, sent_by.message_sender());
+        match self {
+            Message::HardAbrupt(_) => VisibleNativeInput::HardAbrupt(reading),
+            Message::MiddleAbrupt(_) => VisibleNativeInput::MiddleAbrupt(reading),
+            Message::Soft(_) => VisibleNativeInput::Soft(reading),
         }
     }
 }
 
-/// Who sent a message, as the thread that reads it is told: a faculty's
-/// current name, read when the message is rendered.
-pub trait NamesSenders {
-    fn addressed_sender(&self, address: &flow_ethos::Address) -> MessageSender;
-}
-
-/// A sender reads as its faculty's current name, and as its Address while
-/// the faculty has none. A directory that cannot be read is reported, and
-/// the sender reads as its Address.
-impl NamesSenders for crate::store::FlowStore {
-    fn addressed_sender(&self, address: &flow_ethos::Address) -> MessageSender {
-        match self.faculty_name(address) {
-            Ok(Some(faculty)) => MessageSender::Named(faculty),
-            Ok(None) => MessageSender::Addressed(address.clone()),
-            Err(error) => {
-                eprintln!("flow-nexus: a sender's name was unreadable: {error}");
-                MessageSender::Addressed(address.clone())
-            }
-        }
-    }
-}
-
-/// A directory of names for tests: each Address it lists reads as its
-/// name, every other as itself.
-#[cfg(test)]
-pub(crate) struct NameDirectory(pub Vec<(flow_ethos::Address, MessageSender)>);
-
-#[cfg(test)]
-impl NamesSenders for NameDirectory {
-    fn addressed_sender(&self, address: &flow_ethos::Address) -> MessageSender {
-        self.0
-            .iter()
-            .find(|(named, _)| named == address)
-            .map(|(_, sender)| sender.clone())
-            .unwrap_or_else(|| MessageSender::Addressed(address.clone()))
-    }
-}
-
-/// A stored sender as its reader sees it.
+/// A stored sender as its reader sees it: a faculty reads as its name, the
+/// three origins as themselves.
 pub trait ReadsAsSender {
-    fn message_sender(&self, names: &impl NamesSenders) -> MessageSender;
+    fn message_sender(&self) -> MessageSender;
 }
 
 impl ReadsAsSender for SentBy {
-    fn message_sender(&self, names: &impl NamesSenders) -> MessageSender {
+    fn message_sender(&self) -> MessageSender {
         match self {
-            SentBy::Sender(address) => names.addressed_sender(address),
+            SentBy::Sender(faculty) => MessageSender::Named(faculty.clone()),
             SentBy::Flow => MessageSender::Flow,
             SentBy::Unbound => MessageSender::Unbound,
             SentBy::Unknown => MessageSender::Unknown,
@@ -366,39 +312,26 @@ impl ReadsAsSender for SentBy {
     }
 }
 
-impl ReadsAsSender for VisibleSender {
-    fn message_sender(&self, names: &impl NamesSenders) -> MessageSender {
-        match self {
-            VisibleSender::Sender(address) => names.addressed_sender(address),
-            VisibleSender::Notification => MessageSender::Flow,
-            VisibleSender::Unbound => MessageSender::Unbound,
-            VisibleSender::Unknown => MessageSender::Unknown,
-        }
-    }
-}
-
 /// What a recipient reads for one message: the kind first, then who it is
 /// from, then the id, then the body. The priority it arrived at is not shown.
 pub trait ProjectsReading {
-    fn reading(&self, names: &impl NamesSenders) -> Reading;
+    fn reading(&self) -> Reading;
 }
 
 impl ProjectsReading for flow_ethos::QueueEntry {
-    fn reading(&self, names: &impl NamesSenders) -> Reading {
+    fn reading(&self) -> Reading {
         self.message
             .request()
-            .delivered_request(&self.request_id)
-            .reading(self.sent_by.message_sender(names))
+            .read_as(&self.request_id, self.sent_by.message_sender())
     }
 }
 
 impl ProjectsReading for VisibleNativeInput {
-    fn reading(&self, names: &impl NamesSenders) -> Reading {
-        let sender = self.visible_sender.message_sender(names);
-        match &self.delivered_message {
-            DeliveredMessage::HardAbrupt(request)
-            | DeliveredMessage::MiddleAbrupt(request)
-            | DeliveredMessage::Soft(request) => request.reading(sender),
+    fn reading(&self) -> Reading {
+        match self {
+            VisibleNativeInput::HardAbrupt(reading)
+            | VisibleNativeInput::MiddleAbrupt(reading)
+            | VisibleNativeInput::Soft(reading) => reading.clone(),
         }
     }
 }
@@ -418,215 +351,38 @@ impl CarriesRequest for Message {
     }
 }
 
-/// A delivered request under the sender its reader is told of.
-trait ReadsDelivered {
-    fn reading(&self, sender: MessageSender) -> Reading;
-}
-
-impl ReadsDelivered for DeliveredRequest {
-    fn reading(&self, message_sender: MessageSender) -> Reading {
-        use signal_flow::{
-            PriorDone_Data, PriorResult_Data, Reading_Done_Data, Reading_Living_Data,
-            Reading_Notice_Data, Reading_Order_Data, Reading_Question_Data, Reading_Reminder_Data,
-            Reading_Result_Data, Reading_Task_Data,
-        };
-        match self.clone() {
-            DeliveredRequest::Order(value) => Reading::Order(Reading_Order_Data {
-                message_sender,
-                request_id: value.request_id,
-                string: value.string,
-            }),
-            DeliveredRequest::Question(value) => Reading::Question(Reading_Question_Data {
-                message_sender,
-                request_id: value.request_id,
-                string: value.string,
-            }),
-            DeliveredRequest::Living(value) => Reading::Living(Reading_Living_Data {
-                message_sender,
-                request_id: value.request_id,
-                context: value.context,
-                verbatim: value.verbatim,
-            }),
-            DeliveredRequest::Result(value) => Reading::Result(Reading_Result_Data {
-                message_sender,
-                request_id: value.request_id,
-                string: value.string,
-            }),
-            DeliveredRequest::Notice(value) => Reading::Notice(Reading_Notice_Data {
-                message_sender,
-                request_id: value.request_id,
-                string: value.string,
-            }),
-            DeliveredRequest::Task(value) => Reading::Task(Reading_Task_Data {
-                message_sender,
-                request_id: value.request_id,
-                minutes: value.minutes,
-                string: value.string,
-            }),
-            DeliveredRequest::Done(value) => Reading::Done(Reading_Done_Data {
-                message_sender,
-                request_id: value.request_id,
-                string: value.string,
-            }),
-            DeliveredRequest::Reminder(value) => Reading::Reminder(Reading_Reminder_Data {
-                request_id: value.request_id,
-                string: value.string,
-            }),
-            DeliveredRequest::PriorResult(string) => Reading::PriorResult(PriorResult_Data {
-                message_sender,
-                string,
-            }),
-            DeliveredRequest::PriorDone(string) => Reading::PriorDone(PriorDone_Data {
-                message_sender,
-                string,
-            }),
-        }
-    }
-}
-
 pub(crate) trait ProjectsDeliverySnapshot {
-    fn visible_delivery_snapshot(&self) -> signal_flow::VisibleDeliverySnapshot;
+    fn visible_delivery_snapshot(&self) -> FacultyDeliverySnapshot;
 }
 
 impl ProjectsDeliverySnapshot for signal_flow::DeliverySnapshot {
-    fn visible_delivery_snapshot(&self) -> signal_flow::VisibleDeliverySnapshot {
-        let value = self;
-        signal_flow::VisibleDeliverySnapshot {
-            delivery_id: value.delivery_id,
-            request_id: value.request_id.clone(),
-            delivery_cursor: value.delivery_cursor,
-            visible_sender: match &value.sent_by {
-                SentBy::Sender(address) => VisibleSender::Sender(address.clone()),
-                SentBy::Unknown => VisibleSender::Unknown,
-                SentBy::Flow => VisibleSender::Notification,
-                SentBy::Unbound => VisibleSender::Unbound,
-            },
-            address: value.address.clone(),
-            visible_delivery_state: value.delivery_state.visible_delivery_state(),
+    fn visible_delivery_snapshot(&self) -> FacultyDeliverySnapshot {
+        FacultyDeliverySnapshot {
+            delivery_cursor: self.delivery_cursor,
+            delivery_id: self.delivery_id,
+            request_id: self.request_id.clone(),
+            message_sender: self.sent_by.message_sender(),
+            faculty: self.faculty.clone(),
+            visible_delivery_state: self.delivery_state.visible_delivery_state(),
         }
     }
 }
 
 pub(crate) trait ProjectsSendObservation {
-    fn visible_send_observation(&self) -> signal_flow::VisibleSendObservation;
+    fn visible_send_observation(&self) -> FacultySendObservation;
 }
 
 impl ProjectsSendObservation for signal_flow::SendObservation {
-    fn visible_send_observation(&self) -> signal_flow::VisibleSendObservation {
-        let value = self;
-        signal_flow::VisibleSendObservation {
-            store_identity: value.store_identity.clone(),
-            delivery_cursor: value.delivery_cursor,
-            visible_delivery_snapshot_vector: value
+    fn visible_send_observation(&self) -> FacultySendObservation {
+        FacultySendObservation {
+            store_identity: self.store_identity.clone(),
+            delivery_cursor: self.delivery_cursor,
+            faculty_delivery_snapshot_vector: self
                 .delivery_snapshot_vector
                 .iter()
                 .map(ProjectsDeliverySnapshot::visible_delivery_snapshot)
                 .collect(),
         }
-    }
-}
-
-trait NamesTarget {
-    fn named_target(&self, address: &Address) -> Target;
-}
-
-impl NamesTarget for FacultyDirectory {
-    fn named_target(&self, address: &Address) -> Target {
-        self.stored_under(address)
-            .map(|entry| Target::Named(entry.faculty.clone()))
-            .unwrap_or_else(|| Target::Addressed(address.clone()))
-    }
-}
-
-impl NamesSenders for FacultyDirectory {
-    fn addressed_sender(&self, address: &Address) -> MessageSender {
-        match self.named_target(address) {
-            Target::Named(name) => MessageSender::Named(name),
-            Target::Addressed(address) => MessageSender::Addressed(address),
-        }
-    }
-}
-
-trait ProjectsNamedSnapshot {
-    fn named_snapshot(&self, names: &FacultyDirectory) -> FacultyDeliverySnapshot;
-}
-
-impl ProjectsNamedSnapshot for signal_flow::VisibleDeliverySnapshot {
-    fn named_snapshot(&self, names: &FacultyDirectory) -> FacultyDeliverySnapshot {
-        FacultyDeliverySnapshot {
-            delivery_cursor: self.delivery_cursor,
-            delivery_id: self.delivery_id,
-            request_id: self.request_id.clone(),
-            message_sender: self.visible_sender.message_sender(names),
-            target: names.named_target(&self.address),
-            visible_delivery_state: self.visible_delivery_state.clone(),
-        }
-    }
-}
-
-trait ProjectsNamedObservation {
-    fn named_observation(&self, names: &FacultyDirectory) -> FacultySendObservation;
-}
-
-impl ProjectsNamedObservation for signal_flow::VisibleSendObservation {
-    fn named_observation(&self, names: &FacultyDirectory) -> FacultySendObservation {
-        FacultySendObservation {
-            store_identity: self.store_identity.clone(),
-            delivery_cursor: self.delivery_cursor,
-            faculty_delivery_snapshot_vector: self
-                .visible_delivery_snapshot_vector
-                .iter()
-                .map(|snapshot| snapshot.named_snapshot(names))
-                .collect(),
-        }
-    }
-}
-
-/// The selected native readout uses a single directory for every name in
-/// its frame. Retained contracts keep the stored address and their own bytes.
-pub(crate) trait ProjectsFacultyReply {
-    /// None when this reply is already in its native form.
-    fn faculty_reply(&self, store: &crate::store::FlowStore) -> Option<Output>;
-}
-
-impl ProjectsFacultyReply for Output {
-    fn faculty_reply(&self, store: &crate::store::FlowStore) -> Option<Output> {
-        let names = || store.faculty_directory();
-        let projected = match self {
-            Self::QueuesAtAddresses(queues) => names().map(|names| {
-                Self::Queues(
-                    queues
-                        .iter()
-                        .map(|queue| FacultyQueue {
-                            target: names.named_target(&queue.address),
-                            reading_vector: queue
-                                .visible_native_input_vector
-                                .iter()
-                                .map(|input| input.reading(&names))
-                                .collect(),
-                        })
-                        .collect(),
-                )
-            }),
-            Self::SendsObservedAtAddresses(seen) => {
-                names().map(|names| Self::SendsObserved(seen.named_observation(&names)))
-            }
-            Self::DeliveriesObservedAtAddresses(seen) => {
-                names().map(|names| Self::DeliveriesObserved(seen.named_observation(&names)))
-            }
-            Self::SendsSnapshottedAtAddresses(seen) => {
-                names().map(|names| Self::SendsSnapshotted(seen.named_observation(&names)))
-            }
-            Self::SendChangedAtAddresses(changed) => {
-                names().map(|names| Self::SendChanged(changed.named_snapshot(&names)))
-            }
-            _ => return None,
-        };
-        Some(
-            projected.unwrap_or_else(|error| {
-                Self::Refused(signal_flow::Refusal::Store(error.to_string()))
-            }),
-        )
     }
 }
 
@@ -740,31 +496,19 @@ impl ProjectsQueueStanding for meta_signal_flow::QueueDeliveryStanding {
 }
 
 pub(crate) trait ProjectsQueueEvidence {
-    fn visible_queue_evidence(
-        &self,
-        recipient: &flow_ethos::Address,
-    ) -> meta_signal_flow::VisibleQueueEvidence;
+    fn visible_queue_evidence(&self) -> meta_signal_flow::VisibleQueueEvidence;
 }
 
 impl ProjectsQueueEvidence for meta_signal_flow::QueueEvidence {
-    fn visible_queue_evidence(
-        &self,
-        recipient: &flow_ethos::Address,
-    ) -> meta_signal_flow::VisibleQueueEvidence {
+    fn visible_queue_evidence(&self) -> meta_signal_flow::VisibleQueueEvidence {
         match self {
             meta_signal_flow::QueueEvidence::Logical(entry) => {
-                meta_signal_flow::VisibleQueueEvidence::Logical(entry.visible_input(recipient))
+                meta_signal_flow::VisibleQueueEvidence::Logical(entry.visible_input())
             }
             meta_signal_flow::QueueEvidence::Legacy(value) => {
-                let sender = match &value.sent_by {
-                    SentBy::Sender(address) => VisibleSender::Sender(address.clone()),
-                    SentBy::Unknown => VisibleSender::Unknown,
-                    SentBy::Flow => VisibleSender::Notification,
-                    SentBy::Unbound => VisibleSender::Unbound,
-                };
                 meta_signal_flow::VisibleQueueEvidence::Legacy(
                     meta_signal_flow::VisibleQueueEvidence_Legacy_Data {
-                        visible_sender: sender,
+                        message_sender: value.sent_by.message_sender(),
                         visible_request: value.request.visible_request(),
                     },
                 )
@@ -774,22 +518,16 @@ impl ProjectsQueueEvidence for meta_signal_flow::QueueEvidence {
 }
 
 pub(crate) trait ProjectsQueueDelivery {
-    fn visible_queue_delivery(
-        &self,
-        recipient: &flow_ethos::Address,
-    ) -> meta_signal_flow::VisibleQueueDelivery;
+    fn visible_queue_delivery(&self) -> meta_signal_flow::VisibleQueueDelivery;
 }
 
 impl ProjectsQueueDelivery for meta_signal_flow::QueueDelivery {
-    fn visible_queue_delivery(
-        &self,
-        recipient: &flow_ethos::Address,
-    ) -> meta_signal_flow::VisibleQueueDelivery {
+    fn visible_queue_delivery(&self) -> meta_signal_flow::VisibleQueueDelivery {
         let value = self;
         meta_signal_flow::VisibleQueueDelivery {
             native_session_id: value.native_session_id.clone(),
             harness_kind: value.harness_kind.clone(),
-            visible_queue_evidence: value.queue_evidence.visible_queue_evidence(recipient),
+            visible_queue_evidence: value.queue_evidence.visible_queue_evidence(),
             visible_queue_delivery_standing: value.queue_delivery_standing.visible_queue_standing(),
         }
     }
@@ -803,14 +541,14 @@ impl ProjectsMetaflow for flow_ethos::Metaflow {
     fn visible_metaflow(&self) -> meta_signal_flow::VisibleMetaflow {
         let value = self;
         meta_signal_flow::VisibleMetaflow {
-            address: value.address.clone(),
+            faculty: value.faculty.clone(),
             metaflow_state: value.state.clone(),
             flow_id_vector: value.past.clone().0,
             visible_native_input_vector: value
                 .queue
                 .0
                 .iter()
-                .map(|entry| entry.visible_input(&value.address))
+                .map(|entry| entry.visible_input())
                 .collect(),
         }
     }
@@ -823,7 +561,6 @@ pub(crate) trait ProjectsInspection {
 impl ProjectsInspection for crate::store::repair::Inspection {
     fn visible_inspection(self) -> meta_signal_flow::Inspected_Data {
         let value = self;
-        let address = value.metaflow.address.clone();
         meta_signal_flow::Inspected_Data {
             visible_metaflow: value.metaflow.visible_metaflow(),
             binding: value.binding,
@@ -833,9 +570,7 @@ impl ProjectsInspection for crate::store::repair::Inspection {
                 .into_iter()
                 .map(|attempt| match attempt {
                     meta_signal_flow::Attempt::Queued(delivery) => {
-                        meta_signal_flow::VisibleAttempt::Queued(
-                            delivery.visible_queue_delivery(&address),
-                        )
+                        meta_signal_flow::VisibleAttempt::Queued(delivery.visible_queue_delivery())
                     }
                     meta_signal_flow::Attempt::Launch(launch) => {
                         meta_signal_flow::VisibleAttempt::Launch(launch)
@@ -862,8 +597,8 @@ impl ProjectsLegacyArchiveEntry for meta_signal_flow::LegacyArchiveEntry {
     fn visible_legacy_archive_entry(&self) -> meta_signal_flow::VisibleLegacyArchiveEntry {
         let value = self;
         meta_signal_flow::VisibleLegacyArchiveEntry {
-            address: value.address.clone(),
-            visible_queue_evidence: value.queue_evidence.visible_queue_evidence(&value.address),
+            faculty: value.faculty.clone(),
+            visible_queue_evidence: value.queue_evidence.visible_queue_evidence(),
         }
     }
 }
@@ -897,7 +632,7 @@ impl ProjectsSendOutcomeRecord for meta_signal_flow::SendOutcomeRecord {
         meta_signal_flow::VisibleSendOutcomeRecord {
             process_option: value.process_option.clone(),
             sent_by: value.sent_by.clone(),
-            address_option: value.address_option.clone(),
+            faculty_option: value.faculty_option.clone(),
             request_digest: value.request_digest.clone(),
             visible_ordinary_send_outcome,
         }
@@ -926,17 +661,16 @@ mod tests {
     /// message writes it, one line per kind.
     #[test]
     fn a_message_reads_kind_first_then_its_sender_then_its_id() {
-        use super::{NameDirectory, ProjectsReading};
+        use super::ProjectsReading;
         use datom_codec::Datomizable;
         use flow_ethos::{
-            Address, Aspect, Delivery, DeliveryId, Message, Model, QueueEntry, Request, RequestId,
-            SentBy, Topic,
+            Delivery, DeliveryId, Domain, Faculty, Message, QueueEntry, Request, RequestId, Role,
+            SentBy,
         };
         use protos::{Compactable, Protosizable};
-        let direction = Address {
-            aspect: Aspect::Psyche,
-            topic: Topic("direction".into()),
-            model: Model::Opus,
+        let direction = Faculty {
+            role: Role::Direction,
+            domain: Domain::System,
         };
         let minted = std::cell::Cell::new(0_i64);
         let entry = |id: &str, sent_by: SentBy, message: Message| {
@@ -950,13 +684,7 @@ mod tests {
             }
         };
         let from_direction = SentBy::Sender(direction.clone());
-        let read = |entry: QueueEntry| {
-            entry
-                .reading(&NameDirectory(Vec::new()))
-                .datomize(Vec::new())
-                .protosize()
-                .compact()
-        };
+        let read = |entry: QueueEntry| entry.reading().datomize(Vec::new()).protosize().compact();
         for (entry, text) in [
             (
                 entry(
@@ -964,18 +692,15 @@ mod tests {
                     from_direction.clone(),
                     Message::MiddleAbrupt(Request::Notice("It's landed.".into())),
                 ),
-                "Notice.{ { Psyche direction Opus } r123 «It's landed.» }",
+                "Notice.{ { Direction System } r123 «It's landed.» }",
             ),
             (
                 entry(
                     "m2x9",
                     from_direction.clone(),
-                    Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                        minutes: flow_ethos::Minutes(30),
-                        string: "Review the fix.".into(),
-                    })),
+                    Message::Soft(Request::Task("Review the fix.".into())),
                 ),
-                "Task.{ { Psyche direction Opus } m2x9 30 «Review the fix.» }",
+                "Task.{ { Direction System } m2x9 «Review the fix.» }",
             ),
             (
                 entry(
@@ -983,7 +708,7 @@ mod tests {
                     from_direction.clone(),
                     Message::HardAbrupt(Request::Order("Stop the deploy.".into())),
                 ),
-                "Order.{ { Psyche direction Opus } q4ta «Stop the deploy.» }",
+                "Order.{ { Direction System } q4ta «Stop the deploy.» }",
             ),
             (
                 entry(
@@ -997,7 +722,7 @@ mod tests {
                         },
                     ))),
                 ),
-                "Result.{ { Psyche direction Opus } czm2 Agreed. }",
+                "Result.{ { Direction System } czm2 Agreed. }",
             ),
             (
                 entry(
@@ -1010,7 +735,7 @@ mod tests {
                         ),
                     })),
                 ),
-                "Living.{ { Psyche direction Opus } 518l «The form a message has.» «So it should just say result first, dot.» }",
+                "Living.{ { Direction System } 518l «The form a message has.» «So it should just say result first, dot.» }",
             ),
             (
                 entry(

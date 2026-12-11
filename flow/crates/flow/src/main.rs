@@ -1,8 +1,7 @@
-use datom_codec::Budget;
-use flow::client::{
-    CallsFlowNexus, CallsOrdinary088, CallsWrittenBefore, FlowClient, TextualizesFlowReply,
-};
-use flow::written_before::{CallsAt, FlowCall, ReadsFlowInput};
+use datom_codec::{Actualizing, Budget, Potential};
+use flow::Invocation;
+use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
+use flow::expected_form::Refusable;
 use flow_ethos::place::{NamesPlaceSockets, PlaceSockets};
 use flow_place::{CliEnvironment, ReadsCliEnvironment, ResolvesCliPlace};
 use protos::ReaderBudget;
@@ -23,7 +22,7 @@ trait ParsesFlowCommand {
         &self,
         arguments: impl Iterator<Item = String>,
         socket: &dyn ResolvesOrdinarySocket,
-    ) -> Result<FlowCall, String>;
+    ) -> Result<Invocation, String>;
 }
 
 /// The ordinary socket a CLI call connects to.
@@ -114,7 +113,7 @@ impl ParsesFlowCommand for FlowClient {
         &self,
         mut arguments: impl Iterator<Item = String>,
         socket: &dyn ResolvesOrdinarySocket,
-    ) -> Result<FlowCall, String> {
+    ) -> Result<Invocation, String> {
         let usage = || {
             "usage: flow '<one inline Input datom>'; the place is the one $XDG_CONFIG_HOME/nexus/flow-nexus.datom names, read from its place file".to_owned()
         };
@@ -128,10 +127,15 @@ impl ParsesFlowCommand for FlowClient {
             depth: 0,
             maximum_depth: 1_024,
         };
-        let query = value.flow_input(&mut budget)?;
-        Ok(query.call_at(flow_ethos::OrdinarySocketPath(
-            socket.to_string_lossy().into_owned(),
-        )))
+        let input = Potential::<signal_flow::Input>::from(value.clone())
+            .actualize(&mut budget)
+            .map_err(|error| error.refusal(&value))?;
+        Ok(Invocation {
+            ordinary_socket_path: flow_ethos::OrdinarySocketPath(
+                socket.to_string_lossy().into_owned(),
+            ),
+            input,
+        })
     }
 }
 
@@ -160,16 +164,10 @@ fn main() {
     let client = FlowClient;
     match client
         .parse_command(arguments.into_iter(), &ProcessSocket::of_process())
-        .and_then(|call| match call {
-            FlowCall::Current(invocation) => client.call(&invocation, &mut |reply| {
+        .and_then(|invocation| {
+            client.call(&invocation, &mut |reply| {
                 println!("{}", client.textualize_reply(&reply))
-            }),
-            FlowCall::Ordinary088(invocation) => {
-                client.call_ordinary_088(&invocation, &mut |reply| println!("{reply}"))
-            }
-            FlowCall::WrittenBefore(invocation) => client
-                .call_written_before(&invocation)
-                .map(|reply| println!("{reply}")),
+            })
         }) {
         Ok(()) => {}
         Err(error) => {
@@ -184,8 +182,6 @@ mod tests {
     use super::{AnswersVersion, ParsesFlowCommand};
     use flow::Invocation;
     use flow::client::{CallsFlowNexus, FlowClient, TextualizesFlowReply};
-    use flow::written_before::FlowCall;
-    use signal_flow_079 as old;
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
 
@@ -207,12 +203,8 @@ mod tests {
             if arguments.next().is_some() {
                 return Err("extra fixture".into());
             }
-            match self.parse_command([query].into_iter(), &FixedPlace)? {
-                FlowCall::Current(Invocation { input, .. }) => Ok(input),
-                FlowCall::Ordinary088(_) | FlowCall::WrittenBefore(_) => {
-                    Err("read in the form written before".into())
-                }
-            }
+            let Invocation { input, .. } = self.parse_command([query].into_iter(), &FixedPlace)?;
+            Ok(input)
         }
     }
 
@@ -225,17 +217,19 @@ mod tests {
         }
     }
     use super::{ProcessSocket, ResolvesOrdinarySocket};
-    use signal_flow::{
-        Address, Aspect, Input, Model, ObserveSelection, Output, SendableRequest, Target,
-        TargetedRequest,
-    };
+    use flow_ethos::{Domain, Faculty, OpenEnum, Role};
+    use signal_flow::{Input, ObserveSelection, Output, SendableRequest, TargetedRequest};
 
-    fn mind_core_sol() -> Address {
-        Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Sol,
+    /// The faculty `{ role Domain }`, its domain a word of the open enum.
+    fn faculty(role: Role, domain: &str) -> Faculty {
+        Faculty {
+            role,
+            domain: Domain::named(domain, ()).expect("a fixture domain is a variant name"),
         }
+    }
+
+    fn code_system() -> Faculty {
+        faculty(Role::Code, "System")
     }
 
     #[test]
@@ -310,26 +304,28 @@ mod tests {
         let client = FlowClient;
         assert_eq!(
             client
-                .parse_query(["Send.{ { Mind core Sol } Order.«Review.» }".into()].into_iter())
+                .parse_query(["Send.{ { Code System } Order.«Review.» }".into()].into_iter())
                 .expect("current Send parses"),
             Input::Send(TargetedRequest {
-                target: Target::Addressed(mind_core_sol()),
+                faculty: code_system(),
                 sendable_request: SendableRequest::Order("Review.".into()),
             })
         );
         assert_eq!(
             client
-                .parse_query(["Interrupt.{ { Mind core Sol } Order.«Stop.» }".into()].into_iter())
+                .parse_query(["Interrupt.{ { Code System } Order.«Stop.» }".into()].into_iter())
                 .expect("Interrupt parses"),
             Input::Interrupt(TargetedRequest {
-                target: Target::Addressed(mind_core_sol()),
+                faculty: code_system(),
                 sendable_request: SendableRequest::Order("Stop.".into()),
             })
         );
-        // A recipient is an Address: no route relative to the sender.
+        // A recipient is a faculty: no route relative to the sender, and no
+        // three-field address.
         for relative in [
             "Send.{ Up Soft.Result.{ Order.«Review.» «Ready.» } }",
             "Send.{ Address.{ Mind core Sol } Soft.Order.«Review.» }",
+            "Send.{ { Mind core Sol } Order.«Review.» }",
         ] {
             assert!(
                 client.parse_query([relative.into()].into_iter()).is_err(),
@@ -338,7 +334,7 @@ mod tests {
         }
         assert!(matches!(
             client
-                .parse_query(["DeliverAll.{ Mind core Sol }".into()].into_iter())
+                .parse_query(["DeliverAll.{ Code System }".into()].into_iter())
                 .expect("DeliverAll parses"),
             Input::DeliverAll(_)
         ));
@@ -354,84 +350,26 @@ mod tests {
             "Living.{ «context» «verbatim» }",
         ] {
             let explicit = client
-                .parse_query([format!("Send.{{ {{ Psyche core Opus }} {message} }}")].into_iter())
+                .parse_query([format!("Send.{{ {{ Design System }} {message} }}")].into_iter())
                 .expect("Send parses");
             assert!(matches!(explicit, Input::Send(_)));
         }
         for invalid in [
             "Send.{}",
-            "Send.{ { Psyche core Opus } }",
-            "Send.{ { Psyche core Opus } Soft.Order.«Review.» extra }",
-            "Send.{ { Psyche core Opus } Unknown Soft.Order.«Review.» }",
+            "Send.{ { Design System } }",
+            "Send.{ { Design System } Soft.Order.«Review.» extra }",
+            "Send.{ { Design System } Unknown Soft.Order.«Review.» }",
             "Send.{ Unknown Soft.Order.«Review.» }",
-            "Send.[ { Psyche core Opus } Soft.Order.«Review.» ]",
+            "Send.[ { Design System } Soft.Order.«Review.» ]",
             // The living's words are one saying; Psyche and Psyches are gone.
-            "Send.{ { Psyche core Opus } Soft.Psyche.{ «context» «verbatim» } }",
-            "Send.{ { Psyche core Opus } Soft.Psyches.[ { «context» «verbatim» } ] }",
+            "Send.{ { Design System } Soft.Psyche.{ «context» «verbatim» } }",
+            "Send.{ { Design System } Soft.Psyches.[ { «context» «verbatim» } ] }",
         ] {
             assert!(
                 client.parse_query([invalid.into()].into_iter()).is_err(),
                 "must reject {invalid}"
             );
         }
-    }
-
-    #[test]
-    fn the_form_written_before_is_read_as_0_79_with_its_priority() {
-        let client = FlowClient;
-        let before = |text: &str| match client
-            .parse_command([text.to_owned()].into_iter(), &FixedPlace)
-            .expect(text)
-        {
-            FlowCall::WrittenBefore(invocation) => invocation.input,
-            FlowCall::Current(_) | FlowCall::Ordinary088(_) => {
-                panic!("not read as 0.79: {text}")
-            }
-        };
-        let old::Input::Send(soft) =
-            before("Send.{ { Mind core Sol } Soft.Result.{ k7ph «Green.» } }")
-        else {
-            panic!("not a Send");
-        };
-        assert!(matches!(
-            soft.sendable_message,
-            old::SendableMessage::Soft(_)
-        ));
-        let old::Input::Send(hard) =
-            before("Send.{ { Mind core Sol } HardAbrupt.Order.«Stop the deploy.» }")
-        else {
-            panic!("not a Send");
-        };
-        assert!(matches!(
-            hard.sendable_message,
-            old::SendableMessage::HardAbrupt(_)
-        ));
-        let old::Input::SendSeveral(several) = before(
-            "SendSeveral.[ ToOne.{ { Mind core Sol } Soft.Notice.«a» } ToSeveral.{ [ { Mind core Sol } { Psyche core Opus } ] HardAbrupt.Question.«b» } ]",
-        ) else {
-            panic!("not a SendSeveral");
-        };
-        assert!(matches!(
-            &several[..],
-            [
-                old::Sending::ToOne(old::SendRequest {
-                    sendable_message: old::SendableMessage::Soft(_),
-                    ..
-                }),
-                old::Sending::ToSeveral(old::ToSeveral_Data {
-                    sendable_message: old::SendableMessage::HardAbrupt(_),
-                    ..
-                }),
-            ]
-        ));
-        // The current form is read as current.
-        assert!(matches!(
-            client.parse_command(
-                ["Send.{ { Mind core Sol } Notice.«Landed.» }".to_owned()].into_iter(),
-                &FixedPlace
-            ),
-            Ok(FlowCall::Current(_))
-        ));
     }
 
     /// The text of a call as the current form fails to read it.
@@ -451,63 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn the_form_of_flow_0_95_is_read_as_ordinary_0_88() {
-        use datom_codec::Datomizable;
-        use protos::{Compactable, Protosizable};
-        let client = FlowClient;
-        let old_text = "Send.{ Design.System Notice.Landed }";
-        let FlowCall::Ordinary088(invocation) = client
-            .parse_command([old_text.to_owned()].into_iter(), &FixedPlace)
-            .expect("the form of Flow 0.95 reads")
-        else {
-            panic!("not read as ordinary 0.88");
-        };
-        assert_eq!(
-            invocation.ordinary_socket_path,
-            flow_ethos::OrdinarySocketPath("/run/user/test/nexus/main/flow.sock".into())
-        );
-        // It is the frozen contract's own Input, with a faculty named, and its
-        // own codec writes the text back.
-        assert!(matches!(
-            &invocation.input,
-            signal_flow_088::Input::Send(signal_flow_088::TargetedRequest {
-                target: signal_flow_088::Target::Named(_),
-                sendable_request: signal_flow_088::SendableRequest::Notice(_),
-            })
-        ));
-        assert_eq!(
-            invocation.input.datomize(vec![]).protosize().compact(),
-            old_text
-        );
-        // The current form of the same call reads as current.
-        assert!(matches!(
-            client.parse_command(
-                ["Send.{ { Design System } Notice.«Landed.» }".to_owned()].into_iter(),
-                &FixedPlace
-            ),
-            Ok(FlowCall::Current(_))
-        ));
-        // A form of Flow 0.95 that names no faculty is read as current.
-        assert!(matches!(
-            client.parse_command(["Metaflows".to_owned()].into_iter(), &FixedPlace),
-            Ok(FlowCall::Current(_))
-        ));
-    }
-
-    #[test]
-    fn the_form_before_a_message_named_no_priority_is_still_read_after_0_88() {
-        let client = FlowClient;
-        assert!(matches!(
-            client.parse_command(
-                ["Send.{ { Mind core Sol } Soft.Notice.«Landed.» }".to_owned()].into_iter(),
-                &FixedPlace
-            ),
-            Ok(FlowCall::WrittenBefore(_))
-        ));
-    }
-
-    #[test]
-    fn a_text_in_no_form_reports_the_current_forms_error() {
+    fn a_text_the_current_form_does_not_read_reports_its_error() {
         let client = FlowClient;
         for text in [
             "Send.{ nothing",
@@ -533,11 +415,11 @@ mod tests {
     }
 
     #[test]
-    fn a_target_without_its_request_is_refused_with_the_form_of_the_send() {
-        let text = "Send.{ { Code FlowNexus wcvq } }";
+    fn a_faculty_without_its_request_is_refused_with_the_form_of_the_send() {
+        let text = "Send.{ { Code FlowNexus } }";
         assert_eq!(
             current_form_error(text),
-            "invalid Flow Input: Error { layer: Composition, path: [1], kind: Arity { expected: 2, found: 1 } }\nexpected TargetedRequest.{ Target SendableRequest }"
+            "invalid Flow Input: Error { layer: Composition, path: [1], kind: Arity { expected: 2, found: 1 } }\nexpected TargetedRequest.{ Faculty SendableRequest }"
         );
     }
 
@@ -556,7 +438,7 @@ mod tests {
     #[test]
     fn a_result_missing_its_string_is_refused_with_the_form_of_the_result() {
         assert_eq!(
-            expected_line("Send.{ { Mind core Sol } Result.{ ab12 } }"),
+            expected_line("Send.{ { Code System } Result.{ ab12 } }"),
             "Result.{ RequestId String }"
         );
     }
@@ -564,113 +446,8 @@ mod tests {
     #[test]
     fn a_word_in_the_place_of_an_integer_is_refused_with_the_declaration_of_that_place() {
         assert_eq!(
-            expected_line("Send.{ { Mind core Sol } Task.{ soon «Review.» } }"),
+            expected_line("Remind.{ { Code System } soon «Review.» }"),
             "Minutes.Integer"
-        );
-    }
-
-    /// The fixture Nexus answers a greeting in the contract `C`, as Flow does.
-    fn greeted_as<C: signal_flow::Contracted>(peer: &mut std::os::unix::net::UnixStream) {
-        let mut length = [0_u8; 4];
-        peer.read_exact(&mut length).unwrap();
-        let mut frame = vec![0_u8; u32::from_be_bytes(length) as usize];
-        peer.read_exact(&mut frame).unwrap();
-        let greeting =
-            rkyv::from_bytes::<signal_flow::Handshake, rkyv::rancor::Error>(&frame).unwrap();
-        let receipt = rkyv::to_bytes::<rkyv::rancor::Error>(&C::receipt(&greeting)).unwrap();
-        peer.write_all(&(receipt.len() as u32).to_be_bytes())
-            .unwrap();
-        peer.write_all(&receipt).unwrap();
-    }
-
-    /// One ordinary 0.88 exchange against a fixture Nexus that greets as 0.88
-    /// and answers `reply`: the query it read, and the text printed.
-    fn exchange_in_0_88(
-        input: signal_flow_088::Input,
-        reply: signal_flow_088::Output,
-    ) -> (signal_flow_088::Input, Vec<String>) {
-        use flow::client::CallsOrdinary088;
-        let directory = tempfile::tempdir().unwrap();
-        let socket = directory.path().join("ordinary.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut peer, _) = listener.accept().unwrap();
-            greeted_as::<signal_flow_088::Input>(&mut peer);
-            let mut length = [0_u8; 4];
-            peer.read_exact(&mut length).unwrap();
-            let mut query = vec![0_u8; u32::from_be_bytes(length) as usize];
-            peer.read_exact(&mut query).unwrap();
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&reply).unwrap();
-            peer.write_all(&(bytes.len() as u32).to_be_bytes()).unwrap();
-            peer.write_all(&bytes).unwrap();
-            rkyv::from_bytes::<signal_flow_088::Input, rkyv::rancor::Error>(&query).unwrap()
-        });
-        let invocation = flow::written_before::Invocation088 {
-            ordinary_socket_path: flow_ethos::OrdinarySocketPath(
-                socket.to_string_lossy().into_owned(),
-            ),
-            input,
-        };
-        let mut printed = Vec::new();
-        FlowClient
-            .call_ordinary_088(&invocation, &mut |text| printed.push(text))
-            .unwrap();
-        (server.join().unwrap(), printed)
-    }
-
-    #[test]
-    fn a_call_in_0_88_greets_as_0_88_and_prints_a_name_free_reply_in_the_current_form() {
-        let accepted =
-            signal_flow_088::Output::SendAccepted(signal_flow_088::VisibleSendAcceptance {
-                request_id: signal_flow_088::RequestId("k7ph".into()),
-                delivery_id: signal_flow_088::DeliveryId(9584),
-                visible_delivery_state: signal_flow_088::VisibleDeliveryState::Queued,
-            });
-        let (read, printed) = exchange_in_0_88(signal_flow_088::Input::Metaflows, accepted);
-        assert_eq!(read, signal_flow_088::Input::Metaflows);
-        // The current codec prints the equal current reply, word for word.
-        let current = Output::SendAccepted(signal_flow::VisibleSendAcceptance {
-            request_id: flow_ethos::RequestId("k7ph".into()),
-            delivery_id: flow_ethos::DeliveryId(9584),
-            visible_delivery_state: signal_flow::VisibleDeliveryState::Queued,
-        });
-        assert_eq!(printed, vec![FlowClient.textualize_reply(&current)]);
-    }
-
-    /// A reply that holds a faculty's name is printed in the current form
-    /// where its archive reads as the current Output, and in 0.88's own codec
-    /// where it does not.
-    #[test]
-    fn a_reply_holding_a_name_prints_current_where_it_crosses_and_old_where_it_does_not() {
-        use datom_codec::{Actualizing, Datomizable, Potential};
-        use flow::client::TextualizesOrdinary088Reply;
-        use protos::{Compactable, Protosizable};
-        let old = |text: &str| {
-            let mut budget = super::Budget {
-                remaining: 65_536,
-                reader: protos::ReaderBudget::try_from(65_536).unwrap(),
-                depth: 0,
-                maximum_depth: 1_024,
-            };
-            Potential::<signal_flow_088::Output>::from(text.to_owned())
-                .actualize(&mut budget)
-                .expect(text)
-        };
-        // The one domain the frozen flow-ethos declares lays a name out as the
-        // current Faculty does, so the reply crosses and prints as `{ Design System }`.
-        assert_eq!(
-            FlowClient.textualize_ordinary_088(&old("Listed.[ Design.System ]")),
-            "Listed.[ { Design System } ]"
-        );
-        // A domain beyond it does not cross: the reply is printed as 0.88 writes it.
-        let beyond = old("Listed.[ Design.Printer ]");
-        assert_eq!(
-            FlowClient.textualize_ordinary_088(&beyond),
-            beyond.datomize(vec![]).protosize().compact()
-        );
-        assert_eq!(
-            FlowClient.textualize_ordinary_088(&beyond),
-            "Listed.[ Design.Printer ]"
         );
     }
 
@@ -679,7 +456,7 @@ mod tests {
         let client = FlowClient;
         let Input::Send(send) = client
             .parse_query(
-                ["Send.{ { Psyche core Opus } Result.{ k7ph «Reviewed; green.» } }".into()]
+                ["Send.{ { Design System } Result.{ k7ph «Reviewed; green.» } }".into()]
                     .into_iter(),
             )
             .expect("a Result names the request it answers")
@@ -737,38 +514,31 @@ mod tests {
     }
 
     #[test]
-    fn start_and_take_down_accept_an_address_without_a_profile() {
+    fn start_and_take_down_accept_a_faculty_without_a_profile() {
         let client = FlowClient;
-        let address = client
-            .parse_query(["Start.{ Mind flow Sol }".into()].into_iter())
+        let start = client
+            .parse_query(["Start.{ Code Flow }".into()].into_iter())
             .unwrap();
-        let Input::Start(address) = address else {
-            panic!("Start must take just the address")
-        };
+        assert_eq!(start, Input::Start(faculty(Role::Code, "Flow")));
         assert_eq!(
             client
-                .parse_query(["TakeDown.{ Mind flow Sol }".into()].into_iter())
+                .parse_query(["TakeDown.{ Code Flow }".into()].into_iter())
                 .unwrap(),
-            Input::TakeDown(address)
+            Input::TakeDown(faculty(Role::Code, "Flow"))
         );
     }
 
     #[test]
-    fn start_with_handover_takes_an_address_and_a_path() {
+    fn start_with_handover_takes_a_faculty_and_a_path() {
         let client = FlowClient;
         assert_eq!(
             client
                 .parse_query(
-                    ["StartWithHandover.{ { Mind flow Sol } /home/li/handover.md }".into()]
-                        .into_iter()
+                    ["StartWithHandover.{ { Code Flow } /home/li/handover.md }".into()].into_iter()
                 )
                 .unwrap(),
             Input::StartWithHandover(signal_flow::StartWithHandover_Data {
-                address: signal_flow::Address {
-                    aspect: signal_flow::Aspect::Mind,
-                    topic: signal_flow::Topic("flow".into()),
-                    model: signal_flow::Model::Sol,
-                },
+                faculty: faculty(Role::Code, "Flow"),
                 handover_path: signal_flow::HandoverPath("/home/li/handover.md".into()),
             })
         );
@@ -779,7 +549,7 @@ mod tests {
         let client = FlowClient;
         let Input::StartProfile(request) = client
             .parse_query([
-                "StartProfile.{ request-7 [ spirit:core:0 intent:flow:0 ] [ operation:main-flow:0 compensation:behavior:0 ] Custom.[ 1b8ac0 ] { Field flow Astra } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }".into(),
+                "StartProfile.{ request-7 [ spirit:core:0 intent:flow:0 ] [ operation:main-flow:0 compensation:behavior:0 ] Custom.[ 1b8ac0 ] { Operation Flow } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }".into(),
             ]
             .into_iter())
             .expect("typed Start parses")
@@ -828,7 +598,7 @@ mod tests {
         assert!(
             client
                 .parse_query([
-                    "StartProfile.{ request-7 [ { Vision/flowNexus.md 54c08e7190360a308e560935c120c69b81c4aacb4975751a4841912b599f4f5a } ] [ operation:main-flow:0 ] Predecessors.0 { Field flow Astra } gpt-6-astra medium None messaging-build None Regular Default «Launch.» }".into(),
+                    "StartProfile.{ request-7 [ { Vision/flowNexus.md 54c08e7190360a308e560935c120c69b81c4aacb4975751a4841912b599f4f5a } ] [ operation:main-flow:0 ] Predecessors.0 { Operation Flow } gpt-6-astra medium None messaging-build None Regular Default «Launch.» }".into(),
                 ]
                 .into_iter())
                 .is_err()
@@ -865,7 +635,7 @@ mod tests {
             ))
         );
         let Input::Replace(request) = client
-            .parse_query(["Replace.{ request-8 [ spirit:core:0 ] [] Predecessors.1 { Field flow Astra } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }".into()].into_iter())
+            .parse_query(["Replace.{ request-8 [ spirit:core:0 ] [] Predecessors.1 { Operation Flow } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }".into()].into_iter())
             .expect("typed Replace parses")
         else {
             panic!("Replace fixture must remain a Replace query")
@@ -920,11 +690,11 @@ mod tests {
     }
 
     /// A reminder names whom it reminds and after how many minutes; a time
-    /// of day is no Minutes. A Task carries its Minutes as a Send. Minutes
-    /// that is no integer, or an integer beyond i64, is the CLI's compose
-    /// error and never reaches Flow.
+    /// of day is no Minutes. Minutes that is no integer, or an integer
+    /// beyond i64, is the CLI's compose error and never reaches Flow. A Task
+    /// carries its words alone, as a Send, with no Minutes.
     #[test]
-    fn remind_names_its_address_and_a_task_carries_its_minutes() {
+    fn remind_names_its_faculty_and_its_minutes_and_a_task_carries_its_words() {
         let client = FlowClient;
         assert!(
             client
@@ -938,29 +708,27 @@ mod tests {
         assert!(matches!(
             client
                 .parse_query(
-                    ["Remind.{ { Mind core Sol } 30 «Check the capsule run.» }".into()].into_iter()
+                    ["Remind.{ { Code System } 30 «Check the capsule run.» }".into()].into_iter()
                 )
                 .expect("a Remind reads"),
             Input::Remind(_)
         ));
         let Input::Send(send) = client
             .parse_query(
-                ["Send.{ { Mind core Sol } Task.{ 30 «Check the capsule run.» } }".into()]
-                    .into_iter(),
+                ["Send.{ { Code System } Task.«Check the capsule run.» }".into()].into_iter(),
             )
             .expect("a Task reads")
         else {
             panic!("a Task is sent")
         };
-        let SendableRequest::Task(task) = &send.sendable_request else {
-            panic!("a Task: {:?}", send.sendable_request)
-        };
-        assert_eq!(task.minutes, flow_ethos::Minutes(30));
-        assert_eq!(task.string, "Check the capsule run.");
+        assert_eq!(
+            send.sendable_request,
+            SendableRequest::Task("Check the capsule run.".into())
+        );
         for text in [
-            "Send.{ { Mind core Sol } Task.{ soon «Check the capsule run.» } }",
-            "Send.{ { Mind core Sol } Task.{ 9223372036854775808 «Check the capsule run.» } }",
-            "Send.{ { Mind core Sol } Soft.Task.{ soon «Check the capsule run.» } }",
+            "Remind.{ { Code System } soon «Check the capsule run.» }",
+            "Remind.{ { Code System } 9223372036854775808 «Check the capsule run.» }",
+            "Send.{ { Code System } Task.{ 30 «Check the capsule run.» } }",
         ] {
             assert!(
                 client.parse_query([text.into()].into_iter()).is_err(),
@@ -1003,11 +771,10 @@ mod tests {
                 ordinary_socket_path: flow_ethos::OrdinarySocketPath(
                     socket.to_string_lossy().into_owned(),
                 ),
-                input: Input::Observe(ObserveSelection::Retirement(Address {
-                    aspect: Aspect::Mind,
-                    topic: flow_ethos::Topic("retirementCli".into()),
-                    model: Model::Sol,
-                })),
+                input: Input::Observe(ObserveSelection::Retirement(faculty(
+                    Role::Code,
+                    "RetirementCli",
+                ))),
             };
             assert!(FlowClient.call(&invocation, &mut |_| {}).is_err());
             server.join().unwrap();
@@ -1062,11 +829,10 @@ mod tests {
             ordinary_socket_path: flow_ethos::OrdinarySocketPath(
                 socket.to_string_lossy().into_owned(),
             ),
-            input: Input::Observe(ObserveSelection::Retirement(Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("retirementCli".into()),
-                model: Model::Sol,
-            })),
+            input: Input::Observe(ObserveSelection::Retirement(faculty(
+                Role::Code,
+                "RetirementCli",
+            ))),
         };
         let mut seen = Vec::new();
         assert!(

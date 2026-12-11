@@ -1,6 +1,6 @@
 //! Observe.Metaflows: the metaflows as `Metaflows` lists them on open, then,
 //! at each commit that changes them, each metaflow no longer as last sent,
-//! as it now stands, and the Address of each no longer listed, until the
+//! as it now stands, and the Faculty of each no longer listed, until the
 //! observer goes or the Nexus stops.
 //!
 //! The subscriber sleeps on `metaflow_changes`, which Memory advances at
@@ -45,8 +45,8 @@ impl SendsMetaflowChanges for SentMetaflows {
             }
         }
         for metaflow in &self.metaflows {
-            if !listed.iter().any(|now| now.address == metaflow.address) {
-                send(&Output::MetaflowGone(metaflow.address.clone()))?;
+            if !listed.iter().any(|now| now.faculty == metaflow.faculty) {
+                send(&Output::MetaflowGone(metaflow.faculty.clone()))?;
             }
         }
         self.metaflows = listed;

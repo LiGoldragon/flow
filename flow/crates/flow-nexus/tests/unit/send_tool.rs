@@ -11,8 +11,8 @@ use crate::codex::{CodexAdapter, ResponderSignal, SelectsCodexEndpoint};
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::send_tool::DeclaresSendTool;
 use crate::generated::send_tool::{
-    AnswersToolCall, HandlesSendCall, ReadsToolCall, SendCall, SendOutcome, SendRefusal, Target,
-    ToolCall, ToolCallKey,
+    AnswersToolCall, HandlesSendCall, ReadsToolCall, SendCall, SendOutcome, SendRefusal, ToolCall,
+    ToolCallKey,
 };
 use crate::live::HoldsLiveValue;
 use crate::send_tool::{
@@ -20,6 +20,8 @@ use crate::send_tool::{
     SendTool, ServesSendTool,
 };
 use crate::sending::{MAX_SEND_PAYLOAD_BYTES, MeasuresSendPayload};
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
+use crate::store::faculty_fixture::ReadsFixtureWord as _;
 use crate::store::logical_delivery::{MintsRequestIds, RecordsLogicalDeliveries};
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::send_call::KeepsSendCalls;
@@ -28,8 +30,8 @@ use crate::title::TitlesFlow;
 use flow_ethos::Metaflow;
 use flow_ethos::State;
 use signal_flow::{
-    Address, Aspect, CallerIdentity, FlowNode, HerdrRoute, HerdrRouteSelection, Message, Model,
-    QueueEntry, Request, SentBy,
+    CallerIdentity, Faculty, FlowNode, HerdrRoute, HerdrRouteSelection, Message, Model, QueueEntry,
+    Request, SentBy,
 };
 use std::{
     path::{Path, PathBuf},
@@ -58,23 +60,19 @@ fn queue_entry(id: i64, queued: TestRequest) -> QueueEntry {
     }
 }
 
-fn address(topic: &str, model: Model) -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic(topic.into()),
-        model,
-    }
+fn address(topic: &str, model: Model) -> Faculty {
+    format!("{topic}Mind{model:?}").fixture_faculty()
 }
 
-fn sender_a() -> Address {
+fn sender_a() -> Faculty {
     address("alpha", Model::Luna)
 }
 
-fn sender_b() -> Address {
+fn sender_b() -> Faculty {
     address("beta", Model::Luna)
 }
 
-fn target() -> Address {
+fn target() -> Faculty {
     address("gamma", Model::Sol)
 }
 
@@ -104,7 +102,7 @@ fn send_request(
     request_id: u64,
     thread: &str,
     call: &str,
-    to: &Address,
+    to: &Faculty,
     kind: &str,
     body: &str,
 ) -> serde_json::Value {
@@ -118,12 +116,8 @@ fn send_request(
             "namespace": null,
             "tool": "send",
             "arguments": {
-                "target": {
-                    "aspect": format!("{:?}", to.aspect),
-                    "topic": to.topic.0,
-                    "model": format!("{:?}", to.model)
-                },
-            "kind": kind,
+                "faculty": {"role": "Code", "domain": to.fixture_word()},
+                "kind": kind,
                 "body": body
             }
         }
@@ -140,7 +134,7 @@ pub(super) fn tool_call(thread: &str, call: &str, body: &str) -> ToolCall {
         tool_name: SendTool::tool_name(),
         arguments: crate::generated::send_tool::Arguments(
             serde_json::json!({
-                "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+                "faculty": {"role": "Code", "domain": target().fixture_word()},
                 "kind": "Order",
                 "body": body
             })
@@ -394,7 +388,7 @@ fn answer_to(messages: &[serde_json::Value], request_id: u64) -> Option<serde_js
 }
 
 /// An Order as the target's queue holds it: with the Sender Flow resolved.
-fn sent(sender: Address, body: &str) -> TestRequest {
+fn sent(sender: Faculty, body: &str) -> TestRequest {
     TestRequest {
         sent_by: SentBy::Sender(sender),
         request: Request::Order(body.into()),
@@ -420,7 +414,7 @@ pub(super) fn launched_as(
     fixture: &NexusFixture,
     flow_id: &str,
     thread: &str,
-    at: &Address,
+    at: &Faculty,
     route: &HerdrRoute,
 ) {
     use crate::composition::ComposesLaunch;
@@ -432,7 +426,7 @@ pub(super) fn launched_as(
         ReservesLaunchAttempt,
     };
     let mut profile = fixture_profile();
-    profile.address = at.clone();
+    profile.faculty = at.clone();
     profile.launch_request_id = signal_flow::LaunchRequestId(format!("seat-launch-{flow_id}"));
     profile.model_name = flow_ethos::ModelName("gpt-sol".into());
     profile.flow_id_option = None;
@@ -513,7 +507,7 @@ pub(super) fn launched_as(
 pub(super) trait SeatsCodexFlows {
     /// A live Codex flow `flow_id` on `thread`, in pane `pane`, launched
     /// for `model`, its metaflow at `at` Awake as it.
-    fn codex_seat(&self, flow_id: &str, thread: &str, pane: &str, model: &str, at: Address);
+    fn codex_seat(&self, flow_id: &str, thread: &str, pane: &str, model: &str, at: Faculty);
     /// The target metaflow with a positively observed working seat.
     fn awake_target(&self);
     fn target_queue(&self) -> Vec<TestRequest>;
@@ -522,7 +516,7 @@ pub(super) trait SeatsCodexFlows {
 }
 
 impl SeatsCodexFlows for NexusFixture {
-    fn codex_seat(&self, flow_id: &str, thread: &str, pane: &str, model: &str, at: Address) {
+    fn codex_seat(&self, flow_id: &str, thread: &str, pane: &str, model: &str, at: Faculty) {
         let mut node: FlowNode = self.node();
         node.flow_id = flow_ethos::FlowId(flow_id.into());
         node.session_id = signal_flow::SessionId(thread.into());
@@ -539,7 +533,7 @@ impl SeatsCodexFlows for NexusFixture {
                 node,
                 CallerIdentity {
                     flow_id: flow_ethos::FlowId(flow_id.into()),
-                    aspect: Aspect::Mind,
+                    faculty: "callerMind".fixture_faculty(),
                     model_name: flow_ethos::ModelName(model.into()),
                 },
             )
@@ -552,7 +546,7 @@ impl SeatsCodexFlows for NexusFixture {
             .record_observation(flow_id, Some(SeatStanding::Alive(SeatActivity::Working)))
             .unwrap();
         self.nexus.store.seed_metaflow(Metaflow {
-            address: at,
+            faculty: at,
             state: State::Awake(flow_ethos::FlowId(flow_id.into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -577,7 +571,7 @@ impl SeatsCodexFlows for NexusFixture {
                 node,
                 CallerIdentity {
                     flow_id: flow_id.clone(),
-                    aspect: Aspect::Mind,
+                    faculty: "callerMind".fixture_faculty(),
                     model_name: flow_ethos::ModelName("claude-fixture".into()),
                 },
             ),
@@ -585,7 +579,7 @@ impl SeatsCodexFlows for NexusFixture {
         ));
         self.native_activity(&flow_id.0, SeatActivity::Working);
         self.nexus.store.seed_metaflow(Metaflow {
-            address: target(),
+            faculty: target(),
             state: State::Awake(flow_id),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -901,13 +895,13 @@ fn a_replayed_call_of_a_retired_flow_is_answered_from_its_record_and_a_supersede
             successor,
             CallerIdentity {
                 flow_id: flow_ethos::FlowId("b3b3b3".into()),
-                aspect: Aspect::Mind,
+                faculty: "callerMind".fixture_faculty(),
                 model_name: flow_ethos::ModelName("gpt-sol".into()),
             },
         )
         .expect("the successor registered");
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: sender_b(),
+        faculty: sender_b(),
         state: State::Awake(flow_ethos::FlowId("b3b3b3".into())),
         past: flow_ethos::Past(vec![flow_ethos::FlowId("b2b2b2".into())]),
         queue: flow_ethos::Queue(vec![]),
@@ -1044,27 +1038,27 @@ fn an_admitted_send_tool_call_holds_archive_until_its_answer_object_is_released(
 }
 
 /// The launched Claude seat's metaflow, Asleep with nothing queued.
-fn asleep_target() -> Address {
+fn asleep_target() -> Faculty {
     address("flow", Model::Sol)
 }
 
 trait SeatsAsleepTargets {
     /// The metaflow at `at`, Asleep, its last flow the launched abc123.
-    fn asleep_at(&self, at: Address);
-    fn stored_at(&self, at: &Address) -> Metaflow;
+    fn asleep_at(&self, at: Faculty);
+    fn stored_at(&self, at: &Faculty) -> Metaflow;
 }
 
 impl SeatsAsleepTargets for NexusFixture {
-    fn asleep_at(&self, at: Address) {
+    fn asleep_at(&self, at: Faculty) {
         self.nexus.store.seed_metaflow(Metaflow {
-            address: at,
+            faculty: at,
             state: State::Asleep,
             past: flow_ethos::Past(vec![flow_ethos::FlowId("abc123".into())]),
             queue: flow_ethos::Queue(vec![]),
         });
     }
 
-    fn stored_at(&self, at: &Address) -> Metaflow {
+    fn stored_at(&self, at: &Faculty) -> Metaflow {
         self.nexus
             .store
             .metaflow(at)
@@ -1116,7 +1110,7 @@ fn dynamic_send_way_is_optional_and_a_priority_is_refused() {
     let mut interrupting = plain.clone();
     interrupting.arguments = crate::generated::send_tool::Arguments(
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "way": "Interrupt",
             "kind": "Order",
             "body": "stop now"
@@ -1134,7 +1128,7 @@ fn dynamic_send_way_is_optional_and_a_priority_is_refused() {
     let mut old_shape = plain;
     old_shape.arguments = crate::generated::send_tool::Arguments(
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "priority": "Soft",
             "kind": "Order",
             "body": "old priority"
@@ -1160,7 +1154,7 @@ fn the_declared_result_shape_names_and_requires_the_request_id_the_parser_reads(
     let mut result = tool_call(THREAD_A, "result-shape", "reviewed");
     result.arguments = crate::generated::send_tool::Arguments(
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "kind": "Result",
             "body": "reviewed",
             "request": "a001"
@@ -1177,19 +1171,19 @@ fn the_declared_result_shape_names_and_requires_the_request_id_the_parser_reads(
 
     for malformed in [
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "kind": "Result", "body": "missing id"
         }),
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "kind": "Result", "body": "wrong id", "request": 1
         }),
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "kind": "Order", "body": "extra id", "request": "a001"
         }),
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "kind": "Result", "body": "extra field",
             "request": "a001", "unknown": true
         }),
@@ -1214,7 +1208,7 @@ fn dynamic_send_to_a_down_seat_keeps_nothing() {
         let mut call = tool_call(THREAD_A, way, "not retained");
         call.arguments = crate::generated::send_tool::Arguments(
             serde_json::json!({
-                "target": { "aspect": "Mind", "topic": "flow", "model": "Sol" },
+                "faculty": {"role": "Code", "domain": asleep_target().fixture_word()},
                 "way": way,
                 "kind": "Order",
                 "body": "not retained"
@@ -1223,12 +1217,12 @@ fn dynamic_send_to_a_down_seat_keeps_nothing() {
         );
         let key = call.tool_call_key.clone();
         let outcome = fixture.nexus.handle_send_call(call);
-        assert_eq!(outcome, SendOutcome::Down(Target(asleep_target())));
+        assert_eq!(outcome, SendOutcome::Down(asleep_target()));
         let response = outcome.tool_response();
         assert_eq!(response["success"], false);
         assert_eq!(
             response["contentItems"][0]["text"],
-            "Down.{ Mind flow Sol }"
+            "Down.{ Code FlowMindSol }"
         );
         assert!(store.send_call(&key).unwrap().is_none());
     }
@@ -1280,14 +1274,14 @@ fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
         51,
         "launch-a-call",
         "first launch",
-        "{ Mind alpha Luna a1a1a1 }",
+        "{ Code AlphaMindLuna }",
     );
     let fake_b = open(
         THREAD_B,
         52,
         "launch-b-call",
         "second launch",
-        "{ Mind beta Luna b2b2b2 }",
+        "{ Code BetaMindLuna }",
     );
 
     let mut fixture = NexusFixture::new();
@@ -1298,7 +1292,7 @@ fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
     let nexus = &fixture.nexus;
     let composed = |id: &str, at| {
         let mut profile = fixture_profile();
-        profile.address = at;
+        profile.faculty = at;
         profile.launch_request_id.0 = id.into();
         profile.model_name.0 = MODEL.into();
         profile.flow_id_option = None;
@@ -1329,7 +1323,7 @@ fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
                 assert!(nexus.store.record_opened_thread(id, thread).unwrap());
                 Ok(launch
                     .launch_profile
-                    .native_title(None, signal_flow::FlowId(flow_id.into()))
+                    .native_title(signal_flow::FlowId(flow_id.into()))
                     .unwrap())
             })
             .unwrap();
@@ -1363,7 +1357,7 @@ fn two_launch_responders_survive_claude_cleanup_and_serialize_callbacks() {
     });
 
     let claude_address = super::waking::address(Model::Sol);
-    super::waking::maintain(&fixture, claude_address.clone());
+    super::waking::maintain(&fixture, claude_address.clone(), Model::Sol);
     let claude = nexus.dispatch(signal_flow::Input::Start(claude_address));
     assert!(
         matches!(
@@ -1472,7 +1466,7 @@ fn a_malformed_call_is_refused_and_recorded() {
     let mut call = tool_call(THREAD_A, "call-m", "x");
     call.arguments = crate::generated::send_tool::Arguments(
         serde_json::json!({
-            "target": { "aspect": "Mind", "topic": "gamma", "model": "Sol" },
+            "faculty": {"role": "Code", "domain": target().fixture_word()},
             "kind": "Psyche",
             "body": "the living's words are not a flow's to send"
         })
@@ -1493,27 +1487,31 @@ fn a_malformed_call_is_refused_and_recorded() {
     );
 }
 
-/// A target whose topic is not an uncapitalized camelCase identifier is
-/// refused TopicRefused, carrying the topic as written: a capital is never
-/// lowered into the metaflow it would then name. The refusal is the call's
-/// recorded answer, and a replay is answered the same.
+/// A faculty whose role or domain is not a variant name is no name: the
+/// call is refused Malformed, and a lowercase word is never raised into
+/// the faculty it would then name. The refusal is the call's recorded
+/// answer, and a replay is answered the same.
 #[test]
-fn a_call_to_a_topic_that_is_not_camel_case_is_refused_as_written() {
+fn a_call_to_a_faculty_that_is_no_name_is_refused_as_malformed() {
     let fixture = NexusFixture::new();
     fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
     fixture.awake_target();
-    for (call_id, topic) in [("call-capital", "Gamma"), ("call-snake", "gamma_two")] {
+    let domain = target().fixture_word();
+    for (call_id, role, domain) in [
+        ("call-lower", "Code", domain.to_lowercase()),
+        ("call-snake", "Code", format!("{domain}_two")),
+        ("call-role", "code", domain.clone()),
+    ] {
         let mut call = tool_call(THREAD_A, call_id, "x");
         call.arguments = crate::generated::send_tool::Arguments(
             serde_json::json!({
-                "target": { "aspect": "Mind", "topic": topic, "model": "Sol" },
+                "faculty": {"role": role, "domain": domain},
                 "kind": "Order",
                 "body": "x"
             })
             .to_string(),
         );
-        let refused =
-            SendOutcome::Refused(SendRefusal::TopicRefused(flow_ethos::Topic(topic.into())));
+        let refused = SendOutcome::Refused(SendRefusal::Malformed);
         assert_eq!(fixture.nexus.handle_send_call(call.clone()), refused);
         assert!(fixture.target_queue().is_empty(), "nothing reaches gamma");
         assert_eq!(
@@ -1672,7 +1670,7 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
         .open_thread(&launch, &mut |_| {
             Ok(launch
                 .launch_profile
-                .native_title(None, signal_flow::FlowId("a1a1a1".into()))
+                .native_title(signal_flow::FlowId("a1a1a1".into()))
                 .unwrap())
         })
         .expect("the thread opens declaring the send tool");
@@ -1722,7 +1720,7 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
         .expect("the call reads");
     let handled = fixture.nexus.handle_send_call(tool_call.clone());
     eprintln!("witness first handling {:?}", handled);
-    assert_eq!(handled, SendOutcome::Down(Target(asleep_target())));
+    assert_eq!(handled, SendOutcome::Down(asleep_target()));
     assert!(
         fixture
             .nexus
@@ -1754,7 +1752,7 @@ fn witness_a_real_call_to_a_down_seat_keeps_nothing_across_reconnect() {
                 .any(|rollout| {
                     rollout.lines().any(|line| {
                         (line.contains("tool_call_output") || line.contains("function_call_output"))
-                            && line.contains("Down.{ Mind flow Sol }")
+                            && line.contains("Down.{ Code FlowMindSol }")
                     })
                 })
         };
@@ -1879,7 +1877,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
             eprintln!("witness thread {thread} recorded before its first turn");
             Ok(launch
                 .launch_profile
-                .native_title(None, signal_flow::FlowId("a1a1a1".into()))
+                .native_title(signal_flow::FlowId("a1a1a1".into()))
                 .unwrap())
         })
         .expect("the thread opens and is named");
@@ -1912,7 +1910,7 @@ fn witness_a_first_turn_call_is_served_while_the_launch_holds_the_gate() {
     assert!(
         outputs
             .iter()
-            .any(|line| line.contains("Down.{ Mind flow Sol }")),
+            .any(|line| line.contains("Down.{ Code FlowMindSol }")),
         "{outputs:?}"
     );
     let held = fixture.stored_at(&asleep_target());
@@ -2013,7 +2011,7 @@ fn witness_interrupted_launch_first_half_exits_with_its_call_pending() {
             );
             Ok(launch
                 .launch_profile
-                .native_title(None, signal_flow::FlowId("a1a1a1".into()))
+                .native_title(signal_flow::FlowId("a1a1a1".into()))
                 .unwrap())
         })
         .expect("the thread opens and is named");
@@ -2145,41 +2143,33 @@ fn a_queued_request_is_rendered_as_its_datom_in_one_vector() {
     let prompt = super::prompt_of(&queue);
     assert_eq!(
         prompt,
-        "[ Order.{ { Mind alpha Luna } test «Carry on.» } Notice.{ Unknown test kept } ]"
+        "[ Order.{ { Code AlphaMindLuna } test «Carry on.» } Notice.{ Unknown test kept } ]"
     );
-    assert!(!prompt.contains("{ Mind flow Sol }"));
+    assert!(!prompt.contains("{ Code FlowMindSol }"));
 }
 
 /// The fixture's Codex seat 908786: its thread, and the Address its
 /// metaflow is Awake at.
 const SEAT_THREAD: &str = "01a0b22c-e24f-7452-9940-64490878680f";
 
-fn seat_at() -> Address {
+fn seat_at() -> Faculty {
     address("flow", Model::Sol)
 }
 
 /// Who sends the seat its work: the core Secondary of Psyche.
-fn core() -> Address {
-    Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    }
+fn core() -> Faculty {
+    "corePsycheOpus".fixture_faculty()
 }
 
-fn core_primary() -> Address {
-    Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Fable,
-    }
+fn core_primary() -> Faculty {
+    "corePsycheFable".fixture_faculty()
 }
 
 #[test]
 fn tool_send_to_core_primary_accepts_only_the_core_secondary() {
     let fixture = NexusFixture::new();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: core_primary(),
+        faculty: core_primary(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -2196,14 +2186,14 @@ fn tool_send_to_core_primary_accepts_only_the_core_secondary() {
             &key("authorized"),
             "authorized-content",
             signal_flow::SentBy::Sender(core()),
-            &crate::generated::send_tool::Target(core_primary()),
+            &core_primary(),
             Message::Soft(Request::Question("source".into())),
             0,
         )
         .unwrap();
     assert!(matches!(authorized, SendOutcome::Accepted(_)));
 
-    let unauthorized_sender = address("not-core", Model::Sol);
+    let unauthorized_sender = address("notCore", Model::Sol);
     let unauthorized = fixture
         .nexus
         .store
@@ -2211,7 +2201,7 @@ fn tool_send_to_core_primary_accepts_only_the_core_secondary() {
             &key("unauthorized"),
             "unauthorized-content",
             signal_flow::SentBy::Sender(unauthorized_sender),
-            &crate::generated::send_tool::Target(core_primary()),
+            &core_primary(),
             Message::Soft(Request::Question("must not enter".into())),
             0,
         )
@@ -2240,7 +2230,7 @@ fn tool_send_to_core_primary_accepts_only_the_core_secondary() {
 fn tool_replay_after_archive_answers_archived_without_the_old_id() {
     let fixture = NexusFixture::new();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: core_primary(),
+        faculty: core_primary(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -2257,7 +2247,7 @@ fn tool_replay_after_archive_answers_archived_without_the_old_id() {
             &key,
             "archive-content",
             signal_flow::SentBy::Sender(core()),
-            &crate::generated::send_tool::Target(core_primary()),
+            &core_primary(),
             Message::Soft(Request::Notice("historical".into())),
             0,
         )
@@ -2309,7 +2299,7 @@ fn tool_replay_after_archive_answers_archived_without_the_old_id() {
             &key,
             "archive-content",
             signal_flow::SentBy::Sender(core()),
-            &crate::generated::send_tool::Target(core_primary()),
+            &core_primary(),
             Message::Soft(Request::Notice("historical".into())),
             0,
         )
@@ -2318,10 +2308,7 @@ fn tool_replay_after_archive_answers_archived_without_the_old_id() {
         panic!("archived replay is explicit")
     };
     assert_eq!(archived.sent_by, signal_flow::SentBy::Sender(core()));
-    assert_eq!(
-        archived.target,
-        crate::generated::send_tool::Target(core_primary())
-    );
+    assert_eq!(archived.faculty, core_primary());
 }
 
 #[test]
@@ -2335,7 +2322,7 @@ fn archive_serializes_with_logical_delivery_admission_and_commits_after_the_gate
 
     let fixture = NexusFixture::new();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: core_primary(),
+        faculty: core_primary(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -2351,7 +2338,7 @@ fn archive_serializes_with_logical_delivery_admission_and_commits_after_the_gate
             },
             "archive-gate-content",
             signal_flow::SentBy::Sender(core()),
-            &crate::generated::send_tool::Target(core_primary()),
+            &core_primary(),
             Message::Soft(Request::Notice("archive through the gate".into())),
             0,
         )
@@ -2408,7 +2395,7 @@ fn archive_serializes_with_logical_delivery_admission_and_commits_after_the_gate
 fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically() {
     let fixture = NexusFixture::new();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: core_primary(),
+        faculty: core_primary(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -2425,7 +2412,7 @@ fn archive_is_sender_owned_waits_for_the_end_and_retracts_the_binding_atomically
             &key,
             "archive-contract-content",
             signal_flow::SentBy::Sender(core()),
-            &crate::generated::send_tool::Target(core_primary()),
+            &core_primary(),
             Message::Soft(Request::Notice("archive me".into())),
             0,
         )
@@ -2638,7 +2625,7 @@ impl SeatsAwakeCodexSeat for NexusFixture {
                 node,
                 CallerIdentity {
                     flow_id: flow_ethos::FlowId("908786".into()),
-                    aspect: Aspect::Mind,
+                    faculty: "callerMind".fixture_faculty(),
                     model_name: flow_ethos::ModelName("gpt-sol".into()),
                 },
             ),
@@ -2652,7 +2639,7 @@ impl SeatsAwakeCodexSeat for NexusFixture {
             .record_observation("908786", Some(SeatStanding::Alive(SeatActivity::Working)))
             .unwrap();
         self.nexus.store.seed_metaflow(Metaflow {
-            address: seat_at(),
+            faculty: seat_at(),
             state: State::Awake(flow_ethos::FlowId("908786".into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(
@@ -2886,7 +2873,7 @@ fn a_codex_native_event_delivers_the_oldest_cohort_through_its_pane() {
             && typed.find("Your brief.") < typed.find("Then report."),
         "the whole Codex cohort is placed oldest first: {typed}"
     );
-    assert!(typed.contains("{ Psyche core Opus }"));
+    assert!(typed.contains("{ Code CorePsycheOpus }"));
     assert_eq!(fixture.seat_queue(), vec![]);
 }
 
@@ -2944,7 +2931,7 @@ fn soft_work_queued_while_a_codex_turn_runs_waits_for_its_completion() {
         request: Request::Order("later".into()),
     };
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_at(),
+        faculty: seat_at(),
         state: State::Awake(flow_ethos::FlowId("908786".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![queue_entry(300, queued.clone())]),
@@ -3065,7 +3052,7 @@ fn a_request_to_an_idle_awake_codex_flow_is_delivered_into_its_pane() {
 
     let order = from_core(Request::Order("Read the new ruling.".into()));
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_at(),
+        faculty: seat_at(),
         state: State::Awake(flow_ethos::FlowId("908786".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![QueueEntry {
@@ -3090,19 +3077,18 @@ fn a_request_to_an_idle_awake_codex_flow_is_delivered_into_its_pane() {
     );
 }
 
-/// The dynamic tool resolves public Results against the same request kind,
-/// binding and delivery evidence as the ordinary CLI. Refusals are durable
-/// call outcomes and replay cannot turn a refused Order answer into work.
+/// The dynamic tool routes a public Result by the same binding as the
+/// ordinary CLI: it goes to the request's sender when that sender is a
+/// faculty, whatever the request's kind, and is refused Unresolved when it is
+/// Unbound. Refusals are durable call outcomes, and an exact replay keeps
+/// its result.
 #[test]
-fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
+fn dynamic_results_go_to_a_faculty_sender_and_refuse_an_unbound_one() {
     for sent_by in [SentBy::Sender(sender_b()), SentBy::Unbound] {
         for request in [
             Request::Order("Act without an answer.".into()),
             Request::Question("Which revision?".into()),
-            Request::Task(flow_ethos::AnswerableTask {
-                minutes: flow_ethos::Minutes(240),
-                string: "Build it.".into(),
-            }),
+            Request::Task("Build it.".into()),
         ] {
             let fixture = NexusFixture::new();
             fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
@@ -3140,38 +3126,16 @@ fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
             arguments["request"] = serde_json::json!(admitted.request_id.0);
             call.arguments = crate::generated::send_tool::Arguments(arguments.to_string());
             let outcome = fixture.nexus.handle_send_call(call.clone());
-            if matches!(request, Request::Question(_)) {
-                match &sent_by {
-                    SentBy::Unbound => {
-                        assert!(matches!(outcome, SendOutcome::Kept(_)), "{outcome:?}")
-                    }
-                    _ => assert!(
-                        matches!(&outcome, SendOutcome::Accepted(value) if value.target.0 == sender_b()),
-                        "{outcome:?}"
-                    ),
-                }
-                let mut duplicate = call.clone();
-                duplicate.tool_call_key.call_id.0.push_str("-duplicate");
-                assert_eq!(
-                    fixture.nexus.handle_send_call(duplicate),
-                    SendOutcome::Refused(SendRefusal::Unresolved)
-                );
-            } else {
-                // An Order takes no answer and a Task takes a Done: the
-                // refusal names the kind the Result named.
-                let request_kind = match &request {
-                    Request::Order(_) => signal_flow::RequestKind::Order,
-                    _ => signal_flow::RequestKind::Task,
-                };
-                assert_eq!(
+            match &sent_by {
+                SentBy::Unbound => assert_eq!(
                     outcome,
-                    SendOutcome::Refused(SendRefusal::WrongAnswer(
-                        crate::generated::send_tool::WrongAnswer_Data {
-                            request_id: admitted.request_id.clone(),
-                            request_kind,
-                        }
-                    ))
-                );
+                    SendOutcome::Refused(SendRefusal::Unresolved),
+                    "{request:?}"
+                ),
+                _ => assert!(
+                    matches!(&outcome, SendOutcome::Accepted(value) if value.faculty == sender_b()),
+                    "{request:?}: {outcome:?}"
+                ),
             }
             assert_eq!(
                 fixture.nexus.handle_send_call(call),
@@ -3182,11 +3146,13 @@ fn dynamic_results_refuse_orders_and_only_answer_delivered_questions() {
     }
 }
 
+/// A Result to a request a caller-only caller sent is refused Unresolved:
+/// no answer reaches a caller that holds no seat here, and nothing is
+/// queued for its faculty. The refusal is a durable call outcome.
 #[test]
-fn dynamic_result_keeps_a_caller_only_answer_with_no_local_seat() {
+fn dynamic_result_to_a_caller_only_asker_is_unresolved() {
     use super::queue_operations::delivered;
     use crate::store::caller_only::RecognizesCallerOnly;
-    use crate::store::kept_answer::RoutesAnswers;
     use crate::store::logical_delivery::LogicalDeliveryTransition;
     let fixture = NexusFixture::new();
     fixture.codex_seat("a1a1a1", THREAD_A, "w1:p5", "gpt-sol", sender_a());
@@ -3194,14 +3160,14 @@ fn dynamic_result_keeps_a_caller_only_answer_with_no_local_seat() {
     let nexus = &fixture.nexus;
     let caller = meta_signal_flow::CallerOnlyIdentity {
         flow_id: signal_flow::FlowId("ca11e0".into()),
-        address: sender_b(),
+        faculty: sender_b(),
     };
     nexus.store.admit_caller_only(&caller).unwrap();
     let signal_flow::PrivateSendResponse::SendAccepted(admitted) = nexus
         .store
         .accept_logical_delivery_for_with_transition(
             &target(),
-            SentBy::Sender(caller.address.clone()),
+            SentBy::Sender(caller.faculty.clone()),
             flow_ethos::Delivery::Queue,
             Message::Soft(Request::Question("Which revision?".into())),
             None,
@@ -3223,27 +3189,14 @@ fn dynamic_result_keeps_a_caller_only_answer_with_no_local_seat() {
     let mut arguments: serde_json::Value = serde_json::from_str(&call.arguments.0).unwrap();
     arguments["kind"] = serde_json::json!("Result");
     arguments["request"] = serde_json::json!(admitted.request_id.0);
-    arguments["target"] = serde_json::json!({"aspect": "Mind", "topic": "beta", "model": "Luna"});
-    // Use the tool's existing target grammar, but name the external
-    // Address, which has no local (or configured) seat.
+    arguments["faculty"] = serde_json::json!({"role": "Code", "domain": sender_b().fixture_word()});
+    // Use the tool's existing faculty grammar, but name the external
+    // faculty, which has no local (or configured) seat.
     call.arguments = crate::generated::send_tool::Arguments(arguments.to_string());
     let result = nexus.handle_send_call(call.clone());
-    assert_eq!(
-        result,
-        SendOutcome::Kept(crate::generated::send_tool::Kept_Data {
-            sent_by: SentBy::Sender(sender_a()),
-            request_id: admitted.request_id.clone(),
-        })
-    );
+    assert_eq!(result, SendOutcome::Refused(SendRefusal::Unresolved));
     assert_eq!(nexus.handle_send_call(call), result);
-    assert!(
-        nexus
-            .store
-            .kept_answer(&admitted.request_id)
-            .unwrap()
-            .is_some()
-    );
-    assert!(nexus.store.metaflow(&caller.address).unwrap().is_none());
+    assert!(nexus.store.metaflow(&caller.faculty).unwrap().is_none());
 }
 
 #[test]

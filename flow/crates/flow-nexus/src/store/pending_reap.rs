@@ -2,27 +2,27 @@
 //! its successor is confirmed and receiving.
 //!
 //! A PendingReap is keyed by the predecessor and names the launch whose
-//! successor it follows, the Address, where the reap stands, and who owes
+//! successor it follows, the Faculty, where the reap stands, and who owes
 //! it. Its successor is read through that launch's outcome, never copied
 //! here. The row is written by W3 (`reap_owed`), its standing rewritten by
 //! `reap_refused`, and it is retracted by `reaped` or by a reassignment.
 //! Every write announces `launch_changes` after its commit; the reap
 //! worker's supervisor wakes on it.
 //!
-//! Who owes a reap follows the Address's receiving flow. W3 chooses it from
-//! the Address's current succession in the commit that writes the row:
+//! Who owes a reap follows the Faculty's receiving flow. W3 chooses it from
+//! the Faculty's current succession in the commit that writes the row:
 //! `LaunchSuccessor`, the successor its launch's outcome names, while the
-//! Address receives as it; `TakenOver` by the flow it receives as instead;
-//! `AddressHeld` when nothing receives there. A derived reap written after
-//! its successor ended is born owed by the Address's present, never by that
+//! Faculty receives as it; `TakenOver` by the flow it receives as instead;
+//! `FacultyHeld` when nothing receives there. A derived reap written after
+//! its successor ended is born owed by the Faculty's present, never by that
 //! successor, whose replacement stays the history its outcome records. Every
-//! commit that changes which flow the Address receives as carries
-//! `reaps_reassigned` for it: the end of a flow (`ended_at_address`), the
+//! commit that changes which flow the Faculty receives as carries
+//! `reaps_reassigned` for it: the end of a flow (`ended_at_faculty`), the
 //! settlement of a launch that made a flow the receiving one
 //! (`superseding`, in W3, C1 and C2), and the adoption, binding, rebinding,
 //! sleep and forgetting of a metaflow. A row whose pane step is owed or
 //! whose predecessor is to be read again becomes `TakenOver` by the new
-//! receiving flow, or `AddressHeld` when nothing receives there; a row
+//! receiving flow, or `FacultyHeld` when nothing receives there; a row
 //! whose pane was already witnessed gone is finished in that commit from
 //! the evidence its standing records, with no Herdr call; a row that stands
 //! as typed state is untouched. The one exception runs from a launch's
@@ -33,9 +33,9 @@
 //! bound to a confirmed flow. It is what a refused W3, or a crash between
 //! the successor's confirmation and W3, leaves.
 
-use super::address_hold::HoldsLaunchAddress;
 use super::codex_bindings::PublishesCodexBindings;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
+use super::faculty_hold::HoldsLaunchFaculty;
 use super::handover::{HandoverClosing, SupersedesObligations, WritesHandoverClosing};
 use super::writer_version::StampsWrites as _;
 use super::{
@@ -49,14 +49,14 @@ use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::{Address, LaunchAttempt, ReapStanding};
+use signal_flow::{Faculty, LaunchAttempt, ReapStanding};
 
 pub(super) const PENDING_REAP_TABLE_NAME: TableName = TableName::new("flow_nexus_pending_reaps");
 pub(super) const PENDING_REAP_FAMILY: &str = "flow-nexus-pending-reap";
 /// v2 carries `ReapResponsibility`. The family is new in 0.54.7, so no v1
 /// store was ever released: a v1 store from an earlier candidate build is
 /// refused at open by its family identity.
-pub(super) const PENDING_REAP_SCHEMA: &str = "flow-nexus-pending-reap-v2";
+pub(super) const PENDING_REAP_SCHEMA: &str = "flow-nexus-pending-reap-v3";
 
 impl EngineRecord for PendingReap {
     fn record_key(&self) -> RecordKey {
@@ -66,7 +66,7 @@ impl EngineRecord for PendingReap {
 
 impl MemoryDefinition for PendingReap {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -133,11 +133,11 @@ impl JudgesReapStep for ReapStanding {
 pub(crate) enum ReapOwner {
     /// A flow: its bearing events take the reap up.
     Flow(signal_flow::FlowId),
-    /// The row's own Address: no flow receives there.
-    Address,
+    /// The row's own Faculty: no flow receives there.
+    Faculty,
 }
 
-/// How a reassigning commit left the reaps at its Address.
+/// How a reassigning commit left the reaps at its Faculty.
 pub(crate) struct ReassignedReaps {
     /// The commit with the reassignments added.
     pub(crate) commit: AtomicCommit,
@@ -147,19 +147,19 @@ pub(crate) struct ReassignedReaps {
 }
 
 /// The one reassignment rule both paths add to a commit: the end of a flow
-/// and the commit that makes another flow the Address's receiving one.
+/// and the commit that makes another flow the Faculty's receiving one.
 pub(crate) trait ReassignsPendingReaps {
-    /// Every PendingReap at `address` whose owner is not `receiving_after`
-    /// (the Address's receiving flow as this commit leaves it) is
+    /// Every PendingReap at `faculty` whose owner is not `receiving_after`
+    /// (the Faculty's receiving flow as this commit leaves it) is
     /// reassigned in `commit`, as its step decides: `PaneClose` and
     /// `PredecessorReading` rows become `TakenOver` by that flow, or
-    /// `AddressHeld` when it is None; `StoreSettlement` rows are finished,
+    /// `FacultyHeld` when it is None; `StoreSettlement` rows are finished,
     /// their outcome `Replaced` and the row retracted, with no generation
     /// closed; `Stands` rows are untouched. A row whose owner is Missing is
     /// left untouched, logged. A store read refused refuses the commit.
     fn reaps_reassigned(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         receiving_after: Option<&signal_flow::FlowId>,
         commit: AtomicCommit,
     ) -> Result<ReassignedReaps, StoreError>;
@@ -175,7 +175,7 @@ pub(crate) struct DerivedReap {
     pub(crate) successor: signal_flow::FlowId,
 }
 
-/// The successor and Address of a reap, as its row and its launch read.
+/// The successor and Faculty of a reap, as its row and its launch read.
 pub(crate) trait NamesReapedRecord {
     /// The ReplacedRecord the derived reap's W3 writes: the predecessor,
     /// and the successor the attempt bound with its native session and
@@ -218,12 +218,12 @@ pub(crate) trait RecordsPendingReaps {
     /// Who owes the reap. Ok(Some): the owner. Ok(None): a
     /// `LaunchSuccessor` row whose launch outcome is positively absent or
     /// not `ReapPending`; its owner is Missing and is never taken for the
-    /// Address. Err: the store could not be read.
+    /// Faculty. Err: the store could not be read.
     fn reap_owner(&self, row: &PendingReap) -> Result<Option<ReapOwner>, StoreError>;
     /// W3, one commit: the predecessor Stopped when its row is live and the
     /// standing is `Owed`, the outcome `ReapPending`, the PendingReap owed
-    /// as the Address's current succession reads (`born_responsibility`),
-    /// and the supersession at its Address. A succession that cannot be
+    /// as the Faculty's current succession reads (`born_responsibility`),
+    /// and the supersession at its Faculty. A succession that cannot be
     /// read refuses the commit.
     fn reap_owed(&self, pending: PendingReap, replaced: ReplacedRecord) -> Result<(), StoreError>;
     /// The PendingReap's standing rewritten; false when no row stands.
@@ -294,12 +294,12 @@ impl RecordsPendingReaps for FlowStore {
         let Some(binding) = attempt.native_launch_binding_option.clone() else {
             return Ok(None);
         };
-        // Confirmed: its row is past Pending and it holds no Address
+        // Confirmed: its row is past Pending and it holds no Faculty
         // unconfirmed.
         let confirmed = self
             .flow(&binding.flow_id.0)?
             .is_some_and(|flow| flow.flow_lifecycle != FlowLifecycle::Pending)
-            && self.address_hold(&binding.flow_id.0)?.is_none();
+            && self.faculty_hold(&binding.flow_id.0)?.is_none();
         Ok(confirmed.then_some(DerivedReap {
             replacement,
             attempt,
@@ -329,7 +329,7 @@ impl RecordsPendingReaps for FlowStore {
             ReapResponsibility::TakenOver(Responsible(flow_id)) => {
                 Some(ReapOwner::Flow(flow_id.clone()))
             }
-            ReapResponsibility::AddressHeld => Some(ReapOwner::Address),
+            ReapResponsibility::FacultyHeld => Some(ReapOwner::Faculty),
         })
     }
 
@@ -346,10 +346,10 @@ impl RecordsPendingReaps for FlowStore {
             }
         }
         let predecessor = pending.predecessor.0.clone();
-        // The Address's current succession, read under the caller's
+        // The Faculty's current succession, read under the caller's
         // dispatch gate: the row is born owed by whoever receives there as
         // this commit leaves it, whatever the operand carries.
-        let receiving = super::metaflow::ReadsSuccession::receiving_flow(self, &pending.address)?;
+        let receiving = super::metaflow::ReadsSuccession::receiving_flow(self, &pending.faculty)?;
         let mut commit = self.engine.begin_atomic_commit();
         let mut ends_receiving = false;
         // The predecessor is recorded Stopped in the write that owes its
@@ -361,9 +361,9 @@ impl RecordsPendingReaps for FlowStore {
         {
             flow.flow_lifecycle = FlowLifecycle::Stopped;
             commit = commit.mutate(self.flows, flow);
-            commit = self.ended_at_address(&predecessor, commit)?;
+            commit = self.ended_at_faculty(&predecessor, commit)?;
             // A receiving predecessor holds no hold: its end puts the
-            // Address to sleep in this commit.
+            // Faculty to sleep in this commit.
             ends_receiving = receiving.as_ref().is_some_and(|flow| flow.0 == predecessor);
         }
         let receiving_after = if ends_receiving { None } else { receiving };
@@ -377,9 +377,9 @@ impl RecordsPendingReaps for FlowStore {
             LaunchOutcome::ReapPending(replaced.clone()),
             commit,
         )?;
-        let address = pending.address.clone();
+        let faculty = pending.faculty.clone();
         commit = self.pending_reap_written(pending, commit)?;
-        commit = self.superseding(&address, &replaced.launched_record.flow_id, commit, false)?;
+        commit = self.superseding(&faculty, &replaced.launched_record.flow_id, commit, false)?;
         self.commit_flow_bindings(commit)?;
         #[cfg(test)]
         crate::test_faults::InjectsCrashes::crash_if_armed(
@@ -462,13 +462,13 @@ impl RecordsPendingReaps for FlowStore {
     }
 }
 
-/// Who owes a reap at its birth, from the flow its Address receives as when
+/// Who owes a reap at its birth, from the flow its Faculty receives as when
 /// W3 commits.
 trait ChoosesBornResponsibility {
-    /// `LaunchSuccessor` when the Address receives as the successor the
+    /// `LaunchSuccessor` when the Faculty receives as the successor the
     /// launch's outcome names; `TakenOver` by another flow it receives as;
-    /// `AddressHeld` when nothing receives there. An ended successor the
-    /// Address no longer receives as owes nothing: it stays only the
+    /// `FacultyHeld` when nothing receives there. An ended successor the
+    /// Faculty no longer receives as owes nothing: it stays only the
     /// history its outcome records.
     fn born_responsibility(self, successor: &signal_flow::FlowId) -> ReapResponsibility;
 }
@@ -478,7 +478,7 @@ impl ChoosesBornResponsibility for Option<signal_flow::FlowId> {
         match self {
             Some(flow_id) if flow_id == *successor => ReapResponsibility::LaunchSuccessor,
             Some(flow_id) => ReapResponsibility::TakenOver(Responsible(flow_id)),
-            None => ReapResponsibility::AddressHeld,
+            None => ReapResponsibility::FacultyHeld,
         }
     }
 }
@@ -491,8 +491,8 @@ pub(crate) trait WritesPendingReap {
         row: PendingReap,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError>;
-    /// The PendingReaps at `address`.
-    fn pending_reaps_at(&self, address: &Address) -> Result<Vec<PendingReap>, StoreError>;
+    /// The PendingReaps at `faculty`.
+    fn pending_reaps_at(&self, faculty: &Faculty) -> Result<Vec<PendingReap>, StoreError>;
 }
 
 impl WritesPendingReap for FlowStore {
@@ -508,11 +508,11 @@ impl WritesPendingReap for FlowStore {
         })
     }
 
-    fn pending_reaps_at(&self, address: &Address) -> Result<Vec<PendingReap>, StoreError> {
+    fn pending_reaps_at(&self, faculty: &Faculty) -> Result<Vec<PendingReap>, StoreError> {
         Ok(self
             .pending_reaps()?
             .into_iter()
-            .filter(|row| &row.address == address)
+            .filter(|row| &row.faculty == faculty)
             .collect())
     }
 }
@@ -520,23 +520,23 @@ impl WritesPendingReap for FlowStore {
 impl ReassignsPendingReaps for FlowStore {
     fn reaps_reassigned(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         receiving_after: Option<&signal_flow::FlowId>,
         commit: AtomicCommit,
     ) -> Result<ReassignedReaps, StoreError> {
         let wanted = match receiving_after {
             Some(flow_id) => ReapOwner::Flow(flow_id.clone()),
-            None => ReapOwner::Address,
+            None => ReapOwner::Faculty,
         };
         let mut commit = commit;
         let mut moved = 0;
-        for row in self.pending_reaps_at(address)? {
+        for row in self.pending_reaps_at(faculty)? {
             let Some(owner) = self.reap_owner(&row)? else {
                 // The row and its ReapPending outcome are written in one
                 // commit (W3), so a Missing owner is a broken store
                 // invariant: nothing settles or moves it.
                 eprintln!(
-                    "flow-nexus: the reap of {} at {address:?} has no owner its launch {} names; it is left as it stands",
+                    "flow-nexus: the reap of {} at {faculty:?} has no owner its launch {} names; it is left as it stands",
                     row.predecessor.0, row.launch_request_id.0
                 );
                 continue;
@@ -549,7 +549,7 @@ impl ReassignsPendingReaps for FlowStore {
                 ReapStep::StoreSettlement => {
                     let Some(replaced) = self.reaped_record(&row)? else {
                         eprintln!(
-                            "flow-nexus: the reap of {} at {address:?} names no outcome to finish; it is left as it stands",
+                            "flow-nexus: the reap of {} at {faculty:?} names no outcome to finish; it is left as it stands",
                             row.predecessor.0
                         );
                         continue;
@@ -574,7 +574,7 @@ impl ReassignsPendingReaps for FlowStore {
                         Some(flow_id) => {
                             ReapResponsibility::TakenOver(Responsible(flow_id.clone()))
                         }
-                        None => ReapResponsibility::AddressHeld,
+                        None => ReapResponsibility::FacultyHeld,
                     };
                     commit = commit.mutate(
                         self.pending_reaps,

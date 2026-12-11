@@ -9,6 +9,7 @@ use super::{
 use crate::Dispatches;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::live::HoldsLiveValue;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use meta_signal_flow::{
     BodyRefusal, CommandGrade, CommandOutcome, CommandRejection, CommandRequest, Content, Delivery,
     DeliveryGrade, DeliveryRejection, DeliveryRequest, HarnessCommandKind, Input as MetaQuery,
@@ -19,7 +20,7 @@ use std::fs;
 
 fn letter(text: &str) -> Letter {
     Letter {
-        visible_sender: signal_flow::VisibleSender::Notification,
+        message_sender: flow_ethos::MessageSender::Flow,
         content: Content::Text(text.into()),
     }
 }
@@ -101,15 +102,11 @@ impl NexusFixture {
         use crate::store::metaflow::SeedsMetaflow as _;
         self.nexus.store.seed_role(signal_flow::CallerIdentity {
             flow_id: flow_ethos::FlowId("908786".into()),
-            aspect: signal_flow::Aspect::Psyche,
+            faculty: "callerPsyche".fixture_faculty(),
             model_name: flow_ethos::ModelName("claude-opus-5-5".into()),
         });
         self.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: signal_flow::Address {
-                aspect: signal_flow::Aspect::Psyche,
-                topic: flow_ethos::Topic("flow".into()),
-                model: signal_flow::Model::Opus,
-            },
+            faculty: "flowPsycheOpus".fixture_faculty(),
             state: flow_ethos::State::Awake(flow_ethos::FlowId("908786".into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -139,15 +136,11 @@ impl NexusFixture {
 fn registered_working_codex_seat(
     fixture: &mut NexusFixture,
     client: &std::path::Path,
-) -> (signal_flow::Address, signal_flow::FlowNode) {
+) -> (signal_flow::Faculty, signal_flow::FlowNode) {
     use crate::store::RegistersFlowIdentity as _;
-    use signal_flow::{Address, Aspect, CallerIdentity, Model};
+    use signal_flow::{CallerIdentity, Model};
 
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("workingReceipt".into()),
-        model: Model::Sol,
-    };
+    let address = "workingReceiptMindSol".fixture_faculty();
     super::model::configure(fixture, &[(Model::Sol, "gpt-sol")]);
     fixture.nexus.codex_endpoints.edit().stable.client_path = client.to_owned();
     fixture.nexus.codex_endpoints.edit().timeout = std::time::Duration::from_millis(100);
@@ -159,7 +152,7 @@ fn registered_working_codex_seat(
             node.clone(),
             CallerIdentity {
                 flow_id: node.flow_id.clone(),
-                aspect: Aspect::Mind,
+                faculty: "callerMind".fixture_faculty(),
                 model_name: flow_ethos::ModelName("gpt-sol".into()),
             },
         )
@@ -171,9 +164,9 @@ fn registered_working_codex_seat(
 /// fixture Herdr's one working pane.
 fn awake_working_codex(
     fixture: &NexusFixture,
-    address: signal_flow::Address,
+    address: signal_flow::Faculty,
     node: signal_flow::FlowNode,
-) -> signal_flow::Address {
+) -> signal_flow::Faculty {
     use crate::generated::memory::{SeatActivity, SeatStanding};
     use crate::store::current_seat::RecordsCurrentSeats as _;
     use crate::store::metaflow::SeedsMetaflow as _;
@@ -188,7 +181,7 @@ fn awake_working_codex(
         )
         .expect("working Codex standing recorded");
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: flow_ethos::State::Awake(node.flow_id),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -208,7 +201,7 @@ fn awake_working_codex(
 fn working_codex_recipient(
     fixture: &mut NexusFixture,
     client: &std::path::Path,
-) -> signal_flow::Address {
+) -> signal_flow::Faculty {
     let (address, node) = registered_working_codex_seat(fixture, client);
     let signal_flow::HerdrRouteSelection::Available(route) = node.herdr_route_selection.clone()
     else {
@@ -229,7 +222,7 @@ fn working_codex_recipient(
 fn registered_working_codex_recipient(
     fixture: &mut NexusFixture,
     client: &std::path::Path,
-) -> signal_flow::Address {
+) -> signal_flow::Faculty {
     let (address, node) = registered_working_codex_seat(fixture, client);
     awake_working_codex(fixture, address, node)
 }
@@ -299,7 +292,6 @@ fn ordinary_send_to_working_codex(
 ) {
     use super::send_tool::{FakeAppServer, ReadsClientFrames as _, RunsFakeAppServer as _};
     use crate::delivery::body::{RendersPaneText as _, ShowsPaneText as _};
-    use crate::message_projection::ProjectsQueueEntry as _;
     use crate::sending::SendsRequests as _;
     use crate::store::metaflow::SleepsMetaflows as _;
     use crate::waking::{HoldsWakingMetaflows as _, SleepsAndWakesSeats as _};
@@ -319,7 +311,7 @@ fn ordinary_send_to_working_codex(
         .expect("test holds delivery until its native replies are staged");
     let answer = fixture.nexus.send_request(
         SendRequest {
-            address: address.clone(),
+            faculty: address.clone(),
             sendable_message: super::sendable_message(SignalMessage::MiddleAbrupt(Request::Order(
                 "receipt-backed working delivery".into(),
             ))),
@@ -337,16 +329,11 @@ fn ordinary_send_to_working_codex(
         .expect("recipient metaflow");
     let cohort = metaflow.queue.0;
     assert_eq!(cohort.len(), 1);
-    use crate::message_projection::{NameDirectory, ProjectsReading};
-    let visible_sender = cohort[0].visible_input(&address).visible_sender;
+    use crate::message_projection::{ProjectsReading, ReadsAsSender};
+    let message_sender = cohort[0].sent_by.message_sender();
     let text = meta_signal_flow::Message::MiddleAbrupt(meta_signal_flow::Letter {
-        visible_sender,
-        content: Content::Waking(
-            cohort
-                .iter()
-                .map(|entry| entry.reading(&NameDirectory(Vec::new())))
-                .collect(),
-        ),
+        message_sender,
+        content: Content::Waking(cohort.iter().map(|entry| entry.reading()).collect()),
     })
     .pane_text()
     .as_str()
@@ -365,13 +352,11 @@ fn ordinary_send_to_working_codex(
     drop(lease);
     fixture.nexus.wake_due(address.clone());
 
-    let Output::SendsObservedAtAddresses(observed) =
-        fixture.nexus.dispatch(Input::ObserveSends(None))
-    else {
+    let Output::SendsObserved(observed) = fixture.nexus.dispatch(Input::ObserveSends(None)) else {
         panic!("ordinary send outcome is observable")
     };
     let state = observed
-        .visible_delivery_snapshot_vector
+        .faculty_delivery_snapshot_vector
         .iter()
         .find(|snapshot| snapshot.request_id == accepted.request_id)
         .expect("admitted request has a durable outcome")
@@ -861,7 +846,6 @@ fn a_repeated_delivery_answers_its_outcome_and_types_nothing_more() {
 #[test]
 fn a_recorded_delivery_answers_while_refresh_custody_is_held_without_input() {
     use crate::waking::HoldsWakingMetaflows;
-    use signal_flow::{Address, Aspect, Model};
     let fixture = NexusFixture::new();
     let log = fixture.accept_pane_operations(
         vec![fixture.settled_agent()],
@@ -871,11 +855,7 @@ fn a_recorded_delivery_answers_while_refresh_custody_is_held_without_input() {
     fixture.at_secondary_refreshing_at(200_000);
     let first = fixture.deliver("refresh-receipt", middle_abrupt("only once"));
     assert!(matches!(first, MetaResponse::MessageTyped(_)));
-    let address = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Opus,
-    };
+    let address = "flowPsycheOpus".fixture_faculty();
     let lease = fixture
         .nexus
         .waking
@@ -1257,7 +1237,6 @@ fn a_deliver_into_a_flow_past_its_threshold_reaches_the_pane() {
 #[test]
 fn direct_delivery_is_refused_while_refresh_owns_address() {
     use crate::waking::HoldsWakingMetaflows;
-    use signal_flow::{Address, Aspect, Model};
     let fixture = NexusFixture::new();
     let log = fixture.accept_pane_operations(
         vec![fixture.settled_agent()],
@@ -1265,11 +1244,7 @@ fn direct_delivery_is_refused_while_refresh_owns_address() {
     );
     fixture.register_with(FlowLifecycle::Active);
     fixture.at_secondary_refreshing_at(200_000);
-    let address = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Opus,
-    };
+    let address = "flowPsycheOpus".fixture_faculty();
     let lease = fixture
         .nexus
         .waking
@@ -1328,11 +1303,7 @@ fn direct_delivery_custody_blocks_refresh_until_pane_input_finishes() {
         1,
     ));
 
-    let address = signal_flow::Address {
-        aspect: signal_flow::Aspect::Psyche,
-        topic: flow_ethos::Topic("flow".into()),
-        model: signal_flow::Model::Opus,
-    };
+    let address = "flowPsycheOpus".fixture_faculty();
     let (delivery, refresh) = std::thread::scope(|scope| {
         let delivery =
             scope.spawn(|| fixture.deliver("custody-race", middle_abrupt("custody race")));
@@ -1459,11 +1430,7 @@ fn public_direct_delivery_finishes_before_a_concurrent_existing_bind() {
                 fixture.nexus.dispatch_meta_serially(
                     MetaQuery::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                         flow_container: flow_container(&socket_for_thread),
-                        address: signal_flow::Address {
-                            aspect: signal_flow::Aspect::Mind,
-                            topic: flow_ethos::Topic("core".into()),
-                            model: signal_flow::Model::Sol,
-                        },
+                        faculty: binding_for_thread.faculty.clone(),
                         flow_binding: binding_for_thread,
                     }),
                     Some(adoption_resolver()),

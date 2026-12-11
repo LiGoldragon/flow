@@ -1,9 +1,9 @@
 ; What the override panel needs of the Flow Nexus: the seat an override
 ; acts on, the state that seat is in now, and Flow's Memory of overrides.
 ;
-; A Subject is what an override names, a flow or a permaflow's Address. Its
-; Seat is the flow and the Address it runs at: the flow named and the
-; Address whose flow it is or was, or the flow an Address is Awake as, else
+; A Subject is what an override names, a flow or a permaflow's faculty. Its
+; Seat is the flow and the faculty it runs at: the flow named and the
+; faculty whose flow it is or was, or the flow a faculty is Awake as, else
 ; the last flow of its Past. A Transitioned is one transition of one seat,
 ; what an override records with the cause Overridden. Holding is the
 ; panel's switch: Held since a moment, or Acting on its own.
@@ -22,7 +22,7 @@
 ; a live flow. HeedsOverrides is the Nexus's: whether it is held, which
 ; every act it takes on its own asks first, its clocks, its deliveries and
 ; its launches; the state a seat is in now: no harness, Asleep; else its
-; last transition's (transitions.ethos); else Acting; the seat a subject names, refused UnknownFlow or UnknownAddress
+; last transition's (transitions.ethos); else Acting; the seat a subject names, refused UnknownFlow or UnknownFaculty
 ; when there is none; and the override's transition recorded, the cause
 ; Overridden, the moment now: for a seat in the state the override puts it
 ; in, for the seat a subject names in the state it is in now (nothing when
@@ -51,14 +51,14 @@ Library
   :signal_flow:OrdinaryOutput.Output
   :meta_signal_flow:generated:signal:[ State RestartRecord MetaOutput.Output ]
   :flow_nexus:codex:[ CodexAdapter CodexAdapterUnavailable ]
-  :signal_flow:[ FlowId Address ] ]
+  :signal_flow:[ FlowId Faculty ] ]
 [ Subject.[ Named.FlowId                                    ; types: what an override names
-            Permaflow.Address ]
-  Seat.{ FlowId Address }                                   ;   a flow at its Address
+            Permaflow.Faculty ]
+  Seat.{ FlowId Faculty }                                   ;   a flow at its faculty
   Transitioned.{ Seat Transition }                          ;   one transition of one seat
   Holding.[ Held.Moment                                     ;   the panel's switch
             Acting ]
-  AddressLease.[ Wake Effect ]                              ; runtime lease's purpose
+  FacultyLease.[ Wake Effect ]                              ; runtime lease's purpose
   CodexThread.String                                        ;   a Codex thread, by its id
   TurnInterruption.[ Rested                                 ;   what became of a seat's running turn: none ran
                      Interrupted                            ;     its harness was told to stop it
@@ -66,7 +66,7 @@ Library
                      KeysRefused                            ;     Herdr refused the interrupt keys
                      AppServerRefused.String                ;     the Codex app-server was not reached, or refused, and why
                      StoreRefused.String ] ]                ;     Memory could not name the seat's harness, and why
-[ Addressed.[ address.[ Address ] ]
+[ NamesFaculty.[ faculty.[ Faculty ] ]
   ParkedLaunch.[ launch.[ ComposedLaunch ]
                  origin.[ Origin ]
                  attempt.[ LaunchAttempt ] ]
@@ -75,21 +75,21 @@ Library
                        transitions.[ Result<⟦ Flow ⟧ StoreError> ]
                        holding.[ Result<Holding StoreError> ]
                        switch.{ [ Holding ] [ Result<Boolean StoreError> ] }
-                       permaflow_held.{ [ Addressed ] [ Result<Boolean StoreError> ] }
-                       hold_permaflow.{ [ Addressed ] [ Result<Boolean StoreError> ] }
-                       release_permaflow.{ [ Addressed ] [ Result<Boolean StoreError> ] }
+                       permaflow_held.{ [ NamesFaculty ] [ Result<Boolean StoreError> ] }
+                       hold_permaflow.{ [ NamesFaculty ] [ Result<Boolean StoreError> ] }
+                       release_permaflow.{ [ NamesFaculty ] [ Result<Boolean StoreError> ] }
                        forget_flow.{ [ Transitioned ] [ Result<Boolean StoreError> ] }
                        seat.{ [ Subject ] [ Result<Option<Seat> StoreError> ] }
                        seats.[ Result<⟦ Seat ⟧ StoreError> ] ]
   HeedsOverrides.[ held.[ Boolean ]
-                   permaflow_held.{ [ Addressed ] [ Boolean ] }
+                   permaflow_held.{ [ NamesFaculty ] [ Boolean ] }
                    state_now.{ [ Seat ] [ Option<State> ] }
                    seat_named.{ [ Subject ] [ Result<Seat MetaOutput> ] }
                    record_override.{ [ Transitioned ] [ Result<Boolean MetaOutput> ] }
                    record_named.{ [ Subject ] [ Result<Boolean MetaOutput> ] }
                    record_every_seat.[ Result<Boolean MetaOutput> ] ]
-  SerializesPermaflowEffects.[ effect.{ [ Addressed ] [ WakingLease ] } ]
-  SerializesPermaflowHolds.[ establish_permaflow_hold.{ [ Addressed ] [ Result<Boolean StoreError> ] } ]
+  SerializesPermaflowEffects.[ effect.{ [ NamesFaculty ] [ WakingLease ] } ]
+  SerializesPermaflowHolds.[ establish_permaflow_hold.{ [ NamesFaculty ] [ Result<Boolean StoreError> ] } ]
   AdmitsPermaflowControl.[ machine_control.{ [ Subject ] [ Result<Option<WakingLease> MetaOutput> ] }
                           ordinary_control.{ [ Subject ] [ Result<Option<WakingLease> OrdinaryOutput> ] } ]
   ParksHeldLaunches.[ park_held_launch.{ [ ParkedLaunch ] [ Result<LaunchAttemptReservation StoreError> ] }
@@ -97,9 +97,9 @@ Library
                      marked_held_launch.{ [ HeldLaunch ] [ Result<Boolean StoreError> ] } ]
   RecoverableRestart.[ record.[ RestartRecord ] ]
   RecoversRecordedRestarts.[ recover_restart.{ [ RecoverableRestart ] [ Boolean ] } ]
-  ResumesPermaflowWork.[ resume_permaflow.{ [ Addressed ] [ Boolean ] } ]
-  ResumesPermaflowCleanup.[ resume_permaflow_cleanup.{ [ Addressed ] [ Boolean ] } ]
-  ResumesHeldLaunches.[ resume_held_launches.{ [ Addressed ] [ Boolean ] } ]
+  ResumesPermaflowWork.[ resume_permaflow.{ [ NamesFaculty ] [ Boolean ] } ]
+  ResumesPermaflowCleanup.[ resume_permaflow_cleanup.{ [ NamesFaculty ] [ Boolean ] } ]
+  ResumesHeldLaunches.[ resume_held_launches.{ [ NamesFaculty ] [ Boolean ] } ]
   ; An opened launch's pre-acknowledgement Codex intent is interrupted
   ; only while its outcome remains unsettled. Cleanup and responder
   ; selection ask this one classification.
@@ -120,7 +120,7 @@ Library
                  RecoversRecordedRestarts
                  InterruptsRunningTurns ]
   WakingMetaflows.[ SerializesPermaflowEffects ]
-  Address.[ Addressed ]
+  Faculty.[ NamesFaculty ]
   CodexAdapter.[ InterruptsCodexThreads ]
   Flow.[ DescribesOverrideTable ]
   StoredHold.[ DescribesOverrideTable ]

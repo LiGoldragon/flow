@@ -15,7 +15,7 @@ use sema_engine::{
 
 pub(super) const COMPACTION_TABLE_NAME: TableName = TableName::new("flow_nexus_compactions");
 pub(super) const COMPACTION_FAMILY: &str = "flow-nexus-compaction";
-pub(super) const COMPACTION_SCHEMA: &str = "flow-nexus-compaction-v2";
+pub(super) const COMPACTION_SCHEMA: &str = "flow-nexus-compaction-v3";
 
 impl EngineRecord for Compaction {
     fn record_key(&self) -> RecordKey {
@@ -25,7 +25,7 @@ impl EngineRecord for Compaction {
 
 impl MemoryDefinition for Compaction {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -124,7 +124,7 @@ mod tests {
         let compaction = Compaction {
             flow_id: flow_ethos::FlowId("5a4d0b".into()),
             boundary: crate::generated::memory::Boundary("b1".into()),
-            address_option: None,
+            faculty_option: None,
             investigation: Investigation::NotConfigured,
         };
         {

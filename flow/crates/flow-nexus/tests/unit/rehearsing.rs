@@ -11,8 +11,8 @@ use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use crate::title::TitlesFlow;
 use signal_flow::{
-    Address, Aspect, ComposedLaunch, FirstPromptPayload, HarnessFlagsRefusal, HarnessKind,
-    LaunchProfile, Model, Remembering, SystemPrompt, TargetReceiptRequest, ToolSet,
+    ComposedLaunch, Faculty, FirstPromptPayload, HarnessFlagsRefusal, HarnessKind, LaunchProfile,
+    Model, Remembering, SystemPrompt, TargetReceiptRequest, ToolSet,
 };
 
 trait RehearsalFixture {
@@ -36,11 +36,7 @@ impl RehearsalFixture for Fixture {
             )]),
             prompt_modules: signal_flow::PromptModules(vec![]),
             remembering: Remembering::Predecessors(signal_flow::RememberingDepth(0)),
-            address: Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("core".into()),
-                model: Model::Sol,
-            },
+            faculty: "coreMindSol".fixture_faculty(),
             model_name: flow_ethos::ModelName(model.into()),
             effort: signal_flow::Effort("medium".into()),
             flow_id_option: None,
@@ -86,7 +82,7 @@ impl RehearsalFixture for Fixture {
                 ClaudeCommandTitle::Native(
                     Self::launch(harness.clone())
                         .launch_profile
-                        .native_title(None, signal_flow::FlowId("abc123".into()))
+                        .native_title(signal_flow::FlowId("abc123".into()))
                         .unwrap(),
                 )
             }),
@@ -110,7 +106,7 @@ impl RehearsalFixture for Fixture {
                     format!("unix://{}", actual.codex_socket.as_ref().unwrap())
                 }
                 "<settings>" => actual.claude_settings.clone().unwrap(),
-                "<flow-id>" => "{ Mind core Sol abc123 }".into(),
+                "<flow-id>" => "{ Code CoreMindSol }".into(),
                 "<prompt-fd>" => actual.prompt_fd.clone().unwrap(),
                 "<claude-session>" => actual.claude_session.clone().unwrap(),
                 "<thread>" => actual.thread.clone().unwrap(),
@@ -228,15 +224,11 @@ fn shell_render_quotes_every_word_and_round_trips_through_posix_parsing() {
 #[test]
 fn production_rehearse_success_and_refusal_create_nothing() {
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("rehearseTest".into()),
-        model: Model::Sol,
-    };
+    let address = "rehearseTestFieldSol".fixture_faculty();
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        faculty: address.fixture_faculty(),
+        faculty: address.clone(),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
-        address: address.clone(),
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
         system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
@@ -265,7 +257,7 @@ fn production_rehearse_success_and_refusal_create_nothing() {
         }]),
         meta_signal_flow::ConfigurationChange::HarnessFlags(vec![
             meta_signal_flow::ConfigureHarnessFlags {
-                address: address.clone(),
+                faculty: address.clone(),
                 harness_flag_text: meta_signal_flow::HarnessFlagText(
                     "--literal 'Artifact*'".into(),
                 ),
@@ -275,7 +267,7 @@ fn production_rehearse_success_and_refusal_create_nothing() {
         fixture.nexus.store.configure_change(change).unwrap();
     }
     let request = signal_flow::LaunchRequest {
-        address: address.clone(),
+        faculty: address.clone(),
         remembering: Remembering::Predecessors(signal_flow::RememberingDepth(0)),
         instruction_prompt: signal_flow::InstructionPrompt("Rehearse only.".into()),
     };
@@ -373,7 +365,7 @@ fn production_rehearse_success_and_refusal_create_nothing() {
         .store
         .configure_change(meta_signal_flow::ConfigurationChange::HarnessFlags(vec![
             meta_signal_flow::ConfigureHarnessFlags {
-                address,
+                faculty: address,
                 harness_flag_text: meta_signal_flow::HarnessFlagText("'unfinished".into()),
             },
         ]))
@@ -485,7 +477,7 @@ fn all_model_efforts_render_once_and_harness_default_is_omitted() {
 /// as a running Nexus has it, and one declared address to rehearse.
 trait PlacesRehearsedSession {
     fn place_named_herdr(&self) -> signal_flow::HerdrSessionName;
-    fn declare_rehearsed(&self, address: &Address, native: &str);
+    fn declare_rehearsed(&self, faculty: &Faculty, model: Model, native: &str);
 }
 
 impl PlacesRehearsedSession for NexusFixture {
@@ -499,11 +491,11 @@ impl PlacesRehearsedSession for NexusFixture {
         session
     }
 
-    fn declare_rehearsed(&self, address: &Address, native: &str) {
+    fn declare_rehearsed(&self, faculty: &Faculty, model: Model, native: &str) {
         let declaration = meta_signal_flow::ConfigureMetaflow {
-            faculty: address.fixture_faculty(),
+            faculty: faculty.clone(),
+            model: model.clone(),
             effort: meta_signal_flow::Effort::Default,
-            address: address.clone(),
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,
             system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
@@ -526,7 +518,7 @@ impl PlacesRehearsedSession for NexusFixture {
         for change in [
             meta_signal_flow::ConfigurationChange::Metaflows(vec![declaration]),
             meta_signal_flow::ConfigurationChange::Models(vec![meta_signal_flow::ConfigureModel {
-                model: address.model.clone(),
+                model,
                 native: meta_signal_flow::Native(native.into()),
             }]),
         ] {
@@ -547,14 +539,10 @@ fn a_rehearsal_names_the_configured_herdr_session_under_a_named_herdr() {
         let fixture = NexusFixture::new();
         let session = fixture.place_named_herdr();
         assert_ne!(session.0, "<session>");
-        let address = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("rehearseNamed".into()),
-            model: model.clone(),
-        };
-        fixture.declare_rehearsed(&address, native);
+        let address = format!("rehearseNamedField{model:?}").fixture_faculty();
+        fixture.declare_rehearsed(&address, model.clone(), native);
         let request = signal_flow::LaunchRequest {
-            address,
+            faculty: address,
             remembering: Remembering::Predecessors(signal_flow::RememberingDepth(0)),
             instruction_prompt: signal_flow::InstructionPrompt("Rehearse only.".into()),
         };
@@ -578,15 +566,11 @@ fn a_rehearsal_names_the_configured_herdr_session_under_a_named_herdr() {
 #[test]
 fn a_configured_agent_start_wait_is_rendered_by_the_next_rehearsal() {
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("rehearseWait".into()),
-        model: Model::Sol,
-    };
+    let address = "rehearseWaitFieldSol".fixture_faculty();
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        faculty: address.fixture_faculty(),
+        faculty: address.clone(),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
-        address: address.clone(),
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
         system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
@@ -617,7 +601,7 @@ fn a_configured_agent_start_wait_is_rendered_by_the_next_rehearsal() {
         fixture.nexus.store.configure_change(change).unwrap();
     }
     let request = signal_flow::LaunchRequest {
-        address,
+        faculty: address,
         remembering: Remembering::Predecessors(signal_flow::RememberingDepth(0)),
         instruction_prompt: signal_flow::InstructionPrompt("Rehearse only.".into()),
     };

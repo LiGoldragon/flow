@@ -5,7 +5,7 @@
 ; memory versions; the store migration retires those and this file becomes
 ; the only message vocabulary.
 Library
-[ crate:[ FlowId Address DeliveryId Delivery ] ] ; imports, old form: the installed ethos-zero refuses the colon form :flow:ethos:[ ... ]
+[ crate:[ FlowId Faculty DeliveryId Delivery ] ] ; imports, old form: the installed ethos-zero refuses the colon form :flow:ethos:[ ... ]
 [ ; Minutes is a whole number of minutes; the wire carries a bare Integer.
   ; The Nexus owns the rule at admission: above zero, and a deadline that
   ; fits the clock, else it answers MinutesRefused. Ethos has no syntax for
@@ -13,13 +13,13 @@ Library
   Minutes.Integer
   ; One statement of the living's: what it was about, and his words whole.
   Said.{ Context.String Verbatim.String }
-  ; Who sent. Flow is the flow that held the Address when the message was
+  ; Who sent. Flow is the flow that held the faculty when the message was
   ; admitted, its FlowId resolved by Flow from the calling process, never
   ; supplied by a caller. Living is the living psyche. Notification is
   ; Flow itself speaking: a reminder, a landing's order, a compaction's
   ; investigation.
   ; Captured at admission, never rewritten by refresh or delivery.
-  Sender.[ Flow.{ Address FlowId }
+  Sender.[ Flow.{ Faculty FlowId }
            Living
            Notification ]
   ; The closed set of request kinds. An Order carries the Minutes after
@@ -58,7 +58,7 @@ Library
                QueueEvidence
                CurrentLogicalDelivery
                LogicalDeliveryEvent
-               AddressHoldV3
+               FacultyHoldV3
                SendOutcome ] ]
 [] ; no kinds
 [] ; no associations

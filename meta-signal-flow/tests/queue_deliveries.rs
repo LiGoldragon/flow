@@ -2,7 +2,7 @@
 //! metaflow's queue. The expected texts are written out here, not computed
 //! through the codec.
 
-use flow_ethos::{Address, Aspect, Model, Topic};
+use flow_ethos::{Domain, Faculty, MessageSender, Role};
 use meta_signal_flow::{
     AbsenceProof, Input, Output, ProcessId, ProcessIdentity, ProcessStartToken, ProcessUserId,
     QueueAttemptId, QueueDeliveriesRead_Data, QueueDeliveryResolution, QueueDeliveryResolved_Data,
@@ -11,13 +11,12 @@ use meta_signal_flow::{
     VisibleQueueDeliveryStanding, VisibleQueueEvidence, VisibleQueueEvidence_Legacy_Data,
     VisibleQueueResolutionRecord, VisibleResolveQueueDeliveryRejected,
 };
-use signal_flow::{HarnessKind, NativeSessionId, VisibleRequest, VisibleSender};
+use signal_flow::{HarnessKind, NativeSessionId, VisibleRequest};
 
-fn address() -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: Topic("flow".to_string()),
-        model: Model::Sol,
+fn faculty() -> Faculty {
+    Faculty {
+        role: Role::Code,
+        domain: Domain::System,
     }
 }
 
@@ -26,10 +25,9 @@ fn delivery(standing: VisibleQueueDeliveryStanding) -> VisibleQueueDelivery {
         native_session_id: NativeSessionId("s1".to_string()),
         harness_kind: HarnessKind::Claude,
         visible_queue_evidence: VisibleQueueEvidence::Legacy(VisibleQueueEvidence_Legacy_Data {
-            visible_sender: VisibleSender::Sender(Address {
-                aspect: Aspect::Psyche,
-                topic: Topic("core".to_string()),
-                model: Model::Opus,
+            message_sender: MessageSender::Named(Faculty {
+                role: Role::Direction,
+                domain: Domain::System,
             }),
             visible_request: VisibleRequest::Order("go".into()),
         }),
@@ -39,7 +37,7 @@ fn delivery(standing: VisibleQueueDeliveryStanding) -> VisibleQueueDelivery {
 
 fn read() -> Output {
     Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-        address: address(),
+        faculty: faculty(),
         visible_queue_delivery_vector: vec![
             delivery(VisibleQueueDeliveryStanding::Prepared),
             delivery(VisibleQueueDeliveryStanding::Uncertain(None)),
@@ -58,7 +56,7 @@ fn read() -> Output {
 fn read_queue_deliveries_round_trips_as_an_archive() {
     for reply in [
         read(),
-        Output::ReadQueueDeliveriesRejected(ReadQueueDeliveriesRejected_Data::UnknownAddress),
+        Output::ReadQueueDeliveriesRejected(ReadQueueDeliveriesRejected_Data::UnknownFaculty),
         Output::ReadQueueDeliveriesRejected(ReadQueueDeliveriesRejected_Data::StoreRefused),
     ] {
         let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&reply).unwrap();
@@ -67,7 +65,7 @@ fn read_queue_deliveries_round_trips_as_an_archive() {
             reply
         );
     }
-    let query = Input::ReadQueueDeliveries(address());
+    let query = Input::ReadQueueDeliveries(faculty());
     let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&query).unwrap();
     assert_eq!(
         rkyv::from_bytes::<Input, rkyv::rancor::Error>(&archive).unwrap(),
@@ -111,7 +109,7 @@ fn resolve_queue_delivery_round_trips_as_an_archive() {
     }
     let replies = [
         Output::QueueDeliveryResolved(QueueDeliveryResolved_Data {
-            address: address(),
+            faculty: faculty(),
             visible_queue_delivery_resolution: VisibleQueueDeliveryResolution {
                 queue_resolution_outcome: QueueResolutionOutcome::Absent,
                 queue_resolution_reason: QueueResolutionReason("seen in the pane".to_string()),
@@ -123,7 +121,7 @@ fn resolve_queue_delivery_round_trips_as_an_archive() {
         Output::ResolveQueueDeliveryRejected(VisibleResolveQueueDeliveryRejected::EmptyReason),
         Output::ResolveQueueDeliveryRejected(VisibleResolveQueueDeliveryRejected::StoreRefused),
         Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-            address: address(),
+            faculty: faculty(),
             visible_queue_delivery_vector: vec![delivery(VisibleQueueDeliveryStanding::Resolved(
                 record(),
             ))],
@@ -156,18 +154,18 @@ mod datom {
     #[test]
     fn read_queue_deliveries_has_concrete_datoms() {
         assert_eq!(
-            Potential::<Input>::from("ReadQueueDeliveries.{ Mind flow Sol }")
+            Potential::<Input>::from("ReadQueueDeliveries.{ Code System }")
                 .actualize(&mut budget())
                 .unwrap(),
-            Input::ReadQueueDeliveries(address())
+            Input::ReadQueueDeliveries(faculty())
         );
         let one = Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-            address: address(),
+            faculty: faculty(),
             visible_queue_delivery_vector: vec![delivery(VisibleQueueDeliveryStanding::Uncertain(
                 Some(Undecided::PendingInHarness),
             ))],
         });
-        let text = "QueueDeliveriesRead.{ { Mind flow Sol } [ { s1 Claude Legacy.{ Sender.{ Psyche core Opus } Order.go } Uncertain.Some.PendingInHarness } ] }";
+        let text = "QueueDeliveriesRead.{ { Code System } [ { s1 Claude Legacy.{ { Direction System } Order.go } Uncertain.Some.PendingInHarness } ] }";
         assert_eq!(one.datomize(vec![]).protosize().compact(), text);
         assert_eq!(
             Potential::<Output>::from(text)
@@ -176,11 +174,11 @@ mod datom {
             one
         );
         assert_eq!(
-            Output::ReadQueueDeliveriesRejected(ReadQueueDeliveriesRejected_Data::UnknownAddress)
+            Output::ReadQueueDeliveriesRejected(ReadQueueDeliveriesRejected_Data::UnknownFaculty)
                 .datomize(vec![])
                 .protosize()
                 .compact(),
-            "ReadQueueDeliveriesRejected.UnknownAddress"
+            "ReadQueueDeliveriesRejected.UnknownFaculty"
         );
     }
 
@@ -196,12 +194,12 @@ mod datom {
             query
         );
         let one = Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-            address: address(),
+            faculty: faculty(),
             visible_queue_delivery_vector: vec![delivery(VisibleQueueDeliveryStanding::Resolved(
                 record(),
             ))],
         });
-        let text = "QueueDeliveriesRead.{ { Mind flow Sol } [ { s1 Claude Legacy.{ Sender.{ Psyche core Opus } Order.go } Resolved.{ Absent { 7 1001 99 } «seen in the pane» 1790000000 } } ] }";
+        let text = "QueueDeliveriesRead.{ { Code System } [ { s1 Claude Legacy.{ { Direction System } Order.go } Resolved.{ Absent { 7 1001 99 } «seen in the pane» 1790000000 } } ] }";
         assert_eq!(one.datomize(vec![]).protosize().compact(), text);
         assert_eq!(
             Potential::<Output>::from(text)

@@ -3320,8 +3320,8 @@ pub(crate) mod tests {
     use crate::live::HoldsLiveValue;
     use crate::title::TitlesFlow;
     use signal_flow::{
-        Aspect, ComposedLaunch, Effort, FirstPromptPayload, HarnessKind, HerdrPaneBinding,
-        LaunchProfile, ModelName, NativeLaunchBinding, NativeLaunchFailure, NativeTargetReceipt,
+        ComposedLaunch, Effort, FirstPromptPayload, HarnessKind, HerdrPaneBinding, LaunchProfile,
+        ModelName, NativeLaunchBinding, NativeLaunchFailure, NativeTargetReceipt,
         NativeTranscriptBoundary, PromptDeliveryIntent, PromptDeliveryResult, PromptPart,
         RegistrationAcknowledgement, SystemPrompt, TargetReceiptRequest,
     };
@@ -3330,7 +3330,7 @@ pub(crate) mod tests {
     use std::os::unix::net::UnixListener;
     use std::path::Path;
 
-    const SYSTEM_TEXT: &str = "Metaflow: { Field flow Sol }\nModel: model-current\nEffort: high\nFlow ID: pending\nNative binding: pending\nfixture system prompt";
+    const SYSTEM_TEXT: &str = "Metaflow: { Code System }\nModel: model-current\nEffort: high\nFlow ID: pending\nNative binding: pending\nfixture system prompt";
 
     fn digest(text: &str) -> String {
         format!(
@@ -3353,10 +3353,9 @@ pub(crate) mod tests {
                 prompt_modules: signal_flow::PromptModules(vec![signal_flow::ModuleIdentity(
                     "knowledge:main-flow:0".into(),
                 )]),
-                address: signal_flow::Address {
-                    aspect: Aspect::Field,
-                    topic: flow_ethos::Topic("flow".into()),
-                    model: signal_flow::Model::Sol,
+                faculty: signal_flow::Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: flow_ethos::Domain::System,
                 },
                 model_name: ModelName("model-current".into()),
                 effort: Effort("high".into()),
@@ -3763,7 +3762,7 @@ printf '%s\n' "$alias"
             claude_title: Some(ClaudeCommandTitle::Native(
                 launch(HarnessKind::Claude)
                     .launch_profile
-                    .native_title(None, signal_flow::FlowId("123456".into()))
+                    .native_title(signal_flow::FlowId("123456".into()))
                     .unwrap(),
             )),
             prompt_fd: Some("/proc/1/fd/3".into()),
@@ -4512,10 +4511,10 @@ esac
         // session name; no other name is given.
         let title = launch
             .launch_profile
-            .native_title(None, signal_flow::FlowId("123456".into()))
+            .native_title(signal_flow::FlowId("123456".into()))
             .expect("a title");
         let title = title.text().to_owned();
-        assert_eq!(title, "{ Field flow Sol 123456 }");
+        assert_eq!(title, "{ Code System }");
         let session = adapter
             .reserved_native_session_id(&launch)
             .expect("a Claude launch chooses its session");
@@ -5456,7 +5455,7 @@ esac
     /// Only the element rebuilt from the part, byte for byte, is read.
     #[test]
     fn only_a_paste_element_rebuilt_exactly_from_the_part_is_read() {
-        let part = "Address.{ A }\nOrder: STARTUP_READY";
+        let part = "Faculty.{ A }\nOrder: STARTUP_READY";
         let hash = digest(part);
         let element = |opening: &str, closing: &str| {
             format!(
@@ -5914,8 +5913,7 @@ esac
     #[test]
     fn claude_is_named_at_launch_and_its_title_read_back() {
         let mut launch = launch(HarnessKind::Claude);
-        launch.launch_profile.address.aspect = Aspect::Psyche;
-        launch.launch_profile.address.model = signal_flow::Model::Opus;
+        launch.launch_profile.faculty.role = flow_ethos::Role::Design;
         launch.launch_profile.model_name = ModelName("claude-fable-5-1".into());
         launch.leave_outs = signal_flow::LeaveOuts(vec![signal_flow::LeaveOut(
             flow_ethos::FeatureName("SkillTool".to_string()),
@@ -5928,7 +5926,7 @@ esac
         adapter
             .start_native_harness(&launch, &pane, Some("123456"))
             .expect("started without prompt");
-        let expected = "{ Psyche flow Opus 123456 }";
+        let expected = "{ Design System }";
         let calls = fs::read_to_string(root.path().join("calls")).unwrap();
         let start = calls
             .lines()
@@ -5978,13 +5976,13 @@ esac
     #[test]
     fn claude_title_readback_that_differs_refuses_before_the_label() {
         let mut launch = launch(HarnessKind::Claude);
-        launch.launch_profile.address.aspect = Aspect::Psyche;
+        launch.launch_profile.faculty.role = flow_ethos::Role::Design;
         launch.launch_profile.model_name = ModelName("claude-fable-5-1".into());
         let (root, adapter, _, pane) = reserved_claude(&launch);
         // The session shows a title another Flow left behind.
         fs::write(
             root.path().join("native-title-override"),
-            "Psyche Opus b87854",
+            "Design Other b87854",
         )
         .unwrap();
         adapter
@@ -6019,7 +6017,7 @@ esac
         let title = adapter
             .title_native_flow(&launch, &binding)
             .expect("no record yet contradicts the terminal title");
-        assert_eq!(title.text().to_owned(), "{ Field flow Sol 123456 }");
+        assert_eq!(title.text().to_owned(), "{ Code System }");
 
         let (root, adapter, _, pane) = reserved_claude(&launch);
         fs::write(
@@ -6112,27 +6110,17 @@ esac
         assert!(!calls.contains("agent start"), "{calls}");
     }
 
-    /// A flow at a faculty's Address is titled by the faculty's name, read
-    /// from the directory as the launch is titled: the chat is named with it
-    /// and the pane is labelled with it.
+    /// A flow of a faculty is titled by the faculty's name: the chat is
+    /// named with it and the pane is labelled with it.
     #[test]
     fn a_faculty_flow_is_titled_by_its_role_and_domain_on_the_chat_and_the_pane() {
-        use crate::herdr::ConfiguresHerdrCli;
-        use crate::title::NamesFacultyAt;
         use datom_codec::OpenEnum;
-        struct OneFaculty(flow_ethos::Faculty);
-        impl NamesFacultyAt for OneFaculty {
-            fn faculty_at(&self, _: &signal_flow::Address) -> Option<flow_ethos::Faculty> {
-                Some(self.0.clone())
-            }
-        }
-        let launch = launch(HarnessKind::Claude);
-        let (root, adapter, _, pane) = reserved_claude(&launch);
-        let faculty = flow_ethos::Faculty {
+        let mut launch = launch(HarnessKind::Claude);
+        launch.launch_profile.faculty = flow_ethos::Faculty {
             role: flow_ethos::Role::named("Design", ()).unwrap(),
             domain: flow_ethos::Domain::named("NexusOne", ()).unwrap(),
         };
-        let adapter = adapter.with_faculty_names(std::sync::Arc::new(OneFaculty(faculty)));
+        let (root, adapter, _, pane) = reserved_claude(&launch);
         adapter
             .start_native_harness(&launch, &pane, Some("123456"))
             .unwrap();
@@ -6154,10 +6142,9 @@ esac
     }
 
     #[test]
-    fn a_model_alias_is_titled_from_the_address() {
+    fn a_model_alias_is_titled_from_the_faculty() {
         let mut launch = launch(HarnessKind::Claude);
         launch.launch_profile.model_name = ModelName("haiku".into());
-        launch.launch_profile.address.model = signal_flow::Model::Haiku;
         let (root, adapter, _, pane) = reserved_claude(&launch);
         adapter
             .start_native_harness(&launch, &pane, Some("123456"))
@@ -6168,7 +6155,7 @@ esac
         let title = adapter
             .title_native_flow(&launch, &binding)
             .expect("an alias model is titled");
-        assert_eq!(title.text().to_owned(), "{ Field flow Haiku 123456 }");
+        assert_eq!(title.text().to_owned(), "{ Code System }");
         assert_eq!(
             fs::read_to_string(root.path().join("pane-label"))
                 .unwrap()
@@ -6378,7 +6365,7 @@ esac
             "1234567812344abc8def123456789abc",
             &agent_name,
         );
-        let expected = "{ Field flow Sol 123456 }";
+        let expected = "{ Code System }";
         let frame = |json: &str| {
             let mut bytes = vec![0x81, json.len() as u8];
             bytes.extend_from_slice(json.as_bytes());
@@ -6438,8 +6425,9 @@ esac
     /// title it was given.
     fn titled_launch(kind: HarnessKind, alias: &str) -> (tempfile::TempDir, String, String) {
         use crate::herdr::reservation::{ChoosesNativeSession, ReservesFlowIdentity};
+        use flow_ethos::OpenEnum as _;
         let mut launch = launch(kind.clone());
-        launch.launch_profile.address.topic = flow_ethos::Topic("flowNexus2".into());
+        launch.launch_profile.faculty.domain = flow_ethos::Domain::named("NexusTwo", ()).unwrap();
         let agent_name = launch.launch_agent_name();
         let title = match kind {
             HarnessKind::Claude => {
@@ -6470,7 +6458,7 @@ esac
                 launch.launch_profile.model_name = ModelName("gpt-6-astra".into());
                 launch
                     .launch_profile
-                    .native_title(None, signal_flow::FlowId(alias.into()))
+                    .native_title(signal_flow::FlowId(alias.into()))
                     .unwrap()
             }
         };
@@ -6545,7 +6533,7 @@ esac
     fn both_harnesses_label_the_workspace_with_the_title_and_never_the_agent_name() {
         for kind in [HarnessKind::Claude, HarnessKind::Codex] {
             let (root, agent_name, title) = titled_launch(kind.clone(), "aa034fb");
-            assert_eq!(title, "{ Field flowNexus2 Sol aa034fb }", "{kind:?}");
+            assert_eq!(title, "{ Code NexusTwo }", "{kind:?}");
             for label in visible_labels(&root) {
                 assert_eq!(label, title, "{kind:?}");
                 assert!(!label.contains(&agent_name), "{kind:?}");
@@ -6594,20 +6582,20 @@ esac
     }
 
     #[test]
-    fn two_flows_of_one_seat_get_distinct_workspace_labels() {
+    fn two_flows_of_one_faculty_share_one_workspace_label() {
         for kind in [HarnessKind::Claude, HarnessKind::Codex] {
             let (first_root, first_agent, first) = titled_launch(kind.clone(), "123456");
             let (second_root, _, second) = titled_launch(kind.clone(), "abcdef");
-            assert_eq!(first, "{ Field flowNexus2 Sol 123456 }");
-            assert_eq!(second, "{ Field flowNexus2 Sol abcdef }");
+            assert_eq!(first, "{ Code NexusTwo }");
+            assert_eq!(second, "{ Code NexusTwo }");
             let first_labels = visible_labels(&first_root);
             let second_labels = visible_labels(&second_root);
             for (one, other) in first_labels.iter().zip(second_labels.iter()) {
-                assert_ne!(one, other, "{kind:?}");
+                assert_eq!(one, other, "{kind:?}");
             }
             assert_eq!(first_labels[0], first);
             assert_eq!(second_labels[0], second);
-            // One seat, one internal agent name: only the title tells them apart.
+            // One faculty, one title: the internal agent name is never shown.
             assert!(!first_labels.concat().contains(&first_agent));
         }
     }

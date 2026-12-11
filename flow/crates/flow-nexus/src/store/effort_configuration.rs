@@ -11,7 +11,7 @@ use sema_engine::{
     Assertion, Engine, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan,
     RecordKey, SchemaHash, TableDescriptor, TableName, TableReference,
 };
-use signal_flow::{Address, Model};
+use signal_flow::{Faculty, Model};
 
 pub(crate) const TABLE: &str = "flow_nexus_model_effort";
 pub(crate) const FAMILY: &str = "flow-nexus-model-effort";
@@ -157,20 +157,20 @@ declares_model_efforts! {
 
 pub(crate) trait ReadsEffort {
     /// The effort of the faculty's next fresh thread, on its next model.
-    fn configured_effort(&self, address: &Address) -> Result<String, StoreError>;
-    /// The effort a thread at `address` running `model` takes: the
+    fn configured_effort(&self, faculty: &Faculty) -> Result<String, StoreError>;
+    /// The effort a thread at `faculty` running `model` takes: the
     /// declared one where it is that model's, else that model's own.
-    fn effort_of_model(&self, address: &Address, model: &Model) -> Result<String, StoreError>;
+    fn effort_of_model(&self, faculty: &Faculty, model: &Model) -> Result<String, StoreError>;
 }
 impl ReadsEffort for FlowStore {
-    fn configured_effort(&self, address: &Address) -> Result<String, StoreError> {
+    fn configured_effort(&self, faculty: &Faculty) -> Result<String, StoreError> {
         use super::faculties::ReadsFaculties;
-        self.effort_of_model(address, &self.next_model(address)?)
+        self.effort_of_model(faculty, &self.next_model(faculty)?)
     }
 
-    fn effort_of_model(&self, address: &Address, model: &Model) -> Result<String, StoreError> {
+    fn effort_of_model(&self, faculty: &Faculty, model: &Model) -> Result<String, StoreError> {
         let declared = self
-            .metaflow_declaration(address)?
+            .metaflow_declaration(faculty)?
             .map(|value| value.effort)
             .unwrap_or(Effort::Default);
         let effort = match declared {

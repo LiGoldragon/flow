@@ -134,7 +134,7 @@ pub enum ThresholdStanding {
     /// At or past the threshold: it is given no new message and is
     /// replaced as it goes idle.
     Past { context: i64, refresh: i64 },
-    /// At or past the threshold, its Address protected: it is handed its
+    /// At or past the threshold, its Faculty protected: it is handed its
     /// messages and never refreshed for it, and a Compact of it is refused
     /// as below the threshold.
     Protected { context: i64, refresh: i64 },
@@ -179,7 +179,7 @@ impl JudgesThreshold for FlowStore {
             use super::metaflow::SleepsMetaflows;
             let qualified = if middle {
                 match self.metaflow_awake_as(flow_id)? {
-                    Some(metaflow) => self.handover_memory(&metaflow.address)?.is_some_and(|row| {
+                    Some(metaflow) => self.handover_memory(&metaflow.faculty)?.is_some_and(|row| {
                         row.flow_id_option.as_ref().map(|id| id.0.as_str()) == Some(flow_id)
                             && matches!(row.touch_option, Some(signal_flow::Touch::Known(touch))
                                 if touch.flow_id.0 == flow_id && touch.tokens.0 >= refresh)
@@ -192,7 +192,7 @@ impl JudgesThreshold for FlowStore {
             use crate::protecting::ProtectsFlows;
             return Ok(if !(emergency || qualified) {
                 ThresholdStanding::Below { context, refresh }
-            } else if self.protected_address(flow_id)?.is_some() {
+            } else if self.protected_faculty(flow_id)?.is_some() {
                 ThresholdStanding::Protected { context, refresh }
             } else {
                 ThresholdStanding::Past { context, refresh }
@@ -215,7 +215,7 @@ impl JudgesThreshold for FlowStore {
                 context,
                 refresh: refresh.0,
             }
-        } else if self.protected_address(flow_id)?.is_some() {
+        } else if self.protected_faculty(flow_id)?.is_some() {
             ThresholdStanding::Protected {
                 context,
                 refresh: refresh.0,

@@ -73,9 +73,7 @@ impl RendersNativeContent for signal_flow::Request {
                 flow_ethos::ResultPayload::Historical(text) => text.clone(),
             },
             signal_flow::Request::Reminder(reminder) => reminder.string.clone(),
-            signal_flow::Request::Task(task) => {
-                format!("Task, {} minutes:\n{}", task.minutes.0, task.string)
-            }
+            signal_flow::Request::Task(task) => format!("Task:\n{task}"),
             signal_flow::Request::Done(done) => match done {
                 flow_ethos::DonePayload::Answered(done) => format!("Done:\n{}", done.string),
                 flow_ethos::DonePayload::Historical(done) => format!("Done:\n{}", done.string),
@@ -107,9 +105,7 @@ impl RendersNativeContent for signal_flow::VisibleRequest {
                 signal_flow::VisibleResultPayload::Answered(result) => result.string.clone(),
                 signal_flow::VisibleResultPayload::Historical(text) => text.clone(),
             },
-            signal_flow::VisibleRequest::Task(task) => {
-                format!("Task, {} minutes:\n{}", task.minutes.0, task.string)
-            }
+            signal_flow::VisibleRequest::Task(task) => format!("Task:\n{task}"),
             signal_flow::VisibleRequest::Done(done) => match done {
                 signal_flow::VisibleDonePayload::Answered(done) => {
                     format!("Done:\n{}", done.string)
@@ -134,35 +130,10 @@ impl RendersNativeContent for signal_flow::Reading {
             Reading::Result(value) => value.string.clone(),
             Reading::Done(value) => value.string.clone(),
             Reading::Reminder(value) => value.string.clone(),
-            Reading::Task(value) => format!("Task, {} minutes:\n{}", value.minutes.0, value.string),
+            Reading::Task(value) => format!("Task:\n{}", value.string),
             Reading::Living(value) => LivingWords(&value.context, &value.verbatim).text(),
             Reading::PriorResult(value) => value.string.clone(),
             Reading::PriorDone(value) => value.string.clone(),
-        }
-    }
-}
-
-impl RendersNativeContent for signal_flow::DeliveredMessage {
-    fn native_content(&self) -> String {
-        match self {
-            signal_flow::DeliveredMessage::HardAbrupt(request)
-            | signal_flow::DeliveredMessage::MiddleAbrupt(request)
-            | signal_flow::DeliveredMessage::Soft(request) => match request {
-                signal_flow::DeliveredRequest::Order(value) => value.string.clone(),
-                signal_flow::DeliveredRequest::Question(value) => value.string.clone(),
-                signal_flow::DeliveredRequest::Notice(value) => value.string.clone(),
-                signal_flow::DeliveredRequest::Result(value) => value.string.clone(),
-                signal_flow::DeliveredRequest::Done(value) => value.string.clone(),
-                signal_flow::DeliveredRequest::Reminder(value) => value.string.clone(),
-                signal_flow::DeliveredRequest::Task(value) => {
-                    format!("Task, {} minutes:\n{}", value.minutes.0, value.string)
-                }
-                signal_flow::DeliveredRequest::Living(value) => {
-                    LivingWords(&value.context, &value.verbatim).text()
-                }
-                signal_flow::DeliveredRequest::PriorResult(value)
-                | signal_flow::DeliveredRequest::PriorDone(value) => value.clone(),
-            },
         }
     }
 }
@@ -183,7 +154,7 @@ impl RendersPaneText for Message {
                     _ => readings.datomize(Vec::new()).protosize().compact(),
                 },
                 // No priority is shown: the head decides only how hard it arrives.
-                _ => self.letter().datomize(Vec::new()).protosize().compact(),
+                _ => self.letter().headed().protosize().compact(),
             },
         }
     }
@@ -194,6 +165,26 @@ impl RendersPaneText for Message {
                 letter
             }
         }
+    }
+}
+
+/// A letter as its reader reads it. A letter of the Nexus itself is headed
+/// Notification, the message contract's name for Flow itself speaking;
+/// every other sender is written as the wire writes it.
+trait HeadsLetter {
+    fn headed(&self) -> datom_codec::Datom;
+}
+
+impl HeadsLetter for Letter {
+    fn headed(&self) -> datom_codec::Datom {
+        let mut datom = self.datomize(Vec::new());
+        if matches!(self.message_sender, flow_ethos::MessageSender::Flow)
+            && let datom_codec::Form::Struct(fields) = &mut datom.form
+            && let Some(head) = fields.first_mut()
+        {
+            *head = flow_ethos::message::Sender::Notification.datomize(head.path.clone());
+        }
+        datom
     }
 }
 
@@ -338,14 +329,14 @@ mod tests {
     use super::{RecognizesLetter, RendersPaneText, VetsBody};
     use crate::composition::RendersQueuedWork;
     use crate::delivery::body::ShowsPaneText;
-    use crate::message_projection::{NameDirectory, ProjectsReading};
+    use crate::message_projection::ProjectsReading;
     use crate::store::delivery::DefaultsHarnessProfile;
     use meta_signal_flow::{BodyRefusal, Content, Letter, Living_Data, Message};
     use signal_flow::HarnessKind;
 
     fn soft(text: &str) -> Message {
         Message::Soft(Letter {
-            visible_sender: signal_flow::VisibleSender::Notification,
+            message_sender: signal_flow::MessageSender::Flow,
             content: Content::Text(text.into()),
         })
     }
@@ -363,7 +354,7 @@ mod tests {
             "{ Notification Text.«Stage 1 is deployed; run the tier tests.» }"
         );
         let hard = Message::HardAbrupt(Letter {
-            visible_sender: signal_flow::VisibleSender::Notification,
+            message_sender: signal_flow::MessageSender::Flow,
             content: Content::Text("/compact".into()),
         });
         assert!(
@@ -405,20 +396,14 @@ mod tests {
         let text = "keep «quotes» and { braces }\nand preserve the second line";
         let input = signal_flow::NativeInput {
             delivery_id: flow_ethos::DeliveryId(1),
-            sent_by: signal_flow::SentBy::Sender(signal_flow::Address {
-                aspect: signal_flow::Aspect::Psyche,
-                topic: flow_ethos::Topic("flow".into()),
-                model: signal_flow::Model::Opus,
+            sent_by: signal_flow::SentBy::Sender(signal_flow::Faculty {
+                role: flow_ethos::Role::Design,
+                domain: flow_ethos::Domain::System,
             }),
-            message: signal_flow::Message::HardAbrupt(signal_flow::Request::Task(
-                flow_ethos::AnswerableTask {
-                    minutes: flow_ethos::Minutes(40),
-                    string: text.into(),
-                },
-            )),
+            message: signal_flow::Message::HardAbrupt(signal_flow::Request::Task(text.into())),
         };
         let message = Message::HardAbrupt(Letter {
-            visible_sender: signal_flow::VisibleSender::Notification,
+            message_sender: signal_flow::MessageSender::Flow,
             content: Content::Waking(vec![
                 signal_flow::QueueEntry {
                     delivery_id: input.delivery_id,
@@ -427,14 +412,14 @@ mod tests {
                     delivery: flow_ethos::Delivery::Wake,
                     message: input.message.clone(),
                 }
-                .reading(&NameDirectory(Vec::new())),
+                .reading(),
             ]),
         });
         let typed = message.pane_text();
         assert!(
             typed
                 .as_str()
-                .starts_with("Task.{ { Psyche flow Opus } test 40 «keep "),
+                .starts_with("Task.{ { Design System } test «keep "),
             "{}",
             typed.as_str()
         );
@@ -466,11 +451,11 @@ mod tests {
         });
         let readings = entries
             .iter()
-            .map(|entry| entry.reading(&NameDirectory(Vec::new())))
+            .map(|entry| entry.reading())
             .collect::<Vec<_>>();
         let cohort = readings.prompt_text();
         assert!(
-            cohort.starts_with("[ Task.{ { Psyche flow Opus } test 40 "),
+            cohort.starts_with("[ Task.{ { Design System } test «keep "),
             "{cohort}"
         );
         assert!(cohort.ends_with(" Notice.{ Flow test n } ]"), "{cohort}");
@@ -486,7 +471,7 @@ mod tests {
     fn native_content_commands_and_control_keys_are_still_refused() {
         let native = |text: &str| {
             Message::HardAbrupt(Letter {
-                visible_sender: signal_flow::VisibleSender::Notification,
+                message_sender: signal_flow::MessageSender::Flow,
                 content: Content::Waking(vec![
                     signal_flow::QueueEntry {
                         delivery_id: flow_ethos::DeliveryId(101),
@@ -497,7 +482,7 @@ mod tests {
                             text.into(),
                         )),
                     }
-                    .reading(&NameDirectory(Vec::new())),
+                    .reading(),
                 ]),
             })
         };
@@ -586,7 +571,7 @@ mod tests {
             Some(BodyRefusal::EmptyBody)
         );
         let relay = Message::MiddleAbrupt(Letter {
-            visible_sender: signal_flow::VisibleSender::Notification,
+            message_sender: signal_flow::MessageSender::Flow,
             content: Content::Living(Living_Data {
                 context: flow_ethos::Context("context".into()),
                 verbatim: flow_ethos::Verbatim(" ".into()),

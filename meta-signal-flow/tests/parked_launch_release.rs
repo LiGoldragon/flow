@@ -1,15 +1,14 @@
 //! Operator intent and its exact launch identities survive the wire.
-use flow_ethos::{Address, Aspect, Model, Topic};
+use flow_ethos::{Domain, Faculty, Role};
 use meta_signal_flow::{
     Input, Output, ParkedLaunchDisposition, ParkedLaunchRelease, ParkedLaunchReleaseRejected_Data,
 };
 use signal_flow::LaunchRequestId;
 
-fn address() -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: Topic("flow".into()),
-        model: Model::Sol,
+fn faculty() -> Faculty {
+    Faculty {
+        role: Role::Code,
+        domain: Domain::System,
     }
 }
 
@@ -22,7 +21,7 @@ fn orders() -> Vec<LaunchRequestId> {
 
 fn release(disposition: ParkedLaunchDisposition) -> ParkedLaunchRelease {
     ParkedLaunchRelease {
-        address: address(),
+        faculty: faculty(),
         parked_launch_disposition: disposition,
         launch_request_id_vector: orders(),
     }
@@ -31,15 +30,15 @@ fn release(disposition: ParkedLaunchDisposition) -> ParkedLaunchRelease {
 fn inputs() -> Vec<(&'static str, Input)> {
     vec![
         (
-            "ReleasePermaflow.{ Mind flow Sol }",
-            Input::ReleasePermaflow(address()),
+            "ReleasePermaflow.{ Code System }",
+            Input::ReleasePermaflow(faculty()),
         ),
         (
-            "ReleaseParkedLaunches.{ { Mind flow Sol } Start [ first second ] }",
+            "ReleaseParkedLaunches.{ { Code System } Start [ first second ] }",
             Input::ReleaseParkedLaunches(release(ParkedLaunchDisposition::Start)),
         ),
         (
-            "ReleaseParkedLaunches.{ { Mind flow Sol } Drop [ first second ] }",
+            "ReleaseParkedLaunches.{ { Code System } Drop [ first second ] }",
             Input::ReleaseParkedLaunches(release(ParkedLaunchDisposition::Drop)),
         ),
     ]
@@ -48,21 +47,21 @@ fn inputs() -> Vec<(&'static str, Input)> {
 fn outputs() -> Vec<(&'static str, Output)> {
     vec![
         (
-            "PermaflowReleased.{ Mind flow Sol }",
-            Output::PermaflowReleased(address()),
+            "PermaflowReleased.{ Code System }",
+            Output::PermaflowReleased(faculty()),
         ),
         (
-            "ParkedLaunchesReleased.{ { Mind flow Sol } Start [ first second ] }",
+            "ParkedLaunchesReleased.{ { Code System } Start [ first second ] }",
             Output::ParkedLaunchesReleased(release(ParkedLaunchDisposition::Start)),
         ),
         (
-            "ParkedLaunchesReleased.{ { Mind flow Sol } Drop [ first second ] }",
+            "ParkedLaunchesReleased.{ { Code System } Drop [ first second ] }",
             Output::ParkedLaunchesReleased(release(ParkedLaunchDisposition::Drop)),
         ),
         (
-            "ParkedLaunchReleaseRejected.{ { Mind flow Sol } [ first second ] }",
+            "ParkedLaunchReleaseRejected.{ { Code System } [ first second ] }",
             Output::ParkedLaunchReleaseRejected(ParkedLaunchReleaseRejected_Data {
-                address: address(),
+                faculty: faculty(),
                 launch_request_id_vector: orders(),
             }),
         ),
@@ -117,8 +116,8 @@ fn operator_can_read_actual_parked_ids_and_submit_them_with_an_explicit_choice()
         assert_eq!(value.datomize(vec![]).protosize().compact(), text);
     }
     for text in [
-        "ReleaseParkedLaunches.{ { Mind flow Sol } [ first second ] }",
-        "ReleaseParkedLaunches.{ { Mind flow Sol } Start }",
+        "ReleaseParkedLaunches.{ { Code System } [ first second ] }",
+        "ReleaseParkedLaunches.{ { Code System } Start }",
     ] {
         assert!(
             Potential::<Input>::from(text)

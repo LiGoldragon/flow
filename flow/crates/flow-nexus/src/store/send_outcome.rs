@@ -5,12 +5,12 @@ use super::*;
 pub(crate) use crate::generated::memory::StoredSendOutcome;
 pub(crate) use crate::generated::memory::{NextId, SendOutcomeCounter};
 use meta_signal_flow::{OrdinarySendOutcome, SendOutcomeRecord};
-use signal_flow::{Address, PrivateSendResponse, Process, SentBy};
+use signal_flow::{Faculty, PrivateSendResponse, Process, SentBy};
 
 pub(super) const COUNTER_FAMILY: &str = "flow-nexus-send-outcome-counter";
 pub(super) const COUNTER_SCHEMA: &str = "flow-nexus-send-outcome-counter-v1";
 pub(super) const OUTCOME_FAMILY: &str = "flow-nexus-send-outcome";
-pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v11";
+pub(super) const OUTCOME_SCHEMA: &str = "flow-nexus-send-outcome-v12";
 
 const COUNTER_KEY: &str = "counter";
 const SEND_OUTCOME_COUNTER_TABLE_NAME: TableName =
@@ -41,7 +41,7 @@ impl EngineRecord for StoredSendOutcome {
 
 impl MemoryDefinition for StoredSendOutcome {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(11)
+        MemoryVersion::new(12)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -80,9 +80,7 @@ impl DeclaresSendOutcomeTables for SendOutcomeTables {
                 SEND_OUTCOME_TABLE_NAME,
                 FamilyName::new(OUTCOME_FAMILY),
                 StoredSendOutcome::schema_hash(),
-            )
-            .with_predecessor::<super::delivery_cursor_upgrade::StoredSendOutcomeBeforeNoCursor>()
-            .with_predecessor::<super::refusal_shape_upgrade::frozen::StoredSendOutcome092>(),
+            ),
         }
     }
 
@@ -103,7 +101,7 @@ pub(crate) trait RecordsSendOutcomes {
         &self,
         caller: Option<Process>,
         sender: SentBy,
-        recipient: Option<Address>,
+        recipient: Option<Faculty>,
         request_digest: String,
         response: PrivateSendResponse,
     ) -> Result<SendOutcomeRecord, StoreError>;
@@ -115,7 +113,7 @@ impl RecordsSendOutcomes for FlowStore {
         &self,
         caller: Option<Process>,
         sender: SentBy,
-        recipient: Option<Address>,
+        recipient: Option<Faculty>,
         request_digest: String,
         response: PrivateSendResponse,
     ) -> Result<SendOutcomeRecord, StoreError> {
@@ -125,7 +123,6 @@ impl RecordsSendOutcomes for FlowStore {
             }
             PrivateSendResponse::Refused(refusal) => OrdinarySendOutcome::Refused(refusal),
             PrivateSendResponse::Sent(receipt) => OrdinarySendOutcome::Sent(receipt),
-            PrivateSendResponse::Kept(request_id) => OrdinarySendOutcome::Kept(request_id),
             PrivateSendResponse::Failed(failure) => OrdinarySendOutcome::Failed(failure),
             PrivateSendResponse::Down(_) => return Err(StoreError::StateInvariant),
         };
@@ -164,7 +161,7 @@ impl RecordsSendOutcomes for FlowStore {
             )),
             process_option: caller,
             sent_by: sender,
-            address_option: recipient,
+            faculty_option: recipient,
             request_digest: meta_signal_flow::RequestDigest(request_digest),
             ordinary_send_outcome,
         };
@@ -273,7 +270,7 @@ mod tests {
             ),
             process_option: None,
             sent_by: SentBy::Unknown,
-            address_option: None,
+            faculty_option: None,
             request_digest: meta_signal_flow::RequestDigest("abc".into()),
             ordinary_send_outcome: OrdinarySendOutcome::Accepted(signal_flow::SendAcceptance {
                 delivery_id: flow_ethos::DeliveryId(1),

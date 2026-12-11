@@ -3,7 +3,7 @@
 //! `Delivery::Queue` remain for API and durable-data compatibility.
 //! `Wake` means work eligible to start a turn in an already-running seat;
 //! `Queue` may wait and travel with the next eligible work. Neither record
-//! grants permission to start a new seat at a down address.
+//! grants permission to start a new seat at a down faculty.
 //!
 //! An Order, Question, Task, Living, Result or Done is eligible. A Notice
 //! waits unless an abrupt priority makes it due. A Reminder follows the

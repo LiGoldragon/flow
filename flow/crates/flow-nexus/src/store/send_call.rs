@@ -8,7 +8,7 @@
 use super::writer_version::StampsWrites as _;
 use super::{
     FlowStore, NamesLiveFlow, ReadsFlowRows, ReadsLaunchAttempt, StoreError,
-    metaflow::{SleepsMetaflows, TakesLaunchAddress},
+    metaflow::{SleepsMetaflows, TakesLaunchFaculty},
     opened_thread::RecordsOpenedThreads,
 };
 use crate::generated::send_tool::{SendCall, ToolCallKey};
@@ -16,11 +16,11 @@ use sema_engine::{
     Assertion, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::{Address, HarnessKind, SentBy};
+use signal_flow::{Faculty, HarnessKind, SentBy};
 
 pub(super) const SEND_CALL_TABLE_NAME: TableName = TableName::new("flow_nexus_send_calls");
 pub(super) const SEND_CALL_FAMILY: &str = "flow-nexus-send-call";
-pub(super) const SEND_CALL_SCHEMA: &str = "flow-nexus-send-call-v11";
+pub(super) const SEND_CALL_SCHEMA: &str = "flow-nexus-send-call-v12";
 
 /// The record key of a call: each part prefixed by its length, so no two
 /// keys of different parts read alike.
@@ -50,7 +50,7 @@ impl EngineRecord for SendCall {
 
 impl MemoryDefinition for SendCall {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(11)
+        MemoryVersion::new(12)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -69,22 +69,20 @@ impl DescribesSendCallTable for SendCall {
             FamilyName::new(SEND_CALL_FAMILY),
             SchemaHash::for_label(SEND_CALL_SCHEMA),
         )
-        .with_predecessor::<super::delivery_cursor_upgrade::SendCallBeforeNoCursor>()
-        .with_predecessor::<super::refusal_shape_upgrade::frozen::SendCall092>()
     }
 }
 
 pub(crate) trait KeepsSendCalls {
     /// Who a thread's calls are sent from: the metaflow Awake as the one
     /// live flow Flow holds on that Codex thread; else, while the launch
-    /// that opened the thread is unsettled and its Address is still that
-    /// launch's to take, that Address, the launching metaflow (a first turn
+    /// that opened the thread is unsettled and its Faculty is still that
+    /// launch's to take, that Faculty, the launching metaflow (a first turn
     /// calls before its flow is bound); else Unbound, as a caller in no flow
     /// sends on the ordinary socket.
     fn thread_sender(&self, thread_id: &str) -> Result<SentBy, StoreError>;
-    /// The Address of the unsettled Codex launch that opened `thread_id`,
-    /// while no other flow or launch holds that Address.
-    fn launching_address(&self, thread_id: &str) -> Result<Option<Address>, StoreError>;
+    /// The Faculty of the unsettled Codex launch that opened `thread_id`,
+    /// while no other flow or launch holds that Faculty.
+    fn launching_faculty(&self, thread_id: &str) -> Result<Option<Faculty>, StoreError>;
     /// The row a call left, when it was handled.
     fn send_call(&self, key: &ToolCallKey) -> Result<Option<SendCall>, StoreError>;
     /// Records a call refused before anything was queued.
@@ -117,15 +115,15 @@ impl KeepsSendCalls for FlowStore {
         if let Some(flow) = flow
             && let Some(metaflow) = self.metaflow_awake_as(&flow.flow_id.0)?
         {
-            return Ok(SentBy::Sender(metaflow.address));
+            return Ok(SentBy::Sender(metaflow.faculty));
         }
-        if let Some(address) = self.launching_address(thread_id)? {
-            return Ok(SentBy::Sender(address));
+        if let Some(faculty) = self.launching_faculty(thread_id)? {
+            return Ok(SentBy::Sender(faculty));
         }
         Ok(SentBy::Unbound)
     }
 
-    fn launching_address(&self, thread_id: &str) -> Result<Option<Address>, StoreError> {
+    fn launching_faculty(&self, thread_id: &str) -> Result<Option<Faculty>, StoreError> {
         let Some(launch_request_id) = self.thread_launch(thread_id)? else {
             return Ok(None);
         };
@@ -139,12 +137,12 @@ impl KeepsSendCalls for FlowStore {
         if !codex
             || !self.launch_attempt_unsettled(&attempt)?
             || self
-                .launch_address_refusal(&attempt.launch_profile)?
+                .launch_faculty_refusal(&attempt.launch_profile)?
                 .is_some()
         {
             return Ok(None);
         }
-        Ok(Some(attempt.launch_profile.address))
+        Ok(Some(attempt.launch_profile.faculty))
     }
 
     fn send_call(&self, key: &ToolCallKey) -> Result<Option<SendCall>, StoreError> {

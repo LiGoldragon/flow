@@ -40,14 +40,14 @@ fn database_export_wire_round_trips() {
 #[test]
 fn privileged_requests_have_concrete_datoms() {
     for text in [
-        "Configure.Nexus.{ /home/li/primary { /etc/profiles/per-user/li/bin/codex-stable-flow-client /home/li/.codex /home/li/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra gpt-5.6-sol gpt-5.6-luna ] } { /etc/profiles/per-user/li/bin/codex-next-flow-client /home/li/.codex-next /home/li/.codex-next/app-server-control/app-server-control.sock [ gpt-6-sol gpt-6-luna gpt-6-astra ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } { Codex [ / ! ] [ esc ] [] } ] [ Psyche ] Some./run/user/1001/message-nexus.sock None /run/user/1001/curriculum/curriculum.sock 60 None main /srv/herdr-config }",
+        "Configure.Nexus.{ /home/li/primary { /etc/profiles/per-user/li/bin/codex-stable-flow-client /home/li/.codex /home/li/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra gpt-5.6-sol gpt-5.6-luna ] } { /etc/profiles/per-user/li/bin/codex-next-flow-client /home/li/.codex-next /home/li/.codex-next/app-server-control/app-server-control.sock [ gpt-6-sol gpt-6-luna gpt-6-astra ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } { Codex [ / ! ] [ esc ] [] } ] [ { Direction System } ] Some./run/user/1001/message-nexus.sock None /run/user/1001/curriculum/curriculum.sock 60 None main /srv/herdr-config }",
         "Configuration",
         "Configure.SuccessorRecoveryText.«Recover the predecessor transcript.»",
         "Configure.EndedTurnRetention.64",
         "ConsumeReset.{ attempt-1 Next }",
         "ConsumeReset.{ attempt-2 Specific.credit-7 }",
         "RegisterFlow.{ da1e3f claude-session Claude Unavailable Unavailable Unbound Pending }",
-        "MetaBindExisting.{ { messaging-build /run/user/1001/herdr.sock { 4100 1001 server-token } owner-flow } { Mind message Astra } { mind-flow Mind gpt-6 Codex mind-native workspace w12:p1 w12:t1 mind-terminal mind-agent { 4300 1001 mind-token } /home/li/primary } }",
+        "MetaBindExisting.{ { messaging-build /run/user/1001/herdr.sock { 4100 1001 server-token } owner-flow } { Code System } { mind-flow { Code System } gpt-6 Codex mind-native workspace w12:p1 w12:t1 mind-terminal mind-agent { 4300 1001 mind-token } /home/li/primary } }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -63,11 +63,11 @@ fn privileged_requests_have_concrete_datoms() {
     }
 }
 
-/// A binding names its flow's aspect and model and no power: a model
+/// A binding names its flow's faculty and model and no power: a model
 /// ranks above no other.
 #[test]
 fn a_flow_binding_carries_no_power() {
-    let powered = "MetaBindExisting.{ { messaging-build /run/user/1001/herdr.sock { 4100 1001 server-token } owner-flow } { Mind message Astra } { mind-flow Mind High gpt-6 Codex mind-native workspace w12:p1 w12:t1 mind-terminal mind-agent { 4300 1001 mind-token } /home/li/primary } }";
+    let powered = "MetaBindExisting.{ { messaging-build /run/user/1001/herdr.sock { 4100 1001 server-token } owner-flow } { Code System } { mind-flow { Code System } High gpt-6 Codex mind-native workspace w12:p1 w12:t1 mind-terminal mind-agent { 4300 1001 mind-token } /home/li/primary } }";
     assert!(
         Potential::<Input>::from(powered)
             .actualize(&mut budget())
@@ -75,9 +75,11 @@ fn a_flow_binding_carries_no_power() {
         "a binding carrying a power is refused"
     );
     assert!(
-        Potential::<Output>::from("PeerResolved.{ e167d8 Psyche High claude-opus-5-5 }")
-            .actualize(&mut budget())
-            .is_err(),
+        Potential::<Output>::from(
+            "PeerResolved.{ e167d8 { Direction System } High claude-opus-5-5 }"
+        )
+        .actualize(&mut budget())
+        .is_err(),
         "a resolved peer carries no power"
     );
 }
@@ -89,6 +91,44 @@ fn bind_existing_result_preserves_each_explicit_outcome() {
         .actualize(&mut budget())
         .unwrap();
     assert_eq!(response.datomize(vec![]).protosize().compact(), text);
+}
+
+/// A binding at a faculty the directory does not hold is refused
+/// UnknownFaculty, carrying that faculty, over datom and over Signal.
+#[test]
+fn bind_existing_refused_unknown_faculty_round_trips() {
+    use meta_signal_flow::{
+        BoundExisting, FlowBindingRefusalReason, FlowBindingResult, RefusedFlowBinding,
+    };
+    let text = "BoundExisting.{ { messaging-build /run/user/1001/herdr.sock { 4100 1001 server-token } owner-flow } Refused.{ psyche-flow UnknownFaculty.{ Code System } } }";
+    let response = Potential::<Output>::from(text)
+        .actualize(&mut budget())
+        .unwrap_or_else(|error| panic!("{text}: {error:?}"));
+    let Output::BoundExisting(BoundExisting {
+        flow_binding_result: FlowBindingResult::Refused(refused),
+        ..
+    }) = &response
+    else {
+        panic!("{text} is a refused binding: {response:?}");
+    };
+    assert_eq!(
+        refused,
+        &RefusedFlowBinding {
+            flow_id: signal_flow::FlowId("psyche-flow".into()),
+            flow_binding_refusal_reason: FlowBindingRefusalReason::UnknownFaculty(
+                flow_ethos::Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: flow_ethos::Domain::System,
+                }
+            ),
+        }
+    );
+    assert_eq!(response.datomize(vec![]).protosize().compact(), text);
+    let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
+        response
+    );
 }
 
 #[test]
@@ -125,12 +165,6 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
             )),
         ),
         (
-            "Configured.DefaultMinutes.30",
-            Output::Configured(meta_signal_flow::ConfigurationChange::DefaultMinutes(
-                flow_ethos::Minutes(30),
-            )),
-        ),
-        (
             "Removed.HarnessProfile.Codex",
             Output::Removed(meta_signal_flow::Removal::HarnessProfile(
                 meta_signal_flow::HarnessKind::Codex,
@@ -155,7 +189,7 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         );
     }
 
-    let text = "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/app-server-control/app-server-control.sock [ gpt-6.1 ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } ] [ Psyche Mind ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [ { Opus claude-opus } { Sol gpt-6.1 } ] [ { claude-opus-5-5 200000 } ] Unconfigured Unconfigured Unconfigured 60000 [ { /nix/store/codex/bin/codex /nix/store/send/bin/flow-send-mcp } ] [ { { Mind core Sol } { Code System } Some./srv/core [ AgentsMd SkillListing ] [ spirit:core ] [ vision:flow ] Regular Default Maintained Automatic «Keeps Flow running.» [ flows/a68420/vision/flow.md ] Default } ] [ { { Mind core Sol } «--disallowedTools 'Artifact*'» } ] Some.{ Psyche compaction Sonnet } 30 None [] { 1 3 1 } 64 3 Configured./home/someone/.local/bin/flow-hook [] [] recovery-guidance 64 [] [] 64 50 task-reminder }";
+    let text = "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/app-server-control/app-server-control.sock [ gpt-6.1 ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } ] [ { Direction System } { Code System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [ { Opus claude-opus } { Sol gpt-6.1 } ] [ { claude-opus-5-5 200000 } ] Unconfigured Unconfigured Unconfigured 60000 [ { /nix/store/codex/bin/codex /nix/store/send/bin/flow-send-mcp } ] [ { { Code System } Sol Some./srv/core [ AgentsMd SkillListing ] [ spirit:core ] [ vision:flow ] Regular Default Maintained Automatic «Keeps Flow running.» [ flows/a68420/vision/flow.md ] Default } ] [ { { Code System } «--disallowedTools 'Artifact*'» } ] Some.{ Audit System } None [] [] { 1 3 1 } 64 3 Configured./home/someone/.local/bin/flow-hook [] [] recovery-guidance 64 [] [] 64 50 [] }";
 
     let response = Potential::<Output>::from(text)
         .actualize(&mut budget())
@@ -207,8 +241,17 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         meta_signal_flow::SubmitKeys(vec![meta_signal_flow::KeyName("enter".to_owned())])
     );
     assert_eq!(
-        nexus.meta_aspects.0.as_slice(),
-        &[signal_flow::Aspect::Psyche, signal_flow::Aspect::Mind]
+        nexus.meta_faculties.0.as_slice(),
+        &[
+            flow_ethos::Faculty {
+                role: flow_ethos::Role::Direction,
+                domain: flow_ethos::Domain::System,
+            },
+            flow_ethos::Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::Domain::System,
+            },
+        ]
     );
     assert_eq!(
         nexus.message_nexus_path_option,
@@ -233,8 +276,6 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         nexus.herdr_config_root,
         meta_signal_flow::HerdrConfigRoot("/srv/herdr-config".to_owned())
     );
-    // The snapshot's last field is the text a Task's sender is reminded with.
-    assert_eq!(configuration.task_reminder_text.0, "task-reminder");
     // Each model holds its one native model.
     assert_eq!(
         configuration.configured_models.0,
@@ -265,14 +306,12 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         meta_signal_flow::RefreshThreshold(200000)
     );
     assert_eq!(
-        configuration
-            .configured_investigation
-            .0
-            .as_ref()
-            .map(|address| address.topic.0.as_str()),
-        Some("compaction")
+        configuration.configured_investigation.0,
+        Some(flow_ethos::Faculty {
+            role: flow_ethos::Role::Audit,
+            domain: flow_ethos::Domain::System,
+        })
     );
-    assert_eq!(configuration.configured_default_minutes.0.0, 30);
     assert_eq!(
         configuration.configured_harness_hook.0,
         meta_signal_flow::HarnessHookConfiguration::Configured(
@@ -309,11 +348,7 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
                 domain: flow_ethos::Domain::System,
             },
             effort: meta_signal_flow::Effort::Default,
-            address: signal_flow::Address {
-                aspect: meta_signal_flow::Aspect::Mind,
-                topic: meta_signal_flow::Topic("core".to_string()),
-                model: meta_signal_flow::Model::Sol,
-            },
+            model: meta_signal_flow::Model::Sol,
             root_option: Some(meta_signal_flow::Root("/srv/core".to_string())),
             // A permaflow carries its own leave-outs, of the harness its
             // Model runs on.
@@ -340,10 +375,9 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
     assert_eq!(
         configuration.configured_harness_flags.0,
         vec![meta_signal_flow::ConfigureHarnessFlags {
-            address: signal_flow::Address {
-                aspect: meta_signal_flow::Aspect::Mind,
-                topic: meta_signal_flow::Topic("core".to_string()),
-                model: meta_signal_flow::Model::Sol,
+            faculty: flow_ethos::Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::Domain::System,
             },
             harness_flag_text: meta_signal_flow::HarnessFlagText(
                 "--disallowedTools 'Artifact*'".to_string()
@@ -376,7 +410,7 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
 fn presentation_prompt_round_trip_preserves_multiline_boundary_whitespace() {
     let prompt = "  Begin with the reviewed proposal.\nKeep each figure beside its ruling.  ";
     let text = format!(
-        "Configure.Nexus.{{ /srv/source {{ stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] }} {{ next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] }} [] [ Psyche ] None None /srv/curriculum/curriculum.sock 60 Some.«{prompt}» main /srv/herdr-config }}"
+        "Configure.Nexus.{{ /srv/source {{ stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] }} {{ next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] }} [] [ {{ Direction System }} ] None None /srv/curriculum/curriculum.sock 60 Some.«{prompt}» main /srv/herdr-config }}"
     );
     let query = Potential::<Input>::from(text.as_str())
         .actualize(&mut budget())
@@ -418,7 +452,7 @@ fn presentation_prompt_round_trip_preserves_multiline_boundary_whitespace() {
 
 #[test]
 fn configure_missing_a_required_nexus_field_is_refused_by_the_reader() {
-    let text = "Configure.Nexus.{ /srv/source { stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] } [] [ Psyche ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock }";
+    let text = "Configure.Nexus.{ /srv/source { stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] } [] [ { Direction System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock }";
     assert!(
         Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -428,7 +462,7 @@ fn configure_missing_a_required_nexus_field_is_refused_by_the_reader() {
 
 #[test]
 fn configure_nexus_without_its_herdr_session_is_refused_by_the_reader() {
-    let text = "Configure.Nexus.{ /srv/source { stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] } [] [ Psyche ] None None /srv/curriculum/curriculum.sock 60 None }";
+    let text = "Configure.Nexus.{ /srv/source { stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] } [] [ { Direction System } ] None None /srv/curriculum/curriculum.sock 60 None }";
     assert!(
         Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -438,7 +472,7 @@ fn configure_nexus_without_its_herdr_session_is_refused_by_the_reader() {
 
 #[test]
 fn configure_nexus_without_its_herdr_config_root_is_refused_by_the_reader() {
-    let old = "Configure.Nexus.{ /srv/source { stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] } [] [ Psyche ] None None /srv/curriculum/curriculum.sock 60 None main }";
+    let old = "Configure.Nexus.{ /srv/source { stable-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { next-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [] } [] [ { Direction System } ] None None /srv/curriculum/curriculum.sock 60 None main }";
     assert!(
         Potential::<Input>::from(old)
             .actualize(&mut budget())
@@ -513,10 +547,9 @@ fn a_refusal_of_one_variant_is_that_variant() {
 #[test]
 fn every_override_stands_at_the_root_and_its_answer_round_trips() {
     let flow = || signal_flow::FlowId("d8df70".into());
-    let sol = || signal_flow::Address {
-        aspect: meta_signal_flow::Aspect::Mind,
-        topic: meta_signal_flow::Topic("core".into()),
-        model: meta_signal_flow::Model::Sol,
+    let code = || flow_ethos::Faculty {
+        role: flow_ethos::Role::Code,
+        domain: flow_ethos::Domain::System,
     };
     for (text, expected) in [
         (
@@ -527,7 +560,7 @@ fn every_override_stands_at_the_root_and_its_answer_round_trips() {
             }),
         ),
         ("CrystallizeNow.d8df70", Input::CrystallizeNow(flow())),
-        ("Renew.{ Mind core Sol }", Input::Renew(sol())),
+        ("Renew.{ Code System }", Input::Renew(code())),
         ("Close.d8df70", Input::Close(flow())),
         (
             "Deliver.{ Code System }",
@@ -536,11 +569,7 @@ fn every_override_stands_at_the_root_and_its_answer_round_trips() {
                 domain: flow_ethos::Domain::System,
             }),
         ),
-        (
-            "DeliverAtAddress.{ Mind core Sol }",
-            Input::DeliverAtAddress(sol()),
-        ),
-        ("Unlock.{ Mind core Sol }", Input::Unlock(sol())),
+        ("Unlock.{ Code System }", Input::Unlock(code())),
         ("Forget.d8df70", Input::Forget(flow())),
         ("Hold", Input::Hold),
         ("Resume", Input::Resume),
@@ -577,11 +606,7 @@ fn every_override_stands_at_the_root_and_its_answer_round_trips() {
                 domain: flow_ethos::Domain::System,
             }),
         ),
-        (
-            "DeliveredAtAddress.{ Mind core Sol }",
-            Output::DeliveredAtAddress(sol()),
-        ),
-        ("Unlocked.{ Mind core Sol }", Output::Unlocked(sol())),
+        ("Unlocked.{ Code System }", Output::Unlocked(code())),
         ("Forgotten.d8df70", Output::Forgotten(flow())),
         ("Held", Output::Held),
         ("Resumed", Output::Resumed),
@@ -601,7 +626,7 @@ fn every_override_stands_at_the_root_and_its_answer_round_trips() {
         "Override.Hold",
         "Override.Close.d8df70",
         "Retire.d8df70",
-        "Refresh.{ Psyche core Fable }",
+        "Refresh.{ Direction System }",
     ] {
         assert!(
             Potential::<Input>::from(gone)
@@ -625,18 +650,18 @@ fn every_override_stands_at_the_root_and_its_answer_round_trips() {
 fn refused_is_one_enum_carrying_every_refusal() {
     use meta_signal_flow::Refused_Data;
     let flow = || signal_flow::FlowId("d8df70".into());
+    let code = || flow_ethos::Faculty {
+        role: flow_ethos::Role::Code,
+        domain: flow_ethos::Domain::System,
+    };
     for (text, expected) in [
         (
             "Refused.UnknownFlow.d8df70",
             Refused_Data::UnknownFlow(flow()),
         ),
         (
-            "Refused.UnknownAddress.{ Mind core Sol }",
-            Refused_Data::UnknownAddress(signal_flow::Address {
-                aspect: meta_signal_flow::Aspect::Mind,
-                topic: meta_signal_flow::Topic("core".into()),
-                model: meta_signal_flow::Model::Sol,
-            }),
+            "Refused.UnknownFaculty.{ Code System }",
+            Refused_Data::UnknownFaculty(code()),
         ),
         ("Refused.Harnessed.d8df70", Refused_Data::Harnessed(flow())),
         (
@@ -686,18 +711,18 @@ fn refused_is_one_enum_carrying_every_refusal() {
 /// queue.
 #[test]
 fn typing_a_message_into_a_pane_is_type_message() {
-    let text = "TypeMessage.{ m-7f3a2c:7d41e0:0 7d41e0 Soft.{ Sender.{ Psyche flow Opus } Text.«Stage 1 is deployed.» } }";
+    let text = "TypeMessage.{ m-7f3a2c:7d41e0:0 7d41e0 Soft.{ { Direction System } Text.«Stage 1 is deployed.» } }";
     let query = Potential::<Input>::from(text)
         .actualize(&mut budget())
         .unwrap();
     assert!(matches!(query, Input::TypeMessage(_)), "{query:?}");
     assert!(
         Potential::<Input>::from(
-            "Deliver.{ m-7f3a2c:7d41e0:0 7d41e0 Soft.{ Sender.{ Psyche flow Opus } Text.«Stage 1 is deployed.» } }"
+            "Deliver.{ m-7f3a2c:7d41e0:0 7d41e0 Soft.{ { Direction System } Text.«Stage 1 is deployed.» } }"
         )
         .actualize(&mut budget())
         .is_err(),
-        "Deliver takes an Address now"
+        "Deliver takes a faculty now"
     );
     // Delivered names the faculty whose queue it handed over: a struct of
     // two words is that name, and the old typing reply's bare outcome is not.
@@ -724,10 +749,10 @@ fn typing_a_message_into_a_pane_is_type_message() {
 #[test]
 fn delivery_requests_have_concrete_datoms() {
     for text in [
-        "TypeMessage.{ m-7f3a2c:7d41e0:0 7d41e0 Soft.{ Sender.{ Psyche flow Opus } Text.«Stage 1 is deployed; run the tier tests.» } }",
-        "TypeMessage.{ m-81b0e4:7d41e0:0 7d41e0 HardAbrupt.{ Notification Text.«Stop the ouranos build now.» } }",
-        "TypeMessage.{ m-90c1aa:7d41e0:0 7d41e0 MiddleAbrupt.{ Sender.{ Field core Astra } Living.{ «on build hosts» «Prometheus should be doing the builds.» } } }",
-        "Vet.{ m-a2d913:7d41e0:0 7d41e0 Soft.{ Sender.{ Psyche flow Opus } Text./compact } }",
+        "TypeMessage.{ m-7f3a2c:7d41e0:0 7d41e0 Soft.{ { Direction System } Text.«Stage 1 is deployed; run the tier tests.» } }",
+        "TypeMessage.{ m-81b0e4:7d41e0:0 7d41e0 HardAbrupt.{ Flow Text.«Stop the ouranos build now.» } }",
+        "TypeMessage.{ m-90c1aa:7d41e0:0 7d41e0 MiddleAbrupt.{ { Operation System } Living.{ «on build hosts» «Prometheus should be doing the builds.» } } }",
+        "Vet.{ m-a2d913:7d41e0:0 7d41e0 Soft.{ { Direction System } Text./compact } }",
         "Command.{ 7d41e0 Compact }",
         "Command.{ 7d41e0 Interrupt }",
         "ResolvePeer.{ 48211 1001 8841220 }",
@@ -767,7 +792,7 @@ fn delivery_replies_have_concrete_datoms() {
         "CommandRejected.CompactionRefused.NoThreshold",
         "CommandRejected.Superseded.908786",
         "CommandRejected.Unconfirmed",
-        "PeerResolved.{ e167d8 Psyche claude-opus-5-5 }",
+        "PeerResolved.{ e167d8 { Direction System } claude-opus-5-5 }",
         "PeerResolutionRejected.CallerUnknown",
     ] {
         let response = Potential::<Output>::from(text)
@@ -785,16 +810,15 @@ fn delivery_replies_have_concrete_datoms() {
 #[test]
 fn a_message_textualizes_with_its_priority_head_first() {
     let message = meta_signal_flow::Message::Soft(meta_signal_flow::Letter {
-        visible_sender: signal_flow::VisibleSender::Sender(signal_flow::Address {
-            aspect: signal_flow::Aspect::Psyche,
-            topic: meta_signal_flow::Topic("flow".to_string()),
-            model: signal_flow::Model::Opus,
+        message_sender: flow_ethos::MessageSender::Named(flow_ethos::Faculty {
+            role: flow_ethos::Role::Direction,
+            domain: flow_ethos::Domain::System,
         }),
         content: meta_signal_flow::Content::Text("Stage 1 is deployed; run the tier tests.".into()),
     });
     assert_eq!(
         message.datomize(vec![]).protosize().compact(),
-        "Soft.{ Sender.{ Psyche flow Opus } Text.«Stage 1 is deployed; run the tier tests.» }"
+        "Soft.{ { Direction System } Text.«Stage 1 is deployed; run the tier tests.» }"
     );
 }
 
@@ -803,7 +827,7 @@ fn configure_declares_one_whole_family() {
     for text in [
         "Configure.Models.[ { Haiku claude-haiku-5-5 } { Opus claude-opus-5-5 } { Sol gpt-6-sol } { Luna gpt-6-luna } ]",
         "Configure.Thresholds.[ { claude-opus-5-5 200000 } { gpt-6.1-sol 150000 } ]",
-        "Configure.Investigation.{ Psyche compaction Sonnet }",
+        "Configure.Investigation.{ Audit System }",
         "Configure.HarnessHook./home/li/.local/bin/flow-hook",
         "ObserveConfiguration",
     ] {
@@ -884,10 +908,10 @@ fn configure_send_servers_has_a_concrete_datom() {
     assert_eq!(query.datomize(vec![]).protosize().compact(), text);
 }
 
-/// A metaflow declaration names the modules a Launch of its Address composes.
+/// A metaflow declaration names the modules a Launch of its Faculty composes.
 #[test]
 fn configure_metaflows_has_a_concrete_datom() {
-    let text = "Configure.Metaflows.[ { { Psyche core Opus } { Design System } None [ ClaudeMd GitInstructions ] [ spirit:core:0 intent:psyche:0 ] [ compensation:truth:0 ] Regular Default OneShot Automatic «» [] Default } ]";
+    let text = "Configure.Metaflows.[ { { Design System } Opus None [ ClaudeMd GitInstructions ] [ spirit:core:0 intent:psyche:0 ] [ compensation:truth:0 ] Regular Default OneShot Automatic «» [] Default } ]";
     let query = Potential::<meta_signal_flow::Input>::from(text)
         .actualize(&mut budget())
         .unwrap();
@@ -900,7 +924,7 @@ fn configure_metaflows_has_a_concrete_datom() {
 }
 
 /// One declaration is added, replaced or removed alone, keyed by its name:
-/// a permaflow by its Address, a harness profile by its harness, a model's
+/// a permaflow by its Faculty, a harness profile by its harness, a model's
 /// refresh by its model name.
 #[test]
 fn one_declaration_is_configured_and_removed_alone() {
@@ -909,6 +933,8 @@ fn one_declaration_is_configured_and_removed_alone() {
         "Configure.HarnessProfile.{ Claude [ / ] [ Escape Escape ] [ Enter ] }",
         r#"Configure.Harness.{ Claude [ { SkillTool [ Flag.--disable-slash-commands Flag.«--disallowedTools Skill» ] } { WorkflowTool [ Environment.{ CLAUDE_CODE_DISABLE_WORKFLOWS 1 } Flag.«--disallowedTools Workflow» ] } { AttributionReminder [ Setting.{ attribution «{"commit":"","pr":""}» } ] } ] }"#,
         "Configure.Refresh.{ claude-fable-5-2 280000 }",
+        "Configure.Permaflow.{ { Design System } Opus None [ ClaudeMd ] [ spirit:core:0 ] [ compensation:truth:0 ] Regular Default OneShot Automatic «» [] Default }",
+        "Configure.Amend.{ { Design System } Purpose.«Alpha after» }",
         "Remove.Permaflow.{ Design System }",
         "Remove.HarnessProfile.Codex",
         "Remove.Harness.Claude",
@@ -929,7 +955,7 @@ fn one_declaration_is_configured_and_removed_alone() {
 #[test]
 fn configure_harness_flags_has_a_concrete_datom() {
     let text =
-        "Configure.HarnessFlags.[ { { Psyche core Fable } «--disallowedTools 'Artifact*'» } ]";
+        "Configure.HarnessFlags.[ { { Direction System } «--disallowedTools 'Artifact*'» } ]";
     let query = Potential::<meta_signal_flow::Input>::from(text)
         .actualize(&mut budget())
         .unwrap();
@@ -948,7 +974,7 @@ fn configure_harness_flags_has_a_concrete_datom() {
 fn leave_outs_are_the_permaflow_s_and_a_foreign_one_is_an_unknown_feature() {
     assert!(
         Potential::<Input>::from(
-            "Configure.LeaveOuts.[ { { Psyche flow Opus } Claude [ SkillTool ClaudeMd ] } ]"
+            "Configure.LeaveOuts.[ { { Direction System } Claude [ SkillTool ClaudeMd ] } ]"
         )
         .actualize(&mut budget())
         .is_err()
@@ -956,7 +982,7 @@ fn leave_outs_are_the_permaflow_s_and_a_foreign_one_is_an_unknown_feature() {
     // A permaflow without its leave-outs is no longer a ConfigureMetaflow.
     assert!(
         Potential::<Input>::from(
-            "Configure.PermaflowAtAddress.{ { Psyche book Haiku } { Design System } None [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+            "Configure.Permaflow.{ { Design System } Haiku None [ spirit:core:0 ] [] Regular Default OneShot Automatic «» [] Default }"
         )
         .actualize(&mut budget())
         .is_err()
@@ -1053,6 +1079,13 @@ fn amend_changes_one_value_of_one_permaflow() {
             "ConfigureRefused.CurriculumUnavailable",
             meta_signal_flow::ConfigureRefusal::CurriculumUnavailable,
         ),
+        (
+            "ConfigureRefused.FacultyActing.{ Design System }",
+            meta_signal_flow::ConfigureRefusal::FacultyActing(flow_ethos::Faculty {
+                role: flow_ethos::Role::Design,
+                domain: flow_ethos::Domain::System,
+            }),
+        ),
     ] {
         let response = Potential::<Output>::from(text)
             .actualize(&mut budget())
@@ -1062,63 +1095,12 @@ fn amend_changes_one_value_of_one_permaflow() {
     }
 }
 
-/// A configuration entry whose topic is not camelCase is refused by type,
-/// carrying the topic as written.
-#[test]
-fn configure_topic_refusal_round_trips() {
-    let text = "ConfigureRefused.TopicRefused.Flow_Repair";
-    let response = Potential::<Output>::from(text)
-        .actualize(&mut budget())
-        .unwrap();
-    assert_eq!(
-        response,
-        Output::ConfigureRefused(meta_signal_flow::ConfigureRefusal::TopicRefused(
-            meta_signal_flow::Topic("Flow_Repair".to_string())
-        ))
-    );
-    assert_eq!(response.datomize(vec![]).protosize().compact(), text);
-}
-
-/// The default Minutes is a configuration family of its own: one whole
-/// number of minutes, declared whole over Configure and read back as the
-/// snapshot's last field. A declaration the Minutes rule refuses answers
-/// ConfigureRefused.MinutesRefused and changes nothing.
-#[test]
-fn configure_declares_the_default_minutes_and_the_snapshot_carries_it() {
-    let text = "Configure.DefaultMinutes.45";
-    let query = Potential::<Input>::from(text)
-        .actualize(&mut budget())
-        .unwrap_or_else(|error| panic!("{text}: {error:?}"));
-    assert_eq!(query.datomize(vec![]).protosize().compact(), text);
-    let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&query).unwrap();
-    assert_eq!(
-        rkyv::from_bytes::<Input, rkyv::rancor::Error>(&archive).unwrap(),
-        query
-    );
-    for reply in [
-        "ConfigureRefused.MinutesRefused.Zero",
-        "ConfigureRefused.MinutesRefused.Negative",
-        "ConfigureRefused.MinutesRefused.Unreachable",
-        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ Psyche ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None 45 None [] { 1 3 1 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 task-reminder }",
-    ] {
-        let response = Potential::<Output>::from(reply)
-            .actualize(&mut budget())
-            .unwrap_or_else(|error| panic!("{reply}: {error:?}"));
-        assert_eq!(response.datomize(vec![]).protosize().compact(), reply);
-        let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
-        assert_eq!(
-            rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
-            response
-        );
-    }
-}
-
 /// What one hand-over types is a Waking: every queued input names its sender
 /// and priority, one top-level vector, oldest first. Private ledger
 /// keys never enter the prompt.
 #[test]
 fn a_letter_carries_a_waking_of_native_inputs_each_naming_its_sender() {
-    let text = "TypeMessage.{ attempt-7 7d41e0 MiddleAbrupt.{ Notification Waking.[ Task.{ { Psyche flow Fable } t001 30 «Draft the proposal.» } Notice.{ Flow n001 «Reminder 1 of 4: task has no Done.» } Done.{ { Mind flow Sol } t001 «Proposal drafted.» } ] } }";
+    let text = "TypeMessage.{ attempt-7 7d41e0 MiddleAbrupt.{ Flow Waking.[ Task.{ { Direction System } t001 «Draft the proposal.» } Notice.{ Flow n001 «Reminder 1 of 4: task has no Done.» } Done.{ { Code System } t001 «Proposal drafted.» } ] } }";
     let query = Potential::<Input>::from(text)
         .actualize(&mut budget())
         .unwrap_or_else(|error| panic!("{text}: {error:?}"));
@@ -1131,7 +1113,7 @@ fn a_letter_carries_a_waking_of_native_inputs_each_naming_its_sender() {
     // One input alone is a Waking of one; the single-input form is gone.
     assert!(
         Potential::<Input>::from(
-            "TypeMessage.{ attempt-8 7d41e0 Soft.{ Notification NativeInput.{ Notification Soft.Notice.«One alone.» } } }"
+            "TypeMessage.{ attempt-8 7d41e0 Soft.{ Flow NativeInput.{ Flow Soft.Notice.«One alone.» } } }"
         )
         .actualize(&mut budget())
         .is_err()
@@ -1162,7 +1144,7 @@ fn configure_declares_the_counters_and_the_snapshot_carries_them() {
         "ConfigureRefused.CountersRefused.NotEmpty",
         "ConfigureRefused.CountersRefused.Lowered.{ 121 46 301 }",
         "ConfigureRefused.CountersRefused.NotRunning",
-        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ Psyche ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None 45 None [] { 120 45 300 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 task-reminder }",
+        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ { Direction System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] { 120 45 300 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 [] }",
     ] {
         let response = Potential::<Output>::from(reply)
             .actualize(&mut budget())
@@ -1191,15 +1173,17 @@ fn a_send_outcome_refused_unidentified_carries_its_seat_evidence() {
     assert_eq!(read.datomize(vec![]).protosize().compact(), text);
 }
 
-/// ProtectedAddresses is a configuration family of its own: the Addresses
+/// ProtectedFaculties is a configuration family of its own: the faculties
 /// whose flows Flow keeps, declared whole over Configure and read back in
 /// the snapshot before the counters. Restart is taken here as on the
 /// ordinary socket, with its answers.
 #[test]
-fn protected_addresses_and_the_meta_restart_round_trip() {
+fn protected_faculties_and_the_meta_restart_round_trip() {
     for text in [
-        "Configure.ProtectedAddresses.[ { Psyche core Fable } ]",
-        "Configure.ProtectedAddresses.[]",
+        "Configure.ProtectedFaculties.[ { Direction System } ]",
+        "Configure.ProtectedFaculties.[]",
+        "Configure.PresentationFaculties.[ { Direction System } ]",
+        "Configure.PresentationFaculties.[]",
         "Restart.c1a0de",
     ] {
         let query = Potential::<Input>::from(text)
@@ -1215,8 +1199,8 @@ fn protected_addresses_and_the_meta_restart_round_trip() {
     for reply in [
         "Restarted.c1a0de",
         "RestartRefused.Unsupported.c1a0de",
-        "OrdinaryRefused.Unknown.Address.{ Psyche core Fable }",
-        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ Psyche ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None 30 None [ { Psyche core Fable } ] { 1 3 1 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 task-reminder }",
+        "OrdinaryRefused.Unknown.Faculty.{ Direction System }",
+        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ { Direction System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [ { Direction System } ] [ { Direction System } ] { 1 3 1 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 [] }",
     ] {
         let response = Potential::<Output>::from(reply)
             .actualize(&mut budget())

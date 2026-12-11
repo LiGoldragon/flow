@@ -41,7 +41,7 @@ impl ObservesLogicalSends for RunningNexus {
                 process: forwarded.process.clone(),
                 native_session_id: thread.clone(),
             }) {
-                Ok(Output::ThreadIdentified(address)) => Ok(SentBy::Sender(address)),
+                Ok(Output::ThreadIdentified(faculty)) => Ok(SentBy::Sender(faculty)),
                 Ok(_) => Ok(SentBy::Unbound),
                 Err(error) => Err(Box::new(Output::Refused(Refusal::Store(error.to_string())))),
             }
@@ -91,10 +91,8 @@ impl ObservesLogicalSends for RunningNexus {
                 // ObserveDeliveries opens with its own output; ObserveSends
                 // and ObserveSender with SendsObserved.
                 send(&match selection {
-                    SendSelection::Message => Output::DeliveriesObservedAtAddresses(visible),
-                    SendSelection::Every | SendSelection::Sent(_) => {
-                        Output::SendsObservedAtAddresses(visible)
-                    }
+                    SendSelection::Message => Output::DeliveriesObserved(visible),
+                    SendSelection::Every | SendSelection::Sent(_) => Output::SendsObserved(visible),
                 })?;
                 opened = true;
             }
@@ -108,7 +106,7 @@ impl ObservesLogicalSends for RunningNexus {
                             request_id: snapshot.request_id.clone(),
                             visible_send_failure_reason:
                                 signal_flow::VisibleSendFailureReason::RecipientUnavailable(
-                                    snapshot.address.clone(),
+                                    snapshot.faculty.clone(),
                                 ),
                         },
                     )))?;
@@ -116,7 +114,7 @@ impl ObservesLogicalSends for RunningNexus {
                 if !opening {
                     // Put the terminal answer before advancing the sender's
                     // cursor; a disconnected sender can resume by cursor.
-                    send(&Output::SendChangedAtAddresses(
+                    send(&Output::SendChanged(
                         crate::message_projection::ProjectsDeliverySnapshot::visible_delivery_snapshot(snapshot),
                     ))?;
                 }

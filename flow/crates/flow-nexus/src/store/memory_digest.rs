@@ -104,13 +104,17 @@ impl DigestsMemory for FlowStore {
         self.digest_table("meta.send_servers", meta.send_servers, lines_ref)?;
         self.digest_table("meta.metaflows", meta.metaflows, lines_ref)?;
         self.digest_table("meta.investigation", meta.investigation, lines_ref)?;
-        self.digest_table("meta.default_minutes", meta.default_minutes, lines_ref)?;
         self.digest_table("meta.request_policy", meta.request_policy, lines_ref)?;
         self.digest_table("meta.harness_flags", meta.harness_flags, lines_ref)?;
         self.digest_table("meta.heartbeat", meta.heartbeat, lines_ref)?;
         self.digest_table(
-            "meta.protected_addresses",
-            meta.protected_addresses,
+            "meta.protected_faculties",
+            meta.protected_faculties,
+            lines_ref,
+        )?;
+        self.digest_table(
+            "meta.presentation_faculties",
+            meta.presentation_faculties,
             lines_ref,
         )?;
         self.digest_table("meta.harness_hook", meta.harness_hook, lines_ref)?;
@@ -120,17 +124,15 @@ impl DigestsMemory for FlowStore {
         self.digest_table("delivery_configuration", delivery.configuration, lines_ref)?;
         self.digest_table("events", self.event_tables.events, lines_ref)?;
         self.digest_table("context_sizes", self.context_sizes, lines_ref)?;
-        self.digest_table("address_holds", self.address_holds, lines_ref)?;
+        self.digest_table("faculty_holds", self.faculty_holds, lines_ref)?;
         self.digest_table("opened_threads", self.opened_threads, lines_ref)?;
         self.digest_table("send_calls", self.send_calls, lines_ref)?;
         self.digest_table("launch_cleanups", self.launch_cleanups, lines_ref)?;
         self.digest_table("compactions", self.compactions, lines_ref)?;
-        self.digest_table("reminders", self.reminders, lines_ref)?;
         self.digest_table("successor_intents", self.successor_intents, lines_ref)?;
         self.digest_table("ordered_replacements", self.ordered_replacements, lines_ref)?;
         self.digest_table("undecodable_frames", self.undecodable_frames, lines_ref)?;
         self.digest_table("turn_ends", self.turn_ends, lines_ref)?;
-        self.digest_table("kept_answers", self.kept_answers, lines_ref)?;
         self.digest_table(
             "caller_only.registrations",
             self.caller_only.registrations,

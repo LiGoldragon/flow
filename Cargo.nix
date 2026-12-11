@@ -73,40 +73,10 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "flow-ethos-before-faculty-struct" = rec {
-      packageId = "flow-ethos-before-faculty-struct";
+    "flow-ethos-before-faculty-key" = rec {
+      packageId = "flow-ethos-before-faculty-key";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "flow-ethos-before-faculty-struct";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "flow-ethos-before-harness-features" = rec {
-      packageId = "flow-ethos-before-harness-features";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "flow-ethos-before-harness-features";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "flow-ethos-before-integer-delivery-ids" = rec {
-      packageId = "flow-ethos-before-integer-delivery-ids";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "flow-ethos-before-integer-delivery-ids";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "flow-ethos-before-request-ids" = rec {
-      packageId = "flow-ethos-before-request-ids";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "flow-ethos-before-request-ids";
+        packageId = "flow-ethos-before-faculty-key";
       };
 
       # Debug support which might change between releases.
@@ -183,50 +153,10 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "meta-signal-flow-138" = rec {
-      packageId = "meta-signal-flow-138";
+    "meta-signal-flow-before-faculty-key" = rec {
+      packageId = "meta-signal-flow-before-faculty-key";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "meta-signal-flow-138";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "meta-signal-flow-139" = rec {
-      packageId = "meta-signal-flow-139";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "meta-signal-flow-139";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "meta-signal-flow-140" = rec {
-      packageId = "meta-signal-flow-140";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "meta-signal-flow-140";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "meta-signal-flow-77" = rec {
-      packageId = "meta-signal-flow-77";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "meta-signal-flow-77";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "retained-meta-118" = rec {
-      packageId = "retained-meta-118";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "retained-meta-118";
+        packageId = "meta-signal-flow-before-faculty-key";
       };
 
       # Debug support which might change between releases.
@@ -243,90 +173,10 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "signal-flow-079" = rec {
-      packageId = "signal-flow-079";
+    "signal-flow-before-faculty-key" = rec {
+      packageId = "signal-flow-before-faculty-key";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-079";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-081" = rec {
-      packageId = "signal-flow-081";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-081";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-087" = rec {
-      packageId = "signal-flow-087";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-087";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-088" = rec {
-      packageId = "signal-flow-088";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-088";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-089" = rec {
-      packageId = "signal-flow-089";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-089";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-090" = rec {
-      packageId = "signal-flow-090";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-090";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-60" = rec {
-      packageId = "signal-flow-60";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-60";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-61" = rec {
-      packageId = "signal-flow-61";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-61";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "signal-flow-before-request-ids" = rec {
-      packageId = "signal-flow-before-request-ids";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "signal-flow-before-request-ids";
+        packageId = "signal-flow-before-faculty-key";
       };
 
       # Debug support which might change between releases.
@@ -1005,58 +855,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "ethos-zero 27.0.0" = rec {
-        crateName = "ethos-zero";
-        version = "27.0.0";
-        edition = "2024";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "8c95310c4c372cfe115cdebc3e85021b98cf2974";
-          sha256 = "1nqshn23ibbnnadi10wj79dn6wcjjkgfav6qkwsa7jg6r9m87v76";
-        };
-        libName = "ethos_zero";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.33.1";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "prettyplease";
-            packageId = "prettyplease";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.33.0";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.5";
-            features = [ "full" ];
-          }
-        ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
       "ethos-zero 28.0.0" = rec {
         crateName = "ethos-zero";
         version = "28.0.0";
@@ -1067,58 +865,6 @@ rec {
           url = "https://github.com/LiGoldragon/ethos-zero";
           rev = "970459d100ddee5f62a76c05642ecfabefba6329";
           sha256 = "1iymm3vjsxslkfp1gih72shiav8gk0bkrra1ix3ka9iyg578ldcf";
-        };
-        libName = "ethos_zero";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.33.1";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "prettyplease";
-            packageId = "prettyplease";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.33.0";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.5";
-            features = [ "full" ];
-          }
-        ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "ethos-zero 29.0.0" = rec {
-        crateName = "ethos-zero";
-        version = "29.0.0";
-        edition = "2024";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "f23eacf338a90ce4a6dea011554724fa6488fcc9";
-          sha256 = "15wh2r0ljqvjqrh8hc8av4p8210nsdyl9iwhb5zh6k467r59ymm8";
         };
         libName = "ethos_zero";
         dependencies = [
@@ -1239,7 +985,7 @@ rec {
       };
       "flow" = rec {
         crateName = "flow";
-        version = "0.97.4";
+        version = "0.98.0";
         edition = "2024";
         crateBin = [
           {
@@ -1294,16 +1040,6 @@ rec {
             packageId = "signal-flow";
             features = [ "datom" ];
           }
-          {
-            name = "signal-flow-079";
-            packageId = "signal-flow-079";
-            features = [ "datom" ];
-          }
-          {
-            name = "signal-flow-088";
-            packageId = "signal-flow-088";
-            features = [ "datom" ];
-          }
         ];
         buildDependencies = [
           {
@@ -1329,7 +1065,7 @@ rec {
       };
       "flow-defaults" = rec {
         crateName = "flow-defaults";
-        version = "0.97.4";
+        version = "0.98.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-defaults; };
         libName = "flow_defaults";
@@ -1337,7 +1073,7 @@ rec {
       };
       "flow-ethos" = rec {
         crateName = "flow-ethos";
-        version = "0.60.0";
+        version = "0.61.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos; };
         libName = "flow_ethos";
@@ -1371,11 +1107,11 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "flow-ethos-before-faculty-struct" = rec {
-        crateName = "flow-ethos-before-faculty-struct";
-        version = "0.59.1";
+      "flow-ethos-before-faculty-key" = rec {
+        crateName = "flow-ethos-before-faculty-key";
+        version = "0.60.0";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-faculty-struct; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-faculty-key; };
         libName = "flow_ethos";
         dependencies = [
           {
@@ -1407,108 +1143,9 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "flow-ethos-before-harness-features" = rec {
-        crateName = "flow-ethos-before-harness-features";
-        version = "0.57.2";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-harness-features; };
-        libName = "flow_ethos";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 29.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "flow-ethos-before-integer-delivery-ids" = rec {
-        crateName = "flow-ethos-before-integer-delivery-ids";
-        version = "0.54.3";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-integer-delivery-ids; };
-        libName = "flow_ethos";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 22.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "flow-ethos-before-request-ids" = rec {
-        crateName = "flow-ethos-before-request-ids";
-        version = "0.53.2";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-ethos-before-request-ids; };
-        libName = "flow_ethos_before_request_ids";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
       "flow-mcp" = rec {
         crateName = "flow-mcp";
-        version = "0.97.4";
+        version = "0.98.0";
         edition = "2024";
         crateBin = [
           {
@@ -1570,17 +1207,12 @@ rec {
             packageId = "signal-flow";
             features = [ "datom" ];
           }
-          {
-            name = "signal-flow-088";
-            packageId = "signal-flow-088";
-            features = [ "datom" ];
-          }
         ];
 
       };
       "flow-mcp-signal" = rec {
         crateName = "flow-mcp-signal";
-        version = "0.7.0";
+        version = "0.8.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-mcp-signal; };
         libName = "flow_mcp_signal";
@@ -1602,14 +1234,6 @@ rec {
             packageId = "meta-signal-flow";
           }
           {
-            name = "meta-signal-flow-139";
-            packageId = "meta-signal-flow-139";
-          }
-          {
-            name = "meta-signal-flow-140";
-            packageId = "meta-signal-flow-140";
-          }
-          {
             name = "protos";
             packageId = "protos 0.34.2";
             optional = true;
@@ -1629,18 +1253,6 @@ rec {
             name = "signal-flow";
             packageId = "signal-flow";
           }
-          {
-            name = "signal-flow-088";
-            packageId = "signal-flow-088";
-          }
-          {
-            name = "signal-flow-089";
-            packageId = "signal-flow-089";
-          }
-          {
-            name = "signal-flow-090";
-            packageId = "signal-flow-090";
-          }
         ];
         buildDependencies = [
           {
@@ -1649,13 +1261,13 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal-flow/datom" "meta-signal-flow/datom" "signal-flow-088/datom" "signal-flow-089/datom" "meta-signal-flow-139/datom" "signal-flow-090/datom" "meta-signal-flow-140/datom" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal-flow/datom" "meta-signal-flow/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
       "flow-meta" = rec {
         crateName = "flow-meta";
-        version = "0.97.4";
+        version = "0.98.0";
         edition = "2024";
         crateBin = [
           {
@@ -1685,11 +1297,6 @@ rec {
           {
             name = "meta-signal-flow";
             packageId = "meta-signal-flow";
-            features = [ "datom" ];
-          }
-          {
-            name = "meta-signal-flow-138";
-            packageId = "meta-signal-flow-138";
             features = [ "datom" ];
           }
           {
@@ -1736,7 +1343,7 @@ rec {
       };
       "flow-native" = rec {
         crateName = "flow-native";
-        version = "0.97.4";
+        version = "0.98.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-native; };
         libName = "flow_native";
@@ -1750,7 +1357,7 @@ rec {
       };
       "flow-nexus" = rec {
         crateName = "flow-nexus";
-        version = "0.97.4";
+        version = "0.98.0";
         edition = "2024";
         crateBin = [
           {
@@ -1796,22 +1403,9 @@ rec {
             features = [ "datom" ];
           }
           {
-            name = "flow-ethos-before-faculty-struct";
-            packageId = "flow-ethos-before-faculty-struct";
-            rename = "retained-flow-ethos-role-names";
-            usesDefaultFeatures = false;
-            features = [ "datom" ];
-          }
-          {
-            name = "flow-ethos-before-harness-features";
-            packageId = "flow-ethos-before-harness-features";
-            rename = "retained-flow-ethos-harness-features";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "flow-ethos-before-integer-delivery-ids";
-            packageId = "flow-ethos-before-integer-delivery-ids";
-            rename = "retained-flow-ethos";
+            name = "flow-ethos-before-faculty-key";
+            packageId = "flow-ethos-before-faculty-key";
+            rename = "predecessor-flow-ethos";
             usesDefaultFeatures = false;
           }
           {
@@ -1840,18 +1434,9 @@ rec {
             features = [ "datom" ];
           }
           {
-            name = "meta-signal-flow-138";
-            packageId = "meta-signal-flow-138";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "meta-signal-flow-139";
-            packageId = "meta-signal-flow-139";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "meta-signal-flow-140";
-            packageId = "meta-signal-flow-140";
+            name = "meta-signal-flow-before-faculty-key";
+            packageId = "meta-signal-flow-before-faculty-key";
+            rename = "predecessor-meta-signal-flow";
             usesDefaultFeatures = false;
           }
           {
@@ -1866,11 +1451,6 @@ rec {
           {
             name = "redb";
             packageId = "redb";
-          }
-          {
-            name = "retained-meta-118";
-            packageId = "retained-meta-118";
-            usesDefaultFeatures = false;
           }
           {
             name = "rkyv";
@@ -1922,34 +1502,10 @@ rec {
             packageId = "signal-flow";
           }
           {
-            name = "signal-flow-079";
-            packageId = "signal-flow-079";
-            features = [ "datom" ];
-          }
-          {
-            name = "signal-flow-081";
-            packageId = "signal-flow-081";
-          }
-          {
-            name = "signal-flow-087";
-            packageId = "signal-flow-087";
-          }
-          {
-            name = "signal-flow-088";
-            packageId = "signal-flow-088";
-          }
-          {
-            name = "signal-flow-089";
-            packageId = "signal-flow-089";
-          }
-          {
-            name = "signal-flow-090";
-            packageId = "signal-flow-090";
-          }
-          {
-            name = "signal-flow-before-request-ids";
-            packageId = "signal-flow-before-request-ids";
-            features = [ "datom" ];
+            name = "signal-flow-before-faculty-key";
+            packageId = "signal-flow-before-faculty-key";
+            rename = "predecessor-signal-flow";
+            usesDefaultFeatures = false;
           }
           {
             name = "tempfile";
@@ -1975,18 +1531,6 @@ rec {
             packageId = "ethos-zero 32.4.0";
           }
         ];
-        devDependencies = [
-          {
-            name = "meta-signal-flow-77";
-            packageId = "meta-signal-flow-77";
-            features = [ "datom" ];
-          }
-          {
-            name = "signal-flow-60";
-            packageId = "signal-flow-60";
-            features = [ "datom" ];
-          }
-        ];
         features = {
           "default" = [ "datom" ];
         };
@@ -1994,7 +1538,7 @@ rec {
       };
       "flow-place" = rec {
         crateName = "flow-place";
-        version = "0.97.4";
+        version = "0.98.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/flow-place; };
         libName = "flow_place";
@@ -2543,7 +2087,7 @@ rec {
       };
       "meta-signal-flow" = rec {
         crateName = "meta-signal-flow";
-        version = "0.141.0";
+        version = "0.142.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./meta-signal-flow; };
         libName = "meta_signal_flow";
@@ -2592,32 +2136,20 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "meta-signal-flow-138" = rec {
-        crateName = "meta-signal-flow-138";
-        version = "0.138.0";
+      "meta-signal-flow-before-faculty-key" = rec {
+        crateName = "meta-signal-flow-before-faculty-key";
+        version = "0.141.0";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/meta-signal-flow-138; };
-        libName = "meta_signal_flow_138";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/meta-signal-flow-before-faculty-key; };
+        libName = "meta_signal_flow_before_faculty_key";
         dependencies = [
           {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-faculty-struct";
-            packageId = "flow-ethos-before-faculty-struct";
+            name = "flow-ethos-before-faculty-key";
+            packageId = "flow-ethos-before-faculty-key";
             rename = "flow-ethos";
             usesDefaultFeatures = false;
           }
           {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
             name = "rkyv";
             packageId = "rkyv";
             usesDefaultFeatures = false;
@@ -2628,8 +2160,8 @@ rec {
             packageId = "signal";
           }
           {
-            name = "signal-flow-088";
-            packageId = "signal-flow-088";
+            name = "signal-flow-before-faculty-key";
+            packageId = "signal-flow-before-faculty-key";
             rename = "signal-flow";
           }
         ];
@@ -2640,163 +2172,6 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal-flow/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "meta-signal-flow-139" = rec {
-        crateName = "meta-signal-flow-139";
-        version = "0.139.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/meta-signal-flow-139; };
-        libName = "meta_signal_flow_139";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos";
-            usesDefaultFeatures = false;
-            features = [ "datom" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-          {
-            name = "signal-flow-089";
-            packageId = "signal-flow-089";
-            rename = "signal-flow";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 32.4.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal-flow/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "meta-signal-flow-140" = rec {
-        crateName = "meta-signal-flow-140";
-        version = "0.140.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/meta-signal-flow-140; };
-        libName = "meta_signal_flow_140";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos";
-            usesDefaultFeatures = false;
-            features = [ "datom" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-          {
-            name = "signal-flow-090";
-            packageId = "signal-flow-090";
-            rename = "signal-flow";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 32.4.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal-flow/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "meta-signal-flow-77" = rec {
-        crateName = "meta-signal-flow-77";
-        version = "77.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/meta-signal-flow-77; };
-        libName = "meta_signal_flow_77";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-integer-delivery-ids";
-            packageId = "flow-ethos-before-integer-delivery-ids";
-            rename = "flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-          {
-            name = "signal-flow-61";
-            packageId = "signal-flow-61";
-            rename = "signal-flow";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 22.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal-flow/datom" "signal/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
@@ -3463,58 +2838,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "bytecheck" ];
       };
-      "retained-meta-118" = rec {
-        crateName = "retained-meta-118";
-        version = "0.118.3";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/retained-meta-118; };
-        libName = "retained_meta_118";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-harness-features";
-            packageId = "flow-ethos-before-harness-features";
-            rename = "flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-          {
-            name = "signal-flow-081";
-            packageId = "signal-flow-081";
-            rename = "signal-flow";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 29.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal-flow/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
       "rkyv" = rec {
         crateName = "rkyv";
         version = "0.8.18";
@@ -4134,13 +3457,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.3.1";
+        version = "0.3.4";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8";
-          sha256 = "00h91j3dynw27d3b75i0f1dmk4wjvv5ywf8z2mm8g5ppic4zjhzk";
+          rev = "08559c7eeb142793eaeaf3934ee21645ec54dcef";
+          sha256 = "0br7q7hzlsr79lbarvra43nb7gr381dp9s6iyycy8jhl959fx4i6";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -4174,7 +3497,7 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "0.91.0";
+        version = "0.92.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./signal-flow; };
         libName = "signal_flow";
@@ -4219,124 +3542,18 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "signal-flow-079" = rec {
-        crateName = "signal-flow-079";
-        version = "0.79.1";
+      "signal-flow-before-faculty-key" = rec {
+        crateName = "signal-flow-before-faculty-key";
+        version = "0.91.0";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-079; };
-        libName = "signal_flow_079";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-before-faculty-key; };
+        libName = "signal_flow_before_faculty_key";
         dependencies = [
           {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-integer-delivery-ids";
-            packageId = "flow-ethos-before-integer-delivery-ids";
+            name = "flow-ethos-before-faculty-key";
+            packageId = "flow-ethos-before-faculty-key";
             rename = "flow-ethos";
             usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 27.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-081" = rec {
-        crateName = "signal-flow-081";
-        version = "0.81.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-081; };
-        libName = "signal_flow_081";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-harness-features";
-            packageId = "flow-ethos-before-harness-features";
-            rename = "flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 27.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-087" = rec {
-        crateName = "signal-flow-087";
-        version = "0.87.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-087; };
-        libName = "signal_flow_087";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-faculty-struct";
-            packageId = "flow-ethos-before-faculty-struct";
-            rename = "flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
           }
           {
             name = "rkyv";
@@ -4356,276 +3573,6 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-088" = rec {
-        crateName = "signal-flow-088";
-        version = "0.88.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-088; };
-        libName = "signal_flow_088";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-faculty-struct";
-            packageId = "flow-ethos-before-faculty-struct";
-            rename = "flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 32.4.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-089" = rec {
-        crateName = "signal-flow-089";
-        version = "0.89.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-089; };
-        libName = "signal_flow_089";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos";
-            usesDefaultFeatures = false;
-            features = [ "datom" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 32.4.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-090" = rec {
-        crateName = "signal-flow-090";
-        version = "0.90.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-090; };
-        libName = "signal_flow_090";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos";
-            usesDefaultFeatures = false;
-            features = [ "datom" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 32.4.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-60" = rec {
-        crateName = "signal-flow-60";
-        version = "60.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-60; };
-        libName = "signal_flow_60";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-integer-delivery-ids";
-            packageId = "flow-ethos-before-integer-delivery-ids";
-            rename = "flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 22.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-61" = rec {
-        crateName = "signal-flow-61";
-        version = "61.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-61; };
-        libName = "signal_flow_61";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-integer-delivery-ids";
-            packageId = "flow-ethos-before-integer-delivery-ids";
-            rename = "flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 22.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "signal-flow-before-request-ids" = rec {
-        crateName = "signal-flow-before-request-ids";
-        version = "53.0.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./flow/crates/signal-flow-before-request-ids; };
-        libName = "signal_flow_before_request_ids";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "flow-ethos-before-request-ids";
-            packageId = "flow-ethos-before-request-ids";
-            rename = "flow-ethos";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "flow-ethos/datom" "signal/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };

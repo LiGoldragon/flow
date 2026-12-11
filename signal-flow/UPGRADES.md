@@ -1,5 +1,54 @@
 # Upgrades
 
+## 0.92.0: a faculty's name replaces the address
+
+The three-field address `{ Aspect Topic Model }` leaves the contract; a
+faculty, `{ Role Domain }`, takes its place in every input, output, refusal
+and record, so `Send.{ { Design System } Order.«...» }` names its
+recipient by the faculty alone. `Target` leaves too: `TargetedRequest`,
+`Current`, `UnknownFaculty` and `Sending.ToSeveral` carry a `Faculty` where
+they carried a `Target`, and a name a faculty has had still resolves to it.
+`CallerIdentity` carries a `Faculty` where it carried an `Aspect`.
+`LaunchRequest` and `LaunchProfile` carry a `Faculty` where they carried an
+`Address`; `LaunchProfile` keeps its `ModelName`.
+
+Renamed: `StartRejection.AddressAwake` is `FacultyAwake`;
+`TakeDownRejection.UnknownAddress` is `UnknownFaculty`; the arm
+`Unknown.Address` of `Refusal` and `VisibleUnknown` is `Unknown.Faculty`.
+Removed: the outputs `SendsObservedAtAddresses`, `SendChangedAtAddresses`,
+`DeliveriesObservedAtAddresses`, `QueuesAtAddresses` and
+`SendsSnapshottedAtAddresses` with the types only they used (`Queue`,
+`VisibleSendObservation`, `VisibleDeliverySnapshot`, `VisibleNativeInput`,
+`VisibleSender`, `DeliveredMessage`, `DeliveredRequest`); `TopicRefused` from
+`Refusal`, `VisibleRefusal` and `StartRejection`, since a faculty's name has
+no topic; and the `Target`, `Aspect` and `Address` imports. `Topic` stays
+only for the context-module `Key`.
+
+Added at the end of `SpawnRefusalCause`:
+`WorkspaceUntrusted.{ TrustFilePath TrustRootPath WorkspaceTrustFault }`. A
+start of a harness that declares its workspace trust is refused so, before
+submission, when the declared key does not read back for the launch's trust
+root, so it never meets the harness's trust question. The refusal takes no
+more archived room than `Herdr.HerdrRefusal`, so a stored `SpawnRefusalCause`
+keeps its shape.
+
+Request tracking leaves the contract. A request is a message, and its kind
+(Order, Question, Task, Result, Done, Notice, Living) is a label: a Task is
+`Task.String`, with no minutes (`AnswerableTask` is gone from flow-ethos), and
+a Result or Done reaches its asker by naming the request's id, with no open or
+closed state. Removed: the inputs `Cancel`, `Silence`, `Answer` and
+`CloseRequest` with their outputs `Cancelled`, `Silenced`, `Answered`,
+`RequestClosed`, `CancelRejected`, `SilenceRejected`, `AnswerRejected` and
+`CloseRequestRejected`; `RequestRejection` (with `NotTask`),
+`AnswerRejection`, `RequestKind`, `WrongAnswer` from `Refusal` and
+`VisibleRefusal`, and `PrivateSendResponse.Kept`. A Result or Done whose
+asker is no faculty is refused `Unresolved`. `Remind` and `Reminded` stay, a
+flow's own timer, and `MinutesRefused` stays for Remind's minutes.
+
+The payload types differ, so no archive or datom of 0.91.0 reads, and the
+greeting changes. No earlier contract is retained: the fixture of 0.90.0 and
+the reader of it are removed.
+
 ## 0.91.0: Current takes a faculty's name
 
 `Current.Address` becomes `Current.Target`, as `Send` and `Interrupt` take it:

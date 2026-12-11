@@ -18,7 +18,7 @@ pub struct Metaflow {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum TakeDownRejection {
-    UnknownAddress,
+    UnknownFaculty,
     Locked,
     CustodyUnresolved,
     NativeCloseRefused,
@@ -99,7 +99,7 @@ pub enum Remembering {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct LaunchRequest {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub remembering: Remembering,
     pub instruction_prompt: InstructionPrompt,
 }
@@ -252,7 +252,7 @@ pub struct LaunchProfile {
     pub system_modules: SystemModules,
     pub prompt_modules: PromptModules,
     pub remembering: Remembering,
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub model_name: flow_ethos::ModelName,
     pub effort: Effort,
     pub flow_id_option: core::option::Option<flow_ethos::FlowId>,
@@ -561,14 +561,14 @@ pub struct Launched {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Refreshed {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub flow_id: flow_ethos::FlowId,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct RefreshQueued {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub flow_id: flow_ethos::FlowId,
 }
 #[rustfmt::skip]
@@ -625,12 +625,42 @@ pub struct HerdrRefusal {
     pub herdr_error_message: HerdrErrorMessage,
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct TrustFilePath(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct TrustRootPath(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum WorkspaceTrustFault {
+    RootUnresolved,
+    RootIsHome,
+    ValueNotJson,
+    Unreadable,
+    Unparsed,
+    NotAnObject,
+    Unwritten,
+    ReadBackDiffers,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct WorkspaceTrustRefusal {
+    pub trust_file_path: TrustFilePath,
+    pub trust_root_path: TrustRootPath,
+    pub workspace_trust_fault: WorkspaceTrustFault,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum SpawnRefusalCause {
     Herdr(HerdrRefusal),
     ControlCharacter,
     CommandTooLong,
+    WorkspaceUntrusted(WorkspaceTrustRefusal),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -746,7 +776,7 @@ pub struct HandoverUnreadable_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct RecoveryUnavailable_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub flow_id: flow_ethos::FlowId,
     pub string: alloc::string::String,
 }
@@ -754,8 +784,8 @@ pub struct RecoveryUnavailable_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct RecoveryPredecessorMismatch_Data {
-    pub first_address: flow_ethos::Address,
-    pub second_address: flow_ethos::Address,
+    pub first_faculty: flow_ethos::Faculty,
+    pub second_faculty: flow_ethos::Faculty,
     pub first_flow_id: flow_ethos::FlowId,
     pub second_flow_id: flow_ethos::FlowId,
     pub third_flow_id: flow_ethos::FlowId,
@@ -810,13 +840,12 @@ pub enum StartRejection {
     RegistrationRefused(RegistrationRefusal),
     IntentPersistenceRefused,
     OriginUnavailable,
-    AddressAwake,
+    FacultyAwake,
     ContextRefused(ContextRefusal),
     LeaveOutRefused(LeaveOutRefusal),
     HarnessSpawnRefused(HarnessSpawnRefusal),
     ModelRefused(ModelRefusal),
     Undeclared,
-    TopicRefused(flow_ethos::Topic),
     ToolCatalogRefused(ToolCatalogRefusal),
     ParkedLaunchDropped,
     StartRequired,
@@ -911,7 +940,7 @@ pub enum ReplaceRejection {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ReapPending {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub predecessor: Predecessor,
     pub launched: Launched,
     pub reap_standing: ReapStanding,
@@ -933,7 +962,7 @@ pub enum ReapStanding {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct HandoverPending {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub handover_owner: HandoverOwner,
     pub launched: Launched,
     pub handover_close_refusal: HandoverCloseRefusal,
@@ -942,7 +971,7 @@ pub struct HandoverPending {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct HandoverSuperseded {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub handover_owner: HandoverOwner,
     pub launched: Launched,
     pub successor: Successor,
@@ -972,7 +1001,7 @@ pub enum HandoverOwnerRefusal {
 pub enum ObserveSelection {
     Launch(LaunchRequestId),
     Agent(flow_ethos::FlowId),
-    Retirement(flow_ethos::Address),
+    Retirement(flow_ethos::Faculty),
     Undecodable,
     TurnEnds,
     Metaflows,
@@ -993,7 +1022,7 @@ pub struct Successor(pub flow_ethos::FlowId);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct HandoverGenerationKey {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub handover_generation: HandoverGeneration,
     pub predecessor: Predecessor,
     pub successor: Successor,
@@ -1022,7 +1051,7 @@ pub struct HandoverArchiveIdentity {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct RetirementSnapshot {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub handover_generation_key_vector: alloc::vec::Vec<HandoverGenerationKey>,
 }
 #[rustfmt::skip]
@@ -1079,7 +1108,7 @@ pub enum LaunchStatusRejection {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct CallerIdentity {
     pub flow_id: flow_ethos::FlowId,
-    pub aspect: flow_ethos::Aspect,
+    pub faculty: flow_ethos::Faculty,
     pub model_name: flow_ethos::ModelName,
 }
 #[rustfmt::skip]
@@ -1139,7 +1168,7 @@ pub struct UndecodableFrame {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct TurnEnd {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub harness_kind: flow_ethos::HarnessKind,
     pub flow_id: flow_ethos::FlowId,
     pub observed_at: ObservedAt,
@@ -1148,17 +1177,10 @@ pub struct TurnEnd {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Unknown_Data {
-    Address(flow_ethos::Address),
+    Faculty(flow_ethos::Faculty),
     Lock(flow_ethos::Lock),
     FlowId(flow_ethos::FlowId),
     Key(flow_ethos::Key),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Refusal_WrongAnswer_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub request_kind: RequestKind,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1172,33 +1194,18 @@ pub enum Refusal {
     Unknown(Unknown_Data),
     NotConfigured,
     NotMessage,
-    Taken(flow_ethos::Address),
+    Taken(flow_ethos::Faculty),
     Unidentified(SeatEvidence),
     Store(alloc::string::String),
     NotSendServer(flow_ethos::Process),
     Oversized(SendPayloadSize),
     Direct(alloc::string::String),
-    TopicRefused(flow_ethos::Topic),
     Unresolved,
     RequestIdSpaceFull,
     RequestIdDrawsCollided,
     MinutesRefused(MinutesRefusal),
-    PermaflowHeld(flow_ethos::Address),
-    HeldElsewhere(flow_ethos::Address),
-    WrongAnswer(Refusal_WrongAnswer_Data),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum RequestKind {
-    Order,
-    Question,
-    Living,
-    Result,
-    Notice,
-    Task,
-    Done,
-    Reminder,
+    PermaflowHeld(flow_ethos::Faculty),
+    HeldElsewhere(flow_ethos::Faculty),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1340,7 +1347,7 @@ pub enum SendableRequest {
     Living(SendableRequest_Living_Data),
     Result(SendableRequest_Result_Data),
     Notice(alloc::string::String),
-    Task(flow_ethos::AnswerableTask),
+    Task(alloc::string::String),
     Done(SendableRequest_Done_Data),
 }
 #[rustfmt::skip]
@@ -1350,87 +1357,6 @@ pub enum SendableMessage {
     HardAbrupt(SendableRequest),
     MiddleAbrupt(SendableRequest),
     Soft(SendableRequest),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Order_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Question_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Living_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub context: flow_ethos::Context,
-    pub verbatim: flow_ethos::Verbatim,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Result_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Notice_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Task_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub minutes: flow_ethos::Minutes,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Done_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct DeliveredRequest_Reminder_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum DeliveredRequest {
-    Order(DeliveredRequest_Order_Data),
-    Question(DeliveredRequest_Question_Data),
-    Living(DeliveredRequest_Living_Data),
-    Result(DeliveredRequest_Result_Data),
-    Notice(DeliveredRequest_Notice_Data),
-    Task(DeliveredRequest_Task_Data),
-    Done(DeliveredRequest_Done_Data),
-    Reminder(DeliveredRequest_Reminder_Data),
-    PriorResult(alloc::string::String),
-    PriorDone(alloc::string::String),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum DeliveredMessage {
-    HardAbrupt(DeliveredRequest),
-    MiddleAbrupt(DeliveredRequest),
-    Soft(DeliveredRequest),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1455,44 +1381,28 @@ pub enum VisibleRequest {
     Living(VisibleRequest_Living_Data),
     Result(VisibleResultPayload),
     Notice(alloc::string::String),
-    Task(flow_ethos::AnswerableTask),
+    Task(alloc::string::String),
     Done(VisibleDonePayload),
     Reminder(VisibleRequest_Reminder_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum VisibleSender {
-    Sender(flow_ethos::Address),
-    Unknown,
-    Notification,
-    Unbound,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct VisibleNativeInput {
-    pub visible_sender: VisibleSender,
-    pub delivered_message: DeliveredMessage,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct SendRequest {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub sendable_message: SendableMessage,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct TargetedRequest {
-    pub target: flow_ethos::Target,
+    pub faculty: flow_ethos::Faculty,
     pub sendable_request: SendableRequest,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Reading_Order_Data {
+pub struct Order_Data {
     pub message_sender: flow_ethos::MessageSender,
     pub request_id: flow_ethos::RequestId,
     pub string: alloc::string::String,
@@ -1500,7 +1410,7 @@ pub struct Reading_Order_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Reading_Question_Data {
+pub struct Question_Data {
     pub message_sender: flow_ethos::MessageSender,
     pub request_id: flow_ethos::RequestId,
     pub string: alloc::string::String,
@@ -1525,7 +1435,7 @@ pub struct Reading_Result_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Reading_Notice_Data {
+pub struct Notice_Data {
     pub message_sender: flow_ethos::MessageSender,
     pub request_id: flow_ethos::RequestId,
     pub string: alloc::string::String,
@@ -1533,10 +1443,9 @@ pub struct Reading_Notice_Data {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Reading_Task_Data {
+pub struct Task_Data {
     pub message_sender: flow_ethos::MessageSender,
     pub request_id: flow_ethos::RequestId,
-    pub minutes: flow_ethos::Minutes,
     pub string: alloc::string::String,
 }
 #[rustfmt::skip]
@@ -1572,12 +1481,12 @@ pub struct PriorDone_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Reading {
-    Order(Reading_Order_Data),
-    Question(Reading_Question_Data),
+    Order(Order_Data),
+    Question(Question_Data),
     Living(Reading_Living_Data),
     Result(Reading_Result_Data),
-    Notice(Reading_Notice_Data),
-    Task(Reading_Task_Data),
+    Notice(Notice_Data),
+    Task(Task_Data),
     Done(Reading_Done_Data),
     Reminder(Reading_Reminder_Data),
     PriorResult(PriorResult_Data),
@@ -1587,7 +1496,7 @@ pub enum Reading {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ToSeveral_Data {
-    pub target_vector: alloc::vec::Vec<flow_ethos::Target>,
+    pub faculty_vector: alloc::vec::Vec<flow_ethos::Faculty>,
     pub sendable_request: SendableRequest,
 }
 #[rustfmt::skip]
@@ -1602,7 +1511,7 @@ pub enum Sending {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Reached {
     Sent(flow_ethos::RequestId),
-    Down(flow_ethos::Address),
+    Down(flow_ethos::Faculty),
     Refused(VisibleRefusal),
 }
 #[rustfmt::skip]
@@ -1690,7 +1599,7 @@ pub enum SendFailure {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum SendFailureReason {
-    RecipientUnavailable(flow_ethos::Address),
+    RecipientUnavailable(flow_ethos::Faculty),
     QueueNotPermitted,
     Refused(Refusal),
     ReceiptUncertain,
@@ -1712,7 +1621,7 @@ pub struct DeliverySnapshot {
     pub delivery_id: flow_ethos::DeliveryId,
     pub request_id: flow_ethos::RequestId,
     pub sent_by: flow_ethos::SentBy,
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub delivery_state: DeliveryState,
 }
 #[rustfmt::skip]
@@ -1734,7 +1643,7 @@ pub enum DrainState {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct DrainOutcome {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub drain_state: DrainState,
 }
 #[rustfmt::skip]
@@ -1745,15 +1654,7 @@ pub enum PrivateSendResponse {
     Refused(Refusal),
     Sent(SendReceipt),
     Failed(SendFailure),
-    Down(flow_ethos::Address),
-    Kept(flow_ethos::RequestId),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct VisibleRefusal_WrongAnswer_Data {
-    pub request_id: flow_ethos::RequestId,
-    pub request_kind: RequestKind,
+    Down(flow_ethos::Faculty),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1767,26 +1668,24 @@ pub enum VisibleRefusal {
     Unknown(VisibleUnknown),
     NotConfigured,
     NotMessage,
-    Taken(flow_ethos::Address),
+    Taken(flow_ethos::Faculty),
     Unidentified(SeatEvidence),
     Store(alloc::string::String),
     NotSendServer(flow_ethos::Process),
     Oversized(SendPayloadSize),
     Direct(alloc::string::String),
-    TopicRefused(flow_ethos::Topic),
     Unresolved,
     RequestIdSpaceFull,
     RequestIdDrawsCollided,
     MinutesRefused(MinutesRefusal),
-    PermaflowHeld(flow_ethos::Address),
-    HeldElsewhere(flow_ethos::Address),
-    WrongAnswer(VisibleRefusal_WrongAnswer_Data),
+    PermaflowHeld(flow_ethos::Faculty),
+    HeldElsewhere(flow_ethos::Faculty),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum VisibleUnknown {
-    Address(flow_ethos::Address),
+    Faculty(flow_ethos::Faculty),
     Lock(flow_ethos::Lock),
     Flow,
     Key(flow_ethos::Key),
@@ -1828,7 +1727,7 @@ pub enum VisibleSendFailure {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum VisibleSendFailureReason {
-    RecipientUnavailable(flow_ethos::Address),
+    RecipientUnavailable(flow_ethos::Faculty),
     QueueNotPermitted,
     Refused(VisibleRefusal),
     ReceiptUncertain,
@@ -1845,23 +1744,12 @@ pub struct VisibleSendAcceptance {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct VisibleDeliverySnapshot {
-    pub request_id: flow_ethos::RequestId,
-    pub delivery_cursor: DeliveryCursor,
-    pub visible_sender: VisibleSender,
-    pub address: flow_ethos::Address,
-    pub visible_delivery_state: VisibleDeliveryState,
-    pub delivery_id: flow_ethos::DeliveryId,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct FacultyDeliverySnapshot {
     pub delivery_cursor: DeliveryCursor,
     pub delivery_id: flow_ethos::DeliveryId,
     pub request_id: flow_ethos::RequestId,
     pub message_sender: flow_ethos::MessageSender,
-    pub target: flow_ethos::Target,
+    pub faculty: flow_ethos::Faculty,
     pub visible_delivery_state: VisibleDeliveryState,
 }
 #[rustfmt::skip]
@@ -1871,14 +1759,6 @@ pub struct FacultySendObservation {
     pub store_identity: StoreIdentity,
     pub delivery_cursor: DeliveryCursor,
     pub faculty_delivery_snapshot_vector: alloc::vec::Vec<FacultyDeliverySnapshot>,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct VisibleSendObservation {
-    pub store_identity: StoreIdentity,
-    pub delivery_cursor: DeliveryCursor,
-    pub visible_delivery_snapshot_vector: alloc::vec::Vec<VisibleDeliverySnapshot>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1902,16 +1782,6 @@ pub enum ArchiveRejection {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum RequestRejection {
-    UnknownRequest,
-    NotYet(ArchiveHold),
-    Closed,
-    NotTask,
-    StoreRefused,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Priority {
     HardAbrupt,
     MiddleAbrupt,
@@ -1920,31 +1790,15 @@ pub enum Priority {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Queue {
-    pub address: flow_ethos::Address,
-    pub visible_native_input_vector: alloc::vec::Vec<VisibleNativeInput>,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct FacultyQueue {
-    pub target: flow_ethos::Target,
+    pub faculty: flow_ethos::Faculty,
     pub reading_vector: alloc::vec::Vec<Reading>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum AnswerRejection {
-    UnknownRequest,
-    Open,
-    Routed,
-    StoreRefused,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Warmth {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub minutes_option: core::option::Option<flow_ethos::Minutes>,
 }
 #[rustfmt::skip]
@@ -1958,7 +1812,7 @@ pub enum VisibleDrainState {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct VisibleDrainOutcome {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub visible_drain_state: VisibleDrainState,
 }
 #[rustfmt::skip]
@@ -2044,14 +1898,14 @@ pub struct Report_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Lock_Data {
-    pub first_address: flow_ethos::Address,
-    pub second_address: flow_ethos::Address,
+    pub first_faculty: flow_ethos::Faculty,
+    pub second_faculty: flow_ethos::Faculty,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Bind_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub process: flow_ethos::Process,
 }
 #[rustfmt::skip]
@@ -2081,14 +1935,14 @@ pub struct ObserveSender_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct BindSeat_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub seat_pane: SeatPane,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Adopt_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub seat_pane: SeatPane,
     pub native_session_id: NativeSessionId,
 }
@@ -2096,28 +1950,28 @@ pub struct Adopt_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Keep_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub section: Section,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Drop_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub title: Title,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Push_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub priority: Priority,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Remind_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub minutes: flow_ethos::Minutes,
     pub string: alloc::string::String,
 }
@@ -2125,7 +1979,7 @@ pub struct Remind_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct StartWithHandover_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub handover_path: HandoverPath,
 }
 #[rustfmt::skip]
@@ -2133,7 +1987,7 @@ pub struct StartWithHandover_Data {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Input {
     StartProfile(LaunchProfile),
-    Refresh(flow_ethos::Address),
+    Refresh(flow_ethos::Faculty),
     ResolveRecipient(RecipientResolutionRequest),
     Stop(flow_ethos::FlowId),
     Replace(LaunchProfile),
@@ -2148,14 +2002,14 @@ pub enum Input {
     Acknowledge(alloc::vec::Vec<DeliverKey>),
     ArchiveRequest(flow_ethos::RequestId),
     Release(flow_ethos::Lock),
-    Current(flow_ethos::Target),
+    Current(flow_ethos::Faculty),
     Metaflows,
     IdentifyThread(IdentifyThread_Data),
     Send(TargetedRequest),
     ObserveSends(core::option::Option<DeliveryCursor>),
     ObserveSender(ObserveSender_Data),
     ObserveDeliveries(core::option::Option<DeliveryCursor>),
-    DeliverAll(flow_ethos::Address),
+    DeliverAll(flow_ethos::Faculty),
     Launch(LaunchRequest),
     Rehearse(LaunchRequest),
     BindSeat(BindSeat_Data),
@@ -2163,21 +2017,17 @@ pub enum Input {
     Restart(flow_ethos::FlowId),
     Keep(Keep_Data),
     Drop(Drop_Data),
-    Glance(flow_ethos::Address),
-    Read(flow_ethos::Address),
-    Cancel(flow_ethos::RequestId),
-    Silence(flow_ethos::RequestId),
-    Clear(flow_ethos::Address),
+    Glance(flow_ethos::Faculty),
+    Read(flow_ethos::Faculty),
+    Clear(flow_ethos::Faculty),
     ClearAll,
     Push(Push_Data),
     Queues,
     Hot,
     Remind(Remind_Data),
-    Answer(flow_ethos::RequestId),
-    CloseRequest(flow_ethos::RequestId),
     SnapshotSends(core::option::Option<DeliveryCursor>),
-    Start(flow_ethos::Address),
-    TakeDown(flow_ethos::Address),
+    Start(flow_ethos::Faculty),
+    TakeDown(flow_ethos::Faculty),
     SendSeveral(alloc::vec::Vec<Sending>),
     Interrupt(TargetedRequest),
     MetaflowsWithIds,
@@ -2196,7 +2046,7 @@ pub enum Current_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Kept_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub title: Title,
     pub touch: Touch,
 }
@@ -2204,7 +2054,7 @@ pub struct Kept_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Dropped_Data {
-    pub address: flow_ethos::Address,
+    pub faculty: flow_ethos::Faculty,
     pub title: Title,
     pub touch: Touch,
 }
@@ -2230,18 +2080,18 @@ pub enum Output {
     Reported,
     Locked(flow_ethos::Lock),
     Bound(flow_ethos::FlowId),
-    Identified(flow_ethos::Address),
+    Identified(flow_ethos::Faculty),
     SendAccepted(VisibleSendAcceptance),
     Acknowledged,
     RequestArchived(flow_ethos::RequestId),
     Released,
     Current(Current_Data),
     Listed(alloc::vec::Vec<flow_ethos::Faculty>),
-    ThreadIdentified(flow_ethos::Address),
+    ThreadIdentified(flow_ethos::Faculty),
     Sent(VisibleSendReceipt),
-    SendsObservedAtAddresses(VisibleSendObservation),
-    SendChangedAtAddresses(VisibleDeliverySnapshot),
-    DeliveriesObservedAtAddresses(VisibleSendObservation),
+    SendsObserved(FacultySendObservation),
+    SendChanged(FacultyDeliverySnapshot),
+    DeliveriesObserved(FacultySendObservation),
     Drained(VisibleDrainOutcome),
     LaunchPending(LaunchAttempt),
     Rehearsed(Command),
@@ -2252,17 +2102,13 @@ pub enum Output {
     Dropped(Dropped_Data),
     Glanced(alloc::vec::Vec<Heading>),
     Handover(alloc::vec::Vec<Section>),
-    Cancelled(flow_ethos::RequestId),
-    Silenced(flow_ethos::RequestId),
     Cleared(alloc::vec::Vec<flow_ethos::RequestId>),
     AllCleared(alloc::vec::Vec<flow_ethos::RequestId>),
     Pushed(alloc::vec::Vec<flow_ethos::RequestId>),
-    QueuesAtAddresses(alloc::vec::Vec<Queue>),
+    Queues(alloc::vec::Vec<FacultyQueue>),
     Hot(alloc::vec::Vec<Warmth>),
     Reminded(flow_ethos::RequestId),
-    Answered(Reading),
-    RequestClosed(flow_ethos::RequestId),
-    SendsSnapshottedAtAddresses(VisibleSendObservation),
+    SendsSnapshotted(FacultySendObservation),
     StartAmbiguous(PromptDeliveryIntent),
     StartRejected(StartRejection),
     RehearseRejected(StartRejection),
@@ -2293,27 +2139,18 @@ pub enum Output {
     TurnEnded(TurnEnd),
     MetaflowsObserved(alloc::vec::Vec<flow_ethos::Metaflow>),
     MetaflowChanged(flow_ethos::Metaflow),
-    MetaflowGone(flow_ethos::Address),
-    CancelRejected(RequestRejection),
-    SilenceRejected(RequestRejection),
-    AnswerRejected(AnswerRejection),
-    CloseRequestRejected(RequestRejection),
+    MetaflowGone(flow_ethos::Faculty),
     RestartQueued(flow_ethos::FlowId),
     ReapPending(ReapPending),
     HandoverPending(HandoverPending),
     HandoverSuperseded(HandoverSuperseded),
-    Down(flow_ethos::Address),
-    TakenDown(flow_ethos::Address),
+    Down(flow_ethos::Faculty),
+    TakenDown(flow_ethos::Faculty),
     TakeDownRejected(TakeDownRejection),
     StartedDry(Launched),
     SentSeveral(alloc::vec::Vec<Reached>),
-    UnknownFaculty(flow_ethos::Target),
+    UnknownFaculty(flow_ethos::Faculty),
     ListedWithIds(alloc::vec::Vec<Metaflow>),
-    Queues(alloc::vec::Vec<FacultyQueue>),
-    SendsObserved(FacultySendObservation),
-    SendChanged(FacultyDeliverySnapshot),
-    DeliveriesObserved(FacultySendObservation),
-    SendsSnapshotted(FacultySendObservation),
     HandoverFileRefused(HandoverFileRefused_Data),
 }
 #[rustfmt::skip]
@@ -2325,7 +2162,7 @@ pub trait Answering {
     ) -> core::result::Result<Launched, Output>;
     fn refresh(
         &self,
-        address: &flow_ethos::Address,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<Refreshed, Output>;
     fn resolve_recipient(
         &self,
@@ -2357,7 +2194,7 @@ pub trait Answering {
     fn identify(
         &self,
         process: &flow_ethos::Process,
-    ) -> core::result::Result<flow_ethos::Address, Output>;
+    ) -> core::result::Result<flow_ethos::Faculty, Output>;
     fn deliver(
         &self,
         deliver: &Deliver_Data,
@@ -2373,7 +2210,7 @@ pub trait Answering {
     fn release(&self, lock: &flow_ethos::Lock) -> core::result::Result<(), Output>;
     fn current(
         &self,
-        target: &flow_ethos::Target,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<Current_Data, Output>;
     fn metaflows(
         &self,
@@ -2381,7 +2218,7 @@ pub trait Answering {
     fn identify_thread(
         &self,
         identify_thread: &IdentifyThread_Data,
-    ) -> core::result::Result<flow_ethos::Address, Output>;
+    ) -> core::result::Result<flow_ethos::Faculty, Output>;
     fn send(
         &self,
         targeted_request: &TargetedRequest,
@@ -2389,18 +2226,18 @@ pub trait Answering {
     fn observe_sends(
         &self,
         delivery_cursor_option: &core::option::Option<DeliveryCursor>,
-    ) -> core::result::Result<VisibleSendObservation, Output>;
+    ) -> core::result::Result<FacultySendObservation, Output>;
     fn observe_sender(
         &self,
         observe_sender: &ObserveSender_Data,
-    ) -> core::result::Result<VisibleDeliverySnapshot, Output>;
+    ) -> core::result::Result<FacultyDeliverySnapshot, Output>;
     fn observe_deliveries(
         &self,
         delivery_cursor_option: &core::option::Option<DeliveryCursor>,
-    ) -> core::result::Result<VisibleSendObservation, Output>;
+    ) -> core::result::Result<FacultySendObservation, Output>;
     fn deliver_all(
         &self,
-        address: &flow_ethos::Address,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<VisibleDrainOutcome, Output>;
     fn launch(
         &self,
@@ -2426,23 +2263,15 @@ pub trait Answering {
     fn drop(&self, drop: &Drop_Data) -> core::result::Result<Dropped_Data, Output>;
     fn glance(
         &self,
-        address: &flow_ethos::Address,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<alloc::vec::Vec<Heading>, Output>;
     fn read(
         &self,
-        address: &flow_ethos::Address,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<alloc::vec::Vec<Section>, Output>;
-    fn cancel(
-        &self,
-        request_id: &flow_ethos::RequestId,
-    ) -> core::result::Result<flow_ethos::RequestId, Output>;
-    fn silence(
-        &self,
-        request_id: &flow_ethos::RequestId,
-    ) -> core::result::Result<flow_ethos::RequestId, Output>;
     fn clear(
         &self,
-        address: &flow_ethos::Address,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<alloc::vec::Vec<flow_ethos::RequestId>, Output>;
     fn clear_all(
         &self,
@@ -2451,31 +2280,23 @@ pub trait Answering {
         &self,
         push: &Push_Data,
     ) -> core::result::Result<alloc::vec::Vec<flow_ethos::RequestId>, Output>;
-    fn queues(&self) -> core::result::Result<alloc::vec::Vec<Queue>, Output>;
+    fn queues(&self) -> core::result::Result<alloc::vec::Vec<FacultyQueue>, Output>;
     fn hot(&self) -> core::result::Result<alloc::vec::Vec<Warmth>, Output>;
     fn remind(
         &self,
         remind: &Remind_Data,
     ) -> core::result::Result<flow_ethos::RequestId, Output>;
-    fn answer(
-        &self,
-        request_id: &flow_ethos::RequestId,
-    ) -> core::result::Result<Reading, Output>;
-    fn close_request(
-        &self,
-        request_id: &flow_ethos::RequestId,
-    ) -> core::result::Result<flow_ethos::RequestId, Output>;
     fn snapshot_sends(
         &self,
         delivery_cursor_option: &core::option::Option<DeliveryCursor>,
-    ) -> core::result::Result<VisibleSendObservation, Output>;
+    ) -> core::result::Result<FacultySendObservation, Output>;
     fn start(
         &self,
-        address: &flow_ethos::Address,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<PromptDeliveryIntent, Output>;
     fn take_down(
         &self,
-        address: &flow_ethos::Address,
+        faculty: &flow_ethos::Faculty,
     ) -> core::result::Result<StartRejection, Output>;
     fn send_several(
         &self,
@@ -2590,20 +2411,17 @@ impl Answerable for Input {
             Input::ObserveSends(carried) => {
                 nexus
                     .observe_sends(carried)
-                    .map_or_else(|refusal| refusal, Output::SendsObservedAtAddresses)
+                    .map_or_else(|refusal| refusal, Output::SendsObserved)
             }
             Input::ObserveSender(carried) => {
                 nexus
                     .observe_sender(carried)
-                    .map_or_else(|refusal| refusal, Output::SendChangedAtAddresses)
+                    .map_or_else(|refusal| refusal, Output::SendChanged)
             }
             Input::ObserveDeliveries(carried) => {
                 nexus
                     .observe_deliveries(carried)
-                    .map_or_else(
-                        |refusal| refusal,
-                        Output::DeliveriesObservedAtAddresses,
-                    )
+                    .map_or_else(|refusal| refusal, Output::DeliveriesObserved)
             }
             Input::DeliverAll(carried) => {
                 nexus
@@ -2641,12 +2459,6 @@ impl Answerable for Input {
             Input::Read(carried) => {
                 nexus.read(carried).map_or_else(|refusal| refusal, Output::Handover)
             }
-            Input::Cancel(carried) => {
-                nexus.cancel(carried).map_or_else(|refusal| refusal, Output::Cancelled)
-            }
-            Input::Silence(carried) => {
-                nexus.silence(carried).map_or_else(|refusal| refusal, Output::Silenced)
-            }
             Input::Clear(carried) => {
                 nexus.clear(carried).map_or_else(|refusal| refusal, Output::Cleared)
             }
@@ -2657,24 +2469,16 @@ impl Answerable for Input {
                 nexus.push(carried).map_or_else(|refusal| refusal, Output::Pushed)
             }
             Input::Queues => {
-                nexus.queues().map_or_else(|refusal| refusal, Output::QueuesAtAddresses)
+                nexus.queues().map_or_else(|refusal| refusal, Output::Queues)
             }
             Input::Hot => nexus.hot().map_or_else(|refusal| refusal, Output::Hot),
             Input::Remind(carried) => {
                 nexus.remind(carried).map_or_else(|refusal| refusal, Output::Reminded)
             }
-            Input::Answer(carried) => {
-                nexus.answer(carried).map_or_else(|refusal| refusal, Output::Answered)
-            }
-            Input::CloseRequest(carried) => {
-                nexus
-                    .close_request(carried)
-                    .map_or_else(|refusal| refusal, Output::RequestClosed)
-            }
             Input::SnapshotSends(carried) => {
                 nexus
                     .snapshot_sends(carried)
-                    .map_or_else(|refusal| refusal, Output::SendsSnapshottedAtAddresses)
+                    .map_or_else(|refusal| refusal, Output::SendsSnapshotted)
             }
             Input::Start(carried) => {
                 nexus

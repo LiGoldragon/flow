@@ -15,7 +15,7 @@ pub struct RememberedFlows(pub alloc::vec::Vec<signal_flow::FlowId>);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ContextRequest {
-    pub address: signal_flow::Address,
+    pub faculty: signal_flow::Faculty,
     pub harness_kind: signal_flow::HarnessKind,
     pub system_modules: signal_flow::SystemModules,
     pub prompt_modules: signal_flow::PromptModules,
@@ -214,7 +214,7 @@ pub trait VerifiesContext {
 }
 #[rustfmt::skip]
 pub trait ReadsVerifiedContext {
-    fn address(&self) -> signal_flow::Address;
+    fn faculty(&self) -> signal_flow::Faculty;
     fn system_text(&self) -> alloc::string::String;
     fn user_segments(&self) -> alloc::vec::Vec<alloc::string::String>;
     fn records_text(&self) -> alloc::string::String;

@@ -1,22 +1,23 @@
 //! Restart: a live flow's harness is closed and its own native session is
 //! resumed in a new pane, the FlowId, session, Model and transcript kept,
-//! with its Address's current launch configuration, modules and hooks aimed
+//! with its Faculty's current launch configuration, modules and hooks aimed
 //! at this Nexus, and no prompt typed, whoever asks. A Claude flow resting
 //! is restarted at once; a working one answers RestartQueued, the restart
-//! recorded as an ordered replacement of its Address and carried out at
+//! recorded as an ordered replacement of its Faculty and carried out at
 //! its next idle event, as an ordered refresh is, its background work
 //! ended (`restart_at_idle_event`); an Interrupt forces that event. The
 //! last flow of an Asleep metaflow has no harness to close: Restart answers
 //! Asleep and does nothing. A past flow is Unsupported.
 //!
-//! The RestartRecord is the restart's lock on the flow's Address, durable
+//! The RestartRecord is the restart's lock on the flow's Faculty, durable
 //! in Memory and read by every admission: while it stands, a Send queues,
 //! nothing is handed to the seat, no Stop the seat reports settles it, and
 //! no end of the flow is recorded. Before Closing is written the resume is
 //! composed and validated in full: its launch composed, its root and
 //! harness flags read, its title, settings and command line built as the
-//! spawn builds them. A refusal there closes nothing and writes nothing:
-//! the old harness runs on and its record stays as it was.
+//! spawn builds them, and the workspace trust its harness declares granted
+//! and read back. A refusal there closes nothing and writes nothing of
+//! Flow's: the old harness runs on and its record stays as it was.
 //!
 //! A harness's exit is proven only positively: `/proc/<pid>` not found, a
 //! parsed start time other than its recorded birth, or a parsed state of Z
@@ -41,12 +42,13 @@
 
 use crate::RunningNexus;
 use crate::assignment_authority::{
-    ClosesRevokedSpare, EffectAuthority, OrdersAssignmentEffects, StewardsAddressAuthority,
+    ClosesRevokedSpare, EffectAuthority, OrdersAssignmentEffects, StewardsFacultyAuthority,
 };
 use crate::generated::memory::SeatBirth;
 use crate::generated::operation::{Failed_Data, Open_Data, Operation, Outcome, PaneLaunch};
 use crate::herdr::launch::{HoldsSystemPrompt, WaitsForPaneRest};
 use crate::herdr::{HerdrCli, PaneOwnership, PanePresence, ReadsHerdrPanes};
+use crate::launching::NamesLaunchSession;
 use crate::performing::Performs;
 use crate::store::faculties::AdmitsIncarnationModel;
 use crate::store::force_assign::PlacesForcedSeats;
@@ -90,8 +92,6 @@ enum MissingExit {
 /// session once its harness is proven exited, and its old pane, in a
 /// session no longer served, is neither closed nor waited for.
 trait SeesOutOfReachSeats {
-    /// A session other than the configured one.
-    fn out_of_reach(&self, session: &signal_flow::HerdrSessionName) -> bool;
     /// The moved seat's harness proven exited: the process recorded for it,
     /// if one is, by its birth; for Claude, no live Claude process holding
     /// its session; for Codex, no live process resuming its thread.
@@ -101,20 +101,14 @@ trait SeesOutOfReachSeats {
         session: &str,
         recorded: Option<&Process>,
     ) -> Result<(), MissingExit>;
-    /// The Address that sleeps with `flow_id` as its last flow, if one does.
-    fn dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Address>, StoreError>;
-    /// That Address, when the flow's recorded seat is out of reach.
-    fn moved_dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Address>, StoreError>;
+    /// The Faculty that sleeps with `flow_id` as its last flow, if one does.
+    fn dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Faculty>, StoreError>;
+    /// That Faculty, when the flow's recorded seat is out of reach.
+    fn moved_dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Faculty>, StoreError>;
 }
 
 impl SeesOutOfReachSeats for RunningNexus {
-    fn out_of_reach(&self, session: &signal_flow::HerdrSessionName) -> bool {
-        use crate::launching::NamesLaunchSession;
-        self.launch_session()
-            .is_ok_and(|configured| &configured != session)
-    }
-
-    fn moved_dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Address>, StoreError> {
+    fn moved_dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Faculty>, StoreError> {
         let moving = self.store.flow_node(flow_id)?.is_some_and(|node| {
             matches!(
                 &node.herdr_route_selection,
@@ -127,7 +121,7 @@ impl SeesOutOfReachSeats for RunningNexus {
         self.dormant_at(flow_id)
     }
 
-    fn dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Address>, StoreError> {
+    fn dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Faculty>, StoreError> {
         use crate::store::ManagesMetaflowState;
         Ok(self
             .store
@@ -137,7 +131,7 @@ impl SeesOutOfReachSeats for RunningNexus {
                 metaflow.state == flow_ethos::State::Asleep
                     && metaflow.past.0.last().is_some_and(|last| last.0 == flow_id)
             })
-            .map(|metaflow| metaflow.address))
+            .map(|metaflow| metaflow.faculty))
     }
 
     fn moved_exit(
@@ -682,7 +676,7 @@ trait RestartsInSteps {
         at_idle_event: bool,
         node: FlowNode,
         route: HerdrRoute,
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
     ) -> Result<PreparedRestart, Box<Output>>;
     /// The resume composed and validated, then, under the gate, Closing
     /// written for the old seat at `route` and its harness `process_option`.
@@ -691,13 +685,13 @@ trait RestartsInSteps {
         flow_id: &str,
         node: FlowNode,
         route: HerdrRoute,
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
         process_option: Option<Process>,
     ) -> Result<PreparedRestart, Box<Output>>;
     /// A working seat's restart ordered for its next idle event, answered
     /// RestartQueued; Busy when another replacement is ordered for its
-    /// Address.
-    fn queue_restart(&self, address: &signal_flow::Address, flow_id: &str) -> Output;
+    /// Faculty.
+    fn queue_restart(&self, faculty: &signal_flow::Faculty, flow_id: &str) -> Output;
     /// The rest of a restart once its old harness is closed, or its
     /// refusal: the seat resumed, and its waiting queue handed over.
     fn restarted_after(
@@ -751,18 +745,22 @@ trait RestartsInSteps {
     fn resume_session_name(&self, record: &RestartRecord) -> String;
     /// The launch a resume runs: the current declaration's modules, the
     /// flow's own Model, this Nexus's hooks; no brief. Composed, its root
-    /// and harness flags read, and its command line rehearsed; nothing is
-    /// written and no pane is touched.
+    /// and harness flags read, and its command line rehearsed; nothing of
+    /// Flow's is written and no pane is touched.
     fn resume_launch(&self, record: &RestartRecord) -> Result<ResumeLaunch, ResumeLaunchRefusal>;
     /// The resume's command line built as the spawn builds it, with its
     /// title, its settings and its session, and checked as the spawn checks
-    /// it; only the pane, which does not exist yet, is a placeholder.
+    /// it; only the pane, which does not exist yet, is a placeholder. The
+    /// workspace trust the harness declares is granted in `root` and read
+    /// back, as the spawn grants it: an untrusted root refuses the restart
+    /// before anything is closed.
     fn rehearsed(
         &self,
         record: &RestartRecord,
         launch: &signal_flow::ComposedLaunch,
         effects: &crate::generated::starter::ComposedEffects,
         harness_arguments: &[String],
+        root: &meta_signal_flow::Root,
     ) -> Result<(), RestartFailure>;
     /// Off the gate: the pane holds the same FlowId, session and Model,
     /// verified as an adopted seat is, with the birth of its harness.
@@ -839,21 +837,21 @@ impl RefusesStoreForRestart for StoreError {
 }
 
 impl RestartsInSteps for RunningNexus {
-    fn queue_restart(&self, address: &signal_flow::Address, flow_id: &str) -> Output {
+    fn queue_restart(&self, faculty: &signal_flow::Faculty, flow_id: &str) -> Output {
         use crate::store::metaflow::SleepsMetaflows;
         use crate::store::ordered_replacement::{
             OrderedReplacement, OrdersReplacements, ReplacementOrder,
         };
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-        if !EffectAuthority::owns(address)
-            || !matches!(self.store.metaflow_awake_as(flow_id), Ok(Some(row)) if row.address == *address)
+        if !EffectAuthority::owns(faculty)
+            || !matches!(self.store.metaflow_awake_as(flow_id), Ok(Some(row)) if row.faculty == *faculty)
         {
             return Output::RestartRefused(RestartRefusal::Busy(signal_flow::FlowId(
                 flow_id.into(),
             )));
         }
         let flow = signal_flow::FlowId(flow_id.to_owned());
-        match self.store.ordered_replacement(address) {
+        match self.store.ordered_replacement(faculty) {
             Ok(Some(order))
                 if order.predecessor.0 == flow_id
                     && order.replacement_order == ReplacementOrder::Restart =>
@@ -865,7 +863,7 @@ impl RestartsInSteps for RunningNexus {
             Err(error) => return error.refused(),
         }
         if let Err(error) = self.store.order_replacement(OrderedReplacement {
-            address: address.clone(),
+            faculty: faculty.clone(),
             predecessor: crate::generated::memory::Predecessor(flow_id.to_owned()),
             replacement_order: ReplacementOrder::Restart,
         }) {
@@ -890,13 +888,13 @@ impl RestartsInSteps for RunningNexus {
             && let Ok(Some(metaflow)) =
                 crate::store::metaflow::SleepsMetaflows::metaflow_awake_as(&*self.store, flow_id)
         {
-            crate::waking::SleepsAndWakesSeats::drain_awake(self, &metaflow.address);
+            crate::waking::SleepsAndWakesSeats::drain_awake(self, &metaflow.faculty);
         }
         response
     }
 
     fn begun(&self, flow_id: &str, at_idle_event: bool) -> Result<PreparedRestart, Box<Output>> {
-        use crate::store::address_hold::HoldsLaunchAddress;
+        use crate::store::faculty_hold::HoldsLaunchFaculty;
         use crate::store::metaflow::SleepsMetaflows;
         use crate::waking::{HoldsWakingMetaflows, ReadsClaudeDelivery};
         let refused = |refusal: fn(signal_flow::FlowId) -> RestartRefusal| {
@@ -923,12 +921,12 @@ impl RestartsInSteps for RunningNexus {
             Err(error) => return Err(Box::new(error.refused())),
         }
         let dormant_at = match self.dormant_at(flow_id) {
-            Ok(address) => address,
+            Ok(faculty) => faculty,
             Err(error) => return Err(Box::new(error.refused())),
         };
         // A seat in a session this Nexus does not reach is moved into the
         // configured one; an exit witnessed there left it Exited, or its
-        // seat Ended, and its Address Asleep with it as the last flow.
+        // seat Ended, and its Faculty Asleep with it as the last flow.
         let moving = matches!(
             &node.herdr_route_selection,
             HerdrRouteSelection::Available(route) if self.out_of_reach(&route.herdr_session_name)
@@ -951,21 +949,21 @@ impl RestartsInSteps for RunningNexus {
         let HerdrRouteSelection::Available(route) = node.herdr_route_selection.clone() else {
             return refused(RestartRefusal::Unsupported);
         };
-        let address = match self.store.metaflow_awake_as(flow_id) {
-            Ok(Some(metaflow)) => metaflow.address,
+        let faculty = match self.store.metaflow_awake_as(flow_id) {
+            Ok(Some(metaflow)) => metaflow.faculty,
             Ok(None) => match dormant_at.filter(|_| moving) {
-                Some(address) => address,
+                Some(faculty) => faculty,
                 None => return refused(RestartRefusal::Unsupported),
             },
             Err(error) => return Err(Box::new(error.refused())),
         };
         use crate::store::down::RecordsDown;
-        match self.store.down(&address) {
+        match self.store.down(&faculty) {
             Ok(None) => {}
             Ok(Some(_)) => return refused(RestartRefusal::Asleep),
             Err(error) => return Err(Box::new(error.refused())),
         }
-        if self.waking.is_waking(&address) || !matches!(self.store.address_hold(flow_id), Ok(None))
+        if self.waking.is_waking(&faculty) || !matches!(self.store.faculty_hold(flow_id), Ok(None))
         {
             return refused(RestartRefusal::Busy);
         }
@@ -979,7 +977,7 @@ impl RestartsInSteps for RunningNexus {
         match self.actual_model(flow_id) {
             Some(actual)
                 if matches!(
-                    self.store.admits_native_model(&address, flow_id, &actual),
+                    self.store.admits_native_model(&faculty, flow_id, &actual),
                     Ok(true)
                 ) => {}
             _ => {
@@ -999,14 +997,14 @@ impl RestartsInSteps for RunningNexus {
                         return refused(RestartRefusal::Asleep);
                     }
                 } else if !row.background_work.0.is_empty() {
-                    return Err(Box::new(self.queue_restart(&address, flow_id)));
+                    return Err(Box::new(self.queue_restart(&faculty, flow_id)));
                 }
             }
             Ok(CurrentSeatRead::NoRecord) => {}
             Err(error) => return Err(Box::new(error.refused())),
         }
         if moving {
-            return self.moved_begun(flow_id, at_idle_event, node, route, address);
+            return self.moved_begun(flow_id, at_idle_event, node, route, faculty);
         }
         let presence = self.herdr.pane_presence(&node);
         match presence {
@@ -1023,7 +1021,7 @@ impl RestartsInSteps for RunningNexus {
                     _ => return refused(RestartRefusal::Busy),
                 };
                 if !resting {
-                    return Err(Box::new(self.queue_restart(&address, flow_id)));
+                    return Err(Box::new(self.queue_restart(&faculty, flow_id)));
                 }
             }
             PanePresence::Present => {}
@@ -1079,7 +1077,7 @@ impl RestartsInSteps for RunningNexus {
                     .answer(flow_id),
             ));
         }
-        self.closing(flow_id, node, route, address, Some(process))
+        self.closing(flow_id, node, route, faculty, Some(process))
     }
 
     fn moved_begun(
@@ -1088,7 +1086,7 @@ impl RestartsInSteps for RunningNexus {
         at_idle_event: bool,
         node: FlowNode,
         route: HerdrRoute,
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
     ) -> Result<PreparedRestart, Box<Output>> {
         use crate::generated::memory::{SeatActivity, SeatStanding};
         use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
@@ -1101,7 +1099,7 @@ impl RestartsInSteps for RunningNexus {
                     if activity != SeatActivity::Resting
             )
         {
-            return Err(Box::new(self.queue_restart(&address, flow_id)));
+            return Err(Box::new(self.queue_restart(&faculty, flow_id)));
         }
         let recorded = match self.store.seat_birth(flow_id) {
             Ok(birth) => birth
@@ -1124,7 +1122,7 @@ impl RestartsInSteps for RunningNexus {
                 RestartFailure::ResumeRefused(format!("{missing:?}")).answer(flow_id),
             ));
         }
-        self.closing(flow_id, node, route, address, recorded)
+        self.closing(flow_id, node, route, faculty, recorded)
     }
 
     fn closing(
@@ -1132,11 +1130,11 @@ impl RestartsInSteps for RunningNexus {
         flow_id: &str,
         node: FlowNode,
         route: HerdrRoute,
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
         process_option: Option<Process>,
     ) -> Result<PreparedRestart, Box<Output>> {
-        use crate::store::address_hold::HoldsLaunchAddress;
         use crate::store::down::RecordsDown;
+        use crate::store::faculty_hold::HoldsLaunchFaculty;
         use crate::store::metaflow::SleepsMetaflows;
         use crate::waking::HoldsWakingMetaflows;
         let refused = |refusal: fn(signal_flow::FlowId) -> RestartRefusal| {
@@ -1148,7 +1146,7 @@ impl RestartsInSteps for RunningNexus {
         let record = RestartRecord {
             flow_id: signal_flow::FlowId(flow_id.to_owned()),
             native_session_id: signal_flow::NativeSessionId(node.session_id.0.clone()),
-            address,
+            faculty,
             old_seat: OldSeat {
                 herdr_route: route,
                 process_option,
@@ -1173,15 +1171,15 @@ impl RestartsInSteps for RunningNexus {
             HarnessKind::Claude => None,
         };
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-        if !EffectAuthority::owns(&record.address)
+        if !EffectAuthority::owns(&record.faculty)
             || !matches!(self.store.flow_node(flow_id), Ok(Some(current)) if current == node)
-            || !(matches!(self.store.metaflow_awake_as(flow_id), Ok(Some(current)) if current.address == record.address)
+            || !(matches!(self.store.metaflow_awake_as(flow_id), Ok(Some(current)) if current.faculty == record.faculty)
                 || moving
-                    && matches!(self.dormant_at(flow_id), Ok(Some(current)) if current == record.address))
-            || !matches!(self.store.down(&record.address), Ok(None))
+                    && matches!(self.dormant_at(flow_id), Ok(Some(current)) if current == record.faculty))
+            || !matches!(self.store.down(&record.faculty), Ok(None))
             || !matches!(self.store.restart_record(flow_id), Ok(None))
-            || !matches!(self.store.address_hold(flow_id), Ok(None))
-            || self.waking.is_waking(&record.address)
+            || !matches!(self.store.faculty_hold(flow_id), Ok(None))
+            || self.waking.is_waking(&record.faculty)
         {
             return refused(RestartRefusal::Busy);
         }
@@ -1347,7 +1345,7 @@ impl RestartsInSteps for RunningNexus {
         if !EffectAuthority::revoked() {
             match self
                 .store
-                .pane_assigned_elsewhere(&opening.address, &pane.route())
+                .pane_assigned_elsewhere(&opening.faculty, &pane.route())
             {
                 Ok(true) => {
                     return Resumption::Answered(Box::new(self.failed(
@@ -1551,7 +1549,6 @@ impl RestartsInSteps for RunningNexus {
     fn resume_session_name(&self, record: &RestartRecord) -> String {
         // The resumed seat opens in the one configured session, as every
         // launch does; the old seat's own when none can be read.
-        use crate::launching::NamesLaunchSession;
         self.launch_session()
             .unwrap_or_else(|_| record.old_seat.herdr_route.herdr_session_name.clone())
             .0
@@ -1566,7 +1563,7 @@ impl RestartsInSteps for RunningNexus {
         let last = self.last_profile(&record.flow_id.0);
         let declared = self
             .store
-            .metaflow_declaration(&record.address)
+            .metaflow_declaration(&record.faculty)
             .map_err(|_| refused("StoreRefused"))?;
         let herdr_session_name = self.resume_session_name(record);
         let (system_modules, prompt_modules, flow_kind, tool_set, leave_outs_option) =
@@ -1592,7 +1589,7 @@ impl RestartsInSteps for RunningNexus {
             .ok_or_else(|| refused("ModelUnknown"))?;
         let effort = self
             .store
-            .incarnation_effort(&record.address, &model_name)
+            .incarnation_effort(&record.faculty, &model_name)
             .map_err(|_| refused("StoreRefused"))?;
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1606,7 +1603,7 @@ impl RestartsInSteps for RunningNexus {
             system_modules,
             prompt_modules,
             remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)),
-            address: record.address.clone(),
+            faculty: record.faculty.clone(),
             model_name: signal_flow::ModelName(model_name),
             effort: signal_flow::Effort(effort),
             flow_id_option: None,
@@ -1626,10 +1623,10 @@ impl RestartsInSteps for RunningNexus {
         )
         .map_err(ResumeLaunchRefusal::ToolCatalog)?;
         let root = self
-            .launch_root(&record.address)
+            .launch_root(&record.faculty)
             .map_err(|_| refused("RootRefused"))?;
         let harness_arguments = self
-            .harness_arguments(&record.address)
+            .harness_arguments(&record.faculty)
             .map_err(|_| refused("MalformedHarnessFlags"))?;
         let effects = {
             use crate::store::harness_features::ReadsHarnessFeatures;
@@ -1637,8 +1634,14 @@ impl RestartsInSteps for RunningNexus {
                 .launch_effects(&composed_launch)
                 .map_err(|_| refused("StoreRefused"))?
         };
-        self.rehearsed(record, &composed_launch, &effects, &harness_arguments)
-            .map_err(ResumeLaunchRefusal::Restart)?;
+        self.rehearsed(
+            record,
+            &composed_launch,
+            &effects,
+            &harness_arguments,
+            &root,
+        )
+        .map_err(ResumeLaunchRefusal::Restart)?;
         Ok(ResumeLaunch {
             composed_launch,
             root,
@@ -1652,6 +1655,7 @@ impl RestartsInSteps for RunningNexus {
         launch: &signal_flow::ComposedLaunch,
         effects: &crate::generated::starter::ComposedEffects,
         harness_arguments: &[String],
+        root: &meta_signal_flow::Root,
     ) -> Result<(), RestartFailure> {
         use crate::harness_command::{ClaudeCommandTitle, HarnessCommandResources};
         use crate::herdr::launch::{
@@ -1659,6 +1663,7 @@ impl RestartsInSteps for RunningNexus {
             SpawnFailure,
         };
         use crate::title::TitlesLaunch;
+        use crate::workspace_trust::GrantsWorkspaceTrust;
         let refused = |category: String| RestartFailure::ResumeRefused(category);
         let resources = match launch.harness_kind {
             HarnessKind::Claude => {
@@ -1720,6 +1725,17 @@ impl RestartsInSteps for RunningNexus {
                 }
                 SpawnFailure::Unattempted(_) | SpawnFailure::NotSubmitted(_) => {
                     refused("CommandUnformed".into())
+                }
+            })?;
+        // The trust is granted and read back here, before Closing is
+        // written, and again by the resume itself.
+        self.grant_workspace_trust(&launch.harness_kind, std::path::Path::new(&root.0))
+            .map_err(|failure| match failure {
+                SpawnFailure::Refused(cause) | SpawnFailure::RefusedBeforeSubmit(cause) => {
+                    refused(format!("{cause:?}"))
+                }
+                SpawnFailure::Unattempted(_) | SpawnFailure::NotSubmitted(_) => {
+                    refused("StoreRefused".into())
                 }
             })
     }
@@ -1796,7 +1812,7 @@ impl RestartsInSteps for RunningNexus {
             .ok_or_else(|| refused("ProcessUnidentified"))?;
         let binding = FlowBinding {
             flow_id: record.flow_id.clone(),
-            aspect: record.address.aspect.clone(),
+            faculty: record.faculty.clone(),
             model_name: signal_flow::ModelName(model.to_owned()),
             harness_kind,
             native_session_id: record.native_session_id.clone(),
@@ -1809,7 +1825,7 @@ impl RestartsInSteps for RunningNexus {
             working_directory: meta_signal_flow::WorkingDirectory(working_directory),
         };
         let node = self
-            .verified_seat_node(&pane.herdr_session_name.0, &record.address, &binding)
+            .verified_seat_node(&pane.herdr_session_name.0, &record.faculty, &binding)
             .map_err(|reason| match reason {
                 FlowBindingRefusalReason::SessionMismatch
                 | FlowBindingRefusalReason::NativeIdentityMismatch => RestartFailure::BindMismatch,
@@ -2113,7 +2129,7 @@ impl crate::generated::overriding::RecoversRecordedRestarts for RunningNexus {
         input: N,
     ) -> bool {
         let record = input.record();
-        let _authority = self.store.effect_epochs.enter(&record.address);
+        let _authority = self.store.effect_epochs.enter(&record.faculty);
         if !matches!(self.store.restart_record(&record.flow_id.0), Ok(Some(current)) if current == record)
         {
             return false;
@@ -2170,30 +2186,30 @@ impl RunsExplicitRestart for RunningNexus {
                 Ok(effect) => effect,
                 Err(answer) => return answer,
             };
-        let (authority, in_flight, address) = {
+        let (authority, in_flight, faculty) = {
             use crate::store::metaflow::SleepsMetaflows;
             let _turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            // A seat out of reach whose exit left its Address Asleep is
-            // restarted at that Address.
+            // A seat out of reach whose exit left its Faculty Asleep is
+            // restarted at that Faculty.
             let held_at = self
                 .store
                 .metaflow_awake_as(flow_id)
                 .and_then(|row| match row {
-                    Some(row) => Ok(Some(row.address)),
+                    Some(row) => Ok(Some(row.faculty)),
                     None => self.moved_dormant_at(flow_id),
                 });
             match held_at {
-                Ok(Some(address)) => {
-                    let authority = self.store.effect_epochs.enter(&address);
-                    let Some(in_flight) = self.restarting.hold(&address) else {
+                Ok(Some(faculty)) => {
+                    let authority = self.store.effect_epochs.enter(&faculty);
+                    let Some(in_flight) = self.restarting.hold(&faculty) else {
                         return Output::RestartRefused(RestartRefusal::Busy(signal_flow::FlowId(
                             flow_id.into(),
                         )));
                     };
-                    (Some(authority), Some(in_flight), Some(address))
+                    (Some(authority), Some(in_flight), Some(faculty))
                 }
                 Ok(None) => (None, None, None),
                 Err(error) => return error.refused(),
@@ -2210,10 +2226,10 @@ impl RunsExplicitRestart for RunningNexus {
         drop(in_flight);
         if !EffectAuthority::revoked()
             && !matches!(result, Output::Restarted(_))
-            && let Some(address) = address
+            && let Some(faculty) = faculty
         {
             use crate::waking::RestsEndedAwake;
-            self.rest_ended_awake(&address);
+            self.rest_ended_awake(&faculty);
         }
         drop(authority);
         result
@@ -2224,7 +2240,7 @@ pub(crate) trait ReadsRestartCustody {
     /// A cold record is not a replacement in progress. Only exact
     /// observation of the original harness can prove it still receives.
     fn legacy_restart_recipient(&self, record: &RestartRecord) -> bool;
-    fn unresolved_restart_at(&self, address: &signal_flow::Address) -> Result<bool, StoreError>;
+    fn unresolved_restart_of(&self, faculty: &signal_flow::Faculty) -> Result<bool, StoreError>;
     fn restart_custody_clear(&self, record: &RestartRecord) -> bool;
 }
 
@@ -2260,14 +2276,14 @@ impl ReadsRestartCustody for RunningNexus {
                 })
     }
 
-    fn unresolved_restart_at(&self, address: &signal_flow::Address) -> Result<bool, StoreError> {
+    fn unresolved_restart_of(&self, faculty: &signal_flow::Faculty) -> Result<bool, StoreError> {
         use crate::waking::HoldsWakingMetaflows;
-        Ok(self.restarting.is_waking(address)
+        Ok(self.restarting.is_waking(faculty)
             || self
                 .store
                 .restart_records()?
                 .iter()
-                .any(|record| &record.address == address && !self.restart_custody_clear(record)))
+                .any(|record| &record.faculty == faculty && !self.restart_custody_clear(record)))
     }
 
     fn restart_custody_clear(&self, record: &RestartRecord) -> bool {

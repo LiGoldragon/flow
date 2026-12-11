@@ -1,18 +1,15 @@
 use super::NexusFixture;
 use crate::handover_observation::ReadsRetirementSubscription;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::handover::{HandoverRemovalOutcome, HandoverWriter, HoldsHandovers};
 use crate::store::metaflow::SeedsMetaflow;
 use signal_flow::{
-    Address, Aspect, HandoverArchiveIdentity, Model, Output, RetirementChange,
-    RetirementObservationFailure, Section, Title, Touch,
+    Faculty, HandoverArchiveIdentity, Output, RetirementChange, RetirementObservationFailure,
+    Section, Title, Touch,
 };
 
-fn address(topic: &str) -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic(topic.into()),
-        model: Model::Sol,
-    }
+fn address(topic: &str) -> Faculty {
+    format!("{topic}MindSol").fixture_faculty()
 }
 
 fn section(title: &str, description: &str, body: &str) -> Section {
@@ -25,11 +22,11 @@ fn section(title: &str, description: &str, body: &str) -> Section {
 
 fn seat_writer(
     store: &crate::store::FlowStore,
-    address: &Address,
+    address: &Faculty,
     flow_id: &str,
 ) -> HandoverWriter {
     store.seed_metaflow(flow_ethos::Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId(flow_id.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -267,7 +264,7 @@ fn authenticated_unknown_write_sets_live_owner_atomically() {
     assert_eq!(
         store.keep_handover_for_flow(
             &HandoverWriter {
-                address,
+                faculty: address,
                 flow_id: "stale".into()
             },
             section("two", "d", "b"),

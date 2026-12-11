@@ -18,6 +18,7 @@ use crate::reporting::RecordsReports;
 use crate::sending::SendsRequests;
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::delivery_record_key::KeysDeliveryRecord;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::logical_delivery::{RecordsLogicalDeliveries, RecordsQueueWrites};
 use crate::store::metaflow::SeedsMetaflow;
 use crate::store::queue_delivery::{
@@ -30,8 +31,7 @@ use flow_ethos::Metaflow;
 use flow_ethos::State;
 use meta_signal_flow::{ProcessIdentity, ResolverIdentity};
 use signal_flow::{
-    Address, Aspect, Event, Message, Model, NativeStop, Output, QueueEntry, Report_Data, Request,
-    SentBy,
+    Event, Faculty, Message, Model, NativeStop, Output, QueueEntry, Report_Data, Request, SentBy,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,11 +51,7 @@ fn from_core(body: &str) -> TestRequest {
             digest[0], digest[1], digest[2], digest[3],
         ]))),
         request_id: format!("{digest:x}")[..4].to_owned(),
-        sent_by: SentBy::Sender(Address {
-            aspect: Aspect::Psyche,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Opus,
-        }),
+        sent_by: SentBy::Sender("corePsycheOpus".fixture_faculty()),
         request: Request::Order(body.into()),
         delivery: flow_ethos::Delivery::Wake,
     }
@@ -75,7 +71,7 @@ fn queue_entry(request: &TestRequest) -> QueueEntry {
 fn seat(fixture: &NexusFixture, queue: Vec<TestRequest>) {
     claude_seat(fixture, 40_000);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(
@@ -148,21 +144,13 @@ fn logical_delivery_snapshots_are_sender_filtered_replayable_and_idempotent() {
     let fixture = NexusFixture::new();
     let target = address(Model::Sol);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: target.clone(),
+        faculty: target.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
-    let sender = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    };
-    let other_sender = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Sol,
-    };
+    let sender = "corePsycheOpus".fixture_faculty();
+    let other_sender = "coreMindSol".fixture_faculty();
     let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
         .nexus
         .store
@@ -257,7 +245,7 @@ fn a_claude_main_end_turn_with_a_running_sidechain_drains_on_its_own_stop() {
         fixture
             .typed()
             .unwrap_or_default()
-            .contains("Order.{ { Psyche core Opus } ")
+            .contains("Order.{ { Code CorePsycheOpus } ")
     );
     assert_eq!(queue(&fixture), vec![], "both in one payload");
     assert_eq!(
@@ -334,7 +322,7 @@ fn a_missing_observation_preserves_even_an_abrupt_order_without_pane_input() {
     let target = address(Model::Sol);
     let response = fixture.nexus.admit_ordinary_send(
         signal_flow::SendRequest {
-            address: target.clone(),
+            faculty: target.clone(),
             sendable_message: signal_flow::SendableMessage::MiddleAbrupt(
                 signal_flow::SendableRequest::Order("no-record order".into()),
             ),
@@ -422,7 +410,7 @@ fn a_hung_queue_pane_write_leaves_admission_hooks_and_meta_running() {
         scope.spawn(move || {
             let admission = fixture.nexus.admit_ordinary_send(
                 signal_flow::SendRequest {
-                    address: target.clone(),
+                    faculty: target.clone(),
                     sendable_message: signal_flow::SendableMessage::Soft(
                         signal_flow::SendableRequest::Notice("while writer waits".into()),
                     ),
@@ -485,7 +473,7 @@ fn an_abrupt_request_admitted_during_a_stalled_write_drains_once_without_another
                 ..
             } = fixture.nexus.admit_ordinary_send(
                 signal_flow::SendRequest {
-                    address: target.clone(),
+                    faculty: target.clone(),
                     sendable_message: signal_flow::SendableMessage::MiddleAbrupt(
                         signal_flow::SendableRequest::Order("abrupt input behind writer".into()),
                     ),
@@ -499,7 +487,7 @@ fn an_abrupt_request_admitted_during_a_stalled_write_drains_once_without_another
             if let Some(pending) = pending {
                 drop(pending_answer);
                 drop(pending.pane_input);
-                fixture.nexus.wake_due(pending.address);
+                fixture.nexus.wake_due(pending.faculty);
             } else {
                 panic!("abrupt admission did not schedule a post-reply wake");
             }
@@ -743,7 +731,7 @@ fn restart_settles_a_queued_stock_attempt_without_typing_it() {
                 inode: Inode(2),
                 offset: Offset(0),
             }),
-            address: target.clone(),
+            faculty: target.clone(),
             queue_evidence: meta_signal_flow::QueueEvidence::Logical(queue_entry(&old)),
             queue_delivery_phase: QueueDeliveryPhase::Prepared,
         });
@@ -863,16 +851,12 @@ fn waiting_prompt_shape_at_pane_submission() {
     let second = TestRequest {
         delivery_id: flow_ethos::DeliveryId(102),
         request_id: "bb02".into(),
-        sent_by: SentBy::Sender(Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("other".into()),
-            model: Model::Luna,
-        }),
+        sent_by: SentBy::Sender("otherFieldLuna".fixture_faculty()),
         request: Request::Notice("still here".into()),
         delivery: Delivery::Queue,
     };
-    let a = "Order.{ { Psyche core Opus } aa01 «Keep {this} text.» }";
-    let b = "Notice.{ { Field other Luna } bb02 «still here» }";
+    let a = "Order.{ { Code CorePsycheOpus } aa01 «Keep {this} text.» }";
+    let b = "Notice.{ { Code OtherFieldLuna } bb02 «still here» }";
     let vector = format!("[ {a} {b} ]");
     for (waiting, expected) in [
         (vec![], None),
@@ -924,7 +908,7 @@ fn a_soft_notice_alone_starts_no_turn_and_rides_with_the_next_order() {
 
     let order = from_core("order-body");
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![queue_entry(&notice), queue_entry(&order)]),
@@ -977,7 +961,7 @@ fn a_claude_turn_end_recorded_before_confirmation_is_honoured_at_it() {
     claude_seat(&fixture, 40_000);
     // Not yet confirmed: no metaflow is Awake as the seat.
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![queue_entry(&first)]),
@@ -989,7 +973,7 @@ fn a_claude_turn_end_recorded_before_confirmation_is_honoured_at_it() {
 
     // Confirmation records it Awake and notes its recorded turn end.
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![queue_entry(&first)]),
@@ -1018,7 +1002,7 @@ fn a_foreign_stop_before_confirmation_is_not_a_turn_end() {
     // The seat took its first request's prompt: it is in its turn.
     super::waking::claude_prompt_taken(&fixture);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![queue_entry(&first)]),
@@ -1108,8 +1092,8 @@ fn a_committed_release_dispatches_only_its_recipient_and_waits_for_native_eviden
         let Output::Locked(lock) = store
             .lock_metaflow(
                 signal_flow::Lock_Data {
-                    first_address: address(Model::Astra),
-                    second_address: recipient.clone(),
+                    first_faculty: address(Model::Astra),
+                    second_faculty: recipient.clone(),
                 },
                 100,
             )
@@ -1206,12 +1190,12 @@ fn oversized_or_sender_end_releases_retry_exactly_the_removed_locks() {
             vec![],
             vec![],
         ));
-        let lock = |recipient: &Address| {
+        let lock = |recipient: &Faculty| {
             let Output::Locked(lock) = store
                 .lock_metaflow(
                     signal_flow::Lock_Data {
-                        first_address: sender.clone(),
-                        second_address: recipient.clone(),
+                        first_faculty: sender.clone(),
+                        second_faculty: recipient.clone(),
                     },
                     100,
                 )
@@ -1301,8 +1285,8 @@ fn a_new_release_during_a_blocked_retry_stays_pending_without_a_second_writer() 
         let Output::Locked(lock) = store
             .lock_metaflow(
                 signal_flow::Lock_Data {
-                    first_address: address(Model::Astra),
-                    second_address: to.clone(),
+                    first_faculty: address(Model::Astra),
+                    second_faculty: to.clone(),
                 },
                 time,
             )

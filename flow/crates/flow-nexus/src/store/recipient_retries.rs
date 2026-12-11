@@ -1,6 +1,6 @@
 //! An already committed lock retraction names its exact recipient. An
 //! authoritative Alive change names its exact seat. Neither the initial
-//! snapshot nor a general store notification is a reason to retry an Address.
+//! snapshot nor a general store notification is a reason to retry a Faculty.
 use super::current_seat::{RecordsCurrentSeats, SeatDecision};
 use super::metaflow::SleepsMetaflows;
 use super::{
@@ -12,7 +12,7 @@ use crate::generated::memory::{CurrentSeat, SeatStanding};
 use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
 use crate::waking::SleepsAndWakesSeats;
 use crate::{HoldsStopRequest, RunningNexus};
-use flow_ethos::{Address, State};
+use flow_ethos::{Faculty, State};
 use sema_engine::{
     DeltaKind, QueryPlan, SinkError, SubscriptionDeliveryMode, SubscriptionEvent, SubscriptionSink,
 };
@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 struct Targets {
-    addresses: BTreeMap<String, Address>,
+    faculties: BTreeMap<String, Faculty>,
     seats: BTreeSet<String>,
     active: BTreeSet<String>,
     route_ready: BTreeMap<String, String>,
@@ -31,7 +31,7 @@ pub(crate) struct RecipientRetries {
     targets: Mutex<Targets>,
     changes: LaunchChanges,
     #[cfg(test)]
-    completed: Mutex<Vec<Address>>,
+    completed: Mutex<Vec<Faculty>>,
     #[cfg(test)]
     completion: LaunchChanges,
 }
@@ -47,15 +47,15 @@ impl SubscriptionSink<StoredMetaflowLock> for ReleasedRecipients {
         if let SubscriptionEvent::Delta(delta) = event
             && delta.kind() == DeltaKind::Retract
         {
-            let address = delta.record().lock.second_address.clone();
+            let faculty = delta.record().lock.second_faculty.clone();
             let mut targets = self
                 .retries
                 .targets
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             targets
-                .addresses
-                .insert(FlowStore::address_record_key(&address), address);
+                .faculties
+                .insert(FlowStore::faculty_record_key(&faculty), faculty);
             drop(targets);
             self.retries.changes.announce();
             self.observers.announce();
@@ -85,17 +85,47 @@ impl SubscriptionSink<CurrentSeat> for RecipientRetries {
         Ok(())
     }
 }
+/// A retry kept for a faculty follows it to its new name.
+pub(crate) trait MovesRecipientRetries {
+    /// Keeps every retry kept at `from`, and the route ready there, at
+    /// `to`. A retry already taken at `from` finds no metaflow there, so
+    /// `to` is kept for another.
+    fn moves(&self, from: &Faculty, to: &Faculty);
+}
+impl MovesRecipientRetries for RecipientRetries {
+    fn moves(&self, from: &Faculty, to: &Faculty) {
+        let from_key = FlowStore::faculty_record_key(from);
+        let to_key = FlowStore::faculty_record_key(to);
+        if from_key == to_key {
+            return;
+        }
+        let mut targets = self.targets.lock().unwrap_or_else(|e| e.into_inner());
+        let mut moved = false;
+        if let Some(flow_id) = targets.route_ready.remove(&from_key) {
+            targets.route_ready.insert(to_key.clone(), flow_id);
+            moved = true;
+        }
+        if targets.faculties.remove(&from_key).is_some() || targets.active.contains(&from_key) {
+            targets.faculties.insert(to_key, to.clone());
+            moved = true;
+        }
+        drop(targets);
+        if moved {
+            self.changes.announce();
+        }
+    }
+}
 pub trait RetriesRecipients {
-    fn route_ready(&self, address: &Address, flow_id: &str);
+    fn route_ready(&self, faculty: &Faculty, flow_id: &str);
     fn watch_recipient_retries(&self) -> Result<(), StoreError>;
     fn serve_recipient_retries(&self);
 }
 trait DispatchesRecipientRetries {
-    fn ready_recipients(&self) -> Vec<(String, Address)>;
-    fn retry_recipient(&self, address: &Address);
+    fn ready_recipients(&self) -> Vec<(String, Faculty)>;
+    fn retry_recipient(&self, faculty: &Faculty);
 }
 impl DispatchesRecipientRetries for RunningNexus {
-    fn ready_recipients(&self) -> Vec<(String, Address)> {
+    fn ready_recipients(&self) -> Vec<(String, Faculty)> {
         let retries = &self.store.recipient_retries;
         let seats = std::mem::take(
             &mut retries
@@ -112,36 +142,36 @@ impl DispatchesRecipientRetries for RunningNexus {
                     .metaflow_awake_as(&seat)
                     .ok()
                     .flatten()
-                    .map(|r| r.address)
+                    .map(|r| r.faculty)
             })
             .collect::<Vec<_>>();
         let mut targets = retries.targets.lock().unwrap_or_else(|e| e.into_inner());
-        for address in resolved {
+        for faculty in resolved {
             targets
-                .addresses
-                .insert(FlowStore::address_record_key(&address), address);
+                .faculties
+                .insert(FlowStore::faculty_record_key(&faculty), faculty);
         }
         let mut ready = Vec::new();
-        for (key, address) in std::mem::take(&mut targets.addresses) {
+        for (key, faculty) in std::mem::take(&mut targets.faculties) {
             if targets.active.insert(key.clone()) {
-                ready.push((key, address));
+                ready.push((key, faculty));
             } else {
-                targets.addresses.insert(key, address);
+                targets.faculties.insert(key, faculty);
             }
         }
         ready
     }
-    fn retry_recipient(&self, address: &Address) {
-        let _effect = self.waking.effect(address.clone());
+    fn retry_recipient(&self, faculty: &Faculty) {
+        let _effect = self.waking.effect(faculty.clone());
         {
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
             if self.held()
-                || self.permaflow_held(address.clone())
-                || !matches!(self.store.stored_metaflow_lock(address), Ok(None))
+                || self.permaflow_held(faculty.clone())
+                || !matches!(self.store.stored_metaflow_lock(faculty), Ok(None))
             {
                 return;
             }
-            let Ok(Some(row)) = self.store.metaflow(address) else {
+            let Ok(Some(row)) = self.store.metaflow(faculty) else {
                 return;
             };
             let route = self
@@ -151,10 +181,10 @@ impl DispatchesRecipientRetries for RunningNexus {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .route_ready
-                .remove(&FlowStore::address_record_key(address));
+                .remove(&FlowStore::faculty_record_key(faculty));
             if let State::Awake(id) = &row.state
                 && route.as_deref() == Some(id.0.as_str())
-                && crate::waking::ReadsRestedRefresh::settlement_due_on_route(self, &id.0, address)
+                && crate::waking::ReadsRestedRefresh::settlement_due_on_route(self, &id.0, faculty)
             {
                 drop(_turn);
                 self.settle_stopped(&id.0);
@@ -173,17 +203,17 @@ impl DispatchesRecipientRetries for RunningNexus {
                 return;
             }
         }
-        self.wake_due(address.clone());
+        self.wake_due(faculty.clone());
     }
 }
 
 impl RetriesRecipients for RunningNexus {
-    fn route_ready(&self, address: &Address, flow_id: &str) {
+    fn route_ready(&self, faculty: &Faculty, flow_id: &str) {
         let retries = &self.store.recipient_retries;
-        let key = FlowStore::address_record_key(address);
+        let key = FlowStore::faculty_record_key(faculty);
         let mut targets = retries.targets.lock().unwrap_or_else(|e| e.into_inner());
         targets.route_ready.insert(key.clone(), flow_id.to_string());
-        targets.addresses.insert(key, address.clone());
+        targets.faculties.insert(key, faculty.clone());
         drop(targets);
         retries.changes.announce();
     }
@@ -208,17 +238,17 @@ impl RetriesRecipients for RunningNexus {
                 let Ok(cue) = retries.changes.next_descriptor() else {
                     return;
                 };
-                for (key, address) in self.ready_recipients() {
+                for (key, faculty) in self.ready_recipients() {
                     scope.spawn(move || {
-                        self.retry_recipient(&address);
+                        self.retry_recipient(&faculty);
                         #[cfg(test)]
                         {
-                            retries.completed.lock().unwrap().push(address);
+                            retries.completed.lock().unwrap().push(faculty);
                             retries.completion.announce();
                         }
                         let mut targets = retries.targets.lock().unwrap_or_else(|e| e.into_inner());
                         targets.active.remove(&key);
-                        if targets.addresses.contains_key(&key) {
+                        if targets.faculties.contains_key(&key) {
                             retries.changes.announce();
                         }
                     });
@@ -236,26 +266,26 @@ impl RetriesRecipients for RunningNexus {
 
 #[cfg(test)]
 pub(crate) trait ObservesRetryCompletion {
-    fn completed_recipients(&self) -> Vec<Address>;
-    fn active_with_followup(&self, address: &Address) -> bool;
-    fn completed_by(&self, addresses: &[Address], deadline: std::time::Instant) -> bool;
+    fn completed_recipients(&self) -> Vec<Faculty>;
+    fn active_with_followup(&self, faculty: &Faculty) -> bool;
+    fn completed_by(&self, faculties: &[Faculty], deadline: std::time::Instant) -> bool;
 }
 #[cfg(test)]
 impl ObservesRetryCompletion for FlowStore {
-    fn active_with_followup(&self, address: &Address) -> bool {
-        let key = Self::address_record_key(address);
+    fn active_with_followup(&self, faculty: &Faculty) -> bool {
+        let key = Self::faculty_record_key(faculty);
         let targets = self.recipient_retries.targets.lock().unwrap();
-        targets.active.contains(&key) && targets.addresses.contains_key(&key)
+        targets.active.contains(&key) && targets.faculties.contains_key(&key)
     }
-    fn completed_recipients(&self) -> Vec<Address> {
+    fn completed_recipients(&self) -> Vec<Faculty> {
         self.recipient_retries.completed.lock().unwrap().clone()
     }
-    fn completed_by(&self, addresses: &[Address], deadline: std::time::Instant) -> bool {
+    fn completed_by(&self, faculties: &[Faculty], deadline: std::time::Instant) -> bool {
         self.recipient_retries
             .completion
             .until_holds(deadline, &mut || {
                 let completed = self.recipient_retries.completed.lock().unwrap();
-                addresses.iter().all(|address| completed.contains(address))
+                faculties.iter().all(|faculty| completed.contains(faculty))
             })
     }
 }

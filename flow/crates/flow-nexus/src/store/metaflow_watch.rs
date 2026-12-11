@@ -47,7 +47,7 @@ pub trait WatchesMetaflows {
 
     /// The metaflows as `Metaflows` lists them: each Awake one, and each
     /// asleep one still declared. An undeclared sleeping row is history,
-    /// not an Address an ordinary caller can launch; its past is kept but
+    /// not a Faculty an ordinary caller can launch; its past is kept but
     /// not listed.
     fn available_metaflows(&self) -> Result<Vec<Metaflow>, StoreError>;
 }
@@ -122,7 +122,7 @@ impl WatchesMetaflows for FlowStore {
         let mut available = Vec::new();
         for metaflow in self.list_metaflows()? {
             if matches!(metaflow.state, State::Awake(_))
-                || self.metaflow_declaration(&metaflow.address)?.is_some()
+                || self.metaflow_declaration(&metaflow.faculty)?.is_some()
             {
                 available.push(metaflow);
             }

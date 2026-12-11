@@ -2,7 +2,7 @@
 
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
 use protos::{Compactable, Protosizable, ReaderBudget};
-use signal_flow::{Aspect, Input, Output, Refusal};
+use signal_flow::{Input, Output, Refusal};
 
 fn budget() -> Budget {
     Budget {
@@ -10,6 +10,14 @@ fn budget() -> Budget {
         reader: ReaderBudget::try_from(4096).unwrap(),
         depth: 0,
         maximum_depth: 1024,
+    }
+}
+
+/// A faculty of the fixed domain, named by its role.
+fn faculty(role: flow_ethos::Role) -> signal_flow::Faculty {
+    signal_flow::Faculty {
+        role,
+        domain: flow_ethos::Domain::System,
     }
 }
 
@@ -38,11 +46,11 @@ fn missing_module_refusal_carries_known_or_historical_identity() {
 #[test]
 fn every_ordinary_request_has_a_concrete_datom() {
     for text in [
-        "StartProfile.{ request-7 [ spirit:core ] [ compensation:main-flow knowledge:flow ] Custom.[ 4e1d2a ] { Field flow Astra } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }",
-        "StartProfile.{ field-flow-quaternary-1 [ spirit:core ] [ compensation:main-flow ] Predecessors.0 { Field flow Haiku } haiku medium None fieldFlow None Regular Default «Send the Order through Message.» }",
-        "Refresh.{ Psyche core Fable }",
+        "StartProfile.{ request-7 [ spirit:core ] [ compensation:main-flow knowledge:flow ] Custom.[ 4e1d2a ] { Operation System } gpt-6-astra medium Some.836818 messaging-build Some.[ SkillTool WorkflowTool ] Regular Default «Carry this bounded launch request.» }",
+        "StartProfile.{ field-flow-quaternary-1 [ spirit:core ] [ compensation:main-flow ] Predecessors.0 { Operation System } haiku medium None fieldFlow None Regular Default «Send the Order through Message.» }",
+        "Refresh.{ Design System }",
         "ResolveRecipient.fac697",
-        "Adopt.{ { Mind core Sol } { main w1:p3 } 6c9e081f-70b0-4a35-9838-6cc7dca01971 }",
+        "Adopt.{ { Code System } { main w1:p3 } 6c9e081f-70b0-4a35-9838-6cc7dca01971 }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -103,11 +111,7 @@ fn launch_composition_types_round_trip_without_changing_ordinary_variants() {
         remembering: signal_flow::Remembering::Custom(vec![signal_flow::FlowId(
             "4e1d2a".to_string(),
         )]),
-        address: signal_flow::Address {
-            aspect: signal_flow::Aspect::Field,
-            topic: signal_flow::Topic("flow".to_string()),
-            model: signal_flow::Model::Fable,
-        },
+        faculty: faculty(flow_ethos::Role::Operation),
         model_name: signal_flow::ModelName("gpt-6-astra".to_string()),
         effort: signal_flow::Effort("medium".to_string()),
         flow_id_option: Some(signal_flow::FlowId("836818".to_string())),
@@ -215,11 +219,7 @@ fn launch_attempt_journal_round_trips_with_one_shot_intent() {
                 "compensation:main-flow".to_string(),
             )]),
             remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)),
-            address: signal_flow::Address {
-                aspect: signal_flow::Aspect::Field,
-                topic: signal_flow::Topic("flow".to_string()),
-                model: signal_flow::Model::Fable,
-            },
+            faculty: faculty(flow_ethos::Role::Operation),
             model_name: intent.model_name.clone(),
             effort: intent.effort.clone(),
             flow_id_option: None,
@@ -337,27 +337,23 @@ fn agent_observation_carries_the_flow_and_its_herdr_state() {
 #[test]
 fn retirement_observation_carries_exact_generation_and_archive_identity() {
     use signal_flow::{
-        Address, ArchiveCommitted, HandoverArchiveIdentity, HandoverGenerationKey, Model,
-        ObserveSelection, RetirementChange, RetirementObservationFailure, RetirementSnapshot,
+        ArchiveCommitted, HandoverArchiveIdentity, HandoverGenerationKey, ObserveSelection,
+        RetirementChange, RetirementObservationFailure, RetirementSnapshot,
     };
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: signal_flow::Topic("flowNexus".to_string()),
-        model: Model::Sol,
-    };
+    let faculty = faculty(flow_ethos::Role::Code);
     let key = HandoverGenerationKey {
-        address: address.clone(),
+        faculty: faculty.clone(),
         handover_generation: signal_flow::HandoverGeneration(7),
         predecessor: signal_flow::Predecessor(signal_flow::FlowId("abc123".to_string())),
         successor: signal_flow::Successor(signal_flow::FlowId("def456".to_string())),
     };
     let values = [
-        Input::Observe(ObserveSelection::Retirement(address.clone()))
+        Input::Observe(ObserveSelection::Retirement(faculty.clone()))
             .datomize(vec![])
             .protosize()
             .compact(),
         Output::RetirementObserved(RetirementSnapshot {
-            address,
+            faculty,
             handover_generation_key_vector: vec![key.clone()],
         })
         .datomize(vec![])
@@ -381,7 +377,7 @@ fn retirement_observation_carries_exact_generation_and_archive_identity() {
             .protosize()
             .compact(),
     ];
-    assert_eq!(values[0], "Observe.Retirement.{ Mind flowNexus Sol }");
+    assert_eq!(values[0], "Observe.Retirement.{ Code System }");
     for text in values {
         if text.starts_with("Observe") {
             let value = Potential::<Input>::from(text.clone())
@@ -407,13 +403,13 @@ fn retirement_observation_carries_exact_generation_and_archive_identity() {
 
 #[test]
 fn a_send_names_its_recipient_and_deliver_all_names_a_metaflow() {
-    // The recipient is a metaflow Address, never a FlowId nor a route
-    // relative to the sender, and the request carries no sender: Flow reads
-    // the caller from its socket.
+    // The recipient is a faculty, written { Role Domain }, never a FlowId, a
+    // route relative to the sender or the old three-field form, and the
+    // request carries no sender: Flow reads the caller from its socket.
     for text in [
         "Send.{ 7d41e0 «hello» }",
         "Send.{ Up HardAbrupt.Question.«Which store?» }",
-        "Send.{ Address.{ Mind core Sol } Soft.Order.«Review the drain fix» }",
+        "Send.{ { Mind core Sol } Soft.Order.«Review the drain fix» }",
     ] {
         assert!(
             Potential::<Input>::from(text)
@@ -423,11 +419,11 @@ fn a_send_names_its_recipient_and_deliver_all_names_a_metaflow() {
         );
     }
     for text in [
-        "Send.{ { Mind core Sol } Order.«Review the drain fix» }",
-        "DeliverAll.{ Psyche core Opus }",
-        "Launch.{ { Mind core Astra } Predecessors.2 brief }",
-        "Launch.{ { Mind core Astra } Custom.[ 36b71b e3c8c1 ] brief }",
-        "BindSeat.{ { Field core Sol } { main w1:p3 } }",
+        "Send.{ { Code System } Order.«Review the drain fix» }",
+        "DeliverAll.{ Direction System }",
+        "Launch.{ { Code System } Predecessors.2 brief }",
+        "Launch.{ { Code System } Custom.[ 36b71b e3c8c1 ] brief }",
+        "BindSeat.{ { Operation System } { main w1:p3 } }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -436,7 +432,7 @@ fn a_send_names_its_recipient_and_deliver_all_names_a_metaflow() {
     }
     for text in [
         "StartRejected.Undeclared",
-        "Refused.TopicRefused.Primary_Committing",
+        "Refused.HeldElsewhere.{ Code System }",
     ] {
         let response = Potential::<Output>::from(text)
             .actualize(&mut budget())
@@ -448,7 +444,7 @@ fn a_send_names_its_recipient_and_deliver_all_names_a_metaflow() {
 #[test]
 fn replace_and_launch_status_queries_have_concrete_datoms() {
     for text in [
-        "Replace.{ request-8 [ spirit:core ] [ compensation:main-flow ] Predecessors.1 { Field flow Sol } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }",
+        "Replace.{ request-8 [ spirit:core ] [ compensation:main-flow ] Predecessors.1 { Operation System } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }",
         "LaunchStatus.request-8",
         "Observe.Launch.request-8",
     ] {
@@ -466,7 +462,7 @@ fn replace_and_launch_status_queries_have_concrete_datoms() {
 
 #[test]
 fn replace_carries_the_predecessor_in_its_launch_profile() {
-    let text = "Replace.{ request-8 [ spirit:core ] [] Predecessors.1 { Field flow Sol } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }";
+    let text = "Replace.{ request-8 [ spirit:core ] [] Predecessors.1 { Operation System } opus-5-5 high Some.fac697 messaging-build None Regular Default «Carry on from fac697.» }";
     let Input::Replace(profile) = Potential::<Input>::from(text)
         .actualize(&mut budget())
         .unwrap()
@@ -508,8 +504,8 @@ fn replace_and_launch_status_responses_have_concrete_datoms() {
 #[test]
 fn refresh_answers_have_concrete_datoms() {
     for text in [
-        "Refreshed.{ { Psyche core Fable } 74e4d1 }",
-        "RefreshQueued.{ { Psyche core Fable } 74e4d1 }",
+        "Refreshed.{ { Design System } 74e4d1 }",
+        "RefreshQueued.{ { Design System } 74e4d1 }",
         "RefreshRejected.NotAwake",
         "RefreshRejected.Locked",
         "RefreshRejected.CloseRefused",
@@ -689,9 +685,9 @@ fn resolve_caller_queries_and_replies_have_concrete_datoms() {
         assert_eq!(query.datomize(vec![]).protosize().compact(), text);
     }
     for text in [
-        "CallerResolved.{ fac697 Psyche claude-opus-5-5 }",
+        "CallerResolved.{ fac697 { Design System } claude-opus-5-5 }",
         "CallerResolutionRejected.CallerUnknown",
-        "CallerResolutionRejected.CallerMismatch.{ fac697 Mind gpt-6-sol }",
+        "CallerResolutionRejected.CallerMismatch.{ fac697 { Code System } gpt-6-sol }",
     ] {
         let response = Potential::<Output>::from(text)
             .actualize(&mut budget())
@@ -710,8 +706,8 @@ fn launch_and_rehearse_share_one_request_and_have_typed_answers() {
     // datom-codec 0.33 prints a bare String bare: `Begin.` is the canonical
     // print of the brief the guillemet form `«Begin.»` also reads as.
     for text in [
-        "Launch.{ { Psyche core Fable } Predecessors.1 Begin. }",
-        "Rehearse.{ { Psyche core Fable } Predecessors.1 Begin. }",
+        "Launch.{ { Design System } Predecessors.1 Begin. }",
+        "Rehearse.{ { Design System } Predecessors.1 Begin. }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -742,20 +738,22 @@ fn launch_and_rehearse_share_one_request_and_have_typed_answers() {
 }
 
 #[test]
-fn caller_names_the_flow_its_aspect_and_model() {
+fn caller_names_the_flow_its_faculty_and_model() {
     let reply = Output::CallerResolved(signal_flow::CallerIdentity {
         flow_id: signal_flow::FlowId("38de5b".to_string()),
-        aspect: signal_flow::Aspect::Psyche,
+        faculty: faculty(flow_ethos::Role::Design),
         model_name: signal_flow::ModelName("claude-opus-5-5".to_string()),
     });
     assert_eq!(
         reply.datomize(vec![]).protosize().compact(),
-        "CallerResolved.{ 38de5b Psyche claude-opus-5-5 }"
+        "CallerResolved.{ 38de5b { Design System } claude-opus-5-5 }"
     );
     assert!(
-        Potential::<Output>::from("CallerResolved.{ 38de5b Psyche High claude-opus-5-5 }")
-            .actualize(&mut budget())
-            .is_err(),
+        Potential::<Output>::from(
+            "CallerResolved.{ 38de5b { Design System } High claude-opus-5-5 }"
+        )
+        .actualize(&mut budget())
+        .is_err(),
         "a Caller carries no power"
     );
 }
@@ -844,30 +842,22 @@ fn store_refusal_roundtrips_with_its_error_text() {
 }
 
 #[test]
-fn start_names_the_address_of_the_seat_it_launches() {
-    let text = "StartProfile.{ field-flow-quaternary-1 [ spirit:core ] [ compensation:main-flow ] Custom.[ fac697 ] { Field flow Haiku } haiku medium None fieldFlow None Regular Default «Send the Order through Message.» }";
+fn start_names_the_faculty_of_the_seat_it_launches() {
+    let text = "StartProfile.{ field-flow-quaternary-1 [ spirit:core ] [ compensation:main-flow ] Custom.[ fac697 ] { Operation System } haiku medium None fieldFlow None Regular Default «Send the Order through Message.» }";
     let Input::StartProfile(profile) = Potential::<Input>::from(text)
         .actualize(&mut budget())
         .unwrap()
     else {
         panic!("a Start query")
     };
-    assert_eq!(
-        profile.address,
-        signal_flow::Address {
-            aspect: Aspect::Field,
-            topic: signal_flow::Topic("flow".to_string()),
-            model: signal_flow::Model::Haiku,
-        }
-    );
+    assert_eq!(profile.faculty, faculty(flow_ethos::Role::Operation));
     assert_eq!(
         profile.model_name,
         signal_flow::ModelName("haiku".to_string())
     );
     assert_eq!(profile.effort, signal_flow::Effort("medium".to_string()));
     for text in [
-        "StartRejected.AddressAwake",
-        "StartRejected.TopicRefused.FlowRepair",
+        "StartRejected.FacultyAwake",
         "StartRejected.ContextRefused.MetaflowMismatch",
         "StartRejected.ContextRefused.ModuleTooLarge",
         "StartRejected.LeaveOutRefused.ToolSearch",
@@ -880,13 +870,13 @@ fn start_names_the_address_of_the_seat_it_launches() {
     }
 }
 
-/// A topic never dies: a metaflow is Awake or Asleep. The End query, its
-/// Ended answer, the Ended refusal, an Ended state and the AddressEnded
+/// A faculty never dies: a metaflow is Awake or Asleep. The End query, its
+/// Ended answer, the Ended refusal, an Ended state and the FacultyEnded
 /// rejection are no datom of this contract.
 #[test]
 fn an_ended_metaflow_is_no_datom_of_the_contract() {
     assert!(
-        Potential::<Input>::from("End.{ Psyche flow Fable }")
+        Potential::<Input>::from("End.{ Design System }")
             .actualize(&mut budget())
             .is_err(),
         "End is refused"
@@ -894,9 +884,9 @@ fn an_ended_metaflow_is_no_datom_of_the_contract() {
     for text in [
         "Ended",
         "Current.Ended",
-        "Refused.Ended.{ Psyche flow Fable }",
+        "Refused.Ended.{ Design System }",
         "ListedWithIds.[ { { Design System } Ended } ]",
-        "StartRejected.AddressEnded",
+        "StartRejected.FacultyEnded",
     ] {
         assert!(
             Potential::<Output>::from(text)
@@ -962,8 +952,8 @@ fn identify_thread_and_its_refusal_have_concrete_datoms() {
     );
     assert_eq!(query.datomize(vec![]).protosize().compact(), text);
     for text in [
-        "Identified.{ Mind flow Sol }",
-        "ThreadIdentified.{ Mind flow Sol }",
+        "Identified.{ Code System }",
+        "ThreadIdentified.{ Code System }",
         "Refused.NotSendServer.{ 4242 987654 }",
         "Refused.Unidentified.{ None None None 1761800000 { 4242 987654 } }",
     ] {
@@ -977,7 +967,7 @@ fn identify_thread_and_its_refusal_have_concrete_datoms() {
 #[test]
 fn durable_admission_and_resumable_sender_outcomes_round_trip() {
     for text in [
-        "Send.{ { Mind flow Sol } Notice.ready }",
+        "Send.{ { Code System } Notice.ready }",
         "ObserveSends.None",
         "ObserveSender.{ { 17 99 } None Some.4 }",
         "ObserveDeliveries.Some.4",
@@ -999,7 +989,7 @@ fn durable_admission_and_resumable_sender_outcomes_round_trip() {
         "SendsObserved.{ store1 16 [ { 16 6 req6 { Code FlowZero } { Direction System } Retryable.WakeRefused.Undeclared } ] }",
         "DeliveriesObserved.{ store1 17 [ { 17 7 req7 { Code FlowZero } { Direction System } Delivered } ] }",
         "SeatBound.6c9e08",
-        "Drained.{ { Psyche flow Opus } Held }",
+        "Drained.{ { Direction System } Held }",
     ] {
         let value = Potential::<Output>::from(text)
             .actualize(&mut budget())
@@ -1041,28 +1031,6 @@ fn direct_send_replies_carry_receipt_or_failure_never_queue_state() {
             reply
         );
     }
-}
-
-/// A Start whose topic is not an uncapitalized camelCase identifier is
-/// refused with TopicRefused, carrying the topic as written.
-#[test]
-fn topic_refused_start_rejection_round_trips() {
-    let text = "StartRejected.TopicRefused.PrimaryCommitting";
-    let response = Potential::<Output>::from(text)
-        .actualize(&mut budget())
-        .unwrap();
-    assert_eq!(
-        response,
-        Output::StartRejected(signal_flow::StartRejection::TopicRefused(
-            signal_flow::Topic("PrimaryCommitting".to_string())
-        ))
-    );
-    assert_eq!(response.datomize(vec![]).protosize().compact(), text);
-    let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
-    assert_eq!(
-        rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
-        response
-    );
 }
 
 /// A launch that could not be composed names why: an empty Custom
@@ -1119,37 +1087,41 @@ fn composition_refused_carries_its_reason() {
     );
 }
 
-/// A Task with its Minutes replaces Remind: the ordinary socket reads no
-/// Remind, answers no Reminded and refuses no unreadable instant.
+/// A Remind names no instant, and a Task carries its words alone: the
+/// ordinary socket reads no Remind at an instant, refuses no unreadable
+/// instant, and reads no Task with Minutes.
 #[test]
-fn remind_is_gone_and_a_task_with_minutes_stands_in_its_place() {
-    let remind = "Remind.{ 2026-10-29T23:30:00-06:00 «Check the capsule run.» }";
-    assert!(
-        Potential::<Input>::from(remind)
-            .actualize(&mut budget())
-            .is_err(),
-        "{remind} still reads"
-    );
-    for text in ["Reminded", "Refused.InstantUnreadable.tomorrow"] {
+fn an_instant_remind_is_gone_and_a_task_carries_its_words_alone() {
+    for text in [
+        "Remind.{ 2026-10-29T23:30:00-06:00 «Check the capsule run.» }",
+        "Send.{ { Code System } Task.{ 30 «Check the capsule run.» } }",
+    ] {
         assert!(
-            Potential::<Output>::from(text)
+            Potential::<Input>::from(text)
                 .actualize(&mut budget())
                 .is_err(),
             "{text} still reads"
         );
     }
-    let task = "Send.{ { Mind core Sol } Task.{ 30 «Check the capsule run.» } }";
+    let text = "Refused.InstantUnreadable.tomorrow";
+    assert!(
+        Potential::<Output>::from(text)
+            .actualize(&mut budget())
+            .is_err(),
+        "{text} still reads"
+    );
+    let task = "Send.{ { Code System } Task.«Check the capsule run.» }";
     let query = Potential::<Input>::from(task)
         .actualize(&mut budget())
         .unwrap_or_else(|error| panic!("{task}: {error:?}"));
     assert_eq!(query.datomize(Vec::new()).protosize().compact(), task);
 }
 
-/// Every refusal a Task meets at admission is carried whole:
+/// Every refusal a Remind's Minutes meets is carried whole:
 /// datom text reads into the Output, the Output crosses the wire as
 /// rkyv and reads back equal, and prints as the same text.
 #[test]
-fn task_refusals_round_trip_from_datom_through_rkyv_to_datom() {
+fn minutes_refusals_round_trip_from_datom_through_rkyv_to_datom() {
     use signal_flow::MinutesRefusal;
     let refused = |refusal| Output::Refused(refusal);
     for (text, expected) in [
@@ -1244,11 +1216,11 @@ fn an_undecodable_frame_is_refused_with_its_caller_and_observed() {
 }
 
 /// Observe.TurnEnds subscribes to turn ends: the last of each harness on
-/// open, then each one as it comes, naming the metaflow's Address, the
+/// open, then each one as it comes, naming the metaflow's faculty, the
 /// harness, the flow and when Flow observed it. Datom to rkyv to datom
 /// returns the same text.
 #[test]
-fn a_turn_end_subscription_names_address_harness_and_flow_round_trip() {
+fn a_turn_end_subscription_names_faculty_harness_and_flow_round_trip() {
     let query = Input::Observe(signal_flow::ObserveSelection::TurnEnds);
     let query_text = query.datomize(vec![]).protosize().compact();
     assert_eq!(query_text, "Observe.TurnEnds");
@@ -1259,9 +1231,9 @@ fn a_turn_end_subscription_names_address_harness_and_flow_round_trip() {
         query
     );
     for text in [
-        "TurnEndsObserved.[ { { Psyche core Opus } Claude 7d41e0 1761800000 } { { Mind flow Sol } Codex 01a0fd 1761800100 } ]",
+        "TurnEndsObserved.[ { { Direction System } Claude 7d41e0 1761800000 } { { Code System } Codex 01a0fd 1761800100 } ]",
         "TurnEndsObserved.[]",
-        "TurnEnded.{ { Field message Luna } Codex 74e4d1 1761800200 }",
+        "TurnEnded.{ { Operation System } Codex 74e4d1 1761800200 }",
     ] {
         let value = Potential::<Output>::from(text)
             .actualize(&mut budget())
@@ -1274,7 +1246,7 @@ fn a_turn_end_subscription_names_address_harness_and_flow_round_trip() {
 }
 
 /// Observe.Metaflows subscribes to the metaflows: as Metaflows lists them
-/// on open, then each one that changes as it now stands, and the Address
+/// on open, then each one that changes as it now stands, and the faculty
 /// of each no longer listed. Datom to rkyv to datom returns the same text.
 #[test]
 fn a_metaflow_subscription_opens_on_the_list_then_names_each_change_round_trip() {
@@ -1288,10 +1260,10 @@ fn a_metaflow_subscription_opens_on_the_list_then_names_each_change_round_trip()
         query
     );
     for text in [
-        "MetaflowsObserved.[ { { Psyche flow Fable } Awake.f1c841 [ past-1 ] [] } { { Mind topics Astra } Asleep [] [] } ]",
+        "MetaflowsObserved.[ { { Design System } Awake.f1c841 [ past-1 ] [] } { { Audit System } Asleep [] [] } ]",
         "MetaflowsObserved.[]",
-        "MetaflowChanged.{ { Psyche flow Fable } Asleep [ f1c841 past-1 ] [] }",
-        "MetaflowGone.{ Mind topics Astra }",
+        "MetaflowChanged.{ { Design System } Asleep [ f1c841 past-1 ] [] }",
+        "MetaflowGone.{ Audit System }",
     ] {
         let value = Potential::<Output>::from(text)
             .actualize(&mut budget())
@@ -1357,17 +1329,13 @@ fn a_restart_and_each_of_its_answers_round_trip_as_text() {
 #[test]
 fn every_queue_and_request_operation_round_trips_as_text() {
     for text in [
-        "Cancel.k7ph",
-        "Silence.k7ph",
-        "Clear.{ Mind core Sol }",
+        "Clear.{ Code System }",
         "ClearAll",
-        "Push.{ { Mind core Sol } HardAbrupt }",
+        "Push.{ { Code System } HardAbrupt }",
         "Queues",
         "Hot",
-        "Remind.{ { Mind core Sol } 30 «Check the gate.» }",
-        "Answer.k7ph",
-        "CloseRequest.k7ph",
-        "Send.{ { Psyche core Fable } Living.{ «the drain» «Fix it today.» } }",
+        "Remind.{ { Code System } 30 «Check the gate.» }",
+        "Send.{ { Design System } Living.{ «the drain» «Fix it today.» } }",
     ] {
         let query = Potential::<Input>::from(text)
             .actualize(&mut budget())
@@ -1375,18 +1343,6 @@ fn every_queue_and_request_operation_round_trips_as_text() {
         assert_eq!(query.datomize(Vec::new()).protosize().compact(), text);
     }
     for (text, expected) in [
-        (
-            "Cancelled.k7ph",
-            Output::Cancelled(signal_flow::RequestId("k7ph".to_string())),
-        ),
-        (
-            "CancelRejected.Closed",
-            Output::CancelRejected(signal_flow::RequestRejection::Closed),
-        ),
-        (
-            "SilenceRejected.NotTask",
-            Output::SilenceRejected(signal_flow::RequestRejection::NotTask),
-        ),
         (
             "Cleared.[ k7ph m2qa ]",
             Output::Cleared(vec![
@@ -1406,83 +1362,8 @@ fn every_queue_and_request_operation_round_trips_as_text() {
             Output::Pushed(vec![signal_flow::RequestId("p5lg".to_string())]),
         ),
         (
-            "QueuesAtAddresses.[ { { Mind core Sol } [ { Sender.{ Psyche core Fable } MiddleAbrupt.Order.{ k7ph «Review the drain fix.» } } { Unbound Soft.Living.{ m2qa «the drain» «Fix it today.» } } ] } ]",
-            Output::QueuesAtAddresses(vec![signal_flow::Queue {
-                address: signal_flow::Address {
-                    aspect: Aspect::Mind,
-                    topic: signal_flow::Topic("core".to_string()),
-                    model: signal_flow::Model::Sol,
-                },
-                visible_native_input_vector: vec![
-                    signal_flow::VisibleNativeInput {
-                        visible_sender: signal_flow::VisibleSender::Sender(signal_flow::Address {
-                            aspect: Aspect::Psyche,
-                            topic: signal_flow::Topic("core".to_string()),
-                            model: signal_flow::Model::Fable,
-                        }),
-                        delivered_message: signal_flow::DeliveredMessage::MiddleAbrupt(
-                            signal_flow::DeliveredRequest::Order(
-                                signal_flow::DeliveredRequest_Order_Data {
-                                    request_id: signal_flow::RequestId("k7ph".to_string()),
-                                    string: "Review the drain fix.".to_string(),
-                                },
-                            ),
-                        ),
-                    },
-                    signal_flow::VisibleNativeInput {
-                        visible_sender: signal_flow::VisibleSender::Unbound,
-                        delivered_message: signal_flow::DeliveredMessage::Soft(
-                            signal_flow::DeliveredRequest::Living(
-                                signal_flow::DeliveredRequest_Living_Data {
-                                    request_id: signal_flow::RequestId("m2qa".to_string()),
-                                    context: signal_flow::Context("the drain".to_string()),
-                                    verbatim: signal_flow::Verbatim("Fix it today.".to_string()),
-                                },
-                            ),
-                        ),
-                    },
-                ],
-            }]),
-        ),
-        (
             "Reminded.k7ph",
             Output::Reminded(signal_flow::RequestId("k7ph".to_string())),
-        ),
-        (
-            "Answered.Result.{ { Mind core Sol } k7ph «Reviewed; green.» }",
-            Output::Answered(signal_flow::Reading::Result(
-                signal_flow::Reading_Result_Data {
-                    message_sender: flow_ethos::MessageSender::Addressed(signal_flow::Address {
-                        aspect: Aspect::Mind,
-                        topic: signal_flow::Topic("core".to_string()),
-                        model: signal_flow::Model::Sol,
-                    }),
-                    request_id: signal_flow::RequestId("k7ph".to_string()),
-                    string: "Reviewed; green.".to_string(),
-                },
-            )),
-        ),
-        (
-            "AnswerRejected.Open",
-            Output::AnswerRejected(signal_flow::AnswerRejection::Open),
-        ),
-        (
-            "RequestClosed.k7ph",
-            Output::RequestClosed(signal_flow::RequestId("k7ph".to_string())),
-        ),
-        (
-            "CloseRequestRejected.UnknownRequest",
-            Output::CloseRequestRejected(signal_flow::RequestRejection::UnknownRequest),
-        ),
-        (
-            "CloseRequestRejected.NotYet.AttemptUnfinished",
-            Output::CloseRequestRejected(signal_flow::RequestRejection::NotYet(
-                signal_flow::ArchiveHold::AttemptUnfinished,
-            )),
-        ),
-        (
-            "CloseRequestRejected.Closed",
-            Output::CloseRequestRejected(signal_flow::RequestRejection::Closed),
         ),
         (
             "RestartQueued.74e4d1",
@@ -1495,22 +1376,14 @@ fn every_queue_and_request_operation_round_trips_as_text() {
             ))),
         ),
         (
-            "Hot.[ { { Mind core Sol } Some.3 } { { Psyche core Fable } None } ]",
+            "Hot.[ { { Code System } Some.3 } { { Design System } None } ]",
             Output::Hot(vec![
                 signal_flow::Warmth {
-                    address: signal_flow::Address {
-                        aspect: Aspect::Mind,
-                        topic: signal_flow::Topic("core".to_string()),
-                        model: signal_flow::Model::Sol,
-                    },
+                    faculty: faculty(flow_ethos::Role::Code),
                     minutes_option: Some(flow_ethos::Minutes(3)),
                 },
                 signal_flow::Warmth {
-                    address: signal_flow::Address {
-                        aspect: Aspect::Psyche,
-                        topic: signal_flow::Topic("core".to_string()),
-                        model: signal_flow::Model::Fable,
-                    },
+                    faculty: faculty(flow_ethos::Role::Design),
                     minutes_option: None,
                 },
             ]),
@@ -1531,11 +1404,11 @@ fn every_queue_and_request_operation_round_trips_as_text() {
 fn a_send_holding_nested_and_escaped_guillemets_round_trips_as_text() {
     for (text, order) in [
         (
-            "Send.{ { Mind core Sol } Order.«Title «The Belief Nexus made small»» }",
+            "Send.{ { Code System } Order.«Title «The Belief Nexus made small»» }",
             "Title «The Belief Nexus made small»",
         ),
         (
-            "Send.{ { Mind core Sol } Order.«an unbalanced \\» inside» }",
+            "Send.{ { Code System } Order.«an unbalanced \\» inside» }",
             "an unbalanced » inside",
         ),
     ] {
@@ -1611,9 +1484,9 @@ fn a_handover_refusal_carries_its_predecessor_and_fault() {
     }
 }
 
-/// A caller whose own flow is no longer the one its Address is Awake as is
-/// refused, naming its flow, then the flow the Address is Awake as, None
-/// when the Address is Asleep.
+/// A caller whose own flow is no longer the one its faculty is Awake as is
+/// refused, naming its flow, then the flow the faculty is Awake as, None
+/// when the faculty is Asleep.
 #[test]
 fn a_stale_caller_refresh_names_the_caller_and_the_current_flow() {
     for (text, current) in [
@@ -1645,34 +1518,29 @@ fn a_stale_caller_refresh_names_the_caller_and_the_current_flow() {
 }
 
 /// A composition refused for its successor recovery carries, positionally,
-/// the launch's Address, its predecessor and the reader's text; one whose
-/// recorded recovery names another Address or predecessor carries the
-/// launch's Address, the recorded Address, then the launch's, the recorded
+/// the launch's faculty, its predecessor and the reader's text; one whose
+/// recorded recovery names another faculty or predecessor carries the
+/// launch's faculty, the recorded faculty, then the launch's, the recorded
 /// intent's and the recovery's predecessor.
 #[test]
-fn a_recovery_refusal_carries_its_addresses_and_predecessors() {
-    let mind = |model| signal_flow::Address {
-        aspect: Aspect::Mind,
-        topic: signal_flow::Topic("flowNexus".to_string()),
-        model,
-    };
+fn a_recovery_refusal_carries_its_faculties_and_predecessors() {
     for (text, refusal) in [
         (
-            "StartRejected.CompositionRefused.RecoveryUnavailable.{ { Mind flowNexus Sol } 0e068b «recovery text unreadable» }",
+            "StartRejected.CompositionRefused.RecoveryUnavailable.{ { Code System } 0e068b «recovery text unreadable» }",
             signal_flow::CompositionRefusal::RecoveryUnavailable(
                 signal_flow::RecoveryUnavailable_Data {
-                    address: mind(signal_flow::Model::Sol),
+                    faculty: faculty(flow_ethos::Role::Code),
                     flow_id: signal_flow::FlowId("0e068b".to_string()),
                     string: "recovery text unreadable".to_string(),
                 },
             ),
         ),
         (
-            "StartRejected.CompositionRefused.RecoveryPredecessorMismatch.{ { Mind flowNexus Sol } { Mind flowNexus Opus } 0e068b afc2ca 28c285 }",
+            "StartRejected.CompositionRefused.RecoveryPredecessorMismatch.{ { Code System } { Audit System } 0e068b afc2ca 28c285 }",
             signal_flow::CompositionRefusal::RecoveryPredecessorMismatch(
                 signal_flow::RecoveryPredecessorMismatch_Data {
-                    first_address: mind(signal_flow::Model::Sol),
-                    second_address: mind(signal_flow::Model::Opus),
+                    first_faculty: faculty(flow_ethos::Role::Code),
+                    second_faculty: faculty(flow_ethos::Role::Audit),
                     first_flow_id: signal_flow::FlowId("0e068b".to_string()),
                     second_flow_id: signal_flow::FlowId("afc2ca".to_string()),
                     third_flow_id: signal_flow::FlowId("28c285".to_string()),
@@ -1725,16 +1593,16 @@ fn pending_reaps_and_handovers_round_trip_as_replies_and_outcomes() {
     let mut texts = Vec::new();
     for standing in standings {
         texts.push(format!(
-            "ReapPending.{{ {{ Psyche core Fable }} fac697 {launched} {standing} }}"
+            "ReapPending.{{ {{ Design System }} fac697 {launched} {standing} }}"
         ));
     }
     for refusal in refusals {
         texts.push(format!(
-            "HandoverPending.{{ {{ Psyche core Fable }} 751881 {launched} {refusal} }}"
+            "HandoverPending.{{ {{ Design System }} 751881 {launched} {refusal} }}"
         ));
     }
     texts.push(format!(
-        "HandoverSuperseded.{{ {{ Psyche core Fable }} 751881 {launched} 4e1d2a }}"
+        "HandoverSuperseded.{{ {{ Design System }} 751881 {launched} 4e1d2a }}"
     ));
     for text in &texts {
         let response = Potential::<Output>::from(text.as_str())
@@ -1760,19 +1628,15 @@ fn pending_reaps_and_handovers_round_trip_as_replies_and_outcomes() {
 }
 
 #[test]
-fn a_pending_reap_names_its_address_predecessor_successor_and_standing() {
-    let text = "ReapPending.{ { Psyche core Fable } fac697 { 908786 session-2 Unavailable Unbound } HandoverRefused.Owner.Live.751881 }";
+fn a_pending_reap_names_its_faculty_predecessor_successor_and_standing() {
+    let text = "ReapPending.{ { Design System } fac697 { 908786 session-2 Unavailable Unbound } HandoverRefused.Owner.Live.751881 }";
     let response = Potential::<Output>::from(text)
         .actualize(&mut budget())
         .unwrap();
     assert_eq!(
         response,
         Output::ReapPending(signal_flow::ReapPending {
-            address: signal_flow::Address {
-                aspect: Aspect::Psyche,
-                topic: signal_flow::Topic("core".to_string()),
-                model: signal_flow::Model::Fable,
-            },
+            faculty: faculty(flow_ethos::Role::Design),
             predecessor: signal_flow::Predecessor(signal_flow::FlowId("fac697".to_string())),
             launched: signal_flow::Launched {
                 flow_id: signal_flow::FlowId("908786".to_string()),
@@ -1806,12 +1670,11 @@ fn a_refused_reap_is_no_replace_rejection() {
     }
 }
 
-/// NotYet names the one check that holds a request back from its archive,
-/// for a Cancel, a CloseRequest, a Silence and an Archive alike; each hold
-/// reads and prints back as written.
+/// NotYet names the one check that holds a request back from its archive;
+/// each hold reads and prints back as written.
 #[test]
 fn not_yet_names_the_hold_that_keeps_a_request_from_its_archive() {
-    use signal_flow::{ArchiveHold, ArchiveRejection, RequestRejection};
+    use signal_flow::{ArchiveHold, ArchiveRejection};
     for (name, hold) in [
         ("AdmissionPending", ArchiveHold::AdmissionPending),
         ("AttemptUnfinished", ArchiveHold::AttemptUnfinished),
@@ -1820,31 +1683,18 @@ fn not_yet_names_the_hold_that_keeps_a_request_from_its_archive() {
         ("DirectSendInFlight", ArchiveHold::DirectSendInFlight),
         ("DeliveryNotEnded", ArchiveHold::DeliveryNotEnded),
     ] {
-        for (text, expected) in [
-            (
-                format!("CancelRejected.NotYet.{name}"),
-                Output::CancelRejected(RequestRejection::NotYet(hold.clone())),
-            ),
-            (
-                format!("CloseRequestRejected.NotYet.{name}"),
-                Output::CloseRequestRejected(RequestRejection::NotYet(hold.clone())),
-            ),
-            (
-                format!("ArchiveRejected.NotYet.{name}"),
-                Output::ArchiveRejected(ArchiveRejection::NotYet(hold.clone())),
-            ),
-        ] {
-            let actual = Potential::<Output>::from(text.as_str())
-                .actualize(&mut budget())
-                .unwrap_or_else(|error| panic!("{text}: {error:?}"));
-            assert_eq!(actual, expected);
-            assert_eq!(actual.datomize(vec![]).protosize().compact(), text);
-            let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&actual).unwrap();
-            assert_eq!(
-                rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
-                expected
-            );
-        }
+        let text = format!("ArchiveRejected.NotYet.{name}");
+        let expected = Output::ArchiveRejected(ArchiveRejection::NotYet(hold));
+        let actual = Potential::<Output>::from(text.as_str())
+            .actualize(&mut budget())
+            .unwrap_or_else(|error| panic!("{text}: {error:?}"));
+        assert_eq!(actual, expected);
+        assert_eq!(actual.datomize(vec![]).protosize().compact(), text);
+        let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&actual).unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
+            expected
+        );
     }
 }
 

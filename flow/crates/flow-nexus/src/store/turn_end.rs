@@ -1,7 +1,7 @@
 //! The last turn end of each harness: a Claude flow's Stop in its own
 //! session, or a Codex flow's thread reporting a turn completed. One record
 //! per harness, replaced at each turn end, so `Observe.TurnEnds` opens with
-//! the state it names even after a restart; and one per Address, the last
+//! the state it names even after a restart; and one per Faculty, the last
 //! turn end of its flows, which `Hot` reads.
 
 use super::writer_version::StampsWrites as _;
@@ -15,7 +15,7 @@ use signal_flow::{HarnessKind, TurnEnd};
 
 pub(super) const TURN_END_TABLE_NAME: TableName = TableName::new("flow_nexus_turn_ends");
 pub(super) const TURN_END_FAMILY: &str = "flow-nexus-turn-end";
-pub(super) const TURN_END_SCHEMA: &str = "flow-nexus-turn-end-v1";
+pub(super) const TURN_END_SCHEMA: &str = "flow-nexus-turn-end-v2";
 
 impl EngineRecord for TurnEndRecord {
     fn record_key(&self) -> RecordKey {
@@ -25,7 +25,7 @@ impl EngineRecord for TurnEndRecord {
 
 impl MemoryDefinition for TurnEndRecord {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -62,33 +62,33 @@ impl RanksHarness for HarnessKind {
     }
 }
 
-/// The key of an Address's last turn end, apart from the harnesses' keys.
-pub(crate) trait KeysAddressTurnEnd {
+/// The key of a Faculty's last turn end, apart from the harnesses' keys.
+pub(crate) trait KeysFacultyTurnEnd {
     fn turn_end_key(&self) -> String;
 }
 
-impl KeysAddressTurnEnd for signal_flow::Address {
+impl KeysFacultyTurnEnd for signal_flow::Faculty {
     fn turn_end_key(&self) -> String {
         use super::ReadsFlowMemory;
-        format!("address/{}", FlowStore::address_record_key(self))
+        format!("faculty/{}", FlowStore::faculty_record_key(self))
     }
 }
 
 pub(crate) trait RecordsTurnEnds {
-    /// Makes `turn_end` the last of its harness and of its Address.
+    /// Makes `turn_end` the last of its harness and of its Faculty.
     fn record_turn_end(&self, turn_end: TurnEnd) -> Result<(), StoreError> {
-        let address_key = turn_end.address.turn_end_key();
+        let faculty_key = turn_end.faculty.turn_end_key();
         self.record_turn_end_under(turn_end.harness_kind.key(), turn_end.clone())?;
-        self.record_turn_end_under(&address_key, turn_end)
+        self.record_turn_end_under(&faculty_key, turn_end)
     }
     /// Makes `turn_end` the one held under `key`.
     fn record_turn_end_under(&self, key: &str, turn_end: TurnEnd) -> Result<(), StoreError>;
     /// The last turn end of each harness that has one, Claude before Codex.
     fn last_turn_ends(&self) -> Result<Vec<TurnEnd>, StoreError>;
-    /// The last turn end of the flows of `address`, if one is held.
+    /// The last turn end of the flows of `faculty`, if one is held.
     fn last_turn_end_of(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<Option<TurnEnd>, StoreError>;
 }
 
@@ -134,13 +134,13 @@ impl RecordsTurnEnds for FlowStore {
 
     fn last_turn_end_of(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<Option<TurnEnd>, StoreError> {
         Ok(self
             .engine
             .match_records(QueryPlan::key(
                 self.turn_ends,
-                RecordKey::new(address.turn_end_key()),
+                RecordKey::new(faculty.turn_end_key()),
             ))?
             .records()
             .first()

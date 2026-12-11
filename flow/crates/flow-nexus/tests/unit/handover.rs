@@ -19,7 +19,7 @@ use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::store::ManagesMetaflowState as _;
 use crate::store::RecordsLaunchOutcome as _;
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+use crate::store::faculty_fixture::RegistersFixtureNames;
 use crate::store::handover::HoldsHandovers as _;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows as _};
 use flow_ethos::State;
@@ -175,11 +175,11 @@ fn assert_asleep_with_its_queue(
 /// `root_option`.
 fn declare(fixture: &NexusFixture, root_option: Option<String>) {
     let declarations = vec![ConfigureMetaflow {
-        faculty: address(Model::Sol).fixture_faculty(),
+        faculty: address(Model::Sol),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: root_option.map(meta_signal_flow::Root),
-        address: address(Model::Sol),
         system_modules: signal_flow::SystemModules(vec![
             signal_flow::ModuleIdentity("spirit:core:0".into()),
             signal_flow::ModuleIdentity("intent:flow:0".into()),
@@ -273,7 +273,7 @@ fn refreshed_first_turn(left: Left<'_>) -> String {
         matches!(
             &response,
             Output::ReapPending(pending)
-                if pending.address == address(Model::Sol)
+                if pending.faculty == address(Model::Sol)
                     && pending.predecessor.0.0 == "abc123"
                     && pending.reap_standing == signal_flow::ReapStanding::Owed
         ),
@@ -412,11 +412,11 @@ fn a_launch_whose_root_cannot_be_resolved_is_refused_naming_its_predecessor() {
         .profile;
     profile.model_name = flow_ethos::ModelName("claude-fixture".into());
     let declarations = vec![ConfigureMetaflow {
-        faculty: profile.address.fixture_faculty(),
+        faculty: profile.faculty.clone(),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: Some(meta_signal_flow::Root(root.clone())),
-        address: profile.address.clone(),
         system_modules: profile.system_modules.clone(),
         prompt_modules: profile.prompt_modules.clone(),
         flow_kind: signal_flow::FlowKind::Regular,
@@ -717,7 +717,7 @@ fn an_installed_memory_source_reads_the_live_store_and_ignores_the_file() {
         )
         .unwrap();
     let launch = composed(&fixture, "claude-fixture", Some("abc123"), |profile| {
-        profile.address = at.clone();
+        profile.faculty = at.clone();
     });
     let body = &launch.first_prompt_payload.first_prompt_body;
     let handover = "## live\nfrom memory\nsame live store";
@@ -825,7 +825,7 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
     seat(CURRENT);
 
     let launch = composed(&fixture, "claude-fixture", Some(CURRENT), |profile| {
-        profile.address = at.clone();
+        profile.faculty = at.clone();
     });
     let prompt = &launch.first_prompt_payload.first_prompt_body.0;
     assert!(prompt.trim_end().ends_with(
@@ -846,7 +846,7 @@ fn orphaned_live_handover_follows_only_its_current_address_writer() {
     );
     let other = address(Model::Astra);
     let wrong_address = HandoverWriter {
-        address: other.clone(),
+        faculty: other.clone(),
         flow_id: current.flow_id.clone(),
     };
     assert_eq!(
@@ -905,7 +905,7 @@ fn an_installed_memory_source_holding_none_reads_the_predecessor_s_file() {
             fixture.nexus.store.clone(),
         )));
     let launch = composed(&fixture, "claude-fixture", Some("abc123"), |profile| {
-        profile.address = at.clone();
+        profile.faculty = at.clone();
     });
     let body = &launch.first_prompt_payload.first_prompt_body;
     assert_eq!(
@@ -1017,11 +1017,11 @@ fn one_shot_closes_without_preflighting_another_start() {
             let root = gone.path().to_string_lossy().into_owned();
             drop(gone);
             let declarations = vec![ConfigureMetaflow {
-                faculty: address(Model::Sol).fixture_faculty(),
+                faculty: address(Model::Sol),
+                model: Model::Sol,
                 effort: meta_signal_flow::Effort::Default,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 root_option: Some(meta_signal_flow::Root(root)),
-                address: address(Model::Sol),
                 system_modules: signal_flow::SystemModules(vec![
                     signal_flow::ModuleIdentity("spirit:core:0".into()),
                     signal_flow::ModuleIdentity("intent:flow:0".into()),
@@ -1054,13 +1054,12 @@ fn one_shot_closes_without_preflighting_another_start() {
             );
         };
         if gone_root {
-            let change =
-                ConfigurationChange::AmendAtAddress(meta_signal_flow::AmendAtAddress_Data {
-                    address: address(Model::Sol),
-                    change: meta_signal_flow::Change::RefreshMode(
-                        meta_signal_flow::RefreshMode::Manual,
-                    ),
-                });
+            let change = ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+                faculty: address(Model::Sol),
+                change: meta_signal_flow::Change::RefreshMode(
+                    meta_signal_flow::RefreshMode::Manual,
+                ),
+            });
             fixture.nexus.store.configure_change(change).unwrap();
         }
         fixture.nexus.store.seed_metaflow(metaflow(

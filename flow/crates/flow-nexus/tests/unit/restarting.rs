@@ -33,9 +33,8 @@ use crate::waking::SleepsAndWakesSeats;
 use flow_ethos::State;
 use meta_signal_flow::{OldSeat, RestartFailure, RestartPhase, RestartRecord};
 use signal_flow::{
-    Address, Aspect, Event, FlowLifecycle, HerdrPaneBinding, HerdrRoute, HerdrRouteSelection,
-    Input, Model, NativeStop, Output, Process, Report_Data, RestartRefusal, ResumeRefused_Data,
-    StopRejection,
+    Event, Faculty, FlowLifecycle, HerdrPaneBinding, HerdrRoute, HerdrRouteSelection, Input, Model,
+    NativeStop, Output, Process, Report_Data, RestartRefusal, ResumeRefused_Data, StopRejection,
 };
 use std::{fs, path::Path, time::Duration};
 
@@ -393,12 +392,8 @@ fn stop_of(world: &RestartWorld, fixture: &NexusFixture) -> Event {
     })
 }
 
-fn sender() -> Address {
-    Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    }
+fn sender() -> Faculty {
+    "corePsycheOpus".fixture_faculty()
 }
 
 /// A process bound to the sender Address, as Bind binds one; dropped with
@@ -421,7 +416,7 @@ fn bound_sender(fixture: &NexusFixture) -> BoundSender {
     assert!(matches!(
         fixture.nexus.store.bind_metaflow(
             signal_flow::Bind_Data {
-                address: sender(),
+                faculty: sender(),
                 process: process.clone(),
             },
             None,
@@ -438,7 +433,7 @@ fn send(fixture: &NexusFixture, from: &BoundSender, body: &str) -> Output {
     use crate::waking::SleepsAndWakesSeats;
     let answer = fixture.nexus.send_request(
         signal_flow::SendRequest {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             sendable_message: signal_flow::SendableMessage::Soft(
                 signal_flow::SendableRequest::Order(body.into()),
             ),
@@ -446,7 +441,7 @@ fn send(fixture: &NexusFixture, from: &BoundSender, body: &str) -> Output {
         Some(&from.1),
     );
     if let Some(pending) = answer.pending {
-        fixture.nexus.wake_due(pending.address);
+        fixture.nexus.wake_due(pending.faculty);
     }
     answer.response
 }
@@ -468,7 +463,7 @@ fn spawning_record(world: &RestartWorld, pane: HerdrPaneBinding) -> RestartRecor
     RestartRecord {
         flow_id: flow_ethos::FlowId(FLOW.into()),
         native_session_id: signal_flow::NativeSessionId(world.seat.session.clone()),
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         old_seat: OldSeat {
             herdr_route: HerdrRoute {
                 herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
@@ -676,10 +671,7 @@ fn restart_awake_resting_claude_resumes_same_session() {
         resume.contains("/fixture/run/flow-next/flow/flow.sock"),
         "the hook reports to this Nexus: {resume}"
     );
-    assert!(
-        resume.contains("--name { Mind flow Sol abc123 }"),
-        "{resume}"
-    );
+    assert!(resume.contains("--name { Code FlowMindSol }"), "{resume}");
     assert!(resume.contains("--model claude-fixture"), "{resume}");
     assert!(resume.contains("--effort medium"), "{resume}");
     assert!(
@@ -904,9 +896,9 @@ fn restart_queued_order_requires_a_live_idle_edge() {
     let world = fixture.restart_world(true);
     let old = world.old_harness();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let order = OrderedReplacement {
-        address: at.clone(),
+        faculty: at.clone(),
         predecessor: crate::generated::memory::Predecessor(FLOW.into()),
         replacement_order: ReplacementOrder::Restart,
     };
@@ -1144,7 +1136,7 @@ fn adopts_ended_claude(cut: ClaudeCut) {
             fixture
                 .nexus
                 .dispatch(Input::Adopt(signal_flow::Adopt_Data {
-                    address,
+                    faculty: address,
                     seat_pane: signal_flow::SeatPane {
                         herdr_session_name: signal_flow::HerdrSessionName("fixture-session".into()),
                         herdr_pane_id: signal_flow::HerdrPaneId(NEW_PANE.into()),
@@ -1152,8 +1144,7 @@ fn adopts_ended_claude(cut: ClaudeCut) {
                     native_session_id,
                 }))
         };
-        let mut wrong_address = address.clone();
-        wrong_address.topic.0.push_str("Other");
+        let wrong_address = "flowOtherMindSol".fixture_faculty();
         for (address, uuid) in [
             (
                 address.clone(),
@@ -1201,7 +1192,7 @@ fn adopts_ended_claude(cut: ClaudeCut) {
                 fixture
                     .nexus
                     .dispatch(Input::BindSeat(signal_flow::BindSeat_Data {
-                        address: address.clone(),
+                        faculty: address.clone(),
                         seat_pane: signal_flow::SeatPane {
                             herdr_session_name: signal_flow::HerdrSessionName(
                                 "fixture-session".into()
@@ -1287,7 +1278,7 @@ fn adopts_ended_claude(cut: ClaudeCut) {
 fn restart_old_session_end_fenced() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     let old_hook = world.old_hook();
     let old_witness = fixture.nexus.seat_witness(FLOW).expect("witness");
     assert_eq!(
@@ -1645,7 +1636,7 @@ fn spawning_record_at(fixture: &NexusFixture) -> RestartRecord {
     RestartRecord {
         flow_id: flow_ethos::FlowId(FLOW.into()),
         native_session_id: signal_flow::NativeSessionId(node.session_id.0),
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         old_seat: OldSeat {
             herdr_route: route,
             process_option: None,
@@ -1873,7 +1864,7 @@ fn restart_boot_and_release_reconcile_only_issued_effects() {
         ] {
             let mut fixture = NexusFixture::new();
             let world = fixture.restart_world(phase == "Closing");
-            maintain(&fixture, address(Model::Sol));
+            maintain(&fixture, address(Model::Sol), Model::Sol);
             let pane = next_pane("restart-agent");
             let mut left = spawning_record(&world, pane.clone());
             left.restart_phase = match phase {
@@ -1955,7 +1946,7 @@ fn restart_unresolved_custody_refuses_fresh_start() {
         release_restart_address(&fixture);
         assert_eq!(
             start_at_restart_address(&fixture, &world),
-            Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+            Output::StartRejected(signal_flow::StartRejection::FacultyAwake)
         );
         assert_eq!(record(&fixture), Some(left));
         assert_eq!(native_effects(&world), before);
@@ -1999,7 +1990,7 @@ fn restart_closed_allows_explicit_start_without_replaying_the_record() {
 fn restart_recorded_pane_needs_exact_native_session_to_rebind() {
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(false);
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     let pane = next_pane("restart-agent");
     left_by_dead_nexus(&fixture, &world, true);
     let left = spawning_record(&world, pane);
@@ -2359,11 +2350,11 @@ fn declared_with_tools(
     tool_set: signal_flow::ToolSet,
 ) {
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        faculty: address(Model::Sol).fixture_faculty(),
+        faculty: address(Model::Sol),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: root_option.map(meta_signal_flow::Root),
-        address: address(Model::Sol),
         system_modules: signal_flow::SystemModules(
             system_modules
                 .iter()
@@ -2410,7 +2401,7 @@ fn harness_flags(fixture: &NexusFixture, flags: &str) {
         .store
         .configure_change(meta_signal_flow::ConfigurationChange::HarnessFlags(vec![
             meta_signal_flow::ConfigureHarnessFlags {
-                address: address(Model::Sol),
+                faculty: address(Model::Sol),
                 harness_flag_text: meta_signal_flow::HarnessFlagText(flags.into()),
             },
         ]))
@@ -2554,6 +2545,64 @@ fn restart_command_line_refused_old_harness_untouched() {
 
     assert_eq!(restarted(&fixture), resume_refused("CommandTooLong"));
     old_seat_untouched(&world, &fixture, &old, None);
+}
+
+/// The workspace trust Claude declares cannot be granted in the resume's
+/// root (its trust file is not JSON): the rehearsal grants it as the spawn
+/// does and is refused WorkspaceUntrusted, naming the file and the root,
+/// before anything is closed or written; the old harness as it was and the
+/// trust file as it was read.
+#[test]
+fn restart_untrusted_root_refused_old_harness_untouched() {
+    use meta_signal_flow::{
+        TrustFileLocation, TrustKey, TrustKeySegment, TrustRootRule, TrustValue, WorkspaceTrust,
+    };
+    use signal_flow::{
+        SpawnRefusalCause, TrustFilePath, TrustRootPath, WorkspaceTrustFault, WorkspaceTrustRefusal,
+    };
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    let old = world.old_harness();
+    let root = fixture.directory.path().join("trusted-root");
+    fs::create_dir_all(&root).unwrap();
+    declared(
+        &fixture,
+        &["spirit:core:0", "intent:flow:0"],
+        Some(root.to_string_lossy().into_owned()),
+    );
+    let trust_file = fixture.directory.path().join("trust.json");
+    fs::write(&trust_file, "{ not json").unwrap();
+    fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::WorkspaceTrust(
+            WorkspaceTrust {
+                harness_kind: signal_flow::HarnessKind::Claude,
+                trust_file_location: TrustFileLocation::Absolute(
+                    meta_signal_flow::generated::signal::Path(trust_file.display().to_string()),
+                ),
+                trust_key: TrustKey(vec![
+                    TrustKeySegment::Key("projects".into()),
+                    TrustKeySegment::TrustRoot,
+                    TrustKeySegment::Key("hasTrustDialogAccepted".into()),
+                ]),
+                trust_value: TrustValue("true".into()),
+                trust_root_rule: TrustRootRule::LaunchDirectory,
+            },
+        ))
+        .expect("workspace trust declared");
+
+    let untrusted = SpawnRefusalCause::WorkspaceUntrusted(WorkspaceTrustRefusal {
+        trust_file_path: TrustFilePath(trust_file.display().to_string()),
+        trust_root_path: TrustRootPath(fs::canonicalize(&root).unwrap().display().to_string()),
+        workspace_trust_fault: WorkspaceTrustFault::Unparsed,
+    });
+    assert_eq!(
+        restarted(&fixture),
+        resume_refused(&format!("{untrusted:?}"))
+    );
+    old_seat_untouched(&world, &fixture, &old, None);
+    assert_eq!(fs::read_to_string(&trust_file).unwrap(), "{ not json");
 }
 
 /// Composed first, a restart still closes the old harness once, before the
@@ -3504,7 +3553,7 @@ fn restart_fresh_start_distinguishes_live_orphan_from_reused_pid() {
         } else {
             assert_eq!(
                 answer,
-                Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+                Output::StartRejected(signal_flow::StartRejection::FacultyAwake)
             );
             assert!(native_effects(&world).is_empty());
         }
@@ -3581,7 +3630,7 @@ impl OpensSecondNexus for NexusFixture {
                     first_codex_endpoint: settings.stable_codex,
                     second_codex_endpoint: settings.next_codex,
                     harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                    meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                    meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                     message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                         settings.message_nexus_path.clone(),
                     )),
@@ -3609,11 +3658,11 @@ impl OpensSecondNexus for NexusFixture {
             ]))
             .expect("model configured");
         let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-            faculty: address(Model::Sol).fixture_faculty(),
+            faculty: address(Model::Sol),
+            model: Model::Sol,
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,
-            address: address(Model::Sol),
             system_modules: signal_flow::SystemModules(vec![
                 signal_flow::ModuleIdentity("spirit:core:0".into()),
                 signal_flow::ModuleIdentity("intent:flow:0".into()),
@@ -3672,7 +3721,6 @@ impl OpensSecondNexus for NexusFixture {
             stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
             refresh_refusals: crate::waking::RefreshRefusals::default(),
             pane_watch_rearms: Default::default(),
-            entrance_greetings: Default::default(),
             pending_rests: Default::default(),
             pane_watch_hooks: Default::default(),
             stopping: crate::Stopping::default(),
@@ -3745,7 +3793,7 @@ fn restart_cutover_two_nexus() {
     use crate::store::metaflow::SleepsMetaflows;
     let mut fixture = NexusFixture::new();
     let world = fixture.restart_world(true);
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     FixtureExecutable {
         path: fixture.directory.path().join("native-transcripts/flow-id"),
     }
@@ -3761,7 +3809,7 @@ fn restart_cutover_two_nexus() {
     // The new Nexus adopts the running seat from the seat's own process.
     assert_eq!(
         new.adopt(signal_flow::Adopt_Data {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             seat_pane: old_seat_pane(),
             native_session_id: signal_flow::NativeSessionId(world.seat.session.clone()),
         }),
@@ -3989,7 +4037,7 @@ fn protect(fixture: &NexusFixture) {
     fixture
         .nexus
         .store
-        .configure_change(meta_signal_flow::ConfigurationChange::ProtectedAddresses(
+        .configure_change(meta_signal_flow::ConfigurationChange::ProtectedFaculties(
             vec![address(Model::Sol)],
         ))
         .expect("protected");
@@ -4117,44 +4165,38 @@ fn stop_and_retire_protected_from_another_flow_accepted() {
 // the same refusal closes nothing and writes nothing; and Flow reads
 // Curriculum's schema as 478c writes it, its fifth Outcome `Rejected`.
 
-/// The third words Curriculum's startup check takes: a Layer on its main
-/// line (0380, the live service), a Model on 3f74.
-const LAYER_WORDS: [&str; 4] = ["Primary", "Secondary", "Tertiary", "Quaternary"];
-const MODEL_WORDS: [&str; 8] = [
-    "Fable", "Opus", "Sonnet", "Haiku", "Astra", "Sol", "Luna", "Terra",
-];
-/// Curriculum's answer to a caller whose third word it does not take.
-const INVALID_ADDRESS: &str = "invalid metaflow address";
+/// Curriculum's answer to a caller it does not take.
+const INVALID_CALLER: &str = "invalid caller faculty";
 /// The store of the new Nexus, beside the fixture's.
 const NEW_STORE: &str = "flow-0530.sema";
 
 /// A Curriculum Nexus on a Unix socket in the fixture directory, speaking
 /// the frames Flow's `CurriculumComposer` speaks: one big-endian u32
 /// length-prefixed rkyv `Query` in, one `Outcome` out, in 478c's schema. A
-/// caller whose third word passes its check is composed from the fixture's
-/// module bodies; any other is answered `Rejected` with `INVALID_ADDRESS`,
-/// as 0380 answered it, and a module it lacks `Rejected` with
+/// caller it takes is composed from the fixture's module bodies; until it
+/// takes callers, every one is answered `Rejected` with `INVALID_CALLER`,
+/// and a module it lacks `Rejected` with
 /// `missing module <identity>`, as 478c does. Every selection it is asked
 /// is kept.
 struct SocketCurriculum {
     socket: std::path::PathBuf,
-    accepts_models: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    accepts_callers: std::sync::Arc<std::sync::atomic::AtomicBool>,
     asked: std::sync::Arc<std::sync::Mutex<Vec<signal_curriculum_nexus::StartupSelection>>>,
     stopping: std::sync::Arc<std::sync::atomic::AtomicBool>,
     server: Option<std::thread::JoinHandle<()>>,
 }
 
 impl SocketCurriculum {
-    /// Serving at `socket`, taking Layer words only, as 0380 does.
+    /// Serving at `socket`, taking no caller yet.
     fn serving(socket: std::path::PathBuf) -> Self {
         use std::sync::{Arc, Mutex, atomic::AtomicBool};
         let listener = std::os::unix::net::UnixListener::bind(&socket).expect("Curriculum socket");
-        let accepts_models = Arc::new(AtomicBool::new(false));
+        let accepts_callers = Arc::new(AtomicBool::new(false));
         let asked = Arc::new(Mutex::new(Vec::new()));
         let stopping = Arc::new(AtomicBool::new(false));
         let server = {
-            let (accepts_models, asked, stopping) =
-                (accepts_models.clone(), asked.clone(), stopping.clone());
+            let (accepts_callers, asked, stopping) =
+                (accepts_callers.clone(), asked.clone(), stopping.clone());
             std::thread::spawn(move || {
                 use std::io::{Read, Write};
                 use std::sync::atomic::Ordering;
@@ -4172,7 +4214,7 @@ impl SocketCurriculum {
                         continue;
                     }
                     let outcome =
-                        Self::answer(&frame, accepts_models.load(Ordering::SeqCst), &asked);
+                        Self::answer(&frame, accepts_callers.load(Ordering::SeqCst), &asked);
                     let answer = rkyv::to_bytes::<rkyv::rancor::Error>(&outcome).unwrap();
                     let _ = stream
                         .write_all(&(answer.len() as u32).to_be_bytes())
@@ -4182,7 +4224,7 @@ impl SocketCurriculum {
         };
         Self {
             socket,
-            accepts_models,
+            accepts_callers,
             asked,
             stopping,
             server: Some(server),
@@ -4191,7 +4233,7 @@ impl SocketCurriculum {
 
     fn answer(
         frame: &[u8],
-        accepts_models: bool,
+        accepts_callers: bool,
         asked: &std::sync::Mutex<Vec<signal_curriculum_nexus::StartupSelection>>,
     ) -> signal_curriculum_nexus::Output {
         use crate::context::{ComposesFlowContext, ContextRequest, FixtureComposer};
@@ -4202,16 +4244,11 @@ impl SocketCurriculum {
             return Output::Rejected("unexpected query".into());
         };
         asked.lock().unwrap().push(selection.clone());
-        let words: &[&str] = if accepts_models {
-            &MODEL_WORDS
-        } else {
-            &LAYER_WORDS
-        };
-        if !words.contains(&selection.caller_metaflow.third_string.as_str()) {
-            return Output::Rejected(INVALID_ADDRESS.into());
+        if !accepts_callers {
+            return Output::Rejected(INVALID_CALLER.into());
         }
         let request = ContextRequest {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             harness_kind: match selection.target {
                 Target::Codex => signal_flow::HarnessKind::Codex,
                 _ => signal_flow::HarnessKind::Claude,
@@ -4265,9 +4302,9 @@ impl SocketCurriculum {
         }
     }
 
-    /// From here on it takes Model words, as 3f74 does.
-    fn accept_models(&self) {
-        self.accepts_models
+    /// From here on it takes callers.
+    fn accept_callers(&self) {
+        self.accepts_callers
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
@@ -4283,18 +4320,17 @@ impl SocketCurriculum {
         )
     }
 
-    /// Each caller Address asked, as its three words.
-    fn callers(&self) -> Vec<[String; 3]> {
+    /// Each caller faculty asked, as its two words.
+    fn callers(&self) -> Vec<[String; 2]> {
         self.asked
             .lock()
             .unwrap()
             .iter()
             .map(|selection| {
-                let caller = &selection.caller_metaflow;
+                let caller = &selection.caller_faculty;
                 [
-                    caller.first_string.clone(),
-                    caller.second_string.clone(),
-                    caller.third_string.clone(),
+                    caller.faculty_role.0.clone(),
+                    caller.faculty_domain.0.clone(),
                 ]
             })
             .collect()
@@ -4413,7 +4449,7 @@ fn adopted_on_new(
     *new.composer.edit() = curriculum.composer();
     assert_eq!(
         new.adopt(signal_flow::Adopt_Data {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             seat_pane: old_seat_pane(),
             native_session_id: signal_flow::NativeSessionId(world.seat.session.clone()),
         }),
@@ -4471,8 +4507,8 @@ fn restart_not_composed_refused_then_recovered() {
     );
     assert_eq!(
         curriculum.callers(),
-        vec![["Mind".to_owned(), "flow".to_owned(), "Sol".to_owned()]],
-        "the caller names its Model"
+        vec![["Code".to_owned(), "FlowMindSol".to_owned()]],
+        "the caller names its faculty"
     );
     let untouched = |world: &RestartWorld, fixture: &NexusFixture| {
         for effect in [
@@ -4525,8 +4561,8 @@ fn restart_not_composed_refused_then_recovered() {
     assert_eq!(new_metaflow(&new).queue.0.len(), 1);
     assert_eq!(curriculum.callers().len(), 2);
 
-    // Curriculum takes Model words, as 3f74 and 478c do: the retry resumes.
-    curriculum.accept_models();
+    // Curriculum takes the callers: the retry resumes.
+    curriculum.accept_callers();
     assert_eq!(
         new.dispatch(Input::Restart(flow_ethos::FlowId(FLOW.into()))),
         Output::Restarted(flow_ethos::FlowId(FLOW.into()))
@@ -4630,7 +4666,7 @@ fn restart_not_composed_owner_stop() {
     assert!(world.calls_naming("agent prompt").is_empty());
     assert_eq!(received(&world, &fixture, "kept through the Stop"), 0);
 
-    curriculum.accept_models();
+    curriculum.accept_callers();
     assert_eq!(
         new.dispatch(Input::Restart(flow_ethos::FlowId(FLOW.into()))),
         Output::RestartRefused(RestartRefusal::Asleep(flow_ethos::FlowId(FLOW.into())))
@@ -4639,7 +4675,7 @@ fn restart_not_composed_owner_stop() {
 }
 
 /// A resumed launch's composition, against a real Curriculum Nexus: for each seat named in the file `RESTART_PROOF_SEATS` (a line of
-/// `flow <tab> Aspect topic Model <tab> native model <tab> system modules
+/// `flow <tab> Role Domain <tab> native model <tab> system modules
 /// <tab> user modules`), the launch profile Restart builds is composed
 /// through `perform(Compose)` with the production composer aimed at the
 /// socket `RESTART_PROOF_CURRICULUM_SOCKET`, and `RESTART_PROOF_EXPECT`
@@ -4676,22 +4712,11 @@ fn restart_composition_against_curriculum_socket() {
             panic!("seat line: {line}")
         };
         let caller = words(caller);
-        let address = Address {
-            aspect: match caller[0].0.as_str() {
-                "Psyche" => Aspect::Psyche,
-                "Mind" => Aspect::Mind,
-                _ => Aspect::Field,
-            },
-            topic: flow_ethos::Topic(caller[1].clone().0),
-            model: match caller[2].0.as_str() {
-                "Fable" => Model::Fable,
-                "Opus" => Model::Opus,
-                "Sonnet" => Model::Sonnet,
-                "Haiku" => Model::Haiku,
-                "Astra" => Model::Astra,
-                "Sol" => Model::Sol,
-                other => panic!("model {other}"),
-            },
+        // The seat line names the faculty by its role and its domain.
+        use flow_ethos::OpenEnum as _;
+        let address = flow_ethos::Faculty {
+            role: flow_ethos::Role::named(caller[0].0.as_str(), ()).expect("a role"),
+            domain: flow_ethos::Domain::named(caller[1].0.as_str(), ()).expect("a domain"),
         };
         // The profile `resumed_launch` builds from a declaration.
         let profile = signal_flow::LaunchProfile {
@@ -4699,7 +4724,7 @@ fn restart_composition_against_curriculum_socket() {
             system_modules: signal_flow::SystemModules(words(system)),
             prompt_modules: signal_flow::PromptModules(words(user)),
             remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)),
-            address: address.clone(),
+            faculty: address.clone(),
             model_name: flow_ethos::ModelName(native.to_owned()),
             effort: signal_flow::Effort("medium".into()),
             flow_id_option: None,
@@ -4719,7 +4744,7 @@ fn restart_composition_against_curriculum_socket() {
             .cloned()
             .partition(|identity| identity.0.as_str().placed_in_system_prompt());
         let selection = ContextRequest {
-            address: address.clone(),
+            faculty: address.clone(),
             harness_kind: signal_flow::HarnessKind::Claude,
             system_modules: signal_flow::SystemModules(system_modules),
             prompt_modules: signal_flow::PromptModules(prompt_modules),
@@ -4745,16 +4770,15 @@ fn restart_composition_against_curriculum_socket() {
                 "Composed: system prompt {} bytes, first prompt {} bytes, address {:?}",
                 launch.system_prompt.system_prompt_text.0.len(),
                 launch.first_prompt_payload.first_prompt_body.0.len(),
-                launch.launch_profile.address
+                launch.launch_profile.faculty
             ),
             other => format!("{other:?}"),
         };
         eprintln!(
             "seat {flow} caller {:?} system {:?} user {:?}\n  perform(Compose): {shown}\n  raw answer frame: {} bytes",
             [
-                &selection.caller_metaflow.first_string,
-                &selection.caller_metaflow.second_string,
-                &selection.caller_metaflow.third_string,
+                &selection.caller_faculty.faculty_role.0,
+                &selection.caller_faculty.faculty_domain.0,
             ],
             selection.system_modules,
             selection.user_modules,
@@ -4786,7 +4810,7 @@ fn restart_composition_against_curriculum_socket() {
                 let Outcome::Composed(launch) = &outcome else {
                     panic!("seat {flow}: {outcome:?}")
                 };
-                assert_eq!(launch.launch_profile.address, address);
+                assert_eq!(launch.launch_profile.faculty, address);
                 for module in profile
                     .system_modules
                     .0

@@ -16,6 +16,7 @@ use crate::generated::operation::{Operation, Outcome};
 use crate::performing::Performs;
 use crate::sending::SendsRequests;
 use crate::store::context::JudgesThreshold;
+use crate::store::faculty_fixture::ReadsFixtureWord as _;
 use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::logical_delivery::RecordsLogicalDeliveries as _;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
@@ -28,28 +29,24 @@ use flow_ethos::Metaflow;
 use flow_ethos::State;
 use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow, Continuity};
 use signal_flow::{
-    Address, FlowLifecycle, HerdrRouteSelection, Input, Message, Model, Origin, Output,
+    Faculty, FlowLifecycle, HerdrRouteSelection, Input, Message, Model, Origin, Output,
     RefreshRejection, Refusal, ReplaceRejection, Request, SendRequest, SentBy, Unknown_Data,
 };
 use std::fs;
 
-fn seat_address() -> Address {
+fn seat_address() -> Faculty {
     address(Model::Sol)
 }
 
 fn gap_tool_call(
-    address: &Address,
+    address: &Faculty,
     id: &str,
     prompt: &str,
 ) -> crate::generated::send_tool::ToolCall {
     let mut call = super::send_tool::tool_call("refresh-tool-thread", id, prompt);
     call.arguments = crate::generated::send_tool::Arguments(
         serde_json::json!({
-            "target": {
-                "aspect": format!("{:?}", address.aspect),
-                "topic": address.topic.0,
-                "model": format!("{:?}", address.model),
-            },
+            "faculty": {"role": "Code", "domain": address.fixture_word()},
             "kind": "Question", "body": prompt
         })
         .to_string(),
@@ -91,7 +88,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     use crate::composition::{FixtureSuccessorRecovery, LaunchComposer, OpensLaunchComposer};
     use crate::context::ContextComposer;
     use crate::generated::memory::SeatStanding;
-    use crate::generated::send_tool::{HandlesSendCall, SendOutcome, Target};
+    use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
     use crate::live::{HoldsLiveValue, Live};
     use crate::store::current_seat::RecordsCurrentSeats;
     use crate::store::{ReadsLaunchAttempt, RecordsFlowLifecycle};
@@ -99,7 +96,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::Duration;
 
-    let (mut fixture, world) = super::open_requests::resting_seat();
+    let (mut fixture, world) = super::refresh_and_compaction::resting_seat();
     let (entered, at_composition) = mpsc::sync_channel(1);
     let (finish, released) = mpsc::channel();
     fixture.nexus.composer = Live::holding(LaunchComposer::with_context(
@@ -111,7 +108,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     ));
     let target = seat_address();
     let request = |text: &str| SendRequest {
-        address: target.clone(),
+        faculty: target.clone(),
         sendable_message: SendableMessage::Soft(SendableRequest::Question(text.into())),
     };
     let (accepted, result, tool_acceptance) = std::thread::scope(|scope| {
@@ -129,12 +126,15 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
             .successor_intent(&target)
             .unwrap()
             .expect("durable gap authority");
-        assert_eq!(intent.predecessor.0, super::open_requests::RESTING_SEAT);
+        assert_eq!(
+            intent.predecessor.0,
+            super::refresh_and_compaction::RESTING_SEAT
+        );
         fixture
             .nexus
             .store
             .record_observation(
-                super::open_requests::RESTING_SEAT,
+                super::refresh_and_compaction::RESTING_SEAT,
                 Some(SeatStanding::Ended),
             )
             .unwrap();
@@ -175,7 +175,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
             assert!(
                 nexus
                     .store
-                    .record_exited(super::open_requests::RESTING_SEAT)
+                    .record_exited(super::refresh_and_compaction::RESTING_SEAT)
                     .unwrap()
             );
         }
@@ -238,7 +238,7 @@ fn real_refresh_definite_failure_settles_the_original_gap_request_down() {
     );
     assert_eq!(
         fixture.nexus.handle_send_call(down_tool),
-        SendOutcome::Down(Target(target.clone()))
+        SendOutcome::Down(target.clone())
     );
     assert!(stored(&fixture).queue.0.is_empty());
     assert!(
@@ -276,12 +276,12 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
     use signal_flow::{DeliveryState, PrivateSendResponse, SendableMessage, SendableRequest};
 
     for first in [CleanupPart::Pane, CleanupPart::Thread] {
-        let (mut fixture, _) = super::open_requests::resting_seat();
+        let (mut fixture, _) = super::refresh_and_compaction::resting_seat();
         let target = seat_address();
-        let predecessor = super::open_requests::RESTING_SEAT;
+        let predecessor = super::refresh_and_compaction::RESTING_SEAT;
         let request = "refused-refresh-without-proof";
         let intent = SuccessorIntent {
-            address: target.clone(),
+            faculty: target.clone(),
             predecessor: crate::generated::memory::Predecessor(predecessor.into()),
             succession_cause: SuccessionCause::Refresh,
             launch_request_id: signal_flow::LaunchRequestId(request.into()),
@@ -296,7 +296,7 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
         assert_eq!(stored(&fixture).state, State::Asleep);
         let ordinary = fixture.nexus.admit_ordinary_send(
             SendRequest {
-                address: target.clone(),
+                faculty: target.clone(),
                 sendable_message: SendableMessage::Soft(SendableRequest::Question(
                     "ordinary Send during historical gap".into(),
                 )),
@@ -328,7 +328,7 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
         let stage_refusal = |intent: &SuccessorIntent, thread: &str| {
             let id = &intent.launch_request_id.0;
             let mut staged = fixture.staged_launch(id, Some(&intent.predecessor.0));
-            staged.profile.address = intent.address.clone();
+            staged.profile.faculty = intent.faculty.clone();
             staged.profile.model_name.0 = "no-configured-codex-adapter".into();
             staged.composed.launch_profile = staged.profile.clone();
             staged.reserve(&fixture.nexus);
@@ -350,16 +350,13 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
         stage_refusal(&intent, "01a0b22c-f00d-7000-8000-00000000f7e5");
 
         let unrelated = SuccessorIntent {
-            address: Address {
-                topic: flow_ethos::Topic("unrelatedCleanup".into()),
-                ..target.clone()
-            },
+            faculty: "unrelatedCleanupMindSol".fixture_faculty(),
             predecessor: crate::generated::memory::Predecessor("other-ended".into()),
             succession_cause: SuccessionCause::Refresh,
             launch_request_id: signal_flow::LaunchRequestId("unrelated-durable-cleanup".into()),
         };
         fixture.nexus.store.seed_metaflow(Metaflow {
-            address: unrelated.address.clone(),
+            faculty: unrelated.faculty.clone(),
             state: State::Asleep,
             past: flow_ethos::Past(vec![flow_ethos::FlowId(unrelated.predecessor.0.clone())]),
             queue: flow_ethos::Queue(vec![]),
@@ -455,7 +452,7 @@ fn historical_refused_refresh_keeps_gap_ids_until_both_cleanup_proofs() {
         assert_eq!(store.launch_attempt(request).unwrap(), Some(attempt));
         assert_eq!(store.launch_outcome(request).unwrap(), Some(refusal));
         assert_eq!(
-            store.successor_intent(&unrelated.address).unwrap(),
+            store.successor_intent(&unrelated.faculty).unwrap(),
             Some(unrelated.clone())
         );
         assert_eq!(
@@ -499,11 +496,11 @@ fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
     };
 
     for affirmative in [false, true] {
-        let (mut fixture, _) = super::open_requests::resting_seat();
+        let (mut fixture, _) = super::refresh_and_compaction::resting_seat();
         let target = seat_address();
-        let predecessor = super::open_requests::RESTING_SEAT;
+        let predecessor = super::refresh_and_compaction::RESTING_SEAT;
         let intent = SuccessorIntent {
-            address: target.clone(),
+            faculty: target.clone(),
             predecessor: crate::generated::memory::Predecessor(predecessor.into()),
             succession_cause: SuccessionCause::Refresh,
             launch_request_id: signal_flow::LaunchRequestId("no-native-refresh".into()),
@@ -517,7 +514,7 @@ fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
         };
         let ordinary = fixture.nexus.admit_ordinary_send(
             SendRequest {
-                address: target.clone(),
+                faculty: target.clone(),
                 sendable_message: SendableMessage::Soft(SendableRequest::Question(
                     "ordinary Send during no-native Refresh gap".into(),
                 )),
@@ -538,7 +535,7 @@ fn failed_refresh_without_opened_thread_requires_native_and_pane_proofs() {
 
         let request = &intent.launch_request_id;
         let mut staged = fixture.staged_launch(&request.0, Some(predecessor));
-        staged.profile.address = target.clone();
+        staged.profile.faculty = target.clone();
         staged.composed.launch_profile = staged.profile.clone();
         fixture
             .nexus
@@ -714,11 +711,11 @@ fn failed_refresh_without_opened_thread_requires_exact_no_pane_proof() {
     };
 
     for affirmative in [false, true] {
-        let (mut fixture, world) = super::open_requests::resting_seat();
+        let (mut fixture, world) = super::refresh_and_compaction::resting_seat();
         let target = seat_address();
-        let predecessor = super::open_requests::RESTING_SEAT;
+        let predecessor = super::refresh_and_compaction::RESTING_SEAT;
         let intent = SuccessorIntent {
-            address: target.clone(),
+            faculty: target.clone(),
             predecessor: crate::generated::memory::Predecessor(predecessor.into()),
             succession_cause: SuccessionCause::Refresh,
             launch_request_id: signal_flow::LaunchRequestId("no-native-refresh".into()),
@@ -732,7 +729,7 @@ fn failed_refresh_without_opened_thread_requires_exact_no_pane_proof() {
         };
         let ordinary = fixture.nexus.admit_ordinary_send(
             SendRequest {
-                address: target.clone(),
+                faculty: target.clone(),
                 sendable_message: SendableMessage::Soft(SendableRequest::Question(
                     "ordinary Send during no-native Refresh gap".into(),
                 )),
@@ -753,7 +750,7 @@ fn failed_refresh_without_opened_thread_requires_exact_no_pane_proof() {
 
         let request = &intent.launch_request_id;
         let mut staged = fixture.staged_launch(&request.0, Some(predecessor));
-        staged.profile.address = target.clone();
+        staged.profile.faculty = target.clone();
         staged.composed.launch_profile = staged.profile.clone();
         fixture
             .nexus
@@ -860,7 +857,7 @@ fn claude_post_ack_refusal_handback_serializes_competing_admission() {
     use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
     use crate::sending::LaunchesDeclared;
     use crate::store::RecordsLaunchOutcome;
-    use crate::store::address_hold::HoldsLaunchAddress;
+    use crate::store::faculty_hold::HoldsLaunchFaculty;
     use crate::test_faults::{PausesRefusalHandback, PausesToolAdmission};
     use signal_flow::{
         DeliveryState, InstructionPrompt, LaunchRequest, PrivateSendResponse, Remembering,
@@ -870,14 +867,14 @@ fn claude_post_ack_refusal_handback_serializes_competing_admission() {
     use std::time::{Duration, Instant};
 
     for close_refused in [false, true] {
-        let (fixture, world) = super::open_requests::resting_seat();
+        let (fixture, world) = super::refresh_and_compaction::resting_seat();
         let nexus = &fixture.nexus;
         let store = &nexus.store;
         let target = seat_address();
         let state = &world.state;
         let input = nexus
             .declared_launch(LaunchRequest {
-                address: target.clone(),
+                faculty: target.clone(),
                 remembering: Remembering::Predecessors(RememberingDepth(1)),
                 instruction_prompt: InstructionPrompt("Take over at the address.".into()),
             })
@@ -909,7 +906,7 @@ fn claude_post_ack_refusal_handback_serializes_competing_admission() {
             let State::Awake(successor) = stored(&fixture).state else {
                 panic!("Ack already took the Address");
             };
-            let predecessor = super::open_requests::RESTING_SEAT;
+            let predecessor = super::refresh_and_compaction::RESTING_SEAT;
             assert_ne!(successor.0, predecessor);
             assert_eq!(
                 store
@@ -920,13 +917,13 @@ fn claude_post_ack_refusal_handback_serializes_competing_admission() {
                 FlowLifecycle::Pending
             );
             assert_eq!(
-                store.address_hold(&successor.0).unwrap().unwrap().address,
+                store.faculty_hold(&successor.0).unwrap().unwrap().faculty,
                 target
             );
 
             let ordinary = nexus.admit_ordinary_send(
                 SendRequest {
-                    address: target.clone(),
+                    faculty: target.clone(),
                     sendable_message: SendableMessage::Soft(SendableRequest::Question(
                         "ordinary before refused handback".into(),
                     )),
@@ -997,7 +994,7 @@ fn claude_post_ack_refusal_handback_serializes_competing_admission() {
                     FlowLifecycle::Stopped
                 },
             );
-            assert!(store.address_hold(&successor.0).unwrap().is_none());
+            assert!(store.faculty_hold(&successor.0).unwrap().is_none());
             assert!(store.launch_outcome(&request.0).unwrap().is_some());
             let now = stored(&fixture);
             assert_eq!(
@@ -1045,7 +1042,7 @@ fn claude_failed_close_hands_back_before_its_live_replacement_lease_ends() {
     use crate::event_wait::AwaitsDirectory;
     use crate::generated::send_tool::{HandlesSendCall, SendOutcome};
     use crate::sending::LaunchesDeclared;
-    use crate::store::address_hold::HoldsLaunchAddress;
+    use crate::store::faculty_hold::HoldsLaunchFaculty;
     use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
     use crate::test_faults::PausesOuterReplacement;
     use signal_flow::{
@@ -1054,14 +1051,14 @@ fn claude_failed_close_hands_back_before_its_live_replacement_lease_ends() {
     };
     use std::time::{Duration, Instant};
 
-    let (fixture, world) = super::open_requests::resting_seat();
+    let (fixture, world) = super::refresh_and_compaction::resting_seat();
     let nexus = &fixture.nexus;
     let store = &nexus.store;
     let target = seat_address();
-    let predecessor = super::open_requests::RESTING_SEAT;
+    let predecessor = super::refresh_and_compaction::RESTING_SEAT;
     let input = nexus
         .declared_launch(LaunchRequest {
-            address: target.clone(),
+            faculty: target.clone(),
             remembering: Remembering::Predecessors(RememberingDepth(1)),
             instruction_prompt: InstructionPrompt("Take over at the address.".into()),
         })
@@ -1092,7 +1089,7 @@ fn claude_failed_close_hands_back_before_its_live_replacement_lease_ends() {
             panic!("Ack already took the Address");
         };
         assert_ne!(successor.0, predecessor);
-        assert!(store.address_hold(&successor.0).unwrap().is_some());
+        assert!(store.faculty_hold(&successor.0).unwrap().is_some());
         fs::write(state.join("release-startup-prompt"), "").unwrap();
         inner_returned
             .recv_timeout(Duration::from_secs(8))
@@ -1100,7 +1097,7 @@ fn claude_failed_close_hands_back_before_its_live_replacement_lease_ends() {
 
         let ordinary = nexus.admit_ordinary_send(
             SendRequest {
-                address: target.clone(),
+                faculty: target.clone(),
                 sendable_message: SendableMessage::Soft(SendableRequest::Question(
                     "ordinary at the inner return".into(),
                 )),
@@ -1142,7 +1139,7 @@ fn claude_failed_close_hands_back_before_its_live_replacement_lease_ends() {
                 .flow_lifecycle,
             FlowLifecycle::Pending
         );
-        assert!(store.address_hold(&successor.0).unwrap().is_none());
+        assert!(store.faculty_hold(&successor.0).unwrap().is_none());
         assert_eq!(
             at_inner_return.state,
             State::Awake(flow_ethos::FlowId(predecessor.into()))
@@ -1185,28 +1182,31 @@ fn a_send_is_admitted_during_refresh_native_successor_start() {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    let (fixture, world) = super::open_requests::resting_seat();
+    let (fixture, world) = super::refresh_and_compaction::resting_seat();
     let target = seat_address();
-    let unrelated = Address {
-        topic: flow_ethos::Topic("independent".into()),
-        ..target.clone()
-    };
+    let unrelated = "independentMindSol".fixture_faculty();
     let mut other = fixture
         .nexus
         .store
-        .flow_node(super::open_requests::RESTING_SEAT)
+        .flow_node(super::refresh_and_compaction::RESTING_SEAT)
         .unwrap()
         .unwrap();
     other.flow_id = flow_ethos::FlowId("unrelated".into());
     other.session_id.0.clear();
     fixture.nexus.store.register_flow(other.clone()).unwrap();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: unrelated.clone(),
+        faculty: unrelated.clone(),
         state: State::Awake(other.flow_id),
         past: flow_ethos::Past(Vec::new()),
         queue: flow_ethos::Queue(Vec::new()),
     });
-    declare_many(&fixture, vec![target.clone(), unrelated.clone()]);
+    declare_many(
+        &fixture,
+        vec![
+            (target.clone(), Model::Sol),
+            (unrelated.clone(), Model::Sol),
+        ],
+    );
 
     // HOLD_START in the shared script is for Restart (native resume) only.
     // Gate Refresh's actual successor creation instead, after native intent.
@@ -1243,7 +1243,7 @@ fn a_send_is_admitted_during_refresh_native_successor_start() {
             scope.spawn(move || {
                 let answer = nexus.admit_ordinary_send(
                     SendRequest {
-                        address: recipient,
+                        faculty: recipient,
                         sendable_message: SendableMessage::Soft(SendableRequest::Notice(
                             "during refresh native gap".into(),
                         )),
@@ -1299,7 +1299,7 @@ fn a_send_is_admitted_during_refresh_native_successor_start() {
         );
         assert!(
             tool_answers.iter().all(|answer| matches!(
-                answer, Ok((at, SendOutcome::Accepted(accepted))) if accepted.target.0 == *at
+                answer, Ok((at, SendOutcome::Accepted(accepted))) if accepted.faculty == *at
             )),
             "both tool Sends must be admitted before native release: {tool_answers:?}"
         );
@@ -1319,7 +1319,7 @@ fn force_assign_preempts_an_explicit_refresh_in_open() {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    let (mut fixture, world) = super::open_requests::resting_seat();
+    let (mut fixture, world) = super::refresh_and_compaction::resting_seat();
     let target = seat_address();
     let old = stored(&fixture).state;
     let entered = world.state.join("refresh-open-held");
@@ -1431,19 +1431,19 @@ fn force_assign_preempts_an_explicit_refresh_in_open() {
 
 /// The seat's metaflow is declared OneShot, with modules the fixture
 /// context verifies, so a wake can compose its successor.
-fn declare(fixture: &NexusFixture, at: Address) {
-    declare_many(fixture, vec![at]);
+fn declare(fixture: &NexusFixture, at: Faculty, model: Model) {
+    declare_many(fixture, vec![(at, model)]);
 }
 
-fn declare_many(fixture: &NexusFixture, addresses: Vec<Address>) {
-    let declarations: Vec<ConfigureMetaflow> = addresses
+fn declare_many(fixture: &NexusFixture, faculties: Vec<(Faculty, Model)>) {
+    let declarations: Vec<ConfigureMetaflow> = faculties
         .into_iter()
-        .map(|address| ConfigureMetaflow {
-            faculty: address.fixture_faculty(),
+        .map(|(faculty, model)| ConfigureMetaflow {
+            faculty,
+            model,
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,
-            address,
             system_modules: signal_flow::SystemModules(vec![
                 signal_flow::ModuleIdentity("spirit:core:0".into()),
                 signal_flow::ModuleIdentity("intent:flow:0".into()),
@@ -1476,7 +1476,7 @@ fn declare_many(fixture: &NexusFixture, addresses: Vec<Address>) {
 fn awake_seat(fixture: &NexusFixture, queue: Vec<Request>) {
     claude_seat(fixture, 40_000);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(
@@ -1559,14 +1559,10 @@ fn an_explicit_refresh_starts_an_on_demand_successor_for_notices() {
     fixture
         .nexus
         .store
-        .configure_change(ConfigurationChange::AmendAtAddress(
-            meta_signal_flow::AmendAtAddress_Data {
-                address: seat_address(),
-                change: meta_signal_flow::Change::RefreshMode(
-                    meta_signal_flow::RefreshMode::Manual,
-                ),
-            },
-        ))
+        .configure_change(ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+            faculty: seat_address(),
+            change: meta_signal_flow::Change::RefreshMode(meta_signal_flow::RefreshMode::Manual),
+        }))
         .unwrap();
 
     let refreshed = fixture
@@ -1574,7 +1570,7 @@ fn an_explicit_refresh_starts_an_on_demand_successor_for_notices() {
         .dispatch_serially(Input::Refresh(seat_address()), Origin::Unbound);
     assert!(
         matches!(&refreshed, Output::ReapPending(pending)
-            if pending.address == seat_address()
+            if pending.faculty == seat_address()
                 && pending.predecessor.0.0 == CLAUDE_SEAT),
         "{refreshed:?}"
     );
@@ -1620,7 +1616,7 @@ fn a_refresh_of_a_metaflow_not_awake_is_refused_not_awake() {
     );
     claude_seat(&fixture, 40_000);
     let asleep = Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![flow_ethos::FlowId(CLAUDE_SEAT.into())]),
         queue: flow_ethos::Queue(vec![]),
@@ -1633,7 +1629,7 @@ fn a_refresh_of_a_metaflow_not_awake_is_refused_not_awake() {
     assert_eq!(stored(&fixture), asleep, "nothing is written");
 
     let declared = address(Model::Luna);
-    declare(&fixture, declared.clone());
+    declare(&fixture, declared.clone(), Model::Luna);
     assert_eq!(
         fixture.nexus.dispatch(Input::Refresh(declared)),
         Output::RefreshRejected(RefreshRejection::NotAwake)
@@ -1642,7 +1638,7 @@ fn a_refresh_of_a_metaflow_not_awake_is_refused_not_awake() {
     let unknown = address(Model::Terra);
     assert_eq!(
         fixture.nexus.dispatch(Input::Refresh(unknown.clone())),
-        Output::Refused(Refusal::Unknown(Unknown_Data::Address(unknown)))
+        Output::Refused(Refusal::Unknown(Unknown_Data::Faculty(unknown)))
     );
     assert!(!closed(&fixture));
 }
@@ -1688,18 +1684,16 @@ fn a_refresh_is_refused_locked_while_another_holds_the_metaflow() {
 /// prompt is invented before or after reopening the Nexus.
 #[test]
 fn an_explicit_refresh_confirms_an_empty_simplified_successor_dry() {
-    let (mut fixture, world) = super::open_requests::resting_seat();
+    let (mut fixture, world) = super::refresh_and_compaction::resting_seat();
     std::fs::remove_file(fixture.directory.path().join("flows/abc123/handover.md"))
         .expect("the predecessor has no handover input");
     fixture
         .nexus
         .store
-        .configure_change(ConfigurationChange::AmendAtAddress(
-            meta_signal_flow::AmendAtAddress_Data {
-                address: seat_address(),
-                change: meta_signal_flow::Change::Kind(signal_flow::FlowKind::Simplified),
-            },
-        ))
+        .configure_change(ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+            faculty: seat_address(),
+            change: meta_signal_flow::Change::Kind(signal_flow::FlowKind::Simplified),
+        }))
         .unwrap();
 
     let refreshed = fixture
@@ -1734,16 +1728,14 @@ fn an_explicit_refresh_confirms_an_empty_simplified_successor_dry() {
 #[test]
 fn an_explicit_refresh_with_no_queue_creates_its_successor() {
     const ENDING: &str = "abc123";
-    let (fixture, world) = super::open_requests::resting_seat();
+    let (fixture, world) = super::refresh_and_compaction::resting_seat();
     fixture
         .nexus
         .store
-        .configure_change(ConfigurationChange::AmendAtAddress(
-            meta_signal_flow::AmendAtAddress_Data {
-                address: seat_address(),
-                change: meta_signal_flow::Change::Continuity(Continuity::OneShot),
-            },
-        ))
+        .configure_change(ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+            faculty: seat_address(),
+            change: meta_signal_flow::Change::Continuity(Continuity::OneShot),
+        }))
         .unwrap();
     assert!(stored(&fixture).queue.0.is_empty());
     assert_eq!(
@@ -1898,7 +1890,7 @@ fn refreshable_with_queue_and_order(
             .nexus
             .store
             .order_replacement(OrderedReplacement {
-                address: seat_address(),
+                faculty: seat_address(),
                 predecessor: crate::generated::memory::Predecessor(CLAUDE_SEAT.into()),
                 replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                     launch_profile: successor.request(),
@@ -1925,7 +1917,7 @@ fn refreshable_with_queue_and_order(
         vec!["spirit:core:0".into(), "intent:flow:0".into()],
     );
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(queue),
@@ -1954,7 +1946,7 @@ fn a_refresh_owed_a_successor_starts_it_before_the_ending_flow_is_reaped() {
             matches!(
                 &refreshed,
                 Output::ReapPending(pending)
-                    if pending.address == seat_address()
+                    if pending.faculty == seat_address()
                         && pending.predecessor.0.0 == CLAUDE_SEAT
                         && pending.reap_standing == signal_flow::ReapStanding::Owed
             ),
@@ -2059,7 +2051,7 @@ fn an_abrupt_send_to_a_held_metaflow_is_queued_never_refused_busy() {
         PromptFixture::Prompted("w1:p3"),
     );
     awake_seat(&fixture, vec![]);
-    declare(&fixture, seat_address());
+    declare(&fixture, seat_address(), Model::Sol);
     let caller = MarkedProcess::spawn("sleep", &["30"], "pane-1");
     let peer = FlowStore::process_identity_for_pid(caller.0.id()).unwrap();
     let request = Request::Order("Arrived under the hold.".into());
@@ -2071,7 +2063,7 @@ fn an_abrupt_send_to_a_held_metaflow_is_queued_never_refused_busy() {
         .expect("the holder takes the metaflow");
     let sent = fixture.nexus.send_request(
         SendRequest {
-            address: seat_address(),
+            faculty: seat_address(),
             sendable_message: super::sendable_message(Message::HardAbrupt(request.clone())),
         },
         Some(&peer),
@@ -2090,7 +2082,7 @@ fn an_abrupt_send_to_a_held_metaflow_is_queued_never_refused_busy() {
     ));
     assert!(fixture.typed().is_none(), "nothing is typed under the hold");
     // The holder's own drain finds the metaflow held: nothing is typed.
-    fixture.nexus.wake_due(pending.address);
+    fixture.nexus.wake_due(pending.faculty);
     assert!(fixture.typed().is_none());
     drop(held);
 }
@@ -2130,7 +2122,7 @@ fn an_abrupt_wake_send_to_a_busy_seat_is_queued_never_refused() {
                     }
                 },
             );
-            declare(&fixture, seat_address());
+            declare(&fixture, seat_address(), Model::Sol);
             match busy {
                 Busy::QueueNotEmpty => {}
                 Busy::PastThreshold => {
@@ -2147,7 +2139,7 @@ fn an_abrupt_wake_send_to_a_busy_seat_is_queued_never_refused() {
             let peer = FlowStore::process_identity_for_pid(caller.0.id()).unwrap();
             let sent = fixture.nexus.send_request(
                 SendRequest {
-                    address: seat_address(),
+                    faculty: seat_address(),
                     sendable_message: super::sendable_message(abrupt(Request::Order(
                         "Arrived while busy.".into(),
                     ))),
@@ -2202,14 +2194,10 @@ fn an_abrupt_wake_send_to_a_busy_seat_is_queued_never_refused() {
 fn a_send_to_a_primary_is_accepted_from_a_primary_and_from_a_secondary() {
     use crate::store::logical_delivery::RecordsLogicalDeliveries as _;
     let fixture = NexusFixture::new();
-    let primary = |topic: &str| Address {
-        aspect: signal_flow::Aspect::Mind,
-        topic: flow_ethos::Topic(topic.into()),
-        model: Model::Astra,
-    };
+    let primary = |topic: &str| format!("{topic}MindAstra").fixture_faculty();
     let target = primary("flow");
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: target.clone(),
+        faculty: target.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -2252,7 +2240,7 @@ fn a_launch_to_an_awake_metaflow_names_the_replace_of_its_flow() {
     );
     awake_seat(&fixture, vec![]);
     let Ok(Input::Replace(profile)) = fixture.nexus.declared_launch(signal_flow::LaunchRequest {
-        address: seat_address(),
+        faculty: seat_address(),
         remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1)),
         instruction_prompt: signal_flow::InstructionPrompt("Take up the work.".into()),
     }) else {
@@ -2262,7 +2250,7 @@ fn a_launch_to_an_awake_metaflow_names_the_replace_of_its_flow() {
         profile.flow_id_option,
         Some(flow_ethos::FlowId(CLAUDE_SEAT.to_owned()))
     );
-    assert_eq!(profile.address, seat_address());
+    assert_eq!(profile.faculty, seat_address());
     assert_eq!(
         profile.instruction_prompt,
         signal_flow::InstructionPrompt("Take up the work.".into())
@@ -2449,7 +2437,7 @@ fn a_successor_that_cannot_start_answers_refresh_s_own_rejection() {
     );
     awake_seat(&fixture, vec![]);
     // Declared, with no model configured for its model and aspect.
-    declare(&fixture, seat_address());
+    declare(&fixture, seat_address(), Model::Sol);
     assert_eq!(
         fixture.nexus.dispatch(Input::Refresh(seat_address())),
         Output::RefreshRejected(RefreshRejection::Undeclared)
@@ -2548,7 +2536,7 @@ fn a_nexus_start_starts_a_successor_owed_after_a_refresh_or_a_replace() {
             .nexus
             .store
             .owe_successor(SuccessorIntent {
-                address: seat_address(),
+                faculty: seat_address(),
                 predecessor: crate::generated::memory::Predecessor(CLAUDE_SEAT.into()),
                 succession_cause: cause.clone(),
                 launch_request_id: signal_flow::LaunchRequestId(SUCCESSOR_REQUEST.into()),
@@ -2623,7 +2611,7 @@ fn a_self_refresh_of_a_working_seat_waits_for_its_idle_event_and_answers_refresh
             .nexus
             .dispatch_from(Input::Refresh(seat_address()), own_seat()),
         Output::RefreshQueued(signal_flow::RefreshQueued {
-            address: seat_address(),
+            faculty: seat_address(),
             flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
         })
     );
@@ -2758,7 +2746,7 @@ fn a_replacing_launch_of_a_working_seat_answers_launch_pending_and_waits() {
     let pending = fixture
         .nexus
         .dispatch(Input::Launch(signal_flow::LaunchRequest {
-            address: seat_address(),
+            faculty: seat_address(),
             remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1)),
             instruction_prompt: signal_flow::InstructionPrompt("Take up the work.".into()),
         }));
@@ -3052,7 +3040,7 @@ fn a_flow_no_longer_current_is_refused_caller_not_current() {
     let ended = flow_ethos::FlowId("0e068b".into());
     let current = flow_ethos::FlowId(CLAUDE_SEAT.into());
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Awake(current.clone()),
         past: flow_ethos::Past(vec![ended.clone()]),
         queue: flow_ethos::Queue(vec![]),
@@ -3064,7 +3052,7 @@ fn a_flow_no_longer_current_is_refused_caller_not_current() {
         }),
         &seat_address(),
     );
-    assert_eq!(caller, RefreshCaller::AddressFlow(ended.clone()));
+    assert_eq!(caller, RefreshCaller::FacultyFlow(ended.clone()));
     assert_eq!(
         fixture.nexus.refresh(&seat_address(), &caller),
         Output::RefreshRejected(RefreshRejection::CallerNotCurrent(
@@ -3078,7 +3066,7 @@ fn a_flow_no_longer_current_is_refused_caller_not_current() {
     assert_eq!(stored(&fixture).state, State::Awake(current));
 
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![ended.clone()]),
         queue: flow_ethos::Queue(vec![]),
@@ -3107,7 +3095,7 @@ fn the_current_flow_and_any_other_caller_refresh_the_current_flow() {
         session_id: signal_flow::SessionId("c0ffee-session".into()),
     };
     for caller in [
-        RefreshCaller::AddressFlow(flow_ethos::FlowId(CLAUDE_SEAT.into())),
+        RefreshCaller::FacultyFlow(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         RefreshCaller::Elsewhere(Origin::Unbound),
         RefreshCaller::Elsewhere(Origin::Flow(elsewhere.clone())),
     ] {

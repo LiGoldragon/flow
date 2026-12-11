@@ -5,12 +5,12 @@ use sema_engine::AtomicCommit;
 
 pub(super) const TABLE: &str = "flow_nexus_codex_responder_authority";
 pub(super) const FAMILY: &str = "flow-nexus-codex-responder-authority";
-pub(super) const SCHEMA: &str = "flow-nexus-codex-responder-authority-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-codex-responder-authority-v2";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
-pub(super) struct ResponderAuthority {
+pub(crate) struct ResponderAuthority {
     pub(super) flow_id: signal_flow::FlowId,
-    pub(super) address: Address,
+    pub(super) faculty: Faculty,
     pub(super) generation: Generation,
     pub(super) role: CallerIdentity,
     pub(super) route: signal_flow::HerdrRoute,
@@ -21,6 +21,16 @@ pub(super) struct ResponderAuthority {
 impl EngineRecord for ResponderAuthority {
     fn record_key(&self) -> RecordKey {
         RecordKey::new(self.flow_id.0.clone())
+    }
+}
+
+impl MemoryDefinition for ResponderAuthority {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(2)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(SCHEMA)
     }
 }
 
@@ -115,7 +125,7 @@ impl KnowsCodexResponderAuthority for FlowStore {
                 && self.role(id)?.as_ref() == Some(&grant.role)
                 && self
                     .metaflow_awake_as(id)?
-                    .is_some_and(|seat| seat.address == grant.address)
+                    .is_some_and(|seat| seat.faculty == grant.faculty)
                 && node.herdr_route_selection == HerdrRouteSelection::Available(grant.route)
                 && process.current_process_state(self.native_owner_environment().as_ref())
                     == NativeOwnerState::Live);

@@ -1,6 +1,6 @@
 //! A flow's Restart under way, and the seat a restart bound.
 //!
-//! The RestartRecord is the restart's durable lock on the flow's Address:
+//! The RestartRecord is the restart's durable lock on the flow's Faculty:
 //! every admission reads it, and it survives a Nexus restart. Each phase is
 //! written before the effect it names. The record goes in the one write that
 //! binds the resumed seat: its route, its SeatBirth and the record's removal
@@ -25,11 +25,11 @@ use sema_engine::{
     AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
     SchemaHash, TableDescriptor, TableName,
 };
-use signal_flow::Address;
+use signal_flow::Faculty;
 
 pub(super) const RESTART_TABLE_NAME: TableName = TableName::new("flow_nexus_restarts");
 pub(super) const RESTART_FAMILY: &str = "flow-nexus-restart";
-pub(super) const RESTART_SCHEMA: &str = "flow-nexus-restart-v1";
+pub(super) const RESTART_SCHEMA: &str = "flow-nexus-restart-v2";
 pub(super) const SEAT_BIRTH_TABLE_NAME: TableName = TableName::new("flow_nexus_seat_births");
 pub(super) const SEAT_BIRTH_FAMILY: &str = "flow-nexus-seat-birth";
 pub(super) const SEAT_BIRTH_SCHEMA: &str = "flow-nexus-seat-birth-v1";
@@ -42,7 +42,7 @@ impl EngineRecord for StoredRestart {
 
 impl MemoryDefinition for StoredRestart {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -93,15 +93,15 @@ impl DescribesRestartTables for FlowStore {
 pub(crate) trait RecordsRestarts {
     /// The restart of `flow_id` under way, if any.
     fn restart_record(&self, flow_id: &str) -> Result<Option<RestartRecord>, StoreError>;
-    /// The restart under way of a flow at `address`, if any.
-    fn restart_at(&self, address: &Address) -> Result<Option<RestartRecord>, StoreError>;
+    /// The restart under way of a flow at `faculty`, if any.
+    fn restart_at(&self, faculty: &Faculty) -> Result<Option<RestartRecord>, StoreError>;
     /// Every restart under way.
     fn restart_records(&self) -> Result<Vec<RestartRecord>, StoreError>;
     /// Writes the record whole, as its phase now stands.
     fn record_restart(&self, record: RestartRecord) -> Result<(), StoreError>;
     /// Binds the resumed seat in one write: the flow's route becomes the
     /// birth's, the birth is kept, and the restart record is removed. A
-    /// moved seat whose exit left it Exited, its Address Asleep with it as
+    /// moved seat whose exit left it Exited, its Faculty Asleep with it as
     /// the last flow, is Active and Awake again in the same write. False,
     /// writing nothing, unless the record is Spawning in the birth's pane
     /// or an earlier observer left that exact pane Interrupted.
@@ -114,7 +114,7 @@ pub(crate) trait RecordsRestarts {
     /// The seat a restart bound for `flow_id`, if one did.
     fn seat_birth(&self, flow_id: &str) -> Result<Option<SeatBirth>, StoreError>;
     /// Adds the removal of `flow_id`'s restart record, when it has one, to
-    /// `commit`: a retired flow holds its Address no longer.
+    /// `commit`: a retired flow holds its Faculty no longer.
     fn restart_retracted(
         &self,
         flow_id: &str,
@@ -136,11 +136,11 @@ impl RecordsRestarts for FlowStore {
         }
     }
 
-    fn restart_at(&self, address: &Address) -> Result<Option<RestartRecord>, StoreError> {
+    fn restart_at(&self, faculty: &Faculty) -> Result<Option<RestartRecord>, StoreError> {
         Ok(self
             .restart_records()?
             .into_iter()
-            .find(|record| &record.address == address))
+            .find(|record| &record.faculty == faculty))
     }
 
     fn restart_records(&self) -> Result<Vec<RestartRecord>, StoreError> {
@@ -223,7 +223,7 @@ impl RecordsRestarts for FlowStore {
                     commit,
                     crate::generated::overriding::Seat {
                         flow_id: birth.flow_id.clone(),
-                        address: record.address.clone(),
+                        faculty: record.faculty.clone(),
                     },
                     &standing,
                 )?;
@@ -276,7 +276,7 @@ impl RecordsRestarts for FlowStore {
 /// The seat a moved restart binds, Active and Awake again.
 trait RevivesMovedSeat {
     /// Stages, into `commit`, the flow's lifecycle Active when its exit was
-    /// recorded, and its Address Awake as it when the Address sleeps with it
+    /// recorded, and its Faculty Awake as it when the Faculty sleeps with it
     /// as its last flow; anything else is left as it stands.
     fn revived(
         &self,
@@ -300,7 +300,7 @@ impl RevivesMovedSeat for FlowStore {
             }
             _ => commit,
         };
-        Ok(match self.stored_metaflow(&record.address)? {
+        Ok(match self.stored_metaflow(&record.faculty)? {
             Some(StoredMetaflow { mut metaflow })
                 if metaflow.state == MetaflowState::Asleep
                     && metaflow.past.0.last() == Some(&record.flow_id) =>

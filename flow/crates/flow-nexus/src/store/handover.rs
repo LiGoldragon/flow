@@ -12,18 +12,18 @@ use sema_engine::{
     MemoryVersion, QueryPlan, RecordKey, SchemaHash, TableDescriptor, TableName, TableReference,
 };
 use signal_flow::{
-    Address, ArchiveCommitted, HandoverArchiveIdentity, HandoverGenerationKey, HandoverRefusal,
+    ArchiveCommitted, Faculty, HandoverArchiveIdentity, HandoverGenerationKey, HandoverRefusal,
     RetirementChange, RetirementObservationFailure, Section, Touch,
 };
 
 pub(super) const HANDOVER_TABLE_NAME: TableName = TableName::new("flow_nexus_handovers");
 pub(super) const HANDOVER_FAMILY: &str = "flow-nexus-handover";
-pub(super) const HANDOVER_SCHEMA: &str = "flow-nexus-handover-v2";
+pub(super) const HANDOVER_SCHEMA: &str = "flow-nexus-handover-v3";
 
 /// Authenticated identity of the flow writing the live generation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoverWriter {
-    pub address: Address,
+    pub faculty: Faculty,
     pub flow_id: String,
 }
 
@@ -35,13 +35,13 @@ pub enum HandoverRemovalOutcome {
 }
 
 trait IdentifiesClosedHandover {
-    fn generation_key(&self, address: &Address) -> HandoverGenerationKey;
+    fn generation_key(&self, faculty: &Faculty) -> HandoverGenerationKey;
 }
 
 impl IdentifiesClosedHandover for ClosedHandover {
-    fn generation_key(&self, address: &Address) -> HandoverGenerationKey {
+    fn generation_key(&self, faculty: &Faculty) -> HandoverGenerationKey {
         HandoverGenerationKey {
-            address: address.clone(),
+            faculty: faculty.clone(),
             handover_generation: signal_flow::HandoverGeneration(self.handover_generation.0),
             predecessor: signal_flow::Predecessor(flow_ethos::FlowId(self.predecessor.clone().0)),
             successor: self.successor.clone(),
@@ -51,13 +51,13 @@ impl IdentifiesClosedHandover for ClosedHandover {
 
 impl EngineRecord for HandoverMemory {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(FlowStore::address_record_key(&self.address))
+        RecordKey::new(FlowStore::faculty_record_key(&self.faculty))
     }
 }
 
 impl MemoryDefinition for HandoverMemory {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -81,38 +81,38 @@ impl DescribesHandoverTable for HandoverMemory {
 
 /// The Memory operations required by the runtime handover path.
 pub trait HoldsHandovers {
-    fn handover_writer(&self, address: &Address) -> Result<HandoverWriter, HandoverRefusal>;
-    fn handover_addresses_with_closed(&self) -> Result<Vec<Address>, StoreError>;
+    fn handover_writer(&self, faculty: &Faculty) -> Result<HandoverWriter, HandoverRefusal>;
+    fn handover_faculties_with_closed(&self) -> Result<Vec<Faculty>, StoreError>;
     /// Reads the complete Memory row. `None` means no handover has ever been
     /// written; `Some(Unknown)` means a successful write had no measurement.
-    fn handover_memory(&self, address: &Address) -> Result<Option<HandoverMemory>, StoreError>;
+    fn handover_memory(&self, faculty: &Faculty) -> Result<Option<HandoverMemory>, StoreError>;
     fn ensure_live_handover(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
     ) -> Result<HandoverMemory, StoreError>;
-    fn handover(&self, address: &Address) -> Result<Vec<Section>, StoreError>;
+    fn handover(&self, faculty: &Faculty) -> Result<Vec<Section>, StoreError>;
     fn handover_for_flow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
     ) -> Result<Option<Vec<Section>>, StoreError>;
     fn closed_handovers(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         count: usize,
     ) -> Result<Vec<ClosedHandover>, StoreError>;
     fn observe_handover_retirement(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<RetirementSubscription, StoreError>;
     fn complete_closed_handover_retirement(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         expected: &ClosedHandover,
         archive_identity: HandoverArchiveIdentity,
     ) -> Result<HandoverRemovalOutcome, StoreError>;
-    fn fail_handover_retirement(&self, address: &Address, detail: String);
+    fn fail_handover_retirement(&self, faculty: &Faculty, detail: String);
     #[cfg(test)]
     fn fail_next_handover_removal(&self);
     #[cfg(test)]
@@ -122,8 +122,8 @@ pub trait HoldsHandovers {
     #[cfg(test)]
     fn keep_handover(
         &self,
-        address: &Address,
-        caller: &Address,
+        faculty: &Faculty,
+        caller: &Faculty,
         section: Section,
         touch: Touch,
     ) -> Result<Touch, HandoverRefusal>;
@@ -136,8 +136,8 @@ pub trait HoldsHandovers {
     #[cfg(test)]
     fn drop_handover(
         &self,
-        address: &Address,
-        caller: &Address,
+        faculty: &Faculty,
+        caller: &Faculty,
         title: signal_flow::Title,
         touch: Touch,
     ) -> Result<Touch, HandoverRefusal>;
@@ -152,17 +152,17 @@ pub trait HoldsHandovers {
     #[cfg(test)]
     fn close_handover_for_successor(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         predecessor: &str,
         successor: &str,
     ) -> Result<(), StoreError>;
-    fn handover_headings(&self, address: &Address)
+    fn handover_headings(&self, faculty: &Faculty)
     -> Result<Vec<signal_flow::Heading>, StoreError>;
     /// Whether the current flow has a policy-qualified measured handover touch
     /// and may be automatically refreshed at its threshold.
     fn handover_green(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         refresh: i64,
     ) -> Result<bool, StoreError>;
@@ -183,49 +183,49 @@ impl RegistersHandoverTable for FlowStore {
 }
 
 impl HoldsHandovers for FlowStore {
-    fn handover_writer(&self, address: &Address) -> Result<HandoverWriter, HandoverRefusal> {
+    fn handover_writer(&self, faculty: &Faculty) -> Result<HandoverWriter, HandoverRefusal> {
         let flow_id = self
-            .current_handover_flow(address)
+            .current_handover_flow(faculty)
             .map_err(StoreError::handover_refusal)?
             .ok_or(HandoverRefusal::UnknownFlow)?;
         Ok(HandoverWriter {
-            address: address.clone(),
+            faculty: faculty.clone(),
             flow_id: flow_id.0,
         })
     }
 
-    fn handover_addresses_with_closed(&self) -> Result<Vec<Address>, StoreError> {
+    fn handover_faculties_with_closed(&self) -> Result<Vec<Faculty>, StoreError> {
         Ok(self
             .engine
             .match_records(sema_engine::QueryPlan::all(self.handovers))?
             .records()
             .iter()
             .filter(|row| !row.closed_handover_vector.is_empty())
-            .map(|row| row.address.clone())
+            .map(|row| row.faculty.clone())
             .collect())
     }
 
-    fn handover_memory(&self, address: &Address) -> Result<Option<HandoverMemory>, StoreError> {
-        self.handover_row(address)
+    fn handover_memory(&self, faculty: &Faculty) -> Result<Option<HandoverMemory>, StoreError> {
+        self.handover_row(faculty)
     }
 
     fn ensure_live_handover(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
     ) -> Result<HandoverMemory, StoreError> {
         let _gate = self
             .handover_write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(row) = self.handover_row(address)? {
+        if let Some(row) = self.handover_row(faculty)? {
             if row.flow_id_option.as_ref().map(|value| value.0.as_str()) == Some(flow_id) {
                 return Ok(row);
             }
             return Err(StoreError::StateInvariant);
         }
         let row = HandoverMemory {
-            address: address.clone(),
+            faculty: faculty.clone(),
             section_vector: Vec::new(),
             touch_option: None,
             handover_generation: signal_flow::HandoverGeneration(0),
@@ -236,18 +236,18 @@ impl HoldsHandovers for FlowStore {
         Ok(row)
     }
 
-    fn handover(&self, address: &Address) -> Result<Vec<Section>, StoreError> {
+    fn handover(&self, faculty: &Faculty) -> Result<Vec<Section>, StoreError> {
         Ok(self
-            .handover_row(address)?
+            .handover_row(faculty)?
             .map_or_else(Vec::new, |row| row.section_vector))
     }
 
     fn handover_for_flow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
     ) -> Result<Option<Vec<Section>>, StoreError> {
-        let Some(row) = self.handover_row(address)? else {
+        let Some(row) = self.handover_row(faculty)? else {
             return Ok(None);
         };
         if row.flow_id_option.as_ref().map(|value| value.0.as_str()) == Some(flow_id) {
@@ -261,11 +261,11 @@ impl HoldsHandovers for FlowStore {
         {
             return Ok(Some(closed.section_vector.clone()));
         }
-        // The live sections still belong to this Address. Read them for
+        // The live sections still belong to this Faculty. Read them for
         // its current flow if the previous writer's record is truly gone.
         if let Some(owner) = &row.flow_id_option
             && self
-                .current_handover_flow(address)?
+                .current_handover_flow(faculty)?
                 .is_some_and(|current| current.0 == flow_id)
             && self.can_inherit_orphaned_handover(owner, flow_id)?
         {
@@ -276,7 +276,7 @@ impl HoldsHandovers for FlowStore {
 
     fn closed_handovers(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         count: usize,
     ) -> Result<Vec<ClosedHandover>, StoreError> {
         #[cfg(test)]
@@ -288,7 +288,7 @@ impl HoldsHandovers for FlowStore {
         ) {
             return Err(StoreError::StateInvariant);
         }
-        let Some(row) = self.handover_row(address)? else {
+        let Some(row) = self.handover_row(faculty)? else {
             return Ok(Vec::new());
         };
         if count == 0 {
@@ -304,24 +304,24 @@ impl HoldsHandovers for FlowStore {
 
     fn observe_handover_retirement(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<RetirementSubscription, StoreError> {
         let _gate = self
             .handover_write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let keys = self.handover_row(address)?.map_or_else(Vec::new, |row| {
+        let keys = self.handover_row(faculty)?.map_or_else(Vec::new, |row| {
             row.closed_handover_vector
                 .iter()
-                .map(|closed| closed.generation_key(address))
+                .map(|closed| closed.generation_key(faculty))
                 .collect()
         });
-        Ok(self.handover_observations.attach(address.clone(), keys))
+        Ok(self.handover_observations.attach(faculty.clone(), keys))
     }
 
     fn complete_closed_handover_retirement(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         expected: &ClosedHandover,
         archive_identity: HandoverArchiveIdentity,
     ) -> Result<HandoverRemovalOutcome, StoreError> {
@@ -338,15 +338,15 @@ impl HoldsHandovers for FlowStore {
         ) {
             Err(StoreError::StateInvariant)
         } else {
-            self.handover_row(address)
+            self.handover_row(faculty)
         };
         #[cfg(not(test))]
-        let row_read = self.handover_row(address);
+        let row_read = self.handover_row(faculty);
         let row = match row_read {
             Ok(row) => row,
             Err(error) => {
                 self.handover_observations.fail(
-                    address,
+                    faculty,
                     RetirementObservationFailure::MissingEvidence(format!(
                         "the archived generation could not be read from Memory: {error}"
                     )),
@@ -356,7 +356,7 @@ impl HoldsHandovers for FlowStore {
         };
         let Some(mut row) = row else {
             self.handover_observations.fail(
-                address,
+                faculty,
                 RetirementObservationFailure::MissingEvidence(
                     "the archived generation is already absent".into(),
                 ),
@@ -378,7 +378,7 @@ impl HoldsHandovers for FlowStore {
                 HandoverRemovalOutcome::AlreadyAbsent
             };
             self.handover_observations.fail(
-                address,
+                faculty,
                 RetirementObservationFailure::MissingEvidence(match outcome {
                     HandoverRemovalOutcome::IdentityMismatch => {
                         "the archived generation identity does not match Memory".into()
@@ -391,7 +391,7 @@ impl HoldsHandovers for FlowStore {
             );
             return Ok(outcome);
         };
-        let key = expected.generation_key(address);
+        let key = expected.generation_key(faculty);
         self.handover_observations
             .change(RetirementChange::ArchiveCommitted(ArchiveCommitted {
                 handover_generation_key: key.clone(),
@@ -413,7 +413,7 @@ impl HoldsHandovers for FlowStore {
         let write = self.write_handover(row);
         if let Err(error) = write {
             self.handover_observations.fail(
-                address,
+                faculty,
                 RetirementObservationFailure::MissingEvidence(format!(
                     "the archived generation could not be removed from Memory: {error}"
                 )),
@@ -425,13 +425,13 @@ impl HoldsHandovers for FlowStore {
         Ok(HandoverRemovalOutcome::Removed)
     }
 
-    fn fail_handover_retirement(&self, address: &Address, detail: String) {
+    fn fail_handover_retirement(&self, faculty: &Faculty, detail: String) {
         let _gate = self
             .handover_write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         self.handover_observations.fail(
-            address,
+            faculty,
             RetirementObservationFailure::MissingEvidence(detail),
         );
     }
@@ -462,7 +462,7 @@ impl HoldsHandovers for FlowStore {
 
     fn handover_green(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         refresh: i64,
     ) -> Result<bool, StoreError> {
@@ -479,7 +479,7 @@ impl HoldsHandovers for FlowStore {
         else {
             return Ok(false);
         };
-        let Some(row) = self.handover_row(address)? else {
+        let Some(row) = self.handover_row(faculty)? else {
             return Ok(false);
         };
         let Some(signal_flow::Touch::Known(touch)) = row.touch_option else {
@@ -494,9 +494,9 @@ impl HoldsHandovers for FlowStore {
 
     fn handover_headings(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Vec<signal_flow::Heading>, StoreError> {
-        Ok(self.handover_row(address)?.map_or_else(Vec::new, |row| {
+        Ok(self.handover_row(faculty)?.map_or_else(Vec::new, |row| {
             row.section_vector
                 .into_iter()
                 .map(|section| signal_flow::Heading {
@@ -510,8 +510,8 @@ impl HoldsHandovers for FlowStore {
     #[cfg(test)]
     fn keep_handover(
         &self,
-        address: &Address,
-        caller: &Address,
+        faculty: &Faculty,
+        caller: &Faculty,
         section: Section,
         touch: Touch,
     ) -> Result<Touch, HandoverRefusal> {
@@ -519,12 +519,12 @@ impl HoldsHandovers for FlowStore {
             .handover_write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        ensure_owner(address, caller)?;
+        ensure_owner(faculty, caller)?;
         let mut row = self
-            .handover_row(address)
+            .handover_row(faculty)
             .map_err(StoreError::handover_refusal)?
             .unwrap_or_else(|| HandoverMemory {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 section_vector: Vec::new(),
                 touch_option: None,
                 handover_generation: signal_flow::HandoverGeneration(0),
@@ -556,12 +556,12 @@ impl HoldsHandovers for FlowStore {
             .handover_write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.ensure_live_writer(&writer.address, &writer.flow_id)?;
+        self.ensure_live_writer(&writer.faculty, &writer.flow_id)?;
         let mut row = self
-            .handover_row(&writer.address)
+            .handover_row(&writer.faculty)
             .map_err(StoreError::handover_refusal)?
             .unwrap_or_else(|| HandoverMemory {
-                address: writer.address.clone(),
+                faculty: writer.faculty.clone(),
                 section_vector: Vec::new(),
                 touch_option: None,
                 handover_generation: signal_flow::HandoverGeneration(0),
@@ -587,8 +587,8 @@ impl HoldsHandovers for FlowStore {
     #[cfg(test)]
     fn drop_handover(
         &self,
-        address: &Address,
-        caller: &Address,
+        faculty: &Faculty,
+        caller: &Faculty,
         title: signal_flow::Title,
         touch: Touch,
     ) -> Result<Touch, HandoverRefusal> {
@@ -596,12 +596,12 @@ impl HoldsHandovers for FlowStore {
             .handover_write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        ensure_owner(address, caller)?;
+        ensure_owner(faculty, caller)?;
         let mut row = self
-            .handover_row(address)
+            .handover_row(faculty)
             .map_err(StoreError::handover_refusal)?
             .unwrap_or_else(|| HandoverMemory {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 section_vector: Vec::new(),
                 touch_option: None,
                 handover_generation: signal_flow::HandoverGeneration(0),
@@ -632,9 +632,9 @@ impl HoldsHandovers for FlowStore {
             .handover_write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.ensure_live_writer(&writer.address, &writer.flow_id)?;
+        self.ensure_live_writer(&writer.faculty, &writer.flow_id)?;
         let mut row = self
-            .handover_row(&writer.address)
+            .handover_row(&writer.faculty)
             .map_err(StoreError::handover_refusal)?
             .ok_or(HandoverRefusal::MissingTitle)?;
         if !row
@@ -655,12 +655,12 @@ impl HoldsHandovers for FlowStore {
     #[cfg(test)]
     fn close_handover_for_successor(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         predecessor: &str,
         successor: &str,
     ) -> Result<(), StoreError> {
         let closing = self
-            .handover_closing(address, predecessor, successor)
+            .handover_closing(faculty, predecessor, successor)
             .map_err(|_| StoreError::StateInvariant)?;
         if !closing.moves() {
             return Ok(());
@@ -673,17 +673,17 @@ impl HoldsHandovers for FlowStore {
 }
 
 trait ReadsAndWritesHandoverRows {
-    fn handover_row(&self, address: &Address) -> Result<Option<HandoverMemory>, StoreError>;
+    fn handover_row(&self, faculty: &Faculty) -> Result<Option<HandoverMemory>, StoreError>;
     fn write_handover(&self, row: HandoverMemory) -> Result<(), StoreError>;
 }
 
 impl ReadsAndWritesHandoverRows for FlowStore {
-    fn handover_row(&self, address: &Address) -> Result<Option<HandoverMemory>, StoreError> {
+    fn handover_row(&self, faculty: &Faculty) -> Result<Option<HandoverMemory>, StoreError> {
         let rows = self
             .engine
             .match_records(QueryPlan::key(
                 self.handovers,
-                RecordKey::new(Self::address_record_key(address)),
+                RecordKey::new(Self::faculty_record_key(faculty)),
             ))?
             .records()
             .to_vec();
@@ -696,7 +696,7 @@ impl ReadsAndWritesHandoverRows for FlowStore {
 
     fn write_handover(&self, row: HandoverMemory) -> Result<(), StoreError> {
         let key = row.record_key();
-        if self.handover_row(&row.address)?.is_some() {
+        if self.handover_row(&row.faculty)?.is_some() {
             self.engine
                 .mutate_keyed(KeyedMutation::new(self.handovers, key, row))?;
         } else {
@@ -707,8 +707,8 @@ impl ReadsAndWritesHandoverRows for FlowStore {
 }
 
 #[cfg(test)]
-fn ensure_owner(address: &Address, caller: &Address) -> Result<(), HandoverRefusal> {
-    if address == caller {
+fn ensure_owner(faculty: &Faculty, caller: &Faculty) -> Result<(), HandoverRefusal> {
+    if faculty == caller {
         Ok(())
     } else {
         Err(HandoverRefusal::NotOwner)
@@ -718,29 +718,29 @@ fn ensure_owner(address: &Address, caller: &Address) -> Result<(), HandoverRefus
 trait ChecksLiveHandoverWriter {
     fn current_handover_flow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<flow_ethos::FlowId>, StoreError>;
-    /// Called only for the current flow of this Address; an unread old
+    /// Called only for the current flow of this Faculty; an unread old
     /// record is not evidence of its absence.
     fn can_inherit_orphaned_handover(
         &self,
         owner: &flow_ethos::FlowId,
         current: &str,
     ) -> Result<bool, StoreError>;
-    fn ensure_live_writer(&self, address: &Address, flow_id: &str) -> Result<(), HandoverRefusal>;
+    fn ensure_live_writer(&self, faculty: &Faculty, flow_id: &str) -> Result<(), HandoverRefusal>;
 }
 
 impl ChecksLiveHandoverWriter for FlowStore {
     fn current_handover_flow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<flow_ethos::FlowId>, StoreError> {
         use super::{down::RecordsDown, metaflow::SleepsMetaflows};
-        if self.down(address)?.is_some() {
+        if self.down(faculty)?.is_some() {
             return Ok(None);
         }
         Ok(self
-            .metaflow(address)?
+            .metaflow(faculty)?
             .and_then(|metaflow| match metaflow.state {
                 flow_ethos::State::Awake(flow_id) => Some(flow_id),
                 flow_ethos::State::Asleep => None,
@@ -759,16 +759,16 @@ impl ChecksLiveHandoverWriter for FlowStore {
                 .is_some_and(|flow| flow.flow_lifecycle.is_live()))
     }
 
-    fn ensure_live_writer(&self, address: &Address, flow_id: &str) -> Result<(), HandoverRefusal> {
+    fn ensure_live_writer(&self, faculty: &Faculty, flow_id: &str) -> Result<(), HandoverRefusal> {
         if self
-            .current_handover_flow(address)
+            .current_handover_flow(faculty)
             .map_err(StoreError::handover_refusal)?
             .is_none_or(|current| current.0 != flow_id)
         {
             return Err(HandoverRefusal::NotOwner);
         }
         if let Some(row) = self
-            .handover_row(address)
+            .handover_row(faculty)
             .map_err(StoreError::handover_refusal)?
             && let Some(owner) = &row.flow_id_option
             && owner.0 != flow_id
@@ -897,14 +897,14 @@ struct MovedHandover {
 
 /// Judges and writes a generation's closing.
 pub(crate) trait ClosesHandovers {
-    /// The closing of `address`'s generation for `successor`, `predecessor`
-    /// being the flow the Address received as before it. The closed
+    /// The closing of `faculty`'s generation for `successor`, `predecessor`
+    /// being the flow the Faculty received as before it. The closed
     /// generation names its real owner, the row's owner when it names one.
     /// Ok and empty when nothing moves; refused when the owner is live,
     /// missing or unread, or the row cannot be read.
     fn handover_closing(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         predecessor: &str,
         successor: &str,
     ) -> Result<HandoverClosing<'_>, signal_flow::HandoverCloseRefusal>;
@@ -915,7 +915,7 @@ pub(crate) trait ClosesHandovers {
 impl ClosesHandovers for FlowStore {
     fn handover_closing(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         predecessor: &str,
         successor: &str,
     ) -> Result<HandoverClosing<'_>, signal_flow::HandoverCloseRefusal> {
@@ -929,7 +929,7 @@ impl ClosesHandovers for FlowStore {
             moved: None,
         };
         let row = self
-            .handover_row(address)
+            .handover_row(faculty)
             .map_err(|_| HandoverCloseRefusal::PersistenceRefused)?;
         let Some(mut row) = row else {
             if predecessor == successor || predecessor.is_empty() {
@@ -946,7 +946,7 @@ impl ClosesHandovers for FlowStore {
                 _gate: Some(gate),
                 moved: Some(MovedHandover {
                     row: HandoverMemory {
-                        address: address.clone(),
+                        faculty: faculty.clone(),
                         section_vector: Vec::new(),
                         touch_option: None,
                         handover_generation: signal_flow::HandoverGeneration(1),
@@ -1031,7 +1031,7 @@ impl WritesHandoverClosing for HandoverClosing<'_> {
             store
                 .handover_observations
                 .change(RetirementChange::GenerationClosed(
-                    moved.closed.generation_key(&moved.row.address),
+                    moved.closed.generation_key(&moved.row.faculty),
                 ));
             store.reminder_changes.announce();
         }
@@ -1039,23 +1039,23 @@ impl WritesHandoverClosing for HandoverClosing<'_> {
 }
 
 /// The supersession a launch's settlement adds to its commit: every
-/// earlier obligation at the Address whose handover this launch takes over.
+/// earlier obligation at the Faculty whose handover this launch takes over.
 pub(crate) trait SupersedesObligations {
-    /// The supersession is the Address's current receiver's alone: the
-    /// Address is read in this call, and unless it receives as `by` the
+    /// The supersession is the Faculty's current receiver's alone: the
+    /// Faculty is read in this call, and unless it receives as `by` the
     /// commit is returned as it came, so a stale or out-of-turn `by` (a
     /// derived reap materialized after its successor ended) retracts,
     /// rewrites and reassigns nothing. While it receives as `by`, a
-    /// PendingHandover at `address` naming another successor is retracted,
+    /// PendingHandover at `faculty` naming another successor is retracted,
     /// its launch's outcome rewritten `HandoverSuperseded`; with
     /// `keeps_row` the row is left for the caller to replace in the same
-    /// commit. The PendingReaps at `address` are taken over by `by`
+    /// commit. The PendingReaps at `faculty` are taken over by `by`
     /// (`reaps_reassigned`). A receiver that cannot be read refuses the
     /// commit. The caller holds the dispatch gate, as every settlement
     /// does.
     fn superseding(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         by: &signal_flow::FlowId,
         commit: AtomicCommit,
         keeps_row: bool,
@@ -1065,7 +1065,7 @@ pub(crate) trait SupersedesObligations {
 impl SupersedesObligations for FlowStore {
     fn superseding(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         by: &signal_flow::FlowId,
         commit: AtomicCommit,
         keeps_row: bool,
@@ -1080,14 +1080,14 @@ impl SupersedesObligations for FlowStore {
         ) {
             return Err(StoreError::StateInvariant);
         }
-        // Read under the caller's gate: only the flow the Address receives
+        // Read under the caller's gate: only the flow the Faculty receives
         // as now supersedes what stands there.
-        if super::metaflow::ReadsSuccession::receiving_flow(self, address)?.as_ref() != Some(by) {
+        if super::metaflow::ReadsSuccession::receiving_flow(self, faculty)?.as_ref() != Some(by) {
             return Ok(commit);
         }
         let mut commit = commit;
         let mut superseded = false;
-        if let Some(row) = self.pending_handover(address)?
+        if let Some(row) = self.pending_handover(faculty)?
             && row.successor.0 != *by
         {
             superseded = true;
@@ -1099,7 +1099,7 @@ impl SupersedesObligations for FlowStore {
                     &row.launch_request_id.0,
                     LaunchOutcome::HandoverSuperseded(
                         crate::generated::memory::SupersededHandover {
-                            address: address.clone(),
+                            faculty: faculty.clone(),
                             handover_owner: row.handover_owner.clone(),
                             launched_record: launched,
                             successor: signal_flow::Successor(by.clone()),
@@ -1111,11 +1111,11 @@ impl SupersedesObligations for FlowStore {
             if !keeps_row {
                 commit = commit.retract(
                     self.pending_handovers,
-                    RecordKey::new(Self::address_record_key(address)),
+                    RecordKey::new(Self::faculty_record_key(faculty)),
                 );
             }
         }
-        let reassigned = self.reaps_reassigned(address, Some(by), commit)?;
+        let reassigned = self.reaps_reassigned(faculty, Some(by), commit)?;
         superseded |= reassigned.moved > 0;
         commit = reassigned.commit;
         #[cfg(test)]

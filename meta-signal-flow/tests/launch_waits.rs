@@ -194,10 +194,10 @@ mod textual {
     fn the_snapshot_ends_with_the_waits_the_limit_and_the_readiness_lines() {
         let nexus = "{ /home/li/primary { /bin/stable /tmp/stable /tmp/stable.sock [ stable-model ] } { /bin/next /tmp/next /tmp/next.sock [ next-model ] } [] [] None None /tmp/curriculum.sock 60 None main /srv/herdr-config }";
         let preceding = format!(
-            "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None 30 None [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 []"
+            "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 []"
         );
         let text = format!(
-            "{{ {preceding} [ {{ AgentStart 45000 }} {{ PaneReady 5000 }} {{ PaneRender 1000 }} ] 7 120 task-reminder }}"
+            "{{ {preceding} [ {{ AgentStart 45000 }} {{ PaneReady 5000 }} {{ PaneRender 1000 }} ] 7 120 [] }}"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())

@@ -46,7 +46,7 @@ impl From<Output> for MetaflowAnswer {
 
 /// Names the metaflow a Codex thread runs as.
 pub(crate) trait IdentifiesThread {
-    /// The Address of the metaflow Awake as the one live Codex flow whose
+    /// The faculty of the metaflow Awake as the one live Codex flow whose
     /// thread Flow recorded at its Start; any other thread is Unidentified.
     /// The shared app-server is never bound, and the process's environment
     /// is never read.
@@ -64,8 +64,8 @@ impl IdentifiesThread for RunningNexus {
             .current()
             .root_thread(&native_session_id.0);
         match self.store.thread_metaflow(&root_thread)? {
-            Some(metaflow) if !self.rest_ended_awake(&metaflow.address) => {
-                Ok(Output::ThreadIdentified(metaflow.address))
+            Some(metaflow) if !self.rest_ended_awake(&metaflow.faculty) => {
+                Ok(Output::ThreadIdentified(metaflow.faculty))
             }
             _ => Ok(Output::Refused(Refusal::unidentified(process))),
         }
@@ -94,7 +94,7 @@ impl DispatchesMetaflowPeer for RunningNexus {
             }
         };
         let result = if let Input::Bind(binding) = query {
-            // A process running in a flow Flow launched binds its Address
+            // A process running in a flow Flow launched binds its faculty
             // Awake as that flow, so the flow's own Stop drains its queue.
             let launched = u32::try_from(binding.process.pid.0)
                 .ok()
@@ -120,7 +120,7 @@ impl DispatchesMetaflowPeer for RunningNexus {
                 // Identify names the metaflow the named process sends as;
                 // a process in no flow is Unidentified.
                 Input::Identify(process) => Ok(match self.sender_of(&process) {
-                    Ok(signal_flow::SentBy::Sender(address)) => Output::Identified(address),
+                    Ok(signal_flow::SentBy::Sender(faculty)) => Output::Identified(faculty),
                     Ok(_) => Output::Refused(Refusal::unidentified(process)),
                     Err(response) => *response,
                 }),
@@ -136,8 +136,8 @@ impl DispatchesMetaflowPeer for RunningNexus {
                 Input::Deliver(request) => {
                     let digest_text = request.datomize(Vec::new()).protosize().compact();
                     let digest = format!("{:x}", Sha256::digest(digest_text.as_bytes()));
-                    let sender = request.lock.first_address.clone();
-                    let recipient = request.lock.second_address.clone();
+                    let sender = request.lock.first_faculty.clone();
+                    let recipient = request.lock.second_faculty.clone();
                     use crate::store::logical_delivery::RecordsLogicalDeliveries;
                     match self.store.deliver_call(&request.deliver_key) {
                         Ok(Some(call))

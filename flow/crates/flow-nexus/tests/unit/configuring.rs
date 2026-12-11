@@ -8,6 +8,7 @@ use super::handover_configuration::APPROVED_RECOVERY_TEXT;
 use crate::generated::operation::{Operation, Outcome};
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::harness_features::seeded::{CapsuleSeed, ReadsSeededHarnesses};
 use crate::store::metaflow::MutatesMetaflows;
 use crate::store::{
@@ -21,8 +22,8 @@ use meta_signal_flow::{
     Output as MetaResponse,
 };
 use signal_flow::{
-    Address, Aspect, Bind_Data, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin,
-    HarnessKind, HerdrRoute, HerdrRouteSelection, Lock_Data, Model, Origin, Output, Process,
+    Bind_Data, EndpointSelection, Faculty, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind,
+    HerdrRoute, HerdrRouteSelection, Lock_Data, Model, Origin, Output, Process,
 };
 use std::collections::BTreeSet;
 
@@ -47,11 +48,7 @@ fn this_process() -> Process {
 fn harness_flags_are_per_metaflow_persistent_and_absent_by_default() {
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
-    let address = Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("flagsTest".into()),
-        model: Model::Sol,
-    };
+    let address = "flagsTestFieldSol".fixture_faculty();
     assert!(
         nexus
             .store
@@ -69,13 +66,13 @@ fn harness_flags_are_per_metaflow_persistent_and_absent_by_default() {
             &nexus,
             ConfigurationChange::HarnessFlags(vec![
                 ConfigureHarnessFlags {
-                    address: address.clone(),
+                    faculty: address.clone(),
                     harness_flag_text: meta_signal_flow::HarnessFlagText(
                         "--one 'two three'".into()
                     ),
                 },
                 ConfigureHarnessFlags {
-                    address: address.clone(),
+                    faculty: address.clone(),
                     harness_flag_text: meta_signal_flow::HarnessFlagText("--duplicate".into()),
                 },
             ])
@@ -86,7 +83,7 @@ fn harness_flags_are_per_metaflow_persistent_and_absent_by_default() {
     configures(
         &nexus,
         ConfigurationChange::HarnessFlags(vec![ConfigureHarnessFlags {
-            address: address.clone(),
+            faculty: address.clone(),
             harness_flag_text: meta_signal_flow::HarnessFlagText("--one 'two three'".into()),
         }]),
     );
@@ -106,11 +103,7 @@ fn harness_flags_are_per_metaflow_persistent_and_absent_by_default() {
 fn heartbeat_configuration_requires_a_positive_period_and_unique_recipients() {
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
-    let recipient = Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("heartbeatTest".into()),
-        model: Model::Sol,
-    };
+    let recipient = "heartbeatTestFieldSol".fixture_faculty();
     assert_eq!(
         configure(
             &nexus,
@@ -201,7 +194,7 @@ impl ConfiguredStore {
             store
                 .bind_metaflow(
                     Bind_Data {
-                        address: Self::message(),
+                        faculty: Self::message(),
                         process: peer.clone(),
                     },
                     None,
@@ -213,8 +206,8 @@ impl ConfiguredStore {
             store
                 .lock_metaflow(
                     Lock_Data {
-                        first_address: Self::message(),
-                        second_address: Self::message(),
+                        first_faculty: Self::message(),
+                        second_faculty: Self::message(),
                     },
                     100,
                 )
@@ -248,7 +241,7 @@ impl ConfiguredStore {
             first_codex_endpoint: stable_codex,
             second_codex_endpoint: next_codex,
             harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-            meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+            meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
             message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                 settings.message_nexus_path.clone(),
             )),
@@ -274,12 +267,8 @@ impl ConfiguredStore {
         }
     }
 
-    fn message() -> Address {
-        Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("message".into()),
-            model: Model::Astra,
-        }
+    fn message() -> Faculty {
+        "messageFieldAstra".fixture_faculty()
     }
 
     fn flow_node() -> FlowNode {
@@ -390,17 +379,17 @@ fn configures_nothing(
     );
 }
 
-/// A permaflow at `address` with `leave_outs`, a versioned system module,
-/// the Address's fixture name and nothing else.
+/// A permaflow of `faculty` on `model` with `leave_outs`, a versioned system
+/// module and nothing else.
 pub(crate) fn permaflow(
-    address: Address,
+    faculty: Faculty,
+    model: Model,
     leave_outs: Vec<signal_flow::LeaveOut>,
 ) -> ConfigureMetaflow {
-    use crate::store::faculty_fixture::NamesFixtureFaculty;
     ConfigureMetaflow {
         effort: meta_signal_flow::Effort::Default,
-        faculty: address.fixture_faculty(),
-        address,
+        faculty,
+        model,
         root_option: None,
         leave_outs: signal_flow::LeaveOuts(leave_outs),
         system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
@@ -416,12 +405,14 @@ pub(crate) fn permaflow(
     }
 }
 
-fn quaternary_field() -> Address {
-    Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Terra,
-    }
+fn quaternary_field() -> Faculty {
+    "flowFieldTerra".fixture_faculty()
+}
+
+/// The domain a fixture faculty carries, as Configure.Domains registers it.
+fn fixture_domain(faculty: &Faculty) -> flow_ethos::VariantName {
+    use crate::store::faculty_fixture::{NamesFixtureFaculty, ReadsFixtureWord};
+    faculty.fixture_word().fixture_domain()
 }
 
 /// The Herdr placement is the session's name alone: `default`, Herdr's own
@@ -632,12 +623,14 @@ fn each_family_is_its_last_declaration() {
     let first = vec![
         permaflow(
             quaternary_field(),
+            Model::Terra,
             vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
                 "SkillTool".to_string(),
             ))],
         ),
         permaflow(
             ConfiguredStore::message(),
+            Model::Astra,
             vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
                 "ClaudeMd".to_string(),
             ))],
@@ -650,6 +643,7 @@ fn each_family_is_its_last_declaration() {
     configures(&nexus, ConfigurationChange::Metaflows(first));
     let second = vec![permaflow(
         quaternary_field(),
+        Model::Terra,
         vec![
             signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string())),
             signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
@@ -697,11 +691,11 @@ fn each_family_is_its_last_declaration() {
             configured_metaflows: meta_signal_flow::ConfiguredMetaflows(second),
             configured_harness_flags: meta_signal_flow::ConfiguredHarnessFlags(Vec::new()),
             configured_investigation: meta_signal_flow::ConfiguredInvestigation(None),
-            configured_default_minutes: meta_signal_flow::ConfiguredDefaultMinutes(
-                flow_ethos::Minutes(crate::store::SEEDED_DEFAULT_MINUTES,)
-            ),
             configured_heartbeat: meta_signal_flow::ConfiguredHeartbeat(None),
-            configured_protected_addresses: meta_signal_flow::ConfiguredProtectedAddresses(vec![]),
+            configured_protected_faculties: meta_signal_flow::ConfiguredProtectedFaculties(vec![]),
+            configured_presentation_faculties: meta_signal_flow::ConfiguredPresentationFaculties(
+                vec![]
+            ),
             configured_handover_policies: meta_signal_flow::ConfiguredHandoverPolicies(
                 meta_signal_flow::HandoverPoliciesConfiguration::Unconfigured
             ),
@@ -744,7 +738,7 @@ fn each_family_is_its_last_declaration() {
             configured_readiness_lines: meta_signal_flow::ConfiguredReadinessLines(
                 meta_signal_flow::LineBound(crate::store::SEEDED_READINESS_LINES)
             ),
-            task_reminder_text: <meta_signal_flow::TaskReminderText as crate::store::reminder::SeedsTaskReminderText>::initial(),
+            configured_workspace_trusts: meta_signal_flow::ConfiguredWorkspaceTrusts(vec![]),
         }
     );
     // An empty declaration empties the family.
@@ -763,7 +757,7 @@ fn a_launch_after_a_replaced_declaration_takes_the_new_defaults() {
     let mut nexus = fixture.open();
     *nexus.composer.edit() = crate::composition::tests::fixture_composer();
     let mut profile = crate::composition::tests::fixture_profile();
-    profile.address = quaternary_field();
+    profile.faculty = quaternary_field();
     // A first launch: it names no predecessor, so no handover is read under
     // the store's root.
     profile.flow_id_option = None;
@@ -774,20 +768,20 @@ fn a_launch_after_a_replaced_declaration_takes_the_new_defaults() {
             outcome => panic!("launch not composed: {outcome:?}"),
         };
     {
-        use crate::store::faculty_fixture::NamesFixtureFaculty;
         configures(
             &nexus,
-            ConfigurationChange::Domains(vec![quaternary_field().fixture_domain()]),
+            ConfigurationChange::Domains(vec![fixture_domain(&quaternary_field())]),
         );
     }
     configures(
         &nexus,
-        ConfigurationChange::PermaflowAtAddress(permaflow(
+        ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(permaflow(
             quaternary_field(),
+            Model::Terra,
             vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
                 "WorkflowTool".to_string(),
             ))],
-        )),
+        ))),
     );
     assert_eq!(
         composed_leave_outs(&nexus),
@@ -802,8 +796,8 @@ fn a_launch_after_a_replaced_declaration_takes_the_new_defaults() {
     ] {
         configures(
             &nexus,
-            ConfigurationChange::AmendAtAddress(meta_signal_flow::AmendAtAddress_Data {
-                address: quaternary_field(),
+            ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+                faculty: quaternary_field(),
                 change: meta_signal_flow::Change::Add(meta_signal_flow::Element::LeaveOut(
                     leave_out,
                 )),
@@ -833,7 +827,7 @@ fn a_launch_naming_a_claude_alias_is_not_composed_and_its_full_name_is() {
     let mut nexus = fixture.open();
     *nexus.composer.edit() = crate::composition::tests::fixture_composer();
     let mut profile = crate::composition::tests::fixture_profile();
-    profile.address = quaternary_field();
+    profile.faculty = quaternary_field();
     // A first launch: it names no predecessor, so no handover is read under
     // the store's root.
     profile.flow_id_option = None;
@@ -895,56 +889,55 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
             },
         ]),
     );
-    let codex = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("codexSeat".into()),
-        model: Model::Sol,
-    };
+    let codex = "codexSeatMindSol".fixture_faculty();
     {
-        use crate::store::faculty_fixture::NamesFixtureFaculty;
         configures(
             &nexus,
             ConfigurationChange::Domains(vec![
-                codex.fixture_domain(),
-                quaternary_field().fixture_domain(),
+                fixture_domain(&codex),
+                fixture_domain(&quaternary_field()),
             ]),
         );
     }
     configures(
         &nexus,
-        ConfigurationChange::PermaflowAtAddress(permaflow(
+        ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(permaflow(
             codex.clone(),
+            Model::Sol,
             vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
                 "AgentsMd".to_string(),
             ))],
-        )),
+        ))),
     );
     let before = snapshot(&nexus);
     let rows = other_rows(&nexus);
     for refused in [
-        ConfigurationChange::PermaflowAtAddress(permaflow(
+        ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(permaflow(
             codex.clone(),
+            Model::Sol,
             vec![
                 signal_flow::LeaveOut(flow_ethos::FeatureName("AgentsMd".to_string())),
                 signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
             ],
-        )),
+        ))),
         ConfigurationChange::Metaflows(vec![
             permaflow(
                 quaternary_field(),
+                Model::Terra,
                 vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
                     "SkillTool".to_string(),
                 ))],
             ),
             permaflow(
                 codex.clone(),
+                Model::Sol,
                 vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
                     "ClaudeMd".to_string(),
                 ))],
             ),
         ]),
-        ConfigurationChange::AmendAtAddress(meta_signal_flow::AmendAtAddress_Data {
-            address: codex.clone(),
+        ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+            faculty: codex.clone(),
             change: meta_signal_flow::Change::Add(meta_signal_flow::Element::LeaveOut(
                 signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
             )),
@@ -962,12 +955,13 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
     // Terra has no native model: its harness is not known yet.
     configures(
         &nexus,
-        ConfigurationChange::PermaflowAtAddress(permaflow(
+        ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(permaflow(
             quaternary_field(),
+            Model::Terra,
             vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
                 "ClaudeMd".to_string(),
             ))],
-        )),
+        ))),
     );
     // The configuration-only listener refuses the same entry the same way.
     drop(nexus);
@@ -979,10 +973,11 @@ fn a_leave_out_of_another_harness_is_an_unknown_feature_and_writes_nothing() {
         .expect("configured")
         .metaflows;
     assert!(matches!(
-        configuration.configure_change(ConfigurationChange::PermaflowAtAddress(permaflow(
+        configuration.configure_change(ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(permaflow(
             codex.clone(),
+            Model::Sol,
             vec![signal_flow::LeaveOut(flow_ethos::FeatureName("SkillTool".to_string()))]
-        ))),
+        )))),
         Err(crate::store::StoreError::UnknownFeature(name)) if name.0 == "SkillTool"
     ));
     assert_eq!(
@@ -1005,24 +1000,24 @@ fn a_start_takes_its_permaflow_s_leave_outs_and_another_harness_refuses_them() {
     let mut nexus = fixture.open();
     *nexus.composer.edit() = crate::composition::tests::fixture_composer();
     {
-        use crate::store::faculty_fixture::NamesFixtureFaculty;
         configures(
             &nexus,
-            ConfigurationChange::Domains(vec![quaternary_field().fixture_domain()]),
+            ConfigurationChange::Domains(vec![fixture_domain(&quaternary_field())]),
         );
     }
     configures(
         &nexus,
-        ConfigurationChange::PermaflowAtAddress(permaflow(
+        ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(permaflow(
             quaternary_field(),
+            Model::Terra,
             vec![
                 signal_flow::LeaveOut(flow_ethos::FeatureName("WorkflowTool".to_string())),
                 signal_flow::LeaveOut(flow_ethos::FeatureName("ClaudeMd".to_string())),
             ],
-        )),
+        ))),
     );
     let mut profile = crate::composition::tests::fixture_profile();
-    profile.address = quaternary_field();
+    profile.faculty = quaternary_field();
     // A first launch: it names no predecessor, so no handover is read under
     // the store's root.
     profile.flow_id_option = None;
@@ -1111,82 +1106,6 @@ fn a_store_configured_while_stopped_opens_with_the_replaced_value() {
     assert!(!stable_models(&nexus).contains(TERRA));
 }
 
-/// The default Minutes is a configuration family of its own, kept in
-/// Memory: a new Memory holds the constant Flow seeds it with, Configure
-/// replaces it whole and a reopen keeps it, and the Minutes rule a Task
-/// meets at admission refuses a zero, a negative or an unreachable default
-/// without changing it. Read and written as datom text, as flow-meta does.
-#[test]
-fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
-    use datom_codec::{Actualizing, Budget, Datomizable, Potential};
-    use protos::{Compactable, Protosizable, ReaderBudget};
-    let ask = |nexus: &RunningNexus, text: &str| -> String {
-        let mut budget = Budget {
-            remaining: 65536,
-            reader: ReaderBudget::try_from(65536).expect("a constant reader budget"),
-            depth: 0,
-            maximum_depth: 1024,
-        };
-        let query = Potential::<meta_signal_flow::Input>::from(text)
-            .actualize(&mut budget)
-            .unwrap_or_else(|error| panic!("{text}: {error:?}"));
-        nexus
-            .dispatch_meta(query)
-            .datomize(vec![])
-            .protosize()
-            .compact()
-    };
-    let fixture = ConfiguredStore::new();
-    let nexus = fixture.open();
-    let seeded = ask(&nexus, "Configuration");
-    assert!(
-        seeded.ends_with(&format!(
-            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
-        )),
-        "seeded at 30: {seeded}"
-    );
-    assert_eq!(
-        ask(&nexus, "Configure.DefaultMinutes.45"),
-        "Configured.DefaultMinutes.45"
-    );
-    // The same declaration again answers the same echo and writes nothing.
-    let stored = store_bytes(&fixture);
-    assert_eq!(
-        ask(&nexus, "Configure.DefaultMinutes.45"),
-        "Configured.DefaultMinutes.45"
-    );
-    assert!(
-        store_bytes(&fixture) == stored,
-        "the store is byte-identical"
-    );
-    for (declared, refused) in [
-        ("0", "Zero"),
-        ("-5", "Negative"),
-        ("9223372036854775807", "Unreachable"),
-    ] {
-        assert_eq!(
-            ask(&nexus, &format!("Configure.DefaultMinutes.{declared}")),
-            format!("ConfigureRefused.MinutesRefused.{refused}")
-        );
-    }
-    let declared = ask(&nexus, "Configuration");
-    assert!(
-        declared.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
-        )),
-        "{declared}"
-    );
-    drop(nexus);
-    let reopened = fixture.open();
-    let kept = ask(&reopened, "Configuration");
-    assert!(
-        kept.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
-        )),
-        "kept across a reopen: {kept}"
-    );
-}
-
 /// The counters a Configure declared are kept in Memory: a reopen reads
 /// them back as the snapshot's last field and allocates from them.
 #[test]
@@ -1220,7 +1139,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
+            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -1230,7 +1149,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     );
 }
 
-/// ProtectedAddresses is one family: declared whole, one entry per Address,
+/// ProtectedFaculties is one family: declared whole, one entry per Address,
 /// read back in Address order, and kept across a reopen. An Address named
 /// twice, or one whose topic is not camelCase, is refused and changes
 /// nothing.
@@ -1238,62 +1157,42 @@ fn configured_counters_are_kept_across_a_reopen() {
 fn protected_addresses_persist_across_reopen() {
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
-    let fable = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Fable,
-    };
-    let other = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("versionZero".into()),
-        model: Model::Astra,
-    };
+    let fable = "corePsycheFable".fixture_faculty();
+    let other = "versionZeroMindAstra".fixture_faculty();
     assert_eq!(
-        snapshot(&nexus).configured_protected_addresses,
-        meta_signal_flow::ConfiguredProtectedAddresses(Vec::<Address>::new())
+        snapshot(&nexus).configured_protected_faculties,
+        meta_signal_flow::ConfiguredProtectedFaculties(Vec::<Faculty>::new())
     );
     configures(
         &nexus,
-        ConfigurationChange::ProtectedAddresses(vec![fable.clone(), other.clone()]),
+        ConfigurationChange::ProtectedFaculties(vec![fable.clone(), other.clone()]),
     );
     configures_nothing(
         &fixture,
         &nexus,
-        ConfigurationChange::ProtectedAddresses(vec![other.clone(), fable.clone()]),
+        ConfigurationChange::ProtectedFaculties(vec![other.clone(), fable.clone()]),
     );
     assert_eq!(
         configure(
             &nexus,
-            ConfigurationChange::ProtectedAddresses(vec![fable.clone(), fable.clone()])
+            ConfigurationChange::ProtectedFaculties(vec![fable.clone(), fable.clone()])
         ),
         MetaResponse::ConfigureRefused(ConfigureRefusal::DuplicateEntry)
     );
-    assert_eq!(
-        configure(
-            &nexus,
-            ConfigurationChange::ProtectedAddresses(vec![Address {
-                topic: flow_ethos::Topic("Not-camel".into()),
-                ..fable.clone()
-            }])
-        ),
-        MetaResponse::ConfigureRefused(ConfigureRefusal::TopicRefused(flow_ethos::Topic(
-            "Not-camel".into()
-        )))
-    );
-    let declared = snapshot(&nexus).configured_protected_addresses;
+    let declared = snapshot(&nexus).configured_protected_faculties;
     assert_eq!(declared.0.len(), 2);
     assert!(declared.0.contains(&fable) && declared.0.contains(&other));
     drop(nexus);
     let reopened = fixture.open();
-    assert_eq!(snapshot(&reopened).configured_protected_addresses, declared);
+    assert_eq!(snapshot(&reopened).configured_protected_faculties, declared);
     configures(
         &reopened,
-        ConfigurationChange::ProtectedAddresses(vec![fable.clone()]),
+        ConfigurationChange::ProtectedFaculties(vec![fable.clone()]),
     );
     drop(reopened);
     assert_eq!(
-        snapshot(&fixture.open()).configured_protected_addresses,
-        meta_signal_flow::ConfiguredProtectedAddresses(vec![fable])
+        snapshot(&fixture.open()).configured_protected_faculties,
+        meta_signal_flow::ConfiguredProtectedFaculties(vec![fable])
     );
 }
 
@@ -1405,11 +1304,8 @@ fn amend_world() -> (
         ]),
     );
     let mut alpha = permaflow(
-        Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("atomicTrialAlpha".into()),
-            model: Model::Sol,
-        },
+        "atomicTrialAlphaMindSol".fixture_faculty(),
+        Model::Sol,
         vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
             "AgentsMd".to_string(),
         ))],
@@ -1418,11 +1314,8 @@ fn amend_world() -> (
     alpha.prompt_modules =
         signal_flow::PromptModules(vec![signal_flow::ModuleIdentity("knowledge:flow:0".into())]);
     let mut beta = permaflow(
-        Address {
-            aspect: Aspect::Psyche,
-            topic: flow_ethos::Topic("atomicTrialBeta".into()),
-            model: Model::Opus,
-        },
+        "atomicTrialBetaPsycheOpus".fixture_faculty(),
+        Model::Opus,
         vec![signal_flow::LeaveOut(flow_ethos::FeatureName(
             "ClaudeMd".to_string(),
         ))],
@@ -1435,15 +1328,17 @@ fn amend_world() -> (
     for declared in [&alpha, &beta] {
         configures(
             &nexus,
-            ConfigurationChange::PermaflowAtAddress(declared.clone()),
+            ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(
+                declared.clone(),
+            )),
         );
     }
     (fixture, nexus, alpha, beta)
 }
 
-fn amend(address: &Address, change: meta_signal_flow::Change) -> ConfigurationChange {
-    ConfigurationChange::AmendAtAddress(meta_signal_flow::AmendAtAddress_Data {
-        address: address.clone(),
+fn amend(address: &Faculty, change: meta_signal_flow::Change) -> ConfigurationChange {
+    ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+        faculty: address.clone(),
         change,
     })
 }
@@ -1458,7 +1353,7 @@ fn with_permaflow(
         .configured_metaflows
         .0
         .iter_mut()
-        .find(|row| row.address == changed.address)
+        .find(|row| row.faculty == changed.faculty)
         .expect("the permaflow is declared");
     *row = changed.clone();
     expected
@@ -1575,7 +1470,7 @@ fn each_amend_changes_exactly_its_one_value_and_nothing_else() {
     for (change, apply) in steps {
         let before = snapshot(&nexus);
         let rows = other_rows(&nexus);
-        let amended = amend(&alpha.address, change.clone());
+        let amended = amend(&alpha.faculty, change.clone());
         assert_eq!(
             configure(&nexus, amended.clone()),
             MetaResponse::Configured(amended),
@@ -1590,7 +1485,7 @@ fn each_amend_changes_exactly_its_one_value_and_nothing_else() {
             .configured_metaflows
             .0
             .iter()
-            .find(|row| row.address == beta.address)
+            .find(|row| row.faculty == beta.faculty)
             .expect("beta stays");
         assert_eq!(
             rkyv::to_bytes::<rkyv::rancor::Error>(beta_after)
@@ -1604,12 +1499,12 @@ fn each_amend_changes_exactly_its_one_value_and_nothing_else() {
         {
             use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
             assert_eq!(
-                nexus.store.metaflow_declaration(&alpha.address).unwrap(),
+                nexus.store.metaflow_declaration(&alpha.faculty).unwrap(),
                 Some(expected.clone())
             );
         }
         assert_eq!(
-            nexus.store.declared_leave_outs(&alpha.address).unwrap(),
+            nexus.store.declared_leave_outs(&alpha.faculty).unwrap(),
             expected.leave_outs.0
         );
     }
@@ -1650,7 +1545,7 @@ fn an_amend_that_changes_nothing_answers_its_echo_and_writes_nothing() {
             flow_ethos::FeatureName("Permissions".to_string()),
         ))),
     ] {
-        let amended = amend(&alpha.address, change.clone());
+        let amended = amend(&alpha.faculty, change.clone());
         let stored = store_bytes(&fixture);
         assert_eq!(
             configure(&nexus, amended.clone()),
@@ -1666,10 +1561,9 @@ fn an_amend_that_changes_nothing_answers_its_echo_and_writes_nothing() {
     }
 }
 
-/// Each refusal of an Amend changes nothing: no permaflow at the Address,
-/// a topic that is not camelCase, a module Curriculum does not hold or an
-/// identity without its version, a Curriculum that cannot be asked, a
-/// leave-out of another harness.
+/// Each refusal of an Amend changes nothing: no permaflow of the faculty,
+/// a module Curriculum does not hold or an identity without its version, a
+/// Curriculum that cannot be asked, a leave-out of another harness.
 #[test]
 fn each_amend_refusal_changes_nothing() {
     use meta_signal_flow::{Change, Element};
@@ -1681,33 +1575,14 @@ fn each_amend_refusal_changes_nothing() {
         vec![
             (
                 amend(
-                    &Address {
-                        aspect: Aspect::Mind,
-                        topic: flow_ethos::Topic("atomicTrialGamma".into()),
-                        model: Model::Luna,
-                    },
+                    &"atomicTrialGammaMindLuna".fixture_faculty(),
                     Change::Purpose(meta_signal_flow::Purpose("Gamma".into())),
                 ),
-                ConfigureRefusal::UnknownPermaflowAtAddress(Address {
-                    aspect: Aspect::Mind,
-                    topic: flow_ethos::Topic("atomicTrialGamma".into()),
-                    model: Model::Luna,
-                }),
+                ConfigureRefusal::UnknownPermaflow("atomicTrialGammaMindLuna".fixture_faculty()),
             ),
             (
                 amend(
-                    &Address {
-                        aspect: Aspect::Mind,
-                        topic: flow_ethos::Topic("Atomic_trial".into()),
-                        model: Model::Luna,
-                    },
-                    Change::Purpose(meta_signal_flow::Purpose("Gamma".into())),
-                ),
-                ConfigureRefusal::TopicRefused(flow_ethos::Topic("Atomic_trial".into())),
-            ),
-            (
-                amend(
-                    &alpha.address,
+                    &alpha.faculty,
                     Change::Add(Element::LeaveOut(signal_flow::LeaveOut(
                         flow_ethos::FeatureName("GitInstructions".to_string()),
                     ))),
@@ -1718,7 +1593,7 @@ fn each_amend_refusal_changes_nothing() {
             ),
             (
                 amend(
-                    &alpha.address,
+                    &alpha.faculty,
                     Change::Add(Element::PromptModule(signal_flow::ModuleIdentity(
                         "knowledge:flow".into(),
                     ))),
@@ -1743,7 +1618,7 @@ fn each_amend_refusal_changes_nothing() {
         configure(
             &nexus,
             amend(
-                &alpha.address,
+                &alpha.faculty,
                 Change::Add(Element::SystemModule(absent.clone()))
             )
         ),
@@ -1756,7 +1631,7 @@ fn each_amend_refusal_changes_nothing() {
         Change::Add(Element::PromptModule(absent.clone())),
     ] {
         assert_eq!(
-            configure(&nexus, amend(&alpha.address, change)),
+            configure(&nexus, amend(&alpha.faculty, change)),
             MetaResponse::ConfigureRefused(ConfigureRefusal::UnknownModule(absent.clone()))
         );
     }
@@ -1766,7 +1641,7 @@ fn each_amend_refusal_changes_nothing() {
     // The store asked with no composer cannot resolve a module either.
     assert!(matches!(
         nexus.store.configure_change(amend(
-            &alpha.address,
+            &alpha.faculty,
             Change::Add(Element::SystemModule(signal_flow::ModuleIdentity(
                 "intent:flow:0".into()
             )))
@@ -1889,7 +1764,7 @@ fn warning_admission_binds_actual_delivery_and_survives_reopen_and_policy_remova
         .harness_kind = HarnessKind::Claude;
     nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: flow_id.clone(),
-        aspect: Aspect::Field,
+        faculty: "callerField".fixture_faculty(),
         model_name: policy.model_name.clone(),
     });
     assert_eq!(
@@ -2028,7 +1903,7 @@ fn dispatch_orders_rebind_and_transport_free_warning_admission_both_ways() {
         .harness_kind = HarnessKind::Claude;
     nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: node.flow_id.clone(),
-        aspect: Aspect::Field,
+        faculty: "callerField".fixture_faculty(),
         model_name: policy.model_name.clone(),
     });
     configures(&nexus, ConfigurationChange::ContextWarningPolicy(policy));
@@ -2163,7 +2038,7 @@ fn warning_refresh_requires_qualified_middle_handover_or_emergency_and_respects_
     let policy = fixture_policy();
     nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: id.clone(),
-        aspect: Aspect::Field,
+        faculty: "callerField".fixture_faculty(),
         model_name: policy.model_name.clone(),
     });
     assert_eq!(
@@ -2210,13 +2085,13 @@ fn warning_refresh_requires_qualified_middle_handover_or_emergency_and_respects_
     ));
     configures(
         &nexus,
-        ConfigurationChange::ProtectedAddresses(vec![address.clone()]),
+        ConfigurationChange::ProtectedFaculties(vec![address.clone()]),
     );
     assert!(matches!(
         nexus.store.threshold_standing(&id.0).unwrap(),
         ThresholdStanding::Protected { .. }
     ));
-    configures(&nexus, ConfigurationChange::ProtectedAddresses(vec![]));
+    configures(&nexus, ConfigurationChange::ProtectedFaculties(vec![]));
     write(100_000);
     nexus.store.record_context_size(&id.0, 180_000).unwrap();
     assert!(matches!(
@@ -2367,7 +2242,7 @@ fn one_live_store_value_reaches_both_composers_without_reconstructing_the_source
     nexus
         .store
         .owe_successor(SuccessorIntent {
-            address: profile.address.clone(),
+            faculty: profile.faculty.clone(),
             predecessor: crate::generated::memory::Predecessor(
                 profile.flow_id_option.as_ref().unwrap().0.clone(),
             ),
@@ -2422,7 +2297,6 @@ fn one_live_store_value_reaches_both_composers_without_reconstructing_the_source
                             },
                             Vec::<signal_flow::LeaveOut>::new(),
                             HandoverRoot::At(root.path()),
-                            &[],
                         )
                         .unwrap();
                 assert!(
@@ -2609,7 +2483,7 @@ fn another_models_effort_is_refused_for_model_defaults_and_permaflow_overrides()
     wrong_metaflow.effort = wrong_default.clone();
     for change in [
         ConfigurationChange::Metaflows(vec![wrong_metaflow]),
-        amend(&alpha.address, Change::Effort(wrong_default)),
+        amend(&alpha.faculty, Change::Effort(wrong_default)),
     ] {
         assert_eq!(
             configure(&nexus, change),
@@ -2660,13 +2534,13 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
             .configured_model_efforts
             .0
             .iter_mut()
-            .find(|entry| entry.model == alpha.address.model)
+            .find(|entry| entry.model == alpha.model)
             .unwrap()
             .effort = model_effort.clone();
         configures(
             &nexus,
             ConfigurationChange::ModelEffort(ModelEffort {
-                model: alpha.address.model.clone(),
+                model: alpha.model.clone(),
                 effort: model_effort,
             }),
         );
@@ -2675,11 +2549,11 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
             let mut changed = alpha.clone();
             changed.effort = effort.clone();
             let expected = with_permaflow(&snapshot(&nexus), &changed);
-            configures(&nexus, amend(&alpha.address, Change::Effort(effort)));
+            configures(&nexus, amend(&alpha.faculty, Change::Effort(effort)));
             assert_eq!(snapshot(&nexus), expected);
-            assert_eq!(nexus.store.configured_effort(&alpha.address).unwrap(), text);
+            assert_eq!(nexus.store.configured_effort(&alpha.faculty).unwrap(), text);
             assert_eq!(
-                nexus.store.configured_effort(&beta.address).unwrap(),
+                nexus.store.configured_effort(&beta.faculty).unwrap(),
                 "medium"
             );
         }
@@ -2689,25 +2563,26 @@ fn effort_precedence_readback_and_reopen_preserve_each_configuration_layer() {
     let reopened = fixture.open();
     assert_eq!(snapshot(&reopened), expected);
     assert_eq!(
-        reopened.store.configured_effort(&alpha.address).unwrap(),
+        reopened.store.configured_effort(&alpha.faculty).unwrap(),
         "ultra"
     );
 }
 
 /// The faculty directory (item 2 of the night of 5 December 2026): a
-/// FacultyId for every declared Address, the name its declaration gives and
-/// a next model held beside it, the Address staying the storage key.
+/// FacultyId for every declared faculty, the name its declaration gives and
+/// a next model held beside it, the name being the storage key.
 mod faculty_directory {
-    use super::{ConfiguredStore, amend_world, configure, configures};
+    use super::{ConfiguredStore, amend_world, configure, configures, fixture_domain};
     use crate::store::NamesConfiguredModel;
     use crate::store::effort_configuration::ReadsEffort;
     use crate::store::faculties::{AdmitsIncarnationModel, ReadsFaculties};
+    use crate::store::faculty_fixture::NamesFixtureFaculty as _;
     use crate::{Dispatches, RunningNexus};
-    use flow_ethos::{Domain, Faculty, FacultyDirectoryEntry, Role, Target, VariantName};
+    use flow_ethos::{Domain, Faculty, FacultyDirectoryEntry, Role, VariantName};
     use meta_signal_flow::{
         ConfigurationChange, ConfigureModel, ConfigureRefusal, Output as MetaResponse,
     };
-    use signal_flow::{Address, Model};
+    use signal_flow::Model;
 
     fn faculties(nexus: &RunningNexus) -> Vec<FacultyDirectoryEntry> {
         let MetaResponse::FacultyDirectory(directory) =
@@ -2718,11 +2593,13 @@ mod faculty_directory {
         directory.directory.0
     }
 
-    fn faculty_at(nexus: &RunningNexus, address: &Address) -> FacultyDirectoryEntry {
+    /// The faculty that answers to `name`, its current name or one it has
+    /// had.
+    fn faculty_at(nexus: &RunningNexus, name: &Faculty) -> FacultyDirectoryEntry {
         faculties(nexus)
             .into_iter()
-            .find(|faculty| &faculty.address == address)
-            .expect("the Address has a faculty")
+            .find(|faculty| &faculty.faculty == name || faculty.former.0.contains(name))
+            .expect("a faculty answers to the name")
     }
 
     fn word(text: &str) -> VariantName {
@@ -2741,8 +2618,11 @@ mod faculty_directory {
             .expect("a role and a domain")
     }
 
-    fn rename(target: Target, faculty: Faculty) -> ConfigurationChange {
-        ConfigurationChange::Rename(meta_signal_flow::Rename_Data { target, faculty })
+    fn rename(from: Faculty, to: Faculty) -> ConfigurationChange {
+        ConfigurationChange::Rename(meta_signal_flow::Rename_Data {
+            first_faculty: from,
+            second_faculty: to,
+        })
     }
 
     fn refused(nexus: &RunningNexus, change: ConfigurationChange, refusal: ConfigureRefusal) {
@@ -2753,11 +2633,11 @@ mod faculty_directory {
     }
 
     #[test]
-    fn vzip2_named_definition_changes_one_faculty_and_preserves_its_storage_key() {
+    fn vzip2_named_definition_changes_one_faculty_and_keeps_its_id() {
         use meta_signal_flow::{Amend_Data, Change, Input, Purpose, Removal};
         let (fixture, nexus, alpha, beta) = amend_world();
-        let original = faculty_at(&nexus, &alpha.address);
-        let original_beta = faculty_at(&nexus, &beta.address);
+        let original = faculty_at(&nexus, &alpha.faculty);
+        let original_beta = faculty_at(&nexus, &beta.faculty);
         let alpha_name = alpha.faculty.clone();
         let definitions = |nexus: &RunningNexus| {
             let MetaResponse::PermaflowDefinitions(definitions) =
@@ -2789,13 +2669,12 @@ mod faculty_directory {
         configures(&nexus, change.clone());
         super::configures_nothing(&fixture, &nexus, change);
         assert!(definitions(&nexus).contains(&edited));
-        assert_eq!(faculty_at(&nexus, &beta.address), original_beta);
+        assert_eq!(faculty_at(&nexus, &beta.faculty), original_beta);
 
-        let held = faculty_at(&nexus, &alpha.address);
+        let held = faculty_at(&nexus, &alpha.faculty);
         assert_eq!(held.faculty_id, original.faculty_id);
-        assert_eq!(held.address, original.address);
+        assert_eq!(held.faculty, original.faculty);
         assert_eq!(held.model, Model::Astra);
-        assert_eq!(held.address.model, Model::Sol);
 
         let absent = name("{ Audit System }");
         let no_write = super::store_bytes(&fixture);
@@ -2817,11 +2696,23 @@ mod faculty_directory {
                 change: Change::Name(new_name.clone()),
             }),
         );
-        configures(
+        // An Amend takes the faculty as written: the name the rename left
+        // names no permaflow, and the current name amends it.
+        let no_write = super::store_bytes(&fixture);
+        refused(
             &nexus,
             ConfigurationChange::Amend(Amend_Data {
                 faculty: alpha_name.clone(),
-                change: Change::Purpose(Purpose("Former names still resolve".into())),
+                change: Change::Purpose(Purpose("Amended by its current name".into())),
+            }),
+            ConfigureRefusal::UnknownPermaflow(alpha_name.clone()),
+        );
+        assert_eq!(super::store_bytes(&fixture), no_write);
+        configures(
+            &nexus,
+            ConfigurationChange::Amend(Amend_Data {
+                faculty: new_name.clone(),
+                change: Change::Purpose(Purpose("Amended by its current name".into())),
             }),
         );
         let expected = definitions(&nexus);
@@ -2830,16 +2721,18 @@ mod faculty_directory {
             .find(|definition| definition.faculty == new_name)
             .expect("readback uses the current name");
         assert_eq!(renamed.model, Model::Astra);
-        assert_eq!(renamed.purpose.0, "Former names still resolve");
+        assert_eq!(renamed.purpose.0, "Amended by its current name");
         drop(nexus);
         let reopened = fixture.open();
         assert_eq!(definitions(&reopened), expected);
         assert_eq!(
-            faculty_at(&reopened, &alpha.address).faculty_id,
+            faculty_at(&reopened, &alpha.faculty).faculty_id,
             original.faculty_id
         );
 
-        let removal = Removal::Permaflow(alpha_name);
+        // The name moved with the rename: the declaration is removed by its
+        // current name, and the faculty stays in the directory under it.
+        let removal = Removal::Permaflow(new_name.clone());
         assert_eq!(
             reopened.dispatch_meta(Input::Remove(removal.clone())),
             MetaResponse::Removed(removal)
@@ -2850,18 +2743,17 @@ mod faculty_directory {
                 .all(|definition| definition.faculty != new_name)
         );
         assert_eq!(
-            faculty_at(&reopened, &alpha.address).faculty_id,
+            faculty_at(&reopened, &alpha.faculty).faculty_id,
             original.faculty_id
         );
         configures(&reopened, ConfigurationChange::Permaflow(renamed.clone()));
         assert_eq!(definitions(&reopened), expected);
     }
 
-    /// Every declared Address has one faculty, under the name its
-    /// declaration gives and with the Address's own model, and a reopen
-    /// keeps its id.
+    /// Every declaration has one faculty, under the name its declaration
+    /// gives and with the model it declares, and a reopen keeps its id.
     #[test]
-    fn every_declared_address_has_one_named_faculty_and_a_reopen_keeps_its_id() {
+    fn every_declaration_has_one_named_faculty_and_a_reopen_keeps_its_id() {
         let (fixture, nexus, alpha, beta) = amend_world();
         let held = faculties(&nexus);
         assert_eq!(
@@ -2870,10 +2762,10 @@ mod faculty_directory {
             "a faculty for each declaration, and none else"
         );
         for declared in [&alpha, &beta] {
-            let faculty = faculty_at(&nexus, &declared.address);
+            let faculty = faculty_at(&nexus, &declared.faculty);
             assert_eq!(faculty.faculty, declared.faculty);
             assert!(faculty.former.0.is_empty());
-            assert_eq!(faculty.model, declared.address.model);
+            assert_eq!(faculty.model, declared.model);
             assert_eq!(faculty.codex_server_option, None);
             assert_eq!(faculty.faculty_id.0.len(), 4);
         }
@@ -2889,71 +2781,56 @@ mod faculty_directory {
         assert_eq!(faculties(&reopened), held);
     }
 
-    /// A rename is reached by the old Address, the new name and every name
-    /// the faculty has had; each of those is refused Taken to another
-    /// faculty, and a word never added is refused by that word.
+    /// A renamed faculty is reached by its new name and every name it has
+    /// had, each resolved to its current name; each of those is refused
+    /// Taken to another faculty, and a word never added is refused by that
+    /// word.
     #[test]
     fn a_renamed_faculty_answers_to_every_name_it_has_had() {
         let (fixture, nexus, alpha, beta) = amend_world();
-        let id = faculty_at(&nexus, &beta.address).faculty_id;
+        let id = faculty_at(&nexus, &beta.faculty).faculty_id;
         configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
         refused(
             &nexus,
-            rename(
-                Target::Addressed(beta.address.clone()),
-                name("{ Design Untold }"),
-            ),
+            rename(beta.faculty.clone(), name("{ Design Untold }")),
             ConfigureRefusal::NameUnregistered(word("Untold")),
         );
         configures(
             &nexus,
-            rename(
-                Target::Addressed(beta.address.clone()),
-                name("{ Design Trial }"),
-            ),
+            rename(beta.faculty.clone(), name("{ Design Trial }")),
         );
         configures(
             &nexus,
-            rename(
-                Target::Named(name("{ Design Trial }")),
-                name("{ Code Trial }"),
-            ),
+            rename(name("{ Design Trial }"), name("{ Code Trial }")),
         );
-        let renamed = faculty_at(&nexus, &beta.address);
+        let renamed = faculty_at(&nexus, &beta.faculty);
         assert_eq!(renamed.faculty_id, id);
         assert_eq!(renamed.faculty, name("{ Code Trial }"));
         assert_eq!(
             renamed.former.0,
             vec![beta.faculty.clone(), name("{ Design Trial }")]
         );
-        for target in [
-            Target::Addressed(beta.address.clone()),
-            Target::Named(name("{ Design Trial }")),
-            Target::Named(name("{ Code Trial }")),
+        for former in [
+            beta.faculty.clone(),
+            name("{ Design Trial }"),
+            name("{ Code Trial }"),
         ] {
             assert_eq!(
-                nexus.store.resolve_target(&target).unwrap(),
-                Some(beta.address.clone())
+                nexus.store.resolve_faculty(&former).unwrap(),
+                Some(name("{ Code Trial }"))
             );
         }
-        assert_eq!(
-            nexus.store.faculty_name(&beta.address).unwrap(),
-            Some(name("{ Code Trial }"))
-        );
         for taken in ["{ Design Trial }", "{ Code Trial }"] {
             refused(
                 &nexus,
-                rename(Target::Addressed(alpha.address.clone()), name(taken)),
+                rename(alpha.faculty.clone(), name(taken)),
                 ConfigureRefusal::NameTaken(name(taken)),
             );
         }
         refused(
             &nexus,
-            rename(
-                Target::Named(name("{ Audit Trial }")),
-                name("{ Design System }"),
-            ),
-            ConfigureRefusal::UnknownFaculty(Target::Named(name("{ Audit Trial }"))),
+            rename(name("{ Audit Trial }"), name("{ Design System }")),
+            ConfigureRefusal::UnknownFaculty(name("{ Audit Trial }")),
         );
         refused(
             &nexus,
@@ -2963,7 +2840,7 @@ mod faculty_directory {
         assert_eq!(
             nexus
                 .store
-                .resolve_target(&Target::Named(name("{ Audit Trial }")))
+                .resolve_faculty(&name("{ Audit Trial }"))
                 .unwrap(),
             None
         );
@@ -2974,17 +2851,14 @@ mod faculty_directory {
         // The open follows the declarations, and Rename wrote the new name
         // into beta's: the name stands.
         assert_eq!(
-            faculty_at(&reopened, &beta.address).faculty,
+            faculty_at(&reopened, &beta.faculty).faculty,
             name("{ Code Trial }")
         );
         configures(
             &reopened,
-            rename(
-                Target::Named(name("{ Code Trial }")),
-                name("{ Design Trial }"),
-            ),
+            rename(name("{ Code Trial }"), name("{ Design Trial }")),
         );
-        let back = faculty_at(&reopened, &beta.address);
+        let back = faculty_at(&reopened, &beta.faculty);
         assert_eq!(back.faculty_id, id);
         assert_eq!(back.faculty, name("{ Design Trial }"));
         assert_eq!(
@@ -3008,153 +2882,112 @@ mod faculty_directory {
         }
     }
 
+    /// A Rename is refused FacultyActing while an effect is under way at
+    /// the name it leaves or at the name it takes, a restart's included,
+    /// and the faculty keeps its name. Once no effect is under way it
+    /// renames, through the serial dispatch the meta socket uses, which
+    /// takes no lock twice.
+    #[test]
+    fn a_rename_is_refused_while_an_effect_is_under_way_at_either_name() {
+        use crate::DispatchesSerially;
+        use crate::generated::overriding::SerializesPermaflowEffects;
+        use crate::waking::HoldsWakingMetaflows;
+        let (_fixture, nexus, _alpha, beta) = amend_world();
+        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        let to = name("{ Design Trial }");
+        {
+            let _effect = nexus.waking.effect(beta.faculty.clone());
+            refused(
+                &nexus,
+                rename(beta.faculty.clone(), to.clone()),
+                ConfigureRefusal::FacultyActing(beta.faculty.clone()),
+            );
+        }
+        {
+            let _effect = nexus.waking.effect(to.clone());
+            refused(
+                &nexus,
+                rename(beta.faculty.clone(), to.clone()),
+                ConfigureRefusal::FacultyActing(to.clone()),
+            );
+        }
+        {
+            let _restart = nexus
+                .restarting
+                .hold(&beta.faculty)
+                .expect("no restart holds it");
+            refused(
+                &nexus,
+                rename(beta.faculty.clone(), to.clone()),
+                ConfigureRefusal::FacultyActing(beta.faculty.clone()),
+            );
+        }
+        assert_eq!(faculty_at(&nexus, &beta.faculty).faculty, beta.faculty);
+        let change = rename(beta.faculty.clone(), to.clone());
+        assert_eq!(
+            nexus.dispatch_meta_serially(meta_signal_flow::Input::Configure(change.clone()), None),
+            MetaResponse::Configured(change)
+        );
+        assert_eq!(faculty_at(&nexus, &beta.faculty).faculty, to);
+    }
+
     fn trial(topic: &str) -> meta_signal_flow::ConfigureMetaflow {
         super::permaflow(
-            Address {
-                aspect: signal_flow::Aspect::Mind,
-                topic: flow_ethos::Topic(topic.into()),
-                model: Model::Sol,
-            },
+            format!("{topic}MindSol").fixture_faculty(),
+            Model::Sol,
             Vec::new(),
         )
     }
 
     /// The names a Configure declares are checked whole before anything is
     /// written: a name never registered, one name given twice, and a name
-    /// another faculty holds are each refused, and the directory stays as
-    /// it was.
+    /// another faculty has held are each refused, and the directory stays
+    /// as it was.
     #[test]
     fn declared_names_are_checked_whole_before_anything_is_written() {
-        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+        use crate::store::faculty_fixture::RegistersFixtureNames;
         use meta_signal_flow::ConfigureMetaflow;
         let (_fixture, nexus, alpha, beta) = amend_world();
+        configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
+        configures(
+            &nexus,
+            rename(beta.faculty.clone(), name("{ Design Trial }")),
+        );
+        let renamed = ConfigureMetaflow {
+            faculty: name("{ Design Trial }"),
+            ..beta.clone()
+        };
         let before = faculties(&nexus);
         let gamma = trial("atomicTrialGamma");
         let delta = trial("atomicTrialDelta");
         refused(
             &nexus,
-            ConfigurationChange::PermaflowAtAddress(gamma.clone()),
-            ConfigureRefusal::NameUnregistered(gamma.address.fixture_domain()),
+            ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(gamma.clone())),
+            ConfigureRefusal::NameUnregistered(fixture_domain(&gamma.faculty)),
         );
         configures(&nexus, [gamma.clone(), delta.clone()].fixture_domains());
+        // A faculty's name is its declaration's key: given twice, it is
+        // a duplicate entry.
         let given_twice = ConfigureMetaflow {
             faculty: gamma.faculty.clone(),
             ..delta.clone()
         };
         refused(
             &nexus,
-            ConfigurationChange::Metaflows(vec![alpha.clone(), beta, gamma.clone(), given_twice]),
-            ConfigureRefusal::NameTaken(gamma.faculty.clone()),
+            ConfigurationChange::Metaflows(vec![alpha, renamed, gamma.clone(), given_twice]),
+            ConfigureRefusal::DuplicateEntry,
         );
+        // The name beta left is still beta's.
         let held = ConfigureMetaflow {
-            faculty: alpha.faculty.clone(),
+            faculty: beta.faculty.clone(),
             ..gamma
         };
         refused(
             &nexus,
-            ConfigurationChange::PermaflowAtAddress(held),
-            ConfigureRefusal::NameTaken(alpha.faculty.clone()),
+            ConfigurationChange::Permaflow(crate::store::faculty_fixture::permaflow(held)),
+            ConfigureRefusal::NameTaken(beta.faculty.clone()),
         );
         assert_eq!(faculties(&nexus), before);
-    }
-
-    #[test]
-    fn a_role_claimed_before_seeding_cannot_be_declared_at_another_address() {
-        use crate::store::{ConfigurationOnlyStore, ConfiguresOnlyStore};
-        use meta_signal_flow::ConfigureMetaflow;
-        let fixture = ConfiguredStore::new();
-        let first = ConfigureMetaflow {
-            faculty: name("{ Audit System }"),
-            ..trial("firstPending")
-        };
-        let other = ConfigureMetaflow {
-            address: trial("otherPending").address,
-            ..first.clone()
-        };
-        let configuration = ConfigurationOnlyStore::open(fixture.path()).unwrap();
-        configuration
-            .configure_change(ConfigurationChange::PermaflowAtAddress(first.clone()))
-            .unwrap();
-        let before = super::store_bytes(&fixture);
-        assert!(matches!(
-            configuration.configure_change(ConfigurationChange::PermaflowAtAddress(other)),
-            Err(crate::store::StoreError::ConfigureRefused(ConfigureRefusal::NameTaken(faculty)))
-                if faculty == first.faculty
-        ));
-        assert!(super::store_bytes(&fixture) == before);
-        drop(configuration);
-
-        let nexus = fixture.open();
-        let entries = faculties(&nexus);
-        let [entry] = entries.as_slice() else {
-            panic!("only the permaflow whose name was configured becomes a faculty");
-        };
-        assert_eq!(entry.faculty, first.faculty);
-        assert_eq!(entry.address, first.address);
-        let id = entry.faculty_id.clone();
-        drop(nexus);
-        assert_eq!(faculty_at(&fixture.open(), &first.address).faculty_id, id);
-    }
-
-    /// The refusal a declaration of `declared` under `name` meets while the
-    /// faculty at its Address holds `held`.
-    fn differs(declared: &Address, name: Faculty, held: Faculty) -> ConfigureRefusal {
-        ConfigureRefusal::NameDiffers(meta_signal_flow::DeclaredNameDiffers {
-            address: declared.clone(),
-            declared_name: meta_signal_flow::DeclaredName(name),
-            held_name: meta_signal_flow::HeldName(held),
-        })
-    }
-
-    /// A declaration that gives a declared faculty a name other than the one
-    /// it holds is refused before anything is written, alone or in a batch
-    /// whose other rows would be taken: only Rename changes a name.
-    #[test]
-    fn a_declaration_giving_a_declared_faculty_another_name_is_refused_and_writes_nothing() {
-        use crate::store::faculty_fixture::RegistersFixtureNames;
-        use meta_signal_flow::ConfigureMetaflow;
-        let (fixture, nexus, alpha, beta) = amend_world();
-        let gamma = trial("mixedTrialGamma");
-        configures(&nexus, [gamma.clone()].fixture_domains());
-        let before = (
-            super::store_bytes(&fixture),
-            faculties(&nexus),
-            super::snapshot(&nexus),
-        );
-        let renaming = ConfigureMetaflow {
-            faculty: name("{ Audit System }"),
-            ..beta.clone()
-        };
-        refused(
-            &nexus,
-            ConfigurationChange::PermaflowAtAddress(renaming.clone()),
-            differs(
-                &beta.address,
-                name("{ Audit System }"),
-                beta.faculty.clone(),
-            ),
-        );
-        refused(
-            &nexus,
-            ConfigurationChange::Metaflows(vec![alpha.clone(), renaming, gamma.clone()]),
-            differs(
-                &beta.address,
-                name("{ Audit System }"),
-                beta.faculty.clone(),
-            ),
-        );
-        assert!(
-            super::store_bytes(&fixture) == before.0,
-            "the store is byte-identical"
-        );
-        assert_eq!(faculties(&nexus), before.1);
-        assert_eq!(super::snapshot(&nexus), before.2);
-        assert!(
-            faculties(&nexus)
-                .iter()
-                .all(|entry| entry.address != gamma.address),
-            "the batch's new row made no faculty"
-        );
     }
 
     /// Rename changes the faculty's name in the directory and in its
@@ -3165,20 +2998,17 @@ mod faculty_directory {
         configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
         configures(
             &nexus,
-            rename(
-                Target::Addressed(beta.address.clone()),
-                name("{ Design Trial }"),
-            ),
+            rename(beta.faculty.clone(), name("{ Design Trial }")),
         );
-        let entry = faculty_at(&nexus, &beta.address);
+        let entry = faculty_at(&nexus, &beta.faculty);
         assert_eq!(entry.faculty, name("{ Design Trial }"));
         assert_eq!(entry.former.0, vec![beta.faculty.clone()]);
         let declared = super::snapshot(&nexus)
             .configured_metaflows
             .0
             .into_iter()
-            .find(|row| row.address == beta.address)
-            .expect("beta stays declared");
+            .find(|row| row.faculty == name("{ Design Trial }"))
+            .expect("beta stays declared, under its new name");
         assert_eq!(
             declared,
             meta_signal_flow::ConfigureMetaflow {
@@ -3197,10 +3027,7 @@ mod faculty_directory {
         configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
         configures(
             &nexus,
-            rename(
-                Target::Addressed(beta.address.clone()),
-                name("{ Design Trial }"),
-            ),
+            rename(beta.faculty.clone(), name("{ Design Trial }")),
         );
         let before = (faculties(&nexus), super::snapshot(&nexus));
         configures(
@@ -3253,7 +3080,7 @@ mod faculty_directory {
         assert_eq!(listings(), expected(None));
         let flow = flow_ethos::FlowId("123abc".into());
         nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: alpha.address.clone(),
+            faculty: alpha.faculty.clone(),
             state: flow_ethos::State::Awake(flow.clone()),
             past: flow_ethos::Past(Vec::new()),
             queue: flow_ethos::Queue(Vec::new()),
@@ -3262,8 +3089,8 @@ mod faculty_directory {
     }
 
     /// NextModel changes what the faculty's next fresh thread launches on
-    /// and the effort it takes; a thread already running on the model it was
-    /// launched with is still admitted at its Address.
+    /// and the effort it takes, and is reached by a name the faculty has had;
+    /// a thread already running keeps the effort of the model it runs.
     #[test]
     fn a_next_model_changes_the_next_fresh_launch_alone() {
         let (fixture, nexus, _alpha, beta) = amend_world();
@@ -3288,11 +3115,11 @@ mod faculty_directory {
                 },
             ]),
         );
-        let opus_effort = nexus.store.configured_effort(&beta.address).unwrap();
+        let opus_effort = nexus.store.configured_effort(&beta.faculty).unwrap();
         assert_eq!(
             nexus
                 .store
-                .configured_model(&beta.address)
+                .configured_model(&beta.faculty)
                 .unwrap()
                 .as_deref(),
             Some("claude-opus-5-5")
@@ -3300,70 +3127,58 @@ mod faculty_directory {
         configures(&nexus, ConfigurationChange::Domains(vec![word("Trial")]));
         configures(
             &nexus,
-            rename(
-                Target::Addressed(beta.address.clone()),
-                name("{ Design Trial }"),
-            ),
+            rename(beta.faculty.clone(), name("{ Design Trial }")),
         );
         configures(
             &nexus,
             ConfigurationChange::NextModel(meta_signal_flow::NextModel_Data {
-                target: Target::Named(name("{ Design Trial }")),
+                faculty: beta.faculty.clone(),
                 model: Model::Fable,
             }),
         );
-        assert_eq!(faculty_at(&nexus, &beta.address).model, Model::Fable);
-        assert_eq!(beta.address.model, Model::Opus, "the Address stays the key");
+        // Every row moved with the rename: the faculty is read by its name.
+        let trial = name("{ Design Trial }");
+        assert_eq!(faculty_at(&nexus, &trial).model, Model::Fable);
         assert_eq!(
-            nexus
-                .store
-                .configured_model(&beta.address)
-                .unwrap()
-                .as_deref(),
+            nexus.store.configured_model(&trial).unwrap().as_deref(),
             Some("claude-fable-5-2")
         );
-        let fable_effort = nexus.store.configured_effort(&beta.address).unwrap();
+        let fable_effort = nexus.store.configured_effort(&trial).unwrap();
         assert_eq!(
             fable_effort,
-            nexus
-                .store
-                .effort_of_model(&beta.address, &Model::Fable)
-                .unwrap()
+            nexus.store.effort_of_model(&trial, &Model::Fable).unwrap()
         );
         // A thread with no recorded launch, one adopted, is admitted on the
-        // Model it is stored under alone: a next model is no right to bind.
-        // A launched thread's own recorded model is the store's launch
-        // fact, read by the same call.
+        // faculty's model alone, which is now its next model. A launched
+        // thread's own recorded model is the store's launch fact, read by
+        // the same call.
         assert!(
             nexus
                 .store
-                .admits_native_model(&beta.address, "adopted", "claude-opus-5-5")
+                .admits_native_model(&trial, "adopted", "claude-fable-5-2")
                 .unwrap()
         );
-        for native in ["claude-fable-5-2", "gpt-6.2-astra"] {
+        for native in ["claude-opus-5-5", "gpt-6.2-astra"] {
             assert!(
                 !nexus
                     .store
-                    .admits_native_model(&beta.address, "adopted", native)
+                    .admits_native_model(&trial, "adopted", native)
                     .unwrap(),
                 "{native}"
             );
         }
+        // A thread running on Opus keeps the effort Opus takes.
         assert_eq!(
             nexus
                 .store
-                .incarnation_effort(&beta.address, "claude-opus-5-5")
+                .incarnation_effort(&trial, "claude-opus-5-5")
                 .unwrap(),
             opus_effort
         );
         drop(nexus);
         let reopened = ConfiguredStore::open(&fixture);
         assert_eq!(
-            reopened
-                .store
-                .configured_model(&beta.address)
-                .unwrap()
-                .as_deref(),
+            reopened.store.configured_model(&trial).unwrap().as_deref(),
             Some("claude-fable-5-2")
         );
     }
@@ -3441,7 +3256,7 @@ fn harness_features_are_configured_as_datom_and_read_at_launch() {
         use crate::composition::tests::{fixture_composer, fixture_profile};
         use crate::generated::starter::ComposesLaunch;
         let mut profile = fixture_profile();
-        profile.address = alpha.address.clone();
+        profile.faculty = alpha.faculty.clone();
         profile.launch_request_id = signal_flow::LaunchRequestId(request.into());
         fixture_composer()
             .compose(
@@ -3452,7 +3267,7 @@ fn harness_features_are_configured_as_datom_and_read_at_launch() {
                 },
                 nexus
                     .store
-                    .declared_leave_outs(&alpha.address)
+                    .declared_leave_outs(&alpha.faculty)
                     .expect("the permaflow's leave-outs read"),
             )
             .expect("a Codex launch composes")
@@ -3506,19 +3321,16 @@ fn harness_features_are_configured_as_datom_and_read_at_launch() {
 }
 
 /// The way a request is sent decides its priority, and a request written to
-/// a Target is admitted at the Address the faculty directory resolves it to:
-/// a Send at the plain send priority Configure.PlainSendPriority sets, an
-/// Interrupt at HardAbrupt always, a Named Target no faculty holds refused
-/// as an unknown faculty, and a sender read by its faculty's name.
+/// a faculty is admitted to the current name the faculty directory resolves
+/// it to: a Send at the plain send priority Configure.PlainSendPriority
+/// sets, an Interrupt at HardAbrupt always, and a name no faculty holds
+/// refused as an unknown faculty.
 mod send_ways {
     use super::{amend_world, configures};
-    use crate::message_projection::NamesSenders;
     use crate::sending::{AdmitsTargeted, AdmitsWays, AnswersUnadmitted, SendWay, Unadmitted};
-    use flow_ethos::{Faculty, MessageSender, Target};
+    use flow_ethos::Faculty;
     use meta_signal_flow::{ConfigurationChange, PlainPriority};
-    use signal_flow::{
-        Address, Aspect, Model, Output, SendableMessage, SendableRequest, TargetedRequest,
-    };
+    use signal_flow::{Output, SendableMessage, SendableRequest, TargetedRequest};
 
     fn order() -> SendableRequest {
         SendableRequest::Order("Do the work.".into())
@@ -3536,32 +3348,27 @@ mod send_ways {
             .expect("a role and a domain")
     }
 
-    fn stray_address() -> Address {
-        Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("strayTopic".into()),
-            model: Model::Luna,
-        }
-    }
-
-    fn targeted(target: Target) -> TargetedRequest {
+    fn targeted(faculty: Faculty) -> TargetedRequest {
         TargetedRequest {
-            target,
+            faculty,
             sendable_request: order(),
         }
     }
 
-    fn rename(target: Target, faculty: Faculty) -> ConfigurationChange {
-        ConfigurationChange::Rename(meta_signal_flow::Rename_Data { target, faculty })
+    fn rename(from: Faculty, to: Faculty) -> ConfigurationChange {
+        ConfigurationChange::Rename(meta_signal_flow::Rename_Data {
+            first_faculty: from,
+            second_faculty: to,
+        })
     }
 
-    /// The Nexus of the two declared permaflows, the second named
-    /// { Design Trial }; its Address is returned with it.
+    /// The Nexus of the two declared permaflows, the second renamed
+    /// { Design Trial }; the name it had is returned with it.
     fn named_world() -> (
         super::ConfiguredStore,
         crate::RunningNexus,
-        Address,
-        Address,
+        Faculty,
+        Faculty,
     ) {
         let (fixture, nexus, alpha, beta) = amend_world();
         configures(
@@ -3570,12 +3377,9 @@ mod send_ways {
         );
         configures(
             &nexus,
-            rename(
-                Target::Addressed(beta.address.clone()),
-                name("{ Design Trial }"),
-            ),
+            rename(beta.faculty.clone(), name("{ Design Trial }")),
         );
-        (fixture, nexus, alpha.address, beta.address)
+        (fixture, nexus, alpha.faculty, beta.faculty)
     }
 
     #[test]
@@ -3623,23 +3427,25 @@ mod send_ways {
     }
 
     #[test]
-    fn a_named_target_the_directory_holds_is_admitted_to_that_faculty_s_address() {
+    fn a_name_the_directory_holds_is_admitted_to_that_faculty_s_current_name() {
         let (_fixture, nexus, _alpha, beta) = named_world();
-        let request = targeted(Target::Named(name("{ Design Trial }")));
-        let Ok(admitted) = request.admitted(&SendWay::Send, nexus.store.as_ref()) else {
-            panic!("a named faculty's target is admitted")
-        };
-        assert_eq!(admitted.address, beta);
-        assert_eq!(
-            admitted.sendable_message,
-            SendableMessage::MiddleAbrupt(order())
-        );
+        for written in [name("{ Design Trial }"), beta] {
+            let request = targeted(written.clone());
+            let Ok(admitted) = request.admitted(&SendWay::Send, nexus.store.as_ref()) else {
+                panic!("a name the faculty has is admitted: {written:?}")
+            };
+            assert_eq!(admitted.faculty, name("{ Design Trial }"));
+            assert_eq!(
+                admitted.sendable_message,
+                SendableMessage::MiddleAbrupt(order())
+            );
+        }
     }
 
     #[test]
     fn a_named_target_no_faculty_holds_is_an_unknown_faculty_answered_as_such() {
         let (_fixture, nexus, _alpha, _beta) = named_world();
-        let target = Target::Named(name("{ Audit Trial }"));
+        let target = name("{ Audit Trial }");
         let request = targeted(target.clone());
         match request.admitted(&SendWay::Send, nexus.store.as_ref()) {
             Err(Unadmitted::UnknownFaculty(unknown)) => {
@@ -3652,40 +3458,6 @@ mod send_ways {
             Err(Unadmitted::Store(error)) => panic!("the store was unreadable: {error}"),
             Ok(_) => panic!("a name no faculty holds is not admitted"),
         }
-    }
-
-    #[test]
-    fn an_addressed_target_no_faculty_holds_is_admitted_to_that_address() {
-        let (_fixture, nexus, _alpha, _beta) = named_world();
-        let stray = stray_address();
-        let request = targeted(Target::Addressed(stray.clone()));
-        let Ok(admitted) = request.admitted(&SendWay::Interrupt, nexus.store.as_ref()) else {
-            panic!("an Address is admitted as itself")
-        };
-        assert_eq!(admitted.address, stray);
-        assert_eq!(
-            admitted.sendable_message,
-            SendableMessage::HardAbrupt(order())
-        );
-    }
-
-    #[test]
-    fn a_sender_whose_faculty_is_declared_reads_named_and_one_with_no_faculty_addressed() {
-        use crate::store::faculty_fixture::NamesFixtureFaculty;
-        let (_fixture, nexus, alpha, beta) = named_world();
-        assert_eq!(
-            nexus.store.addressed_sender(&beta),
-            MessageSender::Named(name("{ Design Trial }"))
-        );
-        assert_eq!(
-            nexus.store.addressed_sender(&alpha),
-            MessageSender::Named(alpha.fixture_faculty())
-        );
-        let stray = stray_address();
-        assert_eq!(
-            nexus.store.addressed_sender(&stray),
-            MessageSender::Addressed(stray.clone())
-        );
     }
 }
 
@@ -3720,36 +3492,6 @@ fn wait(name: meta_signal_flow::WaitName, milliseconds: i64) -> ConfigurationCha
         wait_name: name,
         duration: meta_signal_flow::Duration(milliseconds),
     })
-}
-
-/// The text of a Task's reminder is read in the snapshot, as the seed holds it
-/// until Configure replaces it, and Configure echoes what it was given: a text
-/// with neither placeholder is accepted as written. The Memory keeps it.
-#[test]
-fn the_snapshot_reads_the_task_reminder_text_and_configure_replaces_it() {
-    use meta_signal_flow::TaskReminderText;
-    let fixture = ConfiguredStore::new();
-    let nexus = fixture.open();
-    assert_eq!(
-        snapshot(&nexus).task_reminder_text,
-        TaskReminderText("The task to {faculty} has no Done after {minutes} minutes.".into())
-    );
-    for text in [
-        "{minutes} minutes, and {faculty} has sent no Done.",
-        "Nothing is owed here.",
-    ] {
-        let text = TaskReminderText(text.into());
-        configures(&nexus, ConfigurationChange::TaskReminderText(text.clone()));
-        assert_eq!(snapshot(&nexus).task_reminder_text, text);
-    }
-    let held = snapshot(&nexus);
-    configures_nothing(
-        &fixture,
-        &nexus,
-        ConfigurationChange::TaskReminderText(held.task_reminder_text.clone()),
-    );
-    drop(nexus);
-    assert_eq!(snapshot(&fixture.open()), held);
 }
 
 #[test]
@@ -3943,11 +3685,7 @@ fn a_configuration_snapshot_read_under_concurrent_commits_is_never_refused() {
             let mut written = 0u64;
             while !stop.load(Ordering::Acquire) {
                 store.seed_metaflow(flow_ethos::Metaflow {
-                    address: Address {
-                        aspect: Aspect::Field,
-                        topic: flow_ethos::Topic(format!("busy{}", written % 8)),
-                        model: Model::Sol,
-                    },
+                    faculty: format!("busy{}FieldSol", written % 8).fixture_faculty(),
                     state: flow_ethos::State::Asleep,
                     past: flow_ethos::Past(vec![]),
                     queue: flow_ethos::Queue(vec![]),

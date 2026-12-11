@@ -5,9 +5,9 @@ use flow_ethos::message::{Message, Request, Sender, Waking};
 use protos::{Compactable, Protosizable, ReaderBudget};
 
 // The waking of the ruled contract (bie3-1 2.5): four inputs, oldest first,
-// one top-level vector; the same Address under two FlowIds, the living, and
+// one top-level vector; the same faculty under two FlowIds, the living, and
 // Flow itself.
-const WAKING: &str = "[ { 7 Flow.{ { Psyche vision Fable } f94581 } Soft.Order.{ 30 «Draft the proposal.» } } { 8 Living Soft.Psyche.[ { «a context» «the living said { braces }» } ] } { 9 Flow.{ { Psyche vision Fable } e3a1b2 } MiddleAbrupt.Result.{ 7 Done. } } { 10 Notification HardAbrupt.Notice.«a datom inside: { x }» } ]";
+const WAKING: &str = "[ { 7 Flow.{ { Design System } f94581 } Soft.Order.{ 30 «Draft the proposal.» } } { 8 Living Soft.Psyche.[ { «a context» «the living said { braces }» } ] } { 9 Flow.{ { Design System } e3a1b2 } MiddleAbrupt.Result.{ 7 Done. } } { 10 Notification HardAbrupt.Notice.«a datom inside: { x }» } ]";
 
 fn budget() -> Budget {
     Budget {

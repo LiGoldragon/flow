@@ -303,7 +303,7 @@ impl PreparesContextWarningAdmission for FlowStore {
         use super::context::{NamesFlowModel, RecordsContextSize};
         use super::metaflow_declaration::ReadsMetaflowDeclarations;
         use crate::context_warnings::TracksContextWarnings;
-        if self.refresh_mode(&metaflow.address)? == meta_signal_flow::RefreshMode::Manual {
+        if self.refresh_mode(&metaflow.faculty)? == meta_signal_flow::RefreshMode::Manual {
             return Ok(None);
         }
         if observation.tokens.0 < 0
@@ -408,7 +408,7 @@ impl AdmitsContextWarnings for FlowStore {
             return Ok(None);
         };
         self.accept_logical_delivery_for_with_transition(
-            &metaflow.address,
+            &metaflow.faculty,
             flow_ethos::SentBy::Flow,
             flow_ethos::Delivery::Queue,
             preview.message,

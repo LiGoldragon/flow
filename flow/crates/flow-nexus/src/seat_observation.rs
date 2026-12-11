@@ -24,7 +24,7 @@ pub trait ObservesCurrentSeats {
 
 impl ObservesCurrentSeats for RunningNexus {
     fn observe_takeover(&self) -> Result<(), crate::store::StoreError> {
-        // Cut addresses cannot regain launch authority as a side effect
+        // Cut faculties cannot regain launch authority as a side effect
         // of takeover. Leave their queues and audit intact.
         use crate::generated::overriding::ParksHeldLaunches;
         use crate::send_tool::KeepsLaunchEffects;
@@ -48,7 +48,7 @@ impl ObservesCurrentSeats for RunningNexus {
                     .legacy_parked_unresolved(&held.launch_request_id)?
                 && self
                     .store
-                    .metaflow_declaration(&attempt.launch_profile.address)?
+                    .metaflow_declaration(&attempt.launch_profile.faculty)?
                     .is_none()
                 && attempt.launch_attempt_phase == signal_flow::LaunchAttemptPhase::Reserved
             {
@@ -61,7 +61,7 @@ impl ObservesCurrentSeats for RunningNexus {
                 // Reopen could not release this prefix while its parked
                 // attempt still owned it. The terminal pre-input refusal
                 // now proves that these exact requests remain retryable.
-                if let Some(claim) = self.store.fresh_cohort(&attempt.launch_profile.address)?
+                if let Some(claim) = self.store.fresh_cohort(&attempt.launch_profile.faculty)?
                     && claim.launch_request_id == held.launch_request_id
                 {
                     self.store.reconcile_fresh(&claim)?;
@@ -69,7 +69,7 @@ impl ObservesCurrentSeats for RunningNexus {
             }
         }
         for intent in self.store.successor_intents()? {
-            if self.store.metaflow_declaration(&intent.address)?.is_none()
+            if self.store.metaflow_declaration(&intent.faculty)?.is_none()
                 // Leave exact ordered custody to the same atomic retirement
                 // that disposes of its order and proven plain reservation.
                 && self.store.ordered_launch_request(&intent.launch_request_id.0)?.is_none()
@@ -94,8 +94,8 @@ impl ObservesCurrentSeats for RunningNexus {
             {
                 continue;
             }
-            if self.store.metaflow_declaration(&order.address)?.is_none() {
-                let Some(_admission) = self.waking.hold(&order.address) else {
+            if self.store.metaflow_declaration(&order.faculty)?.is_none() {
+                let Some(_admission) = self.waking.hold(&order.faculty) else {
                     continue;
                 };
                 if let Some(launch) = order.ordered_launch() {

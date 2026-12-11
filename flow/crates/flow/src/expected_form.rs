@@ -18,7 +18,7 @@ struct Shape {
 }
 
 enum Form {
-    /// A reference by name, with the types it is given: `Option<Target>`.
+    /// A reference by name, with the types it is given: `Option<FlowId>`.
     Named(String, Vec<Shape>),
     Vector(Box<Shape>),
     Struct(Vec<Shape>),
@@ -240,7 +240,7 @@ impl Declarations {
             return deepest.to_owned();
         };
         let next = match &shape.form {
-            // A generic with one argument, `Option<Target>`: its body, or each element.
+            // A generic with one argument, `Option<FlowId>`: its body, or each element.
             Form::Named(_, arguments) => match arguments.as_slice() {
                 [argument] => Some(argument),
                 _ => None,

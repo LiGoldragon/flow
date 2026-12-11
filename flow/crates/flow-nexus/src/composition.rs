@@ -6,7 +6,7 @@
 //! model call: every module the launch names is in the system prompt or the
 //! first USER message. The system prompt is the verified system text
 //! (spirit and intent), followed after a blank line by the launch's identity
-//! section (its Address, Flow ID state, native-binding state, predecessor
+//! section (its faculty, Flow ID state, native-binding state, predecessor
 //! and remembering). The first USER message is the verified USER text, the
 //! remembered flows' records, then the brief; a successor's message then
 //! holds its predecessor's handover and, after it, the requests its
@@ -27,9 +27,9 @@ use datom_codec::Datomizable;
 use protos::{Compactable, Protosizable};
 use sha2::{Digest, Sha256};
 use signal_flow::{
-    Address, Aspect, ComposedLaunch, CompositionRefusal, ContextRefusal, FirstPromptPayload,
-    HandoverFault, HarnessKind, LaunchProfile, LeaveOut, LeaveOutRefusal, Model, PromptPart,
-    Reading, SystemPrompt, TargetReceiptRequest,
+    ComposedLaunch, CompositionRefusal, ContextRefusal, Faculty, FirstPromptPayload, HandoverFault,
+    HarnessKind, LaunchProfile, LeaveOut, LeaveOutRefusal, PromptPart, Reading, SystemPrompt,
+    TargetReceiptRequest,
 };
 use std::collections::HashSet;
 use std::path::Path;
@@ -43,20 +43,22 @@ pub enum CompositionError {
     Context(ContextRefusal),
     #[error("the launch's leave-outs were refused: {0:?}")]
     LeaveOut(LeaveOutRefusal),
-    #[error("the Psyche core presentation prompt is unavailable: {0}")]
+    #[error(
+        "the presentation prompt of the faculties PresentationFaculties names is unavailable: {0}"
+    )]
     PresentationPromptUnavailable(String),
-    #[error("successor recovery could not be read for {predecessor:?} at {address:?}: {reason}")]
+    #[error("successor recovery could not be read for {predecessor:?} at {faculty:?}: {reason}")]
     RecoveryUnavailable {
-        address: Address,
+        faculty: Faculty,
         predecessor: signal_flow::FlowId,
         reason: String,
     },
     #[error(
-        "successor recovery predecessor does not match {expected_predecessor:?} at {address:?}"
+        "successor recovery predecessor does not match {expected_predecessor:?} at {faculty:?}"
     )]
     RecoveryPredecessorMismatch {
-        address: Address,
-        recorded_address: Address,
+        faculty: Faculty,
+        recorded_faculty: Faculty,
         expected_predecessor: signal_flow::FlowId,
         intent_predecessor: signal_flow::FlowId,
         recovery_predecessor: signal_flow::FlowId,
@@ -78,10 +80,10 @@ impl From<ContextRefusal> for CompositionError {
 /// refusals are bare positional in signal-flow 64, so each named field is
 /// written into the position the contract gives its role:
 ///
-/// - `RecoveryUnavailable.{ Address FlowId String }`: the launch's Address,
+/// - `RecoveryUnavailable.{ Faculty FlowId String }`: the launch's faculty,
 ///   its predecessor, the reader's own text.
-/// - `RecoveryPredecessorMismatch.{ Address Address FlowId FlowId FlowId }`:
-///   the launch's Address, the recorded Address, then the launch's, the
+/// - `RecoveryPredecessorMismatch.{ Faculty Faculty FlowId FlowId FlowId }`:
+///   the launch's faculty, the recorded faculty, then the launch's, the
 ///   recorded intent's and the recovery's predecessor.
 impl From<CompositionError> for crate::generated::operation::Failed_Data {
     fn from(error: CompositionError) -> Self {
@@ -96,26 +98,26 @@ impl From<CompositionError> for crate::generated::operation::Failed_Data {
                 Failed_Data::CompositionRefused(CompositionRefusal::PresentationUnavailable)
             }
             CompositionError::RecoveryUnavailable {
-                address,
+                faculty,
                 predecessor,
                 reason,
             } => Failed_Data::CompositionRefused(CompositionRefusal::RecoveryUnavailable(
                 signal_flow::RecoveryUnavailable_Data {
-                    address,
+                    faculty,
                     flow_id: predecessor,
                     string: reason,
                 },
             )),
             CompositionError::RecoveryPredecessorMismatch {
-                address,
-                recorded_address,
+                faculty,
+                recorded_faculty,
                 expected_predecessor,
                 intent_predecessor,
                 recovery_predecessor,
             } => Failed_Data::CompositionRefused(CompositionRefusal::RecoveryPredecessorMismatch(
                 signal_flow::RecoveryPredecessorMismatch_Data {
-                    first_address: address,
-                    second_address: recorded_address,
+                    first_faculty: faculty,
+                    second_faculty: recorded_faculty,
                     first_flow_id: expected_predecessor,
                     second_flow_id: intent_predecessor,
                     third_flow_id: recovery_predecessor,
@@ -138,6 +140,10 @@ impl From<CompositionError> for crate::generated::operation::Failed_Data {
 pub struct LaunchComposer {
     context: ContextComposer,
     presentation_prompt_option: Option<String>,
+    /// The faculties that receive the presentation prompt: the
+    /// `PresentationFaculties` setting of the configuration, empty until it
+    /// is given by [`OpensLaunchComposer::with_presentation_faculties`].
+    presentation_faculties: Vec<Faculty>,
     handover: Arc<dyn YieldsHandover>,
     successor_recovery: Arc<dyn ReadsSuccessorRecovery>,
 }
@@ -154,7 +160,7 @@ impl crate::context::ResolvesModule for LaunchComposer {
 }
 
 trait ComposesPresentationRole {
-    fn presentation_prompt(&self, address: &Address) -> Result<Option<String>, CompositionError>;
+    fn presentation_prompt(&self, faculty: &Faculty) -> Result<Option<String>, CompositionError>;
     fn compose_system_prompt<N: Profiled, O: ReadsVerifiedContext, P: SegmentListing>(
         &self,
         profile: N,
@@ -165,11 +171,8 @@ trait ComposesPresentationRole {
 }
 
 impl ComposesPresentationRole for LaunchComposer {
-    fn presentation_prompt(&self, address: &Address) -> Result<Option<String>, CompositionError> {
-        if address.aspect != Aspect::Psyche
-            || address.topic.0 != "core"
-            || address.model != Model::Fable
-        {
+    fn presentation_prompt(&self, faculty: &Faculty) -> Result<Option<String>, CompositionError> {
+        if !self.presentation_faculties.contains(faculty) {
             return Ok(None);
         }
         Ok(self
@@ -219,7 +222,7 @@ impl ComposesPresentationRole for LaunchComposer {
 pub trait ReadsSuccessorRecovery: std::fmt::Debug + Send + Sync {
     fn successor_intent(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<crate::generated::memory::SuccessorIntent>, crate::store::StoreError>;
     fn successor_recovery_text(
         &self,
@@ -245,7 +248,7 @@ impl Default for FixtureSuccessorRecovery {
 impl ReadsSuccessorRecovery for FixtureSuccessorRecovery {
     fn successor_intent(
         &self,
-        _address: &Address,
+        _faculty: &Faculty,
     ) -> Result<Option<crate::generated::memory::SuccessorIntent>, crate::store::StoreError> {
         Ok(self.intent.clone())
     }
@@ -266,6 +269,9 @@ pub trait OpensLaunchComposer {
         presentation_prompt_option: Option<String>,
         successor_recovery: Arc<dyn ReadsSuccessorRecovery>,
     ) -> Self;
+    /// The composer that gives its presentation prompt to the faculties
+    /// listed, the configuration's `PresentationFaculties`.
+    fn with_presentation_faculties(self, presentation_faculties: Vec<Faculty>) -> Self;
     /// The composer with another source of predecessors' handovers, in place
     /// of the files of [`HandoverFile`].
     fn with_handover_source(self, handover: Arc<dyn YieldsHandover>) -> Self;
@@ -279,6 +285,7 @@ impl OpensLaunchComposer for LaunchComposer {
         Self {
             context,
             presentation_prompt_option: None,
+            presentation_faculties: Vec::new(),
             handover: Arc::new(HandoverFile),
             successor_recovery,
         }
@@ -292,9 +299,15 @@ impl OpensLaunchComposer for LaunchComposer {
         Self {
             context,
             presentation_prompt_option,
+            presentation_faculties: Vec::new(),
             handover: Arc::new(HandoverFile),
             successor_recovery,
         }
+    }
+
+    fn with_presentation_faculties(mut self, presentation_faculties: Vec<Faculty>) -> Self {
+        self.presentation_faculties = presentation_faculties;
+        self
     }
 
     fn with_handover_source(mut self, handover: Arc<dyn YieldsHandover>) -> Self {
@@ -340,9 +353,9 @@ impl ReadsEmergencyPredecessor for LaunchComposer {
         };
         let Some(intent) = self
             .successor_recovery
-            .successor_intent(&profile.address)
+            .successor_intent(&profile.faculty)
             .map_err(|error| CompositionError::RecoveryUnavailable {
-                address: profile.address.clone(),
+                faculty: profile.faculty.clone(),
                 predecessor: predecessor.clone(),
                 reason: error.to_string(),
             })?
@@ -354,13 +367,13 @@ impl ReadsEmergencyPredecessor for LaunchComposer {
         else {
             return Ok(None);
         };
-        if intent.address != profile.address
+        if intent.faculty != profile.faculty
             || intent.predecessor.0 != predecessor.0
             || provenance.flow_id != *predecessor
         {
             return Err(CompositionError::RecoveryPredecessorMismatch {
-                address: profile.address.clone(),
-                recorded_address: intent.address,
+                faculty: profile.faculty.clone(),
+                recorded_faculty: intent.faculty,
                 expected_predecessor: predecessor.clone(),
                 intent_predecessor: signal_flow::FlowId(intent.predecessor.0),
                 recovery_predecessor: provenance.flow_id,
@@ -419,7 +432,7 @@ impl ReadsHandover for LaunchComposer {
         };
         match self
             .handover
-            .handover(&profile.address, predecessor, launch_root)
+            .handover(&profile.faculty, predecessor, launch_root)
         {
             Handover::Text(text) => Ok(Some(text)),
             Handover::Absent => {
@@ -430,7 +443,7 @@ impl ReadsHandover for LaunchComposer {
                             self.successor_recovery
                                 .successor_recovery_text()
                                 .map_err(|error| CompositionError::RecoveryUnavailable {
-                                    address: profile.address.clone(),
+                                    faculty: profile.faculty.clone(),
                                     predecessor: signal_flow::FlowId(predecessor.to_owned()),
                                     reason: error.to_string(),
                                 })?;
@@ -448,7 +461,7 @@ impl ReadsHandover for LaunchComposer {
     }
 }
 
-/// The launch's common identity section: the exact Address datom, a truthful
+/// The launch's common identity section: the faculty's name as a datom, a truthful
 /// Flow ID state, and a distinct native-binding state, followed by any
 /// predecessor or remembered-flow facts.
 pub trait RendersLaunchSection {
@@ -457,9 +470,9 @@ pub trait RendersLaunchSection {
 
 impl RendersLaunchSection for LaunchProfile {
     fn launch_section(&self, flow_id: Option<&str>) -> String {
-        let address = self.address.datomize(Vec::new()).protosize().compact();
+        let faculty = self.faculty.datomize(Vec::new()).protosize().compact();
         let mut section = format!(
-            "Metaflow: {address}\nModel: {}\nEffort: {}\nFlow ID: {}\nNative binding: pending\n",
+            "Metaflow: {faculty}\nModel: {}\nEffort: {}\nFlow ID: {}\nNative binding: pending\n",
             self.model_name.0,
             if self.effort.0.is_empty() {
                 "Default"
@@ -718,7 +731,7 @@ impl ComposesVerifiedContext for LaunchComposer {
             .cloned()
             .partition(|identity| identity.0.as_str().placed_in_system_prompt());
         let request = ContextRequest {
-            address: profile.address.clone(),
+            faculty: profile.faculty.clone(),
             harness_kind: input.harness_kind(),
             system_modules: signal_flow::SystemModules(system_modules),
             prompt_modules: signal_flow::PromptModules(prompt_modules),
@@ -726,7 +739,7 @@ impl ComposesVerifiedContext for LaunchComposer {
         };
         let composition = self.context.compose_flow_context(&request)?;
         let verified = VerifiedContext::verified(&request, composition)?;
-        if verified.address() != profile.address {
+        if verified.faculty() != profile.faculty {
             return Err(ContextRefusal::MetaflowMismatch.into());
         }
         Ok(verified)
@@ -738,12 +751,12 @@ impl ComposesVerifiedContext for LaunchComposer {
         input_1: O,
         input_2: P,
     ) -> Result<SystemPrompt, CompositionError> {
-        let presentation_prompt = self.presentation_prompt(&input_0.profile().address)?;
+        let presentation_prompt = self.presentation_prompt(&input_0.profile().faculty)?;
         Ok(self.compose_system_prompt(input_0, input_1, input_2, presentation_prompt.as_deref()))
     }
 }
 
-/// Carries the known Flow ID as a fact distinct from the Address and native
+/// Carries the known Flow ID as a fact distinct from the faculty and native
 /// binding. A launch whose harness has not yet bound retains `pending` for
 /// its native binding. Only the system prompt and its hash change.
 impl CarriesFlowId for ComposedLaunch {
@@ -835,7 +848,7 @@ impl ComposesLaunch for LaunchComposer {
         input_0: N,
         input_1: O,
     ) -> Result<ComposedLaunch, CompositionError> {
-        self.compose_in_root(input_0, input_1, HandoverRoot::Unread, &[])
+        self.compose_in_root(input_0, input_1, HandoverRoot::Unread)
     }
 }
 
@@ -873,7 +886,6 @@ impl ComposesCrystals for LaunchComposer {
             },
             defaults,
             HandoverRoot::Frozen(crystals),
-            &[],
         )
     }
 }
@@ -910,19 +922,11 @@ pub trait ComposesInRoot {
     /// has no first prompt and is given none. A simplified flow with no
     /// first message is given no handover either, and reads none, since the
     /// handover alone would create a context-only startup turn.
-    ///
-    /// `open_requests` are the requests delivered to the permaflow's flows
-    /// and still open, oldest first. They follow the handover as the last
-    /// piece of the message: one line naming the predecessor that left them
-    /// open, then one vector datom in the form each was delivered in, under
-    /// the id it was delivered with, so the same Result or Done answers it;
-    /// none places nothing, the line included.
     fn compose_in_root<N: Profiled, O: LeaveOutListing>(
         &self,
         input_0: N,
         input_1: O,
         launch_root: HandoverRoot<'_>,
-        open_requests: &[Reading],
     ) -> Result<ComposedLaunch, CompositionError>;
 }
 
@@ -932,7 +936,6 @@ impl ComposesInRoot for LaunchComposer {
         input_0: N,
         input_1: O,
         launch_root: HandoverRoot<'_>,
-        open_requests: &[Reading],
     ) -> Result<ComposedLaunch, CompositionError> {
         let harnessed = HarnessedProfile {
             remembered_flows: input_0.remembered_flows(),
@@ -972,12 +975,6 @@ impl ComposesInRoot for LaunchComposer {
                 Some(handover) => vec![brief].placed_last(handover).concat(),
                 None => brief,
             };
-            let brief = match open_requests.successor_text(&harnessed.launch_profile) {
-                Some(open) if !brief.is_empty() || recovery.is_some() => {
-                    vec![brief].placed_last(&open).concat()
-                }
-                _ => brief,
-            };
             let parts = if brief.is_empty() {
                 Vec::new()
             } else {
@@ -999,8 +996,7 @@ impl ComposesInRoot for LaunchComposer {
         // another, so the start is one model call.
         let system_prompt =
             self.launch_system_prompt(&harnessed, &verified, Vec::<String>::new())?;
-        // The handover follows the brief, and the open requests follow the
-        // handover, the last piece of the message.
+        // The handover follows the brief, the last piece of the message.
         // A Codex launch heading is not by itself a reason to open a turn.
         // Frozen crystals still reach an otherwise context-free Start whole.
         let mut pieces = if frozen_start
@@ -1017,9 +1013,6 @@ impl ComposesInRoot for LaunchComposer {
         {
             pieces = pieces.placed_last(handover);
         }
-        if let Some(open) = open_requests.successor_text(&harnessed.launch_profile) {
-            pieces = pieces.placed_last(&open);
-        }
         let body = pieces.concat();
         let parts = if frozen_start && body.is_empty() {
             Vec::new()
@@ -1032,29 +1025,6 @@ impl ComposesInRoot for LaunchComposer {
             &body,
             &parts,
             &leave_outs,
-        ))
-    }
-}
-
-/// What a successor's open requests become in its first prompt: the line
-/// naming the predecessor that left them open, directly followed by their
-/// vector datom. None when nothing is open or the launch names no
-/// predecessor.
-pub trait RendersOpenRequests {
-    fn successor_text(&self, profile: &LaunchProfile) -> Option<String>;
-}
-
-impl RendersOpenRequests for [Reading] {
-    fn successor_text(&self, profile: &LaunchProfile) -> Option<String> {
-        use crate::handover::FramesOpenRequests;
-        let predecessor = profile.flow_id_option.as_ref()?;
-        if self.is_empty() {
-            return None;
-        }
-        Some(format!(
-            "{}\n{}",
-            predecessor.open_requests_line(),
-            self.prompt_text()
         ))
     }
 }
@@ -1074,12 +1044,12 @@ impl RendersQueuedWork for [Reading] {
 }
 
 /// Everything a fresh wake knows of the flow it starts, all of it read from
-/// the meta configuration and the metaflow's last flow: its Address, its
+/// the meta configuration and the metaflow's last flow: its faculty, its
 /// Model's native model, the module identities and leave-outs the last launch
 /// named, the Herdr session its last flow ran in, and the queued work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FreshSeat {
-    pub address: Address,
+    pub faculty: Faculty,
     pub launch_request_id: String,
     pub model_name: String,
     pub effort: String,
@@ -1155,7 +1125,7 @@ impl ProfilesFreshSeat for FreshSeat {
             launch_request_id: signal_flow::LaunchRequestId(self.launch_request_id.clone()),
             system_modules: self.system_modules.clone(),
             prompt_modules: self.prompt_modules.clone(),
-            address: self.address.clone(),
+            faculty: self.faculty.clone(),
             model_name: signal_flow::ModelName(self.model_name.clone()),
             effort: signal_flow::Effort(self.effort.clone()),
             flow_id_option: None,
@@ -1180,8 +1150,8 @@ pub(crate) mod tests {
     use crate::context::FixtureComposer;
     use crate::handover::{Handover, YieldsHandover};
     use signal_flow::{
-        Address, Aspect, CompositionRefusal, ContextRefusal, HarnessKind, LaunchProfile, LeaveOut,
-        Model, Remembering,
+        CompositionRefusal, ContextRefusal, Faculty, HarnessKind, LaunchProfile, LeaveOut,
+        Remembering,
     };
     use std::path::Path;
     use std::sync::Arc;
@@ -1198,10 +1168,9 @@ pub(crate) mod tests {
                 signal_flow::ModuleIdentity("knowledge:main-flow:0".into()),
                 signal_flow::ModuleIdentity("knowledge:flow:0".into()),
             ]),
-            address: Address {
-                aspect: Aspect::Field,
-                topic: flow_ethos::Topic("flow".into()),
-                model: Model::Sol,
+            faculty: Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::Domain::System,
             },
             model_name: flow_ethos::ModelName("gpt-6-astra".into()),
             effort: signal_flow::Effort("medium".into()),
@@ -1330,6 +1299,10 @@ pub(crate) mod tests {
             prompt,
             std::sync::Arc::new(crate::composition::FixtureSuccessorRecovery::default()),
         )
+        .with_presentation_faculties(vec![Faculty {
+            role: flow_ethos::Role::Design,
+            domain: flow_ethos::Domain::System,
+        }])
     }
 
     /// The raw records of the flows a launch remembers are composed into its
@@ -1445,22 +1418,21 @@ pub(crate) mod tests {
 
     #[test]
     fn configured_presentation_prompt_preserves_exact_text_and_omits_blank_text() {
-        let address = Address {
-            aspect: Aspect::Psyche,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Fable,
+        let faculty = Faculty {
+            role: flow_ethos::Role::Design,
+            domain: flow_ethos::Domain::System,
         };
         let exact = "  Exact role line\nsecond line\n  ".to_owned();
         assert_eq!(
             fixture_composer_with_presentation(Some(exact.clone()))
-                .presentation_prompt(&address)
+                .presentation_prompt(&faculty)
                 .unwrap(),
             Some(exact)
         );
         for blank in [None, Some(String::new()), Some(" \n\t ".into())] {
             assert_eq!(
                 fixture_composer_with_presentation(blank)
-                    .presentation_prompt(&address)
+                    .presentation_prompt(&faculty)
                     .unwrap(),
                 None
             );
@@ -1468,24 +1440,36 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_absent_presentation_prompt_leaves_every_address_unchanged() {
+    fn a_faculty_not_listed_in_the_presentation_faculties_receives_no_presentation_prompt() {
+        let composer = fixture_composer_with_presentation(Some("Present.".into()));
+        assert_eq!(
+            composer
+                .presentation_prompt(&Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: flow_ethos::Domain::System,
+                })
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn an_absent_presentation_prompt_leaves_every_faculty_unchanged() {
         let composer = fixture_composer_with_presentation(None);
         assert_eq!(
             composer
-                .presentation_prompt(&Address {
-                    aspect: Aspect::Field,
-                    topic: flow_ethos::Topic("core".into()),
-                    model: Model::Astra,
+                .presentation_prompt(&Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: flow_ethos::Domain::System,
                 })
                 .unwrap(),
             None
         );
         assert_eq!(
             composer
-                .presentation_prompt(&Address {
-                    aspect: Aspect::Psyche,
-                    topic: flow_ethos::Topic("core".into()),
-                    model: Model::Fable,
+                .presentation_prompt(&Faculty {
+                    role: flow_ethos::Role::Design,
+                    domain: flow_ethos::Domain::System,
                 })
                 .unwrap(),
             None
@@ -1584,7 +1568,7 @@ pub(crate) mod tests {
                 .contains("<!-- module: spirit:core:0 -->\nSpirit body.\n")
         );
         assert!(system.0.ends_with(
-            "<!-- end-module: intent:flow:0 -->\n\nMetaflow: { Field flow Sol }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\nPredecessor: 1b8ac0\nRemembering: 836818\n"
+            "<!-- end-module: intent:flow:0 -->\n\nMetaflow: { Code System }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\nPredecessor: 1b8ac0\nRemembering: 836818\n"
         ));
         assert!(!system.0.contains("Knowledge body."));
         let body = &composed.first_prompt_payload.first_prompt_body;
@@ -1607,7 +1591,7 @@ pub(crate) mod tests {
         let carried = composed.carrying_flow_id("a1b2c3");
         let system = &carried.system_prompt.system_prompt_text;
         assert!(system.0.ends_with(
-            "<!-- end-module: intent:flow:0 -->\n\nMetaflow: { Field flow Sol }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: a1b2c3\nNative binding: pending\nPredecessor: 1b8ac0\nRemembering: 836818\n"
+            "<!-- end-module: intent:flow:0 -->\n\nMetaflow: { Code System }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: a1b2c3\nNative binding: pending\nPredecessor: 1b8ac0\nRemembering: 836818\n"
         ));
         assert_eq!(carried.first_prompt_payload, composed.first_prompt_payload);
         // A launch with no predecessor and no memory gains the section.
@@ -1628,7 +1612,7 @@ pub(crate) mod tests {
         assert!(
             bare.system_prompt
                 .system_prompt_text
-                .0.ends_with("<!-- end-module: intent:flow:0 -->\n\nMetaflow: { Field flow Sol }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: a1b2c3\nNative binding: pending\n")
+                .0.ends_with("<!-- end-module: intent:flow:0 -->\n\nMetaflow: { Code System }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: a1b2c3\nNative binding: pending\n")
         );
         assert!(!system.0.contains("This flow belongs to metaflow"));
     }
@@ -1697,35 +1681,27 @@ pub(crate) mod tests {
             "Carry the bounded task."
         )));
         assert!(composed.system_prompt.system_prompt_text.0.contains(
-            "Metaflow: { Field flow Sol }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
+            "Metaflow: { Code System }\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
         ));
         assert!(!body.0.contains("Role: Field Medium"));
         assert!(!body.0.contains('$'));
     }
 
     #[test]
-    fn both_harnesses_receive_the_exact_typed_address_datoms() {
-        for (aspect, aspect_name) in [
-            (Aspect::Psyche, "Psyche"),
-            (Aspect::Mind, "Mind"),
-            (Aspect::Field, "Field"),
+    fn both_harnesses_receive_the_exact_typed_faculty_datoms() {
+        for (role, role_name) in [
+            (flow_ethos::Role::Direction, "Direction"),
+            (flow_ethos::Role::Design, "Design"),
+            (flow_ethos::Role::Code, "Code"),
+            (flow_ethos::Role::Audit, "Audit"),
+            (flow_ethos::Role::Operation, "Operation"),
         ] {
-            for (model, model_name) in [
-                (Model::Fable, "Fable"),
-                (Model::Opus, "Opus"),
-                (Model::Sonnet, "Sonnet"),
-                (Model::Haiku, "Haiku"),
-                (Model::Astra, "Astra"),
-                (Model::Sol, "Sol"),
-                (Model::Luna, "Luna"),
-                (Model::Terra, "Terra"),
-            ] {
+            for (domain, domain_name) in [(flow_ethos::Domain::System, "System")] {
                 for harness_kind in [HarnessKind::Claude, HarnessKind::Codex] {
                     let mut profile = fixture_profile();
-                    profile.address = Address {
-                        aspect: aspect.clone(),
-                        topic: flow_ethos::Topic("coreTopic".into()),
-                        model: model.clone(),
+                    profile.faculty = Faculty {
+                        role: role.clone(),
+                        domain: domain.clone(),
                     };
                     let composed = fixture_composer()
                         .compose(
@@ -1740,7 +1716,7 @@ pub(crate) mod tests {
                         )
                         .unwrap();
                     let identity = format!(
-                        "Metaflow: {{ {aspect_name} coreTopic {model_name} }}\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
+                        "Metaflow: {{ {role_name} {domain_name} }}\nModel: gpt-6-astra\nEffort: medium\nFlow ID: pending\nNative binding: pending\n"
                     );
                     assert!(
                         composed
@@ -2036,7 +2012,7 @@ pub(crate) mod tests {
     #[test]
     fn native_queue_text_is_one_vector_of_readings() {
         use super::RendersQueuedWork;
-        use crate::message_projection::{NameDirectory, ProjectsReading};
+        use crate::message_projection::ProjectsReading;
         use signal_flow::{QueueEntry, Request, SentBy};
         let order = QueueEntry {
             delivery_id: flow_ethos::DeliveryId(1),
@@ -2046,7 +2022,7 @@ pub(crate) mod tests {
             message: signal_flow::Message::Soft(Request::Order("investigate".into())),
         };
         assert_eq!(
-            [order.reading(&NameDirectory(Vec::new()))].prompt_text(),
+            [order.reading()].prompt_text(),
             "[ Order.{ Flow test investigate } ]"
         );
     }
@@ -2303,7 +2279,7 @@ pub(crate) mod tests {
         value: Handover,
     }
     impl YieldsHandover for RecoveryHandoverFixture {
-        fn handover(&self, _address: &Address, _predecessor: &str, _root: &Path) -> Handover {
+        fn handover(&self, _faculty: &Faculty, _predecessor: &str, _root: &Path) -> Handover {
             self.value.clone()
         }
     }
@@ -2316,7 +2292,7 @@ pub(crate) mod tests {
         let mut composer = fixture_composer();
         composer.successor_recovery = Arc::new(FixtureSuccessorRecovery {
             intent: Some(crate::generated::memory::SuccessorIntent {
-                address: profile.address.clone(),
+                faculty: profile.faculty.clone(),
                 predecessor: crate::generated::memory::Predecessor(
                     profile.flow_id_option.as_ref().unwrap().0.clone(),
                 ),
@@ -2338,17 +2314,6 @@ pub(crate) mod tests {
 
     #[test]
     fn both_composers_render_configured_emergency_recovery_with_or_without_path_and_brief() {
-        use crate::message_projection::{NameDirectory, ProjectsReading};
-        let open_requests = [signal_flow::QueueEntry {
-            delivery_id: flow_ethos::DeliveryId(101),
-            request_id: flow_ethos::RequestId("open".into()),
-            sent_by: signal_flow::SentBy::Flow,
-            delivery: flow_ethos::Delivery::Queue,
-            message: signal_flow::Message::Soft(signal_flow::Request::Order(
-                "Continue the open request.".into(),
-            )),
-        }
-        .reading(&NameDirectory(Vec::new()))];
         for kind in [
             signal_flow::FlowKind::Regular,
             signal_flow::FlowKind::Simplified,
@@ -2379,16 +2344,10 @@ pub(crate) mod tests {
                                     },
                                     Vec::<LeaveOut>::new(),
                                     HandoverRoot::At(Path::new("/fixture")),
-                                    &open_requests,
                                 )
                                 .unwrap();
                             let body = composed.first_prompt_payload.first_prompt_body.0;
                             assert!(body.contains(text), "{body}");
-                            assert!(
-                                body.find(text).unwrap()
-                                    < body.find("Continue the open request.").unwrap(),
-                                "{body}"
-                            );
                             assert!(body.contains("EmergencyRefreshWithoutHandover"), "{body}");
                             assert!(body.contains("1b8ac0"), "{body}");
                             assert_eq!(
@@ -2419,7 +2378,7 @@ pub(crate) mod tests {
             let mut source = FixtureSuccessorRecovery {
                 intent: composer
                     .successor_recovery
-                    .successor_intent(&profile.address)
+                    .successor_intent(&profile.faculty)
                     .unwrap(),
                 text: meta_signal_flow::SuccessorRecoveryText("Configured recovery.".into()),
             };
@@ -2435,7 +2394,6 @@ pub(crate) mod tests {
                     },
                     Vec::<LeaveOut>::new(),
                     HandoverRoot::At(Path::new("/fixture")),
-                    &[],
                 )
                 .unwrap();
             assert!(
@@ -2458,7 +2416,6 @@ pub(crate) mod tests {
                 },
                 Vec::<LeaveOut>::new(),
                 HandoverRoot::At(Path::new("/fixture")),
-                &[],
             )
             .unwrap();
         assert!(
@@ -2486,11 +2443,10 @@ pub(crate) mod tests {
         assert!(composer.emergency_predecessor(&fresh).unwrap().is_none());
     }
 
-    fn recovery_address(topic: &str) -> Address {
-        Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic(topic.into()),
-            model: Model::Sol,
+    fn recovery_faculty(role: flow_ethos::Role) -> Faculty {
+        Faculty {
+            role,
+            domain: flow_ethos::Domain::System,
         }
     }
 
@@ -2503,16 +2459,16 @@ pub(crate) mod tests {
         use datom_codec::Datomizable;
         use protos::{Compactable, Protosizable};
         let mismatch = CompositionError::RecoveryPredecessorMismatch {
-            address: recovery_address("launchAddress"),
-            recorded_address: recovery_address("recordedAddress"),
+            faculty: recovery_faculty(flow_ethos::Role::Code),
+            recorded_faculty: recovery_faculty(flow_ethos::Role::Design),
             expected_predecessor: signal_flow::FlowId("expect".into()),
             intent_predecessor: signal_flow::FlowId("intent".into()),
             recovery_predecessor: signal_flow::FlowId("recovr".into()),
         };
         let expected = CompositionRefusal::RecoveryPredecessorMismatch(
             signal_flow::RecoveryPredecessorMismatch_Data {
-                first_address: recovery_address("launchAddress"),
-                second_address: recovery_address("recordedAddress"),
+                first_faculty: recovery_faculty(flow_ethos::Role::Code),
+                second_faculty: recovery_faculty(flow_ethos::Role::Design),
                 first_flow_id: signal_flow::FlowId("expect".into()),
                 second_flow_id: signal_flow::FlowId("intent".into()),
                 third_flow_id: signal_flow::FlowId("recovr".into()),
@@ -2523,29 +2479,23 @@ pub(crate) mod tests {
             Failed_Data::CompositionRefused(expected.clone())
         );
         let text = expected.datomize(Vec::new()).protosize().compact();
-        let positions: Vec<usize> = [
-            "launchAddress",
-            "recordedAddress",
-            "expect",
-            "intent",
-            "recovr",
-        ]
-        .iter()
-        .map(|value| {
-            text.find(value)
-                .unwrap_or_else(|| panic!("{value} in {text}"))
-        })
-        .collect();
+        let positions: Vec<usize> = ["Code", "Design", "expect", "intent", "recovr"]
+            .iter()
+            .map(|value| {
+                text.find(value)
+                    .unwrap_or_else(|| panic!("{value} in {text}"))
+            })
+            .collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "{text}");
 
         let unavailable = CompositionError::RecoveryUnavailable {
-            address: recovery_address("launchAddress"),
+            faculty: recovery_faculty(flow_ethos::Role::Code),
             predecessor: signal_flow::FlowId("predec".into()),
             reason: "the intent read failed".into(),
         };
         let expected =
             CompositionRefusal::RecoveryUnavailable(signal_flow::RecoveryUnavailable_Data {
-                address: recovery_address("launchAddress"),
+                faculty: recovery_faculty(flow_ethos::Role::Code),
                 flow_id: signal_flow::FlowId("predec".into()),
                 string: "the intent read failed".into(),
             });
@@ -2554,7 +2504,7 @@ pub(crate) mod tests {
             Failed_Data::CompositionRefused(expected.clone())
         );
         let text = expected.datomize(Vec::new()).protosize().compact();
-        let positions: Vec<usize> = ["launchAddress", "predec", "the intent read failed"]
+        let positions: Vec<usize> = ["Code", "predec", "the intent read failed"]
             .iter()
             .map(|value| {
                 text.find(value)
@@ -2566,13 +2516,13 @@ pub(crate) mod tests {
 
     fn emergency_intent(
         profile: &LaunchProfile,
-        recorded_address: Address,
+        recorded_faculty: Faculty,
         intent_predecessor: &str,
         recovery_predecessor: &str,
         path: Option<signal_flow::TranscriptPath>,
     ) -> crate::generated::memory::SuccessorIntent {
         crate::generated::memory::SuccessorIntent {
-            address: recorded_address,
+            faculty: recorded_faculty,
             predecessor: crate::generated::memory::Predecessor(intent_predecessor.into()),
             succession_cause:
                 crate::generated::memory::SuccessionCause::EmergencyRefreshWithoutHandover(
@@ -2607,7 +2557,6 @@ pub(crate) mod tests {
             },
             Vec::<LeaveOut>::new(),
             HandoverRoot::At(Path::new("/fixture")),
-            &[],
         )
     }
 
@@ -2620,7 +2569,7 @@ pub(crate) mod tests {
         composer.with_handover_source(Arc::new(RecoveryHandoverFixture { value: handover }))
     }
 
-    /// Gap 1. Each identity guard refuses alone: a recorded Address, an
+    /// Gap 1. Each identity guard refuses alone: a recorded faculty, an
     /// intent predecessor or an emergency predecessor other than the
     /// launch's, the other two matching, refuses the composition with every
     /// typed field, through the regular composition and the simplified one
@@ -2629,15 +2578,15 @@ pub(crate) mod tests {
     fn each_recovery_identity_guard_refuses_alone_with_every_typed_field() {
         let profile = fixture_profile();
         let launched = profile.flow_id_option.clone().unwrap().0;
-        let elsewhere = recovery_address("recordedElsewhere");
-        for (recorded_address, intent_predecessor, recovery_predecessor) in [
+        let elsewhere = recovery_faculty(flow_ethos::Role::Audit);
+        for (recorded_faculty, intent_predecessor, recovery_predecessor) in [
             (elsewhere.clone(), launched.as_str(), launched.as_str()),
-            (profile.address.clone(), "intent", launched.as_str()),
-            (profile.address.clone(), launched.as_str(), "recovr"),
+            (profile.faculty.clone(), "intent", launched.as_str()),
+            (profile.faculty.clone(), launched.as_str(), "recovr"),
         ] {
             let expected = CompositionError::RecoveryPredecessorMismatch {
-                address: profile.address.clone(),
-                recorded_address: recorded_address.clone(),
+                faculty: profile.faculty.clone(),
+                recorded_faculty: recorded_faculty.clone(),
                 expected_predecessor: signal_flow::FlowId(launched.clone()),
                 intent_predecessor: signal_flow::FlowId(intent_predecessor.into()),
                 recovery_predecessor: signal_flow::FlowId(recovery_predecessor.into()),
@@ -2647,7 +2596,7 @@ pub(crate) mod tests {
                     Arc::new(FixtureSuccessorRecovery {
                         intent: Some(emergency_intent(
                             &profile,
-                            recorded_address.clone(),
+                            recorded_faculty.clone(),
                             intent_predecessor,
                             recovery_predecessor,
                             None,
@@ -2659,7 +2608,7 @@ pub(crate) mod tests {
                 assert_eq!(
                     composed_with(&composer, launch).unwrap_err(),
                     expected,
-                    "{recorded_address:?} {intent_predecessor} {recovery_predecessor}"
+                    "{recorded_faculty:?} {intent_predecessor} {recovery_predecessor}"
                 );
             }
         }
@@ -2671,7 +2620,7 @@ pub(crate) mod tests {
     impl super::ReadsSuccessorRecovery for UnreadableSuccessorIntent {
         fn successor_intent(
             &self,
-            _address: &Address,
+            _faculty: &Faculty,
         ) -> Result<Option<crate::generated::memory::SuccessorIntent>, crate::store::StoreError>
         {
             Err(crate::store::StoreError::StateInvariant)
@@ -2692,7 +2641,7 @@ pub(crate) mod tests {
     impl super::ReadsSuccessorRecovery for UnreadableRecoveryText {
         fn successor_intent(
             &self,
-            _address: &Address,
+            _faculty: &Faculty,
         ) -> Result<Option<crate::generated::memory::SuccessorIntent>, crate::store::StoreError>
         {
             Ok(Some(self.0.clone()))
@@ -2705,7 +2654,7 @@ pub(crate) mod tests {
     }
 
     /// Gap 2. Each recovery read that fails refuses the composition
-    /// RecoveryUnavailable with the launch's Address, its predecessor and
+    /// RecoveryUnavailable with the launch's faculty, its predecessor and
     /// the reader's own text, through both compositions; a handover the
     /// source cannot read stays HandoverUnreadable, and a real handover is
     /// taken without the recovery text being read.
@@ -2715,7 +2664,7 @@ pub(crate) mod tests {
         let launched = profile.flow_id_option.clone().unwrap();
         let intent = emergency_intent(
             &profile,
-            profile.address.clone(),
+            profile.faculty.clone(),
             &launched.0,
             &launched.0,
             None,
@@ -2738,7 +2687,7 @@ pub(crate) mod tests {
                 assert_eq!(
                     composed_with(&composer, launch).unwrap_err(),
                     CompositionError::RecoveryUnavailable {
-                        address: profile.address.clone(),
+                        faculty: profile.faculty.clone(),
                         predecessor: launched.clone(),
                         reason: reason.clone(),
                     }
@@ -2794,7 +2743,7 @@ pub(crate) mod tests {
         ] {
             let intent = emergency_intent(
                 &profile,
-                profile.address.clone(),
+                profile.faculty.clone(),
                 &launched,
                 &launched,
                 path.clone(),

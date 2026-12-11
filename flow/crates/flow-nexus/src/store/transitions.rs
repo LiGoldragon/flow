@@ -117,7 +117,7 @@ impl FoldsTransitions for FlowStore {
                     Some(flow) => TransitionWrite::Appended(flow),
                     None => TransitionWrite::Opened(Flow {
                         flow_id: flow_id.clone(),
-                        address: caused.seat.address.clone(),
+                        faculty: caused.seat.faculty.clone(),
                         transition_vector: Vec::new(),
                     }),
                 },
@@ -134,7 +134,7 @@ impl FoldsTransitions for FlowStore {
                 }
                 continue;
             };
-            flow.address = caused.seat.address.clone();
+            flow.faculty = caused.seat.faculty.clone();
             flow.transition_vector.push(Transition {
                 state,
                 cause: caused.cause.clone(),

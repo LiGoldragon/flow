@@ -13,6 +13,8 @@ use crate::generated::overriding::RemembersOverrides;
 use crate::generated::transitions::{AskedFlow, RecordsTransitions};
 use crate::store::RecordsLaunchOutcome;
 use crate::store::down::{DownPhase, ImplicitStartAdmission, RecordsDown};
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
+use crate::store::faculty_fixture::ReadsFixtureWord as _;
 use crate::store::handover::HoldsHandovers;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::SleepsMetaflows;
@@ -21,13 +23,13 @@ use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::store::{
     ManagesMetaflowState, ReadsFlowMemory, ReadsFlowRows, ReadsLaunchAttempt, RegistersFlowIdentity,
 };
-use crate::taking_down::ControlsDownAddresses;
+use crate::taking_down::ControlsDownFaculties;
 use crate::test_faults::{InjectsCrashes, RefusedWrite};
 use crate::waking::SleepsAndWakesSeats;
 use flow_ethos::Delivery;
 use signal_flow::{
-    Address, Aspect, Body, Current_Data, Description, Input, Message, Model, Output,
-    PrivateSendResponse, Request, Section, SentBy, StartRejection, Title,
+    Body, Current_Data, Description, Faculty, Input, Message, Model, Output, PrivateSendResponse,
+    Request, Section, SentBy, StartRejection, Title,
 };
 use std::process::Command;
 
@@ -50,18 +52,14 @@ fn native_effects(world: &FreshWorld) -> Vec<String> {
         .collect()
 }
 
-fn current(fixture: &NexusFixture, address: &Address) -> Current_Data {
-    match fixture
-        .nexus
-        .dispatch(Input::Current(signal_flow::Target::Addressed(
-            address.clone(),
-        ))) {
+fn current(fixture: &NexusFixture, address: &Faculty) -> Current_Data {
+    match fixture.nexus.dispatch(Input::Current(address.clone())) {
         Output::Current(state) => state,
         answer => panic!("current {address:?}: {answer:?}"),
     }
 }
 
-fn release(fixture: &NexusFixture, at: &Address) {
+fn release(fixture: &NexusFixture, at: &Faculty) {
     use meta_signal_flow as meta;
     assert_eq!(
         fixture
@@ -77,9 +75,9 @@ fn release(fixture: &NexusFixture, at: &Address) {
     );
 }
 
-fn keep(fixture: &NexusFixture, at: &Address, title: &str, body: &str) {
+fn keep(fixture: &NexusFixture, at: &Faculty, title: &str, body: &str) {
     let answer = fixture.nexus.dispatch(Input::Keep(signal_flow::Keep_Data {
-        address: at.clone(),
+        faculty: at.clone(),
         section: Section {
             title: Title(title.into()),
             description: Description("description".into()),
@@ -89,7 +87,7 @@ fn keep(fixture: &NexusFixture, at: &Address, title: &str, body: &str) {
     assert!(matches!(answer, Output::Kept(_)), "{answer:?}");
 }
 
-fn down_keeps_no_send(fixture: &NexusFixture, at: &Address) {
+fn down_keeps_no_send(fixture: &NexusFixture, at: &Faculty) {
     let before_deliveries = fixture
         .nexus
         .store
@@ -212,6 +210,7 @@ fn implicit_start_refusal_releases_marker_and_projects_admitted_queue() {
 
     let fixture = NexusFixture::new();
     let at = address(Model::Sol);
+    super::waking::declare_maintained(&fixture, at.clone(), Model::Sol);
     fixture
         .nexus
         .store
@@ -325,7 +324,7 @@ fn implicit_start_success_delivers_the_original_admitted_queue() {
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain_without_prompt(&fixture, at.clone());
+    maintain_without_prompt(&fixture, at.clone(), Model::Sol);
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
         flow_ethos::State::Asleep,
@@ -399,7 +398,7 @@ fn live_target_without_exact_birth_refuses_before_native_close() {
     node.session_id = signal_flow::SessionId("native-session-without-birth".into());
     fixture.nexus.store.register_flow(node).unwrap();
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-        address: at.clone(),
+        faculty: at.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId("live-missing-birth".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -422,7 +421,7 @@ fn asleep_legacy_address_with_live_bound_process_refuses_start() {
     let world = fixture.restart_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let Current_Data::Awake(old) = current(&fixture, &at) else {
         panic!("old seat active")
     };
@@ -433,7 +432,7 @@ fn asleep_legacy_address_with_live_bound_process_refuses_start() {
     assert!(matches!(
         fixture.nexus.store.bind_metaflow(
             signal_flow::Bind_Data {
-                address: at.clone(),
+                faculty: at.clone(),
                 process: process.clone(),
             },
             None,
@@ -443,7 +442,7 @@ fn asleep_legacy_address_with_live_bound_process_refuses_start() {
     let before = native_effects(&world.fresh);
     assert_eq!(
         fixture.nexus.dispatch(Input::Start(at.clone())),
-        Output::StartRejected(StartRejection::AddressAwake)
+        Output::StartRejected(StartRejection::FacultyAwake)
     );
     assert_eq!(
         fixture.nexus.store.bound_process(&at).unwrap(),
@@ -466,7 +465,7 @@ fn asleep_rebound_birth_missing_from_roster_still_blocks_start_and_take_down() {
     let world = fixture.restart_world(false);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let child = MarkedProcess::spawn("sleep", &["60"], "w1:p3");
     let process = crate::store::FlowStore::process_identity_for_pid(child.0.id()).unwrap();
     let birth = born_at_route(&fixture, process.clone());
@@ -490,7 +489,7 @@ fn asleep_rebound_birth_missing_from_roster_still_blocks_start_and_take_down() {
     let before = native_effects(&world.fresh);
     assert_eq!(
         fixture.nexus.dispatch(Input::Start(at.clone())),
-        Output::StartRejected(StartRejection::AddressAwake)
+        Output::StartRejected(StartRejection::FacultyAwake)
     );
     assert_eq!(
         fixture.nexus.dispatch(Input::TakeDown(at.clone())),
@@ -518,7 +517,7 @@ fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crysta
     let world = fixture.restart_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let Current_Data::Awake(old) = current(&fixture, &at) else {
         panic!("old seat active")
     };
@@ -542,7 +541,7 @@ fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crysta
         "should not be seen by the next seat",
     );
     let drop = fixture.nexus.dispatch(Input::Drop(signal_flow::Drop_Data {
-        address: at.clone(),
+        faculty: at.clone(),
         title: Title("Dropped".into()),
     }));
     assert!(matches!(drop, Output::Dropped(_)), "{drop:?}");
@@ -599,12 +598,12 @@ fn take_down_ends_the_exact_old_seat_once_and_only_address_start_uses_its_crysta
     down_keeps_no_send(&fixture, &at);
 
     let mut profile = seat(
-        Aspect::Mind,
+        "Mind",
         Model::Sol,
         "claude-fixture",
         "implicit-lift-refused",
     );
-    profile.address = at.clone();
+    profile.faculty = at.clone();
     assert_eq!(
         fixture.nexus.dispatch(Input::StartProfile(profile)),
         Output::StartRejected(StartRejection::StartRequired)
@@ -663,7 +662,7 @@ fn refused_flow_ended_after_close_retries_without_a_second_native_close() {
     let world = fixture.restart_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
 
     let before = native_effects(&world.fresh);
     fixture
@@ -721,7 +720,7 @@ fn start_with_prompt_modules_and_no_brief_submits_one_native_user_turn() {
         let mut fixture = NexusFixture::new();
         let world = fixture.fresh_claude_world();
         let at = address(Model::Sol);
-        maintain(&fixture, at.clone());
+        maintain(&fixture, at.clone(), Model::Sol);
         if explicitly_down {
             assert_eq!(
                 fixture.nexus.dispatch(Input::TakeDown(at.clone())),
@@ -745,7 +744,7 @@ fn start_with_prompt_modules_and_no_brief_submits_one_native_user_turn() {
         );
         assert_eq!(
             fixture.nexus.dispatch(Input::Start(at.clone())),
-            Output::StartRejected(StartRejection::AddressAwake)
+            Output::StartRejected(StartRejection::FacultyAwake)
         );
         assert_eq!(world.claude_starts(), 1);
         let turns = world.user_turns(&fixture);
@@ -763,7 +762,7 @@ fn start_address_from_no_crystals_confirms_without_native_prompt() {
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain_without_prompt(&fixture, at.clone());
+    maintain_without_prompt(&fixture, at.clone(), Model::Sol);
     assert_eq!(
         fixture.nexus.dispatch(Input::TakeDown(at.clone())),
         Output::TakenDown(at.clone())
@@ -823,7 +822,7 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
     use crate::event_wait::AwaitsDirectory;
     use crate::fixture_executable::{FixtureExecutable, InstallsScript};
     use crate::generated::memory::{SeatActivity, SeatStanding};
-    use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome, Target};
+    use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome};
     use crate::herdr::{PanePresence, ReadsHerdrPanes};
     use crate::reporting::RecordsReports;
     use crate::restarting::FencesSeatEvents;
@@ -843,12 +842,11 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
     let world = fixture.restart_world(true);
     settle_original_launch(&fixture, &world);
     let a = address(Model::Sol);
-    maintain(&fixture, a.clone());
+    maintain(&fixture, a.clone(), Model::Sol);
     let Current_Data::Awake(old) = current(&fixture, &a) else {
         panic!("original seat active")
     };
-    let mut b = address(Model::Sol);
-    b.topic = flow_ethos::Topic("otherTakeDownTarget".into());
+    let b = "otherTakeDownTargetMindSol".fixture_faculty();
     let nexus = &fixture.nexus;
     let store = &nexus.store;
     let pid = fs::read_to_string(world.fresh.state.join("old-pid"))
@@ -883,7 +881,7 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
         )
         .unwrap();
     store.seed_metaflow(flow_ethos::Metaflow {
-        address: b.clone(),
+        faculty: b.clone(),
         state: flow_ethos::State::Awake(other.flow_id),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -915,20 +913,20 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
             .unwrap()
             .delivery_snapshot_vector
             .into_iter()
-            .filter(|delivery| delivery.address == a)
+            .filter(|delivery| delivery.faculty == a)
             .collect::<Vec<_>>()
     };
     let before_a_deliveries = a_deliveries();
     let native_before = native_effects(&world.fresh);
-    let request = |at: &Address, text: &str| SendRequest {
-        address: at.clone(),
+    let request = |at: &Faculty, text: &str| SendRequest {
+        faculty: at.clone(),
         sendable_message: SendableMessage::Soft(SendableRequest::Question(text.into())),
     };
-    let call = |at: &Address, key: &str| {
+    let call = |at: &Faculty, key: &str| {
         let mut call = tool_call("take-down-fixture-tool-thread", key, "tool question");
         call.arguments = Arguments(
             serde_json::json!({
-                "target": {"aspect":"Mind", "topic":at.topic.0, "model":"Sol"},
+                "faculty": {"role": "Code", "domain": at.fixture_word()},
                 "kind":"Question", "body":"while A is closing",
             })
             .to_string(),
@@ -1052,7 +1050,7 @@ fn take_down_with_session_end(interleave: CloseInterleave) {
         (a_ordinary, a_tool, b_ordinary, b_tool, taken)
     });
     assert_eq!(a_ordinary, PrivateSendResponse::Down(a.clone()));
-    assert_eq!(a_tool, SendOutcome::Down(Target(a.clone())));
+    assert_eq!(a_tool, SendOutcome::Down(a.clone()));
     let PrivateSendResponse::SendAccepted(ordinary) = b_ordinary else {
         panic!("unrelated ordinary Send: {b_ordinary:?}");
     };
@@ -1109,7 +1107,7 @@ fn sterile_dry_start_receives_one_private_handover_as_its_first_native_prompt() 
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain_without_prompt(&fixture, at.clone());
+    maintain_without_prompt(&fixture, at.clone(), Model::Sol);
     let result = fixture.nexus.dispatch(Input::Start(at.clone()));
     let Output::StartedDry(started) = result else {
         panic!("sterile B did not start dry: {result:?}; {}", world.calls());
@@ -1178,7 +1176,7 @@ fn sterile_dry_start_receives_one_private_handover_as_its_first_native_prompt() 
         panic!("expected only the handover admission: {observation:?}");
     };
     assert_eq!(delivered.request_id, admitted.request_id);
-    assert_eq!(delivered.address, at);
+    assert_eq!(delivered.faculty, at);
     let signal_flow::DeliveryState::Delivered(receipt) = &delivered.delivery_state else {
         panic!("no native receipt for the handover: {delivered:?}");
     };
@@ -1212,9 +1210,9 @@ fn handover_file(text: &[u8]) -> (tempfile::TempDir, String) {
     (directory, path)
 }
 
-fn start_with_handover(at: &Address, path: &str) -> Input {
+fn start_with_handover(at: &Faculty, path: &str) -> Input {
     Input::StartWithHandover(signal_flow::StartWithHandover_Data {
-        address: at.clone(),
+        faculty: at.clone(),
         handover_path: signal_flow::HandoverPath(path.into()),
     })
 }
@@ -1226,7 +1224,7 @@ fn a_start_with_handover_puts_the_file_text_in_the_first_prompt_in_place_of_the_
     let world = fixture.restart_world(true);
     settle_original_launch(&fixture, &world);
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let Current_Data::Awake(old) = current(&fixture, &at) else {
         panic!("old seat active")
     };
@@ -1282,7 +1280,7 @@ fn a_start_with_handover_of_a_never_started_address_puts_the_file_text_last_in_i
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let text = "the file text alone";
     let (_directory, path) = handover_file(text.as_bytes());
     let answer = fixture.nexus.dispatch(start_with_handover(&at, &path));
@@ -1313,7 +1311,7 @@ fn a_plain_start_places_no_file_text_and_follows_a_refused_start_with_handover()
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let refused = fixture
         .nexus
         .dispatch(start_with_handover(&at, "/nonexistent/handover.md"));
@@ -1339,7 +1337,7 @@ fn a_start_with_handover_refuses_each_unusable_file_and_starts_nothing() {
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let unstarted = current(&fixture, &at);
     let (directory, _) = handover_file(b"unused");
     let empty = directory.path().join("empty.md");

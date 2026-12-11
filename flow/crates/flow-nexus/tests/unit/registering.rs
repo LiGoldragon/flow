@@ -9,8 +9,9 @@ use super::{
     NexusFixture, configure_existing_binding_model, existing_binding, write_native_identity_claim,
 };
 use crate::registering::ObservesRegistration;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use meta_signal_flow::Session;
-use signal_flow::{Address, Aspect, HarnessKind, Model};
+use signal_flow::{Faculty, HarnessKind};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -137,7 +138,7 @@ fn one_herdr_session(fixture: &NexusFixture) {
 
 /// A Mind Sol thread of `harness` running `session`, claimed under FLOW.
 struct Thread {
-    address: Address,
+    address: Faculty,
     session: Session,
     harness: HarnessKind,
 }
@@ -162,12 +163,10 @@ impl Thread {
             )
             .unwrap();
         }
+        let address = "registerSeatMindSol".fixture_faculty();
+        super::waking::declare_maintained(fixture, address.clone(), signal_flow::Model::Sol);
         Self {
-            address: Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("registerSeat".into()),
-                model: Model::Sol,
-            },
+            address,
             session: Session(session.into()),
             harness,
         }
@@ -218,11 +217,7 @@ fn a_claude_pane_labelled_unlike_the_title_registers_and_a_pane_labelled_as_the_
     let log = herdr_shows(
         &fixture,
         &[
-            claude_pane(
-                "w1:p1",
-                OTHER_SESSION,
-                Some("{ Mind registerSeat Sol a1b2c3 }"),
-            ),
+            claude_pane("w1:p1", OTHER_SESSION, Some("{ Code RegisterSeatMindSol }")),
             claude_pane("w1:p2", CLAUDE_SESSION, Some("Design Ethos One")),
         ],
     );
@@ -244,11 +239,8 @@ fn a_codex_pane_with_no_label_registers() {
 fn a_codex_pane_labelled_unlike_the_title_registers_and_a_pane_labelled_as_the_title_does_not() {
     let fixture = NexusFixture::new();
     let thread = Thread::of(&fixture, HarnessKind::Codex, CODEX_SESSION);
-    let (decoy, _decoy_tui) = codex_pane(
-        "w1:p1",
-        OTHER_SESSION,
-        Some("{ Mind registerSeat Sol a1b2c3 }"),
-    );
+    let (decoy, _decoy_tui) =
+        codex_pane("w1:p1", OTHER_SESSION, Some("{ Code RegisterSeatMindSol }"));
     let (exact, _tui) = codex_pane("w1:p2", CODEX_SESSION, Some("Design Nexus One"));
     let log = herdr_shows(&fixture, &[decoy, exact]);
     assert_eq!(pane_of(thread.registers(&fixture)), "w1:p2");
@@ -264,7 +256,7 @@ fn a_session_that_no_pane_runs_is_refused_for_claude_and_for_codex() {
         &[claude_pane(
             "w1:p1",
             OTHER_SESSION,
-            Some("{ Mind registerSeat Sol a1b2c3 }"),
+            Some("{ Code RegisterSeatMindSol }"),
         )],
     );
     assert_eq!(
@@ -274,11 +266,7 @@ fn a_session_that_no_pane_runs_is_refused_for_claude_and_for_codex() {
 
     let fixture = NexusFixture::new();
     let thread = Thread::of(&fixture, HarnessKind::Codex, CODEX_SESSION);
-    let (pane, _tui) = codex_pane(
-        "w1:p1",
-        OTHER_SESSION,
-        Some("{ Mind registerSeat Sol a1b2c3 }"),
-    );
+    let (pane, _tui) = codex_pane("w1:p1", OTHER_SESSION, Some("{ Code RegisterSeatMindSol }"));
     herdr_shows(&fixture, &[pane]);
     assert_eq!(
         thread.registers(&fixture).err().as_deref(),
@@ -296,7 +284,7 @@ fn a_session_that_two_panes_run_is_refused_for_claude_and_for_codex() {
             claude_pane(
                 "w1:p1",
                 CLAUDE_SESSION,
-                Some("{ Mind registerSeat Sol a1b2c3 }"),
+                Some("{ Code RegisterSeatMindSol }"),
             ),
             claude_pane("w1:p2", CLAUDE_SESSION, None),
         ],
@@ -335,4 +323,33 @@ fn a_session_that_two_herdr_sessions_run_is_refused() {
         thread.registers(&fixture).err().as_deref(),
         Some("the native session runs in more than one Herdr pane")
     );
+}
+
+/// Register and RegisterVisitor at a faculty the directory does not hold
+/// are refused UnknownFaculty, naming it, as any meta input's unknown
+/// faculty is; nothing is observed and nothing is stored.
+#[test]
+fn registration_at_an_undeclared_faculty_is_refused_unknown_faculty() {
+    use crate::Dispatches;
+    use crate::store::ReadsFlowRows;
+    use meta_signal_flow::{Input, Output, Refused_Data};
+    let fixture = NexusFixture::new();
+    let undeclared = "registerSeatMindSol".fixture_faculty();
+    let session = || Session(CLAUDE_SESSION.into());
+    for input in [
+        Input::Register(meta_signal_flow::Register_Data {
+            faculty: undeclared.clone(),
+            session: session(),
+        }),
+        Input::RegisterVisitor(meta_signal_flow::RegisterVisitor_Data {
+            faculty: undeclared.clone(),
+            session: session(),
+        }),
+    ] {
+        assert_eq!(
+            fixture.nexus.dispatch_meta(input),
+            Output::Refused(Refused_Data::UnknownFaculty(undeclared.clone()))
+        );
+    }
+    assert_eq!(fixture.nexus.store.flow_node(FLOW).unwrap(), None);
 }

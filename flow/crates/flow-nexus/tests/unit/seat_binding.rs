@@ -12,9 +12,10 @@ use crate::event_wait::AwaitsPath;
 use crate::fixture_executable::{FixtureExecutable, HoldsLatch, InstallsScript, Latch};
 use crate::sending::{BindsSeats, IdentifiesSender, SendsRequests};
 use crate::store::AnnouncesLaunchChanges;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::metaflow::{MutatesMetaflows, SleepsMetaflows};
 use crate::store::{FlowStore, ManagesMetaflowState, ReadsFlowMemory};
-use signal_flow::{Address, Aspect, Model, Output, Refusal};
+use signal_flow::{Faculty, Model, Output, Refusal};
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -116,7 +117,7 @@ struct CodexCliCall {
     codex_thread: Option<String>,
     /// The Address the caller sends as; None for a caller in no flow,
     /// which sends as Unbound.
-    sending_address: Option<Address>,
+    sending_address: Option<Faculty>,
 }
 
 /// The seat pane every CodexCliWorld's Herdr shows.
@@ -127,9 +128,9 @@ fn codex_pane() -> signal_flow::SeatPane {
     }
 }
 
-fn bind_seat(address: Address) -> signal_flow::Input {
+fn bind_seat(address: Faculty) -> signal_flow::Input {
     signal_flow::Input::BindSeat(signal_flow::BindSeat_Data {
-        address,
+        faculty: address,
         seat_pane: codex_pane(),
     })
 }
@@ -155,6 +156,15 @@ impl CodexCliWorld {
                 },
             ]))
             .unwrap();
+        // The two seats the CLI callers name are declared, each on its
+        // own model.
+        for model in [Model::Terra, Model::Luna] {
+            super::waking::declare_maintained(
+                fixture,
+                super::waking::address(model.clone()),
+                model,
+            );
+        }
         if configured_app_server {
             fixture.serves_codex_commands();
         }
@@ -388,11 +398,8 @@ fn a_codex_seat_herdr_reports_no_session_for_binds_from_its_named_pane() {
     fixture.rollout(ROOT, ROOT);
     fixture.rollout(SUBAGENT, ROOT);
     fixture.rollout(ORPHAN, "01a15580-0000-7000-8000-0000000000ff");
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("context".into()),
-        model: Model::Sol,
-    };
+    let address = "contextMindSol".fixture_faculty();
+    super::waking::declare_maintained(&fixture, address.clone(), Model::Sol);
     // The TUI in the seat's pane resumes the root thread.
     let tui = SpawnedProcess(
         std::process::Command::new("sh")
@@ -411,7 +418,7 @@ fn a_codex_seat_herdr_reports_no_session_for_binds_from_its_named_pane() {
     };
     assert!(matches!(
         fixture.nexus.bind_seat(signal_flow::BindSeat_Data {
-            address: address.clone(),
+            faculty: address.clone(),
             seat_pane: pane("w12:p9"),
         }),
         Output::Refused(Refusal::Unidentified(_))
@@ -423,7 +430,7 @@ fn a_codex_seat_herdr_reports_no_session_for_binds_from_its_named_pane() {
     let before_adoption = fixture.nexus.store.launch_changes.current();
     assert_eq!(
         fixture.nexus.bind_seat(signal_flow::BindSeat_Data {
-            address: address.clone(),
+            faculty: address.clone(),
             seat_pane: pane("w12:p1"),
         }),
         Output::SeatBound(flow_ethos::FlowId("877549".into()))
@@ -464,7 +471,7 @@ fn a_codex_seat_herdr_reports_no_session_for_binds_from_its_named_pane() {
         &orphan,
     );
     let awake = fixture.nexus.store.metaflow_awake_as("877549").unwrap();
-    assert_eq!(awake.map(|metaflow| metaflow.address), Some(address));
+    assert_eq!(awake.map(|metaflow| metaflow.faculty), Some(address));
 }
 
 /// The same real CLI peer is authenticated once for Send, Keep and Drop
@@ -487,9 +494,9 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
 
     let terra = super::waking::address(Model::Terra);
     let luna = super::waking::address(Model::Luna);
-    let keep = |address: Address, title: &str| {
+    let keep = |address: Faculty, title: &str| {
         Input::Keep(signal_flow::Keep_Data {
-            address,
+            faculty: address,
             section: Section {
                 title: signal_flow::Title(title.into()),
                 description: signal_flow::Description("caller attribution".into()),
@@ -497,7 +504,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
             },
         })
     };
-    let send = |address: &Address, text: &str| {
+    let send = |address: &Faculty, text: &str| {
         super::send_input(
             address,
             super::sendable_message(Message::Soft(Request::Notice(text.into()))),
@@ -556,7 +563,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
         "the production ordinary socket recorded the exact live kernel peer"
     );
     let down = configured.call(send(&luna, "not kept"), Some(ROOT));
-    assert_eq!(down.answer, "Down.{ Mind flow Luna }");
+    assert_eq!(down.answer, "Down.{ Code FlowMindLuna }");
     let store = &configured.fixture.nexus.store;
     assert_eq!(store.read_send_outcomes().unwrap(), outcomes);
     assert!(store.metaflow(&luna).unwrap().unwrap().queue.0.is_empty());
@@ -572,7 +579,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
     );
     let dropped = configured.call(
         Input::Drop(signal_flow::Drop_Data {
-            address: terra.clone(),
+            faculty: terra.clone(),
             title: signal_flow::Title("diagnostic".into()),
         }),
         None,
@@ -620,7 +627,7 @@ fn a_real_cli_caller_is_answered_alike_whoever_it_is() {
     let mismatched = CodexCliWorld::new(true, Model::Terra);
     let mismatch = mismatched.call(
         Input::Adopt(signal_flow::Adopt_Data {
-            address: terra.clone(),
+            faculty: terra.clone(),
             seat_pane: codex_pane(),
             native_session_id: signal_flow::NativeSessionId("different-native-session".into()),
         }),
@@ -678,7 +685,7 @@ fn a_registered_address_process_is_answered_as_any_caller() {
     assert!(matches!(
         fixture.nexus.store.bind_metaflow(
             signal_flow::Bind_Data {
-                address: address.clone(),
+                faculty: address.clone(),
                 process: peer.clone(),
             },
             None,
@@ -702,7 +709,7 @@ fn a_registered_address_process_is_answered_as_any_caller() {
     successor.flow_lifecycle = FlowLifecycle::Active;
     fixture.nexus.store.register_flow(successor).unwrap();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: State::Awake(flow_ethos::FlowId("successor".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -710,7 +717,7 @@ fn a_registered_address_process_is_answered_as_any_caller() {
     fixture
         .nexus
         .store
-        .configure_change(meta_signal_flow::ConfigurationChange::ProtectedAddresses(
+        .configure_change(meta_signal_flow::ConfigurationChange::ProtectedFaculties(
             vec![address.clone()],
         ))
         .unwrap();
@@ -721,7 +728,7 @@ fn a_registered_address_process_is_answered_as_any_caller() {
         "the old Address binder is never promoted to the successor"
     );
     let keep = Input::Keep(signal_flow::Keep_Data {
-        address: address.clone(),
+        faculty: address.clone(),
         section: Section {
             title: signal_flow::Title("written".into()),
             description: signal_flow::Description("any caller".into()),
@@ -731,7 +738,7 @@ fn a_registered_address_process_is_answered_as_any_caller() {
     let Output::Kept(kept) = fixture.nexus.dispatch(keep) else {
         panic!("a Keep of an Awake Address is taken from any caller")
     };
-    assert_eq!(kept.address, address);
+    assert_eq!(kept.faculty, address);
     assert_eq!(
         fixture
             .nexus
@@ -831,6 +838,8 @@ fn a_known_claude_seat_binds_from_its_named_pane_whoever_asks() {
     use crate::store::metaflow::SeedsMetaflow;
     use crate::store::{ReadsFlowRows, RegistersFlowIdentity};
     let fixture = NexusFixture::new();
+    // The seat's faculty is declared: an undeclared one binds no seat.
+    super::waking::declare_maintained(&fixture, "flowMindSol".fixture_faculty(), Model::Sol);
     claude_seat(&fixture, 100);
     let mut role = super::mind_live();
     role.flow_id = flow_ethos::FlowId(CLAUDE_SEAT.into());
@@ -847,11 +856,7 @@ fn a_known_claude_seat_binds_from_its_named_pane_whoever_asks() {
         vec![],
         vec![],
     ));
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Sol,
-    };
+    let address = "flowMindSol".fixture_faculty();
     // Whoever asks, the seat the Address is Awake as binds idempotently
     // from the pane it lives in.
     let pane = |pane: &str| signal_flow::SeatPane {
@@ -861,7 +866,7 @@ fn a_known_claude_seat_binds_from_its_named_pane_whoever_asks() {
     for _ in 0..2 {
         assert_eq!(
             fixture.nexus.bind_seat(signal_flow::BindSeat_Data {
-                address: address.clone(),
+                faculty: address.clone(),
                 seat_pane: pane("w1:p3"),
             }),
             Output::SeatBound(flow_ethos::FlowId(CLAUDE_SEAT.into()))
@@ -870,11 +875,66 @@ fn a_known_claude_seat_binds_from_its_named_pane_whoever_asks() {
     // A pane Herdr shows no agent in names no seat.
     assert!(matches!(
         fixture.nexus.bind_seat(signal_flow::BindSeat_Data {
-            address,
+            faculty: address,
             seat_pane: pane("unknown-pane"),
         }),
         Output::Refused(Refusal::Unidentified(_))
     ));
+}
+
+/// MetaBindExisting at a faculty the directory does not hold is refused
+/// UnknownFaculty, naming it, never RoleMismatch, and nothing is stored;
+/// the store's adoption, which the binding reaches under its gate, refuses
+/// alike.
+#[test]
+fn a_binding_at_an_undeclared_faculty_is_refused_unknown_faculty() {
+    use crate::Dispatches;
+    use crate::store::{ExistingSeatAdoption, ReadsFlowRows, RegistersExistingFlow};
+    use meta_signal_flow::{FlowBindingRefusalReason, FlowBindingResult, RefusedFlowBinding};
+    let fixture = NexusFixture::new();
+    super::configure_existing_binding_model(&fixture);
+    let binding = super::existing_binding("b0a1d5", "pane-1");
+    let undeclared = binding.faculty.clone();
+    super::write_native_identity_claim(&fixture, &binding);
+    let socket = fixture.directory.path().join("herdr-verify.sock");
+    let _herdr = std::os::unix::net::UnixListener::bind(&socket).expect("live Herdr socket");
+    let meta_signal_flow::Output::BoundExisting(bound) = fixture.nexus.dispatch_meta_from(
+        meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
+            flow_container: super::flow_container(&socket),
+            faculty: undeclared.clone(),
+            flow_binding: binding.clone(),
+        }),
+        Some(super::adoption_resolver()),
+    ) else {
+        panic!("a live container answers per binding")
+    };
+    assert_eq!(
+        bound.flow_binding_result,
+        FlowBindingResult::Refused(RefusedFlowBinding {
+            flow_id: binding.flow_id.clone(),
+            flow_binding_refusal_reason: FlowBindingRefusalReason::UnknownFaculty(
+                undeclared.clone()
+            ),
+        })
+    );
+    assert_eq!(fixture.nexus.store.flow_node("b0a1d5").unwrap(), None);
+
+    let mut node = fixture.node();
+    node.flow_id = binding.flow_id.clone();
+    let role = signal_flow::CallerIdentity {
+        flow_id: binding.flow_id.clone(),
+        faculty: undeclared.clone(),
+        model_name: binding.model_name.clone(),
+    };
+    assert_eq!(
+        fixture
+            .nexus
+            .store
+            .adopt_existing_flow(node, role, undeclared.clone(), &binding, None, None)
+            .unwrap(),
+        ExistingSeatAdoption::Refused(FlowBindingRefusalReason::UnknownFaculty(undeclared))
+    );
+    assert_eq!(fixture.nexus.store.flow_node("b0a1d5").unwrap(), None);
 }
 
 /// A session id the Claude harness assigned: a UUIDv4 Flow never chose.
@@ -960,7 +1020,7 @@ impl NexusFixture {
 fn claude_in_pane(session: Option<&str>) -> serde_json::Value {
     let mut agent = serde_json::json!({
         "agent":"claude","agent_status":"idle","executable":"claude",
-        "name":"claude-6aafcaae640d8089d70ae839","display_agent":"{ Psyche flow Opus }",
+        "name":"claude-6aafcaae640d8089d70ae839","display_agent":"{ Code FlowPsycheOpus }",
         "pane_id":"w1:p3","terminal_id":"term_c1a0de","workspace_id":"w1","tab_id":"w1:t1"
     });
     if let Some(session) = session {
@@ -971,12 +1031,8 @@ fn claude_in_pane(session: Option<&str>) -> serde_json::Value {
     agent
 }
 
-fn psyche_flow_secondary() -> Address {
-    Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Opus,
-    }
+fn psyche_flow_secondary() -> Faculty {
+    "flowPsycheOpus".fixture_faculty()
 }
 
 /// The pane every Claude seat test's Herdr shows the seat in, or another.
@@ -1002,16 +1058,17 @@ fn a_claude_seat_binds_on_an_empty_store_under_its_sessions_flow_id() {
         fixture.configures_claude_secondaries();
         fixture.claims_claude_sessions();
         let address = psyche_flow_secondary();
+        super::waking::declare_maintained(&fixture, address.clone(), Model::Opus);
         let claude = MarkedProcess::spawn("sleep", &["30"], "w1:p3");
         fixture.claude_session_file(claude.0.id(), HARNESS_SESSION);
         fixture.herdr_panes(
             vec![claude_in_pane(reported)],
-            "{ Psyche flow Opus }",
+            "{ Code FlowPsycheOpus }",
             claude.0.id(),
         );
         assert_eq!(
             fixture.nexus.bind_seat(signal_flow::BindSeat_Data {
-                address: address.clone(),
+                faculty: address.clone(),
                 seat_pane: claude_pane("w1:p3"),
             }),
             Output::SeatBound(flow_ethos::FlowId(HARNESS_FLOW_ID.into())),
@@ -1049,15 +1106,16 @@ fn a_claude_seat_is_adopted_only_under_its_own_session() {
     fixture.configures_claude_secondaries();
     fixture.claims_claude_sessions();
     let address = psyche_flow_secondary();
+    super::waking::declare_maintained(&fixture, address.clone(), Model::Opus);
     let claude = MarkedProcess::spawn("sleep", &["30"], "w1:p3");
     fixture.claude_session_file(claude.0.id(), HARNESS_SESSION);
     fixture.herdr_panes(
         vec![claude_in_pane(Some(HARNESS_SESSION))],
-        "{ Psyche flow Opus }",
+        "{ Code FlowPsycheOpus }",
         claude.0.id(),
     );
     let request = |session: &str| signal_flow::Adopt_Data {
-        address: address.clone(),
+        faculty: address.clone(),
         seat_pane: claude_pane("w1:p3"),
         native_session_id: signal_flow::NativeSessionId(session.into()),
     };
@@ -1096,6 +1154,8 @@ fn a_pane_with_no_agent_record_refuses_with_its_evidence() {
     let fixture = NexusFixture::new();
     fixture.configures_claude_secondaries();
     fixture.claims_claude_sessions();
+    // The faculty is declared, so the refusal is the pane's alone.
+    super::waking::declare_maintained(&fixture, psyche_flow_secondary(), Model::Opus);
     let shell = MarkedProcess::spawn("sleep", &["30"], "w1:p9");
     fixture.herdr_panes(
         vec![claude_in_pane(Some(HARNESS_SESSION))],
@@ -1107,7 +1167,7 @@ fn a_pane_with_no_agent_record_refuses_with_its_evidence() {
         .unwrap()
         .as_secs();
     let reply = fixture.nexus.bind_seat(signal_flow::BindSeat_Data {
-        address: psyche_flow_secondary(),
+        faculty: psyche_flow_secondary(),
         seat_pane: claude_pane("w1:p9"),
     });
     let Output::Refused(Refusal::Unidentified(refused)) = reply else {

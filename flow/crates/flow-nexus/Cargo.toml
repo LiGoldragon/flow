@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.97.4"
+version = "0.98.0"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -16,20 +16,16 @@ flow-native = { path = "../flow-native" }
 flow-ethos.workspace = true
 flow-place = { path = "../flow-place" }
 flow-mcp-signal = { path = "../flow-mcp-signal" }
-signal-flow-before-request-ids = { path = "../signal-flow-before-request-ids", features = ["datom"] }
 base64 = "0.22"
 # The Nexus renders one typed value as text, the Message it types into a
 # pane (F6: Flow textualizes the letter so its Priority head comes first).
 # That one exception is why the Nexus compiles its meta contract with datom.
 meta-signal-flow = { workspace = true, features = ["datom"] }
-# The flow-ethos the retained contracts take: the typed projections of 0.79 name its
-# leaves, and the 60 and 77 refusal tests build their values from it. Its library is named flow_ethos,
-# as the current one is, so Flow imports it under its own alias.
-retained-flow-ethos = { package = "flow-ethos-before-integer-delivery-ids", path = "../flow-ethos-before-integer-delivery-ids", default-features = false }
-# The flow-ethos of Flow 0.79 that meta 0.118 and signal-flow 0.81 are built on: the Codex tool groups
-# a 0.118 peer declares, which only it names, and the Codex tool group families a store 0.78 or 0.79
-# wrote, which the 0.80 open reads once and converts.
-retained-flow-ethos-harness-features = { package = "flow-ethos-before-harness-features", path = "../flow-ethos-before-harness-features", default-features = false }
+# The 0.97 Matrix, frozen: the contracts and the flow-ethos 0.98 reads a Matrix
+# 0.97 wrote by (store/faculty_key_upgrade/frozen.rs), and nothing else.
+predecessor-flow-ethos = { package = "flow-ethos-before-faculty-key", path = "../flow-ethos-before-faculty-key", default-features = false }
+predecessor-signal-flow = { package = "signal-flow-before-faculty-key", path = "../signal-flow-before-faculty-key", default-features = false }
+predecessor-meta-signal-flow = { package = "meta-signal-flow-before-faculty-key", path = "../meta-signal-flow-before-faculty-key", default-features = false }
 datom-codec.workspace = true
 protos.workspace = true
 notify = "8"
@@ -50,28 +46,8 @@ serde_json.workspace = true
 sha1 = "0.10"
 sha2.workspace = true
 signal-flow.workspace = true
-# Ordinary 0.79, the form written before a message named no priority: signal-flow 5bb4953c at this path.
-signal-flow-079 = { path = "../signal-flow-079", features = ["datom"] }
-# Meta 0.118, the meta contract Flow 0.78 spoke, and ordinary 0.81, the signal-flow it was built on
-# (meta-signal-flow 4530588a and signal-flow 5141bf4c at these paths): the types the 0.79 store's
-# frozen records name (store/feature_name_upgrade/frozen.rs). No entrance of either remains.
-retained-meta-118 = { path = "../retained-meta-118", default-features = false }
-signal-flow-081 = { path = "../signal-flow-081" }
-signal-flow-087 = { path = "../signal-flow-087" }
-# Ordinary 0.88 and meta 0.138, the contracts Flow 0.95 spoke, and the flow-ethos they and ordinary 0.87
-# are built on, where a faculty's name is a Role carrying its Domain, `Design.System`: the retained
-# entrances read a name in that form by its own codec and cross it into a Faculty, `{ Design System }`.
-signal-flow-088 = { path = "../signal-flow-088" }
-meta-signal-flow-138 = { path = "../meta-signal-flow-138", default-features = false }
-# Ordinary 0.89 and meta 0.139, the contracts Flow 0.96 spoke, built on the current flow-ethos.
-signal-flow-089 = { path = "../signal-flow-089" }
-meta-signal-flow-139 = { path = "../meta-signal-flow-139", default-features = false }
-# Ordinary 0.90 and meta 0.140, the contracts Flow 0.97.0 to 0.97.3 spoke, built on the current flow-ethos.
-signal-flow-090 = { path = "../signal-flow-090" }
-meta-signal-flow-140 = { path = "../meta-signal-flow-140", default-features = false }
-retained-flow-ethos-role-names = { package = "flow-ethos-before-faculty-struct", path = "../flow-ethos-before-faculty-struct", default-features = false, features = ["datom"] }
 # Curriculum's wire: the frames Flow asks the Curriculum Nexus for a launch's context.
-signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8", features = ["datom"] }
+signal-curriculum-nexus = { git = "https://github.com/LiGoldragon/signal-curriculum-nexus", rev = "08559c7eeb142793eaeaf3934ee21645ec54dcef", features = ["datom"] }
 signal.workspace = true
 tempfile.workspace = true
 getrandom = "0.3"
@@ -79,9 +55,3 @@ thiserror.workspace = true
 tungstenite = "0.28"
 [build-dependencies]
 ethos-zero.workspace = true
-[dev-dependencies]
-# The published signal-flow 60, whose peers the ordinary greeting refuses and
-# whose launch outcomes the 0.54.7 Memory step upgrades from.
-signal-flow-60 = { path = "../signal-flow-60", features = ["datom"] }
-# The published meta-signal-flow 77, whose peers the meta greeting refuses.
-meta-signal-flow-77 = { path = "../meta-signal-flow-77", features = ["datom"] }

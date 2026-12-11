@@ -234,9 +234,15 @@ fn configuration(home: &Path) -> meta_signal_flow::ConfigureNexus {
             interrupt_keys: flow_ethos::InterruptKeys(vec![flow_ethos::KeyName("esc".into())]),
             submit_keys: flow_ethos::SubmitKeys(Vec::new()),
         }]),
-        meta_aspects: flow_ethos::MetaAspects(vec![
-            flow_ethos::Aspect::Psyche,
-            flow_ethos::Aspect::Mind,
+        meta_faculties: flow_ethos::MetaFaculties(vec![
+            flow_ethos::Faculty {
+                role: flow_ethos::Role::Design,
+                domain: flow_ethos::Domain::System,
+            },
+            flow_ethos::Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::Domain::System,
+            },
         ]),
         message_nexus_path_option: Some(flow_ethos::MessageNexusPath("/run/message.sock".into())),
         message_nexus_binary_option: Some(flow_ethos::MessageNexusBinary(

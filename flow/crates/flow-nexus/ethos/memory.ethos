@@ -9,22 +9,22 @@
 ; What a launch still owes once its flow is confirmed and receiving is
 ; kept as an obligation beside its outcome, each fact once. A PendingReap
 ; is the reap a replacement owes its predecessor, keyed by the predecessor:
-; its pane closed and the Address's handover handed on; its successor is
+; its pane closed and the faculty's handover handed on; its successor is
 ; read through its launch's outcome, never copied here, and who owes it is
 ; recorded with it: the successor, a later flow that took it over, or the
-; Address when nothing receives there. A PendingHandover
-; is the handover a fresh launch owes at its Address, one at most per
-; Address. Which flow an Address receives as is read from the metaflow and
-; its AddressHold, never from an obligation.
+; faculty when nothing receives there. A PendingHandover
+; is the handover a fresh launch owes at its faculty, one at most per
+; faculty. Which flow a faculty receives as is read from the metaflow and
+; its FacultyHold, never from an obligation.
 
 Matrix
-[ signal_flow:[ LaunchRequestId StartRejection ReplaceRejection FlowId HerdrRoute Process NativeSessionId TranscriptPath BackgroundWork NativePrompt Address ReapStanding HandoverCloseRefusal HandoverOwner Successor ]
+[ signal_flow:[ LaunchRequestId StartRejection ReplaceRejection FlowId HerdrRoute Process NativeSessionId TranscriptPath BackgroundWork NativePrompt Faculty ReapStanding HandoverCloseRefusal HandoverOwner Successor ]
   flow_nexus:[ LaunchedRecord ReplacedRecord ]
-  signal_flow:[ DeliveryId Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy VisibleNativeInput Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
-  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaAspects MessageNexusPath TurnRetentionBound AncestorBound StepWait LineBound TaskReminderText RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
+  signal_flow:[ DeliveryId Lock CallerIdentity LaunchAttempt StoreIdentity OrdinarySocketPath MetaSocketPath FlowType Origin HarnessKind EndpointSelection FlowLifecycle SessionId HerdrPaneId DeliverKey SendAcceptance DeliverySnapshot DeliveryCursor RequestId SentBy Section Touch HerdrPaneBinding LaunchProfile TurnEnd UndecodableFrame Tokens ModelName HandoverGeneration ]
+  meta_signal_flow:[ ModelEffort SuccessorRecoveryText ContextWarningLimit ContextUsageProjection WarningBoundary WarningStage HarnessHookEvent ConfigureNexus ConfigureModel ConfigureThreshold ConfigureSendServer ConfigureMetaflow ConfigureHarnessFlags HeartbeatConfig DrawBound TryBound HandoverPoliciesConfiguration HandoverArchiveConfiguration HandoverCountConfiguration Duration RestartRecord SendOutcomeRecord Delivery ProcessId ProcessUserId ProcessStartToken TypingIdempotencyKey HarnessProfile MetaFaculties MessageNexusPath TurnRetentionBound AncestorBound StepWait LineBound RequestDigest QueueRequestId QueueAttemptId QueueEvidence AbsenceProof Undecided QueueResolutionRecord AbandonmentRecord EveryMinutes ReminderText ]
   :meta_signal_flow:generated:signal:[ Path State ]
   :std:boxed:[ Box ]
-  flow_ethos:[ Minutes SourceRoot CodexEndpoint Metaflow ] ]
+  flow_ethos:[ SourceRoot CodexEndpoint Metaflow ] ]
 [ StoredModelEffort.{ ModelEffort }
   LaunchOutcome.[ Started.LaunchedRecord
                   Replaced.ReplacedRecord
@@ -33,30 +33,30 @@ Matrix
                   ; The successor is confirmed and receiving; its predecessor's
                   ; PendingReap stands.
                   ReapPending.ReplacedRecord
-                  ; Started fresh; the PendingHandover at its Address names
+                  ; Started fresh; the PendingHandover at its faculty names
                   ; this launch.
                   HandoverPending.LaunchedRecord
-                  ; Final: a later launch at the Address took the handover over.
+                  ; Final: a later launch at the faculty took the handover over.
                   HandoverSuperseded.SupersededHandover ]
-  SupersededHandover.{ Address HandoverOwner LaunchedRecord Successor }
+  SupersededHandover.{ Faculty HandoverOwner LaunchedRecord Successor }
   Replacement.{ LaunchRequestId Predecessor.String }
   ; The reap a predecessor is owed, keyed by the predecessor's FlowId; its
   ; successor is read through its launch's outcome; its responsibility says
   ; whose bearing events take it up.
-  PendingReap.{ Predecessor LaunchRequestId Address ReapStanding ReapResponsibility }
-  ; Who owes a pending reap: the flow its Address receives as, or the
-  ; Address itself when nothing receives there. LaunchSuccessor is the
+  PendingReap.{ Predecessor LaunchRequestId Faculty ReapStanding ReapResponsibility }
+  ; Who owes a pending reap: the flow its faculty receives as, or the
+  ; faculty itself when nothing receives there. LaunchSuccessor is the
   ; successor its launch's outcome names; W3 writes it.
   ReapResponsibility.[ LaunchSuccessor
-                       ; A later flow receiving at the Address took it over.
+                       ; A later flow receiving at the faculty took it over.
                        TakenOver.Responsible
-                       ; No flow receives at the Address: the row's own
-                       ; Address holds it.
-                       AddressHeld ]
+                       ; No flow receives at the faculty: the row's own
+                       ; faculty holds it.
+                       FacultyHeld ]
   Responsible.FlowId
-  ; The handover owed at an Address to the flow a fresh launch made its
-  ; receiving flow, keyed by the Address: one at most per Address.
-  PendingHandover.{ Address HandoverOwner Successor LaunchRequestId HandoverCloseRefusal }
+  ; The handover owed at a faculty to the flow a fresh launch made its
+  ; receiving flow, keyed by the faculty: one at most per faculty.
+  PendingHandover.{ Faculty HandoverOwner Successor LaunchRequestId HandoverCloseRefusal }
   SeatBirth.{ FlowId HerdrRoute Process }
   ; A recorded Stop holds its correlation and background-work metadata.
   RecordedStop.{ Option<NativeSessionId> Option<TranscriptPath> BackgroundWork }
@@ -86,12 +86,10 @@ Matrix
   WarningStageState.[ Unreached Passed Admitted.DeliveryId ]
   StoredMetaSendServerConfiguration.{ ConfigureSendServer }
   StoredMetaMetaflowConfiguration.{ ConfigureMetaflow }
-  ; The Address of the Investigation seat, one row.
-  StoredMetaInvestigationConfiguration.{ Address }
-  ; The default Minutes, one row; absent until Configure declares one.
-  StoredMetaDefaultMinutesConfiguration.{ Minutes }
+  ; The faculty of the Investigation seat, one row.
+  StoredMetaInvestigationConfiguration.{ Faculty }
   StoredMetaRequestPolicyConfiguration.{ DrawBound TryBound }
-  ; Extra native harness arguments for one metaflow, keyed by Address. An
+  ; Extra native harness arguments for one metaflow, keyed by faculty. An
   ; absent row means the empty argument string.
   StoredMetaHarnessFlagsConfiguration.{ ConfigureHarnessFlags }
   ; The configured sampling heartbeat; no row means disabled.
@@ -111,23 +109,23 @@ Matrix
   ; The recent lines of a launch pane read for its readiness marker, one
   ; row; a Memory opened holds the seed until Configure declares one.
   StoredMetaReadinessConfiguration.{ LineBound }
-  ; The text a Task's sender is reminded with when its minutes lapse with no
-  ; Done, one row; a Memory opened holds the seed until Configure declares one.
-  StoredMetaTaskReminderConfiguration.{ TaskReminderText }
-  ; One protected Address, one row per Address; none by default.
-  StoredMetaProtectedAddressConfiguration.{ Address }
+  ; One protected faculty, one row per faculty; none by default.
+  StoredMetaProtectedFacultyConfiguration.{ Faculty }
+  ; One faculty that receives the configured presentation prompt, one row
+  ; per faculty; none by default.
+  StoredMetaPresentationFacultyConfiguration.{ Faculty }
   StoredHandoverConfiguration.{ HandoverPoliciesConfiguration
                                 HandoverArchiveConfiguration
                                 HandoverCountConfiguration
                                 Duration
                                 SuccessorRecoveryText }
-  ; The durable address-indexed Metaflow. Its state and queue are separate
-  ; from native Flow launch records: an address remains asleep after the
+  ; The durable faculty-indexed Metaflow. Its state and queue are separate
+  ; from native Flow launch records: a faculty remains asleep after the
   ; process it named is gone.
   StoredMetaflow.{ Metaflow }
-  ; At most one lock is held for a recipient address.
+  ; At most one lock is held for a recipient faculty.
   StoredMetaflowLock.{ Lock }
-  ; A flow's role: its aspect and model, keyed by its FlowId. It is exactly
+  ; A flow's role: its faculty and model, keyed by its FlowId. It is exactly
   ; what ResolveCaller answers, so the CallerIdentity is stored as it is.
   StoredRole.{ CallerIdentity Option<VisitorRegistration> }
   VisitorRegistration.{ VisitorLinkTarget.String
@@ -166,8 +164,8 @@ Matrix
                      HarnessKind
                      NativeSessionId }
   NativeOwnerProofRecord.{ FlowId NativeOwnerProof }
-  ; A metaflow's process, keyed by its Address.
-  StoredMetaflowProcess.{ Process Address }
+  ; A metaflow's process, keyed by its faculty.
+  StoredMetaflowProcess.{ Process Faculty }
   ; The Herdr route a flow's seat runs in, keyed by its FlowId.
   FlowHerdrRouteRecord.{ FlowId HerdrRoute }
   ; How a launch request settled, keyed by the request.
@@ -177,10 +175,10 @@ Matrix
   RuntimeConfiguration.{ SourceRoot
                          StableCodex.CodexEndpoint
                          NextCodex.CodexEndpoint }
-  ; The heartbeat's standing for one recipient, keyed by its Address: the
+  ; The heartbeat's standing for one recipient, keyed by its faculty: the
   ; evidence it last reported, the evidence seen since, and the reminder
   ; outstanding.
-  StoredHeartbeatStanding.{ Address
+  StoredHeartbeatStanding.{ Faculty
                             BaselineAwake.Integer
                             BaselineWorking.Option<Integer>
                             BaselineWorkingComplete.Boolean
@@ -200,12 +198,12 @@ Matrix
   ; The lease one delivery holds on a pane, keyed by the delivery.
   PaneLease.{ TypingIdempotencyKey FlowId HerdrPaneId LeaseStep }
   ; The delivery half of the meta Configuration, one row.
-  DeliveryConfiguration.{ ⟦ HarnessProfile ⟧ MetaAspects Option<MessageNexusPath> }
+  DeliveryConfiguration.{ ⟦ HarnessProfile ⟧ MetaFaculties Option<MessageNexusPath> }
   ; A Deliver call answered, keyed by its DeliverKey: its sender, the digest
   ; of what it asked, and the answer a repeat gets.
-  DeliverCall.{ DeliverKey Sender.Address RequestDigest SendAcceptance }
+  DeliverCall.{ DeliverKey Sender.Faculty RequestDigest SendAcceptance }
   ; Why one logical delivery was admitted, keyed by its id.
-  LogicalDeliveryPurpose.{ DeliveryId Address DeliveryPurpose }
+  LogicalDeliveryPurpose.{ DeliveryId Faculty DeliveryPurpose }
   ; The logical delivery counter: the cursor the next event takes.
   LogicalDeliveryCounter.{ NextCursor.Integer }
   ; How a logical delivery was admitted.
@@ -217,24 +215,21 @@ Matrix
   LogicalDeliveryEvent.{ DeliverySnapshot }
   ; A simplified flow's reply binding, keyed by its FlowId: the delivery it
   ; answers, who sent it, whom the reply goes to, and whether it is done.
-  SimplifiedReplyBinding.{ FlowId InputDeliveryId.DeliveryId Source.Address Recipient.Address Completed.Boolean }
-  ; Whether a request is still open; answered by a logical delivery; its
-  ; answer kept with it, its sender being no Address; or its reminder ended
-  ; before it was sent: cancelled, closed, or refused when due.
-  RequestClosure.[ Open Answered.DeliveryId Kept Cancelled Closed Unsent ]
+  SimplifiedReplyBinding.{ FlowId InputDeliveryId.DeliveryId Source.Faculty Recipient.Faculty Completed.Boolean }
   ; What a request id is bound to: its logical delivery, or the reminder
   ; that will carry it, not sent yet.
   RequestBinding.[ Delivered.DeliveryId Scheduled ]
-  ; A request id, what it is bound to, and its closure, keyed by the
-  ; request id.
-  RequestIdBinding.{ RequestId RequestBinding RequestClosure }
+  ; A request id and what it is bound to, keyed by the request id: the
+  ; route an answer naming the id takes to the request's sender, and no
+  ; state of the request.
+  RequestIdBinding.{ RequestId RequestBinding }
   ; An attribution grant, not a local FlowRecord, and its removal stays
   ; recorded so the caller's FlowId can never be reassigned by admission.
-  CallerOnlyRegistration.{ FlowId Address CallerOnlyStanding }
+  CallerOnlyRegistration.{ FlowId Faculty CallerOnlyStanding }
   CallerOnlyStanding.[ Admitted Removed ]
   ; Return to the originating caller by pull, even after it is removed or
-  ; a different thread starts at the same address on this Nexus.
-  PullOnlyReturn.{ RequestId FlowId Address }
+  ; a different thread starts at the same faculty on this Nexus.
+  PullOnlyReturn.{ RequestId FlowId Faculty }
   ; The queue delivery counters: the next request and attempt numbers.
   DeliveryCounter.{ NextRequest.Integer NextAttempt.Integer }
   ; Where a queued request stands. Unsent: its attempt was proved never to
@@ -245,7 +240,7 @@ Matrix
   ; input, but its outcome has not been committed.
   RequestState.[ Queued Settled Unsent Parked InFlight ]
   ; One queued request, keyed by its id.
-  StoredDeliveryRequest.{ QueueRequestId Address QueueEvidence RequestState }
+  StoredDeliveryRequest.{ QueueRequestId Faculty QueueEvidence RequestState }
   ; A native receipt: the native request, thread and turn, and the native
   ; response exactly as observed.
   NativeDeliveryReceipt.{ NativeRequestId.Integer ThreadId.String TurnId.String NativeReceiptText.String }
@@ -282,31 +277,29 @@ Matrix
                          ThreadId
                          HarnessKind
                          NativeHistoryAnchor
-                         Address
+                         Faculty
                          QueueEvidence
                          QueueDeliveryPhase }
-  ; One attempt at one Address.
-  AddressAttempt.{ Address QueueAttemptId }
+  ; One attempt at one faculty.
+  FacultyAttempt.{ Faculty QueueAttemptId }
   ; One membership of a queue delivery attempt, keyed by its family, its
   ; owner and the attempt, so a reader visits one owner's attempts alone.
-  ; ByLogicalDelivery: an attempt handed one logical delivery. ByAddress: an
-  ; attempt at an Address. Unsettled: an Address's attempt in any phase but
-  ; Settled and Read. Unfinished: an Address's attempt Prepared,
+  ; ByLogicalDelivery: an attempt handed one logical delivery. ByFaculty: an
+  ; attempt at a faculty. Unsettled: a faculty's attempt in any phase but
+  ; Settled and Read. Unfinished: a faculty's attempt Prepared,
   ; ReceiptRecorded or Uncertain.
   AttemptMembership.[ ByLogicalDelivery.{ DeliveryId QueueAttemptId }
-                      ByAddress.AddressAttempt
-                      Unsettled.AddressAttempt
-                      Unfinished.AddressAttempt ]
+                      ByFaculty.FacultyAttempt
+                      Unsettled.FacultyAttempt
+                      Unfinished.FacultyAttempt ]
   ; The membership build's completion, written once with the memberships of
   ; every attempt the store held: how many attempts it indexed.
   AttemptMembershipBuilt.{ IndexedAttempts.Integer }
   ; The send outcome counter: the number the next outcome takes.
   SendOutcomeCounter.{ NextId.Integer }
-  ; An answer kept for its request, keyed by the request id.
-  KeptAnswer.{ RequestId VisibleNativeInput }
   ; One reminder asked for and not yet sent, keyed by its request id: whom it
   ; reminds, who asked, when it falls due in Unix seconds, and its words.
-  ScheduledReminder.{ RequestId Address SentBy Due.Integer Text.String }
+  ScheduledReminder.{ RequestId Faculty SentBy Due.Integer Text.String }
   ; What became of a compaction's investigation: the Investigation seat was
   ; started fresh with it as its brief; it was Awake and the investigation
   ; was queued for it; no Investigation seat is configured and the warning
@@ -315,16 +308,16 @@ Matrix
   ; One compaction a flow's harness reported, keyed by the flow and the
   ; harness's own id for it (a Claude compact_boundary row's uuid, a Codex
   ; contextCompaction item's id).
-  Compaction.{ FlowId Boundary.String Option<Address> Investigation }
+  Compaction.{ FlowId Boundary.String Option<Faculty> Investigation }
   ; A flow's context size, keyed by its FlowId.
   FlowContextSize.{ FlowId Tokens }
   ; The exact pane created for a launch before its harness is asked to
   ; start, keyed by the launch request.
   StoredLaunchPane.{ HerdrPaneBinding HarnessStartRequested.Boolean Orphaned.Boolean }
-  ; An Address's handover, keyed by the Address: the sections now written,
+  ; A faculty's handover, keyed by the faculty: the sections now written,
   ; their touch, the generation, the flow writing it, and the generations
   ; closed before.
-  HandoverMemory.{ Address
+  HandoverMemory.{ Faculty
                    ⟦ Section ⟧
                    Option<Touch>
                    HandoverGeneration
@@ -333,11 +326,11 @@ Matrix
   ; One closed handover generation: its predecessor and successor and what
   ; it held.
   ClosedHandover.{ HandoverGeneration Predecessor Successor ⟦ Section ⟧ Option<Touch> }
-  ; The handover reminders of one generation at an Address, keyed by both:
+  ; The handover reminders of one generation at a faculty, keyed by both:
   ; the model, when the warning window opened (Unix seconds), when the next
   ; reminder is due (the first at the opening, inclusive), how many were
   ; admitted, their interval and their words. A successor uses a new row.
-  HandoverReminder.{ Address
+  HandoverReminder.{ Faculty
                      HandoverGeneration
                      ModelName
                      OpenedAt.Integer
@@ -357,26 +350,20 @@ Matrix
   ; digest as its profile composed it when ordered.
   OrderedLaunch.{ LaunchProfile Origin PromptSha256.String }
   ; Who called a Refresh, as the Nexus reads the calling process: a flow of
-  ; the refreshed Address, current or past, which refreshes only itself; or
-  ; any other caller, a flow of another Address or a process in no flow,
-  ; which refreshes the flow the Address is Awake as. It is recorded on the
+  ; the refreshed faculty, current or past, which refreshes only itself; or
+  ; any other caller, a flow of another faculty or a process in no flow,
+  ; which refreshes the flow the faculty is Awake as. It is recorded on the
   ; Refresh and on the succession the Refresh causes, never defaulted: a
   ; Refresh always has the caller the Nexus read when it was called.
-  RefreshCaller.[ AddressFlow.FlowId
+  RefreshCaller.[ FacultyFlow.FlowId
                   Elsewhere.Origin ]
   ; What a replacement was ordered as: a Refresh, whose successor is what
   ; any refresh starts and whose caller is kept with it; a Launch or Replace,
   ; its own profile the successor; or a Restart, the flow's harness closed
   ; and its own session resumed.
   ReplacementOrder.[ Refresh.RefreshCaller Launch.Box<OrderedLaunch> Restart ]
-  ; A replacement ordered at an Address, keyed by the Address.
-  OrderedReplacement.{ Address Predecessor ReplacementOrder }
-  ; One open Task's reminders, keyed by the task's DeliveryId: the
-  ; metaflow reminded (its sender), the metaflow it was sent to, its Minutes
-  ; (its first deadline and every interval after), when the next reminder
-  ; is due in Unix seconds (None once it has had all its reminders, or set
-  ; none, its sender unknown), and how many were sent.
-  Reminder.{ DeliveryId Address Recipient Minutes Option<Due> Sent }
+  ; A replacement ordered at a faculty, keyed by the faculty.
+  OrderedReplacement.{ Faculty Predecessor ReplacementOrder }
   ; Why a successor is owed: its flow passed its refresh threshold and
   ; rested; it ended without Flow or an owner ending it, its pane gone; a
   ; Refresh ordered from outside ended it, by the caller recorded here; or
@@ -384,16 +371,16 @@ Matrix
   SuccessionCause.[ Refresh Exit Ordered.RefreshCaller Replace
                      ; Emergency recovery always names its predecessor; its path may be absent.
                      EmergencyRefreshWithoutHandover.{ FlowId Option<TranscriptPath> } ]
-  ; The successor an Address is owed, keyed by the Address.
-  SuccessorIntent.{ Address Predecessor SuccessionCause LaunchRequestId }
+  ; The successor a faculty is owed, keyed by the faculty.
+  SuccessorIntent.{ Faculty Predecessor SuccessionCause LaunchRequestId }
   ; One turn end a harness reported, keyed by its turn.
   TurnEndRecord.{ TurnEndKey.String TurnEnd }
   ; One frame a caller sent that did not decode, keyed by the nanoseconds
   ; since the Unix epoch, zero-padded, then the caller's process id.
   UndecodableRecord.{ UndecodableKey.String UndecodableFrame }
-  ; The flow a launch holds an Address for, keyed by its FlowId, with the
+  ; The flow a launch holds a faculty for, keyed by its FlowId, with the
   ; metaflow found there when it was held.
-  AddressHold.{ FlowId Address Option<Metaflow> }
+  FacultyHold.{ FlowId Faculty Option<Metaflow> }
   ; A flow's state is a record of events. A Moment is Unix seconds.
   Moment.Integer
   ; What a flow says it does next, when it says it continues.
@@ -421,30 +408,23 @@ Matrix
   SeatStanding.[ Alive.SeatActivity Ended ]
   StateRevision.Integer
   CurrentSeat.{ FlowId Option<SeatStanding> StateRevision BackgroundWork }
-  ; One unfinished fresh launch per Address. The attempt owns its native
+  ; One unfinished fresh launch per faculty. The attempt owns its native
   ; progress; this record owns only the exact durable request membership.
-  FreshLaunchCohort.{ Address LaunchRequestId ⟦ DeliveryId ⟧ }
+  FreshLaunchCohort.{ Faculty LaunchRequestId ⟦ DeliveryId ⟧ }
   ; One transition: the state entered, its cause and its moment.
   Transition.{ State Cause Moment }
   ; A flow's transitions, oldest first, keyed by its FlowId, with the
-  ; Address it runs at.
-  Flow.{ FlowId Address ⟦ Transition ⟧ }
+  ; faculty it runs at.
+  Flow.{ FlowId Faculty ⟦ Transition ⟧ }
   ; The override panel's switch, one row while the Nexus is held: the
   ; moment Hold was taken. No row: the Nexus acts on its own.
   StoredHold.{ Moment }
-  ; One nonexpiring manual hold per Address. Absent means released.
-  StoredPermaflowHold.{ Address }
+  ; One nonexpiring manual hold per faculty. Absent means released.
+  StoredPermaflowHold.{ Faculty }
   ; Admission order belongs only to the parked marker, not the attempt.
   HeldLaunchPosition.Integer
   StoredHeldLaunch.{ LaunchRequestId HeldLaunchPosition }
-  StoredLaunchStartPermit.{ LaunchRequestId }
-  ; A request closed by CloseRequest, with no answer, keyed by what it was
-  ; bound to (a delivery by its id, a scheduled reminder by its request
-  ; id), since a request id is drawn again once it is archived: what it was
-  ; bound to, the id it had, and the process that closed it as the Nexus
-  ; read it off the caller's connection, None when the connection showed
-  ; none.
-  ClosedRequest.{ RequestBinding RequestId Closer.Option<Process> } ]
+  StoredLaunchStartPermit.{ LaunchRequestId } ]
 []
 []
 []

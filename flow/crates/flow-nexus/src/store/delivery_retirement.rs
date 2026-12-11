@@ -9,7 +9,7 @@ use crate::store::queue_delivery::{
 };
 use crate::store::{AnnouncesLaunchChanges, FlowStore, LaunchChanges, StoreError, StoredMetaflow};
 use crate::{HoldsStopRequest, RunningNexus};
-use flow_ethos::{Address, FlowId, State};
+use flow_ethos::{Faculty, FlowId, State};
 use meta_signal_flow::{AbandonmentCause, AbandonmentRecord, QueueResolutionReason, UnixSeconds};
 use sema_engine::{
     DeltaKind, QueryPlan, SinkError, SubscriptionDeliveryMode, SubscriptionEvent, SubscriptionSink,
@@ -18,13 +18,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 struct Retirement {
-    address: Address,
+    faculty: Faculty,
     flow_id: FlowId,
 }
 
 #[derive(Default)]
 struct ReceivingSeats {
-    awake: HashMap<Address, FlowId>,
+    awake: HashMap<Faculty, FlowId>,
     retirements: Vec<Retirement>,
 }
 
@@ -34,15 +34,15 @@ pub(crate) struct DeliveryRetirements {
     seats: Mutex<ReceivingSeats>,
 }
 
-/// A seat that moves to another Address retires from nothing.
+/// A seat that moves to another Faculty retires from nothing.
 pub(crate) trait MovesReceivingSeats {
     /// Records `flow_id`, Awake at `from`, as Awake at `to`, before the
     /// commit that moves its row: the commit then retires no seat.
-    fn moves(&self, from: &Address, to: &Address, flow_id: &FlowId);
+    fn moves(&self, from: &Faculty, to: &Faculty, flow_id: &FlowId);
 }
 
 impl MovesReceivingSeats for DeliveryRetirements {
-    fn moves(&self, from: &Address, to: &Address, flow_id: &FlowId) {
+    fn moves(&self, from: &Faculty, to: &Faculty, flow_id: &FlowId) {
         let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
         if seats.awake.get(from) == Some(flow_id) {
             seats.awake.remove(from);
@@ -68,7 +68,7 @@ impl SubscriptionSink<StoredMetaflow> for DeliveryRetirements {
                         let State::Awake(id) = &row.metaflow.state else {
                             return None;
                         };
-                        Some((row.metaflow.address.clone(), id.clone()))
+                        Some((row.metaflow.faculty.clone(), id.clone()))
                     })
                     .collect();
             }
@@ -78,18 +78,18 @@ impl SubscriptionSink<StoredMetaflow> for DeliveryRetirements {
                     (State::Awake(id), DeltaKind::Assert | DeltaKind::Mutate) => Some(id),
                     _ => None,
                 };
-                if seats.awake.get(&row.address) == current {
+                if seats.awake.get(&row.faculty) == current {
                     return Ok(());
                 }
-                if let Some(flow_id) = seats.awake.remove(&row.address) {
+                if let Some(flow_id) = seats.awake.remove(&row.faculty) {
                     seats.retirements.push(Retirement {
-                        address: row.address.clone(),
+                        faculty: row.faculty.clone(),
                         flow_id,
                     });
                     self.changes.announce();
                 }
                 if let Some(id) = current {
-                    seats.awake.insert(row.address.clone(), id.clone());
+                    seats.awake.insert(row.faculty.clone(), id.clone());
                 }
             }
         }
@@ -124,10 +124,10 @@ impl ReadsRetirements for FlowStore {
         let mut current = HashMap::new();
         let mut stranded = Vec::new();
         for attempt in self.member_attempts(MembershipOwner::Unfinished)? {
-            let state = match current.entry(attempt.address.clone()) {
+            let state = match current.entry(attempt.faculty.clone()) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => {
-                    entry.insert(self.metaflow(&attempt.address)?.map(|row| row.state))
+                    entry.insert(self.metaflow(&attempt.faculty)?.map(|row| row.state))
                 }
             };
             if !matches!(state.as_ref(), Some(State::Awake(id)) if id == &attempt.flow_id) {
@@ -175,7 +175,7 @@ impl SettlesRetiredDeliveries for RunningNexus {
                 let attempts = {
                     let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                     self.store
-                        .member_attempts(MembershipOwner::UnfinishedAt(&retired.address))
+                        .member_attempts(MembershipOwner::UnfinishedAt(&retired.faculty))
                 };
                 match attempts {
                     Ok(attempts) => {
@@ -205,7 +205,7 @@ impl SettlesRetiredAttempt for RunningNexus {
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         if self
             .store
-            .metaflow(&before.address)?
+            .metaflow(&before.faculty)?
             .is_some_and(|row| row.state == State::Awake(before.flow_id.clone()))
         {
             return Ok(());

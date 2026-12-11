@@ -45,7 +45,7 @@ fn deadline() -> Instant {
 
 /// What these tests read and do at the world's Address.
 trait TakesReapsOver {
-    fn address(&self) -> signal_flow::Address;
+    fn address(&self) -> signal_flow::Faculty;
     fn row(&self) -> Option<PendingReap>;
     fn owner(&self) -> Option<ReapResponsibility>;
     /// The Replace's outcome.
@@ -83,8 +83,8 @@ trait TakesReapsOver {
 }
 
 impl TakesReapsOver for ReapWorld {
-    fn address(&self) -> signal_flow::Address {
-        self.launch.profile.address.clone()
+    fn address(&self) -> signal_flow::Faculty {
+        self.launch.profile.faculty.clone()
     }
 
     fn row(&self) -> Option<PendingReap> {
@@ -116,8 +116,8 @@ impl TakesReapsOver for ReapWorld {
         predecessor: Option<&str>,
     ) -> signal_flow::Launched {
         let mut launch = self.fixture.staged_launch(id, predecessor);
-        launch.profile.address = self.address();
-        launch.composed.launch_profile.address = self.address();
+        launch.profile.faculty = self.address();
+        launch.composed.launch_profile.faculty = self.address();
         launch.binding.flow_id = FlowId(flow.into());
         launch.binding.native_session_id = signal_flow::NativeSessionId(format!("session-{flow}"));
         launch.pane.herdr_pane_id = signal_flow::HerdrPaneId(format!("pane-{flow}"));
@@ -300,14 +300,14 @@ fn held_by_the_address(world: &ReapWorld, shown: PaneShown) {
         world.stop(SUCCESSOR),
         Output::Stopped(FlowId(SUCCESSOR.into()))
     );
-    assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+    assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
     assert_eq!(world.standing(), Some(ReapStanding::CloseRefused));
     assert!(pending_p_by_s(world.outcome()));
     world.until("the worker armed under the Address", &mut || {
         world
             .armed()
             .iter()
-            .any(|armed| armed.reap_responsibility == ReapResponsibility::AddressHeld)
+            .any(|armed| armed.reap_responsibility == ReapResponsibility::FacultyHeld)
             && world.snapshots_of_predecessor() > snapshots
     });
 }
@@ -574,7 +574,7 @@ fn a_crash_after_the_successor_end_commit_is_recovered_from_the_rows_once() {
     assert!(crashed.is_err(), "the Stop ends at the crash");
     world.fixture.restarted();
     world.fixture.nexus.recover_wakes();
-    assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+    assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
     assert!(
         !world
             .fixture
@@ -594,7 +594,7 @@ fn a_crash_after_the_successor_end_commit_is_recovered_from_the_rows_once() {
             "new owner has subscribed and read the opening snapshot",
             &mut || {
                 world.armed().last().is_some_and(|armed| {
-                    armed.reap_responsibility == ReapResponsibility::AddressHeld
+                    armed.reap_responsibility == ReapResponsibility::FacultyHeld
                 }) && world.snapshots_of_predecessor() > snapshots
             },
         );
@@ -604,7 +604,7 @@ fn a_crash_after_the_successor_end_commit_is_recovered_from_the_rows_once() {
     assert_eq!(world.armed().len(), 1, "one worker");
     assert_eq!(
         world.armed()[0].reap_responsibility,
-        ReapResponsibility::AddressHeld
+        ReapResponsibility::FacultyHeld
     );
     assert_eq!(world.closes(), closes, "no close");
     let settled = world.fixture.restarted();
@@ -629,7 +629,7 @@ fn a_crash_after_the_successor_end_commit_is_recovered_from_the_rows_once() {
             world.standing() == Some(ReapStanding::SettleUnrecorded)
         });
     });
-    assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+    assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
     let calls = world.calls().len();
     world.fixture.restarted();
     world.fixture.nexus.recover_wakes();
@@ -674,7 +674,7 @@ fn a_crash_after_the_successor_end_commit_is_recovered_from_the_rows_once() {
         world.stop(SUCCESSOR),
         Output::Stopped(FlowId(SUCCESSOR.into()))
     );
-    assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+    assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
     assert_eq!(world.standing(), Some(ReapStanding::PredecessorUnknown));
     let calls = world.calls().len();
     let unread = world.fixture.restarted();
@@ -694,7 +694,7 @@ fn a_crash_after_the_successor_end_commit_is_recovered_from_the_rows_once() {
     world.fixture.nexus.recover_wakes();
     assert_eq!(world.standing(), Some(ReapStanding::Owed));
     assert_eq!(world.lifecycle(PREDECESSOR), FlowLifecycle::Stopped);
-    assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+    assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
     assert_eq!(world.calls().len(), calls, "no Herdr call at either start");
     let read = world.fixture.restarted();
     world.fixture.nexus.recover_wakes();
@@ -1017,7 +1017,7 @@ fn a_refused_takeover_commit_leaves_the_address_held_reap_watched_and_the_new_fl
             let launched = world.confirmed_at_address("takes-over", LATER, None);
             let answer = world.settled("takes-over", launched);
             assert!(matches!(answer, Output::HandoverPending(_)), "{answer:?}");
-            assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+            assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
             assert_eq!(world.standing(), Some(ReapStanding::CloseRefused));
             assert_eq!(
                 world
@@ -1054,7 +1054,7 @@ fn a_refused_takeover_commit_leaves_the_address_held_reap_watched_and_the_new_fl
                         faults.refuse_next(RefusedWrite::StartedSettle);
                         faults.refuse_next(RefusedWrite::HandoverOwing);
                         world.rest(LATER);
-                        assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+                        assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
                     }
                     let attempts = world.attempt_count();
                     world.rest(LATER);
@@ -1518,7 +1518,7 @@ fn one_close_rule_for_every_reap_worker() {
                     world.until("the Address's worker", &mut || world.armed().len() == 2);
                     assert_eq!(
                         world.armed()[1].reap_responsibility,
-                        ReapResponsibility::AddressHeld,
+                        ReapResponsibility::FacultyHeld,
                         "{label}"
                     );
                 } else {
@@ -1580,7 +1580,7 @@ fn an_adoption_takes_over_the_reaps_its_dead_predecessor_owed() {
         let second = second_row(&world);
         world.fixture.nexus.store.prove_owner_dead(SUCCESSOR);
         let store = &world.fixture.nexus.store;
-        let binding = adopted_binding();
+        let binding = adopted_binding(world.address());
         let node = signal_flow::FlowNode {
             flow_id: FlowId(LATER.into()),
             session_id: signal_flow::SessionId(binding.native_session_id.0.clone()),
@@ -1599,7 +1599,7 @@ fn an_adoption_takes_over_the_reaps_its_dead_predecessor_owed() {
         };
         let role = signal_flow::CallerIdentity {
             flow_id: FlowId(LATER.into()),
-            aspect: world.address().aspect,
+            faculty: world.address(),
             model_name: world.launch.profile.model_name.clone(),
         };
         if refused {
@@ -1644,8 +1644,8 @@ fn an_adoption_takes_over_the_reaps_its_dead_predecessor_owed() {
     }
 }
 
-/// The binding of N, adopted at A by this test process.
-fn adopted_binding() -> meta_signal_flow::FlowBinding {
+/// The binding of N, adopted at A, the faculty `at`, by this test process.
+fn adopted_binding(at: signal_flow::Faculty) -> meta_signal_flow::FlowBinding {
     use std::os::unix::fs::MetadataExt;
     let process_id = i64::from(std::process::id());
     let metadata = fs::metadata(format!("/proc/{process_id}")).expect("current process");
@@ -1653,7 +1653,7 @@ fn adopted_binding() -> meta_signal_flow::FlowBinding {
     let (_, fields) = stat.rsplit_once(") ").expect("process comm boundary");
     meta_signal_flow::FlowBinding {
         flow_id: FlowId(LATER.into()),
-        aspect: signal_flow::Aspect::Field,
+        faculty: at,
         model_name: flow_ethos::ModelName("fixture-model".into()),
         harness_kind: signal_flow::HarnessKind::Codex,
         native_session_id: signal_flow::NativeSessionId("session-adopted".into()),
@@ -1689,7 +1689,7 @@ fn second_row(world: &ReapWorld) -> String {
             PendingReap {
                 predecessor: Predecessor(second.clone()),
                 launch_request_id: signal_flow::LaunchRequestId("second-launch".into()),
-                address: world.address(),
+                faculty: world.address(),
                 reap_standing: ReapStanding::Owed,
                 reap_responsibility: ReapResponsibility::LaunchSuccessor,
             },
@@ -1739,7 +1739,7 @@ fn every_receiver_changing_writer_reassigns_in_its_own_commit() {
                             .expect("this process");
                     let bound = store.bind_metaflow(
                         signal_flow::Bind_Data {
-                            address: address.clone(),
+                            faculty: address.clone(),
                             process,
                         },
                         None,
@@ -1801,7 +1801,7 @@ fn every_receiver_changing_writer_reassigns_in_its_own_commit() {
             );
             let expected = match &receiving_after {
                 Some(flow) => taken_over_by(&flow.0),
-                None => ReapResponsibility::AddressHeld,
+                None => ReapResponsibility::FacultyHeld,
             };
             assert_eq!(world.owner(), Some(expected), "{label}");
             assert!(store.pending_reap(&second).unwrap().is_none(), "{label}");
@@ -2032,7 +2032,7 @@ fn a_store_of_pending_reap_v1_is_refused_at_open() {
 struct PendingReapV1 {
     predecessor: Predecessor,
     launch_request_id: signal_flow::LaunchRequestId,
-    address: signal_flow::Address,
+    address: signal_flow::Faculty,
     reap_standing: ReapStanding,
 }
 
@@ -2049,7 +2049,7 @@ fn pending_reaps_at_v1(
     path: &std::path::Path,
     version: u32,
     with_row: bool,
-    address: &signal_flow::Address,
+    address: &signal_flow::Faculty,
 ) {
     {
         let database = redb::Database::open(path).expect("the store opens raw");
@@ -2112,7 +2112,7 @@ fn an_orphaned_replacement_cannot_take_over_a_down_seats_reap() {
     {
         let store = &fixture.nexus.store;
         store.seed_metaflow(flow_ethos::Metaflow {
-            address: at.clone(),
+            faculty: at.clone(),
             state: flow_ethos::State::Awake(FlowId("abc123".into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -2122,7 +2122,7 @@ fn an_orphaned_replacement_cannot_take_over_a_down_seats_reap() {
                 PendingReap {
                     predecessor: Predecessor(held.into()),
                     launch_request_id: signal_flow::LaunchRequestId("held-launch".into()),
-                    address: at.clone(),
+                    faculty: at.clone(),
                     reap_standing: ReapStanding::Owed,
                     reap_responsibility: ReapResponsibility::LaunchSuccessor,
                 },
@@ -2142,7 +2142,7 @@ fn an_orphaned_replacement_cannot_take_over_a_down_seats_reap() {
                 .pending_reap(held)
                 .unwrap()
                 .map(|row| row.reap_responsibility),
-            Some(ReapResponsibility::AddressHeld)
+            Some(ReapResponsibility::FacultyHeld)
         );
     }
     let world = fixture.fresh_claude_world();
@@ -2153,7 +2153,7 @@ fn an_orphaned_replacement_cannot_take_over_a_down_seats_reap() {
         .nexus
         .store
         .order_replacement(OrderedReplacement {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: crate::generated::memory::Predecessor("abc123".into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: profile,
@@ -2175,7 +2175,7 @@ fn an_orphaned_replacement_cannot_take_over_a_down_seats_reap() {
             .pending_reap(held)
             .unwrap()
             .map(|row| row.reap_responsibility),
-        Some(ReapResponsibility::AddressHeld),
+        Some(ReapResponsibility::FacultyHeld),
         "the old replacement must not take custody"
     );
 }
@@ -2239,7 +2239,7 @@ fn a_derived_reap_whose_successor_ended_is_born_held_by_the_address_and_settled_
     world.show(PaneShown::Absent);
     world.fixture.restarted();
     recovered(&world);
-    assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+    assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
     assert_eq!(world.standing(), Some(ReapStanding::Owed));
     assert_eq!(world.lifecycle(PREDECESSOR), FlowLifecycle::Stopped);
     assert!(pending_p_by_s(world.outcome()));
@@ -2262,7 +2262,7 @@ fn a_derived_reap_whose_successor_ended_is_born_held_by_the_address_and_settled_
             "the worker acted and was joined"
         );
     });
-    assert_eq!(world.owner(), Some(ReapResponsibility::AddressHeld));
+    assert_eq!(world.owner(), Some(ReapResponsibility::FacultyHeld));
     assert_eq!(
         world.closes(),
         0,
@@ -2632,7 +2632,7 @@ fn standing_row(world: &ReapWorld) -> String {
             PendingReap {
                 predecessor: Predecessor(third.clone()),
                 launch_request_id: signal_flow::LaunchRequestId("third-launch".into()),
-                address: world.address(),
+                faculty: world.address(),
                 reap_standing: ReapStanding::PredecessorMissing,
                 reap_responsibility: ReapResponsibility::LaunchSuccessor,
             },
@@ -2650,7 +2650,7 @@ fn standing_row(world: &ReapWorld) -> String {
 }
 
 /// Every row at an Address, keyed by predecessor, as it stands.
-fn rows_at(world: &ReapWorld, address: &signal_flow::Address) -> Vec<PendingReap> {
+fn rows_at(world: &ReapWorld, address: &signal_flow::Faculty) -> Vec<PendingReap> {
     use crate::store::pending_reap::WritesPendingReap;
     world.fixture.nexus.store.pending_reaps_at(address).unwrap()
 }

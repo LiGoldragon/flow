@@ -40,7 +40,7 @@ use crate::store::{
     StoreError,
 };
 use signal_flow::{
-    Address, CallerIdentity, CallerResolutionRejection, FlowId, FlowNode, FlowOrigin, HarnessKind,
+    CallerIdentity, CallerResolutionRejection, Faculty, FlowId, FlowNode, FlowOrigin, HarnessKind,
     Output, Process,
 };
 use std::collections::BTreeSet;
@@ -430,12 +430,12 @@ impl NamesRootThread for crate::codex::CodexEndpoints {
 /// Nothing is refused by it: a caller no record names is Unbound.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProcessAuthority {
-    /// The peer belongs to the one live flow currently owning its Address.
+    /// The peer belongs to the one live flow currently owning its faculty.
     Bound(FlowOrigin),
     /// An explicitly bound process, a Codex launch before its native
     /// flow is bound, or a descendant of a registered visitor's proven
-    /// process: it sends as this Address, and nothing more is its own.
-    Sending(Address),
+    /// process: it sends as this faculty, and nothing more is its own.
+    Sending(Faculty),
     /// A caller in no flow, or one whose records disagree: it sends as
     /// Unbound and is served.
     Unbound,
@@ -448,10 +448,10 @@ pub trait AuthenticatesProcessAuthority {
 
 trait ResolvesProcessAuthorityEvidence {
     fn authority_for_flow(&self, flow_id: &str) -> Result<ProcessAuthority, StoreError>;
-    fn bound_address(&self, origin: &FlowOrigin) -> Result<Option<Address>, StoreError>;
-    /// The Address of the registered visitor whose proven process is the
+    fn bound_faculty(&self, origin: &FlowOrigin) -> Result<Option<Faculty>, StoreError>;
+    /// The faculty of the registered visitor whose proven process is the
     /// nearest ancestor of `peer`, when that visitor is present as one.
-    fn visitor_address(&self, peer: &Process) -> Result<Option<Address>, StoreError>;
+    fn visitor_faculty(&self, peer: &Process) -> Result<Option<Faculty>, StoreError>;
 }
 
 impl ResolvesProcessAuthorityEvidence for RunningNexus {
@@ -472,14 +472,14 @@ impl ResolvesProcessAuthorityEvidence for RunningNexus {
         }))
     }
 
-    fn bound_address(&self, origin: &FlowOrigin) -> Result<Option<Address>, StoreError> {
+    fn bound_faculty(&self, origin: &FlowOrigin) -> Result<Option<Faculty>, StoreError> {
         Ok(self
             .store
             .metaflow_awake_as(&origin.flow_id.0)?
-            .map(|metaflow| metaflow.address))
+            .map(|metaflow| metaflow.faculty))
     }
 
-    fn visitor_address(&self, peer: &Process) -> Result<Option<Address>, StoreError> {
+    fn visitor_faculty(&self, peer: &Process) -> Result<Option<Faculty>, StoreError> {
         use crate::registering::{ObservesForeignRegistration, RegistrationPresence};
         use crate::store::registration::RecordsRegistration;
         let Some(flow_id) = self
@@ -494,7 +494,7 @@ impl ResolvesProcessAuthorityEvidence for RunningNexus {
         Ok(self
             .store
             .metaflow_awake_as(&flow_id.0)?
-            .map(|metaflow| metaflow.address))
+            .map(|metaflow| metaflow.faculty))
     }
 }
 
@@ -510,14 +510,14 @@ impl AuthenticatesProcessAuthority for RunningNexus {
         let mut bound = Vec::new();
         let mut sending = Vec::new();
 
-        if let Output::Identified(address) = self
+        if let Output::Identified(faculty) = self
             .store
             .identify_process(peer.clone(), self.herdr.ancestry_limit())?
         {
-            sending.push(address);
+            sending.push(faculty);
         }
-        if let Some(address) = self.visitor_address(peer)? {
-            sending.push(address);
+        if let Some(faculty) = self.visitor_faculty(peer)? {
+            sending.push(faculty);
         }
         let marked_pane = process.caller_pane(&self.herdr);
         if let Some(pane) = &marked_pane
@@ -562,8 +562,8 @@ impl AuthenticatesProcessAuthority for RunningNexus {
                     }
                 }
                 [] => {
-                    if let Some(address) = self.store.launching_address(&root_thread)? {
-                        sending.push(address);
+                    if let Some(faculty) = self.store.launching_faculty(&root_thread)? {
+                        sending.push(faculty);
                     }
                 }
                 _ => {}
@@ -576,19 +576,19 @@ impl AuthenticatesProcessAuthority for RunningNexus {
             .is_none_or(|first| bound.iter().all(|origin| origin == first));
         let sending_agrees = sending
             .first()
-            .is_none_or(|first| sending.iter().all(|address| address == first));
+            .is_none_or(|first| sending.iter().all(|faculty| faculty == first));
         if !bound_agrees || !sending_agrees {
             return Ok(ProcessAuthority::Unbound);
         }
         match (bound.into_iter().next(), sending.into_iter().next()) {
-            (Some(origin), Some(address))
-                if self.bound_address(&origin)?.as_ref() == Some(&address) =>
+            (Some(origin), Some(faculty))
+                if self.bound_faculty(&origin)?.as_ref() == Some(&faculty) =>
             {
                 Ok(ProcessAuthority::Bound(origin))
             }
             (Some(_), Some(_)) => Ok(ProcessAuthority::Unbound),
             (Some(origin), None) => Ok(ProcessAuthority::Bound(origin)),
-            (None, Some(address)) => Ok(ProcessAuthority::Sending(address)),
+            (None, Some(faculty)) => Ok(ProcessAuthority::Sending(faculty)),
             (None, None) => Ok(ProcessAuthority::Unbound),
         }
     }
@@ -610,33 +610,33 @@ impl RecordsOriginOfProcess for RunningNexus {
 }
 
 /// Who calls a Refresh: read from the calling process whether or not the
-/// flow it runs in is still current, since a flow its Address no longer
+/// flow it runs in is still current, since a flow its faculty no longer
 /// runs as may still call.
 pub trait ReadsRefreshCaller {
-    /// A flow of `address`, current or past, the caller runs in; else the
-    /// caller's origin, a flow of another Address or Unbound.
+    /// A flow of `faculty`, current or past, the caller runs in; else the
+    /// caller's origin, a flow of another faculty or Unbound.
     fn refresh_caller(
         &self,
         peer: Option<&Process>,
-        address: &Address,
+        faculty: &Faculty,
     ) -> crate::generated::memory::RefreshCaller;
     /// The same, for a caller whose origin was already read.
     fn origin_refresh_caller(
         &self,
         origin: signal_flow::Origin,
-        address: &Address,
+        faculty: &Faculty,
     ) -> crate::generated::memory::RefreshCaller;
 }
 
-/// The flow a calling process runs in, live or ended, and the Addresses a
+/// The flow a calling process runs in, live or ended, and the faculties a
 /// flow belongs to.
 pub(crate) trait ResolvesEndedCaller {
     /// The one flow whose Codex thread the process descends from, or whose
     /// recorded pane holds it, whatever its lifecycle.
     fn ended_caller_flow(&self, peer: &Process) -> Option<FlowId>;
-    /// Whether the flow ran as `address`: its current flow, one of its
-    /// Past, or the flow a launch of that Address started.
-    fn flow_of_address(&self, flow_id: &FlowId, address: &Address) -> bool;
+    /// Whether the flow ran as `faculty`: its current flow, one of its
+    /// Past, or the flow a launch of that faculty started.
+    fn flow_of_faculty(&self, flow_id: &FlowId, faculty: &Faculty) -> bool;
 }
 
 impl ResolvesEndedCaller for RunningNexus {
@@ -677,15 +677,15 @@ impl ResolvesEndedCaller for RunningNexus {
         unique(flows)
     }
 
-    fn flow_of_address(&self, flow_id: &FlowId, address: &Address) -> bool {
+    fn flow_of_faculty(&self, flow_id: &FlowId, faculty: &Faculty) -> bool {
         use crate::store::NamesPendingReplies;
         let metaflow_holds = matches!(
-            self.store.metaflow(address),
+            self.store.metaflow(faculty),
             Ok(Some(metaflow))
                 if metaflow.state == flow_ethos::State::Awake(flow_id.clone())
                     || metaflow.past.0.contains(flow_id)
         );
-        metaflow_holds || self.store.launched_address(&flow_id.0).as_ref() == Some(address)
+        metaflow_holds || self.store.launched_faculty(&flow_id.0).as_ref() == Some(faculty)
     }
 }
 
@@ -693,7 +693,7 @@ impl ReadsRefreshCaller for RunningNexus {
     fn refresh_caller(
         &self,
         peer: Option<&Process>,
-        address: &Address,
+        faculty: &Faculty,
     ) -> crate::generated::memory::RefreshCaller {
         use crate::generated::memory::RefreshCaller;
         let origin = self.origin_of_process(peer);
@@ -702,8 +702,8 @@ impl ReadsRefreshCaller for RunningNexus {
             signal_flow::Origin::Unbound => peer.and_then(|peer| self.ended_caller_flow(peer)),
         };
         match flow {
-            Some(flow_id) if self.flow_of_address(&flow_id, address) => {
-                RefreshCaller::AddressFlow(flow_id)
+            Some(flow_id) if self.flow_of_faculty(&flow_id, faculty) => {
+                RefreshCaller::FacultyFlow(flow_id)
             }
             _ => RefreshCaller::Elsewhere(origin),
         }
@@ -712,12 +712,12 @@ impl ReadsRefreshCaller for RunningNexus {
     fn origin_refresh_caller(
         &self,
         origin: signal_flow::Origin,
-        address: &Address,
+        faculty: &Faculty,
     ) -> crate::generated::memory::RefreshCaller {
         use crate::generated::memory::RefreshCaller;
         match &origin {
-            signal_flow::Origin::Flow(bound) if self.flow_of_address(&bound.flow_id, address) => {
-                RefreshCaller::AddressFlow(bound.flow_id.clone())
+            signal_flow::Origin::Flow(bound) if self.flow_of_faculty(&bound.flow_id, faculty) => {
+                RefreshCaller::FacultyFlow(bound.flow_id.clone())
             }
             _ => RefreshCaller::Elsewhere(origin),
         }

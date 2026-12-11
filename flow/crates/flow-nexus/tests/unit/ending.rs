@@ -9,7 +9,7 @@ use super::waking::{CLAUDE_SEAT, CLAUDE_SESSION, address, claude_agent, claude_s
 use super::{ControlsHerdrSnapshot, NexusFixture, PromptFixture};
 use crate::Dispatches;
 use crate::reporting::RecordsReports;
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+use crate::store::faculty_fixture::RegistersFixtureNames;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{NamesLiveFlow, ReadsFlowRows};
 use flow_ethos::Metaflow;
@@ -82,7 +82,7 @@ fn awake_seat(fixture: &NexusFixture) {
     );
     claude_seat(fixture, 40_000);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -120,11 +120,11 @@ fn after_close_the_flow_s_pane_is_closed() {
 fn declare_secondary(fixture: &NexusFixture, continuity: meta_signal_flow::Continuity) {
     use crate::store::ManagesMetaflowState;
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        faculty: address(Model::Sol).fixture_faculty(),
+        faculty: address(Model::Sol),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
-        address: address(Model::Sol),
         system_modules: signal_flow::SystemModules(vec![
             signal_flow::ModuleIdentity("spirit:core:0".into()),
             signal_flow::ModuleIdentity("intent:flow:0".into()),

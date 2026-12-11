@@ -1,23 +1,48 @@
-//! Reminders asked for by `Remind.{ Address Minutes String }`. Each is a
-//! request like any other: it is named by a request id minted when it is
-//! asked, bound open until it is sent or cancelled, and kept in Flow's
-//! Memory until its minutes lapse, so a restart of the Nexus keeps it. When
-//! they lapse the Address it names is sent `Reminder.{ RequestId String }`.
+//! Reminders asked for by `Remind.{ Faculty Minutes String }`: a flow's own
+//! timer. Each is named by a request id minted when it is asked, bound to
+//! the reminder until it is sent, and kept in Flow's Memory until its
+//! minutes lapse, so a restart of the Nexus keeps it. When they lapse the
+//! Faculty it names is sent `Reminder.{ RequestId String }`, and the id is
+//! drawn again.
 
-use super::logical_delivery::{MintsRequestIds, RequestBinding, RequestClosure, RequestIdBinding};
+use super::logical_delivery::{MintsRequestIds, RequestBinding, RequestIdBinding};
 use super::writer_version::StampsWrites as _;
 use super::{AnnouncesLaunchChanges, FlowStore, StoreError};
 pub(crate) use crate::generated::memory::ScheduledReminder;
 use sema_engine::{
-    AtomicCommit, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey,
-    SchemaHash, TableDescriptor, TableName,
+    EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, QueryPlan, RecordKey, SchemaHash,
+    TableDescriptor, TableName,
 };
-use signal_flow::{Address, Refusal, RequestId, SentBy};
+use signal_flow::{Faculty, Refusal, RequestId, SentBy};
 
 pub(super) const SCHEDULED_REMINDER_TABLE_NAME: TableName =
     TableName::new("flow_nexus_scheduled_reminders");
 pub(super) const SCHEDULED_REMINDER_FAMILY: &str = "flow-nexus-scheduled-reminder";
-pub(super) const SCHEDULED_REMINDER_SCHEMA: &str = "flow-nexus-scheduled-reminder-v1";
+pub(super) const SCHEDULED_REMINDER_SCHEMA: &str = "flow-nexus-scheduled-reminder-v2";
+
+/// The Minutes rule a Remind meets: above zero, and its deadline, computed
+/// from `now` with checked arithmetic, inside the clock. No policy maximum
+/// exists.
+pub trait RulesMinutes {
+    /// The minutes in seconds, or why the Minutes is refused.
+    fn ruled_interval(&self, now: i64) -> Result<i64, signal_flow::MinutesRefusal>;
+}
+
+impl RulesMinutes for i64 {
+    fn ruled_interval(&self, now: i64) -> Result<i64, signal_flow::MinutesRefusal> {
+        use signal_flow::MinutesRefusal;
+        if *self == 0 {
+            return Err(MinutesRefusal::Zero);
+        }
+        if *self < 0 {
+            return Err(MinutesRefusal::Negative);
+        }
+        let interval = self.checked_mul(60).ok_or(MinutesRefusal::Unreachable)?;
+        now.checked_add(interval)
+            .ok_or(MinutesRefusal::Unreachable)?;
+        Ok(interval)
+    }
+}
 
 impl EngineRecord for ScheduledReminder {
     fn record_key(&self) -> RecordKey {
@@ -27,7 +52,7 @@ impl EngineRecord for ScheduledReminder {
 
 impl MemoryDefinition for ScheduledReminder {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -50,17 +75,17 @@ impl DescribesScheduledReminderTable for ScheduledReminder {
 }
 
 pub(crate) trait SchedulesReminders {
-    /// Mints the reminder's request id and keeps it, due at `due`, its
-    /// request bound open, in one commit; the refusal when no id can be
-    /// drawn.
+    /// Mints the reminder's request id and keeps it, due at `due`, its id
+    /// bound to it, in one commit; the refusal when no id can be drawn.
     fn schedule_reminder(
         &self,
-        address: Address,
+        faculty: Faculty,
         sent_by: SentBy,
         due: i64,
         text: String,
     ) -> Result<Result<RequestId, Refusal>, StoreError>;
     /// The reminder `request_id` names, while it is not yet sent.
+    #[cfg(test)]
     fn scheduled_reminder(
         &self,
         request_id: &RequestId,
@@ -69,22 +94,9 @@ pub(crate) trait SchedulesReminders {
     fn due_scheduled_reminders(&self, now: i64) -> Result<Vec<ScheduledReminder>, StoreError>;
     /// The earliest time after `now` a reminder falls due.
     fn next_scheduled_reminder_due(&self, now: i64) -> Result<Option<i64>, StoreError>;
-    /// Takes the reminder away and closes its request as `closed_by` says:
-    /// answered by the logical delivery that carried it, or cancelled,
-    /// closed or refused before it was sent.
-    fn retire_scheduled_reminder(
-        &self,
-        reminder: &ScheduledReminder,
-        closed_by: RequestClosure,
-    ) -> Result<(), StoreError>;
-    /// Retires the reminder as `retire_scheduled_reminder` does, within
-    /// `commit`, which carries whatever else the retirement records.
-    fn commit_retire_scheduled_reminder(
-        &self,
-        reminder: &ScheduledReminder,
-        closed_by: RequestClosure,
-        commit: AtomicCommit,
-    ) -> Result<(), StoreError>;
+    /// Takes the reminder away, sent or refused when due, and its id with
+    /// it, in one commit: the id is drawn again.
+    fn retire_scheduled_reminder(&self, reminder: &ScheduledReminder) -> Result<(), StoreError>;
     /// Moves a kept reminder's due time, as its minutes lapsing would.
     #[cfg(test)]
     fn rewind_scheduled_reminder(&self, request_id: &RequestId, due: i64)
@@ -94,7 +106,7 @@ pub(crate) trait SchedulesReminders {
 impl SchedulesReminders for FlowStore {
     fn schedule_reminder(
         &self,
-        address: Address,
+        faculty: Faculty,
         sent_by: SentBy,
         due: i64,
         text: String,
@@ -116,14 +128,13 @@ impl SchedulesReminders for FlowStore {
                 RequestIdBinding {
                     request_id: request_id.clone(),
                     request_binding: RequestBinding::Scheduled,
-                    request_closure: RequestClosure::Open,
                 },
             )
             .assert(
                 self.scheduled_reminders,
                 ScheduledReminder {
                     request_id: request_id.clone(),
-                    address,
+                    faculty,
                     sent_by,
                     due: crate::generated::memory::Due(due),
                     text: crate::generated::memory::Text(text),
@@ -134,6 +145,7 @@ impl SchedulesReminders for FlowStore {
         Ok(Ok(request_id))
     }
 
+    #[cfg(test)]
     fn scheduled_reminder(
         &self,
         request_id: &RequestId,
@@ -171,39 +183,23 @@ impl SchedulesReminders for FlowStore {
             .min())
     }
 
-    fn retire_scheduled_reminder(
-        &self,
-        reminder: &ScheduledReminder,
-        closed_by: RequestClosure,
-    ) -> Result<(), StoreError> {
-        self.commit_retire_scheduled_reminder(
-            reminder,
-            closed_by,
-            self.engine.begin_atomic_commit(),
-        )
-    }
-
-    fn commit_retire_scheduled_reminder(
-        &self,
-        reminder: &ScheduledReminder,
-        closed_by: RequestClosure,
-        commit: AtomicCommit,
-    ) -> Result<(), StoreError> {
+    fn retire_scheduled_reminder(&self, reminder: &ScheduledReminder) -> Result<(), StoreError> {
         let _guard = self
             .logical_deliveries
             .write_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let commit = commit.retract(
+        let commit = self.engine.begin_atomic_commit().retract(
             self.scheduled_reminders,
             RecordKey::new(reminder.request_id.0.clone()),
         );
         let commit = match self.request_binding(&reminder.request_id)? {
-            Some(mut binding) => {
-                binding.request_closure = closed_by;
-                commit.mutate(self.logical_deliveries.request_ids, binding)
-            }
-            None => commit,
+            Some(binding) if binding.request_binding == RequestBinding::Scheduled => commit
+                .retract(
+                    self.logical_deliveries.request_ids,
+                    RecordKey::new(reminder.request_id.0.clone()),
+                ),
+            _ => commit,
         };
         self.engine.commit_atomic(commit)?;
         self.reminder_changes.announce();

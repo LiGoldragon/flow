@@ -12,7 +12,7 @@ use crate::store::transitions::ReadsRestEpoch;
 use crate::store::{AnnouncesLaunchChanges, LaunchChanges, ReadsFlowRows};
 use crate::waking::{DrainsHeldSeats, HoldsSoftForIdle, HoldsWakingMetaflows};
 use crate::{HoldsStopRequest, RunningNexus};
-use signal_flow::{Address, HarnessKind};
+use signal_flow::{Faculty, HarnessKind};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::thread::Scope;
@@ -22,7 +22,7 @@ struct BoundRest {
     flow_id: String,
     session: String,
     seat: SeatWitness,
-    address: Address,
+    faculty: Faculty,
     epoch: usize,
 }
 
@@ -61,18 +61,18 @@ impl TracksBoundRests for PendingRests {
     }
 }
 
-/// A rest bound to an Address follows its permaflow to another.
+/// A rest bound to a faculty follows it to its new name.
 pub(crate) trait MovesPendingRests {
     /// Binds every rest kept at `from` to `to`.
-    fn moves(&self, from: &Address, to: &Address);
+    fn moves(&self, from: &Faculty, to: &Faculty);
 }
 
 impl MovesPendingRests for PendingRests {
-    fn moves(&self, from: &Address, to: &Address) {
+    fn moves(&self, from: &Faculty, to: &Faculty) {
         let mut requested = self.requested.lock().unwrap_or_else(|e| e.into_inner());
         let mut moved = false;
-        for rest in requested.values_mut().filter(|rest| &rest.address == from) {
-            rest.address = to.clone();
+        for rest in requested.values_mut().filter(|rest| &rest.faculty == from) {
+            rest.faculty = to.clone();
             moved = true;
         }
         drop(requested);
@@ -109,7 +109,7 @@ impl ReadsBoundRest for RunningNexus {
             flow_id: flow_id.to_owned(),
             session: session.to_owned(),
             seat,
-            address: metaflow.address,
+            faculty: metaflow.faculty,
             epoch: self.store.rest_epoch(flow_id).ok()??,
         })
     }
@@ -171,7 +171,7 @@ trait DrainsBoundRest {
 }
 impl DrainsBoundRest for RunningNexus {
     fn drain_bound_rest(&self, rest: &BoundRest) -> bool {
-        let _effect = self.waking.effect(rest.address.clone());
+        let _effect = self.waking.effect(rest.faculty.clone());
         if !self.rest_still_bound(rest) || self.stopping.requested() {
             return true;
         }
@@ -192,16 +192,16 @@ impl DrainsBoundRest for RunningNexus {
             if !self.rest_still_bound(rest) || self.stopping.requested() {
                 return true;
             }
-            if self.held() || self.permaflow_held(rest.address.clone()) {
+            if self.held() || self.permaflow_held(rest.faculty.clone()) {
                 return false;
             }
             // Only work due at the rest starts the seat's next turn.
-            if !matches!(self.store.metaflow(&rest.address),
+            if !matches!(self.store.metaflow(&rest.faculty),
                 Ok(Some(metaflow)) if self.due_at_rest(&metaflow.queue.0))
             {
                 return false;
             }
-            let Some(lease) = self.waking.hold(&rest.address) else {
+            let Some(lease) = self.waking.hold(&rest.faculty) else {
                 return false;
             };
             lease
@@ -209,10 +209,10 @@ impl DrainsBoundRest for RunningNexus {
         use crate::generated::operation::Outcome;
         use crate::waking::SleepsAndWakesSeats;
         if matches!(
-            self.drain_held(rest.address.clone(), &lease),
+            self.drain_held(rest.faculty.clone(), &lease),
             Outcome::Drained(entries) if !entries.is_empty()
         ) {
-            self.drain_due_held(&rest.address, lease);
+            self.drain_due_held(&rest.faculty, lease);
         } else {
             drop(lease);
         }

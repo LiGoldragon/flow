@@ -14,7 +14,7 @@ use super::queue_delivery::{EndsQueueDeliveryPhase, QueueDeliveryAttempt, QueueD
 use super::writer_version::StampsWrites as _;
 use super::{FlowStore, ReadsFlowMemory, StoreError};
 pub(crate) use crate::generated::memory::{
-    AddressAttempt, AttemptMembership, AttemptMembershipBuilt, ByLogicalDelivery_Data,
+    AttemptMembership, AttemptMembershipBuilt, ByLogicalDelivery_Data, FacultyAttempt,
     IndexedAttempts,
 };
 use meta_signal_flow::QueueEvidence;
@@ -22,12 +22,12 @@ use sema_engine::{
     AtomicCommit, Engine, EngineRecord, FamilyName, KeyRange, KeyRangeLimit, MemoryDefinition,
     MemoryVersion, QueryPlan, RecordKey, SchemaHash, TableDescriptor, TableName, TableReference,
 };
-use signal_flow::{Address, DeliveryId};
+use signal_flow::{DeliveryId, Faculty};
 use std::collections::BTreeSet;
 
 pub(super) const ATTEMPT_MEMBERSHIP_TABLE: &str = "flow_nexus_queue_attempt_memberships";
 pub(super) const ATTEMPT_MEMBERSHIP_FAMILY: &str = "flow-nexus-queue-attempt-membership";
-pub(super) const ATTEMPT_MEMBERSHIP_SCHEMA: &str = "flow-nexus-queue-attempt-membership-v1";
+pub(super) const ATTEMPT_MEMBERSHIP_SCHEMA: &str = "flow-nexus-queue-attempt-membership-v2";
 pub(super) const ATTEMPT_MEMBERSHIP_BUILT_TABLE: &str = "flow_nexus_queue_attempt_membership_built";
 pub(super) const ATTEMPT_MEMBERSHIP_BUILT_FAMILY: &str =
     "flow-nexus-queue-attempt-membership-built";
@@ -42,10 +42,10 @@ const RANGE_END: char = '\u{10FFFF}';
 /// The owner whose attempts one membership range holds.
 pub(crate) enum MembershipOwner<'owner> {
     LogicalDelivery(&'owner DeliveryId),
-    Address(&'owner Address),
-    UnsettledAt(&'owner Address),
-    UnfinishedAt(&'owner Address),
-    /// Every unfinished attempt, at every Address.
+    Faculty(&'owner Faculty),
+    UnsettledAt(&'owner Faculty),
+    UnfinishedAt(&'owner Faculty),
+    /// Every unfinished attempt, at every Faculty.
     Unfinished,
 }
 
@@ -57,15 +57,15 @@ pub(crate) trait Ranges {
 
 impl Ranges for MembershipOwner<'_> {
     fn prefix(&self) -> String {
-        let at = |address: &Address| <FlowStore as ReadsFlowMemory>::address_record_key(address);
+        let at = |faculty: &Faculty| <FlowStore as ReadsFlowMemory>::faculty_record_key(faculty);
         match self {
             Self::LogicalDelivery(id) => {
                 let key = id.record_key();
                 format!("logical:{}:{}:", key.len(), key)
             }
-            Self::Address(address) => format!("address:{}:", at(address)),
-            Self::UnsettledAt(address) => format!("unsettled:{}:", at(address)),
-            Self::UnfinishedAt(address) => format!("unfinished:{}:", at(address)),
+            Self::Faculty(faculty) => format!("faculty:{}:", at(faculty)),
+            Self::UnsettledAt(faculty) => format!("unsettled:{}:", at(faculty)),
+            Self::UnfinishedAt(faculty) => format!("unfinished:{}:", at(faculty)),
             Self::Unfinished => "unfinished:".to_owned(),
         }
     }
@@ -89,7 +89,7 @@ impl NamesItsAttempt for AttemptMembership {
     fn attempt_id(&self) -> &str {
         match self {
             Self::ByLogicalDelivery(member) => &member.queue_attempt_id.0,
-            Self::ByAddress(member) | Self::Unsettled(member) | Self::Unfinished(member) => {
+            Self::ByFaculty(member) | Self::Unsettled(member) | Self::Unfinished(member) => {
                 &member.queue_attempt_id.0
             }
         }
@@ -100,9 +100,9 @@ impl NamesItsAttempt for AttemptMembership {
             Self::ByLogicalDelivery(member) => {
                 MembershipOwner::LogicalDelivery(&member.delivery_id)
             }
-            Self::ByAddress(member) => MembershipOwner::Address(&member.address),
-            Self::Unsettled(member) => MembershipOwner::UnsettledAt(&member.address),
-            Self::Unfinished(member) => MembershipOwner::UnfinishedAt(&member.address),
+            Self::ByFaculty(member) => MembershipOwner::Faculty(&member.faculty),
+            Self::Unsettled(member) => MembershipOwner::UnsettledAt(&member.faculty),
+            Self::Unfinished(member) => MembershipOwner::UnfinishedAt(&member.faculty),
         }
     }
 }
@@ -115,7 +115,7 @@ impl EngineRecord for AttemptMembership {
 
 impl MemoryDefinition for AttemptMembership {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -146,8 +146,8 @@ pub(crate) trait BelongsToOwners {
 
 impl BelongsToOwners for QueueDeliveryAttempt {
     fn memberships(&self) -> Vec<AttemptMembership> {
-        let at_address = AddressAttempt {
-            address: self.address.clone(),
+        let at_faculty = FacultyAttempt {
+            faculty: self.faculty.clone(),
             queue_attempt_id: self.queue_attempt_id.clone(),
         };
         let mut memberships = Vec::with_capacity(4);
@@ -164,12 +164,12 @@ impl BelongsToOwners for QueueDeliveryAttempt {
             self.queue_delivery_phase,
             QueueDeliveryPhase::Settled(_) | QueueDeliveryPhase::Read { .. }
         ) {
-            memberships.push(AttemptMembership::Unsettled(at_address.clone()));
+            memberships.push(AttemptMembership::Unsettled(at_faculty.clone()));
         }
         if !self.queue_delivery_phase.is_finished() {
-            memberships.push(AttemptMembership::Unfinished(at_address.clone()));
+            memberships.push(AttemptMembership::Unfinished(at_faculty.clone()));
         }
-        memberships.push(AttemptMembership::ByAddress(at_address));
+        memberships.push(AttemptMembership::ByFaculty(at_faculty));
         memberships
     }
 }
@@ -273,7 +273,7 @@ impl KeepsAttemptMemberships for FlowStore {
                     .ok_or(StoreError::StateInvariant)?,
             );
         }
-        // Keys of a whole family run Address by Address.
+        // Keys of a whole family run Faculty by Faculty.
         attempts.sort_by(|left, right| left.queue_attempt_id.cmp(&right.queue_attempt_id));
         #[cfg(test)]
         assert_eq!(
@@ -374,12 +374,12 @@ impl FlowStore {
                     &attempt.queue_evidence,
                     QueueEvidence::Logical(entry) if entry.delivery_id == **id
                 ),
-                MembershipOwner::Address(address) => attempt.address == **address,
-                MembershipOwner::UnsettledAt(address) => {
-                    attempt.address == **address && unsettled(attempt)
+                MembershipOwner::Faculty(faculty) => attempt.faculty == **faculty,
+                MembershipOwner::UnsettledAt(faculty) => {
+                    attempt.faculty == **faculty && unsettled(attempt)
                 }
-                MembershipOwner::UnfinishedAt(address) => {
-                    attempt.address == **address && !attempt.queue_delivery_phase.is_finished()
+                MembershipOwner::UnfinishedAt(faculty) => {
+                    attempt.faculty == **faculty && !attempt.queue_delivery_phase.is_finished()
                 }
                 MembershipOwner::Unfinished => !attempt.queue_delivery_phase.is_finished(),
             })

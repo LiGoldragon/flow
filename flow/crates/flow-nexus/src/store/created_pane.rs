@@ -210,7 +210,7 @@ impl StoresCreatedLaunchPane for FlowStore {
             || attempt.launch_attempt_phase != LaunchAttemptPhase::NativeLaunchIntentRecorded
             || attempt.native_launch_binding_option.is_some()
             || attempt.launch_profile.herdr_session_name != pane.herdr_session_name
-            || !self.implicit_down_start(&attempt.launch_profile.address, request)?
+            || !self.implicit_down_start(&attempt.launch_profile.faculty, request)?
             || self.launch_outcome(&request.0)?.is_some()
             || self.opened_thread(&request.0)?.is_some()
         {

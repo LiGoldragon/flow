@@ -41,7 +41,7 @@ use meta_signal_flow::{
     QueueResolutionRecord, ReadEventsRejected_Data, ReadQueueDeliveriesRejected_Data,
     ResolveQueueDeliveryRejection, ResolverIdentity,
 };
-use signal_flow::{Address, Event, FlowId, Output, Report_Data};
+use signal_flow::{Event, Faculty, FlowId, Output, Report_Data};
 
 pub enum ReportAttribution {
     Unattributed,
@@ -82,7 +82,7 @@ pub trait RecordsReports {
     ) -> meta_signal_flow::Output;
     /// Every hand-over of the metaflow's queue that did not settle, with
     /// its standing: what an Uncertain one waits on is readable here.
-    fn read_queue_deliveries(&self, address: Address) -> meta_signal_flow::Output;
+    fn read_queue_deliveries(&self, faculty: Faculty) -> meta_signal_flow::Output;
 }
 
 impl RecordsReports for RunningNexus {
@@ -230,7 +230,7 @@ impl RecordsReports for RunningNexus {
             && matches!(event, Event::Started(_))
             && let Ok(Some(metaflow)) = self.store.metaflow_awake_as(&flow_id.0)
         {
-            self.drain_awake(&metaflow.address);
+            self.drain_awake(&metaflow.faculty);
         }
         match event {
             // A prompt the flow's own session took was its writer's word
@@ -287,14 +287,12 @@ impl RecordsReports for RunningNexus {
                     match &answer {
                         SimplifiedAnswer::NoneOwed => {}
                         SimplifiedAnswer::Queued { recipient, .. } => eprintln!(
-                            "flow-nexus: simplified answer of {flow_id} queued to {:?} {} {:?}",
-                            recipient.aspect,
-                            recipient.topic.0,
-                            recipient.model,
+                            "flow-nexus: simplified answer of {flow_id} queued to {:?}",
+                            recipient,
                             flow_id = flow_id.0
                         ),
-                        SimplifiedAnswer::Kept { .. } => eprintln!(
-                            "flow-nexus: simplified answer of {flow_id} kept for its caller",
+                        SimplifiedAnswer::Unreachable { .. } => eprintln!(
+                            "flow-nexus: simplified answer of {flow_id} reaches no one: its caller holds no seat here",
                             flow_id = flow_id.0
                         ),
                         SimplifiedAnswer::InputUnreceived { .. } => eprintln!(
@@ -415,7 +413,7 @@ impl RecordsReports for RunningNexus {
                     resolution.queue_resolution_outcome
                 );
                 meta_signal_flow::Output::QueueDeliveryResolved(QueueDeliveryResolved_Data {
-                    address: attempt.address,
+                    faculty: attempt.faculty,
                     visible_queue_delivery_resolution:
                         crate::message_projection::ProjectsQueueResolution::visible_queue_resolution(
                             &resolution,
@@ -427,27 +425,25 @@ impl RecordsReports for RunningNexus {
         }
     }
 
-    fn read_queue_deliveries(&self, address: Address) -> meta_signal_flow::Output {
+    fn read_queue_deliveries(&self, faculty: Faculty) -> meta_signal_flow::Output {
         let rejected = |rejection| meta_signal_flow::Output::ReadQueueDeliveriesRejected(rejection);
-        match self.store.metaflow(&address) {
+        match self.store.metaflow(&faculty) {
             Ok(Some(_)) => {}
-            Ok(None) => return rejected(ReadQueueDeliveriesRejected_Data::UnknownAddress),
+            Ok(None) => return rejected(ReadQueueDeliveriesRejected_Data::UnknownFaculty),
             Err(_) => return rejected(ReadQueueDeliveriesRejected_Data::StoreRefused),
         }
-        let Ok(attempts) = self.store.unsettled_deliveries(&address) else {
+        let Ok(attempts) = self.store.unsettled_deliveries(&faculty) else {
             return rejected(ReadQueueDeliveriesRejected_Data::StoreRefused);
         };
         let visible_queue_delivery_vector = attempts
             .into_iter()
             .filter_map(ShowsQueueDelivery::queue_delivery)
             .map(|attempt| {
-                crate::message_projection::ProjectsQueueDelivery::visible_queue_delivery(
-                    &attempt, &address,
-                )
+                crate::message_projection::ProjectsQueueDelivery::visible_queue_delivery(&attempt)
             })
             .collect();
         meta_signal_flow::Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-            address,
+            faculty,
             visible_queue_delivery_vector,
         })
     }

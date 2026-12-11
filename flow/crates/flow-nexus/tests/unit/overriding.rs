@@ -14,11 +14,9 @@ use crate::Dispatches;
 use crate::generated::memory::{Cause, Transition};
 use crate::generated::overriding::{Holding, RemembersOverrides};
 use crate::reminding::RemindsCallers;
-use crate::store::delivery_record_key::KeysDeliveryRecord;
 use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
-use crate::store::reminder::RecordsReminders;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows};
 use crate::waking::{AtStop, SleepsAndWakesSeats};
 use flow_ethos::Metaflow;
@@ -33,14 +31,14 @@ fn overridden(fixture: &NexusFixture, input: meta::Input) -> meta::Output {
 
 fn decide(
     fixture: &NexusFixture,
-    at: &signal_flow::Address,
+    at: &signal_flow::Faculty,
     disposition: meta::ParkedLaunchDisposition,
     ids: Vec<signal_flow::LaunchRequestId>,
 ) -> meta::Output {
     overridden(
         fixture,
         meta::Input::ReleaseParkedLaunches(meta::ParkedLaunchRelease {
-            address: at.clone(),
+            faculty: at.clone(),
             parked_launch_disposition: disposition,
             launch_request_id_vector: ids,
         }),
@@ -84,7 +82,7 @@ fn overridden_into(fixture: &NexusFixture, flow_id: &str, state: meta::State) {
         .into_iter()
         .find(|flow| flow.flow_id.0 == flow_id)
         .unwrap();
-    assert_eq!(flow.address, address(Model::Sol));
+    assert_eq!(flow.faculty, address(Model::Sol));
 }
 
 /// The Claude seat Awake at the Sol Address, resting in its live pane, its
@@ -102,7 +100,7 @@ fn resting_seat(fixture: &NexusFixture) {
         vec![],
         vec![],
     ));
-    maintain(fixture, address(Model::Sol));
+    maintain(fixture, address(Model::Sol), Model::Sol);
     use crate::generated::transitions::{ReportedEvent, ReportsEvents};
     fixture.nexus.report_event(ReportedEvent {
         flow_id: seat_id(),
@@ -236,7 +234,7 @@ fn renew_starts_a_fresh_flow_and_closes_the_old_one() {
 
     assert_eq!(
         overridden(&fixture, meta::Input::Renew(address(Model::Haiku))),
-        meta::Output::Refused(meta::Refused_Data::UnknownAddress(address(Model::Haiku)))
+        meta::Output::Refused(meta::Refused_Data::UnknownFaculty(address(Model::Haiku)))
     );
 }
 
@@ -303,7 +301,7 @@ fn renew_interrupts_a_codex_flow_s_running_turn_in_its_app_server_and_closes_its
             seat,
             signal_flow::CallerIdentity {
                 flow_id: flow_ethos::FlowId("abc123".into()),
-                aspect: flow_ethos::Aspect::Mind,
+                faculty: "callerMind".fixture_faculty(),
                 model_name: flow_ethos::ModelName("gpt-sol".into()),
             },
         ),
@@ -374,8 +372,8 @@ fn deliver_hands_the_permaflow_its_queue_now_and_records_its_transition() {
     fixture.nexus.store.seed_metaflow(idle);
 
     assert_eq!(
-        overridden(&fixture, meta::Input::DeliverAtAddress(address(Model::Sol))),
-        meta::Output::DeliveredAtAddress(address(Model::Sol))
+        overridden(&fixture, meta::Input::Deliver(address(Model::Sol))),
+        meta::Output::Delivered(address(Model::Sol))
     );
     let typed = fixture
         .typed()
@@ -388,11 +386,8 @@ fn deliver_hands_the_permaflow_its_queue_now_and_records_its_transition() {
     );
 
     assert_eq!(
-        overridden(
-            &fixture,
-            meta::Input::DeliverAtAddress(address(Model::Haiku))
-        ),
-        meta::Output::Refused(meta::Refused_Data::UnknownAddress(address(Model::Haiku)))
+        overridden(&fixture, meta::Input::Deliver(address(Model::Haiku))),
+        meta::Output::DeliveryFacultyUnknown(address(Model::Haiku))
     );
 }
 
@@ -402,7 +397,7 @@ fn vzip2_named_deliver_selects_the_existing_seat_and_preserves_refusals() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);
     let address = address(Model::Sol);
-    let original = address.fixture_faculty();
+    let original = address;
     let current = Faculty {
         role: Role::Code,
         domain: Domain::System,
@@ -424,7 +419,13 @@ fn vzip2_named_deliver_selects_the_existing_seat_and_preserves_refusals() {
         overridden(&fixture, meta::Input::Deliver(unknown.clone())),
         meta::Output::DeliveryFacultyUnknown(unknown)
     );
-    let mut idle = stored(&fixture, Model::Sol);
+    // The rename took the metaflow to the faculty's current name.
+    let mut idle = fixture
+        .nexus
+        .store
+        .metaflow(&current)
+        .expect("metaflow readable")
+        .expect("metaflow held under the current name");
     idle.queue = metaflow(
         Model::Sol,
         State::Awake(seat_id()),
@@ -435,8 +436,14 @@ fn vzip2_named_deliver_selects_the_existing_seat_and_preserves_refusals() {
     )
     .queue;
     fixture.nexus.store.seed_metaflow(idle);
+    // Deliver takes the faculty as written: the name the rename left is
+    // unknown, and the current name selects the existing seat.
     assert_eq!(
-        overridden(&fixture, meta::Input::Deliver(original)),
+        overridden(&fixture, meta::Input::Deliver(original.clone())),
+        meta::Output::DeliveryFacultyUnknown(original)
+    );
+    assert_eq!(
+        overridden(&fixture, meta::Input::Deliver(current.clone())),
         meta::Output::Delivered(current.clone())
     );
     assert!(
@@ -447,10 +454,10 @@ fn vzip2_named_deliver_selects_the_existing_seat_and_preserves_refusals() {
     );
     assert_eq!(transitions(&fixture, CLAUDE_SEAT).len(), 1);
 
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        faculty: current.clone(),
+        ..metaflow(Model::Sol, State::Asleep, vec![], vec![])
+    });
     assert_eq!(
         overridden(&fixture, meta::Input::Deliver(current)),
         meta::Output::OrdinaryRefused(signal_flow::Refusal::Asleep)
@@ -476,8 +483,8 @@ fn unlock_releases_the_permaflow_s_lock_and_records_its_transition() {
             .store
             .lock_metaflow(
                 signal_flow::Lock_Data {
-                    first_address: address(Model::Astra),
-                    second_address: address(Model::Sol),
+                    first_faculty: address(Model::Astra),
+                    second_faculty: address(Model::Sol),
                 },
                 now,
             )
@@ -554,8 +561,8 @@ fn forget_removes_a_historical_detached_flow_and_records_it() {
 fn hold_stops_deliveries_while_queries_answer_and_resume_hands_them_over() {
     use super::GreetsOrdinarySocket;
     use crate::{CarriesSignalFrames, Connection, ServesConnection};
-    use flow_ethos::{MessageSender, Target};
-    use signal_flow::{FacultyQueue, Reading, Reading_Order_Data};
+    use flow_ethos::MessageSender;
+    use signal_flow::{FacultyQueue, Order_Data, Reading};
     use std::os::unix::net::UnixStream;
 
     let fixture = NexusFixture::new();
@@ -597,8 +604,8 @@ fn hold_stops_deliveries_while_queries_answer_and_resume_hands_them_over() {
     assert_eq!(
         queues,
         signal_flow::Output::Queues(vec![FacultyQueue {
-            target: Target::Named(address(Model::Sol).fixture_faculty()),
-            reading_vector: vec![Reading::Order(Reading_Order_Data {
+            faculty: address(Model::Sol),
+            reading_vector: vec![Reading::Order(Order_Data {
                 message_sender: MessageSender::Flow,
                 request_id,
                 string: held_text.into(),
@@ -644,7 +651,7 @@ fn hold_and_resume_do_not_start_down_seats_with_legacy_queue() {
         vec!["abc123"],
         vec![Request::Order("Carry the design on.".into())],
     ));
-    super::waking::declare_on_demand(&fixture, at.clone());
+    super::waking::declare_on_demand(&fixture, at.clone(), Model::Astra);
     let world = fixture.fresh_claude_world();
     fixture
         .nexus
@@ -680,50 +687,30 @@ fn hold_and_resume_do_not_start_down_seats_with_legacy_queue() {
 /// clock run, and the next pass sends it.
 #[test]
 fn hold_stands_the_clocks_and_resume_lets_them_run() {
+    use crate::store::scheduled_reminder::SchedulesReminders;
     let fixture = NexusFixture::new();
-    let sender = flow_ethos::Address {
-        aspect: flow_ethos::Aspect::Psyche,
-        topic: flow_ethos::Topic("reminded".into()),
-        model: Model::Haiku,
-    };
-    let recipient = flow_ethos::Address {
-        aspect: flow_ethos::Aspect::Mind,
-        topic: flow_ethos::Topic("remindedWork".into()),
-        model: Model::Sol,
-    };
-    for address in [&sender, &recipient] {
+    let asker = "remindedPsycheHaiku".fixture_faculty();
+    let reminded = "remindedWorkMindSol".fixture_faculty();
+    for address in [&asker, &reminded] {
         fixture.nexus.store.seed_metaflow(Metaflow {
-            address: address.clone(),
+            faculty: address.clone(),
             state: State::Asleep,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
         });
     }
-    let PrivateSendResponse::SendAccepted(acceptance) = fixture
+    // A reminder asked for, its minutes already lapsed.
+    let request = fixture
         .nexus
         .store
-        .accept_logical_delivery(
-            &recipient,
-            SentBy::Sender(sender.clone()),
-            flow_ethos::Delivery::Queue,
-            Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                minutes: flow_ethos::Minutes(10),
-                string: "Review the fix".into(),
-            })),
-            None,
+        .schedule_reminder(
+            reminded.clone(),
+            SentBy::Sender(asker.clone()),
+            0,
+            "Review the fix".into(),
         )
         .unwrap()
-    else {
-        panic!("the task is admitted")
-    };
-    let mut reminder = fixture
-        .nexus
-        .store
-        .reminder(&acceptance.delivery_id.record_key())
-        .unwrap()
-        .expect("the task holds its reminder");
-    reminder.due_option = Some(crate::generated::memory::Due(0));
-    fixture.nexus.store.hold_reminder(reminder).unwrap();
+        .unwrap();
 
     assert_eq!(overridden(&fixture, meta::Input::Hold), meta::Output::Held);
     fixture.nexus.send_due_reminders();
@@ -731,13 +718,22 @@ fn hold_stands_the_clocks_and_resume_lets_them_run() {
         fixture
             .nexus
             .store
-            .metaflow(&sender)
+            .metaflow(&reminded)
             .unwrap()
             .unwrap()
             .queue
             .0
             .is_empty(),
         "a held clock sends nothing"
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .scheduled_reminder(&request)
+            .unwrap()
+            .is_some(),
+        "a held clock keeps the reminder"
     );
 
     assert_eq!(
@@ -749,7 +745,7 @@ fn hold_stands_the_clocks_and_resume_lets_them_run() {
         fixture
             .nexus
             .store
-            .metaflow(&sender)
+            .metaflow(&reminded)
             .unwrap()
             .unwrap()
             .queue
@@ -853,7 +849,7 @@ fn held_permaflow_refuses_direct_controls_without_touching_the_seat() {
         meta::Input::Close(seat_id()),
         meta::Input::Renew(at.clone()),
         meta::Input::Restart(seat_id()),
-        meta::Input::DeliverAtAddress(at.clone()),
+        meta::Input::Deliver(at.clone()),
     ] {
         assert_eq!(
             overridden(&fixture, input),
@@ -996,12 +992,12 @@ fn held_maintained_seat_stays_down_through_release_and_restart() {
         .nexus
         .store
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     fixture
         .nexus
         .store
         .owe_successor(SuccessorIntent {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: crate::generated::memory::Predecessor("abc123".into()),
             launch_request_id: signal_flow::LaunchRequestId("held-exit-successor".into()),
             succession_cause: SuccessionCause::Exit,
@@ -1079,7 +1075,7 @@ fn explicit_launch_is_parked_atomically_and_resumed_once_by_release() {
     assert_eq!(world.claude_starts(), 0);
     let refused =
         meta::Output::ParkedLaunchReleaseRejected(meta::ParkedLaunchReleaseRejected_Data {
-            address: at.clone(),
+            faculty: at.clone(),
             launch_request_id_vector: vec![profile.launch_request_id.clone()],
         });
     assert_eq!(
@@ -1101,7 +1097,7 @@ fn explicit_launch_is_parked_atomically_and_resumed_once_by_release() {
     use crate::store::overriding::DecidesParkedLaunches;
     use crate::store::unbegun_launch::TracksUnbegunLaunches;
     let release = meta::ParkedLaunchRelease {
-        address: at.clone(),
+        faculty: at.clone(),
         parked_launch_disposition: meta::ParkedLaunchDisposition::Start,
         launch_request_id_vector: vec![profile.launch_request_id.clone()],
     };
@@ -1148,7 +1144,7 @@ fn legacy_claude_permit_survives_recovery(
     use crate::store::overriding::DecidesParkedLaunches;
     use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
 
-    let at = &profile.address;
+    let at = &profile.faculty;
     let id = &profile.launch_request_id;
     let attempt = fixture.nexus.store.launch_attempt(&id.0).unwrap().unwrap();
     assert_eq!(
@@ -1229,7 +1225,7 @@ fn legacy_permitted_held_claude_reservation_stays_fenced() {
 
     let mut fixture = NexusFixture::new();
     let mut profile = ended_claude(&fixture).profile;
-    let at = profile.address.clone();
+    let at = profile.faculty.clone();
     fixture
         .nexus
         .store
@@ -1246,13 +1242,13 @@ fn legacy_permitted_held_claude_reservation_stays_fenced() {
     ));
     let store = &fixture.nexus.store;
     let release = meta::ParkedLaunchRelease {
-        address: at,
+        faculty: at,
         parked_launch_disposition: meta::ParkedLaunchDisposition::Start,
         launch_request_id_vector: vec![id.clone()],
     };
     assert_eq!(
         store
-            .decide_launch_release(&release.address, Some(&release))
+            .decide_launch_release(&release.faculty, Some(&release))
             .unwrap(),
         Ok(())
     );
@@ -1314,7 +1310,7 @@ fn legacy_permitted_ordered_claude_reservation_stays_fenced() {
         panic!("the ordered Claude launch must compose");
     };
     let order = OrderedReplacement {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(CLAUDE_SEAT.into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile.clone(),
@@ -1343,7 +1339,7 @@ fn legacy_permitted_ordered_claude_reservation_stays_fenced() {
         fixture
             .nexus
             .store
-            .ordered_replacement(&profile.address)
+            .ordered_replacement(&profile.faculty)
             .unwrap(),
         Some(order.clone())
     );
@@ -1362,7 +1358,7 @@ fn legacy_permitted_ordered_claude_reservation_stays_fenced() {
             .nexus
             .store
             .order_replacement(OrderedReplacement {
-                address: replacement_profile.address.clone(),
+                faculty: replacement_profile.faculty.clone(),
                 predecessor: Predecessor(CLAUDE_SEAT.into()),
                 replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                     launch_profile: replacement_profile,
@@ -1376,7 +1372,7 @@ fn legacy_permitted_ordered_claude_reservation_stays_fenced() {
         fixture
             .nexus
             .store
-            .ordered_replacement(&profile.address)
+            .ordered_replacement(&profile.faculty)
             .unwrap(),
         Some(order)
     );
@@ -1406,7 +1402,7 @@ fn current_untouched_order_retirement_is_exact_and_atomic() {
     first_profile.launch_request_id = signal_flow::LaunchRequestId("ordered-retired-a".into());
     first_profile.flow_id_option = Some(signal_flow::FlowId(CLAUDE_SEAT.into()));
     let ordered = |profile: signal_flow::LaunchProfile| OrderedReplacement {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(CLAUDE_SEAT.into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile,
@@ -1429,7 +1425,7 @@ fn current_untouched_order_retirement_is_exact_and_atomic() {
     );
     store
         .owe_successor(SuccessorIntent {
-            address: first_profile.address.clone(),
+            faculty: first_profile.faculty.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             succession_cause: SuccessionCause::Replace,
             launch_request_id: first_profile.launch_request_id.clone(),
@@ -1454,12 +1450,12 @@ fn current_untouched_order_retirement_is_exact_and_atomic() {
     );
     assert!(
         store
-            .successor_intent(&first_profile.address)
+            .successor_intent(&first_profile.faculty)
             .unwrap()
             .is_none()
     );
     assert_eq!(
-        store.ordered_replacement(&second_profile.address).unwrap(),
+        store.ordered_replacement(&second_profile.faculty).unwrap(),
         Some(second.clone())
     );
     assert!(
@@ -1476,7 +1472,7 @@ fn current_untouched_order_retirement_is_exact_and_atomic() {
     let other_request = signal_flow::LaunchRequestId("other-successor-custody".into());
     store
         .owe_successor(SuccessorIntent {
-            address: second_profile.address.clone(),
+            faculty: second_profile.faculty.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             succession_cause: SuccessionCause::Replace,
             launch_request_id: other_request.clone(),
@@ -1485,7 +1481,7 @@ fn current_untouched_order_retirement_is_exact_and_atomic() {
     store.forget_ordered_replacement(&second).unwrap();
     assert!(
         store
-            .ordered_replacement(&second_profile.address)
+            .ordered_replacement(&second_profile.faculty)
             .unwrap()
             .is_none()
     );
@@ -1502,7 +1498,7 @@ fn current_untouched_order_retirement_is_exact_and_atomic() {
     );
     assert_eq!(
         store
-            .successor_intent(&second_profile.address)
+            .successor_intent(&second_profile.faculty)
             .unwrap()
             .map(|intent| intent.launch_request_id),
         Some(other_request)
@@ -1534,7 +1530,7 @@ fn begun_order_retires_without_retiring_launch_custody() {
         panic!("the ordered launch must compose");
     };
     let order = OrderedReplacement {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(CLAUDE_SEAT.into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile.clone(),
@@ -1573,7 +1569,7 @@ fn begun_order_retires_without_retiring_launch_custody() {
     );
     store
         .owe_successor(SuccessorIntent {
-            address: profile.address.clone(),
+            faculty: profile.faculty.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             succession_cause: SuccessionCause::Replace,
             launch_request_id: profile.launch_request_id.clone(),
@@ -1583,7 +1579,7 @@ fn begun_order_retires_without_retiring_launch_custody() {
     store.forget_ordered_replacement(&order).unwrap();
     assert!(
         store
-            .ordered_replacement(&profile.address)
+            .ordered_replacement(&profile.faculty)
             .unwrap()
             .is_none()
     );
@@ -1597,7 +1593,7 @@ fn begun_order_retires_without_retiring_launch_custody() {
     assert!(store.start_permitted(&profile.launch_request_id).unwrap());
     assert_eq!(
         store
-            .successor_intent(&profile.address)
+            .successor_intent(&profile.faculty)
             .unwrap()
             .map(|intent| intent.launch_request_id),
         Some(profile.launch_request_id)
@@ -1637,7 +1633,7 @@ fn lost_predecessor_settles_only_an_exact_plain_ordered_reservation() {
             panic!("the ordered launch must compose");
         };
         let order = OrderedReplacement {
-            address: profile.address.clone(),
+            faculty: profile.faculty.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: profile.clone(),
@@ -1658,7 +1654,7 @@ fn lost_predecessor_settles_only_an_exact_plain_ordered_reservation() {
         };
         store
             .owe_successor(SuccessorIntent {
-                address: profile.address.clone(),
+                faculty: profile.faculty.clone(),
                 predecessor: Predecessor(CLAUDE_SEAT.into()),
                 succession_cause: SuccessionCause::Replace,
                 launch_request_id: successor_request.clone(),
@@ -1673,7 +1669,7 @@ fn lost_predecessor_settles_only_an_exact_plain_ordered_reservation() {
 
         fixture.restarted();
         let wake_lease =
-            (!other_successor).then(|| fixture.nexus.waking.hold(&profile.address).unwrap());
+            (!other_successor).then(|| fixture.nexus.waking.hold(&profile.faculty).unwrap());
         let effect_lease = other_successor.then(|| {
             fixture
                 .nexus
@@ -1686,7 +1682,7 @@ fn lost_predecessor_settles_only_an_exact_plain_ordered_reservation() {
             fixture
                 .nexus
                 .store
-                .ordered_replacement(&profile.address)
+                .ordered_replacement(&profile.faculty)
                 .unwrap(),
             Some(order.clone()),
             "either live gate blocks predecessor-loss settlement"
@@ -1706,7 +1702,7 @@ fn lost_predecessor_settles_only_an_exact_plain_ordered_reservation() {
 
         let store = &fixture.nexus.store;
         assert_eq!(world.claude_starts(), 0, "{}", world.calls());
-        assert_eq!(store.ordered_replacement(&profile.address).unwrap(), None);
+        assert_eq!(store.ordered_replacement(&profile.faculty).unwrap(), None);
         assert!(
             store
                 .unbegun_launch(&profile.launch_request_id)
@@ -1731,7 +1727,7 @@ fn lost_predecessor_settles_only_an_exact_plain_ordered_reservation() {
         );
         assert_eq!(
             store
-                .successor_intent(&attempt.launch_profile.address)
+                .successor_intent(&attempt.launch_profile.faculty)
                 .unwrap()
                 .map(|intent| intent.launch_request_id),
             other_successor.then_some(successor_request)
@@ -1767,7 +1763,7 @@ fn lost_predecessor_keeps_a_held_ordered_reservation_whole() {
         panic!("the ordered launch must compose");
     };
     let order = OrderedReplacement {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(CLAUDE_SEAT.into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile.clone(),
@@ -1788,7 +1784,7 @@ fn lost_predecessor_keeps_a_held_ordered_reservation_whole() {
     ));
     store
         .owe_successor(SuccessorIntent {
-            address: profile.address.clone(),
+            faculty: profile.faculty.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             succession_cause: SuccessionCause::Replace,
             launch_request_id: profile.launch_request_id.clone(),
@@ -1808,7 +1804,7 @@ fn lost_predecessor_keeps_a_held_ordered_reservation_whole() {
     let store = &fixture.nexus.store;
     assert_eq!(world.claude_starts(), 0, "{}", world.calls());
     assert_eq!(
-        store.ordered_replacement(&profile.address).unwrap(),
+        store.ordered_replacement(&profile.faculty).unwrap(),
         Some(order)
     );
     assert!(
@@ -1831,7 +1827,7 @@ fn lost_predecessor_keeps_a_held_ordered_reservation_whole() {
     );
     assert_eq!(
         store
-            .successor_intent(&profile.address)
+            .successor_intent(&profile.faculty)
             .unwrap()
             .map(|intent| intent.launch_request_id),
         Some(profile.launch_request_id)
@@ -1860,7 +1856,7 @@ fn an_exact_live_ordered_admission_blocks_generic_retirement() {
         panic!("the ordered launch must compose");
     };
     let order = OrderedReplacement {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(CLAUDE_SEAT.into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile.clone(),
@@ -1876,7 +1872,7 @@ fn an_exact_live_ordered_admission_blocks_generic_retirement() {
     ));
     store.forget_ordered_replacement(&order).unwrap();
     assert_eq!(
-        store.ordered_replacement(&profile.address).unwrap(),
+        store.ordered_replacement(&profile.faculty).unwrap(),
         Some(order.clone())
     );
     assert!(
@@ -1896,7 +1892,7 @@ fn an_exact_live_ordered_admission_blocks_generic_retirement() {
         .unwrap();
     store.forget_ordered_replacement(&order).unwrap();
     assert_eq!(
-        store.ordered_replacement(&profile.address).unwrap(),
+        store.ordered_replacement(&profile.faculty).unwrap(),
         Some(order)
     );
     assert!(
@@ -1934,7 +1930,7 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
         panic!("the ordered launch must compose");
     };
     let order = OrderedReplacement {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(CLAUDE_SEAT.into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile.clone(),
@@ -1945,11 +1941,11 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
     let store = &fixture.nexus.store;
     store.order_replacement(order.clone()).unwrap();
     store.forget_ordered_replacement(&order).unwrap();
-    assert_eq!(store.ordered_replacement(&profile.address).unwrap(), None);
+    assert_eq!(store.ordered_replacement(&profile.faculty).unwrap(), None);
     let other_request = signal_flow::LaunchRequestId("stale-order-other-successor".into());
     store
         .owe_successor(SuccessorIntent {
-            address: profile.address.clone(),
+            faculty: profile.faculty.clone(),
             predecessor: Predecessor("other-predecessor".into()),
             succession_cause: SuccessionCause::Replace,
             launch_request_id: other_request.clone(),
@@ -1965,7 +1961,7 @@ fn a_retired_order_grants_no_stale_reserve_begin_or_intent_authority() {
     );
     assert_eq!(
         store
-            .successor_intent(&profile.address)
+            .successor_intent(&profile.faculty)
             .unwrap()
             .map(|intent| intent.launch_request_id),
         Some(other_request)
@@ -2064,7 +2060,7 @@ fn ended_current_predecessor_blocks_explicit_and_implicit_ordered_reserve_and_pa
         panic!("the ordered launch must compose");
     };
     let order = OrderedReplacement {
-        address: profile.address.clone(),
+        faculty: profile.faculty.clone(),
         predecessor: Predecessor(CLAUDE_SEAT.into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile.clone(),
@@ -2120,7 +2116,7 @@ fn ended_current_predecessor_blocks_explicit_and_implicit_ordered_reserve_and_pa
             .is_none()
     );
     assert_eq!(
-        store.ordered_replacement(&profile.address).unwrap(),
+        store.ordered_replacement(&profile.faculty).unwrap(),
         Some(order)
     );
     assert!(
@@ -2182,7 +2178,7 @@ fn ended_after_ordered_reserve_blocks_begin_and_intent_but_live_controls_cross_o
                 intent_harness.as_ref().unwrap_or(&Claude)
             );
             let order = OrderedReplacement {
-                address: profile.address.clone(),
+                faculty: profile.faculty.clone(),
                 predecessor: Predecessor(CLAUDE_SEAT.into()),
                 replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                     launch_profile: profile.clone(),
@@ -2394,77 +2390,6 @@ fn held_scheduled_reminder_queues_once_across_restart_and_release_delivers_it() 
 }
 
 #[test]
-fn held_task_sender_keeps_due_task_reminder_queued_until_its_next_hand_over() {
-    let fixture = NexusFixture::new();
-    resting_seat(&fixture);
-    let sender = address(Model::Sol);
-    let recipient = address(Model::Astra);
-    fixture
-        .nexus
-        .store
-        .seed_metaflow(metaflow(Model::Astra, State::Asleep, vec![], vec![]));
-    let PrivateSendResponse::SendAccepted(accepted) = fixture
-        .nexus
-        .store
-        .accept_logical_delivery(
-            &recipient,
-            SentBy::Sender(sender.clone()),
-            flow_ethos::Delivery::Queue,
-            Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                minutes: flow_ethos::Minutes(10),
-                string: "held-task-reminder".into(),
-            })),
-            None,
-        )
-        .unwrap()
-    else {
-        panic!("the task is admitted")
-    };
-    let mut reminder = fixture
-        .nexus
-        .store
-        .reminder(&accepted.delivery_id.record_key())
-        .unwrap()
-        .unwrap();
-    reminder.due_option = Some(crate::generated::memory::Due(0));
-    fixture.nexus.store.hold_reminder(reminder).unwrap();
-    overridden(&fixture, meta::Input::HoldPermaflow(sender.clone()));
-    fixture.nexus.send_due_reminders();
-    assert!(fixture.typed().is_none());
-    let queued = stored(&fixture, Model::Sol).queue;
-    assert_eq!(queued.0.len(), 1);
-    fixture.nexus.send_due_reminders();
-    assert_eq!(stored(&fixture, Model::Sol).queue, queued);
-    overridden(&fixture, meta::Input::ReleasePermaflow(sender.clone()));
-    // A Task's reminder from Flow is no waking request: released, it waits
-    // in the queue for its sender's next hand-over.
-    assert!(fixture.typed().is_none());
-    assert_eq!(stored(&fixture, Model::Sol).queue, queued);
-    assert!(matches!(
-        fixture.nexus.store.accept_logical_delivery(
-            &sender,
-            SentBy::Flow,
-            flow_ethos::Delivery::Wake,
-            Message::Soft(Request::Order("Carry on.".into())),
-            None,
-        ),
-        Ok(PrivateSendResponse::SendAccepted(_))
-    ));
-    fixture.nexus.wake_due(sender);
-    let typed = fixture
-        .typed()
-        .expect("the next hand-over carries the due task reminder");
-    assert!(
-        typed.contains(&format!("Reminder.{{ {} ", accepted.request_id.0)),
-        "the reminder names the task by its id: {typed}"
-    );
-    assert!(
-        !typed.contains("held-task-reminder"),
-        "the reminder does not repeat the task's text: {typed}"
-    );
-}
-
-#[test]
 fn handover_warning_uses_the_held_queue_and_release_preserves_its_once_only_witness() {
     use crate::handover_reminding::RemindsHandoverCallers;
     use crate::store::SeedsRole;
@@ -2476,7 +2401,7 @@ fn handover_warning_uses_the_held_queue_and_release_preserves_its_once_only_witn
     let at = address(Model::Sol);
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: seat_id(),
-        aspect: signal_flow::Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: signal_flow::ModelName("held-warning-model".into()),
     });
     fixture
@@ -2557,9 +2482,9 @@ fn refused_parked_launch_is_terminal_and_never_reexecuted_after_release_or_resta
         let mut profile = seat.profile;
         profile.launch_request_id = signal_flow::LaunchRequestId("refused-parked-launch".into());
         let declarations = vec![meta::ConfigureMetaflow {
-            faculty: at.fixture_faculty(),
+            faculty: at.clone(),
+            model: Model::Sol,
             effort: meta_signal_flow::Effort::Default,
-            address: at.clone(),
             root_option: None,
             leave_outs: signal_flow::LeaveOuts(vec![]),
             system_modules: profile.system_modules.clone(),
@@ -2713,7 +2638,7 @@ fn release_cannot_turn_an_orphaned_replacement_into_start() {
     profile.flow_id_option = Some(signal_flow::FlowId("abc123".into()));
     overridden(&fixture, meta::Input::HoldPermaflow(at.clone()));
     let order = OrderedReplacement {
-        address: at.clone(),
+        faculty: at.clone(),
         predecessor: Predecessor("abc123".into()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile,
@@ -2947,7 +2872,7 @@ fn rebind_cannot_move_a_pane_while_its_confirmed_owner_command_writes() {
     let rebind = || {
         fixture.nexus.dispatch_meta_serially(
             meta::Input::Rebind(meta::Rebind_Data {
-                address: address(Model::Sol),
+                faculty: address(Model::Sol),
                 rebinding: meta::Rebinding::Pane(signal_flow::HerdrPaneId("w1:p9".into())),
             }),
             None,
@@ -3089,7 +3014,7 @@ fn a_reply_left_unwritten_fences_only_its_recipient_and_reopens_in_order() {
 
     let older = fixture.nexus.admit_ordinary_send(
         SendRequest {
-            address: recipient.clone(),
+            faculty: recipient.clone(),
             sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
                 "oldest, reply unwritten".into(),
             ))),
@@ -3106,7 +3031,7 @@ fn a_reply_left_unwritten_fences_only_its_recipient_and_reopens_in_order() {
     // following reply has completed and its wake is now allowed to run.
     let newer = fixture.nexus.admit_ordinary_send(
         SendRequest {
-            address: recipient.clone(),
+            faculty: recipient.clone(),
             sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
                 "second, behind first".into(),
             ))),
@@ -3123,7 +3048,7 @@ fn a_reply_left_unwritten_fences_only_its_recipient_and_reopens_in_order() {
 
     let independent = fixture.nexus.admit_ordinary_send(
         SendRequest {
-            address: unrelated,
+            faculty: unrelated,
             sendable_message: super::sendable_message(Message::Soft(Request::Notice(
                 "independent recipient".into(),
             ))),
@@ -3172,11 +3097,13 @@ fn grouped_ordinary_admission_retains_order_and_waits_for_the_reply() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);
     let receiving = address(Model::Sol);
+    // Declared, with no flow running: a send to it is Down.
     let down = address(Model::Astra);
-    let mut invalid = receiving.clone();
-    invalid.topic.0 = "BadTopic".into();
+    super::waking::declare_on_demand(&fixture, down.clone(), Model::Astra);
+    // A request too large to type is refused on its own.
+    let oversized = "x".repeat(crate::sending::MAX_SEND_PAYLOAD_BYTES + 1);
     let request = |address, words: &str| SendRequest {
-        address,
+        faculty: address,
         sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
             words.into(),
         ))),
@@ -3186,7 +3113,7 @@ fn grouped_ordinary_admission_retains_order_and_waits_for_the_reply() {
         [
             request(receiving.clone(), "one to the receiver"),
             request(down.clone(), "independent Down"),
-            request(invalid, "independent refusal"),
+            request(receiving.clone(), &oversized),
             request(receiving.clone(), "two to the receiver"),
         ],
         MessageCaller::Process(None),
@@ -3196,7 +3123,7 @@ fn grouped_ordinary_admission_retains_order_and_waits_for_the_reply() {
     assert!(matches!(
         &answers[2].private_response,
         signal_flow::PrivateSendResponse::Failed(signal_flow::SendFailure::Unadmitted(
-            signal_flow::SendFailureReason::Refused(signal_flow::Refusal::TopicRefused(_))
+            signal_flow::SendFailureReason::Refused(signal_flow::Refusal::Oversized(_))
         ))
     ));
     let id = |index: usize| match &answers[index].response {
@@ -3230,7 +3157,7 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
     use super::GreetsOrdinarySocket;
     use crate::{CarriesSignalFrames, Connection, ServesConnection};
     use signal_flow::{
-        Input, Output, Reached, Sending, Target, TargetedRequest, ToSeveral_Data, VisibleRefusal,
+        Input, Output, Reached, Sending, TargetedRequest, ToSeveral_Data, VisibleRefusal,
     };
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
@@ -3238,9 +3165,11 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);
     let receiving = address(Model::Sol);
+    // Declared, with no flow running: a send to it is Down.
     let down = address(Model::Astra);
-    let mut invalid = receiving.clone();
-    invalid.topic.0 = "BadTopic".into();
+    super::waking::declare_on_demand(&fixture, down.clone(), Model::Astra);
+    // A request too large to type is refused on its own.
+    let oversized = "x".repeat(crate::sending::MAX_SEND_PAYLOAD_BYTES + 1);
     let sendable = |text: &str| signal_flow::SendableRequest::Order(text.into());
     let (peer, mut client) = UnixStream::pair().unwrap();
     client
@@ -3256,16 +3185,16 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
         client
             .write_query(&Input::SendSeveral(vec![
                 Sending::ToOne(TargetedRequest {
-                    target: Target::Addressed(receiving.clone()),
+                    faculty: receiving.clone(),
                     sendable_request: sendable("first"),
                 }),
                 Sending::ToSeveral(ToSeveral_Data {
-                    target_vector: vec![
-                        Target::Addressed(down.clone()),
-                        Target::Addressed(receiving.clone()),
-                        Target::Addressed(invalid.clone()),
-                    ],
+                    faculty_vector: vec![down.clone(), receiving.clone()],
                     sendable_request: sendable("second"),
+                }),
+                Sending::ToOne(TargetedRequest {
+                    faculty: receiving.clone(),
+                    sendable_request: sendable(&oversized),
                 }),
             ]))
             .unwrap();
@@ -3280,13 +3209,12 @@ fn send_several_socket_flattens_in_order_and_types_one_prompt() {
         Reached::Sent(first),
         Reached::Down(absent),
         Reached::Sent(second),
-        Reached::Refused(VisibleRefusal::TopicRefused(topic)),
+        Reached::Refused(VisibleRefusal::Oversized(_)),
     ] = reached.as_slice()
     else {
         panic!("wrong written order or outcome: {reached:?}");
     };
     assert_eq!(absent, &down);
-    assert_eq!(&invalid.topic, topic);
     assert_ne!(first, second);
     let prompts = super::prompts(&fixture.directory.path().join("herdr-operations.log"));
     assert_eq!(prompts.len(), 1, "{prompts:?}");
@@ -3495,7 +3423,7 @@ fn parked_launch_drop_checks_the_whole_cohort_then_settles_every_id_across_resta
     assert_eq!(
         overridden(&fixture, meta::Input::ReleasePermaflow(at.clone())),
         meta::Output::ParkedLaunchReleaseRejected(meta::ParkedLaunchReleaseRejected_Data {
-            address: at.clone(),
+            faculty: at.clone(),
             launch_request_id_vector: previous,
         })
     );
@@ -3508,7 +3436,7 @@ fn parked_launch_drop_checks_the_whole_cohort_then_settles_every_id_across_resta
         .nexus
         .store
         .order_replacement(OrderedReplacement {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: Predecessor("abc123".into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: second.clone(),
@@ -3524,7 +3452,7 @@ fn parked_launch_drop_checks_the_whole_cohort_then_settles_every_id_across_resta
     let profiles = [first, second];
     let refused =
         meta::Output::ParkedLaunchReleaseRejected(meta::ParkedLaunchReleaseRejected_Data {
-            address: at.clone(),
+            faculty: at.clone(),
             launch_request_id_vector: ids.clone(),
         });
     for stale in [vec![ids[0].clone()], vec![ids[0].clone(), ids[0].clone()]] {
@@ -3547,7 +3475,7 @@ fn parked_launch_drop_checks_the_whole_cohort_then_settles_every_id_across_resta
             ids.clone()
         ),
         meta::Output::ParkedLaunchesReleased(meta::ParkedLaunchRelease {
-            address: at.clone(),
+            faculty: at.clone(),
             parked_launch_disposition: meta::ParkedLaunchDisposition::Drop,
             launch_request_id_vector: ids.clone()
         })
@@ -3574,7 +3502,7 @@ fn parked_launch_drop_checks_the_whole_cohort_then_settles_every_id_across_resta
     assert_eq!(
         decide(&fixture, &at, meta::ParkedLaunchDisposition::Start, ids),
         meta::Output::ParkedLaunchReleaseRejected(meta::ParkedLaunchReleaseRejected_Data {
-            address: at,
+            faculty: at,
             launch_request_id_vector: vec![]
         })
     );
@@ -3626,7 +3554,7 @@ fn inherited_unheld_parked_row_needs_explicit_authority_after_reopen() {
     assert_eq!(
         overridden(&fixture, meta::Input::ReleasePermaflow(at.clone())),
         meta::Output::ParkedLaunchReleaseRejected(meta::ParkedLaunchReleaseRejected_Data {
-            address: at.clone(),
+            faculty: at.clone(),
             launch_request_id_vector: ids.clone()
         })
     );

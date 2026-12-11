@@ -8,6 +8,7 @@ use super::refresh_and_compaction::{SUCCESSOR_REQUEST, staged_refresh_successor}
 use super::waking::{CLAUDE_SEAT, address, claude_agent, claude_seat};
 use super::{ControlsHerdrSnapshot, NexusFixture};
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{MutatesMetaflows, SeedsMetaflow, SleepsMetaflows};
 use crate::store::{ManagesMetaflowState, ReadsFlowRoles, ReadsFlowRows, RegistersFlowIdentity};
@@ -20,21 +21,17 @@ use meta_signal_flow::{
     VisibleAttempt, Withdraw_Data, WithdrawRejected_Data,
 };
 use signal_flow::{
-    Address, Aspect, DeliveryState, HerdrRoute, HerdrRouteSelection, Lock_Data, Message, Model,
-    Output, QueueEntry, Request, SentBy,
+    DeliveryState, Faculty, HerdrRoute, HerdrRouteSelection, Lock_Data, Message, Model, Output,
+    QueueEntry, Request, SentBy,
 };
 use std::fs;
 
-fn seat_address() -> Address {
+fn seat_address() -> Faculty {
     address(Model::Sol)
 }
 
-fn elsewhere() -> Address {
-    Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("nowhere".into()),
-        model: Model::Luna,
-    }
+fn elsewhere() -> Faculty {
+    "nowhereFieldLuna".fixture_faculty()
 }
 
 fn entry(id: &str, delivery_id: i64) -> QueueEntry {
@@ -51,7 +48,7 @@ fn entry(id: &str, delivery_id: i64) -> QueueEntry {
 fn awake_seat(fixture: &NexusFixture, queue: Vec<QueueEntry>) {
     claude_seat(fixture, 40_000);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(queue),
@@ -69,7 +66,7 @@ fn stored(fixture: &NexusFixture) -> Metaflow {
 
 /// Prepares the hand-over of the seat's oldest request, as a drain does
 /// before typing it.
-fn inspect(fixture: &NexusFixture, at: Address) -> MetaResponse {
+fn inspect(fixture: &NexusFixture, at: Faculty) -> MetaResponse {
     fixture.nexus.dispatch_meta(MetaQuery::Inspect(at))
 }
 
@@ -87,7 +84,7 @@ fn herdr_closed_anything(fixture: &NexusFixture) -> bool {
 /// row of the flow it is Awake as with that flow's pane, the sender lock
 /// held on it, the hand-over that holds its oldest request back and the
 /// launch at its Address not settled. An Asleep metaflow has no flow; an
-/// Address Flow holds no metaflow for is refused UnknownAddress.
+/// Address Flow holds no metaflow for is refused UnknownFaculty.
 #[test]
 fn inspect_answers_the_metaflow_whole() {
     let fixture = NexusFixture::new();
@@ -95,13 +92,9 @@ fn inspect_answers_the_metaflow_whole() {
         &fixture,
         vec![entry("inspect-1", 101), entry("inspect-2", 102)],
     );
-    let sender = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    };
+    let sender = "corePsycheOpus".fixture_faculty();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: sender.clone(),
+        faculty: sender.clone(),
         state: State::Awake(flow_ethos::FlowId("aa034f".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -123,7 +116,7 @@ fn inspect_answers_the_metaflow_whole() {
                 first_codex_endpoint: endpoint("stable"),
                 second_codex_endpoint: endpoint("next"),
                 harness_profiles: flow_ethos::HarnessProfiles(vec![]),
-                meta_aspects: flow_ethos::MetaAspects(vec![Aspect::Psyche]),
+                meta_faculties: flow_ethos::MetaFaculties(vec!["psycheCore".fixture_faculty()]),
                 message_nexus_path_option: Some(flow_ethos::MessageNexusPath(format!(
                     "{root}/message.sock"
                 ))),
@@ -154,8 +147,8 @@ fn inspect_answers_the_metaflow_whole() {
         .store
         .lock_metaflow(
             Lock_Data {
-                first_address: sender,
-                second_address: seat_address(),
+                first_faculty: sender,
+                second_faculty: seat_address(),
             },
             1_790_000_000,
         )
@@ -168,7 +161,7 @@ fn inspect_answers_the_metaflow_whole() {
         panic!("the metaflow is inspected")
     };
     let private = stored(&fixture);
-    assert_eq!(inspected.visible_metaflow.address, private.address);
+    assert_eq!(inspected.visible_metaflow.faculty, private.faculty);
     assert_eq!(
         inspected.visible_metaflow.metaflow_state,
         State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
@@ -220,7 +213,7 @@ fn inspect_answers_the_metaflow_whole() {
     );
 
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![flow_ethos::FlowId(CLAUDE_SEAT.into())]),
         queue: flow_ethos::Queue(vec![]),
@@ -241,7 +234,7 @@ fn inspect_answers_the_metaflow_whole() {
 /// identified in that pane and no longer in the old one. A pane Herdr does
 /// not show with the flow's harness is refused PaneAbsent; a Herdr whose
 /// session cannot be read, HerdrUnavailable; an Asleep metaflow, NotAwake;
-/// an Address Flow holds no metaflow for, UnknownAddress. Nothing is closed
+/// an Address Flow holds no metaflow for, UnknownFaculty. Nothing is closed
 /// or typed.
 #[test]
 fn rebind_pane_moves_the_current_flow_to_its_new_pane() {
@@ -252,9 +245,9 @@ fn rebind_pane_moves_the_current_flow_to_its_new_pane() {
     moved["terminal_id"] = "term_moved".into();
     moved["name"] = "mind-flow-moved".into();
     fixture.set_agents(vec![moved]);
-    let rebind = |rebinding: Rebinding, at: Address| {
+    let rebind = |rebinding: Rebinding, at: Faculty| {
         fixture.nexus.dispatch_meta(MetaQuery::Rebind(Rebind_Data {
-            address: at,
+            faculty: at,
             rebinding,
         }))
     };
@@ -301,7 +294,7 @@ fn rebind_pane_moves_the_current_flow_to_its_new_pane() {
             Rebinding::Pane(signal_flow::HerdrPaneId("w1:p9".into())),
             elsewhere()
         ),
-        MetaResponse::RebindRejected(RebindRejected_Data::UnknownAddress)
+        MetaResponse::RebindRejected(RebindRejected_Data::UnknownFaculty)
     );
     // Herdr lists its sessions, but the snapshot of the flow's own fails.
     let script = fs::read_to_string(&fixture.snapshot_program).expect("fixture Herdr");
@@ -351,7 +344,7 @@ fn rebind_flow_makes_another_flow_current() {
         .expect("the other flow registered");
     let rebind = |flow_id: &str| {
         fixture.nexus.dispatch_meta(MetaQuery::Rebind(Rebind_Data {
-            address: seat_address(),
+            faculty: seat_address(),
             rebinding: Rebinding::Flow(flow_ethos::FlowId(flow_id.into())),
         }))
     };
@@ -367,7 +360,7 @@ fn rebind_flow_makes_another_flow_current() {
 
     // The other flow is another metaflow's current flow: it is not taken.
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: elsewhere(),
+        faculty: elsewhere(),
         state: State::Awake(flow_ethos::FlowId("908786".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -381,7 +374,7 @@ fn rebind_flow_makes_another_flow_current() {
         State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
     );
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: elsewhere(),
+        faculty: elsewhere(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![flow_ethos::FlowId("908786".into())]),
         queue: flow_ethos::Queue(vec![]),
@@ -416,7 +409,7 @@ fn rebind_flow_makes_another_flow_current() {
 /// Withdraw takes one queued request out and leaves the rest; a request
 /// that never reached the seat ends Withdrawn for its sender. A request
 /// not queued is refused NotQueued; an Address Flow holds no metaflow for,
-/// UnknownAddress.
+/// UnknownFaculty.
 #[test]
 fn withdraw_takes_one_request_out_and_leaves_the_rest() {
     let fixture = NexusFixture::new();
@@ -436,10 +429,10 @@ fn withdraw_takes_one_request_out_and_leaves_the_rest() {
         panic!("the request is queued")
     };
     let never = accepted.delivery_id;
-    let withdraw = |id: &flow_ethos::DeliveryId, at: Address| {
+    let withdraw = |id: &flow_ethos::DeliveryId, at: Faculty| {
         fixture.nexus.dispatch_meta_serially(
             MetaQuery::Withdraw(Withdraw_Data {
-                address: at,
+                faculty: at,
                 delivery_id: *id,
             }),
             None,
@@ -485,7 +478,7 @@ fn withdraw_takes_one_request_out_and_leaves_the_rest() {
     );
     assert_eq!(
         withdraw(&flow_ethos::DeliveryId(104), elsewhere()),
-        MetaResponse::WithdrawRejected(WithdrawRejected_Data::UnknownAddress)
+        MetaResponse::WithdrawRejected(WithdrawRejected_Data::UnknownFaculty)
     );
 }
 
@@ -523,7 +516,7 @@ fn rebind_flow_preserves_the_receiving_predecessor_while_a_successor_is_unconfir
     );
     let reply = fixture.nexus.dispatch_meta_serially(
         MetaQuery::Rebind(Rebind_Data {
-            address: address.clone(),
+            faculty: address.clone(),
             rebinding: Rebinding::Flow(third),
         }),
         None,

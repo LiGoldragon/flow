@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 pub(super) const TABLE: &str = "flow_nexus_forced_seats";
 pub(super) const FAMILY: &str = "flow-nexus-forced-seat";
-pub(super) const SCHEMA: &str = "flow-nexus-forced-seat-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-forced-seat-v2";
 pub(super) const REVOKED_TABLE: &str = "flow_nexus_revoked_launches";
 pub(super) const REVOKED_FAMILY: &str = "flow-nexus-revoked-launch";
 pub(super) const REVOKED_SCHEMA: &str = "flow-nexus-revoked-launch-v1";
@@ -28,7 +28,7 @@ pub(super) struct AssignmentRows {
 
 trait StagesAssignmentRows {
     fn stage(self, store: &FlowStore, commit: AtomicCommit) -> AtomicCommit;
-    fn vacated(&self) -> impl Iterator<Item = &Address>;
+    fn vacated(&self) -> impl Iterator<Item = &Faculty>;
 }
 
 impl StagesAssignmentRows for AssignmentRows {
@@ -47,15 +47,15 @@ impl StagesAssignmentRows for AssignmentRows {
         commit
     }
 
-    fn vacated(&self) -> impl Iterator<Item = &Address> {
-        self.vacating.iter().map(|row| &row.metaflow.address)
+    fn vacated(&self) -> impl Iterator<Item = &Faculty> {
+        self.vacating.iter().map(|row| &row.metaflow.faculty)
     }
 }
 
 trait FindsAssignmentRows {
     fn assignment_rows(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         assigned: &FlowId,
         route: &HerdrRoute,
     ) -> Result<AssignmentRows, StoreError>;
@@ -64,15 +64,15 @@ trait FindsAssignmentRows {
 impl FindsAssignmentRows for FlowStore {
     fn assignment_rows(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         assigned: &FlowId,
         route: &HerdrRoute,
     ) -> Result<AssignmentRows, StoreError> {
-        let stored = self.stored_metaflow(address)?;
+        let stored = self.stored_metaflow(faculty)?;
         let target_exists = stored.is_some();
         let mut target = stored.unwrap_or_else(|| StoredMetaflow {
             metaflow: Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: MetaflowState::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -105,14 +105,14 @@ impl FindsAssignmentRows for FlowStore {
             if holds_pane && flow != assigned {
                 conflicting_routes.insert(flow.0.clone());
             }
-            if &old.metaflow.address != address && (holds_pane || flow == assigned) {
+            if &old.metaflow.faculty != faculty && (holds_pane || flow == assigned) {
                 let mut vacated = old.clone();
                 vacated.metaflow.remember_past(flow);
                 vacated.metaflow.state = MetaflowState::Asleep;
                 vacating.push(vacated);
             }
         }
-        vacating.sort_by_key(|row| Self::address_record_key(&row.metaflow.address));
+        vacating.sort_by_key(|row| Self::faculty_record_key(&row.metaflow.faculty));
         Ok(AssignmentRows {
             target,
             target_exists,
@@ -131,7 +131,7 @@ pub(crate) struct ForcedSeat {
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone)]
 struct AssignmentAudit {
-    address: Address,
+    faculty: Faculty,
     route: HerdrRoute,
     transition_index: u64,
     caller: ResolverIdentity,
@@ -140,6 +140,16 @@ struct AssignmentAudit {
 impl EngineRecord for ForcedSeat {
     fn record_key(&self) -> RecordKey {
         RecordKey::new(self.flow_id.0.clone())
+    }
+}
+
+impl MemoryDefinition for ForcedSeat {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(2)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(SCHEMA)
     }
 }
 
@@ -179,7 +189,7 @@ impl DescribesAssignmentTable for RevokedLaunch {
 }
 
 pub(crate) struct Assignment<'a> {
-    pub(crate) address: &'a Address,
+    pub(crate) faculty: &'a Faculty,
     pub(crate) flow_id: FlowId,
     pub(crate) native_session: &'a NativeSessionId,
     pub(crate) route: HerdrRoute,
@@ -193,15 +203,15 @@ pub(crate) trait PlacesForcedSeats {
     fn pane_is_unseated(&self, route: &HerdrRoute) -> Result<bool, StoreError>;
     fn pane_assigned_elsewhere(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         route: &HerdrRoute,
     ) -> Result<bool, StoreError>;
     fn launch_revoked(&self, request: &str) -> Result<bool, StoreError>;
     fn retire_assignment_effects(
         &self,
         commit: AtomicCommit,
-        address: &Address,
-        vacated: &[Address],
+        faculty: &Faculty,
+        vacated: &[Faculty],
     ) -> Result<AtomicCommit, StoreError>;
     fn forced_seat(&self, id: &FlowId) -> Result<Option<ForcedSeat>, StoreError>;
     fn last_assignment_transition(&self, id: &FlowId) -> Result<usize, StoreError>;
@@ -240,16 +250,16 @@ impl PlacesForcedSeats for FlowStore {
     }
 
     /// True only for a current forced placement, not historical reuse of
-    /// the same pane name. An Open on another address gains no custody here.
+    /// the same pane name. An Open on another faculty gains no custody here.
     fn pane_assigned_elsewhere(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         route: &HerdrRoute,
     ) -> Result<bool, StoreError> {
         let rows = self.engine.match_records(QueryPlan::all(self.metaflows))?;
         for row in rows.records() {
-            let own_address = &row.metaflow.address;
-            if own_address == address {
+            let own_faculty = &row.metaflow.faculty;
+            if own_faculty == faculty {
                 continue;
             }
             let MetaflowState::Awake(flow) = &row.metaflow.state else {
@@ -263,7 +273,7 @@ impl PlacesForcedSeats for FlowStore {
                 && active.herdr_terminal_id == route.herdr_terminal_id
                 && self.forced_seat(flow)?.is_some_and(|history| {
                     history.assignments.last().is_some_and(|assignment| {
-                        &assignment.address == own_address && assignment.route == active
+                        &assignment.faculty == own_faculty && assignment.route == active
                     })
                 })
             {
@@ -287,8 +297,8 @@ impl PlacesForcedSeats for FlowStore {
     fn retire_assignment_effects(
         &self,
         mut commit: AtomicCommit,
-        address: &Address,
-        vacated: &[Address],
+        faculty: &Faculty,
+        vacated: &[Faculty],
     ) -> Result<AtomicCommit, StoreError> {
         use super::down::{DownPhase, RecordsDown};
         use super::fresh_launch::TracksFreshLaunches;
@@ -301,14 +311,14 @@ impl PlacesForcedSeats for FlowStore {
         use super::unbegun_launch::TracksUnbegunLaunches;
         use std::collections::HashSet;
 
-        let affected = |candidate: &Address| candidate == address || vacated.contains(candidate);
+        let affected = |candidate: &Faculty| candidate == faculty || vacated.contains(candidate);
         let mut retired = HashSet::new();
-        for addr in std::iter::once(address).chain(vacated) {
+        for addr in std::iter::once(faculty).chain(vacated) {
             if let Some(cohort) = self.fresh_cohort(addr)? {
                 retired.insert(cohort.launch_request_id);
                 commit = commit.retract(
                     self.fresh_launch_cohorts,
-                    RecordKey::new(Self::address_record_key(addr)),
+                    RecordKey::new(Self::faculty_record_key(addr)),
                 );
             }
             if let Some(successor) = self.successor_intent(addr)? {
@@ -330,22 +340,22 @@ impl PlacesForcedSeats for FlowStore {
             }
         }
         for restart in self.restart_records()? {
-            if affected(&restart.address) {
+            if affected(&restart.faculty) {
                 commit = self.restart_retracted(&restart.flow_id.0, commit)?;
             }
         }
         for reap in self.pending_reaps()? {
-            if affected(&reap.address) {
+            if affected(&reap.faculty) {
                 retired.insert(reap.launch_request_id.clone());
                 commit = commit.retract(self.pending_reaps, reap.record_key());
             }
         }
         let holds = self
             .engine
-            .match_records(QueryPlan::all(self.address_holds))?;
+            .match_records(QueryPlan::all(self.faculty_holds))?;
         for hold in holds.records() {
-            if affected(&hold.address) {
-                commit = commit.retract(self.address_holds, hold.record_key());
+            if affected(&hold.faculty) {
+                commit = commit.retract(self.faculty_holds, hold.record_key());
             }
         }
         let attempts = self
@@ -353,7 +363,7 @@ impl PlacesForcedSeats for FlowStore {
             .match_records(QueryPlan::all(self.launch_attempts))?;
         for row in attempts.records() {
             let attempt = &row.launch_attempt;
-            if !affected(&attempt.launch_profile.address) {
+            if !affected(&attempt.launch_profile.faculty) {
                 continue;
             }
             let request = &attempt.launch_request_id;
@@ -440,8 +450,8 @@ impl PlacesForcedSeats for FlowStore {
         let Some(audit) = row.assignments.last() else {
             return Err(StoreError::StateInvariant);
         };
-        if audit.address != seat.address
-            || !matches!(self.metaflow(&seat.address)?, Some(m) if m.state == MetaflowState::Awake(seat.flow_id.clone()))
+        if audit.faculty != seat.faculty
+            || !matches!(self.metaflow(&seat.faculty)?, Some(m) if m.state == MetaflowState::Awake(seat.flow_id.clone()))
             || !matches!(self.herdr_route(&seat.flow_id.0)?, Some(r) if r.herdr_route == audit.route)
             || self.seat_birth(&seat.flow_id.0)?.is_some()
         {
@@ -470,7 +480,7 @@ impl PlacesForcedSeats for FlowStore {
             [] => (
                 Flow {
                     flow_id: seat.flow_id.clone(),
-                    address: seat.address.clone(),
+                    faculty: seat.faculty.clone(),
                     transition_vector: Vec::new(),
                 },
                 false,
@@ -480,7 +490,7 @@ impl PlacesForcedSeats for FlowStore {
         };
         let index = u64::try_from(history.transition_vector.len())
             .map_err(|_| StoreError::StateInvariant)?;
-        history.address = seat.address.clone();
+        history.faculty = seat.faculty.clone();
         history.transition_vector.push(state.overridden());
         Ok((
             if exists {
@@ -495,7 +505,7 @@ impl PlacesForcedSeats for FlowStore {
     fn force_assign(
         &self,
         Assignment {
-            address,
+            faculty,
             flow_id: id,
             native_session,
             route,
@@ -517,18 +527,18 @@ impl PlacesForcedSeats for FlowStore {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         use super::unregistration::ParksUnregisteredSeats;
-        if self.parked_owner(address)?.is_some()
+        if self.parked_owner(faculty)?.is_some()
             || self.parked_flow(&id)?.is_some()
             || self.parked_native(&native_session.0)?.is_some()
             || self.parked_route(&route)?
         {
             return Err(StoreError::StateInvariant);
         }
-        let rows = self.assignment_rows(address, &id, &route)?;
+        let rows = self.assignment_rows(faculty, &id, &route)?;
         let displaced = rows.displaced.clone();
         let vacated: Vec<_> = rows.vacated().cloned().collect();
         let commit =
-            self.retire_assignment_effects(self.engine.begin_atomic_commit(), address, &vacated)?;
+            self.retire_assignment_effects(self.engine.begin_atomic_commit(), faculty, &vacated)?;
         use super::responder_authority::StagesResponderAuthority;
         let mut commit = self.stage_authority_revocation(commit, &id.0)?;
         if let Some(previous) = &displaced {
@@ -544,8 +554,8 @@ impl PlacesForcedSeats for FlowStore {
             }
         }
         let mut commit = rows.stage(self, commit);
-        for affected in std::iter::once(address).chain(&vacated) {
-            let key = || RecordKey::new(Self::address_record_key(affected));
+        for affected in std::iter::once(faculty).chain(&vacated) {
+            let key = || RecordKey::new(Self::faculty_record_key(affected));
             // This is an active Down/Starting fence, not the retained audit
             // transition. A later TakeDown can establish its own fence anew.
             if self.down(affected)?.is_some() {
@@ -578,7 +588,11 @@ impl PlacesForcedSeats for FlowStore {
         };
         let record = FlowRecord {
             flow_id: id.clone(),
-            flow_type: signal_flow::FlowType(format!("{:?}:{}", address.aspect, model.0)),
+            flow_type: signal_flow::FlowType(format!(
+                "{}:{}",
+                FlowStore::faculty_record_key(faculty),
+                model.0
+            )),
             origin: Origin::Unbound,
             session_id_option: Some(SessionId(native_session.0.clone())),
             harness_kind,
@@ -593,7 +607,7 @@ impl PlacesForcedSeats for FlowStore {
         let role = StoredRole {
             caller_identity: CallerIdentity {
                 flow_id: id.clone(),
-                aspect: address.aspect.clone(),
+                faculty: faculty.clone(),
                 model_name: model,
             },
             visitor_registration_option: None,
@@ -630,13 +644,13 @@ impl PlacesForcedSeats for FlowStore {
             commit,
             &Seat {
                 flow_id: id.clone(),
-                address: address.clone(),
+                faculty: faculty.clone(),
             },
             &State::Acting,
         )?;
         commit = next;
         let audit = AssignmentAudit {
-            address: address.clone(),
+            faculty: faculty.clone(),
             route,
             transition_index,
             caller,

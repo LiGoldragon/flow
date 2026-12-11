@@ -18,16 +18,16 @@ pub(crate) trait RecordsRegistration {
     #[cfg(test)]
     fn record_and_retarget(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         observed: ObservedRegistration,
         target: &Path,
     ) -> Result<signal_flow::FlowId, String> {
-        self.record_running_registration(address, observed, target, RegistrationKind::Owner)
+        self.record_running_registration(faculty, observed, target, RegistrationKind::Owner)
     }
 
     fn record_running_registration(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         observed: ObservedRegistration,
         target: &Path,
         kind: RegistrationKind,
@@ -69,7 +69,7 @@ impl NamesVisitorProcess for VisitorRegistration {
 impl RecordsRegistration for FlowStore {
     fn record_running_registration(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         observed: ObservedRegistration,
         target: &Path,
         kind: RegistrationKind,
@@ -94,19 +94,19 @@ impl RecordsRegistration for FlowStore {
         }
         if !super::faculties::AdmitsIncarnationModel::admits_native_model(
             self,
-            address,
+            faculty,
             &id.0,
             &binding.model_name.0,
         )
         .map_err(state_error)?
-            || self.down(address).map_err(state_error)?.is_some()
+            || self.down(faculty).map_err(state_error)?.is_some()
         {
-            return Err("the receiving address no longer admits the observed seat".into());
+            return Err("the receiving faculty no longer admits the observed seat".into());
         }
 
         let role = CallerIdentity {
             flow_id: id.clone(),
-            aspect: binding.aspect.clone(),
+            faculty: binding.faculty.clone(),
             model_name: binding.model_name.clone(),
         };
         let process_proof = || {
@@ -131,18 +131,18 @@ impl RecordsRegistration for FlowStore {
         } else {
             None
         };
-        let prior = self.stored_metaflow(address).map_err(state_error)?;
+        let prior = self.stored_metaflow(faculty).map_err(state_error)?;
         let previous = self.flow_node(&id.0).map_err(state_error)?;
         let prior_role = self.role(&id.0).map_err(state_error)?;
-        let parked = self.parked_owner(address).map_err(state_error)?;
+        let parked = self.parked_owner(faculty).map_err(state_error)?;
         if self
             .parked_flow(&id)
             .map_err(state_error)?
-            .is_some_and(|row| row.address != *address || row.session.0 != node.session_id.0)
+            .is_some_and(|row| row.faculty != *faculty || row.session.0 != node.session_id.0)
             || self
                 .parked_native(&node.session_id.0)
                 .map_err(state_error)?
-                .is_some_and(|row| row.address != *address || row.flow_id != id)
+                .is_some_and(|row| row.faculty != *faculty || row.flow_id != id)
         {
             return Err("this native seat is parked at another binding".into());
         }
@@ -190,7 +190,7 @@ impl RecordsRegistration for FlowStore {
                 .as_ref()
                 .is_some_and(|prior| prior.metaflow.state != MetaflowState::Asleep)
             || self
-                .down_has_competing_launch(address)
+                .down_has_competing_launch(faculty)
                 .map_err(state_error)?
         {
             return Err("the receiving Memory already has a competing flow".into());
@@ -210,7 +210,11 @@ impl RecordsRegistration for FlowStore {
         }
         let record = FlowRecord {
             flow_id: id.clone(),
-            flow_type: signal_flow::FlowType(format!("{:?}:{}", role.aspect, role.model_name.0)),
+            flow_type: signal_flow::FlowType(format!(
+                "{}:{}",
+                FlowStore::faculty_record_key(&role.faculty),
+                role.model_name.0
+            )),
             origin: node.origin,
             session_id_option: Some(node.session_id),
             harness_kind: node.harness_kind,
@@ -225,7 +229,7 @@ impl RecordsRegistration for FlowStore {
             .as_ref()
             .map(|prior| prior.metaflow.clone())
             .unwrap_or_else(|| Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: MetaflowState::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -290,7 +294,7 @@ impl RecordsRegistration for FlowStore {
             } else {
                 undo.retract(
                     self.metaflows,
-                    RecordKey::new(FlowStore::address_record_key(address)),
+                    RecordKey::new(FlowStore::faculty_record_key(faculty)),
                 )
             };
             let undo = if let Some(parked) = parked {
@@ -391,7 +395,7 @@ impl SeedsVisitorStartToken for FlowStore {
 pub(crate) trait WithdrawsLocalRegistration {
     fn withdraw_if_foreign(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         presence: impl Fn(&signal_flow::FlowId) -> Result<RegistrationPresence, StoreError>,
     ) -> Result<RegistrationPresence, StoreError>;
 }
@@ -399,14 +403,14 @@ pub(crate) trait WithdrawsLocalRegistration {
 impl WithdrawsLocalRegistration for FlowStore {
     fn withdraw_if_foreign(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         presence: impl Fn(&signal_flow::FlowId) -> Result<RegistrationPresence, StoreError>,
     ) -> Result<RegistrationPresence, StoreError> {
         let _gate = self
             .transitions_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(mut row) = self.stored_metaflow(address)? else {
+        let Some(mut row) = self.stored_metaflow(faculty)? else {
             return Ok(RegistrationPresence::Local);
         };
         let id = match &row.metaflow.state {
@@ -415,7 +419,7 @@ impl WithdrawsLocalRegistration for FlowStore {
                 other => return Ok(other),
             },
             MetaflowState::Asleep => {
-                // Keep historical queues from waking an address the old
+                // Keep historical queues from waking a faculty the old
                 // Nexus has withdrawn, without another ownership marker.
                 let Some(last) = row.metaflow.past.0.last() else {
                     return Ok(RegistrationPresence::Local);
@@ -424,7 +428,7 @@ impl WithdrawsLocalRegistration for FlowStore {
                 // A visitor whose end this Nexus recorded before reading it
                 // gone keeps its registration and its link past its process.
                 // They are withdrawn now, as an Awake visitor's are, and the
-                // address is read again.
+                // faculty is read again.
                 let Some(visitor) = self
                     .visitor_registration(&last.0)?
                     .filter(|_| read == RegistrationPresence::Foreign)

@@ -2,37 +2,36 @@
 //! where its flow lives, and takes one queued request out of its queue. The
 //! expected texts are written out here, not computed through the codec.
 
-use flow_ethos::{Address, Aspect, DeliveryId, Lock, Model, Pid, Started, State, Topic, Until};
+use flow_ethos::{
+    DeliveryId, Domain, Faculty, Lock, MessageSender, Pid, Role, Started, State, Until,
+};
 use meta_signal_flow::{
     Attempt, Attempts, Binding, Input, Inspected_Data, OldSeat, Output, PermaflowHold, Rebind_Data,
     RebindRejected_Data, Rebinding, RestartFailure, RestartPhase, RestartRecord, VisibleAttempt,
-    VisibleMetaflow, VisibleQueueDelivery, VisibleQueueDeliveryStanding, VisibleQueueEvidence,
-    Withdraw_Data, WithdrawRejected_Data,
+    VisibleMetaflow, VisibleNativeInput, VisibleQueueDelivery, VisibleQueueDeliveryStanding,
+    VisibleQueueEvidence, Withdraw_Data, WithdrawRejected_Data,
 };
 use signal_flow::{
-    DeliveredMessage, DeliveredRequest, EndpointSelection, FlowId, FlowLifecycle, FlowNode,
-    HarnessKind, HerdrAgentName, HerdrPaneId, HerdrRoute, HerdrRouteSelection, HerdrSessionName,
-    HerdrTerminalId, NativeSessionId, Origin, Process, RequestId, SessionId, VisibleNativeInput,
-    VisibleSender,
+    EndpointSelection, FlowId, FlowLifecycle, FlowNode, HarnessKind, HerdrAgentName, HerdrPaneId,
+    HerdrRoute, HerdrRouteSelection, HerdrSessionName, HerdrTerminalId, NativeSessionId, Origin,
+    Process, Reading, RequestId, SessionId,
 };
 use signal_flow::{
     HandoverCloseRefusal, HandoverOwner, HandoverOwnerRefusal, HandoverPending, Launched,
     Predecessor, ReapPending, ReapStanding,
 };
 
-fn address() -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: Topic("flow".to_string()),
-        model: Model::Sol,
+fn faculty() -> Faculty {
+    Faculty {
+        role: Role::Code,
+        domain: Domain::System,
     }
 }
 
-fn sender() -> Address {
-    Address {
-        aspect: Aspect::Psyche,
-        topic: Topic("core".to_string()),
-        model: Model::Opus,
+fn sender() -> Faculty {
+    Faculty {
+        role: Role::Direction,
+        domain: Domain::System,
     }
 }
 
@@ -54,15 +53,11 @@ fn node() -> FlowNode {
 }
 
 fn visible_entry() -> VisibleNativeInput {
-    VisibleNativeInput {
-        visible_sender: VisibleSender::Sender(sender()),
-        delivered_message: DeliveredMessage::Soft(DeliveredRequest::Order(
-            signal_flow::DeliveredRequest_Order_Data {
-                request_id: RequestId("req1".to_string()),
-                string: "go".into(),
-            },
-        )),
-    }
+    VisibleNativeInput::Soft(Reading::Order(signal_flow::Order_Data {
+        message_sender: MessageSender::Named(sender()),
+        request_id: RequestId("req1".to_string()),
+        string: "go".into(),
+    }))
 }
 
 fn attempt() -> VisibleAttempt {
@@ -77,7 +72,7 @@ fn attempt() -> VisibleAttempt {
 fn inspected() -> Output {
     Output::Inspected(Inspected_Data {
         visible_metaflow: VisibleMetaflow {
-            address: address(),
+            faculty: faculty(),
             metaflow_state: State::Awake(FlowId("f1c841".to_string())),
             flow_id_vector: vec![FlowId("9a83ec".to_string())],
             visible_native_input_vector: vec![visible_entry()],
@@ -90,8 +85,8 @@ fn inspected() -> Output {
             }),
         },
         lock_vector: vec![Lock {
-            first_address: sender(),
-            second_address: address(),
+            first_faculty: sender(),
+            second_faculty: faculty(),
             until: Until(1_790_000_060),
         }],
         visible_attempt_vector: vec![attempt()],
@@ -106,7 +101,7 @@ fn restart_record() -> RestartRecord {
     RestartRecord {
         flow_id: FlowId("f1c841".to_string()),
         native_session_id: NativeSessionId("s1".to_string()),
-        address: address(),
+        faculty: faculty(),
         old_seat: OldSeat {
             herdr_route: HerdrRoute {
                 herdr_session_name: HerdrSessionName("default".to_string()),
@@ -126,17 +121,17 @@ fn restart_record() -> RestartRecord {
 
 fn queries() -> Vec<Input> {
     vec![
-        Input::Inspect(address()),
+        Input::Inspect(faculty()),
         Input::Rebind(Rebind_Data {
-            address: address(),
+            faculty: faculty(),
             rebinding: Rebinding::Pane(HerdrPaneId("w7B".to_string())),
         }),
         Input::Rebind(Rebind_Data {
-            address: address(),
+            faculty: faculty(),
             rebinding: Rebinding::Flow(FlowId("f1c841".to_string())),
         }),
         Input::Withdraw(Withdraw_Data {
-            address: address(),
+            faculty: faculty(),
             delivery_id: DeliveryId(7),
         }),
     ]
@@ -147,7 +142,7 @@ fn replies() -> Vec<Output> {
         inspected(),
         Output::Inspected(Inspected_Data {
             visible_metaflow: VisibleMetaflow {
-                address: address(),
+                faculty: faculty(),
                 metaflow_state: State::Asleep,
                 flow_id_vector: vec![],
                 visible_native_input_vector: vec![],
@@ -162,15 +157,15 @@ fn replies() -> Vec<Output> {
             permaflow_hold: PermaflowHold::Released,
         }),
         Output::InspectRejected,
-        Output::Rebound(address()),
-        Output::RebindRejected(RebindRejected_Data::UnknownAddress),
+        Output::Rebound(faculty()),
+        Output::RebindRejected(RebindRejected_Data::UnknownFaculty),
         Output::RebindRejected(RebindRejected_Data::PaneAbsent),
         Output::RebindRejected(RebindRejected_Data::FlowUnknown),
         Output::RebindRejected(RebindRejected_Data::NotAwake),
         Output::RebindRejected(RebindRejected_Data::HerdrUnavailable),
-        Output::RebindRejected(RebindRejected_Data::FlowTaken(address())),
+        Output::RebindRejected(RebindRejected_Data::FlowTaken(faculty())),
         Output::Withdrawn,
-        Output::WithdrawRejected(WithdrawRejected_Data::UnknownAddress),
+        Output::WithdrawRejected(WithdrawRejected_Data::UnknownFaculty),
         Output::WithdrawRejected(WithdrawRejected_Data::NotQueued),
     ]
 }
@@ -206,7 +201,7 @@ fn owner() -> FlowId {
     FlowId("751881".to_string())
 }
 
-/// Every reap owed at the Address and the handover owed at it, at each
+/// Every reap owed for the Faculty and the handover owed at it, at each
 /// standing: Missing and Unknown each as itself, never folded into Live.
 fn obligations() -> Vec<VisibleAttempt> {
     let reaps = [
@@ -224,7 +219,7 @@ fn obligations() -> Vec<VisibleAttempt> {
     .into_iter()
     .map(|reap_standing| {
         VisibleAttempt::Reap(ReapPending {
-            address: address(),
+            faculty: faculty(),
             predecessor: Predecessor(FlowId("9a83ec".to_string())),
             launched: launched(),
             reap_standing,
@@ -239,7 +234,7 @@ fn obligations() -> Vec<VisibleAttempt> {
     .into_iter()
     .map(|handover_close_refusal| {
         VisibleAttempt::Handover(HandoverPending {
-            address: address(),
+            faculty: faculty(),
             handover_owner: HandoverOwner(owner()),
             launched: launched(),
             handover_close_refusal,
@@ -265,7 +260,7 @@ fn inspect_lists_pending_reaps_and_handovers_as_an_archive() {
         reply
     );
     let private = Attempt::Reap(ReapPending {
-        address: address(),
+        faculty: faculty(),
         predecessor: Predecessor(FlowId("9a83ec".to_string())),
         launched: launched(),
         reap_standing: ReapStanding::Owed,
@@ -295,10 +290,10 @@ mod datom {
     #[test]
     fn repair_queries_have_concrete_datoms() {
         let texts = [
-            "Inspect.{ Mind flow Sol }",
-            "Rebind.{ { Mind flow Sol } Pane.w7B }",
-            "Rebind.{ { Mind flow Sol } Flow.f1c841 }",
-            "Withdraw.{ { Mind flow Sol } 7 }",
+            "Inspect.{ Code System }",
+            "Rebind.{ { Code System } Pane.w7B }",
+            "Rebind.{ { Code System } Flow.f1c841 }",
+            "Withdraw.{ { Code System } 7 }",
         ];
         for (query, text) in queries().into_iter().zip(texts) {
             assert_eq!(query.datomize(vec![]).protosize().compact(), text);
@@ -314,18 +309,18 @@ mod datom {
     #[test]
     fn repair_replies_have_concrete_datoms() {
         let texts = [
-            "Inspected.{ { { Mind flow Sol } Awake.f1c841 [ 9a83ec ] [ { Sender.{ Psyche core Opus } Soft.Order.{ req1 go } } ] } { Some.{ f1c841 s1 Claude Unavailable Available.{ default mind-flow w7B t1 } Unbound Active } Some.{ 4242 17 } } [ { { Psyche core Opus } { Mind flow Sol } 1790000060 } ] [ Queued.{ s1 Claude Logical.{ Sender.{ Psyche core Opus } Soft.Order.{ req1 go } } Prepared } ] Some.{ f1c841 s1 { Mind flow Sol } { { default mind-flow w7B t1 } Some.{ 4242 17 } } Failed.BindMismatch 2 } Held }",
-            "Inspected.{ { { Mind flow Sol } Asleep [] [] } { None None } [] [] None Released }",
+            "Inspected.{ { { Code System } Awake.f1c841 [ 9a83ec ] [ Soft.Order.{ { Direction System } req1 go } ] } { Some.{ f1c841 s1 Claude Unavailable Available.{ default mind-flow w7B t1 } Unbound Active } Some.{ 4242 17 } } [ { { Direction System } { Code System } 1790000060 } ] [ Queued.{ s1 Claude Logical.Soft.Order.{ { Direction System } req1 go } Prepared } ] Some.{ f1c841 s1 { Code System } { { default mind-flow w7B t1 } Some.{ 4242 17 } } Failed.BindMismatch 2 } Held }",
+            "Inspected.{ { { Code System } Asleep [] [] } { None None } [] [] None Released }",
             "InspectRejected",
-            "Rebound.{ Mind flow Sol }",
-            "RebindRejected.UnknownAddress",
+            "Rebound.{ Code System }",
+            "RebindRejected.UnknownFaculty",
             "RebindRejected.PaneAbsent",
             "RebindRejected.FlowUnknown",
             "RebindRejected.NotAwake",
             "RebindRejected.HerdrUnavailable",
-            "RebindRejected.FlowTaken.{ Mind flow Sol }",
+            "RebindRejected.FlowTaken.{ Code System }",
             "Withdrawn",
-            "WithdrawRejected.UnknownAddress",
+            "WithdrawRejected.UnknownFaculty",
             "WithdrawRejected.NotQueued",
         ];
         for (reply, text) in replies().into_iter().zip(texts) {
@@ -354,7 +349,7 @@ mod datom {
             "SettleUnrecorded",
         ] {
             texts.push(format!(
-                "Reap.{{ {{ Mind flow Sol }} 9a83ec {launched} {standing} }}"
+                "Reap.{{ {{ Code System }} 9a83ec {launched} {standing} }}"
             ));
         }
         for refusal in [
@@ -364,7 +359,7 @@ mod datom {
             "Owner.Unknown.751881",
         ] {
             texts.push(format!(
-                "Handover.{{ {{ Mind flow Sol }} 751881 {launched} {refusal} }}"
+                "Handover.{{ {{ Code System }} 751881 {launched} {refusal} }}"
             ));
         }
         let attempts = obligations();

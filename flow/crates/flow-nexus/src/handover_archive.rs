@@ -8,10 +8,10 @@ use crate::generated::emission::{
 };
 use crate::{
     RunningNexus,
-    model::RunsModel,
     store::handover::{ClosedHandover, HandoverRemovalOutcome, HoldsHandovers},
 };
-use signal_flow::{Address, Aspect, HandoverArchiveIdentity};
+use flow_ethos::OpenEnum;
+use signal_flow::{Faculty, HandoverArchiveIdentity};
 use std::{
     fs, io,
     io::Read,
@@ -28,7 +28,7 @@ const MAX_CAPTURE_BYTES: usize = 1024 * 1024;
 /// The immutable handover document and its archive coordinates.
 #[derive(Clone)]
 pub struct HandoverArchiveRequest {
-    pub address: Address,
+    pub faculty: Faculty,
     pub flow_id: String,
     pub document: String,
 }
@@ -84,7 +84,7 @@ pub trait PublishesHandoverArchive {
 pub trait RetiresHandoverGenerations {
     fn retire_handover_generations(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         retain: usize,
         publisher: &dyn PublishesHandoverArchive,
     ) -> Result<usize, HandoverRetirementRefusal>;
@@ -103,15 +103,15 @@ pub enum HandoverRetirementRefusal {
 impl RetiresHandoverGenerations for RunningNexus {
     fn retire_handover_generations(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         retain: usize,
         publisher: &dyn PublishesHandoverArchive,
     ) -> Result<usize, HandoverRetirementRefusal> {
-        let rows = match self.store.closed_handovers(address, retain) {
+        let rows = match self.store.closed_handovers(faculty, retain) {
             Ok(rows) => rows,
             Err(error) => {
                 self.store.fail_handover_retirement(
-                    address,
+                    faculty,
                     format!("closed generations could not be read from Memory: {error}"),
                 );
                 return Err(HandoverRetirementRefusal::Memory(error.to_string()));
@@ -120,14 +120,14 @@ impl RetiresHandoverGenerations for RunningNexus {
         let mut retired = 0;
         for closed in rows {
             let publication = match publisher.publish(HandoverArchiveRequest {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 flow_id: closed.predecessor.clone().0,
                 document: closed.archive_document(),
             }) {
                 Ok(publication) => publication,
                 Err(error) => {
                     self.store.fail_handover_retirement(
-                        address,
+                        faculty,
                         format!("archive publication failed: {error}"),
                     );
                     return Err(error.into());
@@ -135,7 +135,7 @@ impl RetiresHandoverGenerations for RunningNexus {
             };
             match self
                 .store
-                .complete_closed_handover_retirement(address, &closed, publication.identity())
+                .complete_closed_handover_retirement(faculty, &closed, publication.identity())
                 .map_err(|e| HandoverRetirementRefusal::Memory(e.to_string()))?
             {
                 HandoverRemovalOutcome::Removed => retired += 1,
@@ -240,12 +240,12 @@ impl PublishesHandoverArchive for ExistingGitHandoverArchive {
         let deadline = Instant::now() + self.deadline;
         self.ensure_repository(deadline)?;
         request.flow_id.validate_component()?;
-        request.address.topic.0.validate_component()?;
-        let aspect = request.address.aspect.aspect_name();
-        let model = request.address.model.name();
-        let relative = PathBuf::from(aspect)
-            .join(&request.address.topic.0)
-            .join(model)
+        let role = request.faculty.role.variant_name().to_string();
+        let domain = request.faculty.domain.variant_name().to_string();
+        role.validate_component()?;
+        domain.validate_component()?;
+        let relative = PathBuf::from(role)
+            .join(domain)
             .join(format!("{}.md", request.flow_id));
         let target = self.repository.join(&relative);
         self.reject_symlink_components(&target)?;
@@ -309,21 +309,6 @@ impl ValidatesArchiveComponent for str {
             Err(HandoverArchiveRefusal::InvalidPath)
         } else {
             Ok(())
-        }
-    }
-}
-
-/// The Aspect directory an archive document is filed under.
-trait NamesAspect {
-    fn aspect_name(&self) -> &'static str;
-}
-
-impl NamesAspect for Aspect {
-    fn aspect_name(&self) -> &'static str {
-        match self {
-            Aspect::Psyche => "Psyche",
-            Aspect::Mind => "Mind",
-            Aspect::Field => "Field",
         }
     }
 }
@@ -676,7 +661,7 @@ impl OwnsProcessGroup for std::process::Child {
     fn kill_process_group(&self, process_id: u32) {
         #[cfg(unix)]
         {
-            // A negative pid addresses the process group whose id is the child
+            // A negative pid faculties the process group whose id is the child
             // pid.  Ignore ESRCH: the group may have exited between observation
             // and cleanup.
             let _ = unsafe { libc::kill(-(process_id as libc::pid_t), libc::SIGKILL) };
@@ -691,7 +676,7 @@ impl OwnsProcessGroup for std::process::Child {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use signal_flow::Model;
+    use flow_ethos::{Domain, Role};
     use std::io::Write;
 
     #[test]
@@ -791,10 +776,9 @@ mod tests {
         let publisher = ExistingGitHandoverArchive::new(repository.path())
             .with_deadline(Duration::from_millis(100));
         let result = publisher.publish(HandoverArchiveRequest {
-            address: Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("testTopic".into()),
-                model: Model::Sol,
+            faculty: Faculty {
+                role: Role::Code,
+                domain: Domain::System,
             },
             flow_id: "flow-test".into(),
             document: "generation=1\n".into(),
@@ -834,10 +818,9 @@ mod tests {
         let result = ExistingGitHandoverArchive::new(repository.path())
             .with_deadline(Duration::from_secs(3))
             .publish(HandoverArchiveRequest {
-                address: Address {
-                    aspect: Aspect::Mind,
-                    topic: flow_ethos::Topic("descendantPipes".into()),
-                    model: Model::Sol,
+                faculty: Faculty {
+                    role: Role::Code,
+                    domain: Domain::System,
                 },
                 flow_id: "flow-descendant".into(),
                 document: "generation=1\n".into(),
@@ -905,10 +888,9 @@ mod tests {
         let result = ExistingGitHandoverArchive::new(repository.path())
             .with_deadline(Duration::from_secs(2))
             .publish(HandoverArchiveRequest {
-                address: Address {
-                    aspect: Aspect::Mind,
-                    topic: flow_ethos::Topic("testTopic".into()),
-                    model: Model::Sol,
+                faculty: Faculty {
+                    role: Role::Code,
+                    domain: Domain::System,
                 },
                 flow_id: "flow-output-bound".into(),
                 document: "generation=1\n".into(),

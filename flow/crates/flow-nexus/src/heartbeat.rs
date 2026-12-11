@@ -4,7 +4,7 @@
 pub(crate) use crate::generated::memory::DeliveryPurpose;
 use crate::live::HoldsLiveValue;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
-use signal_flow::Address;
+use signal_flow::Faculty;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,18 +29,18 @@ pub struct RecipientEvidence {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evidence {
     pub shared: SharedEvidence,
-    pub recipients: Vec<(Address, RecipientEvidence)>,
+    pub recipients: Vec<(Faculty, RecipientEvidence)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeartbeatDelivery {
-    pub recipient: Address,
+    pub recipient: Faculty,
     pub body: String,
 }
 
 pub trait RendersHeartbeat {
     fn reminder(
-        recipient: &Address,
+        recipient: &Faculty,
         baseline: &RecipientEvidence,
         latest: &RecipientEvidence,
         shared_baseline: &SharedEvidence,
@@ -50,7 +50,7 @@ pub trait RendersHeartbeat {
 
 impl RendersHeartbeat for HeartbeatDelivery {
     fn reminder(
-        _recipient: &Address,
+        _recipient: &Faculty,
         baseline: &RecipientEvidence,
         latest: &RecipientEvidence,
         shared_baseline: &SharedEvidence,
@@ -74,14 +74,14 @@ impl RendersHeartbeat for HeartbeatDelivery {
 }
 
 pub trait RunsHeartbeat {
-    fn heartbeat_evidence(&self, recipients: &[Address]) -> Result<Evidence, crate::StoreError>;
-    fn sync_heartbeat(&self, recipients: &[Address]);
-    fn heartbeat_tick(&self, recipients: &[Address]);
+    fn heartbeat_evidence(&self, recipients: &[Faculty]) -> Result<Evidence, crate::StoreError>;
+    fn sync_heartbeat(&self, recipients: &[Faculty]);
+    fn heartbeat_tick(&self, recipients: &[Faculty]);
     fn keep_heartbeating(&self);
 }
 
 impl RunsHeartbeat for crate::RunningNexus {
-    fn heartbeat_evidence(&self, recipients: &[Address]) -> Result<Evidence, crate::StoreError> {
+    fn heartbeat_evidence(&self, recipients: &[Faculty]) -> Result<Evidence, crate::StoreError> {
         use crate::herdr::ReadsHerdrPanes;
         use crate::store::{ManagesMetaflowState, ReadsFlowRows};
         let metaflows = self.store.list_metaflows()?;
@@ -141,10 +141,10 @@ impl RunsHeartbeat for crate::RunningNexus {
         }
         let recipients = recipients
             .iter()
-            .filter_map(|address| {
+            .filter_map(|faculty| {
                 let metaflow = metaflows
                     .iter()
-                    .find(|metaflow| metaflow.address == *address)?;
+                    .find(|metaflow| metaflow.faculty == *faculty)?;
                 if !matches!(metaflow.state, flow_ethos::State::Awake(_)) {
                     return None;
                 }
@@ -160,12 +160,12 @@ impl RunsHeartbeat for crate::RunningNexus {
                     })
                     .count();
                 Some((
-                    address.clone(),
+                    faculty.clone(),
                     RecipientEvidence {
                         ordinary_messages_sent: purposes
                             .iter()
                             .filter(|row| {
-                                row.address == *address
+                                row.faculty == *faculty
                                     && row.delivery_purpose == DeliveryPurpose::Ordinary
                             })
                             .count() as u64,
@@ -187,7 +187,7 @@ impl RunsHeartbeat for crate::RunningNexus {
         })
     }
 
-    fn sync_heartbeat(&self, recipients: &[Address]) {
+    fn sync_heartbeat(&self, recipients: &[Faculty]) {
         use crate::store::{
             BaselineAwake, BaselineQueue, BaselineSent, BaselineWorking, BaselineWorkingComplete,
             LatestAwake, LatestQueue, LatestSent, LatestWorking, LatestWorkingComplete,
@@ -200,15 +200,15 @@ impl RunsHeartbeat for crate::RunningNexus {
             return;
         };
         let mut standings = held;
-        for (address, own) in &evidence.recipients {
-            if !standings.iter().any(|row| row.address == *address) {
+        for (faculty, own) in &evidence.recipients {
+            if !standings.iter().any(|row| row.faculty == *faculty) {
                 let working = match evidence.shared.working_panes {
                     Observed::Known(count) | Observed::Partial(count) => Some(count as i64),
                     Observed::Unknown => None,
                 };
                 let complete = matches!(evidence.shared.working_panes, Observed::Known(_));
                 standings.push(StoredHeartbeatStanding {
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     baseline_awake: BaselineAwake(evidence.shared.awake_metaflows as i64),
                     baseline_working: BaselineWorking(working),
                     baseline_working_complete: BaselineWorkingComplete(complete),
@@ -226,7 +226,7 @@ impl RunsHeartbeat for crate::RunningNexus {
         let _ = self.store.replace_heartbeat_standings(standings);
     }
 
-    fn heartbeat_tick(&self, recipients: &[Address]) {
+    fn heartbeat_tick(&self, recipients: &[Faculty]) {
         use crate::store::{
             JudgesHeartbeatStanding, LatestAwake, LatestQueue, LatestSent, LatestWorking,
             LatestWorkingComplete, TracksHeartbeat,
@@ -239,8 +239,8 @@ impl RunsHeartbeat for crate::RunningNexus {
             return;
         };
         let mut deliveries = Vec::new();
-        for (address, own) in &evidence.recipients {
-            let Some(standing) = standings.iter_mut().find(|row| row.address == *address) else {
+        for (faculty, own) in &evidence.recipients {
+            let Some(standing) = standings.iter_mut().find(|row| row.faculty == *faculty) else {
                 continue;
             };
             standing.latest_awake = LatestAwake(evidence.shared.awake_metaflows as i64);
@@ -271,9 +271,9 @@ impl RunsHeartbeat for crate::RunningNexus {
             }
             if standing.changed() && standing.delivery_id_option.is_none() {
                 deliveries.push(HeartbeatDelivery {
-                    recipient: address.clone(),
+                    recipient: faculty.clone(),
                     body: HeartbeatDelivery::reminder(
-                        address,
+                        faculty,
                         &RecipientEvidence {
                             ordinary_messages_sent: standing.baseline_sent.0 as u64,
                             ordinary_queue_length: standing.baseline_queue.0 as usize,

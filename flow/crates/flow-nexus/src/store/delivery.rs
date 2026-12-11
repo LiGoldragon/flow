@@ -1,6 +1,6 @@
 //! What Flow keeps of the panes it writes: each settled Delivery by its
 //! TypingIdempotencyKey, the lease row a delivery holds while it types, and the
-//! delivery half of the configuration (harness profiles, the aspects the
+//! delivery half of the configuration (harness profiles, the faculties the
 //! meta socket admits, the Message Nexus path).
 //!
 //! A lease row exists only while a delivery is typing. It records how far
@@ -61,10 +61,10 @@ impl SettlesInterruptedLease for PaneLease {
 
 impl MemoryDefinition for DeliveryConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-delivery-configuration-v2")
+        SchemaHash::for_label("flow-nexus-delivery-configuration-v3")
     }
 }
 
@@ -78,7 +78,7 @@ impl From<&crate::store::Configuration> for DeliveryConfiguration {
     fn from(configuration: &crate::store::Configuration) -> Self {
         Self {
             harness_profile_vector: configuration.harness_profile_vector.clone(),
-            meta_aspects: flow_ethos::MetaAspects(configuration.meta_aspects.clone()),
+            meta_faculties: flow_ethos::MetaFaculties(configuration.meta_faculties.clone()),
             message_nexus_path_option: (!configuration.message_nexus_path.is_empty()).then_some(
                 flow_ethos::MessageNexusPath(configuration.message_nexus_path.clone()),
             ),
@@ -303,7 +303,7 @@ impl RecordsDeliveries for FlowStore {
         if let Some(snapshot) = self.configuration_snapshot()? {
             return Ok(DeliveryConfiguration {
                 harness_profile_vector: snapshot.configured_nexus.0.harness_profiles.0,
-                meta_aspects: snapshot.configured_nexus.0.meta_aspects,
+                meta_faculties: snapshot.configured_nexus.0.meta_faculties,
                 message_nexus_path_option: snapshot.configured_nexus.0.message_nexus_path_option,
             });
         }

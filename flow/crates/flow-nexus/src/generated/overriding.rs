@@ -12,14 +12,14 @@ extern crate alloc;
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Subject {
     Named(signal_flow::FlowId),
-    Permaflow(signal_flow::Address),
+    Permaflow(signal_flow::Faculty),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Seat {
     pub flow_id: signal_flow::FlowId,
-    pub address: signal_flow::Address,
+    pub faculty: signal_flow::Faculty,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -38,7 +38,7 @@ pub enum Holding {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum AddressLease {
+pub enum FacultyLease {
     Wake,
     Effect,
 }
@@ -58,8 +58,8 @@ pub enum TurnInterruption {
     StoreRefused(alloc::string::String),
 }
 #[rustfmt::skip]
-pub trait Addressed {
-    fn address(&self) -> signal_flow::Address;
+pub trait NamesFaculty {
+    fn faculty(&self) -> signal_flow::Faculty;
 }
 #[rustfmt::skip]
 pub trait ParkedLaunch {
@@ -88,15 +88,15 @@ pub trait RemembersOverrides {
         &self,
         input: Holding,
     ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
-    fn permaflow_held<N: Addressed>(
+    fn permaflow_held<N: NamesFaculty>(
         &self,
         input: N,
     ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
-    fn hold_permaflow<N: Addressed>(
+    fn hold_permaflow<N: NamesFaculty>(
         &self,
         input: N,
     ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
-    fn release_permaflow<N: Addressed>(
+    fn release_permaflow<N: NamesFaculty>(
         &self,
         input: N,
     ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
@@ -115,7 +115,7 @@ pub trait RemembersOverrides {
 #[rustfmt::skip]
 pub trait HeedsOverrides {
     fn held(&self) -> bool;
-    fn permaflow_held<N: Addressed>(&self, input: N) -> bool;
+    fn permaflow_held<N: NamesFaculty>(&self, input: N) -> bool;
     fn state_now(
         &self,
         input: Seat,
@@ -138,11 +138,11 @@ pub trait HeedsOverrides {
 }
 #[rustfmt::skip]
 pub trait SerializesPermaflowEffects {
-    fn effect<N: Addressed>(&self, input: N) -> flow_nexus::waking::WakingLease;
+    fn effect<N: NamesFaculty>(&self, input: N) -> flow_nexus::waking::WakingLease;
 }
 #[rustfmt::skip]
 pub trait SerializesPermaflowHolds {
-    fn establish_permaflow_hold<N: Addressed>(
+    fn establish_permaflow_hold<N: NamesFaculty>(
         &self,
         input: N,
     ) -> core::result::Result<bool, flow_nexus::store::StoreError>;
@@ -194,15 +194,15 @@ pub trait RecoversRecordedRestarts {
 }
 #[rustfmt::skip]
 pub trait ResumesPermaflowWork {
-    fn resume_permaflow<N: Addressed>(&self, input: N) -> bool;
+    fn resume_permaflow<N: NamesFaculty>(&self, input: N) -> bool;
 }
 #[rustfmt::skip]
 pub trait ResumesPermaflowCleanup {
-    fn resume_permaflow_cleanup<N: Addressed>(&self, input: N) -> bool;
+    fn resume_permaflow_cleanup<N: NamesFaculty>(&self, input: N) -> bool;
 }
 #[rustfmt::skip]
 pub trait ResumesHeldLaunches {
-    fn resume_held_launches<N: Addressed>(&self, input: N) -> bool;
+    fn resume_held_launches<N: NamesFaculty>(&self, input: N) -> bool;
 }
 #[rustfmt::skip]
 pub trait LaunchAttemptCarrying {
@@ -283,8 +283,8 @@ const _: () = {
 };
 #[rustfmt::skip]
 const _: () = {
-    fn assert_address_addressed<T: Addressed>() {}
-    let _ = assert_address_addressed::<signal_flow::Address>;
+    fn assert_faculty_namesfaculty<T: NamesFaculty>() {}
+    let _ = assert_faculty_namesfaculty::<signal_flow::Faculty>;
 };
 #[rustfmt::skip]
 const _: () = {

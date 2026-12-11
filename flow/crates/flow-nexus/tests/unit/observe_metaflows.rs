@@ -5,26 +5,23 @@
 use super::NexusFixture;
 use crate::Dispatches;
 use crate::observe_metaflows::ObservesMetaflows;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use flow_ethos::Metaflow;
 use flow_ethos::State;
-use signal_flow::{Address, Aspect, Input, Model, ObserveSelection, Output};
+use signal_flow::{Faculty, Input, ObserveSelection, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
 /// An Address no metaflow declaration names: listed while Awake, history
 /// once asleep.
-fn undeclared(topic: &str) -> Address {
-    Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic(topic.into()),
-        model: Model::Haiku,
-    }
+fn undeclared(topic: &str) -> Faculty {
+    format!("{topic}PsycheHaiku").fixture_faculty()
 }
 
-fn awake(address: &Address, flow_id: &str) -> Metaflow {
+fn awake(address: &Faculty, flow_id: &str) -> Metaflow {
     Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: State::Awake(flow_ethos::FlowId(flow_id.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -121,7 +118,7 @@ fn a_metaflow_subscriber_receives_the_list_on_open_then_each_change_once() {
         use crate::store::metaflow_watch::WatchesMetaflows;
         fixture.nexus.store.available_metaflows().unwrap()
     };
-    assert!(!now.iter().any(|metaflow| metaflow.address == first));
+    assert!(!now.iter().any(|metaflow| metaflow.faculty == first));
     assert_eq!(
         fixture
             .nexus

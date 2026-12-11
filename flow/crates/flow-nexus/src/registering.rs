@@ -14,7 +14,7 @@ use crate::{
     },
 };
 use meta_signal_flow::{FlowBinding, ProcessIdentity, Session};
-use signal_flow::{Address, FlowNode, HarnessKind, HerdrRoute};
+use signal_flow::{Faculty, FlowNode, HarnessKind, HerdrRoute};
 
 pub(crate) struct ObservedRegistration {
     pub(crate) binding: FlowBinding,
@@ -25,13 +25,13 @@ pub(crate) struct ObservedRegistration {
 pub(crate) trait ObservesRegistration {
     fn observe_registration(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         session: &Session,
     ) -> Result<ObservedRegistration, String>;
 
     fn registration_seat(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         session: &Session,
         flow_id: signal_flow::FlowId,
         harness: HarnessKind,
@@ -143,7 +143,7 @@ impl FindsSessionPane for RunningNexus {
 impl ObservesRegistration for RunningNexus {
     fn observe_registration(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         session: &Session,
     ) -> Result<ObservedRegistration, String> {
         let (alias, harness) = self
@@ -157,7 +157,7 @@ impl ObservesRegistration for RunningNexus {
             .map_err(|error| error.to_string())?
             .existing_link(&alias)
             .map_err(|error| format!("the claimed flow has no readable socket link: {error}"))?;
-        let (binding, node) = self.registration_seat(address, session, alias, harness)?;
+        let (binding, node) = self.registration_seat(faculty, session, alias, harness)?;
         Ok(ObservedRegistration {
             binding,
             node,
@@ -167,16 +167,16 @@ impl ObservesRegistration for RunningNexus {
 
     fn registration_seat(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         session: &Session,
         flow_id: signal_flow::FlowId,
         harness: HarnessKind,
     ) -> Result<(FlowBinding, FlowNode), String> {
         let model = self
             .store
-            .configured_model(address)
+            .configured_model(faculty)
             .map_err(|error| error.to_string())?
-            .ok_or("the address's native model is not configured")?;
+            .ok_or("the faculty's native model is not configured")?;
         let (route, agent) = self.session_pane(session, &harness)?;
         let text = |field: &str| {
             agent
@@ -247,7 +247,7 @@ impl ObservesRegistration for RunningNexus {
             .ok_or("the pane process directory is not UTF-8")?;
         let binding = FlowBinding {
             flow_id,
-            aspect: address.aspect.clone(),
+            faculty: faculty.clone(),
             model_name: signal_flow::ModelName(model),
             harness_kind: harness,
             native_session_id: signal_flow::NativeSessionId(session.0.clone()),
@@ -260,7 +260,7 @@ impl ObservesRegistration for RunningNexus {
             working_directory: meta_signal_flow::WorkingDirectory(directory.into()),
         };
         let mut node = self
-            .verified_seat_node(&route.herdr_session_name.0, address, &binding)
+            .verified_seat_node(&route.herdr_session_name.0, faculty, &binding)
             .map_err(|refusal| {
                 format!("the exact native pane could not be verified: {refusal:?}")
             })?;
@@ -288,15 +288,15 @@ pub(crate) trait ObservesForeignRegistration {
         &self,
         id: &signal_flow::FlowId,
     ) -> Result<RegistrationPresence, StoreError>;
-    fn address_registration(&self, address: &Address) -> Result<RegistrationPresence, StoreError>;
+    fn faculty_registration(&self, faculty: &Faculty) -> Result<RegistrationPresence, StoreError>;
 
-    fn observes_foreign_registration(&self, address: &Address) -> Result<bool, StoreError> {
-        Ok(self.address_registration(address)? != RegistrationPresence::Local)
+    fn observes_foreign_registration(&self, faculty: &Faculty) -> Result<bool, StoreError> {
+        Ok(self.faculty_registration(faculty)? != RegistrationPresence::Local)
     }
 
     fn observes_foreign_flow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &signal_flow::FlowId,
     ) -> Result<bool, StoreError>;
 
@@ -356,22 +356,22 @@ impl ObservesForeignRegistration for RunningNexus {
         })
     }
 
-    fn address_registration(&self, address: &Address) -> Result<RegistrationPresence, StoreError> {
+    fn faculty_registration(&self, faculty: &Faculty) -> Result<RegistrationPresence, StoreError> {
         use crate::store::registration::WithdrawsLocalRegistration;
         self.store
-            .withdraw_if_foreign(address, |id| self.registration_presence(id))
+            .withdraw_if_foreign(faculty, |id| self.registration_presence(id))
     }
 
     fn observes_foreign_flow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &signal_flow::FlowId,
     ) -> Result<bool, StoreError> {
         use crate::store::registration::WithdrawsLocalRegistration;
         let presence = self.registration_presence(id)?;
         if presence == RegistrationPresence::Foreign {
             // A historical reap never displaces its unrelated successor.
-            self.store.withdraw_if_foreign(address, |current| {
+            self.store.withdraw_if_foreign(faculty, |current| {
                 Ok(if current == id {
                     presence
                 } else {
@@ -404,7 +404,7 @@ impl ObservesForeignRegistration for RunningNexus {
 pub(crate) trait RegistersRunningSession {
     fn register_running_session(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         session: &Session,
         kind: RegistrationKind,
     ) -> meta_signal_flow::Output;
@@ -413,13 +413,27 @@ pub(crate) trait RegistersRunningSession {
 impl RegistersRunningSession for RunningNexus {
     fn register_running_session(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         session: &Session,
         kind: RegistrationKind,
     ) -> meta_signal_flow::Output {
+        use crate::store::faculties::{ReadsFaculties, ResolvesInDirectory};
         use meta_signal_flow::{Output, Refused_Data, StoreFailure};
+        // The faculty is taken as written: one the directory does not hold
+        // is refused UnknownFaculty before anything is observed.
+        match self.store.faculty_directory() {
+            Ok(directory) if directory.named(faculty).is_none() => {
+                return Output::Refused(Refused_Data::UnknownFaculty(faculty.clone()));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                return Output::Refused(Refused_Data::StoreRefused(StoreFailure(
+                    error.to_string(),
+                )));
+            }
+        }
         let registered = (|| {
-            let mut observed = self.observe_registration(address, session)?;
+            let mut observed = self.observe_registration(faculty, session)?;
             let _turn = self
                 .dispatch_gate
                 .lock()
@@ -435,13 +449,13 @@ impl RegistersRunningSession for RunningNexus {
             }
             observed.link = current;
             if kind == RegistrationKind::Visitor {
-                // An explicitly admitted successor may occupy the same address
+                // An explicitly admitted successor may occupy the same faculty
                 // only after the earlier registration's process is known gone.
-                self.address_registration(address)
+                self.faculty_registration(faculty)
                     .map_err(|error| error.to_string())?;
             }
             self.store.record_running_registration(
-                address,
+                faculty,
                 observed,
                 &self.herdr.ordinary_socket,
                 kind,

@@ -4,14 +4,17 @@
 use crate::{
     RunningNexus,
     restarting::{ExitProof, ProcFs, ProvesExit},
-    store::{ReadsFlowRows, faculties::AdmitsIncarnationModel},
+    store::{
+        ReadsFlowRows,
+        faculties::{AdmitsIncarnationModel, ReadsFaculties, ResolvesInDirectory},
+    },
 };
 use meta_signal_flow::{
     FlowBinding, FlowBindingRefusalReason, FlowBindingResult, FlowContainer, ProcessIdentity,
     RefusedFlowBinding,
 };
 use signal_flow::{
-    Address, EndpointSelection, FlowLifecycle, FlowNode, HerdrRoute, HerdrRouteSelection, Origin,
+    EndpointSelection, Faculty, FlowLifecycle, FlowNode, HerdrRoute, HerdrRouteSelection, Origin,
 };
 use std::{
     fs,
@@ -127,7 +130,7 @@ pub(crate) trait VerifiesAdoptedSeat {
     fn verified_seat_node(
         &self,
         herdr_session_name: &str,
-        address: &Address,
+        faculty: &Faculty,
         binding: &FlowBinding,
     ) -> Result<FlowNode, FlowBindingRefusalReason>;
 }
@@ -136,10 +139,10 @@ impl VerifiesAdoptedSeat for RunningNexus {
     fn verified_seat_node(
         &self,
         herdr_session_name: &str,
-        address: &Address,
+        faculty: &Faculty,
         binding: &FlowBinding,
     ) -> Result<FlowNode, FlowBindingRefusalReason> {
-        if !binding.is_well_formed() || binding.aspect != address.aspect {
+        if !binding.is_well_formed() || binding.faculty != *faculty {
             return Err(FlowBindingRefusalReason::RoleMismatch);
         }
         if !binding.process_identity.is_live_process() {
@@ -151,9 +154,20 @@ impl VerifiesAdoptedSeat for RunningNexus {
         {
             return Err(FlowBindingRefusalReason::AnatomyMismatch);
         }
+        // The faculty is taken as written: one the directory does not hold
+        // is refused UnknownFaculty, naming it.
+        if self
+            .store
+            .faculty_directory()
+            .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?
+            .named(faculty)
+            .is_none()
+        {
+            return Err(FlowBindingRefusalReason::UnknownFaculty(faculty.clone()));
+        }
         let admitted = self
             .store
-            .admits_native_model(address, &binding.flow_id.0, &binding.model_name.0)
+            .admits_native_model(faculty, &binding.flow_id.0, &binding.model_name.0)
             .map_err(|_| FlowBindingRefusalReason::HerdrUnreadable)?;
         if !admitted {
             return Err(FlowBindingRefusalReason::RoleMismatch);

@@ -36,7 +36,7 @@ pub struct Record_Data_Context_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Record_Data_Asleep_Data {
-    pub address: signal_flow::Address,
+    pub faculty: signal_flow::Faculty,
     pub flow_id: signal_flow::FlowId,
 }
 #[rustfmt::skip]
@@ -47,7 +47,7 @@ pub struct DeliveredCount(pub i64);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Record_Data_Awoken_Data {
-    pub address: signal_flow::Address,
+    pub faculty: signal_flow::Faculty,
     pub flow_id: signal_flow::FlowId,
     pub delivered_count: DeliveredCount,
 }
@@ -76,7 +76,7 @@ pub struct Record_Data_HandoverOwed_Data {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Record_Data_HandoverRefused_Data {
-    pub address: signal_flow::Address,
+    pub faculty: signal_flow::Faculty,
     pub handover_close_refusal: signal_flow::HandoverCloseRefusal,
 }
 #[rustfmt::skip]
@@ -106,12 +106,12 @@ pub enum Record_Data {
     Reaped(signal_flow::FlowId),
     HandoverOwed(Record_Data_HandoverOwed_Data),
     HandoverRefused(Record_Data_HandoverRefused_Data),
-    HandedOver(signal_flow::Address),
+    HandedOver(signal_flow::Faculty),
     StartedHandedOver(flow_nexus::LaunchedRecord),
     Transitioned(flow_nexus::Transitioned),
     Switched(flow_nexus::Holding),
-    PermaflowHeld(signal_flow::Address),
-    PermaflowReleased(signal_flow::Address),
+    PermaflowHeld(signal_flow::Faculty),
+    PermaflowReleased(signal_flow::Faculty),
     Forgotten(flow_nexus::Transitioned),
     Caused(flow_nexus::Caused),
 }
@@ -170,8 +170,8 @@ pub enum Operation {
     Close(signal_flow::FlowNode),
     Discard(signal_flow::HerdrPaneBinding),
     Release(signal_flow::FlowId),
-    Wake(signal_flow::Address),
-    Drain(signal_flow::Address),
+    Wake(signal_flow::Faculty),
+    Drain(signal_flow::Faculty),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -195,7 +195,7 @@ pub enum Failed_Data {
     NotAsleep,
     NotAwake,
     NothingQueued,
-    AddressAwake,
+    FacultyAwake,
     ContextRefused(signal_flow::ContextRefusal),
     LeaveOutRefused(signal_flow::LeaveOutRefusal),
     SpawnRefused(signal_flow::HarnessSpawnRefusal),

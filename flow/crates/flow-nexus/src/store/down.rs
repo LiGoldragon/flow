@@ -1,10 +1,10 @@
-//! Address-scoped custody of an operator's TakeDown and its explicit Start.
+//! Faculty-scoped custody of an operator's TakeDown and its explicit Start.
 //! The incumbent metaflow and hold layouts stay unchanged: the ordinary
-//! lineage is asleep while this additional authority makes the address Down.
+//! lineage is asleep while this additional authority makes the faculty Down.
 
-use super::address_hold::HoldsLaunchAddress;
 use super::codex_bindings::PublishesCodexBindings;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
+use super::faculty_hold::HoldsLaunchFaculty;
 use super::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
 use super::launch_no_pane::KeepsLaunchNoPane;
@@ -28,22 +28,22 @@ use sema_engine::{
     SchemaHash, TableDescriptor, TableName,
 };
 use signal_flow::{
-    Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchRequestId, Process,
+    Faculty, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchRequestId, Process,
     StartRejection,
 };
 
 pub(super) const TABLE: &str = "flow_nexus_down_permaflows";
 pub(super) const FAMILY: &str = "flow-nexus-down-permaflow";
-pub(super) const SCHEMA: &str = "flow-nexus-down-permaflow-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-down-permaflow-v2";
 pub(super) const IMPLICIT_START_TABLE: &str = "flow_nexus_implicit_down_starts";
 pub(super) const IMPLICIT_START_FAMILY: &str = "flow-nexus-implicit-down-start";
-pub(super) const IMPLICIT_START_SCHEMA: &str = "flow-nexus-implicit-down-start-v1";
+pub(super) const IMPLICIT_START_SCHEMA: &str = "flow-nexus-implicit-down-start-v2";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DownPhase {
     /// The exact old seat is fenced but may still have native custody.
     TakingDown,
-    /// The address and its frozen crystals have no live seat.
+    /// The faculty and its frozen crystals have no live seat.
     Down,
     /// Only this explicit request may start the next seat.
     Starting(LaunchRequestId),
@@ -51,30 +51,30 @@ pub(crate) enum DownPhase {
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DownRecord {
-    pub(crate) address: Address,
+    pub(crate) faculty: Faculty,
     pub(crate) flow_id: Option<FlowId>,
     pub(crate) process: Option<Process>,
     pub(crate) phase: DownPhase,
     pub(crate) crystals: String,
 }
 
-/// Provenance for a Start that acquired an unoccupied address directly,
+/// Provenance for a Start that acquired an unoccupied faculty directly,
 /// not a Start authorized by an operator's prior TakeDown.
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ImplicitDownStart {
-    pub(crate) address: Address,
+    pub(crate) faculty: Faculty,
     pub(crate) request: LaunchRequestId,
 }
 
 impl EngineRecord for ImplicitDownStart {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(FlowStore::address_record_key(&self.address))
+        RecordKey::new(FlowStore::faculty_record_key(&self.faculty))
     }
 }
 
 impl MemoryDefinition for ImplicitDownStart {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -105,13 +105,13 @@ pub(crate) enum ImplicitStartAdmission {
 
 impl EngineRecord for DownRecord {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(FlowStore::address_record_key(&self.address))
+        RecordKey::new(FlowStore::faculty_record_key(&self.faculty))
     }
 }
 
 impl MemoryDefinition for DownRecord {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -134,17 +134,17 @@ impl DescribesDownTable for DownRecord {
 }
 
 pub(crate) trait RecordsDown {
-    fn down(&self, address: &Address) -> Result<Option<DownRecord>, StoreError>;
-    fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError>;
+    fn down(&self, faculty: &Faculty) -> Result<Option<DownRecord>, StoreError>;
+    fn down_has_competing_launch(&self, faculty: &Faculty) -> Result<bool, StoreError>;
     fn implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError>;
     fn implicit_down_starts(&self) -> Result<Vec<ImplicitDownStart>, StoreError>;
     fn begin_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         process: Option<Process>,
         crystals: String,
@@ -153,7 +153,7 @@ pub(crate) trait RecordsDown {
     /// A crash-found empty attempt is not failure evidence.
     fn fail_unreserved_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         refusal: StartRejection,
     ) -> Result<bool, StoreError>;
@@ -162,10 +162,10 @@ pub(crate) trait RecordsDown {
     fn taking_down_owns_exit(&self, exiting: &FlowNode) -> Result<bool, StoreError>;
 
     /// Fence before close; a retry keeps the exact original target and crystals.
-    /// A target of None represents TakeDown of an already-unoccupied address.
+    /// A target of None represents TakeDown of an already-unoccupied faculty.
     fn begin_take_down(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
         process: Option<Process>,
         crystals: String,
@@ -175,14 +175,14 @@ pub(crate) trait RecordsDown {
     /// safely undelivered work, ends the exact flow and publishes Down.
     fn finish_take_down(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
     ) -> Result<bool, StoreError>;
 
     /// A handover text replaces the frozen crystals in the same commit.
     fn authorize_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         handover: Option<String>,
     ) -> Result<bool, StoreError>;
@@ -190,14 +190,14 @@ pub(crate) trait RecordsDown {
     /// Some(empty) is authorization for an explicitly empty first prompt.
     fn down_start_crystals(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
     ) -> Result<Option<String>, StoreError>;
 
     /// Give back authority only when the request could not have a live effect.
     fn release_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError>;
 }
@@ -206,7 +206,7 @@ pub(super) trait ConfirmsDownStart {
     fn taken_down_flow(&self, flow_id: &str) -> Result<bool, StoreError>;
     fn stage_down_confirmation(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError>;
@@ -227,17 +227,17 @@ pub(crate) trait ReadsRefusedClaudePanes {
 }
 
 pub(super) trait ChecksDownCustody {
-    fn implicit_start_at(&self, address: &Address)
+    fn implicit_start_at(&self, faculty: &Faculty)
     -> Result<Option<ImplicitDownStart>, StoreError>;
     fn take_down_matches(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
     ) -> Result<bool, StoreError>;
     fn released_start_custody(&self, request: &LaunchRequestId) -> Result<bool, StoreError>;
     fn stage_take_down_transition(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError>;
@@ -246,11 +246,11 @@ pub(super) trait ChecksDownCustody {
 impl ChecksDownCustody for FlowStore {
     fn implicit_start_at(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<ImplicitDownStart>, StoreError> {
         let found = self.engine.match_records(QueryPlan::key(
             self.implicit_down_starts,
-            RecordKey::new(Self::address_record_key(address)),
+            RecordKey::new(Self::faculty_record_key(faculty)),
         ))?;
         match found.records() {
             [] => Ok(None),
@@ -261,10 +261,10 @@ impl ChecksDownCustody for FlowStore {
 
     fn take_down_matches(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
     ) -> Result<bool, StoreError> {
-        Ok(match (self.stored_metaflow(address)?, flow_id) {
+        Ok(match (self.stored_metaflow(faculty)?, flow_id) {
             (None, None) => true,
             (Some(stored), Some(expected)) => match &stored.metaflow.state {
                 flow_ethos::State::Awake(id) => id.0 == expected,
@@ -321,7 +321,7 @@ impl ChecksDownCustody for FlowStore {
 
     fn stage_take_down_transition(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError> {
@@ -334,12 +334,12 @@ impl ChecksDownCustody for FlowStore {
             [] => (
                 Flow {
                     flow_id: id,
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     transition_vector: Vec::new(),
                 },
                 false,
             ),
-            [flow] if flow.address == *address => (flow.clone(), true),
+            [flow] if flow.faculty == *faculty => (flow.clone(), true),
             _ => return Err(StoreError::StateInvariant),
         };
         flow.transition_vector.push(Transition {
@@ -413,10 +413,10 @@ impl ReadsRefusedClaudePanes for FlowStore {
 }
 
 impl RecordsDown for FlowStore {
-    fn down(&self, address: &Address) -> Result<Option<DownRecord>, StoreError> {
+    fn down(&self, faculty: &Faculty) -> Result<Option<DownRecord>, StoreError> {
         let found = self.engine.match_records(QueryPlan::key(
             self.down_permaflows,
-            RecordKey::new(Self::address_record_key(address)),
+            RecordKey::new(Self::faculty_record_key(faculty)),
         ))?;
         match found.records() {
             [] => Ok(None),
@@ -438,7 +438,7 @@ impl RecordsDown for FlowStore {
             };
             if original == &exiting.flow_id {
                 if record.process.is_none()
-                    || !self.take_down_matches(&record.address, Some(&original.0))?
+                    || !self.take_down_matches(&record.faculty, Some(&original.0))?
                 {
                     return Err(StoreError::StateInvariant);
                 }
@@ -467,13 +467,13 @@ impl RecordsDown for FlowStore {
         Ok(false)
     }
 
-    fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError> {
+    fn down_has_competing_launch(&self, faculty: &Faculty) -> Result<bool, StoreError> {
         let attempts = self
             .engine
             .match_records(QueryPlan::all(self.launch_attempts))?;
         for stored in attempts.records() {
             let attempt = &stored.launch_attempt;
-            if attempt.launch_profile.address != *address
+            if attempt.launch_profile.faculty != *faculty
                 || self.launch_revoked(&attempt.launch_request_id.0)?
             {
                 continue;
@@ -495,14 +495,14 @@ impl RecordsDown for FlowStore {
 
     fn implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError> {
-        let Some(marker) = self.implicit_start_at(address)? else {
+        let Some(marker) = self.implicit_start_at(faculty)? else {
             return Ok(false);
         };
         if !self
-            .down(address)?
+            .down(faculty)?
             .is_some_and(|row| row.phase == DownPhase::Starting(marker.request.clone()))
         {
             return Err(StoreError::StateInvariant);
@@ -520,7 +520,7 @@ impl RecordsDown for FlowStore {
 
     fn begin_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         process: Option<Process>,
         crystals: String,
@@ -536,26 +536,26 @@ impl RecordsDown for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if self.down(address)?.is_some()
-            || self.implicit_start_at(address)?.is_some()
-            || !self.take_down_matches(address, None)?
+        if self.down(faculty)?.is_some()
+            || self.implicit_start_at(faculty)?.is_some()
+            || !self.take_down_matches(faculty, None)?
             || self.launch_attempt(&request.0)?.is_some()
             || self.launch_outcome(&request.0)?.is_some()
         {
             return Ok(Refused);
         }
-        if self.fresh_cohort(address)?.is_some()
+        if self.fresh_cohort(faculty)?.is_some()
             || (self
-                .successor_intent(address)?
+                .successor_intent(faculty)?
                 .is_some_and(|intent| intent.succession_cause != SuccessionCause::Exit)
-                && self.has_successor_queue_work(address)?)
-            || !self.unsettled_deliveries(address)?.is_empty()
+                && self.has_successor_queue_work(faculty)?)
+            || !self.unsettled_deliveries(faculty)?.is_empty()
         {
             return Ok(QueueFenced);
         }
         // The new authority can keep admitted, pending work, not take over
         // an earlier native delivery whose disposition is still unknown.
-        if let Some(stored) = self.stored_metaflow(address)? {
+        if let Some(stored) = self.stored_metaflow(faculty)? {
             for entry in &stored.metaflow.queue.0 {
                 if !self.queue_entry_is_writable(entry)? {
                     return Ok(QueueFenced);
@@ -563,20 +563,20 @@ impl RecordsDown for FlowStore {
             }
         }
         let mut commit = self.engine.begin_atomic_commit();
-        if let Some(binding) = self.stored_metaflow_process(address)? {
+        if let Some(binding) = self.stored_metaflow_process(faculty)? {
             commit = commit.retract(self.metaflow_processes, binding.record_key());
         }
-        commit = self.sender_locks_released(address, commit)?;
-        commit = self.reaps_reassigned(address, None, commit)?.commit;
+        commit = self.sender_locks_released(faculty, commit)?;
+        commit = self.reaps_reassigned(faculty, None, commit)?.commit;
         let row = DownRecord {
-            address: address.clone(),
+            faculty: faculty.clone(),
             flow_id: None,
             process,
             phase: DownPhase::Starting(request.clone()),
             crystals,
         };
         let marker = ImplicitDownStart {
-            address: address.clone(),
+            faculty: faculty.clone(),
             request: request.clone(),
         };
         #[cfg(test)]
@@ -603,7 +603,7 @@ impl RecordsDown for FlowStore {
 
     fn begin_take_down(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
         process: Option<Process>,
         crystals: String,
@@ -612,15 +612,15 @@ impl RecordsDown for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some(existing) = self.down(address)? {
+        if let Some(existing) = self.down(faculty)? {
             return Ok(!matches!(existing.phase, DownPhase::Starting(_))
                 && existing.flow_id.as_ref().map(|id| id.0.as_str()) == flow_id);
         }
-        if !self.take_down_matches(address, flow_id)? {
+        if !self.take_down_matches(faculty, flow_id)? {
             return Ok(false);
         }
         let row = DownRecord {
-            address: address.clone(),
+            faculty: faculty.clone(),
             flow_id: flow_id.map(|id| FlowId(id.into())),
             process,
             phase: DownPhase::TakingDown,
@@ -637,7 +637,7 @@ impl RecordsDown for FlowStore {
 
     fn finish_take_down(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
     ) -> Result<bool, StoreError> {
         let _queue_writer = self
@@ -649,7 +649,7 @@ impl RecordsDown for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(mut row) = self.down(address)? else {
+        let Some(mut row) = self.down(faculty)? else {
             return Ok(false);
         };
         if row.flow_id.as_ref().map(|id| id.0.as_str()) != flow_id {
@@ -659,15 +659,15 @@ impl RecordsDown for FlowStore {
             return Ok(true);
         }
         if row.phase != DownPhase::TakingDown
-            || !self.take_down_matches(address, flow_id)?
-            || self.fresh_cohort(address)?.is_some()
+            || !self.take_down_matches(faculty, flow_id)?
+            || self.fresh_cohort(faculty)?.is_some()
         {
             return Ok(false);
         }
 
         let mut commit = self.engine.begin_atomic_commit();
-        if let Some(mut stored) = self.stored_metaflow(address)? {
-            let (queued, cleared) = self.stage_down_queue(address, &mut stored, commit)?;
+        if let Some(mut stored) = self.stored_metaflow(faculty)? {
+            let (queued, cleared) = self.stage_down_queue(faculty, &mut stored, commit)?;
             if !cleared {
                 return Ok(false);
             }
@@ -679,7 +679,7 @@ impl RecordsDown for FlowStore {
             commit = queued.mutate(self.metaflows, stored);
         }
         if let Some(flow_id) = flow_id {
-            if self.address_hold(flow_id)?.is_some() {
+            if self.faculty_hold(flow_id)?.is_some() {
                 return Ok(false);
             }
             let Some(mut flow) = self.flow(flow_id)? else {
@@ -690,13 +690,13 @@ impl RecordsDown for FlowStore {
                 commit = commit.mutate(self.flows, flow);
             }
             commit = self.stage_current_event(commit, flow_id, SeatEvent::Ended)?;
-            commit = self.stage_take_down_transition(address, flow_id, commit)?;
+            commit = self.stage_take_down_transition(faculty, flow_id, commit)?;
         }
-        if let Some(binding) = self.stored_metaflow_process(address)? {
+        if let Some(binding) = self.stored_metaflow_process(faculty)? {
             commit = commit.retract(self.metaflow_processes, binding.record_key());
         }
-        commit = self.sender_locks_released(address, commit)?;
-        commit = self.reaps_reassigned(address, None, commit)?.commit;
+        commit = self.sender_locks_released(faculty, commit)?;
+        commit = self.reaps_reassigned(faculty, None, commit)?.commit;
         row.phase = DownPhase::Down;
         #[cfg(test)]
         {
@@ -718,11 +718,11 @@ impl RecordsDown for FlowStore {
 
     fn authorize_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         handover: Option<String>,
     ) -> Result<bool, StoreError> {
-        let Some(mut row) = self.down(address)? else {
+        let Some(mut row) = self.down(faculty)? else {
             return Ok(false);
         };
         match &row.phase {
@@ -752,10 +752,10 @@ impl RecordsDown for FlowStore {
 
     fn down_start_crystals(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
     ) -> Result<Option<String>, StoreError> {
-        Ok(self.down(address)?.and_then(|row| match row.phase {
+        Ok(self.down(faculty)?.and_then(|row| match row.phase {
             DownPhase::Starting(current) if current == *request => Some(row.crystals),
             _ => None,
         }))
@@ -763,13 +763,13 @@ impl RecordsDown for FlowStore {
 
     fn release_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError> {
-        if self.implicit_down_start(address, request)? {
-            return self.release_implicit_down_start(address, request, None);
+        if self.implicit_down_start(faculty, request)? {
+            return self.release_implicit_down_start(faculty, request, None);
         }
-        let Some(mut row) = self.down(address)? else {
+        let Some(mut row) = self.down(faculty)? else {
             return Ok(false);
         };
         if !matches!(&row.phase, DownPhase::Starting(current) if current == request)
@@ -789,18 +789,18 @@ impl RecordsDown for FlowStore {
 
     fn fail_unreserved_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         refusal: StartRejection,
     ) -> Result<bool, StoreError> {
-        self.release_implicit_down_start(address, request, Some(refusal))
+        self.release_implicit_down_start(faculty, request, Some(refusal))
     }
 }
 
 trait ReleasesImplicitDownStart {
     fn release_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         unreserved: Option<StartRejection>,
     ) -> Result<bool, StoreError>;
@@ -809,7 +809,7 @@ trait ReleasesImplicitDownStart {
 impl ReleasesImplicitDownStart for FlowStore {
     fn release_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         unreserved: Option<StartRejection>,
     ) -> Result<bool, StoreError> {
@@ -822,13 +822,13 @@ impl ReleasesImplicitDownStart for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if !self.implicit_down_start(address, request)?
+        if !self.implicit_down_start(faculty, request)?
             || !self.released_start_custody(request)?
-            || self.fresh_cohort(address)?.is_some()
+            || self.fresh_cohort(faculty)?.is_some()
         {
             return Ok(false);
         }
-        let row = self.down(address)?.ok_or(StoreError::StateInvariant)?;
+        let row = self.down(faculty)?.ok_or(StoreError::StateInvariant)?;
         let mut commit = self.engine.begin_atomic_commit();
         match self.launch_outcome(&request.0)? {
             Some(LaunchOutcome::StartRejected(_)) => {}
@@ -846,8 +846,8 @@ impl ReleasesImplicitDownStart for FlowStore {
             }
             _ => return Ok(false),
         }
-        if let Some(mut stored) = self.stored_metaflow(address)? {
-            let (staged, cleared) = self.stage_down_queue(address, &mut stored, commit)?;
+        if let Some(mut stored) = self.stored_metaflow(faculty)? {
+            let (staged, cleared) = self.stage_down_queue(faculty, &mut stored, commit)?;
             if !cleared {
                 return Ok(false);
             }
@@ -864,7 +864,7 @@ impl ReleasesImplicitDownStart for FlowStore {
                 )
                 .retract(
                     self.implicit_down_starts,
-                    RecordKey::new(Self::address_record_key(address)),
+                    RecordKey::new(Self::faculty_record_key(faculty)),
                 ),
         )?;
         self.launch_changes.announce();
@@ -884,16 +884,16 @@ impl ConfirmsDownStart for FlowStore {
 
     fn stage_down_confirmation(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         commit: AtomicCommit,
     ) -> Result<AtomicCommit, StoreError> {
-        match self.down(address)? {
+        match self.down(faculty)? {
             None => Ok(commit),
             Some(row) if row.phase == DownPhase::Starting(request.clone()) => {
                 let key = row.record_key();
                 let commit = commit.retract(self.down_permaflows, key.clone());
-                Ok(if self.implicit_down_start(address, request)? {
+                Ok(if self.implicit_down_start(faculty, request)? {
                     commit.retract(self.implicit_down_starts, key)
                 } else {
                     commit

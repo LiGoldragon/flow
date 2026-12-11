@@ -2,7 +2,7 @@
 //! an attempt given up lists as Abandoned with who gave it up and why. The
 //! expected texts are written out here, not computed through the codec.
 
-use flow_ethos::{Address, Aspect, Model, RequestId, Topic};
+use flow_ethos::{Domain, Faculty, MessageSender, RequestId, Role};
 use meta_signal_flow::{
     AbandonQueueDelivery_Data, AbandonQueueDeliveryRejected_Data, AbandonmentCause,
     AbandonmentRecord, Input, Output, ProcessId, ProcessIdentity, ProcessStartToken, ProcessUserId,
@@ -11,13 +11,12 @@ use meta_signal_flow::{
     VisibleQueueDelivery, VisibleQueueDeliveryStanding, VisibleQueueEvidence,
     VisibleQueueEvidence_Legacy_Data,
 };
-use signal_flow::{FlowId, HarnessKind, NativeSessionId, VisibleRequest, VisibleSender};
+use signal_flow::{FlowId, HarnessKind, NativeSessionId, VisibleRequest};
 
-fn address() -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: Topic("flow".to_string()),
-        model: Model::Sol,
+fn faculty() -> Faculty {
+    Faculty {
+        role: Role::Code,
+        domain: Domain::System,
     }
 }
 
@@ -53,7 +52,7 @@ fn abandoned(visible_abandonment_cause: VisibleAbandonmentCause) -> VisibleQueue
         native_session_id: NativeSessionId("s1".to_string()),
         harness_kind: HarnessKind::Codex,
         visible_queue_evidence: VisibleQueueEvidence::Legacy(VisibleQueueEvidence_Legacy_Data {
-            visible_sender: VisibleSender::Unbound,
+            message_sender: MessageSender::Unbound,
             visible_request: VisibleRequest::Order("go".into()),
         }),
         visible_queue_delivery_standing: VisibleQueueDeliveryStanding::Abandoned(
@@ -85,7 +84,7 @@ fn abandon_queue_delivery_and_its_answers_round_trip_as_archives() {
     for cause in causes() {
         replies.push(Output::QueueDeliveryAbandoned(
             QueueDeliveryAbandoned_Data {
-                address: address(),
+                faculty: faculty(),
                 abandonment_record: record(cause),
             },
         ));
@@ -96,7 +95,7 @@ fn abandon_queue_delivery_and_its_answers_round_trip_as_archives() {
         VisibleAbandonmentCause::RequestEnded(RequestId("k7ph".to_string())),
     ] {
         replies.push(Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-            address: address(),
+            faculty: faculty(),
             visible_queue_delivery_vector: vec![abandoned(cause)],
         }));
     }
@@ -154,34 +153,34 @@ mod datom {
             }),
         );
         output_reads_and_prints_back_as(
-            "QueueDeliveryAbandoned.{ { Mind flow Sol } { Owner.{ { 7 1001 99 } None } «its seat is gone» 1790000000 } }",
+            "QueueDeliveryAbandoned.{ { Code System } { Owner.{ { 7 1001 99 } None } «its seat is gone» 1790000000 } }",
             Output::QueueDeliveryAbandoned(QueueDeliveryAbandoned_Data {
-                address: address(),
+                faculty: faculty(),
                 abandonment_record: record(AbandonmentCause::Owner(owner())),
             }),
         );
         output_reads_and_prints_back_as(
-            "QueueDeliveriesRead.{ { Mind flow Sol } [ { s1 Codex Legacy.{ Unbound Order.go } Abandoned.{ FlowRetired «its seat is gone» 1790000000 } } ] }",
+            "QueueDeliveriesRead.{ { Code System } [ { s1 Codex Legacy.{ Unbound Order.go } Abandoned.{ FlowRetired «its seat is gone» 1790000000 } } ] }",
             Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-                address: address(),
+                faculty: faculty(),
                 visible_queue_delivery_vector: vec![abandoned(
                     VisibleAbandonmentCause::FlowRetired,
                 )],
             }),
         );
         output_reads_and_prints_back_as(
-            "QueueDeliveriesRead.{ { Mind flow Sol } [ { s1 Codex Legacy.{ Unbound Order.go } Abandoned.{ RequestEnded.k7ph «its seat is gone» 1790000000 } } ] }",
+            "QueueDeliveriesRead.{ { Code System } [ { s1 Codex Legacy.{ Unbound Order.go } Abandoned.{ RequestEnded.k7ph «its seat is gone» 1790000000 } } ] }",
             Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-                address: address(),
+                faculty: faculty(),
                 visible_queue_delivery_vector: vec![abandoned(
                     VisibleAbandonmentCause::RequestEnded(RequestId("k7ph".to_string())),
                 )],
             }),
         );
         output_reads_and_prints_back_as(
-            "QueueDeliveriesRead.{ { Mind flow Sol } [ { s1 Codex Legacy.{ Unbound Order.go } Abandoned.{ Owner.{ 7 1001 99 } «its seat is gone» 1790000000 } } ] }",
+            "QueueDeliveriesRead.{ { Code System } [ { s1 Codex Legacy.{ Unbound Order.go } Abandoned.{ Owner.{ 7 1001 99 } «its seat is gone» 1790000000 } } ] }",
             Output::QueueDeliveriesRead(QueueDeliveriesRead_Data {
-                address: address(),
+                faculty: faculty(),
                 visible_queue_delivery_vector: vec![abandoned(VisibleAbandonmentCause::Owner(
                     owner().process_identity,
                 ))],

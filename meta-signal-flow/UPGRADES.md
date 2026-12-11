@@ -1,3 +1,76 @@
+## 0.142.0: the faculty name replaces the address
+
+A flow is reached by its faculty name, `{ Role Domain }`, alone. The
+three-field Address `{ Aspect Topic Model }` and `Target` are gone from this
+contract, and a `Faculty` stands wherever either stood. The contract nests
+signal-flow 0.92.0 and flow-ethos 0.61.0, so the greeting changes: use matched
+callers. The Nexus greets this contract alone; no earlier contract is kept.
+
+- Every input, output, refusal and record that held an Address holds a
+  `Faculty`: `ReadQueueDeliveries`, `Debug`, `Inspect`, `Rebind`, `Withdraw`,
+  `Renew`, `Unlock`, `HoldPermaflow`, `ReleasePermaflow`, `ForceAssign`,
+  `Register`, `RegisterVisitor`, `Rebound`, `Unlocked`, `PermaflowHeld`,
+  `PermaflowReleased`, `QueueDeliveriesRead`, `QueueDeliveryResolved`,
+  `QueueDeliveryAbandoned`, `ForceAssigned.Vacated`, `ParkedLaunchRelease`,
+  `ParkedLaunchReleaseRejected`, `CallerOnlyIdentity`, `ConfigureHarnessFlags`,
+  `HeartbeatRecipients`, `Investigation`, `MetaBindExisting`, `RestartRecord`,
+  `LegacyArchiveEntry`, `SendOutcomeRecord`, `VisibleMetaflow`,
+  `VisibleLegacyArchiveEntry`, `DebugSnapshot` and the configuration snapshot's
+  investigation.
+- `ConfigureMetaflow.{ Faculty Model ... }`: the `Model` stands where the
+  Address stood, and the faculty is held once.
+- `Rename.{ Faculty Faculty }`, `NextModel.{ Faculty Model }` and
+  `NextCodexServer.{ Faculty Option<CodexServer> }` take a faculty in place of
+  a `Target`.
+- `FlowBinding` holds a `Faculty` in place of its `Aspect`; `ConfigureNexus`
+  and `NexusRuntimeSettings` hold `MetaFaculties` in place of `MetaAspects`.
+- `DeclaredNameDiffers` loses its Address.
+- Renamed: `Refused.UnknownAddress` to `UnknownFaculty`;
+  `ReadQueueDeliveriesRejected`, `RebindRejected`, `WithdrawRejected` and
+  `ForceAssignRejected` likewise; `ConfigureRefusal.UnknownFaculty` carries a
+  `Faculty`; `ProtectedAddresses` to `ProtectedFaculties`;
+  `ConfiguredProtectedAddresses` to `ConfiguredProtectedFaculties`;
+  `FlowBindingRefusalReason.AddressOwnerLive` and `AddressOwnerUnknown` to
+  `FacultyOwnerLive` and `FacultyOwnerUnknown`.
+- Where the faculty-named twin already stood, the renamed variant takes the
+  suffix `Faculty`: `DeliverAtAddress` to `DeliverFaculty`,
+  `DeliveredAtAddress` to `DeliveredFaculty`, `PermaflowAtAddress` to
+  `PermaflowFaculty` (in `ConfigurationChange` and in `Removal`),
+  `AmendAtAddress` to `AmendFaculty`, and `UnknownPermaflowAtAddress` to
+  `UnknownPermaflowFaculty`.
+- signal-flow 0.92.0 no longer has `VisibleSender` or `VisibleNativeInput`.
+  `Letter` and the legacy queue evidence carry the library's `MessageSender`
+  (`{ Design System }`, `Flow`, `Unbound` or `Unknown`; the former
+  `Notification` is `Flow`). `VisibleNativeInput` is this contract's own:
+  `[ HardAbrupt.Reading MiddleAbrupt.Reading Soft.Reading ]`.
+- Removed: `Readdress`, `Readdressed`, `ReaddressRefused`, `ReaddressRefusal`,
+  `ReaddressPending`, and `ConfigureRefusal.TopicRefused`; `Rename` now moves
+  every record to the new name.
+- Added at the end of `ConfigureRefusal`: `FacultyActing.Faculty`. A Rename
+  (or an Amend of a name) is refused, naming the faculty, while an effect is
+  under way at the name it leaves or the name it takes.
+- A harness's workspace trust is configuration. `ConfigurationChange` appends
+  `WorkspaceTrust.{ HarnessKind TrustFileLocation TrustKey TrustValue
+  TrustRootRule }`, one harness's declaration whole, keyed by its kind;
+  `Removal` appends `WorkspaceTrust.HarnessKind`; `ConfigureRefusal` appends
+  `WorkspaceTrustRefused.WorkspaceTrustDeclarationFault`; and the
+  `ConfigurationSnapshot` appends `ConfiguredWorkspaceTrusts`, empty until a
+  harness is declared. Before every start of a declared harness the Nexus
+  writes the value at the key for the launch's trust root and reads it back;
+  signal-flow 0.92.0's `SpawnRefusalCause.WorkspaceUntrusted` refuses a start
+  whose key does not read back.
+- Added at the end of `FlowBindingRefusalReason`: `UnknownFaculty.Faculty`.
+  A MetaBindExisting into a faculty with no declaration is refused so, where
+  it read as `RoleMismatch`.
+- Request tracking is gone from the Nexus (signal-flow 0.92.0): removed are
+  `ConfigurationChange.DefaultMinutes` and `.TaskReminderText`, the snapshot
+  fields `ConfiguredDefaultMinutes` and `TaskReminderText`, the type
+  `TaskReminderText`, and `ConfigureRefusal.MinutesRefused`. A Waking's Task
+  carries no minutes.
+
+Variants are removed, so ordinals move: use matched callers. The contract of
+0.141.0 is not kept.
+
 ## 0.141.0: the nested ordinary Current takes a faculty's name
 
 The meta Ethos text is unchanged. The ordinary source it nests, signal-flow

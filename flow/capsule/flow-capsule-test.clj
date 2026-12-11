@@ -65,24 +65,6 @@
                       (str "[ { logical-delivery-00000000000000000007 Flow Soft.Notice.«a» } ]\n"
                            "[ { logical-delivery-00000000000000000009 Flow Soft.Notice.«b» } ]"))))))
 
-;; The Nexus logs each admitted Task with its deadline in Unix seconds; a
-;; reminder is witnessed against it to the second, within the stated
-;; tolerance and never before it.
-(let [log (str "flow-nexus: admitted logical-delivery-00000000000000000041 Order at 1793329020.010\n"
-               "flow-nexus: admitted logical-delivery-00000000000000000042 Task minutes 1 deadline 1793329086 at 1793329026.123\n")]
-  (check "a Task's logged deadline is read by its id"
-         (= 1793329086 (flow-capsule/admitted-deadline log "logical-delivery-00000000000000000042")))
-  (check "a request with no logged deadline reads none"
-         (nil? (flow-capsule/admitted-deadline log "logical-delivery-00000000000000000041")))
-  (check "a reminder's lag is its transcript stamp less the deadline, in seconds"
-         (= 7 (flow-capsule/reminder-lag 1793329086 "2026-10-30T02:58:13.400Z"))))
-(check "a reminder within the tolerance after its deadline is on time"
-       (flow-capsule/on-time? 0))
-(check "a reminder before its deadline is not on time"
-       (not (flow-capsule/on-time? -1)))
-(check "a reminder later than the tolerance is not on time"
-       (not (flow-capsule/on-time? (inc flow-capsule/reminder-tolerance-seconds))))
-
 ;; What is kept: the raw Nexus log and every flow transcript, copied
 ;; whole, the originals left for teardown to delete.
 (let [scratch (str (fs/create-temp-dir))
@@ -372,7 +354,14 @@
 (check "admission reads the current public request id, not its delivery cursor"
        (= "qwr7" (flow-capsule/accepted-id "SendAccepted.{ qwr7 202 Queued }")))
 (check "a refused Send has no id"
-       (nil? (flow-capsule/accepted-id "Refused.Unknown.Address.{ Psyche test Fable }")))
+       (nil? (flow-capsule/accepted-id "UnknownFaculty.{ Design TestFable }")))
+;; The owner withdraws a queued request by the DeliveryId its SendAccepted
+;; names after the request id.
+(check "a SendAccepted's DeliveryId is read after its request id"
+       (= "202" (flow-capsule/accepted-delivery-id "SendAccepted.{ qwr7 202 Queued }")))
+(check "a refused Send has no DeliveryId"
+       (and (nil? (flow-capsule/accepted-delivery-id "UnknownFaculty.{ Design TestFable }"))
+            (nil? (flow-capsule/accepted-delivery-id "Down.{ Design TestHaiku }"))))
 (check "a queue holds an id only where the id is written"
        (and (flow-capsule/holds-id? "Deliveries.[ { logical-delivery-00000000000000000009 } ]"
                                     "logical-delivery-00000000000000000009")
@@ -445,66 +434,68 @@
           (flow-capsule/fill "Configure.Nexus.{ 60 None @HERDR_SESSION@ «@HERDR_CONFIG_ROOT@» }")))
 
 ;; Scenario 20 starts a Regular OneShot explicitly, after refusing Sends.
-(let [metaflows (str "Configure.Metaflows.[ { { Psyche test Sonnet } Design.TestSonnet None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] }"
-                     " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] } ]")]
+(let [metaflows (str "Configure.Metaflows.[ { { Design TestSonnet } Sonnet None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+                     " { { Design TestHaiku } Haiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")]
   (check "a seat's declaration reads its FlowKind and continuity"
-         (= ["Regular" "OneShot"] (flow-capsule/seat-declaration metaflows "{ Psyche test Sonnet }")))
+         (= ["Regular" "OneShot"] (flow-capsule/seat-declaration metaflows "{ Design TestSonnet }")))
   (check "a Simplified seat reads as Simplified"
-         (= ["Simplified" "OneShot"] (flow-capsule/seat-declaration metaflows "{ Psyche test Haiku }"))))
-(let [address "{ Psyche test Sonnet }"
+         (= ["Simplified" "OneShot"] (flow-capsule/seat-declaration metaflows "{ Design TestHaiku }"))))
+(let [faculty "{ Design TestSonnet }"
       after-stop {:state :asleep :flow nil :past ["abcdef"] :queue []}
       before-panes #{"w1:p1"}
-      replies ["Down.{ Psyche test Sonnet }" "Down.{ Psyche test Sonnet }"]]
-  (check "Send is the new two-field request, never a wake choice"
-         (= "Send.{ { Psyche test Sonnet } MiddleAbrupt.Order.«test» }"
-            (flow-capsule/send-datom address "MiddleAbrupt.Order.«test»")))
-  (check "a down address with no birth and no queue passes"
-         (flow-capsule/down-without-custody? address after-stop after-stop before-panes before-panes replies))
+      replies ["Down.{ Design TestSonnet }" "Down.{ Design TestSonnet }"]]
+  (check "Send names the faculty and the request, and no priority"
+         (= "Send.{ { Design TestSonnet } Order.«test» }"
+            (flow-capsule/send-datom faculty "Order.«test»")))
+  (check "a down faculty with no birth and no queue passes"
+         (flow-capsule/down-without-custody? faculty after-stop after-stop before-panes before-panes replies))
   (check "Down is not admission and carries no request id"
          (nil? (flow-capsule/accepted-id (first replies))))
-  (check "a Down reply for a different address cannot pass"
-         (not (flow-capsule/down-without-custody? address after-stop after-stop before-panes before-panes
-                                                 ["Down.{ Psyche test Haiku }"])))
+  (check "a Down reply for a different faculty cannot pass"
+         (not (flow-capsule/down-without-custody? faculty after-stop after-stop before-panes before-panes
+                                                 ["Down.{ Design TestHaiku }"])))
   (check "a Down reply with a retained message cannot pass"
-         (not (flow-capsule/down-without-custody? address after-stop (assoc after-stop :queue ["message"])
+         (not (flow-capsule/down-without-custody? faculty after-stop (assoc after-stop :queue ["message"])
                                                  before-panes before-panes replies)))
   (check "a Down reply with a new pane or predecessor cannot pass"
-         (and (not (flow-capsule/down-without-custody? address after-stop after-stop before-panes
+         (and (not (flow-capsule/down-without-custody? faculty after-stop after-stop before-panes
                                                       (conj before-panes "w9:p1") replies))
-              (not (flow-capsule/down-without-custody? address after-stop (assoc after-stop :past ["abcdef" "123456"])
+              (not (flow-capsule/down-without-custody? faculty after-stop (assoc after-stop :past ["abcdef" "123456"])
                                                       before-panes before-panes replies)))))
 
-(let [address "{ Psyche test Sonnet }"
-      lines ["Configure.Models.[ { Sonnet claude-haiku-5-5 } ]"
+;; A seat's native model is the one Models gives the Model its declaration
+;; names after its faculty.
+(let [faculty "{ Design TestSonnet }"
+      lines ["Configure.Models.[ { Opus claude-opus-5-5 } { Sonnet claude-haiku-5-5 } ]"
              "Configure.ModelEfforts.[ { Sonnet High } ]"
-             (str "Configure.Metaflows.[ { " address " Design.TestSonnet"
+             (str "Configure.Metaflows.[ { " faculty " Sonnet"
                   " None [] [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] "
                   "Regular Explicit.[] OneShot Automatic «Seat purpose.» [] Default } ]")]]
   (check "an explicit StartProfile starts this fresh fixture, with no predecessor or queued work"
          (= (str "StartProfile.{ explicit [ spirit:knowing:0 intent:work:0 ] [ knowledge:book:0 ] Predecessors.0 "
-                 address " claude-haiku-5-5 «high» None flow-testing None Regular Explicit.[] "
+                 faculty " claude-haiku-5-5 «high» None flow-testing None Regular Explicit.[] "
                  "«Seat purpose.\n\nDo the work.» }")
-            (flow-capsule/start-datom lines address "Do the work." "explicit")))
+            (flow-capsule/start-datom lines faculty "Do the work." "explicit")))
   (check "an unconfigured fixture cannot silently start with guessed settings"
-         (try (flow-capsule/start-datom lines "{ Psyche test Haiku }" "Do the work." "explicit")
+         (try (flow-capsule/start-datom lines "{ Design TestHaiku }" "Do the work." "explicit")
               false
               (catch clojure.lang.ExceptionInfo _ true))))
 
-(let [address "{ Psyche test Sonnet }"
+(let [faculty "{ Design TestSonnet }"
       awake {:state :awake :flow "fresh-flow"}
       asleep {:state :asleep :flow nil}]
-  (check "a positive Started reply admits only its exact addressed FlowId"
-         (flow-capsule/positive-start? address "Started.{ fresh-flow native Unbound }" awake))
+  (check "a positive Started reply admits only its exact faculty's FlowId"
+         (flow-capsule/positive-start? faculty "Started.{ fresh-flow native Unbound }" awake))
   (check "a positive StartedDry reply admits the separate ordinary brief"
-         (flow-capsule/positive-start? address "StartedDry.{ dry-flow native Unbound }"
+         (flow-capsule/positive-start? faculty "StartedDry.{ dry-flow native Unbound }"
                                         {:state :awake :flow "dry-flow"}))
   (check "a refused or pending startup never admits a brief"
-         (and (not (flow-capsule/positive-start? address "StartRejected.StartRequired" awake))
-              (not (flow-capsule/positive-start? address "LaunchPending.{ req }" awake))
-              (not (flow-capsule/positive-start? address "Started.{ other-flow native Unbound }" awake))
-              (not (flow-capsule/positive-start? address "Started.{ fresh-flow native Unbound }" asleep)))))
+         (and (not (flow-capsule/positive-start? faculty "StartRejected.StartRequired" awake))
+              (not (flow-capsule/positive-start? faculty "LaunchPending.{ req }" awake))
+              (not (flow-capsule/positive-start? faculty "Started.{ other-flow native Unbound }" awake))
+              (not (flow-capsule/positive-start? faculty "Started.{ fresh-flow native Unbound }" asleep)))))
 
-(let [address "{ Psyche test Sonnet }"
+(let [faculty "{ Design TestSonnet }"
       calls (atom [])
       answer (fn [reply]
                (swap! calls conj reply)
@@ -513,17 +504,17 @@
                  "SendAccepted.{ brief-id 1 Queued }"))]
   (with-redefs [flow-capsule/flow answer
                 flow-capsule/current (fn [_] {:state :awake :flow "dry-flow"})]
-    (let [reply (flow-capsule/start-seat address "Do the work.")]
+    (let [reply (flow-capsule/start-seat faculty "Do the work.")]
       (check "Start then one separately admitted brief is ordered and representable"
              (and (= 2 (count @calls))
-                  (str/starts-with? (first @calls) "Start.")
-                  (str/starts-with? (second @calls) "Send.")
+                  (= "Start.{ Design TestSonnet }" (first @calls))
+                  (= "Send.{ { Design TestSonnet } Order.«Do the work.» }" (second @calls))
                   (str/includes? reply "StartedDry.")
                   (str/includes? reply "SendAccepted.")))))
   (reset! calls [])
   (with-redefs [flow-capsule/flow answer
                 flow-capsule/current (fn [_] {:state :awake :flow "dry-flow"})]
-    (let [reply (flow-capsule/start-seat address nil)]
+    (let [reply (flow-capsule/start-seat faculty nil)]
       (check "a dry Start with no requested brief sends nothing"
              (and (= 1 (count @calls)) (str/starts-with? reply "StartedDry."))))))
 
@@ -540,16 +531,16 @@
     (println "skip | scenario 20's seat in configure.datom: no configure.datom in the flow-nexus crate beside this file")))
 
 (let [before (str "Configure.Metaflows.["
-                  " { { Psyche test Sonnet } Design.TestSonnet None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] Default }"
-                  " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")
-      address "{ Psyche test Sonnet }"
+                  " { { Design TestSonnet } Sonnet None [ ClaudeMd ] [ spirit:knowing:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+                  " { { Design TestHaiku } Haiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")
+      faculty "{ Design TestSonnet }"
       after (str "Configure.Metaflows.["
-                 " { { Psyche test Sonnet } Design.TestSonnet None [ ClaudeMd ] [ vision:no-such-module-2a9116:0 ] [] Regular Default OneShot Automatic «» [] Default }"
-                 " { { Psyche test Haiku } Design.TestHaiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")]
+                 " { { Design TestSonnet } Sonnet None [ ClaudeMd ] [ vision:no-such-module-2a9116:0 ] [] Regular Default OneShot Automatic «» [] Default }"
+                 " { { Design TestHaiku } Haiku None [] [ spirit:knowing:0 ] [] Simplified Explicit.[] OneShot Automatic «» [] Default } ]")]
   (check "the missing-module scenario replaces a present module for only its exact seat"
-         (= after (flow-capsule/with-missing-seat-module before address)))
+         (= after (flow-capsule/with-missing-seat-module before faculty)))
   (check "the missing-module scenario refuses to leave an already changed seat unchanged"
-         (try (flow-capsule/with-missing-seat-module after address)
+         (try (flow-capsule/with-missing-seat-module after faculty)
               false
               (catch clojure.lang.ExceptionInfo _ true))))
 
@@ -602,13 +593,13 @@
 ;; frame after the opening one is an event. A Nexus that opens on another
 ;; frame, or ends before opening, serves no subscription: its fallback is
 ;; armed instead (the store it writes).
-(let [opening "MetaflowsObserved.[ { { Psyche test Fable } Asleep [] [] } { { Mind test Sol } Awake.c1a0de [] [] } ]"
-      woke "MetaflowChanged.{ { Psyche test Fable } Awake.5ec0d1 [] [] }"
-      fresh "MetaflowChanged.{ { Psyche test Haiku } Awake.f1c841 [] [] }"
-      gone "MetaflowGone.{ Mind test Sol }"
+(let [opening "MetaflowsObserved.[ { { Design TestFable } Asleep [] [] } { { Code TestSol } Awake.c1a0de [] [] } ]"
+      woke "MetaflowChanged.{ { Design TestFable } Awake.5ec0d1 [] [] }"
+      fresh "MetaflowChanged.{ { Design TestHaiku } Awake.f1c841 [] [] }"
+      gone "MetaflowGone.{ Code TestSol }"
       fold (fn [lines] (reduce flow-capsule/fold-metaflows nil (map flow-capsule/read-datom lines)))
-      at (fn [lines address]
-           (flow-capsule/metaflow (flow-capsule/listed-of (fold lines)) address))
+      at (fn [lines faculty]
+           (flow-capsule/metaflow (flow-capsule/listed-of (fold lines)) faculty))
       stream (fn [lines] (fn [] {:reader (java.io.BufferedReader. (java.io.StringReader. (str/join "\n" lines)))
                                  :close (fn [])}))
       no-fallback #(throw (ex-info "no fallback expected" {}))
@@ -617,18 +608,28 @@
                  600 [source]
                  #(when-let [listed (some-> @held flow-capsule/listed-of)]
                     (binding [flow-capsule/*listed* listed]
-                      (:flow (flow-capsule/current "{ Psyche test Fable }"))))))]
+                      (:flow (flow-capsule/current "{ Design TestFable }"))))))]
   (check "the opening frame lists the metaflows"
-         (= {:state :awake :flow "c1a0de" :past [] :queue []} (at [opening] "{ Mind test Sol }")))
-  (check "a change replaces the metaflow at its Address"
-         (= :awake (:state (at [opening woke] "{ Psyche test Fable }"))))
-  (check "a change at a new Address adds it"
-         (= "f1c841" (:flow (at [opening fresh] "{ Psyche test Haiku }"))))
+         (= {:state :awake :flow "c1a0de" :past [] :queue []} (at [opening] "{ Code TestSol }")))
+  (check "a change replaces the metaflow of its faculty"
+         (= :awake (:state (at [opening woke] "{ Design TestFable }"))))
+  (check "a change of a new faculty adds it"
+         (= "f1c841" (:flow (at [opening fresh] "{ Design TestHaiku }"))))
   (check "a metaflow gone is no longer held"
-         (and (nil? (at [opening gone] "{ Mind test Sol }"))
+         (and (nil? (at [opening gone] "{ Code TestSol }"))
               (= 1 (count (fold [opening gone])))))
+  (check "a faculty is matched whole: its Role as well as its Domain"
+         (nil? (at [opening] "{ Design TestSol }")))
   (check "nothing is held before the opening frame"
          (nil? (fold [woke])))
+  ;; Metaflows lists the faculties alone, so outside a watch the metaflows
+  ;; are read whole from the opening frame of an Observe.Metaflows.
+  (with-redefs [flow-capsule/first-frame (fn [query _] (when (= "Observe.Metaflows" query) opening))]
+    (check "outside a watch a metaflow is read from the opening frame of Observe.Metaflows"
+           (= {:state :awake :flow "c1a0de" :past [] :queue []} (flow-capsule/current "{ Code TestSol }"))))
+  (with-redefs [flow-capsule/first-frame (fn [_ _] nil)]
+    (check "no opening frame reads no metaflow"
+           (nil? (flow-capsule/current "{ Code TestSol }"))))
   (let [held (atom nil)]
     (check "the question is asked at each frame, over the subscription's metaflows"
            (= "5ec0d1" (watched held (flow-capsule/frames-source held (stream [opening woke]) no-fallback)))))

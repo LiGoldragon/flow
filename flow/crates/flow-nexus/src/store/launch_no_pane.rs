@@ -1,6 +1,6 @@
 //! Affirmative proof that Open gave this attempt no pane custody. The
 //! operation either stopped before workspace creation or reported a pane
-//! already assigned to another address; neither permits native cleanup.
+//! already assigned to another faculty; neither permits native cleanup.
 //! An absent pane row alone may conceal a successful, unstored Open.
 
 use super::native_absence::KeepsNativeAbsence;
@@ -12,7 +12,7 @@ use signal_flow::{LaunchRequestId, NativeLaunchStage};
 
 pub(super) const TABLE: &str = "flow_nexus_launches_without_panes";
 pub(super) const FAMILY: &str = "flow-nexus-launch-no-pane";
-pub(super) const SCHEMA: &str = "flow-nexus-launch-no-pane-v3";
+pub(super) const SCHEMA: &str = "flow-nexus-launch-no-pane-v4";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LaunchNoPaneRecord {
@@ -34,8 +34,6 @@ impl DescribesLaunchNoPaneTable for LaunchNoPaneRecord {
             FamilyName::new(FAMILY),
             Self::schema_hash(),
         )
-        .with_predecessor::<super::feature_name_upgrade::frozen::LaunchNoPaneRecordBefore>()
-        .with_predecessor::<super::refusal_shape_upgrade::frozen::LaunchNoPaneRecord092>()
     }
 }
 
@@ -47,7 +45,7 @@ impl EngineRecord for LaunchNoPaneRecord {
 
 impl MemoryDefinition for LaunchNoPaneRecord {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
 
     fn schema_hash() -> SchemaHash {

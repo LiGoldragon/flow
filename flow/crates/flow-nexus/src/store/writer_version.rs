@@ -1,7 +1,6 @@
 use super::*;
 use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
 
-pub(super) const OLD_STATE: &str = "flow-nexus-state-v2";
 pub(super) const CURRENT_STATE: &str = "flow-nexus-state-v3";
 
 pub(crate) trait VersionsState {
@@ -33,10 +32,7 @@ impl VersionsState for FlowStoreState {
 
     fn valid_writer(&self) -> bool {
         let v = &self.nexus_version;
-        v.major.0 >= 0
-            && v.subversion.0 >= 0
-            && v.revision.0 >= 0
-            && (v.major.0, v.subversion.0) >= (0, 67)
+        v.major.0 >= 0 && v.subversion.0 >= 0 && v.revision.0 >= 0
     }
 
     fn descriptor() -> TableDescriptor<Self> {

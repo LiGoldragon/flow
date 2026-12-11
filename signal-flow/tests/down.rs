@@ -1,17 +1,21 @@
 #![cfg(feature = "datom")]
 
 use datom_codec::{Actualizing, Budget, Datomizable, Potential};
+use flow_ethos::{Domain, Role};
 use protos::{Compactable, Protosizable, ReaderBudget};
-use signal_flow::{Address, Aspect, Current_Data, Input, Model, Output, TakeDownRejection, Topic};
+use signal_flow::{Current_Data, Faculty, Input, Output, TakeDownRejection};
+
+fn operation() -> Faculty {
+    Faculty {
+        role: Role::Operation,
+        domain: Domain::System,
+    }
+}
 
 #[test]
-fn down_is_an_address_and_not_an_admission_receipt() {
-    let down = Output::Down(Address {
-        aspect: Aspect::Field,
-        topic: Topic("holdTest".into()),
-        model: Model::Luna,
-    });
-    let text = "Down.{ Field holdTest Luna }";
+fn down_is_a_faculty_and_not_an_admission_receipt() {
+    let down = Output::Down(operation());
+    let text = "Down.{ Operation System }";
     assert_eq!(down.datomize(vec![]).protosize().compact(), text);
     let mut budget = Budget {
         remaining: 4096,
@@ -33,20 +37,13 @@ fn down_is_an_address_and_not_an_admission_receipt() {
 }
 
 #[test]
-fn address_start_and_take_down_have_distinct_typed_frames() {
-    let address = Address {
-        aspect: Aspect::Field,
-        topic: Topic("holdTest".into()),
-        model: Model::Luna,
-    };
+fn faculty_start_and_take_down_have_distinct_typed_frames() {
+    let faculty = operation();
     for (input, text) in [
+        (Input::Start(faculty.clone()), "Start.{ Operation System }"),
         (
-            Input::Start(address.clone()),
-            "Start.{ Field holdTest Luna }",
-        ),
-        (
-            Input::TakeDown(address.clone()),
-            "TakeDown.{ Field holdTest Luna }",
+            Input::TakeDown(faculty.clone()),
+            "TakeDown.{ Operation System }",
         ),
     ] {
         let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&input).unwrap();
@@ -70,10 +67,7 @@ fn address_start_and_take_down_have_distinct_typed_frames() {
     }
     for (reply, text) in [
         (Output::Current(Current_Data::Down), "Current.Down"),
-        (
-            Output::TakenDown(address),
-            "TakenDown.{ Field holdTest Luna }",
-        ),
+        (Output::TakenDown(faculty), "TakenDown.{ Operation System }"),
         (
             Output::TakeDownRejected(TakeDownRejection::CustodyUnresolved),
             "TakeDownRejected.CustodyUnresolved",
@@ -97,14 +91,13 @@ fn start_with_handover_and_its_refusal_have_distinct_typed_frames() {
         maximum_depth: 1024,
     };
     let start = Input::StartWithHandover(signal_flow::StartWithHandover_Data {
-        address: Address {
-            aspect: Aspect::Mind,
-            topic: Topic("flow".into()),
-            model: Model::Sol,
+        faculty: Faculty {
+            role: Role::Code,
+            domain: Domain::System,
         },
         handover_path: signal_flow::HandoverPath("/home/li/handover.md".into()),
     });
-    let text = "StartWithHandover.{ { Mind flow Sol } /home/li/handover.md }";
+    let text = "StartWithHandover.{ { Code System } /home/li/handover.md }";
     assert_eq!(start.datomize(vec![]).protosize().compact(), text);
     assert_eq!(
         Potential::<Input>::from(text)
@@ -112,7 +105,7 @@ fn start_with_handover_and_its_refusal_have_distinct_typed_frames() {
             .unwrap(),
         start
     );
-    let plain = Potential::<Input>::from("Start.{ Mind flow Sol }")
+    let plain = Potential::<Input>::from("Start.{ Code System }")
         .actualize(&mut budget)
         .unwrap();
     assert!(matches!(plain, Input::Start(_)));

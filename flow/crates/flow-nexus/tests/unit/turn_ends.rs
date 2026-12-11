@@ -37,7 +37,7 @@ fn two_seats(fixture: &NexusFixture) {
     );
     claude_seat(fixture, 40_000);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -55,7 +55,7 @@ fn two_seats(fixture: &NexusFixture) {
         Ok(crate::store::FlowRegistration::Registered(_))
     ));
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Luna),
+        faculty: address(Model::Luna),
         state: State::Awake(flow_ethos::FlowId(CODEX_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -90,7 +90,7 @@ fn turn_end(frame: Output, flow_id: &str, model: Model, harness: HarnessKind) ->
         panic!("a turn end is sent as TurnEnded, not {frame:?}");
     };
     assert_eq!(turn_end.flow_id.0, flow_id);
-    assert_eq!(turn_end.address, address(model));
+    assert_eq!(turn_end.faculty, address(model));
     assert_eq!(turn_end.harness_kind, harness);
     assert!(turn_end.observed_at > signal_flow::ObservedAt(0));
     turn_end

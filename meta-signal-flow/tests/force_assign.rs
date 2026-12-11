@@ -7,17 +7,16 @@ use meta_signal_flow::{
 fn force_assign_and_each_answer_round_trip_over_the_wire() {
     use rkyv::rancor::Error;
 
-    let address = flow_ethos::Address {
-        aspect: flow_ethos::Aspect::Mind,
-        topic: flow_ethos::Topic("core".into()),
-        model: flow_ethos::Model::Astra,
+    let faculty = flow_ethos::Faculty {
+        role: flow_ethos::Role::Code,
+        domain: flow_ethos::Domain::System,
     };
     let pane = signal_flow::SeatPane {
         herdr_session_name: signal_flow::HerdrSessionName("session".into()),
         herdr_pane_id: signal_flow::HerdrPaneId("pane".into()),
     };
     let input = Input::ForceAssign(ForceAssign_Data {
-        address: address.clone(),
+        faculty: faculty.clone(),
         seat_pane: pane,
         native_session_id: signal_flow::NativeSessionId("native-session".into()),
     });
@@ -27,13 +26,13 @@ fn force_assign_and_each_answer_round_trip_over_the_wire() {
     let success = Output::ForceAssigned(ForceAssigned_Data {
         flow_id: flow_ethos::FlowId("new-flow".into()),
         displaced: Displaced(Some(flow_ethos::FlowId("old-flow".into()))),
-        vacated: Vacated(vec![address]),
+        vacated: Vacated(vec![faculty]),
     });
     let bytes = rkyv::to_bytes::<Error>(&success).unwrap();
     assert_eq!(rkyv::from_bytes::<Output, Error>(&bytes).unwrap(), success);
 
     for rejection in [
-        ForceAssignRejected_Data::UnknownAddress,
+        ForceAssignRejected_Data::UnknownFaculty,
         ForceAssignRejected_Data::PaneAbsent,
         ForceAssignRejected_Data::HerdrUnavailable,
         ForceAssignRejected_Data::ModelUnconfigured,

@@ -11,7 +11,7 @@ pub(super) const FAMILY: &str = "flow-nexus-launch-reservation-owner";
 pub(super) const SCHEMA: &str = "flow-nexus-launch-reservation-owner-v1";
 pub(super) const CLAIM_TABLE: &str = "flow_nexus_launch_claim_attempts";
 pub(super) const CLAIM_FAMILY: &str = "flow-nexus-launch-claim-attempt";
-pub(super) const CLAIM_SCHEMA: &str = "flow-nexus-launch-claim-attempt-v3";
+pub(super) const CLAIM_SCHEMA: &str = "flow-nexus-launch-claim-attempt-v4";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct LaunchReservationOwner {
@@ -45,7 +45,7 @@ impl EngineRecord for LaunchClaimAttempt {
 }
 impl MemoryDefinition for LaunchClaimAttempt {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(CLAIM_SCHEMA)
@@ -61,8 +61,6 @@ impl DescribesLaunchClaimAttemptTable for LaunchClaimAttempt {
             FamilyName::new(CLAIM_FAMILY),
             Self::schema_hash(),
         )
-        .with_predecessor::<super::feature_name_upgrade::frozen::LaunchClaimAttemptBefore>()
-        .with_predecessor::<super::refusal_shape_upgrade::frozen::LaunchClaimAttempt092>()
     }
 }
 

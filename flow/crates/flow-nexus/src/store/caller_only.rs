@@ -6,16 +6,15 @@ use super::{
     writer_version::StampsWrites,
 };
 use crate::generated::memory::{CallerOnlyRegistration, CallerOnlyStanding, PullOnlyReturn};
-use crate::launching::NamesTopic;
 use meta_signal_flow::{CallerOnlyIdentity, CallerOnlyRejection as Rejection, StoreFailure};
 use signal_flow::{FlowId, RequestId};
 
 pub(super) const REGISTRATION_TABLE: &str = "flow_nexus_caller_only_registrations";
 pub(super) const REGISTRATION_FAMILY: &str = "flow-nexus-caller-only-registration";
-pub(super) const REGISTRATION_SCHEMA: &str = "flow-nexus-caller-only-registration-v1";
+pub(super) const REGISTRATION_SCHEMA: &str = "flow-nexus-caller-only-registration-v2";
 pub(super) const RETURN_TABLE: &str = "flow_nexus_pull_only_returns";
 pub(super) const RETURN_FAMILY: &str = "flow-nexus-pull-only-return";
-pub(super) const RETURN_SCHEMA: &str = "flow-nexus-pull-only-return-v1";
+pub(super) const RETURN_SCHEMA: &str = "flow-nexus-pull-only-return-v2";
 
 impl EngineRecord for CallerOnlyRegistration {
     fn record_key(&self) -> RecordKey {
@@ -24,7 +23,7 @@ impl EngineRecord for CallerOnlyRegistration {
 }
 impl MemoryDefinition for CallerOnlyRegistration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(REGISTRATION_SCHEMA)
@@ -37,7 +36,7 @@ impl EngineRecord for PullOnlyReturn {
 }
 impl MemoryDefinition for PullOnlyReturn {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(RETURN_SCHEMA)
@@ -110,7 +109,7 @@ impl RecognizesCallerOnly for FlowStore {
             })
             .map(|registration| CallerOnlyIdentity {
                 flow_id: registration.flow_id,
-                address: registration.address,
+                faculty: registration.faculty,
             }))
     }
 
@@ -122,7 +121,6 @@ impl RecognizesCallerOnly for FlowStore {
                 .0
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            || !caller.address.topic.0.is_camel_case_topic()
         {
             return Err(Rejection::InvalidIdentity(caller.clone()));
         }
@@ -134,10 +132,10 @@ impl RecognizesCallerOnly for FlowStore {
             .caller_only_registration(&caller.flow_id)
             .map_err(refused)?;
         if let Some(previous) = &previous {
-            if previous.address != caller.address {
+            if previous.faculty != caller.faculty {
                 return Err(Rejection::AlreadyNamed(CallerOnlyIdentity {
                     flow_id: previous.flow_id.clone(),
-                    address: previous.address.clone(),
+                    faculty: previous.faculty.clone(),
                 }));
             }
             if previous.caller_only_standing == CallerOnlyStanding::Admitted {
@@ -146,7 +144,7 @@ impl RecognizesCallerOnly for FlowStore {
         }
         let registration = CallerOnlyRegistration {
             flow_id: caller.flow_id.clone(),
-            address: caller.address.clone(),
+            faculty: caller.faculty.clone(),
             caller_only_standing: CallerOnlyStanding::Admitted,
         };
         let commit = self.engine.begin_atomic_commit();

@@ -22,7 +22,7 @@ use meta_signal_flow::{
     WithdrawRejected_Data,
 };
 use sema_engine::AtomicCommit;
-use signal_flow::{Address, DeliveryId, DeliveryState, NativeReceipt, RetryCause};
+use signal_flow::{DeliveryId, DeliveryState, Faculty, NativeReceipt, RetryCause};
 
 trait CommitsAttemptState {
     fn commit_attempt_state(
@@ -80,11 +80,11 @@ impl EngineRecord for StoredDeliveryRequest {
 
 impl MemoryDefinition for StoredDeliveryRequest {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(9)
+        MemoryVersion::new(10)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-queue-delivery-request-v9")
+        SchemaHash::for_label("flow-nexus-queue-delivery-request-v10")
     }
 }
 
@@ -145,11 +145,11 @@ impl EngineRecord for QueueDeliveryAttempt {
 
 impl MemoryDefinition for QueueDeliveryAttempt {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(11)
+        MemoryVersion::new(12)
     }
 
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label(super::delivery_attempt_upgrade::SCHEMA_V11)
+        SchemaHash::for_label("flow-nexus-queue-delivery-attempt-v12")
     }
 }
 
@@ -210,7 +210,7 @@ impl DeclaresQueueDeliveryTables for QueueDeliveryTables {
 /// with queue mutation (the Nexus dispatch gate does so in production).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RetainedLogicalRequest {
-    pub(crate) address: Address,
+    pub(crate) faculty: Faculty,
     pub(crate) entry: flow_ethos::QueueEntry,
 }
 
@@ -222,7 +222,7 @@ pub trait AccountsQueueDelivery {
     /// without retained evidence acquire the same record before a write.
     fn stage_queue_request_state(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         entry: &flow_ethos::QueueEntry,
         state: RequestState,
         commit: AtomicCommit,
@@ -252,7 +252,7 @@ pub trait AccountsQueueDelivery {
     /// attempt later reuses this row; withdrawal parks it without erasing it.
     fn assert_logical_request(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         entry: flow_ethos::QueueEntry,
         commit: AtomicCommit,
     ) -> AtomicCommit;
@@ -284,9 +284,9 @@ pub trait AccountsQueueDelivery {
     /// Adds an authenticated answer's settlement of one Uncertain attempt to
     /// the caller's admission commit.  There must be exactly one unfinished
     /// attempt for the logical delivery. `held` is the metaflow row the
-    /// caller's commit writes: when the attempt's Address is held's, the
+    /// caller's commit writes: when the attempt's Faculty is held's, the
     /// request leaves held's queue there, so one commit writes that row
-    /// once; another Address's row is written here.
+    /// once; another Faculty's row is written here.
     fn read_uncertain_delivery(
         &self,
         delivery_id: &DeliveryId,
@@ -313,18 +313,18 @@ pub trait AccountsQueueDelivery {
         record: QueueResolutionRecord,
     ) -> Result<Result<QueueDeliveryAttempt, ResolveQueueDeliveryRejection>, StoreError>;
 
-    /// The address's one attempt that still holds its oldest request back,
+    /// The faculty's one attempt that still holds its oldest request back,
     /// if any.
     fn outstanding_delivery(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<QueueDeliveryAttempt>, StoreError>;
 
-    /// Every attempt of the address that did not settle, Absent ones
+    /// Every attempt of the faculty that did not settle, Absent ones
     /// included, oldest first.
     fn unsettled_deliveries(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Vec<QueueDeliveryAttempt>, StoreError>;
 
     /// On process recovery, makes every receipt-less prepared attempt
@@ -336,31 +336,22 @@ pub trait AccountsQueueDelivery {
         attempt_id: &str,
     ) -> Result<Option<QueueDeliveryAttempt>, StoreError>;
 
-    /// Stages the queue and attempt changes that accompany archiving an open request.
-    fn stage_request_end(
-        &self,
-        retained: &RetainedLogicalRequest,
-        attempts: Vec<QueueDeliveryAttempt>,
-        record: AbandonmentRecord,
-        commit: AtomicCommit,
-    ) -> Result<(AtomicCommit, Option<DeliveryState>), StoreError>;
-
     /// Finish one attempt, park its request if queued, and end its logical delivery.
     fn abandon_queue_delivery(
         &self,
         attempt_id: &str,
         record: AbandonmentRecord,
-    ) -> Result<Result<Address, AbandonQueueDeliveryRejected_Data>, StoreError>;
+    ) -> Result<Result<Faculty, AbandonQueueDeliveryRejected_Data>, StoreError>;
 
     /// The owner withdraws the request `id` from the queue of the metaflow
-    /// at `address`, and closes the attempt that holds it back, as its
+    /// at `faculty`, and closes the attempt that holds it back, as its
     /// hand-over stands: one whose receipt is recorded settles as delivered;
     /// one that may have reached the seat stays Uncertain, parked so it is
     /// never handed over again; a request that never reached the seat ends
     /// Withdrawn.
     fn withdraw_queued(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &DeliveryId,
     ) -> Result<Result<(), WithdrawRejected_Data>, StoreError>;
 }
@@ -368,7 +359,7 @@ pub trait AccountsQueueDelivery {
 trait ReadsQueueDelivery {
     fn outstanding_for(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<QueueDeliveryAttempt>, StoreError>;
     fn request_state(&self, request_id: &str) -> Result<Option<RequestState>, StoreError>;
 }
@@ -376,10 +367,10 @@ trait ReadsQueueDelivery {
 impl ReadsQueueDelivery for FlowStore {
     fn outstanding_for(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<QueueDeliveryAttempt>, StoreError> {
-        // The range holds this Address's unfinished attempts exactly.
-        let attempts = self.member_attempts(MembershipOwner::UnfinishedAt(address))?;
+        // The range holds this Faculty's unfinished attempts exactly.
+        let attempts = self.member_attempts(MembershipOwner::UnfinishedAt(faculty))?;
         let mut matching = attempts.into_iter().filter_map(|attempt| {
             match self.request_state(&attempt.queue_request_id.0) {
                 Ok(Some(RequestState::Parked | RequestState::Settled)) => None,
@@ -413,7 +404,7 @@ impl AccountsQueueDelivery for FlowStore {
 
     fn stage_queue_request_state(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         entry: &flow_ethos::QueueEntry,
         state: RequestState,
         commit: AtomicCommit,
@@ -428,13 +419,13 @@ impl AccountsQueueDelivery for FlowStore {
                 self.queue_delivery.requests,
                 StoredDeliveryRequest {
                     queue_request_id: meta_signal_flow::QueueRequestId(id.clone()),
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     queue_evidence: QueueEvidence::Logical(entry.clone()),
                     request_state: state,
                 },
             )),
             [request]
-                if request.address == *address
+                if request.faculty == *faculty
                     && matches!(&request.queue_evidence, QueueEvidence::Logical(held)
                     if held.delivery_id == entry.delivery_id) =>
             {
@@ -479,7 +470,7 @@ impl AccountsQueueDelivery for FlowStore {
             .iter()
             .filter_map(|request| match &request.queue_evidence {
                 QueueEvidence::Logical(entry) => Some(RetainedLogicalRequest {
-                    address: request.address.clone(),
+                    faculty: request.faculty.clone(),
                     entry: entry.clone(),
                 }),
                 QueueEvidence::Legacy(_) => None,
@@ -489,7 +480,7 @@ impl AccountsQueueDelivery for FlowStore {
 
     fn assert_logical_request(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         entry: flow_ethos::QueueEntry,
         commit: AtomicCommit,
     ) -> AtomicCommit {
@@ -497,7 +488,7 @@ impl AccountsQueueDelivery for FlowStore {
             self.queue_delivery.requests,
             StoredDeliveryRequest {
                 queue_request_id: meta_signal_flow::QueueRequestId(entry.delivery_id.record_key()),
-                address: address.clone(),
+                faculty: faculty.clone(),
                 queue_evidence: QueueEvidence::Logical(entry),
                 request_state: RequestState::Queued,
             },
@@ -521,7 +512,7 @@ impl AccountsQueueDelivery for FlowStore {
                 };
                 let mut as_queued = retained.clone();
                 as_queued.delivery = entry.delivery.clone();
-                if request.address != metaflow.address || retained == entry || &as_queued != entry {
+                if request.faculty != metaflow.faculty || retained == entry || &as_queued != entry {
                     continue;
                 }
                 // Only a request still waiting for its hand-over is aligned.
@@ -590,9 +581,9 @@ impl AccountsQueueDelivery for FlowStore {
                 && (matches!(request.queue_evidence, QueueEvidence::Legacy(_))
                     || request.queue_request_id.0.starts_with("legacy:"))
         }) {
-            // A request's attempts are all at its Address.
+            // A request's attempts are all at its Faculty.
             let queue_attempt_id_vector = self
-                .member_attempts(MembershipOwner::Address(&request.address))?
+                .member_attempts(MembershipOwner::Faculty(&request.faculty))?
                 .into_iter()
                 .filter(|attempt| attempt.queue_request_id == request.queue_request_id)
                 .map(|attempt| attempt.queue_attempt_id)
@@ -601,7 +592,7 @@ impl AccountsQueueDelivery for FlowStore {
                 queue_request_id: meta_signal_flow::QueueRequestId(
                     request.queue_request_id.0.clone(),
                 ),
-                address: request.address.clone(),
+                faculty: request.faculty.clone(),
                 queue_evidence: request.queue_evidence.clone(),
                 queue_attempt_id_vector,
             });
@@ -648,17 +639,17 @@ impl AccountsQueueDelivery for FlowStore {
         let [request] = requests.as_slice() else {
             return Err(StoreError::StateInvariant);
         };
-        if request.address != attempt.address || request.queue_evidence != attempt.queue_evidence {
+        if request.faculty != attempt.faculty || request.queue_evidence != attempt.queue_evidence {
             return Err(StoreError::StateInvariant);
         }
         let mut request = request.clone();
         // The answered request's own metaflow: the held row when the answer
-        // is queued to the same Address, else that Address's row.
-        let mut elsewhere = if held.metaflow.address == attempt.address {
+        // is queued to the same Faculty, else that Faculty's row.
+        let mut elsewhere = if held.metaflow.faculty == attempt.faculty {
             None
         } else {
             Some(
-                self.stored_metaflow(&attempt.address)?
+                self.stored_metaflow(&attempt.faculty)?
                     .ok_or(StoreError::StateInvariant)?,
             )
         };
@@ -714,7 +705,7 @@ impl AccountsQueueDelivery for FlowStore {
             return Ok(false);
         };
         let receipt = receipt.clone();
-        let Some(mut metaflow) = self.stored_metaflow(&attempt.address)? else {
+        let Some(mut metaflow) = self.stored_metaflow(&attempt.faculty)? else {
             return Ok(false);
         };
         let QueueEvidence::Logical(logical_entry) = &attempt.queue_evidence else {
@@ -742,7 +733,7 @@ impl AccountsQueueDelivery for FlowStore {
         let [request] = requests.as_slice() else {
             return Err(StoreError::StateInvariant);
         };
-        if request.address != attempt.address
+        if request.faculty != attempt.faculty
             || request.queue_evidence != attempt.queue_evidence
             || (!is_parked && request.request_state != RequestState::Queued)
             || (is_parked && request.request_state != RequestState::Parked)
@@ -785,7 +776,7 @@ impl AccountsQueueDelivery for FlowStore {
         let QueueEvidence::Logical(entry) = &attempt.queue_evidence else {
             return Ok(false);
         };
-        let Some(mut metaflow) = self.stored_metaflow(&attempt.address)? else {
+        let Some(mut metaflow) = self.stored_metaflow(&attempt.faculty)? else {
             return Ok(false);
         };
         if metaflow.metaflow.queue.0.first() != Some(entry) {
@@ -798,7 +789,7 @@ impl AccountsQueueDelivery for FlowStore {
         let [request] = rows.records() else {
             return Err(StoreError::StateInvariant);
         };
-        if request.address != attempt.address
+        if request.faculty != attempt.faculty
             || request.queue_evidence != attempt.queue_evidence
             || request.request_state != RequestState::Queued
         {
@@ -876,7 +867,7 @@ impl AccountsQueueDelivery for FlowStore {
         if record.queue_resolution_reason.0.trim().is_empty() {
             return Ok(Err(Rejected::EmptyReason));
         }
-        let Some(metaflow) = self.stored_metaflow(&attempt.address)? else {
+        let Some(metaflow) = self.stored_metaflow(&attempt.faculty)? else {
             return Ok(Err(Rejected::NotOldest));
         };
         let QueueEvidence::Logical(logical_entry) = &attempt.queue_evidence else {
@@ -899,7 +890,7 @@ impl AccountsQueueDelivery for FlowStore {
         let [request] = requests.as_slice() else {
             return Err(StoreError::StateInvariant);
         };
-        if request.address != attempt.address
+        if request.faculty != attempt.faculty
             || request.queue_evidence != attempt.queue_evidence
             || request.request_state != RequestState::Queued
         {
@@ -924,18 +915,18 @@ impl AccountsQueueDelivery for FlowStore {
 
     fn outstanding_delivery(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Option<QueueDeliveryAttempt>, StoreError> {
-        self.outstanding_for(address)
+        self.outstanding_for(faculty)
     }
 
     fn unsettled_deliveries(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<Vec<QueueDeliveryAttempt>, StoreError> {
         // Attempt ids are fixed-width hex of one counter: their order is
         // the order they were prepared in.
-        self.member_attempts(MembershipOwner::UnsettledAt(address))
+        self.member_attempts(MembershipOwner::UnsettledAt(faculty))
     }
 
     fn recover_outstanding_deliveries(&self) -> Result<Vec<QueueDeliveryAttempt>, StoreError> {
@@ -971,58 +962,11 @@ impl AccountsQueueDelivery for FlowStore {
         Ok(outstanding)
     }
 
-    fn stage_request_end(
-        &self,
-        retained: &RetainedLogicalRequest,
-        attempts: Vec<QueueDeliveryAttempt>,
-        record: AbandonmentRecord,
-        mut commit: AtomicCommit,
-    ) -> Result<(AtomicCommit, Option<DeliveryState>), StoreError> {
-        let logical_id = &retained.entry.delivery_id;
-        let mut terminal = None;
-        if let Some(mut stored) = self.stored_metaflow(&retained.address)?
-            && let Some(index) = stored
-                .metaflow
-                .queue
-                .0
-                .iter()
-                .position(|entry| entry.delivery_id == *logical_id)
-        {
-            if stored.metaflow.queue.0.remove(index) != retained.entry {
-                return Err(StoreError::StateInvariant);
-            }
-            let rows = self.engine.match_records(QueryPlan::key(
-                self.queue_delivery.requests,
-                RecordKey::new(logical_id.record_key()),
-            ))?;
-            let [request] = rows.records() else {
-                return Err(StoreError::StateInvariant);
-            };
-            if request.address != retained.address
-                || request.queue_evidence != QueueEvidence::Logical(retained.entry.clone())
-            {
-                return Err(StoreError::StateInvariant);
-            }
-            let mut parked = request.clone();
-            parked.request_state = RequestState::Parked;
-            commit = commit
-                .mutate(self.metaflows, stored)
-                .mutate(self.queue_delivery.requests, parked);
-            terminal = Some(DeliveryState::Withdrawn);
-        }
-        for mut attempt in attempts {
-            attempt.queue_delivery_phase = QueueDeliveryPhase::Abandoned(record.clone());
-            commit = self.commit_attempt(commit, attempt)?;
-            terminal = Some(DeliveryState::Abandoned);
-        }
-        Ok((commit, terminal))
-    }
-
     fn abandon_queue_delivery(
         &self,
         attempt_id: &str,
         record: AbandonmentRecord,
-    ) -> Result<Result<Address, AbandonQueueDeliveryRejected_Data>, StoreError> {
+    ) -> Result<Result<Faculty, AbandonQueueDeliveryRejected_Data>, StoreError> {
         use AbandonQueueDeliveryRejected_Data as Rejected;
         let Some(mut attempt) = self.queue_delivery_attempt(attempt_id)? else {
             return Ok(Err(Rejected::UnknownAttempt));
@@ -1033,7 +977,7 @@ impl AccountsQueueDelivery for FlowStore {
         if record.queue_resolution_reason.0.trim().is_empty() {
             return Ok(Err(Rejected::EmptyReason));
         }
-        let address = attempt.address.clone();
+        let faculty = attempt.faculty.clone();
         let evidence = attempt.queue_evidence.clone();
         let rows = self.engine.match_records(QueryPlan::key(
             self.queue_delivery.requests,
@@ -1042,14 +986,14 @@ impl AccountsQueueDelivery for FlowStore {
         let [request] = rows.records() else {
             return Err(StoreError::StateInvariant);
         };
-        if request.address != address || request.queue_evidence != evidence {
+        if request.faculty != faculty || request.queue_evidence != evidence {
             return Err(StoreError::StateInvariant);
         }
         let mut commit = self.engine.begin_atomic_commit();
         match request.request_state {
             RequestState::Parked => {}
             RequestState::Queued => {
-                let Some(mut stored) = self.stored_metaflow(&address)? else {
+                let Some(mut stored) = self.stored_metaflow(&faculty)? else {
                     return Err(StoreError::StateInvariant);
                 };
                 let QueueEvidence::Logical(entry) = &evidence else {
@@ -1076,16 +1020,16 @@ impl AccountsQueueDelivery for FlowStore {
         } else {
             self.engine.commit_atomic(commit)?;
         }
-        Ok(Ok(address))
+        Ok(Ok(faculty))
     }
 
     fn withdraw_queued(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &DeliveryId,
     ) -> Result<Result<(), WithdrawRejected_Data>, StoreError> {
-        let Some(mut stored) = self.stored_metaflow(address)? else {
-            return Ok(Err(WithdrawRejected_Data::UnknownAddress));
+        let Some(mut stored) = self.stored_metaflow(faculty)? else {
+            return Ok(Err(WithdrawRejected_Data::UnknownFaculty));
         };
         let Some(index) = stored
             .metaflow
@@ -1099,7 +1043,7 @@ impl AccountsQueueDelivery for FlowStore {
         if self.request_state(&id.record_key())? == Some(RequestState::InFlight) {
             return Ok(Err(WithdrawRejected_Data::NotQueued));
         }
-        if let Some(attempt) = self.outstanding_for(address)?
+        if let Some(attempt) = self.outstanding_for(faculty)?
             && matches!(&attempt.queue_evidence,
                 QueueEvidence::Logical(entry) if entry.delivery_id == *id)
         {
@@ -1135,7 +1079,7 @@ impl AccountsQueueDelivery for FlowStore {
             .mutate(self.metaflows, stored);
         let commit = match rows.records() {
             [] => commit,
-            [request] if request.address == *address && request.queue_evidence == evidence => {
+            [request] if request.faculty == *faculty && request.queue_evidence == evidence => {
                 let mut parked = request.clone();
                 parked.request_state = RequestState::Parked;
                 commit.mutate(self.queue_delivery.requests, parked)

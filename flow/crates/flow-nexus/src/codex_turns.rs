@@ -45,13 +45,13 @@ use crate::generated::turn_ledger::{
     ProcessBacked_Data, Reconcile, RestReached, RetentionExceeded, SeenLetter, ThreadCut,
     ThreadStanding, TurnBound_Data, TurnReport, TurnsEnded, UnifiedExecProcessId, WorkItem,
 };
-use crate::store::address_hold::HoldsLaunchAddress;
+use crate::store::faculty_hold::HoldsLaunchFaculty;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::{NamesLiveFlow, ReadsFlowRows};
 use crate::turn_ends::RecordsTurnEnd;
 use crate::waking::{AtStop, HoldsWakingMetaflows, NotesStopsAtConfirmation, SleepsAndWakesSeats};
 use meta_signal_flow::TurnRetentionBound;
-use signal_flow::{Address, FlowId, FlowNode, HarnessKind};
+use signal_flow::{Faculty, FlowId, FlowNode, HarnessKind};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Mutex;
 
@@ -792,7 +792,7 @@ pub trait SettlesRestingCodexSeats {
     fn codex_resting(&self, flow_id: &str) -> bool;
     /// The Codex flow a metaflow is Awake as, its launch confirmed, no wake
     /// holding it, its thread resting: the flow whose rest is settled.
-    fn resting_codex_seat(&self, address: &Address) -> Option<FlowId>;
+    fn resting_codex_seat(&self, faculty: &Faculty) -> Option<FlowId>;
     /// Logs a reading that reached below its ledger's watermark.
     fn note_retention(&self, thread: &str, reading: &LedgerReading);
 }
@@ -844,7 +844,7 @@ impl SettlesRestingCodexSeats for RunningNexus {
             let seat = flow.as_ref().and_then(|node| {
                 let metaflow = self.store.metaflow_awake_as(&node.flow_id.0).ok()??;
                 (rested || recorded || !metaflow.queue.0.is_empty())
-                    .then(|| self.resting_codex_seat(&metaflow.address))
+                    .then(|| self.resting_codex_seat(&metaflow.faculty))
                     .flatten()
             });
             (seat, flow.map(|node| (node.flow_id, ended)))
@@ -899,7 +899,7 @@ impl SettlesRestingCodexSeats for RunningNexus {
         }
         if self.codex_turns.standing(thread) == ThreadStanding::AtRest
             && let Some(node) = self.codex_flow_on(thread)
-            && matches!(self.store.address_hold(&node.flow_id.0), Ok(None))
+            && matches!(self.store.faculty_hold(&node.flow_id.0), Ok(None))
             && matches!(self.store.metaflow_awake_as(&node.flow_id.0), Ok(Some(_)))
         {
             // An unconfirmed seat is noted by its confirmation instead.
@@ -928,14 +928,14 @@ impl SettlesRestingCodexSeats for RunningNexus {
             )
     }
 
-    fn resting_codex_seat(&self, address: &Address) -> Option<FlowId> {
+    fn resting_codex_seat(&self, faculty: &Faculty) -> Option<FlowId> {
         use crate::generated::transitions::{AskedFlow, RecordsTransitions};
-        let metaflow = self.store.metaflow(address).ok()??;
+        let metaflow = self.store.metaflow(faculty).ok()??;
         let flow_ethos::State::Awake(flow_id) = metaflow.state else {
             return None;
         };
-        (!self.waking.is_waking(address)
-            && matches!(self.store.address_hold(&flow_id.0), Ok(None))
+        (!self.waking.is_waking(faculty)
+            && matches!(self.store.faculty_hold(&flow_id.0), Ok(None))
             && self.codex_resting(&flow_id.0)
             && matches!(
                 self.store.state_of(AskedFlow(flow_id.clone())),

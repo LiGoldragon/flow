@@ -3,9 +3,9 @@ pub use generated::signal::ConfigurationChange as Configuration;
 pub use generated::signal::*;
 
 pub use flow_ethos::{
-    Aspect, Blake3, ClientPath, CodexEndpoint, CommandSigil, ControlSocketPath, HarnessKind,
+    Blake3, ClientPath, CodexEndpoint, CommandSigil, ControlSocketPath, HarnessKind,
     HarnessProfile, HarnessProfiles, Hash, Home, InterruptKeys, Key, KeyName, MessageNexusBinary,
-    MessageNexusPath, MetaAspects, MetaSocketPath, Model, ModelName, OrdinarySocketPath, Path,
+    MessageNexusPath, MetaFaculties, MetaSocketPath, Model, ModelName, OrdinarySocketPath, Path,
     Repository, Source, SourceRoot, Subaspect, SubmitKeys, Topic,
 };
 

@@ -6,7 +6,7 @@
 //!
 //! The row is written after the thread opens and before its first turn is
 //! started, so it is also the thread's authority while its launch runs: a
-//! send call the first turn makes is sent from the Address of the launch
+//! send call the first turn makes is sent from the Faculty of the launch
 //! that opened the thread (`store::send_call`).
 
 use super::writer_version::StampsWrites as _;

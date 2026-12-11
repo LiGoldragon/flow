@@ -1,5 +1,5 @@
-//! Explicit address lifecycle. A durable fence precedes any native close and
-//! only the exact address Start may lift the fence at launch confirmation.
+//! Explicit faculty lifecycle. A durable fence precedes any native close and
+//! only the exact faculty Start may lift the fence at launch confirmation.
 
 use crate::RunningNexus;
 use crate::generated::memory::SeatBirth;
@@ -12,8 +12,8 @@ use crate::launching::{
 use crate::performing::Performs;
 use crate::restarting::{ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ReadsRestartCustody};
 use crate::sending::LaunchesDeclared;
-use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::down::{DownPhase, DownRecord, ImplicitStartAdmission, RecordsDown};
+use crate::store::faculty_hold::HoldsLaunchFaculty;
 use crate::store::fresh_launch::TracksFreshLaunches;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
@@ -21,15 +21,15 @@ use crate::store::restart::RecordsRestarts;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use crate::waking::{HoldsWakingMetaflows, RestsEndedAwake, SleepsAndWakesSeats};
 use signal_flow::{
-    Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest,
+    Faculty, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest,
     LaunchRequestId, Origin, Output, Process, StartRejection, TakeDownRejection,
 };
 
-pub(crate) trait ControlsDownAddresses {
-    fn take_down_address(&self, address: &Address) -> Output;
+pub(crate) trait ControlsDownFaculties {
+    fn take_down_faculty(&self, faculty: &Faculty) -> Output;
     /// `handover` is the text a StartWithHandover's file held; it replaces
-    /// the address's crystals for this one start.
-    fn start_address(&self, address: &Address, origin: Origin, handover: Option<String>) -> Output;
+    /// the faculty's crystals for this one start.
+    fn start_faculty(&self, faculty: &Faculty, origin: Origin, handover: Option<String>) -> Output;
     fn recover_implicit_down_starts(&self);
 }
 
@@ -150,15 +150,15 @@ impl ExaminesDownBasis for DownBasis {
 }
 
 trait ResolvesDownControl {
-    fn down_profile(&self, address: &Address) -> Result<LaunchProfile, Output>;
-    fn no_competing_down_effect(&self, address: &Address) -> bool;
+    fn down_profile(&self, faculty: &Faculty) -> Result<LaunchProfile, Output>;
+    fn no_competing_down_effect(&self, faculty: &Faculty) -> bool;
     fn previous_has_no_native_seat(&self, node: &FlowNode) -> bool;
-    fn ended_address_process(
+    fn ended_faculty_process(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         recorded: Option<&Process>,
     ) -> Result<Option<Process>, TakeDownRejection>;
-    fn down_basis(&self, address: &Address) -> Result<DownBasis, TakeDownRejection>;
+    fn down_basis(&self, faculty: &Faculty) -> Result<DownBasis, TakeDownRejection>;
     fn initial_down_process(&self, basis: &DownBasis)
     -> Result<Option<Process>, TakeDownRejection>;
     fn down_close_is_proven(
@@ -169,11 +169,11 @@ trait ResolvesDownControl {
 }
 
 impl ResolvesDownControl for RunningNexus {
-    fn down_profile(&self, address: &Address) -> Result<LaunchProfile, Output> {
+    fn down_profile(&self, faculty: &Faculty) -> Result<LaunchProfile, Output> {
         let (profile, predecessor) = self
             .declared_profile(
                 LaunchRequest {
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     remembering: signal_flow::Remembering::Predecessors(
                         signal_flow::RememberingDepth(0),
                     ),
@@ -183,17 +183,17 @@ impl ResolvesDownControl for RunningNexus {
             )
             .map_err(|answer| *answer)?;
         if predecessor.is_some() {
-            return Err(Output::StartRejected(StartRejection::AddressAwake));
+            return Err(Output::StartRejected(StartRejection::FacultyAwake));
         }
         Ok(profile)
     }
 
-    fn no_competing_down_effect(&self, address: &Address) -> bool {
-        !self.restarting.is_waking(address)
-            && !self.refreshing.is_waking(address)
-            && matches!(self.unresolved_restart_at(address), Ok(false))
-            && matches!(self.store.fresh_cohort(address), Ok(None))
-            && matches!(self.store.down_has_competing_launch(address), Ok(false))
+    fn no_competing_down_effect(&self, faculty: &Faculty) -> bool {
+        !self.restarting.is_waking(faculty)
+            && !self.refreshing.is_waking(faculty)
+            && matches!(self.unresolved_restart_of(faculty), Ok(false))
+            && matches!(self.store.fresh_cohort(faculty), Ok(None))
+            && matches!(self.store.down_has_competing_launch(faculty), Ok(false))
     }
 
     fn previous_has_no_native_seat(&self, node: &FlowNode) -> bool {
@@ -216,15 +216,15 @@ impl ResolvesDownControl for RunningNexus {
         }
     }
 
-    fn ended_address_process(
+    fn ended_faculty_process(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         recorded: Option<&Process>,
     ) -> Result<Option<Process>, TakeDownRejection> {
         let store = |_| TakeDownRejection::PersistenceRefused;
         let last = self
             .store
-            .metaflow(address)
+            .metaflow(faculty)
             .map_err(store)?
             .and_then(|seat| match seat.state {
                 flow_ethos::State::Awake(id) => Some(id),
@@ -238,13 +238,13 @@ impl ResolvesDownControl for RunningNexus {
                 .map(|birth| birth.process),
             None => None,
         };
-        let bound = self.store.bound_process(address).map_err(store)?;
+        let bound = self.store.bound_process(faculty).map_err(store)?;
         DownBasis::exact_exited_process([recorded, bound.as_ref(), rebound.as_ref()])
     }
 
-    fn down_basis(&self, address: &Address) -> Result<DownBasis, TakeDownRejection> {
+    fn down_basis(&self, faculty: &Faculty) -> Result<DownBasis, TakeDownRejection> {
         let store = |_| TakeDownRejection::PersistenceRefused;
-        let metaflow = self.store.metaflow(address).map_err(store)?;
+        let metaflow = self.store.metaflow(faculty).map_err(store)?;
         let seat_id = metaflow.as_ref().and_then(|seat| match &seat.state {
             flow_ethos::State::Awake(id) => Some(id.clone()),
             flow_ethos::State::Asleep => seat.past.0.last().cloned(),
@@ -266,7 +266,7 @@ impl ResolvesDownControl for RunningNexus {
             seat_id,
             node,
             birth,
-            bound: self.store.bound_process(address).map_err(store)?,
+            bound: self.store.bound_process(faculty).map_err(store)?,
         })
     }
 
@@ -341,13 +341,13 @@ impl ResolvesDownControl for RunningNexus {
     }
 }
 
-impl ControlsDownAddresses for RunningNexus {
-    fn take_down_address(&self, address: &Address) -> Output {
+impl ControlsDownFaculties for RunningNexus {
+    fn take_down_faculty(&self, faculty: &Faculty) -> Output {
         use crate::delivery::lease::LeasesPanes;
         use crate::handover::RendersCrystals;
         use crate::store::handover::HoldsHandovers;
         let rejected = Output::TakeDownRejected;
-        let _effect = match self.ordinary_control(Subject::Permaflow(address.clone())) {
+        let _effect = match self.ordinary_control(Subject::Permaflow(faculty.clone())) {
             Ok(effect) => effect,
             Err(answer) => return answer,
         };
@@ -355,10 +355,10 @@ impl ControlsDownAddresses for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let Some(_address) = self.waking.hold(address) else {
+        let Some(_faculty) = self.waking.hold(faculty) else {
             return rejected(TakeDownRejection::Locked);
         };
-        let previous = match self.store.down(address) {
+        let previous = match self.store.down(faculty) {
             Ok(previous) => previous,
             Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
         };
@@ -368,7 +368,7 @@ impl ControlsDownAddresses for RunningNexus {
         ) {
             return rejected(TakeDownRejection::CustodyUnresolved);
         }
-        let basis = match self.down_basis(address) {
+        let basis = match self.down_basis(faculty) {
             Ok(basis) => basis,
             Err(reason) => return rejected(reason),
         };
@@ -383,11 +383,11 @@ impl ControlsDownAddresses for RunningNexus {
                 if let Err(reason) = exited {
                     return rejected(reason);
                 }
-                return match (self.store.down(address), self.down_basis(address)) {
+                return match (self.store.down(faculty), self.down_basis(faculty)) {
                     (Ok(Some(current)), Ok(current_basis))
                         if current == record && current_basis == basis =>
                     {
-                        Output::TakenDown(address.clone())
+                        Output::TakenDown(faculty.clone())
                     }
                     (Err(_), _) | (_, Err(TakeDownRejection::PersistenceRefused)) => {
                         rejected(TakeDownRejection::PersistenceRefused)
@@ -397,23 +397,23 @@ impl ControlsDownAddresses for RunningNexus {
             }
             record
         } else {
-            if !self.no_competing_down_effect(address) {
+            if !self.no_competing_down_effect(faculty) {
                 return rejected(TakeDownRejection::CustodyUnresolved);
             }
             if basis.state.is_none() {
-                match self.store.metaflow_declaration(address) {
+                match self.store.metaflow_declaration(faculty) {
                     Ok(Some(_)) => {}
-                    Ok(None) => return rejected(TakeDownRejection::UnknownAddress),
+                    Ok(None) => return rejected(TakeDownRejection::UnknownFaculty),
                     Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
                 }
             }
             let target = basis.awake_target();
-            if target.is_some_and(|id| !matches!(self.store.address_hold(&id.0), Ok(None))) {
+            if target.is_some_and(|id| !matches!(self.store.faculty_hold(&id.0), Ok(None))) {
                 return rejected(TakeDownRejection::CustodyUnresolved);
             }
             drop(turn);
-            // The address's waking lease excludes another transition while
-            // Herdr and /proc are consulted, without stopping other addresses.
+            // The faculty's waking lease excludes another transition while
+            // Herdr and /proc are consulted, without stopping other faculties.
             let process = match self.initial_down_process(&basis) {
                 Ok(process) => process,
                 Err(reason) => return rejected(reason),
@@ -422,24 +422,24 @@ impl ControlsDownAddresses for RunningNexus {
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            match (self.store.down(address), self.down_basis(address)) {
+            match (self.store.down(faculty), self.down_basis(faculty)) {
                 (Ok(None), Ok(current_basis)) if current_basis == basis => {}
                 (Err(_), _) | (_, Err(TakeDownRejection::PersistenceRefused)) => {
                     return rejected(TakeDownRejection::PersistenceRefused);
                 }
                 _ => return rejected(TakeDownRejection::CustodyUnresolved),
             }
-            if !self.no_competing_down_effect(address)
-                || target.is_some_and(|id| !matches!(self.store.address_hold(&id.0), Ok(None)))
+            if !self.no_competing_down_effect(faculty)
+                || target.is_some_and(|id| !matches!(self.store.faculty_hold(&id.0), Ok(None)))
             {
                 return rejected(TakeDownRejection::CustodyUnresolved);
             }
-            let Ok(sections) = self.store.handover(address) else {
+            let Ok(sections) = self.store.handover(faculty) else {
                 return rejected(TakeDownRejection::PersistenceRefused);
             };
             if !matches!(
                 self.store.begin_take_down(
-                    address,
+                    faculty,
                     target.map(|id| id.0.as_str()),
                     process,
                     sections.rendered_crystals(),
@@ -448,12 +448,12 @@ impl ControlsDownAddresses for RunningNexus {
             ) {
                 return rejected(TakeDownRejection::PersistenceRefused);
             }
-            match self.store.down(address) {
+            match self.store.down(faculty) {
                 Ok(Some(record)) => record,
                 _ => return rejected(TakeDownRejection::PersistenceRefused),
             }
         };
-        if !self.no_competing_down_effect(address) {
+        if !self.no_competing_down_effect(faculty) {
             return rejected(TakeDownRejection::CustodyUnresolved);
         }
         let pane = if let Some(id) = &record.flow_id {
@@ -468,7 +468,7 @@ impl ControlsDownAddresses for RunningNexus {
         } else {
             None
         };
-        // The exact durable fence protects this address. Keep the address
+        // The exact durable fence protects this faculty. Keep the faculty
         // and pane leases, but let unrelated sends and controls take dispatch.
         drop(turn);
         match self.down_close_is_proven(&record, &basis) {
@@ -477,13 +477,13 @@ impl ControlsDownAddresses for RunningNexus {
             Err(reason) => return rejected(reason),
         }
         // Do not invert dispatch/pane lock ordering. The durable fence and
-        // address custody remain until the exact proof is revalidated.
+        // faculty custody remain until the exact proof is revalidated.
         drop(pane);
         let _turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let current_basis = match (self.store.down(address), self.down_basis(address)) {
+        let current_basis = match (self.store.down(faculty), self.down_basis(faculty)) {
             (Ok(Some(current)), Ok(current_basis)) if current == record => current_basis,
             (Err(_), _) | (_, Err(TakeDownRejection::PersistenceRefused)) => {
                 return rejected(TakeDownRejection::PersistenceRefused);
@@ -506,24 +506,24 @@ impl ControlsDownAddresses for RunningNexus {
                 _ => return rejected(TakeDownRejection::CustodyUnresolved),
             }
         }
-        if !self.no_competing_down_effect(address) {
+        if !self.no_competing_down_effect(faculty) {
             return rejected(TakeDownRejection::CustodyUnresolved);
         }
         match self
             .store
-            .finish_take_down(address, record.flow_id.as_ref().map(|id| id.0.as_str()))
+            .finish_take_down(faculty, record.flow_id.as_ref().map(|id| id.0.as_str()))
         {
-            Ok(true) => Output::TakenDown(address.clone()),
+            Ok(true) => Output::TakenDown(faculty.clone()),
             Ok(false) => rejected(TakeDownRejection::CustodyUnresolved),
             Err(_) => rejected(TakeDownRejection::PersistenceRefused),
         }
     }
 
-    fn start_address(&self, address: &Address, origin: Origin, handover: Option<String>) -> Output {
+    fn start_faculty(&self, faculty: &Faculty, origin: Origin, handover: Option<String>) -> Output {
         use crate::handover::RendersCrystals;
         use crate::store::handover::HoldsHandovers;
         let rejected = Output::StartRejected;
-        let _effect = match self.ordinary_control(Subject::Permaflow(address.clone())) {
+        let _effect = match self.ordinary_control(Subject::Permaflow(faculty.clone())) {
             Ok(effect) => effect,
             Err(answer) => return answer,
         };
@@ -531,38 +531,38 @@ impl ControlsDownAddresses for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let Some(_address) = self.waking.hold(address) else {
-            return rejected(StartRejection::AddressAwake);
+        let Some(_faculty) = self.waking.hold(faculty) else {
+            return rejected(StartRejection::FacultyAwake);
         };
-        let mut profile = match self.down_profile(address) {
+        let mut profile = match self.down_profile(faculty) {
             Ok(profile) => profile,
             Err(answer) => return answer,
         };
         let custody_refusal = |reason| {
             rejected(match reason {
                 TakeDownRejection::PersistenceRefused => StartRejection::LaunchPersistenceRefused,
-                _ => StartRejection::AddressAwake,
+                _ => StartRejection::FacultyAwake,
             })
         };
         let mut origin = origin;
         let mut fresh_implicit = false;
         let mut replay_implicit = false;
-        match self.store.down(address) {
+        match self.store.down(faculty) {
             Ok(Some(record)) => match record.phase {
-                DownPhase::TakingDown => return rejected(StartRejection::AddressAwake),
+                DownPhase::TakingDown => return rejected(StartRejection::FacultyAwake),
                 DownPhase::Down => {
                     if let Err(reason) = self.check_fresh_start(&profile) {
                         return rejected(reason);
                     }
                     if let Err(reason) =
-                        self.ended_address_process(address, record.process.as_ref())
+                        self.ended_faculty_process(faculty, record.process.as_ref())
                     {
                         return custody_refusal(reason);
                     }
-                    if !self.no_competing_down_effect(address)
+                    if !self.no_competing_down_effect(faculty)
                         || !matches!(
                             self.store.authorize_down_start(
-                                address,
+                                faculty,
                                 &profile.launch_request_id,
                                 handover,
                             ),
@@ -572,7 +572,7 @@ impl ControlsDownAddresses for RunningNexus {
                         return rejected(StartRejection::LaunchPersistenceRefused);
                     }
                 }
-                DownPhase::Starting(id) => match self.store.implicit_down_start(address, &id) {
+                DownPhase::Starting(id) => match self.store.implicit_down_start(faculty, &id) {
                     Ok(true) => {
                         replay_implicit = true;
                         profile.launch_request_id = id;
@@ -594,32 +594,32 @@ impl ControlsDownAddresses for RunningNexus {
                 if let Err(reason) = self.check_fresh_start(&profile) {
                     return rejected(reason);
                 }
-                if !self.no_competing_down_effect(address) {
-                    return rejected(StartRejection::AddressAwake);
+                if !self.no_competing_down_effect(faculty) {
+                    return rejected(StartRejection::FacultyAwake);
                 }
-                let process = match self.ended_address_process(address, None) {
+                let process = match self.ended_faculty_process(faculty, None) {
                     Ok(process) => process,
                     Err(reason) => return custody_refusal(reason),
                 };
-                self.rest_ended_awake(address);
+                self.rest_ended_awake(faculty);
                 let crystals = match handover {
                     Some(text) => text,
                     None => {
-                        let Ok(sections) = self.store.handover(address) else {
+                        let Ok(sections) = self.store.handover(faculty) else {
                             return rejected(StartRejection::LaunchPersistenceRefused);
                         };
                         sections.rendered_crystals()
                     }
                 };
                 match self.store.begin_implicit_down_start(
-                    address,
+                    faculty,
                     &profile.launch_request_id,
                     process,
                     crystals,
                 ) {
                     Ok(ImplicitStartAdmission::Started) => fresh_implicit = true,
                     Ok(ImplicitStartAdmission::QueueFenced) => {
-                        return rejected(StartRejection::AddressAwake);
+                        return rejected(StartRejection::FacultyAwake);
                     }
                     Ok(ImplicitStartAdmission::Refused) | Err(_) => {
                         return rejected(StartRejection::LaunchPersistenceRefused);
@@ -634,12 +634,12 @@ impl ControlsDownAddresses for RunningNexus {
             let answer = if fresh_implicit {
                 self.start_fresh_implicit(profile, origin)
             } else {
-                self.recover_implicit_down_start(address, &request)
+                self.recover_implicit_down_start(faculty, &request)
             };
-            let answer = self.finish_implicit_start(address, &request, answer, fresh_implicit);
-            drop(_address);
+            let answer = self.finish_implicit_start(faculty, &request, answer, fresh_implicit);
+            drop(_faculty);
             if matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
-                self.wake_due(address.clone());
+                self.wake_due(faculty.clone());
             }
             return answer;
         }
@@ -655,7 +655,7 @@ impl ControlsDownAddresses for RunningNexus {
             answer @ Output::StartRejected(_) => {
                 // A recorded native effect stays owned until there is exact
                 // cleanup proof; a new request cannot race the old launch.
-                let _ = self.store.release_down_start(address, &request);
+                let _ = self.store.release_down_start(faculty, &request);
                 answer
             }
             answer => answer,
@@ -671,27 +671,27 @@ impl ControlsDownAddresses for RunningNexus {
             }
         };
         for marker in markers {
-            let address = marker.address;
+            let faculty = marker.faculty;
             let request = marker.request;
-            let Ok(_effect) = self.ordinary_control(Subject::Permaflow(address.clone())) else {
+            let Ok(_effect) = self.ordinary_control(Subject::Permaflow(faculty.clone())) else {
                 continue;
             };
             let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(admission) = self.waking.hold(&address) else {
+            let Some(admission) = self.waking.hold(&faculty) else {
                 continue;
             };
-            if !matches!(self.store.implicit_down_start(&address, &request), Ok(true)) {
+            if !matches!(self.store.implicit_down_start(&faculty, &request), Ok(true)) {
                 continue;
             }
-            let Ok(Some(_)) = self.store.down_start_crystals(&address, &request) else {
+            let Ok(Some(_)) = self.store.down_start_crystals(&faculty, &request) else {
                 continue;
             };
             drop(turn);
-            let answer = self.recover_implicit_down_start(&address, &request);
-            let answer = self.finish_implicit_start(&address, &request, answer, false);
+            let answer = self.recover_implicit_down_start(&faculty, &request);
+            let answer = self.finish_implicit_start(&faculty, &request, answer, false);
             drop(admission);
             if matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
-                self.wake_due(address);
+                self.wake_due(faculty);
             }
         }
     }
@@ -713,7 +713,7 @@ impl ReadsStartPromptShape for RunningNexus {
 trait FinishesImplicitStart {
     fn finish_implicit_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         answer: Output,
         fresh: bool,
@@ -723,7 +723,7 @@ trait FinishesImplicitStart {
 impl FinishesImplicitStart for RunningNexus {
     fn finish_implicit_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &LaunchRequestId,
         answer: Output,
         fresh: bool,
@@ -743,12 +743,12 @@ impl FinishesImplicitStart for RunningNexus {
             Output::StartRejected(refusal) => {
                 if fresh {
                     let _ = self.store.fail_unreserved_implicit_down_start(
-                        address,
+                        faculty,
                         request,
                         refusal.clone(),
                     );
                 } else {
-                    let _ = self.store.release_down_start(address, request);
+                    let _ = self.store.release_down_start(faculty, request);
                 }
                 Output::StartRejected(refusal)
             }

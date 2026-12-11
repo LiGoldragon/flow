@@ -87,13 +87,6 @@ pub struct Verbatim(pub alloc::string::String);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Minutes(pub i64);
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct AnswerableTask {
-    pub minutes: Minutes,
-    pub string: alloc::string::String,
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct RequestId(pub alloc::string::String);
@@ -157,7 +150,7 @@ pub enum Request {
     Living(Living_Data),
     Result(ResultPayload),
     Notice(alloc::string::String),
-    Task(AnswerableTask),
+    Task(alloc::string::String),
     Done(DonePayload),
     Reminder(Reminder_Data),
 }
@@ -165,22 +158,6 @@ pub enum Request {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct DeliveryId(pub i64);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum Aspect {
-    Psyche,
-    Mind,
-    Field,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Address {
-    pub aspect: Aspect,
-    pub topic: Topic,
-    pub model: Model,
-}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -226,7 +203,6 @@ pub struct Former(pub alloc::vec::Vec<Faculty>);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct FacultyDirectoryEntry {
     pub faculty_id: FacultyId,
-    pub address: Address,
     pub faculty: Faculty,
     pub former: Former,
     pub model: Model,
@@ -296,7 +272,7 @@ pub struct HarnessFeatures {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum SentBy {
-    Sender(Address),
+    Sender(Faculty),
     Unknown,
     Flow,
     Unbound,
@@ -338,7 +314,7 @@ pub struct Queue(pub alloc::vec::Vec<QueueEntry>);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Metaflow {
-    pub address: Address,
+    pub faculty: Faculty,
     pub state: State,
     pub past: Past,
     pub queue: Queue,
@@ -351,8 +327,8 @@ pub struct Until(pub i64);
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Lock {
-    pub first_address: Address,
-    pub second_address: Address,
+    pub first_faculty: Faculty,
+    pub second_faculty: Faculty,
     pub until: Until,
 }
 #[rustfmt::skip]
@@ -507,7 +483,7 @@ pub struct HarnessProfiles(pub alloc::vec::Vec<HarnessProfile>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct MetaAspects(pub alloc::vec::Vec<Aspect>);
+pub struct MetaFaculties(pub alloc::vec::Vec<Faculty>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
@@ -528,7 +504,7 @@ pub struct Nexus {
     pub first_codex_endpoint: CodexEndpoint,
     pub second_codex_endpoint: CodexEndpoint,
     pub harness_profiles: HarnessProfiles,
-    pub meta_aspects: MetaAspects,
+    pub meta_faculties: MetaFaculties,
     pub message_nexus_path_option: core::option::Option<MessageNexusPath>,
     pub message_nexus_binary_option: core::option::Option<MessageNexusBinary>,
     pub lease: Lease,

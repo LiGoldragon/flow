@@ -4,7 +4,7 @@
 //! predecessor.
 
 use crate::assignment_authority::{
-    ClosesRevokedSpare, EffectAuthority, OrdersAssignmentEffects, StewardsAddressAuthority,
+    ClosesRevokedSpare, EffectAuthority, OrdersAssignmentEffects, StewardsFacultyAuthority,
 };
 use crate::delivery::lease::LeasesPanes;
 use crate::generated::operation::{
@@ -27,10 +27,10 @@ use crate::send_tool::{AdmitsLiveReplacement, KeepsLaunchEffects, ServesLaunchCa
 use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
 use crate::store::ReadsLaunchInspectionRecords;
-use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::down::RecordsDown;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
+use crate::store::faculty_hold::HoldsLaunchFaculty;
 use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::fresh_launch::ChecksUnissuedLaunch;
 use crate::store::launch_cleanup::{
@@ -40,7 +40,7 @@ use crate::store::launch_no_pane::{KeepsLaunchNoPane, NoPaneEvidence};
 use crate::store::launch_reservation_owner::{
     ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
 };
-use crate::store::metaflow::TakesLaunchAddress;
+use crate::store::metaflow::TakesLaunchFaculty;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
 use crate::store::native_absence::{KeepsNativeAbsence, NativeAbsence, NativeAbsenceRecord};
 use crate::store::opened_thread::RecordsOpenedThreads;
@@ -52,7 +52,7 @@ use crate::store::{
 };
 use crate::store::{AnswersLaunchOutcome, LaunchedRecord};
 use crate::store::{ConfiguresFlowStore, NamesConfiguredModel};
-use crate::taking_down::ControlsDownAddresses;
+use crate::taking_down::ControlsDownFaculties;
 use crate::tool_catalog::AuthorizesToolCatalog;
 use crate::waking::{RestsEndedAwake, SettlesStopsAtConfirmation};
 use crate::{
@@ -64,7 +64,7 @@ use crate::{
     },
 };
 use signal_flow::{
-    Address, BindingRefusal, ComposedLaunch, EndpointSelection, FlowLifecycle, FlowNode,
+    BindingRefusal, ComposedLaunch, EndpointSelection, Faculty, FlowLifecycle, FlowNode,
     HarnessKind, HerdrRoute, HerdrRouteSelection, LaunchAttempt, LaunchAttemptPhase,
     LaunchAttemptReservation, LaunchInspection, LaunchProfile, LaunchStatusRejection,
     NativeLaunchFailure, NativeLaunchIntent, NativeLaunchRefusal, NativeLaunchStage, Origin,
@@ -121,56 +121,6 @@ impl InterpretsLaunchObservations for RunningNexus {
     }
 }
 
-/// A topic as written: an uncapitalized camelCase identifier, an ASCII
-/// lowercase letter then ASCII letters and digits. It is kept exactly as
-/// written; its capitals are never lowered.
-pub(crate) trait NamesTopic {
-    fn is_camel_case_topic(&self) -> bool;
-}
-
-impl NamesTopic for str {
-    fn is_camel_case_topic(&self) -> bool {
-        let mut characters = self.chars();
-        characters
-            .next()
-            .is_some_and(|first| first.is_ascii_lowercase())
-            && characters.all(|rest| rest.is_ascii_alphanumeric())
-    }
-}
-
-/// What a launch a caller asks for must be before anything of it is
-/// written. These are checks of input: a wake or a successor Flow starts
-/// itself continues a metaflow already admitted, and a request already
-/// attempted is resumed as it was.
-pub(crate) trait AdmitsLaunch {
-    /// The refusal of a new launch whose topic is not camelCase. No launch
-    /// waits for another model's seat.
-    fn admission_refusal(
-        &self,
-        profile: &LaunchProfile,
-    ) -> Result<Option<StartRejection>, crate::store::StoreError>;
-}
-
-impl AdmitsLaunch for RunningNexus {
-    fn admission_refusal(
-        &self,
-        profile: &LaunchProfile,
-    ) -> Result<Option<StartRejection>, crate::store::StoreError> {
-        if self
-            .store
-            .launch_attempt(&profile.launch_request_id.0)?
-            .is_some()
-        {
-            return Ok(None);
-        }
-        let address = &profile.address;
-        if !address.topic.0.as_str().is_camel_case_topic() {
-            return Ok(Some(StartRejection::TopicRefused(address.topic.clone())));
-        }
-        Ok(None)
-    }
-}
-
 /// The launch verbs of the running Nexus. `start` is the one Start path;
 /// `settle` records what a launch came to and, for a replacement, stops and
 /// reaps the predecessor before the successor becomes routable.
@@ -222,13 +172,13 @@ pub trait LaunchesFlows {
 
 /// Reads and parses the configured native argv tail before any launch effect.
 pub(crate) trait ReadsHarnessArguments {
-    fn harness_arguments(&self, address: &Address) -> Result<Vec<String>, StartRejection>;
+    fn harness_arguments(&self, faculty: &Faculty) -> Result<Vec<String>, StartRejection>;
 }
 
 impl ReadsHarnessArguments for RunningNexus {
-    fn harness_arguments(&self, address: &Address) -> Result<Vec<String>, StartRejection> {
+    fn harness_arguments(&self, faculty: &Faculty) -> Result<Vec<String>, StartRejection> {
         self.store
-            .harness_flags(address)
+            .harness_flags(faculty)
             .map_err(|_| StartRejection::LaunchPersistenceRefused)?
             .as_str()
             .harness_arguments()
@@ -242,18 +192,18 @@ pub(crate) trait ResolvesLaunchRoot {
     /// reservations; this path is only the harness cwd.
     fn launch_root(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<meta_signal_flow::Root, StartRejection>;
 }
 
 impl ResolvesLaunchRoot for RunningNexus {
     fn launch_root(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<meta_signal_flow::Root, StartRejection> {
         let declaration = self
             .store
-            .metaflow_declaration(address)
+            .metaflow_declaration(faculty)
             .map_err(|_| StartRejection::LaunchPersistenceRefused)?;
         let root = match declaration.and_then(|declaration| declaration.root_option) {
             Some(root) => root,
@@ -280,6 +230,14 @@ impl ResolvesLaunchRoot for RunningNexus {
 /// it, as its model is set to the configured one.
 pub(crate) trait NamesLaunchSession {
     fn launch_session(&self) -> Result<signal_flow::HerdrSessionName, crate::store::StoreError>;
+
+    /// A Herdr session other than the configured one: Herdr is run on the
+    /// configured session alone, so nothing in another is read or closed.
+    /// An unreadable configuration counts as the configured session.
+    fn out_of_reach(&self, session: &signal_flow::HerdrSessionName) -> bool {
+        self.launch_session()
+            .is_ok_and(|configured| &configured != session)
+    }
 }
 
 impl NamesLaunchSession for RunningNexus {
@@ -295,7 +253,7 @@ impl NamesLaunchSession for RunningNexus {
 /// is still the running seat. A persisted attempt already beyond Reserve
 /// can still reconcile its own effects without creating a new seat.
 pub(crate) trait KnowsRunningPredecessors {
-    fn running_predecessor(&self, address: &Address, predecessor: &str)
+    fn running_predecessor(&self, faculty: &Faculty, predecessor: &str)
     -> Result<bool, StoreError>;
     fn check_fresh_start(&self, profile: &LaunchProfile) -> Result<(), StartRejection>;
 }
@@ -303,12 +261,12 @@ pub(crate) trait KnowsRunningPredecessors {
 impl KnowsRunningPredecessors for RunningNexus {
     fn running_predecessor(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         predecessor: &str,
     ) -> Result<bool, StoreError> {
         use crate::sending::SendsRequests;
         Ok(self
-            .confirmed_running_recipient(address)?
+            .confirmed_running_recipient(faculty)?
             .is_some_and(|id| id.0 == predecessor))
     }
 
@@ -317,13 +275,13 @@ impl KnowsRunningPredecessors for RunningNexus {
         use crate::store::metaflow::SleepsMetaflows;
         let read_failed = |_| StartRejection::LaunchPersistenceRefused;
         if self
-            .confirmed_running_recipient(&profile.address)
+            .confirmed_running_recipient(&profile.faculty)
             .map_err(read_failed)?
             .is_some()
         {
-            return Err(StartRejection::AddressAwake);
+            return Err(StartRejection::FacultyAwake);
         }
-        let Some(seat) = self.store.metaflow(&profile.address).map_err(read_failed)? else {
+        let Some(seat) = self.store.metaflow(&profile.faculty).map_err(read_failed)? else {
             return Ok(());
         };
         let predecessor = match &seat.state {
@@ -352,7 +310,7 @@ impl KnowsRunningPredecessors for RunningNexus {
         for session in std::iter::once(configured).chain(prior) {
             match self.herdr.holds_native_session(session, &node) {
                 Some(false) => {}
-                Some(true) => return Err(StartRejection::AddressAwake),
+                Some(true) => return Err(StartRejection::FacultyAwake),
                 None => {
                     return Err(StartRejection::NativeLaunchRefused(NativeLaunchRefusal {
                         native_launch_stage: NativeLaunchStage::Bind,
@@ -413,7 +371,7 @@ impl StartsWithAuthority for RunningNexus {
         fresh_implicit: bool,
     ) -> Output {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
-        let _authority = self.store.effect_epochs.enter(&profile.address);
+        let _authority = self.store.effect_epochs.enter(&profile.faculty);
         if !matches!(
             self.store.launch_revoked(&profile.launch_request_id.0),
             Ok(false)
@@ -430,9 +388,9 @@ impl StartsWithAuthority for RunningNexus {
                 }
             }
         }
-        let _effect = self.waking.effect(profile.address.clone());
+        let _effect = self.waking.effect(profile.faculty.clone());
         use crate::store::down::DownPhase;
-        match self.store.down(&profile.address) {
+        match self.store.down(&profile.faculty) {
             Ok(None) => {}
             Ok(Some(record)) if matches!(&record.phase, DownPhase::Starting(id) if id == &profile.launch_request_id) =>
                 {}
@@ -441,7 +399,7 @@ impl StartsWithAuthority for RunningNexus {
         }
         match self
             .store
-            .implicit_down_start(&profile.address, &profile.launch_request_id)
+            .implicit_down_start(&profile.faculty, &profile.launch_request_id)
         {
             Ok(implicit) if implicit == fresh_implicit => {}
             Ok(_) => return Output::StartRejected(StartRejection::StartRequired),
@@ -478,12 +436,17 @@ impl StartsWithAuthority for RunningNexus {
             Ok(session) => session,
             Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
         };
-        let harness_arguments = match self.harness_arguments(&profile.address) {
+        let harness_arguments = match self.harness_arguments(&profile.faculty) {
             Ok(arguments) => arguments,
             Err(rejection) => return Output::StartRejected(rejection),
         };
-        profile.model_name = match self.store.configured_model(&profile.address) {
+        profile.model_name = match self.store.configured_model(&profile.faculty) {
             Ok(Some(model)) => signal_flow::ModelName(model),
+            // A faculty the directory does not hold is refused as Launch
+            // refuses it.
+            Err(StoreError::UnknownPermaflow(_)) => {
+                return Output::StartRejected(StartRejection::Undeclared);
+            }
             Ok(None) | Err(_) => {
                 return Output::StartRejected(StartRejection::LaunchPersistenceRefused);
             }
@@ -560,7 +523,7 @@ impl StartsWithAuthority for RunningNexus {
         // unresolved possible effect. Reconciliation owns that old attempt.
         use crate::restarting::ReadsRestartCustody;
         use crate::store::fresh_launch::{ProvesPreNative, TracksFreshLaunches};
-        match self.store.fresh_cohort(&profile.address) {
+        match self.store.fresh_cohort(&profile.faculty) {
             Ok(Some(claim)) if claim.launch_request_id == launch_request_id => {
                 return match existing {
                     Some(attempt)
@@ -571,7 +534,7 @@ impl StartsWithAuthority for RunningNexus {
                     _ => Output::StartRejected(StartRejection::StartRequired),
                 };
             }
-            Ok(Some(_)) => return Output::StartRejected(StartRejection::AddressAwake),
+            Ok(Some(_)) => return Output::StartRejected(StartRejection::FacultyAwake),
             Ok(None) => {}
             Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
         }
@@ -586,7 +549,7 @@ impl StartsWithAuthority for RunningNexus {
             .is_none_or(|attempt| attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved)
         {
             use crate::store::successor::{OwesSuccessors, SuccessionCause};
-            match self.store.successor_intent(&profile.address) {
+            match self.store.successor_intent(&profile.faculty) {
                 Ok(Some(intent))
                     if intent.launch_request_id == launch_request_id
                         && intent.succession_cause == SuccessionCause::Exit =>
@@ -598,21 +561,21 @@ impl StartsWithAuthority for RunningNexus {
             }
             use crate::waking::PermitsAutomaticSuccessors;
             match self
-                .unresolved_restart_at(&profile.address)
+                .unresolved_restart_of(&profile.faculty)
                 .and_then(|restart| {
                     if restart {
                         Ok(true)
                     } else {
-                        self.unresolved_successor(&profile.address, &launch_request_id)
+                        self.unresolved_successor(&profile.faculty, &launch_request_id)
                     }
                 }) {
                 Ok(false) => {}
-                Ok(true) => return Output::StartRejected(StartRejection::AddressAwake),
+                Ok(true) => return Output::StartRejected(StartRejection::FacultyAwake),
                 Err(_) => return Output::StartRejected(StartRejection::LaunchPersistenceRefused),
             }
             match self.store.replacement(&launch_request_id.0) {
                 Ok(Some(replacement)) => {
-                    match self.running_predecessor(&profile.address, &replacement.predecessor.0) {
+                    match self.running_predecessor(&profile.faculty, &replacement.predecessor.0) {
                         Ok(true) => {}
                         Ok(false) => return Output::StartRejected(StartRejection::StartRequired),
                         Err(_) => {
@@ -620,10 +583,10 @@ impl StartsWithAuthority for RunningNexus {
                         }
                     }
                     use crate::waking::ClassifiesSuccessorCause;
-                    match self.store.successor_intent(&profile.address) {
+                    match self.store.successor_intent(&profile.faculty) {
                         Ok(Some(intent)) if intent.launch_request_id == launch_request_id => {
                             if intent.succession_cause.is_automatic_refresh() {
-                                match self.automatic_successor_allowed(&profile.address) {
+                                match self.automatic_successor_allowed(&profile.faculty) {
                                     Ok(true) => {}
                                     Ok(false) => {
                                         return Output::StartRejected(
@@ -683,13 +646,13 @@ impl StartsWithAuthority for RunningNexus {
             permitted
                 && matches!(self.store.start_origin_proven(&launch_request_id), Ok(true))
                 && attempt.launch_attempt_phase == LaunchAttemptPhase::Reserved
-                && !self.permaflow_held(profile.address.clone())
+                && !self.permaflow_held(profile.faculty.clone())
         });
         if let Some(attempt) = existing.filter(|_| !resumable) {
             if attempt.launch_profile != profile {
                 return Output::StartRejected(StartRejection::LaunchRequestConflict);
             }
-            if self.permaflow_held(profile.address.clone()) {
+            if self.permaflow_held(profile.faculty.clone()) {
                 return Output::LaunchPending(attempt);
             }
             if attempt.launch_attempt_phase == LaunchAttemptPhase::PromptObserved {
@@ -790,19 +753,19 @@ impl StartsWithAuthority for RunningNexus {
             }
             return Output::LaunchPending(attempt);
         }
-        let root = match self.launch_root(&profile.address) {
+        let root = match self.launch_root(&profile.faculty) {
             Ok(root) => root,
             Err(rejection) => return Output::StartRejected(rejection),
         };
         let persistence = || Output::StartRejected(StartRejection::LaunchPersistenceRefused);
-        // A hold an ended flow still keeps on this Address is given back
+        // A hold an ended flow still keeps on this faculty is given back
         // first, so the refusal reads what Metaflows reports.
-        match EffectAuthority::while_current(|| self.store.give_back_ended_holds(&profile.address))
+        match EffectAuthority::while_current(|| self.store.give_back_ended_holds(&profile.faculty))
         {
             Some(Ok(given)) => {
                 for flow_id in given {
                     eprintln!(
-                        "flow-nexus: the Address hold of ended flow {flow_id} was given back"
+                        "flow-nexus: the Faculty hold of ended flow {flow_id} was given back"
                     );
                 }
             }
@@ -814,13 +777,13 @@ impl StartsWithAuthority for RunningNexus {
             if EffectAuthority::revoked() {
                 return persistence();
             }
-            self.rest_ended_awake(&profile.address);
+            self.rest_ended_awake(&profile.faculty);
         }
         // A proved-down historical replacement may still own an
         // unresolved native delivery. Do not carry that queue into Start.
         use crate::store::metaflow::SleepsMetaflows;
         use crate::store::restart::RecordsRestarts;
-        if let Ok(Some(metaflow)) = self.store.metaflow(&profile.address)
+        if let Ok(Some(metaflow)) = self.store.metaflow(&profile.faculty)
             && !metaflow.queue.0.is_empty()
         {
             let exact = match &metaflow.state {
@@ -830,13 +793,13 @@ impl StartsWithAuthority for RunningNexus {
             if let Some(id) = exact {
                 match self.store.restart_record(&id.0) {
                     Ok(None) => {}
-                    Ok(Some(_)) => return Output::StartRejected(StartRejection::AddressAwake),
+                    Ok(Some(_)) => return Output::StartRejected(StartRejection::FacultyAwake),
                     Err(_) => return persistence(),
                 }
             }
         }
-        // A seat whose Address it could not take is never launched.
-        match self.store.launch_address_refusal(&profile) {
+        // A seat whose faculty it could not take is never launched.
+        match self.store.launch_faculty_refusal(&profile) {
             Ok(None) => {}
             Ok(Some(rejection)) => return Output::StartRejected(rejection),
             Err(_) => return persistence(),
@@ -849,7 +812,7 @@ impl StartsWithAuthority for RunningNexus {
             composed_launch: launch.clone(),
             origin: origin.clone(),
         };
-        if self.permaflow_held(launch.launch_profile.address.clone()) {
+        if self.permaflow_held(launch.launch_profile.faculty.clone()) {
             return match self.park_with_order(reservation, order) {
                 Outcome::Reserved(Reserved_Data {
                     launch_attempt_reservation:
@@ -958,17 +921,27 @@ impl StartsWithAuthority for RunningNexus {
                 return self.refuse_codex_launch(&launch_request_id.0, &model, rejection);
             }
             self.close_launch_responder(&launch_request_id.0);
-            self.abandon_refused_launch(
+            let teardown = self.abandon_refused_launch(
                 &launch_request_id.0,
                 &harness_kind,
                 reserved.as_ref().map(|value| value.0.as_str()),
             );
             // Close may refuse and leave Ack's unconfirmed successor
-            // holding the Address. Settle the handback under dispatch
+            // holding the faculty. Settle the handback under dispatch
             // before dropping this invocation's exact admission lease.
             // No dispatch turn was held over native Close or Release.
             if replacing {
-                return self.settle(&launch_request_id.0, Output::StartRejected(rejection));
+                let settled = self.settle(&launch_request_id.0, Output::StartRejected(rejection));
+                // A refused unbound Claude launch whose pane this refusal
+                // took down returns its reservation now, once its harness is
+                // shown gone too, so the Refresh that ordered it can retire
+                // its successor intent at once.
+                if teardown == LaunchTeardown::TakenDown
+                    && let Ok(Some(attempt)) = self.store.launch_attempt(&launch_request_id.0)
+                {
+                    self.release_refused_claude_launch(&attempt);
+                }
+                return settled;
             }
             return Output::StartRejected(rejection);
         }
@@ -1039,7 +1012,7 @@ impl LaunchesFlows for RunningNexus {
         let pane_recorded = EffectAuthority::while_current(|| {
             if self
                 .store
-                .pane_assigned_elsewhere(&launch.launch_profile.address, &route)?
+                .pane_assigned_elsewhere(&launch.launch_profile.faculty, &route)?
             {
                 return Ok(None);
             }
@@ -1083,7 +1056,7 @@ impl LaunchesFlows for RunningNexus {
                 let replaced = derived.replaced_record();
                 use crate::generated::starter::NamesLaunchedRoute;
                 return Some(Output::ReapPending(signal_flow::ReapPending {
-                    address: derived.attempt.launch_profile.address.clone(),
+                    faculty: derived.attempt.launch_profile.faculty.clone(),
                     predecessor: signal_flow::Predecessor(replaced.flow_id.clone()),
                     launched: self.store.launched(&replaced.launched_record),
                     reap_standing: signal_flow::ReapStanding::Unrecorded,
@@ -1143,10 +1116,10 @@ impl LaunchesFlows for RunningNexus {
                 }
                 None => {
                     use crate::reaping::HandsOverGenerations;
-                    let address = match self.store.launch_attempt(launch_request_id) {
-                        Ok(Some(attempt)) => attempt.launch_profile.address,
+                    let faculty = match self.store.launch_attempt(launch_request_id) {
+                        Ok(Some(attempt)) => attempt.launch_profile.faculty,
                         _ => {
-                            // No attempt names the Address: nothing to hand
+                            // No attempt names the faculty: nothing to hand
                             // over, and the flow did start.
                             let _ = self.perform(Self::settled_as(
                                 launch_request_id,
@@ -1155,7 +1128,7 @@ impl LaunchesFlows for RunningNexus {
                             return Output::Started(started);
                         }
                     };
-                    self.settle_fresh(launch_request_id, &address, &started)
+                    self.settle_fresh(launch_request_id, &faculty, &started)
                 }
             },
             Output::StartRejected(rejection)
@@ -1212,7 +1185,7 @@ impl LaunchesFlows for RunningNexus {
         origin: Origin,
         order: Option<&OrderedReplacement>,
     ) -> Output {
-        let _authority = self.store.effect_epochs.enter(&profile.address);
+        let _authority = self.store.effect_epochs.enter(&profile.faculty);
         if !matches!(
             self.store.launch_revoked(&profile.launch_request_id.0),
             Ok(false)
@@ -1229,8 +1202,13 @@ impl LaunchesFlows for RunningNexus {
                 ));
             }
         };
-        profile.model_name = match self.store.configured_model(&profile.address) {
+        profile.model_name = match self.store.configured_model(&profile.faculty) {
             Ok(Some(model)) => signal_flow::ModelName(model),
+            Err(StoreError::UnknownPermaflow(_)) => {
+                return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
+                    StartRejection::Undeclared,
+                ));
+            }
             Ok(None) | Err(_) => {
                 return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
                     StartRejection::LaunchPersistenceRefused,
@@ -1322,16 +1300,16 @@ impl LaunchesFlows for RunningNexus {
         }
         // A fresh or merely Reserved replacement needs its predecessor
         // still receiving. Past native intent, Start can only observe the
-        // exact attempt already recorded; the address may already be held
+        // exact attempt already recorded; the faculty may already be held
         // by its pending successor.
         if !native_intent_recorded {
-            match self.running_predecessor(&profile.address, &predecessor.0) {
+            match self.running_predecessor(&profile.faculty, &predecessor.0) {
                 Ok(true) => {}
                 Ok(false) => return refused(ReplaceRejection::PredecessorStopped),
                 Err(_) => return persistence(),
             }
         }
-        if let Err(rejection) = self.launch_root(&profile.address) {
+        if let Err(rejection) = self.launch_root(&profile.faculty) {
             return refused(ReplaceRejection::LaunchRefused(rejection));
         }
         if self.perform(Operation::Record(Record_Data::Replacing(Replacement {
@@ -1382,12 +1360,12 @@ impl LaunchesFlows for RunningNexus {
 
 pub(crate) trait LaunchesImplicitDownStarts {
     fn start_fresh_implicit(&self, profile: LaunchProfile, origin: Origin) -> Output;
-    /// Resume only the exact implicit Start. The caller has address
+    /// Resume only the exact implicit Start. The caller has the faculty's
     /// admission, but not dispatch; the effect lease covers evidence and
     /// the native action it authorizes.
     fn recover_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &signal_flow::LaunchRequestId,
     ) -> Output;
 }
@@ -1399,16 +1377,16 @@ impl LaunchesImplicitDownStarts for RunningNexus {
 
     fn recover_implicit_down_start(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &signal_flow::LaunchRequestId,
     ) -> Output {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
-        let _authority = self.store.effect_epochs.enter(address);
-        let _effect = self.waking.effect(address.clone());
+        let _authority = self.store.effect_epochs.enter(faculty);
+        let _effect = self.waking.effect(faculty.clone());
         let refused = || Output::StartRejected(StartRejection::StartRequired);
         let unreadable = || Output::StartRejected(StartRejection::LaunchPersistenceRefused);
-        match self.store.implicit_down_start(address, request) {
-            Ok(true) if !self.held() && !self.permaflow_held(address.clone()) => {}
+        match self.store.implicit_down_start(faculty, request) {
+            Ok(true) if !self.held() && !self.permaflow_held(faculty.clone()) => {}
             Ok(_) => return refused(),
             Err(_) => return unreadable(),
         }
@@ -1419,7 +1397,7 @@ impl LaunchesImplicitDownStarts for RunningNexus {
             Ok(Some(attempt))
                 if attempt.launch_request_id == *request
                     && attempt.launch_profile.launch_request_id == *request
-                    && attempt.launch_profile.address == *address
+                    && attempt.launch_profile.faculty == *faculty
                     && attempt.launch_profile.flow_id_option.is_none() =>
             {
                 attempt
@@ -1462,7 +1440,7 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
         use crate::herdr::RecordedLaunchPanePresence;
         use crate::store::fresh_launch::TracksFreshLaunches;
         let request = &attempt.launch_request_id;
-        let address = &attempt.launch_profile.address;
+        let faculty = &attempt.launch_profile.faculty;
         if !matches!(self.store.launch_revoked(&request.0), Ok(false)) {
             return Output::StartRejected(StartRejection::StartRequired);
         }
@@ -1478,7 +1456,7 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
             Ok(None) => {}
             Err(_) => return keep("outcome unreadable"),
         }
-        if !matches!(self.store.fresh_cohort(address), Ok(None))
+        if !matches!(self.store.fresh_cohort(faculty), Ok(None))
             || !matches!(self.store.native_absence(request), Ok(None))
             || !matches!(self.store.launch_no_pane(request), Ok(None))
         {
@@ -1610,10 +1588,10 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
         {
             return keep("pre-Spawn custody is inconsistent");
         }
-        let Ok(root) = self.launch_root(address) else {
+        let Ok(root) = self.launch_root(faculty) else {
             return keep("launch root unreadable");
         };
-        let Ok(harness_arguments) = self.harness_arguments(address) else {
+        let Ok(harness_arguments) = self.harness_arguments(faculty) else {
             return keep("harness arguments unreadable");
         };
         if presence == RecordedLaunchPanePresence::Absent {
@@ -1634,7 +1612,7 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
                 || !matches!(
                     EffectAuthority::while_current(|| self
                         .store
-                        .pane_assigned_elsewhere(address, &new.route())
+                        .pane_assigned_elsewhere(faculty, &new.route())
                         .and_then(|taken| {
                             if taken {
                                 Ok(false)
@@ -1782,7 +1760,7 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
         }
         let caller = signal_flow::CallerIdentity {
             flow_id: binding.flow_id.clone(),
-            aspect: launch.launch_profile.address.aspect.clone(),
+            faculty: launch.launch_profile.faculty.clone(),
             model_name: launch.launch_profile.model_name.clone(),
         };
         let registered = match self.perform(Operation::Register(Register_Data {
@@ -1807,14 +1785,14 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
             native_session_id: signal_flow::NativeSessionId(registered.session_id.0.clone()),
             herdr_pane_binding: binding.herdr_pane_binding.clone(),
         };
-        // The acknowledgement takes the seat's Address in the same write, so
-        // the seat is identified before its first prompt; an Address taken
+        // The acknowledgement takes the seat's faculty in the same write, so
+        // the seat is identified before its first prompt; a faculty taken
         // meanwhile refuses it.
         if self.perform(Operation::Record(Record_Data::Acknowledgement(
             acknowledgement.clone(),
         ))) != Outcome::Recorded
         {
-            return match self.store.launch_address_refusal(&launch.launch_profile) {
+            return match self.store.launch_faculty_refusal(&launch.launch_profile) {
                 Ok(Some(rejection)) => Output::StartRejected(rejection),
                 _ => persistence(),
             };
@@ -1895,7 +1873,7 @@ impl RecoversImplicitLaunchAttempt for RunningNexus {
 }
 
 /// After an acknowledged transport, observe only. The pending launch keeps
-/// its address and pane if the place's wait ends without a native receipt.
+/// its faculty and pane if the place's wait ends without a native receipt.
 trait AwaitsNativePromptReceipt {
     fn await_native_prompt_receipt(&self, intent: signal_flow::PromptDeliveryIntent) -> Output;
 }
@@ -1991,7 +1969,7 @@ impl AwaitsNativePromptReceipt for RunningNexus {
 /// pane step takes down its pane and any flow it registered, closing only a
 /// pane proven its own, and is Done only once nothing of it is left
 /// running. A step not Done is taken again at the next start, the launch
-/// already settled. A launch past its acknowledgement holds its Address and
+/// already settled. A launch past its acknowledgement holds its faculty and
 /// is served by the Nexus's responders; a settled one with no unfinished
 /// cleanup is left alone. No launch is granted send authority here, and the
 /// queue of a target a recorded call reached is left as it is: its wake is
@@ -2042,7 +2020,7 @@ trait ReconcilesPreIntentClaims {
         attempt: &LaunchAttempt,
         refusal: Option<StartRejection>,
     ) -> Option<Output>;
-    fn resume_pre_intent_claims(&self, address: &Address) -> bool;
+    fn resume_pre_intent_claims(&self, faculty: &Faculty) -> bool;
 }
 
 impl ReconcilesPreIntentClaims for RunningNexus {
@@ -2106,7 +2084,7 @@ impl ReconcilesPreIntentClaims for RunningNexus {
     ) -> Option<Output> {
         use crate::generated::overriding::HeedsOverrides;
         let request = &attempt.launch_request_id;
-        let address = &attempt.launch_profile.address;
+        let faculty = &attempt.launch_profile.faculty;
         let pending = || Some(Output::LaunchPending(attempt.clone()));
         let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         if !self.launch_effect_pending(&request.0) {
@@ -2120,7 +2098,7 @@ impl ReconcilesPreIntentClaims for RunningNexus {
             (Ok(claim), Ok(owner)) => (claim, owner),
             _ => return pending(),
         };
-        if (refusal.is_none() && (self.held() || self.permaflow_held(address.clone())))
+        if (refusal.is_none() && (self.held() || self.permaflow_held(faculty.clone())))
             || !matches!(self.pre_intent_no_open(attempt), Ok(true))
         {
             return pending();
@@ -2169,7 +2147,7 @@ impl ReconcilesPreIntentClaims for RunningNexus {
             Ok(claim) => claim,
             Err(_) => return pending(),
         };
-        if self.held() || self.permaflow_held(address.clone()) {
+        if self.held() || self.permaflow_held(faculty.clone()) {
             return pending();
         }
         drop(turn);
@@ -2206,29 +2184,29 @@ impl ReconcilesPreIntentClaims for RunningNexus {
         {
             return pending();
         }
-        let _ = self.store.release_down_start(address, request);
+        let _ = self.store.release_down_start(faculty, request);
         Some(response)
     }
 
-    fn resume_pre_intent_claims(&self, address: &Address) -> bool {
+    fn resume_pre_intent_claims(&self, faculty: &Faculty) -> bool {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
         let Ok(requests) = self.store.launch_claim_requests() else {
             return false;
         };
         for request in requests {
             let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            if self.held() || self.permaflow_held(address.clone()) {
+            if self.held() || self.permaflow_held(faculty.clone()) {
                 return false;
             }
             let Ok(Some(attempt)) = self.store.launch_attempt(&request.0) else {
                 continue;
             };
-            if attempt.launch_profile.address != *address
+            if attempt.launch_profile.faculty != *faculty
                 || attempt.launch_attempt_phase != LaunchAttemptPhase::Reserved
             {
                 continue;
             }
-            match self.store.implicit_down_start(address, &request) {
+            match self.store.implicit_down_start(faculty, &request) {
                 Ok(false) => {}
                 Ok(true) if matches!(self.store.launch_outcome(&request.0), Ok(Some(_))) => {}
                 // An unsettled implicit Start with no recorded pane must
@@ -2238,11 +2216,11 @@ impl ReconcilesPreIntentClaims for RunningNexus {
             let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
                 continue;
             };
-            let _authority = self.store.effect_epochs.enter(address);
+            let _authority = self.store.effect_epochs.enter(faculty);
             if !self.launch_effect_pending(&request.0) {
                 continue;
             }
-            let _effect = self.waking.effect(address.clone());
+            let _effect = self.waking.effect(faculty.clone());
             drop(turn);
             self.reconcile_pre_intent(&attempt, None);
         }
@@ -2257,7 +2235,7 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
             return;
         }
         self.recover_implicit_down_starts();
-        let addresses = self
+        let faculties = self
             .store
             .opened_threads()
             .unwrap_or_default()
@@ -2279,10 +2257,10 @@ impl ReconcilesInterruptedLaunches for RunningNexus {
             )
             .chain(self.store.launch_claim_requests().unwrap_or_default())
             .filter_map(|request| self.store.launch_attempt(&request.0).ok().flatten())
-            .map(|attempt| attempt.launch_profile.address)
+            .map(|attempt| attempt.launch_profile.faculty)
             .collect::<std::collections::HashSet<_>>();
-        for address in addresses {
-            self.resume_permaflow_cleanup(address);
+        for faculty in faculties {
+            self.resume_permaflow_cleanup(faculty);
         }
     }
 }
@@ -2598,7 +2576,7 @@ trait CleansAbsentNativeLaunches {
     ) -> Output;
     fn settle_absent_native_after_pane(&self, plan: &NativeAbsenceRecord) -> Output;
     fn clean_absent_native_pane(&self, plan: &NativeAbsenceRecord);
-    fn resume_absent_native_cleanup(&self, address: &Address) -> bool;
+    fn resume_absent_native_cleanup(&self, faculty: &Faculty) -> bool;
 }
 
 impl CleansAbsentNativeLaunches for RunningNexus {
@@ -2677,7 +2655,7 @@ impl CleansAbsentNativeLaunches for RunningNexus {
         }
     }
 
-    fn resume_absent_native_cleanup(&self, address: &Address) -> bool {
+    fn resume_absent_native_cleanup(&self, faculty: &Faculty) -> bool {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
         let plans = match self.store.native_absences() {
             Ok(plans) => plans,
@@ -2685,14 +2663,14 @@ impl CleansAbsentNativeLaunches for RunningNexus {
         };
         for candidate in plans {
             let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            if self.held() || self.permaflow_held(address.clone()) {
+            if self.held() || self.permaflow_held(faculty.clone()) {
                 return false;
             }
             let request = &candidate.request;
             let Ok(Some(attempt)) = self.store.launch_attempt(&request.0) else {
                 continue;
             };
-            if attempt.launch_profile.address != *address {
+            if attempt.launch_profile.faculty != *faculty {
                 continue;
             }
             let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
@@ -2701,33 +2679,45 @@ impl CleansAbsentNativeLaunches for RunningNexus {
             let Ok(Some(plan)) = self.store.native_absence(request) else {
                 continue;
             };
-            let _authority = self.store.effect_epochs.enter(address);
+            let _authority = self.store.effect_epochs.enter(faculty);
             if !self.launch_effect_pending(&request.0) {
                 continue;
             }
-            let _effect = self.waking.effect(address.clone());
+            let _effect = self.waking.effect(faculty.clone());
             drop(turn);
             self.settle_absent_native_after_pane(&plan);
             if matches!(self.store.reservation_clear(request), Ok(true)) {
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = self.store.release_down_start(address, request);
+                let _ = self.store.release_down_start(faculty, request);
             }
         }
         true
     }
 }
 
-trait SettlesRefusedClaudeLaunches {
+pub(crate) trait SettlesRefusedClaudeLaunches {
     /// Lifts the fence of a refused Claude launch whose recorded pane Herdr's
-    /// own snapshot shows gone. Any other presence keeps the fence.
-    fn resume_refused_claude_launches(&self, address: &Address) -> bool;
+    /// own snapshot shows gone, or lies in a Herdr session other than the
+    /// configured one, and whose reserved session Claude's own registry shows
+    /// no live process of. Anything else keeps the fence.
+    fn resume_refused_claude_launches(&self, faculty: &Faculty) -> bool;
     /// The caller holds exact launch-effect ownership, not dispatch. A Bare
-    /// pane is closed first; the pane custody is then orphaned.
+    /// pane is closed first; the pane custody is then orphaned, once no live
+    /// process runs the launch's reserved session: a harness can outlive its
+    /// pane. A pane in another Herdr session than the configured one is out
+    /// of reach: Herdr is not read for it, and the registry alone settles it.
     fn refused_claude_pane_gone(&self, attempt: &LaunchAttempt) -> bool;
+    /// Returns the reservation of a refused Claude launch whose pane and
+    /// harness are shown gone: true once it is clear. The caller holds exact
+    /// launch-effect ownership, not dispatch.
+    fn release_refused_claude_launch(&self, attempt: &LaunchAttempt) -> bool;
+    /// Whether Claude's own session registry shows no live process of the
+    /// session the launch reserved. Unreadable evidence proves nothing.
+    fn reserved_claude_session_ended(&self, request: &signal_flow::LaunchRequestId) -> bool;
 }
 
 impl SettlesRefusedClaudeLaunches for RunningNexus {
-    fn resume_refused_claude_launches(&self, address: &Address) -> bool {
+    fn resume_refused_claude_launches(&self, faculty: &Faculty) -> bool {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
         use crate::store::down::ReadsRefusedClaudePanes;
         let Ok(requests) = self.store.launch_claim_requests() else {
@@ -2735,13 +2725,13 @@ impl SettlesRefusedClaudeLaunches for RunningNexus {
         };
         for request in requests {
             let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            if self.held() || self.permaflow_held(address.clone()) {
+            if self.held() || self.permaflow_held(faculty.clone()) {
                 return false;
             }
             let Ok(Some(attempt)) = self.store.launch_attempt(&request.0) else {
                 continue;
             };
-            if attempt.launch_profile.address != *address
+            if attempt.launch_profile.faculty != *faculty
                 || !matches!(self.store.refused_claude_pane(&request), Ok(Some(_)))
             {
                 continue;
@@ -2749,25 +2739,48 @@ impl SettlesRefusedClaudeLaunches for RunningNexus {
             let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
                 continue;
             };
-            let _authority = self.store.effect_epochs.enter(address);
+            let _authority = self.store.effect_epochs.enter(faculty);
             if !self.launch_effect_pending(&request.0) {
                 continue;
             }
-            let _effect = self.waking.effect(address.clone());
+            let _effect = self.waking.effect(faculty.clone());
             drop(turn);
-            // Only Herdr's own snapshot of the recorded pane lifts the fence.
-            if !self.refused_claude_pane_gone(&attempt) {
-                continue;
-            }
-            if self.release_launch_reservation(&request).is_err()
-                || !matches!(self.store.reservation_clear(&request), Ok(true))
-            {
+            if !self.release_refused_claude_launch(&attempt) {
                 continue;
             }
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = self.store.release_down_start(address, &request);
+            let _ = self.store.release_down_start(faculty, &request);
         }
         true
+    }
+
+    fn release_refused_claude_launch(&self, attempt: &LaunchAttempt) -> bool {
+        let request = &attempt.launch_request_id;
+        // Only Herdr's own snapshot of a recorded pane in the configured
+        // session, and Claude's own registry of its sessions, lift the fence;
+        // for a pane out of reach, the registry alone.
+        self.refused_claude_pane_gone(attempt)
+            && self.release_launch_reservation(request).is_ok()
+            && matches!(self.store.reservation_clear(request), Ok(true))
+    }
+
+    fn reserved_claude_session_ended(&self, request: &signal_flow::LaunchRequestId) -> bool {
+        use crate::claude::ReadsClaudeSessions;
+        use crate::store::launch_reservation_owner::{
+            KeepsLaunchReservationOwners, TracksLaunchClaims,
+        };
+        // The session the reserved FlowId claims, as the claim recorded it:
+        // it outlives the claim marker once the reservation is returned.
+        let session = match self.store.launch_claim(request) {
+            Ok(Some(claim)) => claim.native_session_id,
+            Ok(None) => match self.store.reservation_for_launch(request) {
+                Ok(Some(owner)) => owner.native_session_id,
+                Ok(None) | Err(_) => return false,
+            },
+            Err(_) => return false,
+        };
+        !session.0.is_empty()
+            && self.herdr.claude_sessions.session_process(&session.0) == Some(None)
     }
 
     fn refused_claude_pane_gone(&self, attempt: &LaunchAttempt) -> bool {
@@ -2784,29 +2797,40 @@ impl SettlesRefusedClaudeLaunches for RunningNexus {
             {
                 return false;
             }
-            let route = HerdrRoute {
-                herdr_session_name: pane.herdr_session_name.clone(),
-                herdr_agent_name: pane.herdr_agent_name.clone(),
-                herdr_pane_id: pane.herdr_pane_id.clone(),
-                herdr_terminal_id: pane.herdr_terminal_id.clone(),
-            };
-            match self
-                .herdr
-                .recorded_launch_pane_presence(pane, &HarnessKind::Claude)
-            {
-                RecordedLaunchPanePresence::Absent => {}
-                RecordedLaunchPanePresence::Bare => {
-                    let Some(_lease) = self.pane_leases.try_hold(&route) else {
-                        return false;
-                    };
-                    if !self.herdr.close_bare_launch_pane(&route) {
+            // Herdr is run on the configured session alone. A pane recorded
+            // in another session is out of reach: as Restart does with a
+            // seat there, nothing of it is read, closed or waited for, and
+            // Claude's own registry below is the whole proof.
+            if !self.out_of_reach(&pane.herdr_session_name) {
+                let route = HerdrRoute {
+                    herdr_session_name: pane.herdr_session_name.clone(),
+                    herdr_agent_name: pane.herdr_agent_name.clone(),
+                    herdr_pane_id: pane.herdr_pane_id.clone(),
+                    herdr_terminal_id: pane.herdr_terminal_id.clone(),
+                };
+                match self
+                    .herdr
+                    .recorded_launch_pane_presence(pane, &HarnessKind::Claude)
+                {
+                    RecordedLaunchPanePresence::Absent => {}
+                    RecordedLaunchPanePresence::Bare => {
+                        let Some(_lease) = self.pane_leases.try_hold(&route) else {
+                            return false;
+                        };
+                        if !self.herdr.close_bare_launch_pane(&route) {
+                            return false;
+                        }
+                    }
+                    RecordedLaunchPanePresence::Present | RecordedLaunchPanePresence::Unknown => {
                         return false;
                     }
                 }
-                RecordedLaunchPanePresence::Present | RecordedLaunchPanePresence::Unknown => {
-                    return false;
-                }
             }
+        }
+        // A harness can outlive its pane: an orphaned pane, too, waits for
+        // Claude's own registry to show its session's process gone.
+        if !self.reserved_claude_session_ended(request) {
+            return false;
         }
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
         self.launch_effect_pending(&request.0)
@@ -2821,7 +2845,7 @@ trait SettlesLaunchesWithoutPanes {
         proof: NoPaneEvidence,
         rejection: StartRejection,
     ) -> Output;
-    fn resume_launches_without_panes(&self, address: &Address) -> bool;
+    fn resume_launches_without_panes(&self, faculty: &Faculty) -> bool;
 }
 
 impl SettlesLaunchesWithoutPanes for RunningNexus {
@@ -2853,21 +2877,21 @@ impl SettlesLaunchesWithoutPanes for RunningNexus {
         response
     }
 
-    fn resume_launches_without_panes(&self, address: &Address) -> bool {
+    fn resume_launches_without_panes(&self, faculty: &Faculty) -> bool {
         use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
         let Ok(plans) = self.store.launches_without_panes() else {
             return false;
         };
         for candidate in plans {
             let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            if self.held() || self.permaflow_held(address.clone()) {
+            if self.held() || self.permaflow_held(faculty.clone()) {
                 return false;
             }
             let request = &candidate.request;
             let Ok(Some(attempt)) = self.store.launch_attempt(&request.0) else {
                 continue;
             };
-            if attempt.launch_profile.address != *address {
+            if attempt.launch_profile.faculty != *faculty {
                 continue;
             }
             let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
@@ -2876,11 +2900,11 @@ impl SettlesLaunchesWithoutPanes for RunningNexus {
             if !matches!(self.store.launch_no_pane(request), Ok(Some(plan)) if plan == candidate) {
                 continue;
             }
-            let _authority = self.store.effect_epochs.enter(address);
+            let _authority = self.store.effect_epochs.enter(faculty);
             if !self.launch_effect_pending(&request.0) {
                 continue;
             }
-            let _effect = self.waking.effect(address.clone());
+            let _effect = self.waking.effect(faculty.clone());
             self.settle_guarded(
                 &request.0,
                 Output::StartRejected(candidate.rejection),
@@ -2889,7 +2913,7 @@ impl SettlesLaunchesWithoutPanes for RunningNexus {
             drop(turn);
             if self.release_proven_launch_reservation(request) {
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = self.store.release_down_start(address, request);
+                let _ = self.store.release_down_start(faculty, request);
             }
         }
         true
@@ -3197,7 +3221,7 @@ impl DescribesLaunchInspection for LaunchInspectionRecords {
     fn launch_inspection(self, store: &crate::store::FlowStore) -> LaunchInspection {
         let launch_status_outcome_option = self
             .launch_outcome_option
-            .map(|outcome| outcome.status_outcome(store));
+            .and_then(|outcome| outcome.status_outcome(store));
         LaunchInspection {
             launch_attempt: self.launch_attempt,
             launch_status_outcome_option,
@@ -3252,8 +3276,8 @@ impl ResumesReplacement for RunningNexus {
                     native_launch_failure: NativeLaunchFailure::SessionUnrecorded,
                 }))
             }
-            Outcome::Failed(Failed_Data::AddressAwake) => {
-                Output::StartRejected(StartRejection::AddressAwake)
+            Outcome::Failed(Failed_Data::FacultyAwake) => {
+                Output::StartRejected(StartRejection::FacultyAwake)
             }
             _ => Output::StartRejected(StartRejection::LaunchPersistenceRefused),
         }
@@ -3308,28 +3332,31 @@ impl ObservesLaunch for RunningNexus {
 }
 
 impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
-    fn resume_held_launches<N: crate::generated::overriding::Addressed>(&self, input: N) -> bool {
+    fn resume_held_launches<N: crate::generated::overriding::NamesFaculty>(
+        &self,
+        input: N,
+    ) -> bool {
         use crate::generated::overriding::{HeedsOverrides, ParksHeldLaunches};
         use crate::registering::ObservesForeignRegistration;
-        let address = input.address();
+        let faculty = input.faculty();
         let mut turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if self.held() || self.permaflow_held(address.clone()) {
+        if self.held() || self.permaflow_held(faculty.clone()) {
             return false;
         }
         let Ok(markers) = self.store.held_launches() else {
             return false;
         };
         for marker in markers {
-            if self.held() || self.permaflow_held(address.clone()) {
+            if self.held() || self.permaflow_held(faculty.clone()) {
                 break;
             }
             let Ok(Some(attempt)) = self.store.launch_attempt(&marker.launch_request_id.0) else {
                 continue;
             };
-            if attempt.launch_profile.address != address {
+            if attempt.launch_profile.faculty != faculty {
                 continue;
             }
             match self.store.launch_outcome(&marker.launch_request_id.0) {
@@ -3367,7 +3394,7 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
             };
             if order.as_ref().is_some_and(|order| {
                 !matches!(
-                    self.running_predecessor(&order.address, &order.predecessor.0),
+                    self.running_predecessor(&order.faculty, &order.predecessor.0),
                     Ok(true)
                 )
             }) {
@@ -3376,8 +3403,8 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
                 continue;
             }
             // Settled outcomes above remain readable; do not begin
-            // unstarted native work once this address is held elsewhere.
-            if !matches!(self.observes_foreign_registration(&address), Ok(false)) {
+            // unstarted native work once this faculty is held elsewhere.
+            if !matches!(self.observes_foreign_registration(&faculty), Ok(false)) {
                 return false;
             }
             drop(turn);
@@ -3395,7 +3422,7 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
                 let _ = self.settle_guarded(&marker.launch_request_id.0, response, &turn);
             }
             use crate::store::fresh_launch::TracksFreshLaunches;
-            if let Ok(Some(claim)) = self.store.fresh_cohort(&address)
+            if let Ok(Some(claim)) = self.store.fresh_cohort(&faculty)
                 && claim.launch_request_id == marker.launch_request_id
                 && let Some(_reconciliation) =
                     self.launch_calls.try_effect(&claim.launch_request_id.0)
@@ -3409,19 +3436,19 @@ impl crate::generated::overriding::ResumesHeldLaunches for RunningNexus {
 }
 
 impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
-    fn resume_permaflow_cleanup<N: crate::generated::overriding::Addressed>(
+    fn resume_permaflow_cleanup<N: crate::generated::overriding::NamesFaculty>(
         &self,
         input: N,
     ) -> bool {
         use crate::generated::overriding::{HeedsOverrides, RecognizesInterruptedLaunches};
-        let address = input.address();
-        if self.held() || self.permaflow_held(address.clone()) {
+        let faculty = input.faculty();
+        if self.held() || self.permaflow_held(faculty.clone()) {
             return false;
         }
-        if !self.resume_pre_intent_claims(&address)
-            || !self.resume_launches_without_panes(&address)
-            || !self.resume_absent_native_cleanup(&address)
-            || !self.resume_refused_claude_launches(&address)
+        if !self.resume_pre_intent_claims(&faculty)
+            || !self.resume_launches_without_panes(&faculty)
+            || !self.resume_absent_native_cleanup(&faculty)
+            || !self.resume_refused_claude_launches(&faculty)
         {
             return false;
         }
@@ -3434,7 +3461,7 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
         };
         for opened in opened {
             let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            if self.held() || self.permaflow_held(address.clone()) {
+            if self.held() || self.permaflow_held(faculty.clone()) {
                 return false;
             }
             let launch_request_id = opened.launch_request_id.0;
@@ -3447,16 +3474,16 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
             let Ok(Some(attempt)) = self.store.launch_attempt(&launch_request_id) else {
                 continue;
             };
-            if attempt.launch_profile.address != address {
+            if attempt.launch_profile.faculty != faculty {
                 continue;
             }
             use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
-            let _authority = self.store.effect_epochs.enter(&address);
+            let _authority = self.store.effect_epochs.enter(&faculty);
             if !self.launch_effect_pending(&launch_request_id) {
                 continue;
             }
-            let _effect = self.waking.effect(attempt.launch_profile.address.clone());
-            if self.permaflow_held(attempt.launch_profile.address.clone()) {
+            let _effect = self.waking.effect(attempt.launch_profile.faculty.clone());
+            if self.permaflow_held(attempt.launch_profile.faculty.clone()) {
                 continue;
             }
             let outcome = match self.store.launch_outcome(&launch_request_id) {
@@ -3480,7 +3507,7 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
                 // not turn a possible adoption into historical cleanup.
                 if !matches!(
                     self.store
-                        .implicit_down_start(&address, &attempt.launch_request_id),
+                        .implicit_down_start(&faculty, &attempt.launch_request_id),
                     Ok(false)
                 ) {
                     continue;
@@ -3546,7 +3573,7 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
             {
                 let _ = self
                     .store
-                    .release_down_start(&address, &attempt.launch_request_id);
+                    .release_down_start(&faculty, &attempt.launch_request_id);
             }
         }
         true

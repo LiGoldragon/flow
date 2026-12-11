@@ -100,7 +100,7 @@ impl PinsCodexLaunches for FlowStore {
         }
         let configuration = self.runtime_configuration()?;
         let endpoints = CodexEndpoints::from(&configuration);
-        let wanted = self.next_codex_server(&launch.launch_profile.address)?;
+        let wanted = self.next_codex_server(&launch.launch_profile.faculty)?;
         // A model no server lists, with no server chosen, stays unpinned and
         // is placed by its model as before. A chosen server that does not
         // list the model, or a model both list with none chosen, refuses

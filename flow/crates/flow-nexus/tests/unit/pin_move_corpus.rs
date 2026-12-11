@@ -5,22 +5,31 @@
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
-// archived-0.96.txt and datom-0.96.txt at the pins the source stands at,
-// archived-0.93.txt and datom-0.93.txt, which are kept as the record of 0.93
-// (extended with the entries 0.94, 0.95 and 0.97 added, and the same bytes and text
-// at the faculty names of 0.95), and archived-0.92.txt and datom-0.92.txt,
-// which are kept as the record of 0.92. A move that changes an entry that is
-// already recorded keeps the record before it and adds the goldens of the
-// format it makes. The tests name every entry whose bytes or text differ
-// between two records, and declare them; every row of a family a move upgrades
-// is also read as its frozen record, upgraded and archived, and compared with
-// the golden of the format after it. The entries the corpus gained after the
-// record of 0.92 was made are recorded in archived-0.92-added.txt from the
-// frozen 0.92 types.
+// archived-0.98.txt and datom-0.98.txt at the pins the source stands at;
+// archived-0.96.txt and datom-0.96.txt, kept as the record of 0.96 and 0.97
+// (extended with the entry 0.97 added); archived-0.93.txt and datom-0.93.txt,
+// kept as the record of 0.93 (extended with the entries 0.94, 0.95 and 0.97
+// added, and the same bytes and text at the faculty names of 0.95); and
+// archived-0.92.txt and datom-0.92.txt, kept as the record of 0.92, with
+// archived-0.92-added.txt, the 0.92 bytes of the entries the corpus gained
+// after that record was made. A move that changes an entry that is already
+// recorded keeps the record before it and adds the goldens of the format it
+// makes. The tests name every entry whose bytes or text differ between two
+// records, and declare them; every row of a family a move upgrades is also
+// read as its frozen record, upgraded and archived, and compared with the
+// golden of the format after it.
 //
-// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.96 goldens and the added 0.92
-// bytes; without it the test compares every entry and fails naming every one
-// that differs.
+// At 0.98 a faculty's name stands wherever a row held an Address. Each entry
+// keeps the name it had in the record of 0.96, so it draws the words it drew
+// there, and draws an Address's three words where it held one: the faculty
+// that stands there is the one the corpus's directory names for that
+// Address, and so the row the upgrade makes of the record's row. 0.98 also
+// tracks no request: a Task draws the minutes it drew and drops them, a
+// request id keeps its binding and drops its state, and the rows of the
+// families that tracked requests are gone, as the upgrade drops them.
+//
+// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.98 goldens; without it the test
+// compares every entry and fails naming every one that differs.
 //
 // The module stands inside the store (see memory_bytes.rs), so the records
 // whose fields only the store sees are built from here too.
@@ -38,9 +47,15 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The goldens of the pins this source stands at: flow-nexus 0.96.
-const GOLDEN_ARCHIVED: &str = "archived-0.96.txt";
-const GOLDEN_DATOM: &str = "datom-0.96.txt";
+/// The goldens of the pins this source stands at: flow-nexus 0.98.
+const GOLDEN_ARCHIVED: &str = "archived-0.98.txt";
+const GOLDEN_DATOM: &str = "datom-0.98.txt";
+/// The record of 0.96, kept as it was written at the pins of 0.96 and
+/// extended at 0.97 with the entry that format added: what the source
+/// archived and printed at 0.96 and 0.97, a faculty's name an Address of
+/// three fields wherever a row named one.
+const RECORD_ARCHIVED_096: &str = "archived-0.96.txt";
+const RECORD_DATOM_096: &str = "datom-0.96.txt";
 /// The record of 0.93, kept as it was written at the pins of 0.93 and
 /// extended at 0.94, 0.95 and 0.97 with the entries those formats added: what the
 /// source archived and printed from 0.93 to 0.95, a faculty's name a Role
@@ -52,8 +67,8 @@ const RECORD_DATOM_093: &str = "datom-0.93.txt";
 const RECORD_ARCHIVED_092: &str = "archived-0.92.txt";
 const RECORD_DATOM_092: &str = "datom-0.92.txt";
 /// The 0.92 bytes of the entries the corpus gained after the record was
-/// made, archived by the frozen 0.92 types of `refusal_shape_upgrade`, which
-/// archive as 0.92 did.
+/// made, archived by the frozen 0.92 types 0.93 to 0.97 kept, which archived
+/// as 0.92 did.
 const RECORD_ADDED_ARCHIVED_092: &str = "archived-0.92-added.txt";
 const WRITE_VARIABLE: &str = "FLOW_PIN_MOVE_CORPUS_WRITE";
 
@@ -187,9 +202,6 @@ struct Entry {
     name: String,
     archived: Option<String>,
     datom: Option<String>,
-    /// The bytes 0.92 archived this row as, by the frozen 0.92 record of its
-    /// table: for a row of a family the move upgrades.
-    former: Option<String>,
 }
 
 #[derive(Default)]
@@ -211,38 +223,7 @@ impl Corpus {
             name: name.to_owned(),
             archived,
             datom,
-            former: None,
         });
-    }
-
-    /// A row of a family the move upgrades, that has bytes and no Datom
-    /// codec; its 0.92 bytes are kept beside.
-    fn row_formerly<Row: ArchivesRow + Formerly>(
-        &mut self,
-        name: &str,
-        build: impl FnOnce(&Words) -> Row,
-    ) {
-        let row = build(&Words::named(name));
-        self.add(name, Some(row.archived_hex()), None);
-        self.keep_former(&row);
-    }
-
-    /// A row of a family the move upgrades, with bytes and Datom text.
-    fn row_text_formerly<Row: ArchivesRow + Datomizable + Formerly>(
-        &mut self,
-        name: &str,
-        build: impl FnOnce(&Words) -> Row,
-    ) {
-        let row = build(&Words::named(name));
-        self.add(name, Some(row.archived_hex()), Some(row.stored_text()));
-        self.keep_former(&row);
-    }
-
-    fn keep_former<Row: Formerly>(&mut self, row: &Row) {
-        self.entries
-            .last_mut()
-            .expect("an entry was just added")
-            .former = Some(row.formerly().archived_hex());
     }
 
     /// A row that has bytes and no Datom codec.
@@ -270,22 +251,71 @@ impl Corpus {
 
 // ---- the small values the records are made of ----
 
-fn address(words: &Words) -> fe::Address {
-    fe::Address {
-        aspect: [fe::Aspect::Psyche, fe::Aspect::Mind, fe::Aspect::Field][words.pick(3)].clone(),
-        topic: fe::Topic(words.text()),
-        model: [
-            fe::Model::Fable,
-            fe::Model::Opus,
-            fe::Model::Sonnet,
-            fe::Model::Haiku,
-            fe::Model::Astra,
-            fe::Model::Sol,
-            fe::Model::Luna,
-            fe::Model::Terra,
-        ][words.pick(8)]
-        .clone(),
-    }
+/// The roles and domains of the corpus's faculties: the role by the Aspect a
+/// 0.97 Address held (Psyche, Mind, Field), the domain by its model (Fable,
+/// Opus, Sonnet, Haiku, Astra, Sol, Luna, Terra). Fixed words and added
+/// words both stand among them.
+const ROLE_WORDS: [&str; 3] = ["Design", "Code", "Assistance"];
+const DOMAIN_WORDS: [&str; 8] = [
+    "System", "Opus", "Sonnet", "Haiku", "Astra", "Sol", "Luna", "Terra",
+];
+
+/// The faculty the corpus's directory names for the Address of `aspect` and
+/// `model`, whatever its topic.
+fn directory_faculty(aspect: usize, model: usize) -> fe::Faculty {
+    faculty(ROLE_WORDS[aspect], DOMAIN_WORDS[model])
+}
+
+/// A faculty's name where 0.97 held an Address: drawn as the Address was,
+/// its aspect, its topic and its model, so every value after it draws what
+/// it drew in the record of 0.96; the name is the one the directory gives
+/// that Address.
+fn faculty_at(words: &Words) -> fe::Faculty {
+    let aspect = words.pick(3);
+    let _topic = words.text();
+    let model = words.pick(8);
+    directory_faculty(aspect, model)
+}
+
+/// The model of an Address drawn as `faculty_at` draws it: what 0.98 keeps
+/// of an Address a declaration held beside its faculty.
+fn model_at(words: &Words) -> fe::Model {
+    let _aspect = words.pick(3);
+    let _topic = words.text();
+    [
+        fe::Model::Fable,
+        fe::Model::Opus,
+        fe::Model::Sonnet,
+        fe::Model::Haiku,
+        fe::Model::Astra,
+        fe::Model::Sol,
+        fe::Model::Luna,
+        fe::Model::Terra,
+    ][words.pick(8)]
+    .clone()
+}
+
+/// The faculty every flow of the corpus ran as, by its flow id: what the
+/// directory's flows say of it.
+fn flow_faculty(flow_id: &fe::FlowId) -> fe::Faculty {
+    let at = TEXTS
+        .iter()
+        .position(|text| *text == flow_id.0)
+        .expect("a flow id of the corpus is one of its texts");
+    faculty("Audit", DOMAIN_WORDS[at % DOMAIN_WORDS.len()])
+}
+
+/// The faculties of the Addresses of the given aspects, once each, in the
+/// directory's order: what a 0.97 MetaAspects names.
+fn faculties_of_aspects(aspects: &[usize]) -> fe::MetaFaculties {
+    fe::MetaFaculties(
+        aspects
+            .iter()
+            .flat_map(|aspect| {
+                (0..DOMAIN_WORDS.len()).map(|model| directory_faculty(*aspect, model))
+            })
+            .collect(),
+    )
 }
 
 fn flow_id(words: &Words) -> fe::FlowId {
@@ -320,7 +350,7 @@ fn harness_kind(words: &Words) -> fe::HarnessKind {
 }
 
 fn sent_by(words: &Words) -> fe::SentBy {
-    fe::SentBy::Sender(address(words))
+    fe::SentBy::Sender(faculty_at(words))
 }
 
 fn herdr_route(words: &Words) -> sf::HerdrRoute {
@@ -374,7 +404,7 @@ fn launch_profile(words: &Words) -> sf::LaunchProfile {
         ]),
         prompt_modules: sf::PromptModules(vec![sf::ModuleIdentity(words.text())]),
         remembering: sf::Remembering::Custom(vec![flow_id(words), flow_id(words)]),
-        address: address(words),
+        faculty: faculty_at(words),
         model_name: fe::ModelName(words.text()),
         effort: sf::Effort(words.text()),
         flow_id_option: Some(flow_id(words)),
@@ -483,8 +513,8 @@ fn native_receipt(words: &Words) -> sf::NativeReceipt {
 
 fn lock(words: &Words) -> fe::Lock {
     fe::Lock {
-        first_address: address(words),
-        second_address: address(words),
+        first_faculty: faculty_at(words),
+        second_faculty: faculty_at(words),
         until: fe::Until(words.number()),
     }
 }
@@ -501,7 +531,7 @@ fn queue_entry(words: &Words) -> fe::QueueEntry {
 
 fn metaflow(words: &Words) -> fe::Metaflow {
     fe::Metaflow {
-        address: address(words),
+        faculty: faculty_at(words),
         state: fe::State::Awake(flow_id(words)),
         past: fe::Past(vec![flow_id(words), flow_id(words)]),
         queue: fe::Queue(vec![queue_entry(words)]),
@@ -528,7 +558,7 @@ fn delivery_snapshot(words: &Words, delivery_state: sf::DeliveryState) -> sf::De
         delivery_id: delivery_id(words),
         request_id: request_id(words),
         sent_by: sent_by(words),
-        address: address(words),
+        faculty: faculty_at(words),
         delivery_state,
     }
 }
@@ -569,9 +599,10 @@ fn native_owner_proof(words: &Words) -> m::NativeOwnerProof {
 }
 
 fn caller_identity(words: &Words) -> sf::CallerIdentity {
+    let flow_id = flow_id(words);
     sf::CallerIdentity {
-        flow_id: flow_id(words),
-        aspect: fe::Aspect::Field,
+        faculty: flow_faculty(&flow_id),
+        flow_id,
         model_name: fe::ModelName(words.text()),
     }
 }
@@ -608,7 +639,7 @@ fn configure_nexus(words: &Words) -> msf::ConfigureNexus {
         first_codex_endpoint: codex_endpoint(words),
         second_codex_endpoint: codex_endpoint(words),
         harness_profiles: fe::HarnessProfiles(vec![harness_profile(words)]),
-        meta_aspects: fe::MetaAspects(vec![fe::Aspect::Psyche, fe::Aspect::Mind]),
+        meta_faculties: faculties_of_aspects(&[0, 1]),
         message_nexus_path_option: Some(fe::MessageNexusPath(words.text())),
         message_nexus_binary_option: Some(fe::MessageNexusBinary(words.text())),
         curriculum_nexus_path: msf::CurriculumNexusPath(words.text()),
@@ -629,7 +660,9 @@ fn faculty(role_word: &str, domain_word: &str) -> fe::Faculty {
 
 fn configure_metaflow(words: &Words) -> msf::ConfigureMetaflow {
     msf::ConfigureMetaflow {
-        address: address(words),
+        // The Address 0.97 declared beside the faculty: its model is the
+        // declaration's model now.
+        model: model_at(words),
         faculty: faculty("Review", "Gardening"),
         root_option: Some(msf::Root(words.text())),
         leave_outs: sf::LeaveOuts(vec![sf::LeaveOut(fe::FeatureName(words.text()))]),
@@ -722,9 +755,11 @@ fn sendable_requests(words: &Words) -> Vec<(&'static str, sf::SendableRequest)> 
         ("Notice", sf::SendableRequest::Notice(words.text())),
         (
             "Task",
-            sf::SendableRequest::Task(fe::AnswerableTask {
-                minutes: fe::Minutes(words.number()),
-                string: words.text(),
+            // The minutes the record's Task drew, which 0.98 drops: drawn
+            // still, so every later word is the one the record holds.
+            sf::SendableRequest::Task({
+                words.number();
+                words.text()
             }),
         ),
         (
@@ -746,8 +781,8 @@ fn start_rejections(words: &Words) -> Vec<(&'static str, sf::StartRejection)> {
         sf::StartRejection::CompositionRefused(
             sf::CompositionRefusal::RecoveryPredecessorMismatch(
                 sf::RecoveryPredecessorMismatch_Data {
-                    first_address: address(words),
-                    second_address: address(words),
+                    first_faculty: faculty_at(words),
+                    second_faculty: faculty_at(words),
                     first_flow_id: flow_id(words),
                     second_flow_id: flow_id(words),
                     third_flow_id: flow_id(words),
@@ -767,7 +802,7 @@ fn start_rejections(words: &Words) -> Vec<(&'static str, sf::StartRejection)> {
         )),
         sf::StartRejection::IntentPersistenceRefused,
         sf::StartRejection::OriginUnavailable,
-        sf::StartRejection::AddressAwake,
+        sf::StartRejection::FacultyAwake,
         sf::StartRejection::ContextRefused(sf::ContextRefusal::ComposerRejected(words.text())),
         sf::StartRejection::LeaveOutRefused(sf::LeaveOutRefusal(sf::LeaveOut(fe::FeatureName(
             words.text(),
@@ -785,38 +820,50 @@ fn start_rejections(words: &Words) -> Vec<(&'static str, sf::StartRejection)> {
         }),
         sf::StartRejection::ModelRefused(sf::ModelRefusal::Differs(fe::ModelName(words.text()))),
         sf::StartRejection::Undeclared,
-        sf::StartRejection::TopicRefused(fe::Topic(words.text())),
+    ];
+    // The rejection 0.98 took away, named as the record of 0.96 named it and
+    // drawing what it drew: the row 0.98 makes of it holds the rejection it
+    // is read as.
+    let topic_refused = {
+        let _topic = words.text();
+        sf::StartRejection::Undeclared
+    };
+    let rest = vec![
         sf::StartRejection::ToolCatalogRefused(tool_catalog_refusal(words)),
         sf::StartRejection::ParkedLaunchDropped,
         sf::StartRejection::StartRequired,
     ];
-    rejections
-        .into_iter()
-        .map(|rejection| {
-            let name = match &rejection {
-                sf::StartRejection::CompositionRefused(_) => "CompositionRefused",
-                sf::StartRejection::MalformedHarnessFlags(_) => "MalformedHarnessFlags",
-                sf::StartRejection::LaunchRequestConflict => "LaunchRequestConflict",
-                sf::StartRejection::LaunchPersistenceRefused => "LaunchPersistenceRefused",
-                sf::StartRejection::NativeLaunchRefused(_) => "NativeLaunchRefused",
-                sf::StartRejection::BindingRefused(_) => "BindingRefused",
-                sf::StartRejection::RegistrationRefused(_) => "RegistrationRefused",
-                sf::StartRejection::IntentPersistenceRefused => "IntentPersistenceRefused",
-                sf::StartRejection::OriginUnavailable => "OriginUnavailable",
-                sf::StartRejection::AddressAwake => "AddressAwake",
-                sf::StartRejection::ContextRefused(_) => "ContextRefused",
-                sf::StartRejection::LeaveOutRefused(_) => "LeaveOutRefused",
-                sf::StartRejection::HarnessSpawnRefused(_) => "HarnessSpawnRefused",
-                sf::StartRejection::ModelRefused(_) => "ModelRefused",
-                sf::StartRejection::Undeclared => "Undeclared",
-                sf::StartRejection::TopicRefused(_) => "TopicRefused",
-                sf::StartRejection::ToolCatalogRefused(_) => "ToolCatalogRefused",
-                sf::StartRejection::ParkedLaunchDropped => "ParkedLaunchDropped",
-                sf::StartRejection::StartRequired => "StartRequired",
-            };
-            (name, rejection)
-        })
-        .collect()
+    let mut named: Vec<(&'static str, sf::StartRejection)> =
+        rejections.into_iter().map(named_rejection).collect();
+    named.push(("TopicRefused", topic_refused));
+    named.extend(rest.into_iter().map(named_rejection));
+    named
+}
+
+/// A start rejection with the name the corpus enters it by: its variant's,
+/// as the record of 0.96 named it.
+fn named_rejection(rejection: sf::StartRejection) -> (&'static str, sf::StartRejection) {
+    let name = match &rejection {
+        sf::StartRejection::CompositionRefused(_) => "CompositionRefused",
+        sf::StartRejection::MalformedHarnessFlags(_) => "MalformedHarnessFlags",
+        sf::StartRejection::LaunchRequestConflict => "LaunchRequestConflict",
+        sf::StartRejection::LaunchPersistenceRefused => "LaunchPersistenceRefused",
+        sf::StartRejection::NativeLaunchRefused(_) => "NativeLaunchRefused",
+        sf::StartRejection::BindingRefused(_) => "BindingRefused",
+        sf::StartRejection::RegistrationRefused(_) => "RegistrationRefused",
+        sf::StartRejection::IntentPersistenceRefused => "IntentPersistenceRefused",
+        sf::StartRejection::OriginUnavailable => "OriginUnavailable",
+        sf::StartRejection::FacultyAwake => "AddressAwake",
+        sf::StartRejection::ContextRefused(_) => "ContextRefused",
+        sf::StartRejection::LeaveOutRefused(_) => "LeaveOutRefused",
+        sf::StartRejection::HarnessSpawnRefused(_) => "HarnessSpawnRefused",
+        sf::StartRejection::ModelRefused(_) => "ModelRefused",
+        sf::StartRejection::Undeclared => "Undeclared",
+        sf::StartRejection::ToolCatalogRefused(_) => "ToolCatalogRefused",
+        sf::StartRejection::ParkedLaunchDropped => "ParkedLaunchDropped",
+        sf::StartRejection::StartRequired => "StartRequired",
+    };
+    (name, rejection)
 }
 
 fn tool_catalog_refusal(words: &Words) -> sf::ToolCatalogRefusal {
@@ -937,7 +984,7 @@ fn launch_outcomes(words: &Words) -> Vec<(&'static str, m::LaunchOutcome)> {
         (
             "HandoverSuperseded",
             m::LaunchOutcome::HandoverSuperseded(m::SupersededHandover {
-                address: address(words),
+                faculty: faculty_at(words),
                 handover_owner: sf::HandoverOwner(flow_id(words)),
                 launched_record: launched_record(words),
                 successor: sf::Successor(flow_id(words)),
@@ -953,7 +1000,7 @@ fn delivery_states(words: &Words) -> Vec<(&'static str, sf::DeliveryState)> {
         (
             "Retryable",
             sf::DeliveryState::Retryable(sf::RetryCause::WakeRefused(
-                sf::StartRejection::AddressAwake,
+                sf::StartRejection::FacultyAwake,
             )),
         ),
         ("Uncertain", sf::DeliveryState::Uncertain),
@@ -987,7 +1034,7 @@ fn queue_delivery_attempt(words: &Words, phase: m::QueueDeliveryPhase) -> m::Que
                 offset: m::Offset(words.number()),
             },
         ),
-        address: address(words),
+        faculty: faculty_at(words),
         queue_evidence: queue_evidence(words),
         queue_delivery_phase: phase,
     }
@@ -1083,11 +1130,19 @@ fn core_tables(corpus: &mut Corpus) {
         }
     });
     corpus.row("codex_responder_authority/value", |words| {
+        let flow_id = flow_id(words);
+        let faculty = faculty_at(words);
+        let generation = m::Generation(words.number());
+        // The authority's own identity names the faculty its row names.
+        let role = sf::CallerIdentity {
+            faculty: faculty.clone(),
+            ..caller_identity(words)
+        };
         super::super::responder_authority::ResponderAuthority {
-            flow_id: flow_id(words),
-            address: address(words),
-            generation: m::Generation(words.number()),
-            role: caller_identity(words),
+            flow_id,
+            faculty,
+            generation,
+            role,
             route: herdr_route(words),
             process: native_owner_proof(words),
             endpoint: sf::EndpointPath(words.text()),
@@ -1132,7 +1187,7 @@ fn core_tables(corpus: &mut Corpus) {
     corpus.row_text("metaflow_processes/value", |words| {
         m::StoredMetaflowProcess {
             process: process(words),
-            address: address(words),
+            faculty: faculty_at(words),
         }
     });
     corpus.row_text("metaflow_locks/value", |words| m::StoredMetaflowLock {
@@ -1180,7 +1235,7 @@ fn launch_tables(corpus: &mut Corpus) {
     // The stored launch outcome, one value per variant, each rejection inside
     // the variant that carries it.
     for (variant, _) in launch_outcomes(&Words::named("launch_outcomes")) {
-        corpus.row_text_formerly(&format!("launch_outcomes/{variant}"), |words| {
+        corpus.row_text(&format!("launch_outcomes/{variant}"), |words| {
             let outcome = launch_outcomes(words)
                 .into_iter()
                 .find(|(name, _)| *name == variant)
@@ -1193,7 +1248,7 @@ fn launch_tables(corpus: &mut Corpus) {
         });
     }
     for (variant, _) in start_rejections(&Words::named("launch_outcomes")) {
-        corpus.row_text_formerly(
+        corpus.row_text(
             &format!("launch_outcomes/StartRejected/{variant}"),
             |words| {
                 let rejection = start_rejections(words)
@@ -1209,7 +1264,7 @@ fn launch_tables(corpus: &mut Corpus) {
         );
     }
     for (variant, _) in replace_rejections(&Words::named("launch_outcomes")) {
-        corpus.row_text_formerly(
+        corpus.row_text(
             &format!("launch_outcomes/ReplaceRejected/{variant}"),
             |words| {
                 let rejection = replace_rejections(words)
@@ -1231,7 +1286,7 @@ fn launch_tables(corpus: &mut Corpus) {
     corpus.row_text("pending_reaps/LaunchSuccessor", |words| m::PendingReap {
         predecessor: m::Predecessor(words.text()),
         launch_request_id: launch_request_id(words),
-        address: address(words),
+        faculty: faculty_at(words),
         reap_standing: sf::ReapStanding::HandoverRefused(sf::HandoverCloseRefusal::Owner(
             sf::HandoverOwnerRefusal::Live(flow_id(words)),
         )),
@@ -1240,19 +1295,19 @@ fn launch_tables(corpus: &mut Corpus) {
     corpus.row_text("pending_reaps/TakenOver", |words| m::PendingReap {
         predecessor: m::Predecessor(words.text()),
         launch_request_id: launch_request_id(words),
-        address: address(words),
+        faculty: faculty_at(words),
         reap_standing: sf::ReapStanding::Owed,
         reap_responsibility: m::ReapResponsibility::TakenOver(m::Responsible(flow_id(words))),
     });
     corpus.row_text("pending_reaps/AddressHeld", |words| m::PendingReap {
         predecessor: m::Predecessor(words.text()),
         launch_request_id: launch_request_id(words),
-        address: address(words),
+        faculty: faculty_at(words),
         reap_standing: sf::ReapStanding::CloseRefused,
-        reap_responsibility: m::ReapResponsibility::AddressHeld,
+        reap_responsibility: m::ReapResponsibility::FacultyHeld,
     });
     corpus.row_text("pending_handovers/value", |words| m::PendingHandover {
-        address: address(words),
+        faculty: faculty_at(words),
         handover_owner: sf::HandoverOwner(flow_id(words)),
         successor: sf::Successor(flow_id(words)),
         launch_request_id: launch_request_id(words),
@@ -1274,16 +1329,16 @@ fn launch_tables(corpus: &mut Corpus) {
     });
     corpus.row_text("ordered_replacements/Refresh", |words| {
         m::OrderedReplacement {
-            address: address(words),
+            faculty: faculty_at(words),
             predecessor: m::Predecessor(words.text()),
-            replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::AddressFlow(
+            replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::FacultyFlow(
                 flow_id(words),
             )),
         }
     });
     corpus.row_text("ordered_replacements/RefreshElsewhere", |words| {
         m::OrderedReplacement {
-            address: address(words),
+            faculty: faculty_at(words),
             predecessor: m::Predecessor(words.text()),
             replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::Elsewhere(origin(
                 words,
@@ -1292,7 +1347,7 @@ fn launch_tables(corpus: &mut Corpus) {
     });
     corpus.row_text("ordered_replacements/Launch", |words| {
         m::OrderedReplacement {
-            address: address(words),
+            faculty: faculty_at(words),
             predecessor: m::Predecessor(words.text()),
             replacement_order: m::ReplacementOrder::Launch(Box::new(m::OrderedLaunch {
                 launch_profile: launch_profile(words),
@@ -1303,7 +1358,7 @@ fn launch_tables(corpus: &mut Corpus) {
     });
     corpus.row_text("ordered_replacements/Restart", |words| {
         m::OrderedReplacement {
-            address: address(words),
+            faculty: faculty_at(words),
             predecessor: m::Predecessor(words.text()),
             replacement_order: m::ReplacementOrder::Restart,
         }
@@ -1329,19 +1384,19 @@ fn launch_tables(corpus: &mut Corpus) {
             ("NotClaimed", |_| ClaimAttemptPhase::NotClaimed),
         ];
         for (variant, phase) in phases {
-            corpus.row_formerly(&format!("launch_claim_attempts/{variant}"), |words| {
+            corpus.row(&format!("launch_claim_attempts/{variant}"), |words| {
                 LaunchClaimAttempt {
                     request: launch_request_id(words),
                     native_session_id: native_session_id(words),
                     flows_root: words.text(),
                     phase: phase(words),
-                    refusal: (variant == "NotClaimed").then_some(sf::StartRejection::AddressAwake),
+                    refusal: (variant == "NotClaimed").then_some(sf::StartRejection::FacultyAwake),
                 }
             });
         }
         // A claim attempt refused by each of the two refusals the move reshapes.
         for refused in MOVED_REFUSALS {
-            corpus.row_formerly(&format!("launch_claim_attempts/{refused}"), |words| {
+            corpus.row(&format!("launch_claim_attempts/{refused}"), |words| {
                 LaunchClaimAttempt {
                     request: launch_request_id(words),
                     native_session_id: native_session_id(words),
@@ -1373,7 +1428,7 @@ fn launch_tables(corpus: &mut Corpus) {
             ("AssignedElsewhere", NoPaneEvidence::AssignedElsewhere),
         ];
         for (variant, evidence) in evidence {
-            corpus.row_formerly(&format!("launches_without_panes/{variant}"), |words| {
+            corpus.row(&format!("launches_without_panes/{variant}"), |words| {
                 LaunchNoPaneRecord {
                     request: launch_request_id(words),
                     evidence,
@@ -1387,7 +1442,7 @@ fn launch_tables(corpus: &mut Corpus) {
             });
         }
         // Every row above holds the tool-catalog refusal; this one the other.
-        corpus.row_formerly("launches_without_panes/LeaveOutRefused", |words| {
+        corpus.row("launches_without_panes/LeaveOutRefused", |words| {
             LaunchNoPaneRecord {
                 request: launch_request_id(words),
                 evidence: NoPaneEvidence::InvalidRoot,
@@ -1406,19 +1461,19 @@ fn launch_tables(corpus: &mut Corpus) {
             ),
             ("CodexThreadNotOpened", NativeAbsence::CodexThreadNotOpened),
         ] {
-            corpus.row_formerly(&format!("native_absences/{variant}"), |words| {
+            corpus.row(&format!("native_absences/{variant}"), |words| {
                 NativeAbsenceRecord {
                     request: launch_request_id(words),
                     proof,
                     intent: native_launch_intent(words),
                     pane: herdr_pane_binding(words),
                     pane_done: words.flag(),
-                    rejection: sf::StartRejection::AddressAwake,
+                    rejection: sf::StartRejection::FacultyAwake,
                 }
             });
         }
         for refused in MOVED_REFUSALS {
-            corpus.row_formerly(&format!("native_absences/{refused}"), |words| {
+            corpus.row(&format!("native_absences/{refused}"), |words| {
                 NativeAbsenceRecord {
                     request: launch_request_id(words),
                     proof: NativeAbsence::ClaudeShellNotSubmitted,
@@ -1431,7 +1486,7 @@ fn launch_tables(corpus: &mut Corpus) {
         }
     }
     corpus.row_text("fresh_launch_cohorts/value", |words| m::FreshLaunchCohort {
-        address: address(words),
+        faculty: faculty_at(words),
         launch_request_id: launch_request_id(words),
         delivery_id_vector: vec![delivery_id(words), delivery_id(words)],
     });
@@ -1470,7 +1525,7 @@ fn launch_tables(corpus: &mut Corpus) {
             restart_record: msf::RestartRecord {
                 flow_id: flow_id(words),
                 native_session_id: native_session_id(words),
-                address: address(words),
+                faculty: faculty_at(words),
                 old_seat: msf::OldSeat {
                     herdr_route: herdr_route(words),
                     process_option: Some(process(words)),
@@ -1527,7 +1582,7 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
         // bytes of a mirror of the layout, and archived as the real type.
         #[derive(rkyv::Archive, rkyv::Serialize)]
         struct AssignmentAuditMirror {
-            address: fe::Address,
+            faculty: fe::Faculty,
             route: sf::HerdrRoute,
             transition_index: u64,
             caller: msf::ResolverIdentity,
@@ -1544,13 +1599,13 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
                 flow_id: flow_id(words),
                 assignments: vec![
                     AssignmentAuditMirror {
-                        address: address(words),
+                        faculty: faculty_at(words),
                         route: herdr_route(words),
                         transition_index: 3,
                         caller: resolver_identity(words),
                     },
                     AssignmentAuditMirror {
-                        address: address(words),
+                        faculty: faculty_at(words),
                         route: herdr_route(words),
                         transition_index: u64::MAX,
                         caller: resolver_identity(words),
@@ -1574,7 +1629,7 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
     ] {
         corpus.row(&format!("down_permaflows/{variant}"), |words| {
             super::super::down::DownRecord {
-                address: address(words),
+                faculty: faculty_at(words),
                 flow_id: Some(flow_id(words)),
                 process: Some(process(words)),
                 phase,
@@ -1584,13 +1639,13 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
     }
     corpus.row("implicit_down_starts/value", |words| {
         super::super::down::ImplicitDownStart {
-            address: address(words),
+            faculty: faculty_at(words),
             request: launch_request_id(words),
         }
     });
     corpus.row("unregistered_seats/value", |words| {
         super::super::unregistration::UnregisteredSeat {
-            address: address(words),
+            faculty: faculty_at(words),
             flow_id: flow_id(words),
             session: native_session_id(words),
             generation: m::Generation(words.number()),
@@ -1600,21 +1655,21 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
     corpus.row_text("caller_only_registrations/Admitted", |words| {
         m::CallerOnlyRegistration {
             flow_id: flow_id(words),
-            address: address(words),
+            faculty: faculty_at(words),
             caller_only_standing: m::CallerOnlyStanding::Admitted,
         }
     });
     corpus.row_text("caller_only_registrations/Removed", |words| {
         m::CallerOnlyRegistration {
             flow_id: flow_id(words),
-            address: address(words),
+            faculty: faculty_at(words),
             caller_only_standing: m::CallerOnlyStanding::Removed,
         }
     });
     corpus.row_text("pull_only_returns/value", |words| m::PullOnlyReturn {
         request_id: request_id(words),
         flow_id: flow_id(words),
-        address: address(words),
+        faculty: faculty_at(words),
     });
     corpus.row_text("flow_transitions/value", |words| {
         let causes = vec![
@@ -1638,7 +1693,7 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
         ];
         m::Flow {
             flow_id: flow_id(words),
-            address: address(words),
+            faculty: faculty_at(words),
             transition_vector: causes
                 .into_iter()
                 .enumerate()
@@ -1654,7 +1709,7 @@ fn seat_and_override_tables(corpus: &mut Corpus) {
         moment: m::Moment(words.number()),
     });
     corpus.row_text("permaflow_holds/value", |words| m::StoredPermaflowHold {
-        address: address(words),
+        faculty: faculty_at(words),
     });
     corpus.row_text("held_launches/value", |words| m::StoredHeldLaunch {
         launch_request_id: launch_request_id(words),
@@ -1692,7 +1747,7 @@ fn delivery_tables(corpus: &mut Corpus) {
     corpus.row_text("delivery_configuration/value", |words| {
         m::DeliveryConfiguration {
             harness_profile_vector: vec![harness_profile(words), harness_profile(words)],
-            meta_aspects: fe::MetaAspects(vec![fe::Aspect::Field]),
+            meta_faculties: faculties_of_aspects(&[2]),
             message_nexus_path_option: Some(fe::MessageNexusPath(words.text())),
         }
     });
@@ -1710,7 +1765,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         corpus.row_text(&format!("queue_delivery_requests/{variant}"), |words| {
             m::StoredDeliveryRequest {
                 queue_request_id: msf::QueueRequestId(words.text()),
-                address: address(words),
+                faculty: faculty_at(words),
                 queue_evidence: queue_evidence(words),
                 request_state: state,
             }
@@ -1719,7 +1774,7 @@ fn delivery_tables(corpus: &mut Corpus) {
     corpus.row_text("queue_delivery_requests/LegacyEvidence", |words| {
         m::StoredDeliveryRequest {
             queue_request_id: msf::QueueRequestId(words.text()),
-            address: address(words),
+            faculty: faculty_at(words),
             queue_evidence: legacy_queue_evidence(words),
             request_state: m::RequestState::Queued,
         }
@@ -1747,15 +1802,16 @@ fn delivery_tables(corpus: &mut Corpus) {
     });
     for (variant, build) in [
         (
+            // Named as the record of 0.96 named it, so it draws what it drew.
             "ByAddress",
-            m::AttemptMembership::ByAddress as fn(m::AddressAttempt) -> m::AttemptMembership,
+            m::AttemptMembership::ByFaculty as fn(m::FacultyAttempt) -> m::AttemptMembership,
         ),
         ("Unsettled", m::AttemptMembership::Unsettled),
         ("Unfinished", m::AttemptMembership::Unfinished),
     ] {
         corpus.row_text(&format!("queue_attempt_memberships/{variant}"), |words| {
-            build(m::AddressAttempt {
-                address: address(words),
+            build(m::FacultyAttempt {
+                faculty: faculty_at(words),
                 queue_attempt_id: msf::QueueAttemptId(words.text()),
             })
         });
@@ -1771,28 +1827,27 @@ fn delivery_tables(corpus: &mut Corpus) {
         turn_id: st::TurnId(words.text()),
         call_id: st::CallId(words.text()),
     };
-    let target = |words: &Words| st::Target(address(words));
     for variant in ["Accepted", "LegacyUnknown", "Archived", "Kept", "Down"] {
-        corpus.row_text_formerly(&format!("send_calls/{variant}"), |words| {
+        corpus.row_text(&format!("send_calls/{variant}"), |words| {
             let outcome = match variant {
                 "Accepted" => st::SendOutcome::Accepted(st::Accepted_Data {
                     sent_by: sent_by(words),
-                    target: target(words),
+                    faculty: faculty_at(words),
                     send_acceptance: send_acceptance(words),
                 }),
                 "LegacyUnknown" => st::SendOutcome::LegacyUnknown(st::LegacyUnknown_Data {
                     sent_by: sent_by(words),
-                    target: target(words),
+                    faculty: faculty_at(words),
                 }),
                 "Archived" => st::SendOutcome::Archived(st::Archived_Data {
                     sent_by: sent_by(words),
-                    target: target(words),
+                    faculty: faculty_at(words),
                 }),
                 "Kept" => st::SendOutcome::Kept(st::Kept_Data {
                     sent_by: sent_by(words),
                     request_id: request_id(words),
                 }),
-                _ => st::SendOutcome::Down(target(words)),
+                _ => st::SendOutcome::Down(faculty_at(words)),
             };
             st::SendCall {
                 tool_call_key: tool_call_key(words),
@@ -1809,7 +1864,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         ("NotAwake", |_| st::SendRefusal::NotAwake),
         ("KeyReused", |_| st::SendRefusal::KeyReused),
         ("UnknownRecipient", |words| {
-            st::SendRefusal::UnknownRecipient(st::Target(address(words)))
+            st::SendRefusal::UnknownRecipient(faculty_at(words))
         }),
         ("Held", |_| st::SendRefusal::Held),
         ("Oversized", |words| {
@@ -1819,8 +1874,12 @@ fn delivery_tables(corpus: &mut Corpus) {
             })
         }),
         ("Store", |_| st::SendRefusal::Store),
+        // The refusal 0.98 took away, named as the record of 0.96 named it
+        // and drawing what it drew: the row 0.98 makes of it holds the
+        // refusal it is read as.
         ("TopicRefused", |words| {
-            st::SendRefusal::TopicRefused(fe::Topic(words.text()))
+            let _topic = words.text();
+            st::SendRefusal::Unresolved
         }),
         ("Unresolved", |_| st::SendRefusal::Unresolved),
         ("RequestIdSpaceFull", |_| {
@@ -1831,7 +1890,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         }),
     ];
     for (variant, refusal) in refusals {
-        corpus.row_text_formerly(&format!("send_calls/Refused/{variant}"), |words| {
+        corpus.row_text(&format!("send_calls/Refused/{variant}"), |words| {
             st::SendCall {
                 tool_call_key: tool_call_key(words),
                 content_sha256: st::ContentSha256(words.text()),
@@ -1849,7 +1908,7 @@ fn delivery_tables(corpus: &mut Corpus) {
             msf::OrdinarySendOutcome::Accepted(send_acceptance(words))
         }),
         ("Refused", |words| {
-            msf::OrdinarySendOutcome::Refused(sf::Refusal::Taken(address(words)))
+            msf::OrdinarySendOutcome::Refused(sf::Refusal::Taken(faculty_at(words)))
         }),
         ("PriorAdmission", |_| {
             msf::OrdinarySendOutcome::PriorAdmission(msf::PriorSendOutcome::Delivered)
@@ -1874,13 +1933,13 @@ fn delivery_tables(corpus: &mut Corpus) {
         }),
     ];
     for (variant, outcome) in outcomes {
-        corpus.row_text_formerly(&format!("send_outcomes/{variant}"), |words| {
+        corpus.row_text(&format!("send_outcomes/{variant}"), |words| {
             m::StoredSendOutcome {
                 send_outcome_record: msf::SendOutcomeRecord {
                     send_outcome_id: msf::SendOutcomeId(words.text()),
                     process_option: Some(process(words)),
                     sent_by: sent_by(words),
-                    address_option: Some(address(words)),
+                    faculty_option: Some(faculty_at(words)),
                     request_digest: msf::RequestDigest(words.text()),
                     ordinary_send_outcome: outcome(words),
                 },
@@ -1893,7 +1952,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         }
     });
     for (variant, _) in delivery_states(&Words::named("logical_delivery_current")) {
-        corpus.row_text_formerly(&format!("logical_delivery_current/{variant}"), |words| {
+        corpus.row_text(&format!("logical_delivery_current/{variant}"), |words| {
             let state = delivery_states(words)
                 .into_iter()
                 .find(|(name, _)| *name == variant)
@@ -1906,21 +1965,21 @@ fn delivery_tables(corpus: &mut Corpus) {
             }
         });
     }
-    corpus.row_text_formerly("logical_delivery_current/Message", |words| {
+    corpus.row_text("logical_delivery_current/Message", |words| {
         m::CurrentLogicalDelivery {
             delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Queued),
             archived_cursor: m::ArchivedCursor(None),
             delivery_admission: m::DeliveryAdmission::Message,
         }
     });
-    corpus.row_text_formerly("logical_delivery_current/HistoricalUnknown", |words| {
+    corpus.row_text("logical_delivery_current/HistoricalUnknown", |words| {
         m::CurrentLogicalDelivery {
             delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Queued),
             archived_cursor: m::ArchivedCursor(None),
             delivery_admission: m::DeliveryAdmission::HistoricalUnknown,
         }
     });
-    corpus.row_text_formerly("logical_delivery_events/value", |words| {
+    corpus.row_text("logical_delivery_events/value", |words| {
         m::LogicalDeliveryEvent {
             delivery_snapshot: delivery_snapshot(words, sf::DeliveryState::Read),
         }
@@ -1929,8 +1988,8 @@ fn delivery_tables(corpus: &mut Corpus) {
         m::SimplifiedReplyBinding {
             flow_id: flow_id(words),
             input_delivery_id: m::InputDeliveryId(delivery_id(words)),
-            source: m::Source(address(words)),
-            recipient: m::Recipient(address(words)),
+            source: m::Source(faculty_at(words)),
+            recipient: m::Recipient(faculty_at(words)),
             completed: m::Completed(words.flag()),
         }
     });
@@ -1941,7 +2000,7 @@ fn delivery_tables(corpus: &mut Corpus) {
         corpus.row_text(&format!("logical_delivery_purposes/{variant}"), |words| {
             m::LogicalDeliveryPurpose {
                 delivery_id: delivery_id(words),
-                address: address(words),
+                faculty: faculty_at(words),
                 delivery_purpose: purpose,
             }
         });
@@ -1968,55 +2027,46 @@ fn delivery_tables(corpus: &mut Corpus) {
             });
         }
     }
-    let closures: Vec<Case<m::RequestClosure>> = vec![
-        ("Open", |_| m::RequestClosure::Open),
-        ("Answered", |words| {
-            m::RequestClosure::Answered(delivery_id(words))
-        }),
-        ("Kept", |_| m::RequestClosure::Kept),
-        ("Cancelled", |_| m::RequestClosure::Cancelled),
-        ("Closed", |_| m::RequestClosure::Closed),
-        ("Unsent", |_| m::RequestClosure::Unsent),
-    ];
-    for (variant, closure) in closures {
-        corpus.row_text(&format!("request_ids/{variant}"), |words| {
+    // The record of 0.96 holds a request id in each state 0.97 tracked it
+    // in; 0.98 tracks none and holds the binding alone, which each crosses
+    // to.
+    for state in ["Open", "Answered", "Kept", "Cancelled", "Closed", "Unsent"] {
+        corpus.row_text(&format!("request_ids/{state}"), |words| {
             m::RequestIdBinding {
                 request_id: request_id(words),
                 request_binding: m::RequestBinding::Delivered(delivery_id(words)),
-                request_closure: closure(words),
             }
         });
     }
     corpus.row_text("request_ids/Scheduled", |words| m::RequestIdBinding {
         request_id: request_id(words),
         request_binding: m::RequestBinding::Scheduled,
-        request_closure: m::RequestClosure::Open,
     });
-    corpus.row_text_formerly("deliver_calls/value", |words| m::DeliverCall {
+    corpus.row_text("deliver_calls/value", |words| m::DeliverCall {
         deliver_key: deliver_key(words),
-        sender: m::Sender(address(words)),
+        sender: m::Sender(faculty_at(words)),
         request_digest: msf::RequestDigest(words.text()),
         send_acceptance: send_acceptance(words),
     });
     // The delivery states that hold each of the two refusals the move
     // reshapes, in every row that embeds a delivery state.
     for refused in MOVED_REFUSALS {
-        corpus.row_text_formerly(&format!("deliver_calls/WakeRefused/{refused}"), |words| {
+        corpus.row_text(&format!("deliver_calls/WakeRefused/{refused}"), |words| {
             m::DeliverCall {
                 deliver_key: deliver_key(words),
-                sender: m::Sender(address(words)),
+                sender: m::Sender(faculty_at(words)),
                 request_digest: msf::RequestDigest(words.text()),
                 send_acceptance: wake_refused_acceptance(words, refused),
             }
         });
-        corpus.row_text_formerly(
+        corpus.row_text(
             &format!("send_outcomes/Accepted/WakeRefused/{refused}"),
             |words| m::StoredSendOutcome {
                 send_outcome_record: msf::SendOutcomeRecord {
                     send_outcome_id: msf::SendOutcomeId(words.text()),
                     process_option: Some(process(words)),
                     sent_by: sent_by(words),
-                    address_option: Some(address(words)),
+                    faculty_option: Some(faculty_at(words)),
                     request_digest: msf::RequestDigest(words.text()),
                     ordinary_send_outcome: msf::OrdinarySendOutcome::Accepted(
                         wake_refused_acceptance(words, refused),
@@ -2024,19 +2074,19 @@ fn delivery_tables(corpus: &mut Corpus) {
                 },
             },
         );
-        corpus.row_text_formerly(
+        corpus.row_text(
             &format!("send_calls/Accepted/WakeRefused/{refused}"),
             |words| st::SendCall {
                 tool_call_key: tool_call_key(words),
                 content_sha256: st::ContentSha256(words.text()),
                 send_outcome: st::SendOutcome::Accepted(st::Accepted_Data {
                     sent_by: sent_by(words),
-                    target: target(words),
+                    faculty: faculty_at(words),
                     send_acceptance: wake_refused_acceptance(words, refused),
                 }),
             },
         );
-        corpus.row_text_formerly(
+        corpus.row_text(
             &format!("logical_delivery_current/Retryable/WakeRefused/{refused}"),
             |words| m::CurrentLogicalDelivery {
                 delivery_snapshot: delivery_snapshot(words, wake_refused_state(words, refused)),
@@ -2044,7 +2094,7 @@ fn delivery_tables(corpus: &mut Corpus) {
                 delivery_admission: m::DeliveryAdmission::Ordinary,
             },
         );
-        corpus.row_text_formerly(
+        corpus.row_text(
             &format!("logical_delivery_events/WakeRefused/{refused}"),
             |words| m::LogicalDeliveryEvent {
                 delivery_snapshot: delivery_snapshot(words, wake_refused_state(words, refused)),
@@ -2054,42 +2104,12 @@ fn delivery_tables(corpus: &mut Corpus) {
     corpus.row_text("store_identity/value", |words| m::StoredStoreIdentity {
         store_identity: sf::StoreIdentity(words.text()),
     });
-    corpus.row_text("closed_requests/Delivered", |words| m::ClosedRequest {
-        request_binding: m::RequestBinding::Delivered(delivery_id(words)),
-        request_id: request_id(words),
-        closer: m::Closer(Some(process(words))),
-    });
-    corpus.row_text("closed_requests/Scheduled", |words| m::ClosedRequest {
-        request_binding: m::RequestBinding::Scheduled,
-        request_id: request_id(words),
-        closer: m::Closer(None),
-    });
-    corpus.row_text("kept_answers/value", |words| m::KeptAnswer {
-        request_id: request_id(words),
-        visible_native_input: sf::VisibleNativeInput {
-            visible_sender: sf::VisibleSender::Sender(address(words)),
-            delivered_message: sf::DeliveredMessage::Soft(sf::DeliveredRequest::Order(
-                sf::DeliveredRequest_Order_Data {
-                    request_id: request_id(words),
-                    string: words.text(),
-                },
-            )),
-        },
-    });
     corpus.row_text("scheduled_reminders/value", |words| m::ScheduledReminder {
         request_id: request_id(words),
-        address: address(words),
+        faculty: faculty_at(words),
         sent_by: sent_by(words),
         due: m::Due(words.number()),
         text: m::Text(words.text()),
-    });
-    corpus.row_text("reminders/value", |words| m::Reminder {
-        delivery_id: delivery_id(words),
-        address: address(words),
-        recipient: m::Recipient(address(words)),
-        minutes: fe::Minutes(words.number()),
-        due_option: Some(m::Due(words.number())),
-        sent: m::Sent(words.number()),
     });
 }
 
@@ -2124,14 +2144,14 @@ fn flow_state_tables(corpus: &mut Corpus) {
         flow_id: flow_id(words),
         tokens: sf::Tokens(words.number()),
     });
-    corpus.row_text("address_holds/with_metaflow", |words| m::AddressHold {
+    corpus.row_text("address_holds/with_metaflow", |words| m::FacultyHold {
         flow_id: flow_id(words),
-        address: address(words),
+        faculty: faculty_at(words),
         metaflow_option: Some(metaflow(words)),
     });
-    corpus.row_text("address_holds/without_metaflow", |words| m::AddressHold {
+    corpus.row_text("address_holds/without_metaflow", |words| m::FacultyHold {
         flow_id: flow_id(words),
-        address: address(words),
+        faculty: faculty_at(words),
         metaflow_option: None,
     });
     for (variant, investigation) in [
@@ -2143,7 +2163,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
         corpus.row_text(&format!("compactions/{variant}"), |words| m::Compaction {
             flow_id: flow_id(words),
             boundary: m::Boundary(words.text()),
-            address_option: Some(address(words)),
+            faculty_option: Some(faculty_at(words)),
             investigation,
         });
     }
@@ -2151,7 +2171,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
         ("Refresh", |_| m::SuccessionCause::Refresh),
         ("Exit", |_| m::SuccessionCause::Exit),
         ("Ordered", |words| {
-            m::SuccessionCause::Ordered(m::RefreshCaller::AddressFlow(flow_id(words)))
+            m::SuccessionCause::Ordered(m::RefreshCaller::FacultyFlow(flow_id(words)))
         }),
         ("Replace", |_| m::SuccessionCause::Replace),
         ("EmergencyRefreshWithoutHandover", |words| {
@@ -2166,7 +2186,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
     for (variant, cause) in causes {
         corpus.row_text(&format!("successor_intents/{variant}"), |words| {
             m::SuccessorIntent {
-                address: address(words),
+                faculty: faculty_at(words),
                 predecessor: m::Predecessor(words.text()),
                 succession_cause: cause(words),
                 launch_request_id: launch_request_id(words),
@@ -2176,7 +2196,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
     corpus.row_text("turn_ends/value", |words| m::TurnEndRecord {
         turn_end_key: m::TurnEndKey(words.text()),
         turn_end: sf::TurnEnd {
-            address: address(words),
+            faculty: faculty_at(words),
             harness_kind: harness_kind(words),
             flow_id: flow_id(words),
             observed_at: sf::ObservedAt(words.number()),
@@ -2190,7 +2210,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
         },
     });
     corpus.row_text("handovers/value", |words| m::HandoverMemory {
-        address: address(words),
+        faculty: faculty_at(words),
         section_vector: vec![section(words), section(words)],
         touch_option: Some(touch(words)),
         handover_generation: sf::HandoverGeneration(words.number()),
@@ -2204,7 +2224,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
         }],
     });
     corpus.row_text("handover_reminders/value", |words| m::HandoverReminder {
-        address: address(words),
+        faculty: faculty_at(words),
         handover_generation: sf::HandoverGeneration(words.number()),
         model_name: fe::ModelName(words.text()),
         opened_at: m::OpenedAt(words.number()),
@@ -2215,7 +2235,7 @@ fn flow_state_tables(corpus: &mut Corpus) {
     });
     corpus.row_text("heartbeat_standings/value", |words| {
         m::StoredHeartbeatStanding {
-            address: address(words),
+            faculty: faculty_at(words),
             baseline_awake: m::BaselineAwake(words.number()),
             baseline_working: m::BaselineWorking(Some(words.number())),
             baseline_working_complete: m::BaselineWorkingComplete(words.flag()),
@@ -2333,12 +2353,7 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
     });
     corpus.row_text("meta_investigation_configuration/value", |words| {
         m::StoredMetaInvestigationConfiguration {
-            address: address(words),
-        }
-    });
-    corpus.row_text("meta_default_minutes_configuration/value", |words| {
-        m::StoredMetaDefaultMinutesConfiguration {
-            minutes: fe::Minutes(words.number()),
+            faculty: faculty_at(words),
         }
     });
     corpus.row_text("meta_request_policy_configuration/value", |words| {
@@ -2350,7 +2365,7 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
     corpus.row_text("meta_harness_flags_configuration/value", |words| {
         m::StoredMetaHarnessFlagsConfiguration {
             configure_harness_flags: msf::ConfigureHarnessFlags {
-                address: address(words),
+                faculty: faculty_at(words),
                 harness_flag_text: msf::HarnessFlagText(words.text()),
             },
         }
@@ -2360,8 +2375,8 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             heartbeat_config: msf::HeartbeatConfig {
                 heartbeat_period_seconds: msf::HeartbeatPeriodSeconds(words.number()),
                 heartbeat_recipients: msf::HeartbeatRecipients(vec![
-                    address(words),
-                    address(words),
+                    faculty_at(words),
+                    faculty_at(words),
                 ]),
             },
         }
@@ -2427,16 +2442,46 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             line_bound: msf::LineBound(words.number()),
         }
     });
-    corpus.row_text("meta_task_reminder_configuration/value", |words| {
-        m::StoredMetaTaskReminderConfiguration {
-            task_reminder_text: msf::TaskReminderText(words.text()),
-        }
-    });
     corpus.row_text("meta_protected_address_configuration/value", |words| {
-        m::StoredMetaProtectedAddressConfiguration {
-            address: address(words),
+        m::StoredMetaProtectedFacultyConfiguration {
+            faculty: faculty_at(words),
         }
     });
+    corpus.row_text("meta_presentation_faculty_configuration/value", |words| {
+        m::StoredMetaPresentationFacultyConfiguration {
+            faculty: faculty_at(words),
+        }
+    });
+    {
+        use super::super::workspace_trust::StoredWorkspaceTrust;
+        use msf::generated::signal::Path;
+        corpus.row("meta_workspace_trust_configuration/UnderHome", |words| {
+            StoredWorkspaceTrust {
+                workspace_trust: msf::WorkspaceTrust {
+                    harness_kind: harness_kind(words),
+                    trust_file_location: msf::TrustFileLocation::UnderHome(Path(words.text())),
+                    trust_key: msf::TrustKey(vec![
+                        msf::TrustKeySegment::Key(words.text()),
+                        msf::TrustKeySegment::TrustRoot,
+                        msf::TrustKeySegment::Key(words.text()),
+                    ]),
+                    trust_value: msf::TrustValue(words.text()),
+                    trust_root_rule: msf::TrustRootRule::LaunchDirectory,
+                },
+            }
+        });
+        corpus.row("meta_workspace_trust_configuration/Absolute", |words| {
+            StoredWorkspaceTrust {
+                workspace_trust: msf::WorkspaceTrust {
+                    harness_kind: harness_kind(words),
+                    trust_file_location: msf::TrustFileLocation::Absolute(Path(words.text())),
+                    trust_key: msf::TrustKey(vec![msf::TrustKeySegment::TrustRoot]),
+                    trust_value: msf::TrustValue(words.text()),
+                    trust_root_rule: msf::TrustRootRule::RepositoryMainCheckout,
+                },
+            }
+        });
+    }
     corpus.row_text("meta_handover_configuration/value", |words| {
         m::StoredHandoverConfiguration {
             handover_policies_configuration: msf::HandoverPoliciesConfiguration::Configured(vec![
@@ -2528,16 +2573,21 @@ fn harness_features(words: &Words) -> fe::HarnessFeatures {
 /// fixed and an added word of each.
 fn faculty_records(corpus: &mut Corpus) {
     use super::super::faculties::{StoredFaculty, StoredFacultySettings};
-    let entry = |words: &Words, faculty: fe::Faculty| fe::FacultyDirectoryEntry {
-        faculty_id: fe::FacultyId(words.text()),
-        address: address(words),
-        faculty,
-        former: fe::Former(vec![
-            faculty_of("Code", "System"),
-            faculty_of("Review", "System"),
-        ]),
-        model: fe::Model::Fable,
-        codex_server_option: Some(fe::CodexServer::First),
+    let entry = |words: &Words, faculty: fe::Faculty| {
+        let faculty_id = fe::FacultyId(words.text());
+        // The Address 0.97 held beside the faculty, drawn and let go: the
+        // faculty is the entry's name now.
+        let _address = faculty_at(words);
+        fe::FacultyDirectoryEntry {
+            faculty_id,
+            faculty,
+            former: fe::Former(vec![
+                faculty_of("Code", "System"),
+                faculty_of("Review", "System"),
+            ]),
+            model: fe::Model::Fable,
+            codex_server_option: Some(fe::CodexServer::First),
+        }
     };
     for (variant, role_word, domain_word) in [
         ("fixed_role_fixed_domain", "Design", "System"),
@@ -2634,7 +2684,7 @@ fn stored_text_requests(corpus: &mut Corpus) {
                 .expect("the request is built")
                 .1;
             sf::SendRequest {
-                address: address(words),
+                faculty: faculty_at(words),
                 sendable_message: sf::SendableMessage::Soft(request),
             }
         });
@@ -2658,301 +2708,15 @@ fn stored_text_requests(corpus: &mut Corpus) {
         }
     });
     corpus.text("send_request/HardAbrupt/Order", |words| sf::SendRequest {
-        address: address(words),
+        faculty: faculty_at(words),
         sendable_message: sf::SendableMessage::HardAbrupt(sf::SendableRequest::Order(words.text())),
     });
     corpus.text("send_request/MiddleAbrupt/Order", |words| sf::SendRequest {
-        address: address(words),
+        faculty: faculty_at(words),
         sendable_message: sf::SendableMessage::MiddleAbrupt(sf::SendableRequest::Order(
             words.text(),
         )),
     });
-}
-
-// ---- the rows as Flow 0.92 archived them ----
-
-use super::super::refusal_shape_upgrade::frozen as before;
-
-/// A value of the current types as 0.92 declared it: the frozen type of
-/// `refusal_shape_upgrade` that archives as the value did at the old pins.
-/// Each match names every variant, so one added to a current type does not
-/// compile until it is placed.
-trait Formerly {
-    type Before: ArchivesRow;
-    fn formerly(&self) -> Self::Before;
-}
-
-impl Formerly for sf::StartRejection {
-    type Before = before::StartRejection092;
-    fn formerly(&self) -> Self::Before {
-        use before::StartRejection092 as Then;
-        use sf::StartRejection as Now;
-        match self {
-            Now::CompositionRefused(refusal) => Then::CompositionRefused(refusal.clone()),
-            Now::MalformedHarnessFlags(refusal) => Then::MalformedHarnessFlags(refusal.clone()),
-            Now::LaunchRequestConflict => Then::LaunchRequestConflict,
-            Now::LaunchPersistenceRefused => Then::LaunchPersistenceRefused,
-            Now::NativeLaunchRefused(refusal) => Then::NativeLaunchRefused(refusal.clone()),
-            Now::BindingRefused(refusal) => Then::BindingRefused(refusal.clone()),
-            Now::RegistrationRefused(refusal) => Then::RegistrationRefused(refusal.clone()),
-            Now::IntentPersistenceRefused => Then::IntentPersistenceRefused,
-            Now::OriginUnavailable => Then::OriginUnavailable,
-            Now::AddressAwake => Then::AddressAwake,
-            Now::ContextRefused(refusal) => Then::ContextRefused(refusal.clone()),
-            Now::LeaveOutRefused(refusal) => Then::LeaveOutRefused(
-                before::LeaveOutRefusal092::UnknownFeature(refusal.0.clone()),
-            ),
-            Now::HarnessSpawnRefused(refusal) => Then::HarnessSpawnRefused(refusal.clone()),
-            Now::ModelRefused(refusal) => Then::ModelRefused(refusal.clone()),
-            Now::Undeclared => Then::Undeclared,
-            Now::TopicRefused(topic) => Then::TopicRefused(topic.clone()),
-            Now::ToolCatalogRefused(refusal) => Then::ToolCatalogRefused(
-                before::ToolCatalogRefusal092::Unenforceable(before::Unenforceable092 {
-                    harness_kind: refusal.harness_kind.clone(),
-                    tool_catalog_observation: refusal.tool_catalog_observation.clone(),
-                }),
-            ),
-            Now::ParkedLaunchDropped => Then::ParkedLaunchDropped,
-            Now::StartRequired => Then::StartRequired,
-        }
-    }
-}
-
-impl Formerly for sf::ReplaceRejection {
-    type Before = before::ReplaceRejection092;
-    fn formerly(&self) -> Self::Before {
-        use before::ReplaceRejection092 as Then;
-        use sf::ReplaceRejection as Now;
-        match self {
-            Now::PredecessorAbsent => Then::PredecessorAbsent,
-            Now::UnknownPredecessor => Then::UnknownPredecessor,
-            Now::PredecessorStopped => Then::PredecessorStopped,
-            Now::LaunchRefused(rejection) => Then::LaunchRefused(rejection.formerly()),
-            Now::Locked => Then::Locked,
-        }
-    }
-}
-
-impl Formerly for sf::RetryCause {
-    type Before = before::RetryCause092;
-    fn formerly(&self) -> Self::Before {
-        use before::RetryCause092 as Then;
-        use sf::RetryCause as Now;
-        match self {
-            Now::HistoryAbsent => Then::HistoryAbsent,
-            Now::HandOverRefused => Then::HandOverRefused,
-            Now::OwnerResolvedAbsent => Then::OwnerResolvedAbsent,
-            Now::WakeRefused(rejection) => Then::WakeRefused(rejection.formerly()),
-        }
-    }
-}
-
-impl Formerly for sf::DeliveryState {
-    type Before = before::DeliveryState092;
-    fn formerly(&self) -> Self::Before {
-        use before::DeliveryState092 as Then;
-        use sf::DeliveryState as Now;
-        match self {
-            Now::Queued => Then::Queued,
-            Now::Attempting => Then::Attempting,
-            Now::Retryable(cause) => Then::Retryable(cause.formerly()),
-            Now::Uncertain => Then::Uncertain,
-            Now::Delivered(receipt) => Then::Delivered(receipt.clone()),
-            Now::Read => Then::Read,
-            Now::Failed(refusal) => Then::Failed(refusal.clone()),
-            Now::Withdrawn => Then::Withdrawn,
-            Now::Archived => Then::Archived,
-            Now::Abandoned => Then::Abandoned,
-        }
-    }
-}
-
-impl Formerly for sf::SendAcceptance {
-    type Before = before::SendAcceptance092;
-    fn formerly(&self) -> Self::Before {
-        before::SendAcceptance092 {
-            delivery_id: self.delivery_id,
-            request_id: self.request_id.clone(),
-            delivery_state: self.delivery_state.formerly(),
-        }
-    }
-}
-
-impl Formerly for sf::DeliverySnapshot {
-    type Before = before::DeliverySnapshot092;
-    fn formerly(&self) -> Self::Before {
-        before::DeliverySnapshot092 {
-            delivery_cursor: self.delivery_cursor,
-            delivery_id: self.delivery_id,
-            request_id: self.request_id.clone(),
-            sent_by: self.sent_by.clone(),
-            address: self.address.clone(),
-            delivery_state: self.delivery_state.formerly(),
-        }
-    }
-}
-
-impl Formerly for m::LaunchOutcome {
-    type Before = before::LaunchOutcome092;
-    fn formerly(&self) -> Self::Before {
-        use before::LaunchOutcome092 as Then;
-        use m::LaunchOutcome as Now;
-        match self {
-            Now::Started(record) => Then::Started(record.clone()),
-            Now::Replaced(record) => Then::Replaced(record.clone()),
-            Now::StartRejected(rejection) => Then::StartRejected(rejection.formerly()),
-            Now::ReplaceRejected(rejection) => Then::ReplaceRejected(rejection.formerly()),
-            Now::ReapPending(record) => Then::ReapPending(record.clone()),
-            Now::HandoverPending(record) => Then::HandoverPending(record.clone()),
-            Now::HandoverSuperseded(superseded) => Then::HandoverSuperseded(superseded.clone()),
-        }
-    }
-}
-
-impl Formerly for msf::OrdinarySendOutcome {
-    type Before = before::OrdinarySendOutcome092;
-    fn formerly(&self) -> Self::Before {
-        use before::OrdinarySendOutcome092 as Then;
-        use msf::OrdinarySendOutcome as Now;
-        match self {
-            Now::Accepted(acceptance) => Then::Accepted(acceptance.formerly()),
-            Now::Refused(refusal) => Then::Refused(refusal.clone()),
-            Now::PriorAdmission(prior) => Then::PriorAdmission(prior.clone()),
-            Now::Sent(receipt) => Then::Sent(receipt.clone()),
-            Now::Failed(failure) => Then::Failed(failure.clone()),
-            Now::Kept(request_id) => Then::Kept(request_id.clone()),
-        }
-    }
-}
-
-impl Formerly for st::SendOutcome {
-    type Before = before::SendOutcome092;
-    fn formerly(&self) -> Self::Before {
-        use before::SendOutcome092 as Then;
-        use st::SendOutcome as Now;
-        match self {
-            Now::Accepted(accepted) => Then::Accepted(before::Accepted092 {
-                sent_by: accepted.sent_by.clone(),
-                target: accepted.target.clone(),
-                send_acceptance: accepted.send_acceptance.formerly(),
-            }),
-            Now::LegacyUnknown(legacy) => Then::LegacyUnknown(legacy.clone()),
-            Now::Archived(archived) => Then::Archived(archived.clone()),
-            Now::Refused(refusal) => Then::Refused(refusal.clone()),
-            Now::Kept(kept) => Then::Kept(kept.clone()),
-            Now::Down(target) => Then::Down(target.clone()),
-        }
-    }
-}
-
-impl Formerly for m::StoredLaunchOutcome {
-    type Before = before::StoredLaunchOutcome092;
-    fn formerly(&self) -> Self::Before {
-        before::StoredLaunchOutcome092 {
-            launch_request_id: self.launch_request_id.clone(),
-            launch_outcome: self.launch_outcome.formerly(),
-        }
-    }
-}
-
-impl Formerly for super::super::launch_reservation_owner::LaunchClaimAttempt {
-    type Before = before::LaunchClaimAttempt092;
-    fn formerly(&self) -> Self::Before {
-        before::LaunchClaimAttempt092 {
-            request: self.request.clone(),
-            native_session_id: self.native_session_id.clone(),
-            flows_root: self.flows_root.clone(),
-            phase: self.phase.clone(),
-            refusal: self.refusal.as_ref().map(Formerly::formerly),
-        }
-    }
-}
-
-impl Formerly for super::super::launch_no_pane::LaunchNoPaneRecord {
-    type Before = before::LaunchNoPaneRecord092;
-    fn formerly(&self) -> Self::Before {
-        before::LaunchNoPaneRecord092 {
-            request: self.request.clone(),
-            evidence: self.evidence.clone(),
-            intent: self.intent.clone(),
-            replacement: self.replacement.clone(),
-            rejection: self.rejection.formerly(),
-        }
-    }
-}
-
-impl Formerly for super::super::native_absence::NativeAbsenceRecord {
-    type Before = before::NativeAbsenceRecord092;
-    fn formerly(&self) -> Self::Before {
-        before::NativeAbsenceRecord092 {
-            request: self.request.clone(),
-            proof: self.proof.clone(),
-            intent: self.intent.clone(),
-            pane: self.pane.clone(),
-            pane_done: self.pane_done,
-            rejection: self.rejection.formerly(),
-        }
-    }
-}
-
-impl Formerly for m::DeliverCall {
-    type Before = before::DeliverCall092;
-    fn formerly(&self) -> Self::Before {
-        before::DeliverCall092 {
-            deliver_key: self.deliver_key.clone(),
-            sender: self.sender.clone(),
-            request_digest: self.request_digest.clone(),
-            send_acceptance: self.send_acceptance.formerly(),
-        }
-    }
-}
-
-impl Formerly for m::StoredSendOutcome {
-    type Before = before::StoredSendOutcome092;
-    fn formerly(&self) -> Self::Before {
-        let record = &self.send_outcome_record;
-        before::StoredSendOutcome092 {
-            send_outcome_record: before::SendOutcomeRecord092 {
-                send_outcome_id: record.send_outcome_id.clone(),
-                process_option: record.process_option.clone(),
-                sent_by: record.sent_by.clone(),
-                address_option: record.address_option.clone(),
-                request_digest: record.request_digest.clone(),
-                ordinary_send_outcome: record.ordinary_send_outcome.formerly(),
-            },
-        }
-    }
-}
-
-impl Formerly for st::SendCall {
-    type Before = before::SendCall092;
-    fn formerly(&self) -> Self::Before {
-        before::SendCall092 {
-            tool_call_key: self.tool_call_key.clone(),
-            content_sha256: self.content_sha256.clone(),
-            send_outcome: self.send_outcome.formerly(),
-        }
-    }
-}
-
-impl Formerly for m::CurrentLogicalDelivery {
-    type Before = before::CurrentLogicalDelivery092;
-    fn formerly(&self) -> Self::Before {
-        before::CurrentLogicalDelivery092 {
-            delivery_snapshot: self.delivery_snapshot.formerly(),
-            archived_cursor: self.archived_cursor.clone(),
-            delivery_admission: self.delivery_admission.clone(),
-        }
-    }
-}
-
-impl Formerly for m::LogicalDeliveryEvent {
-    type Before = before::LogicalDeliveryEvent092;
-    fn formerly(&self) -> Self::Before {
-        before::LogicalDeliveryEvent092 {
-            delivery_snapshot: self.delivery_snapshot.formerly(),
-        }
-    }
 }
 
 // ---- the goldens ----
@@ -3041,23 +2805,6 @@ fn tables_covered(entries: &[Entry]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
-/// The 0.92 bytes of the entries the corpus gained after the record of 0.92
-/// was made: each row of an upgraded family the record does not name, as its
-/// frozen 0.92 type archives it.
-fn added_lines(entries: &[Entry]) -> Vec<(String, String)> {
-    let recorded = read_golden(RECORD_ARCHIVED_092).expect("the record of 0.92 is kept");
-    entries
-        .iter()
-        .filter(|entry| !recorded.contains_key(&entry.name))
-        .filter_map(|entry| {
-            entry
-                .former
-                .clone()
-                .map(|bytes| (entry.name.clone(), bytes))
-        })
-        .collect()
-}
-
 #[test]
 fn the_matrix_stored_at_the_pins_is_as_recorded() {
     let corpus = corpus();
@@ -3065,7 +2812,6 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
     let datom = lines_of(&corpus.entries, |entry| {
         entry.datom.as_deref().map(escaped_to_one_line)
     });
-    let added = added_lines(&corpus.entries);
     if std::env::var(WRITE_VARIABLE).as_deref() == Ok("1") {
         let directory = golden_directory();
         std::fs::create_dir_all(&directory).expect("the golden directory is made");
@@ -3073,16 +2819,10 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
             .expect("the archived golden is written");
         std::fs::write(directory.join(GOLDEN_DATOM), golden_text(&datom))
             .expect("the datom golden is written");
-        std::fs::write(
-            directory.join(RECORD_ADDED_ARCHIVED_092),
-            golden_text(&added),
-        )
-        .expect("the added 0.92 bytes are written");
         return;
     }
     let mut found = differences(GOLDEN_ARCHIVED, &archived);
     found.extend(differences(GOLDEN_DATOM, &datom));
-    found.extend(differences(RECORD_ADDED_ARCHIVED_092, &added));
     assert!(
         found.is_empty(),
         "{} entries differ from the recorded Matrix (set {WRITE_VARIABLE}=1 to record again):\n{}",
@@ -3090,19 +2830,6 @@ fn the_matrix_stored_at_the_pins_is_as_recorded() {
         found.join("\n")
     );
 }
-
-/// The tables of the nine families the move upgrades.
-const UPGRADED_TABLES: [&str; 9] = [
-    "launch_outcomes",
-    "launch_claim_attempts",
-    "launches_without_panes",
-    "native_absences",
-    "deliver_calls",
-    "send_outcomes",
-    "send_calls",
-    "logical_delivery_current",
-    "logical_delivery_events",
-];
 
 /// The entries whose archived bytes the move changes, each declared: the
 /// rows that hold the leave-out refusal or the tool-catalog refusal at any
@@ -3211,34 +2938,6 @@ fn names(declared: &[&str]) -> std::collections::BTreeSet<String> {
     declared.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// Every row of the nine families that the corpus holds archives, as its
-/// frozen 0.92 record, to the bytes the record of 0.92 holds for it: the
-/// frozen types are the layout 0.92 wrote, and the record is what 0.92 wrote.
-#[test]
-fn the_frozen_0_92_records_archive_every_row_as_0_92_did() {
-    let corpus = corpus();
-    let record = record_092();
-    let mut checked = 0;
-    for entry in &corpus.entries {
-        let table = entry.name.split('/').next().expect("a name has a table");
-        if !UPGRADED_TABLES.contains(&table) {
-            continue;
-        }
-        let former = entry
-            .former
-            .as_ref()
-            .unwrap_or_else(|| panic!("{} has no 0.92 form", entry.name));
-        assert_eq!(
-            record.get(&entry.name),
-            Some(former),
-            "{} archives as 0.92 did",
-            entry.name
-        );
-        checked += 1;
-    }
-    assert!(checked > 60, "the nine tables are held: {checked}");
-}
-
 /// The corpus at the move differs from the record of 0.92 in the declared
 /// entries and no other: every Role, Domain and Registry entry, the
 /// DeliverCall key and every digest are as they were, and nothing is gone.
@@ -3320,100 +3019,6 @@ fn the_0_92_record_and_the_0_93_goldens_differ_in_exactly_the_declared_entries()
     );
 }
 
-fn unhexed(hex: &str) -> Vec<u8> {
-    (0..hex.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
-        .collect()
-}
-
-/// One row of a recorded format, read as its frozen record, upgraded as the
-/// engine upgrades it, and archived as the current record.
-fn upgraded_hex<Before, Now>(hex: &str) -> String
-where
-    Before: rkyv::Archive + sema_engine::MemoryDefinition,
-    Before::Archived: rkyv::Deserialize<Before, rkyv::api::high::HighDeserializer<rancor::Error>>
-        + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rancor::Error>>,
-    Now: sema_engine::UpgradeFrom<Before> + ArchivesRow,
-    <Now as sema_engine::UpgradeFrom<Before>>::Refusal: std::fmt::Debug,
-{
-    let before = rkyv::from_bytes::<Before, rancor::Error>(&unhexed(hex))
-        .expect("the recorded bytes read as the frozen record");
-    match <Now as sema_engine::UpgradeFrom<Before>>::upgrade_from(before) {
-        sema_engine::Decision::Ready(now) => now.archived_hex(),
-        sema_engine::Decision::Refused(refusal) => {
-            panic!("the recorded row is refused by its upgrade: {refusal:?}")
-        }
-    }
-}
-
-/// Every row of the nine families, read from the bytes 0.92 recorded for it
-/// as the frozen 0.92 record, upgraded and archived, is the bytes of the
-/// 0.93 golden: the upgrade turns each row of 0.92 into the row 0.93 writes.
-#[test]
-fn every_row_of_the_nine_families_upgrades_to_its_0_93_golden() {
-    use super::super::launch_no_pane::LaunchNoPaneRecord;
-    use super::super::launch_reservation_owner::LaunchClaimAttempt;
-    use super::super::native_absence::NativeAbsenceRecord;
-    let record = record_092();
-    let golden = read_golden(RECORD_ARCHIVED_093).expect("the 0.93 archived golden is recorded");
-    let mut upgraded_tables = std::collections::BTreeSet::new();
-    let mut moved = 0;
-    for (name, old_hex) in &record {
-        let table = name.split('/').next().expect("a name has a table");
-        let upgraded = match table {
-            "launch_outcomes" => {
-                upgraded_hex::<before::StoredLaunchOutcome092, m::StoredLaunchOutcome>(old_hex)
-            }
-            "launch_claim_attempts" => {
-                upgraded_hex::<before::LaunchClaimAttempt092, LaunchClaimAttempt>(old_hex)
-            }
-            "launches_without_panes" => {
-                upgraded_hex::<before::LaunchNoPaneRecord092, LaunchNoPaneRecord>(old_hex)
-            }
-            "native_absences" => {
-                upgraded_hex::<before::NativeAbsenceRecord092, NativeAbsenceRecord>(old_hex)
-            }
-            "deliver_calls" => upgraded_hex::<before::DeliverCall092, m::DeliverCall>(old_hex),
-            "send_outcomes" => {
-                upgraded_hex::<before::StoredSendOutcome092, m::StoredSendOutcome>(old_hex)
-            }
-            "send_calls" => upgraded_hex::<before::SendCall092, st::SendCall>(old_hex),
-            "logical_delivery_current" => upgraded_hex::<
-                before::CurrentLogicalDelivery092,
-                m::CurrentLogicalDelivery,
-            >(old_hex),
-            "logical_delivery_events" => {
-                upgraded_hex::<before::LogicalDeliveryEvent092, m::LogicalDeliveryEvent>(old_hex)
-            }
-            _ => continue,
-        };
-        assert_eq!(
-            golden.get(name),
-            Some(&upgraded),
-            "{name}: the row 0.92 wrote upgrades to the row 0.93 writes"
-        );
-        if old_hex != &upgraded {
-            moved += 1;
-        }
-        upgraded_tables.insert(table);
-    }
-    assert_eq!(
-        upgraded_tables.len(),
-        UPGRADED_TABLES.len(),
-        "every one of the nine families is held: {upgraded_tables:?}"
-    );
-    // The rows whose bytes the upgrade changes are the declared ones that are
-    // rows of these families.
-    let declared_rows = CHANGED_BYTES
-        .iter()
-        .filter(|name| {
-            UPGRADED_TABLES.contains(&name.split('/').next().expect("a name has a table"))
-        })
-        .count();
-    assert_eq!(moved, declared_rows);
-}
-
 /// The corpus holds a row of the stored type of every typed table the running
 /// store registers.
 #[test]
@@ -3462,19 +3067,19 @@ fn the_0_93_record_and_the_0_96_goldens_differ_in_exactly_the_declared_entries()
     for (record, golden, declared, what) in [
         (
             RECORD_ARCHIVED_093,
-            GOLDEN_ARCHIVED,
+            RECORD_ARCHIVED_096,
             &CHANGED_BYTES_096[..],
             "bytes",
         ),
         (
             RECORD_DATOM_093,
-            GOLDEN_DATOM,
+            RECORD_DATOM_096,
             &CHANGED_TEXT_096[..],
             "text",
         ),
     ] {
         let before = read_golden(record).expect("the record of 0.93 is kept");
-        let now = read_golden(golden).expect("the 0.96 golden is recorded");
+        let now = read_golden(golden).expect("the record of 0.96 is kept");
         let differing: std::collections::BTreeSet<String> = now
             .iter()
             .filter(|(name, value)| before.get(*name).is_some_and(|was| was != *value))
@@ -3498,54 +3103,256 @@ fn the_0_93_record_and_the_0_96_goldens_differ_in_exactly_the_declared_entries()
     }
 }
 
-/// Every row of the two families, read from the bytes the record of 0.93
-/// holds for it as the frozen 0.95 record, upgraded and archived, is the
-/// bytes of the 0.96 golden: the upgrade turns each row 0.95 wrote into the
-/// row 0.96 writes.
-#[test]
-fn every_row_of_the_two_families_upgrades_to_its_0_96_golden() {
-    use super::super::faculties::StoredFaculty;
-    use super::super::faculty_struct_upgrade::{
-        StoredFacultyV1, StoredMetaMetaflowConfigurationV11,
-    };
-    let record = read_golden(RECORD_ARCHIVED_093).expect("the record of 0.93 is kept");
-    let golden = read_golden(GOLDEN_ARCHIVED).expect("the 0.96 archived golden is recorded");
-    let mut tables = std::collections::BTreeSet::new();
-    let mut moved = std::collections::BTreeSet::new();
-    for (name, old_hex) in &record {
-        let table = name.split('/').next().expect("a name has a table");
-        let upgraded = match table {
-            "meta_faculties" if name != "meta_faculties/entry_text" => {
-                upgraded_hex::<StoredFacultyV1, StoredFaculty>(old_hex)
+// ---- the move to 0.98: a faculty's name where a row held an Address ----
+
+use super::super::faculty_key_upgrade::context::Context;
+use super::super::faculty_key_upgrade::{cross_archived, retired_tables, upgraded_identities};
+use ::predecessor_flow_ethos as before;
+
+/// The directory the record's rows cross by: every Address an entry of the
+/// record of 0.96 can hold, each aspect with each topic and each model,
+/// naming the faculty `faculty_at` draws for it; and every flow id, with
+/// the faculty `flow_faculty` gives it.
+fn corpus_directory() -> Context {
+    let aspects = [
+        before::Aspect::Psyche,
+        before::Aspect::Mind,
+        before::Aspect::Field,
+    ];
+    let models = [
+        before::Model::Fable,
+        before::Model::Opus,
+        before::Model::Sonnet,
+        before::Model::Haiku,
+        before::Model::Astra,
+        before::Model::Sol,
+        before::Model::Luna,
+        before::Model::Terra,
+    ];
+    let mut entries = Vec::new();
+    for (aspect_at, aspect) in aspects.iter().enumerate() {
+        for topic in TEXTS {
+            for (model_at, model) in models.iter().enumerate() {
+                entries.push((
+                    before::Address {
+                        aspect: aspect.clone(),
+                        topic: before::Topic(topic.to_owned()),
+                        model: model.clone(),
+                    },
+                    directory_faculty(aspect_at, model_at),
+                ));
             }
-            "meta_metaflow_configuration" => upgraded_hex::<
-                StoredMetaMetaflowConfigurationV11,
-                m::StoredMetaMetaflowConfiguration,
-            >(old_hex),
-            _ => continue,
-        };
-        assert_eq!(
-            golden.get(name),
-            Some(&upgraded),
-            "{name}: the row 0.95 wrote upgrades to the row 0.96 writes"
-        );
-        if old_hex != &upgraded {
-            moved.insert(name.clone());
         }
-        tables.insert(table);
     }
-    assert_eq!(
-        tables,
-        std::collections::BTreeSet::from(["meta_faculties", "meta_metaflow_configuration"]),
-        "both families are held"
+    let mut directory = Context::from_directory(entries);
+    for text in TEXTS {
+        directory.remember_flow(text, flow_faculty(&fe::FlowId(text.to_owned())));
+    }
+    directory
+}
+
+fn unhexed(hex: &str) -> Vec<u8> {
+    (0..hex.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
+        .collect()
+}
+
+fn hexed(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The table of an entry, as the store names it, when it is a family the
+/// move to 0.98 upgrades.
+fn upgraded_table(name: &str) -> Option<&'static str> {
+    let table = format!("flow_nexus_{}", name.split('/').next()?);
+    upgraded_identities()
+        .into_iter()
+        .map(|identity| identity.table)
+        .find(|upgraded| *upgraded == table)
+}
+
+/// The entries outside the families 0.98 upgrades whose archived bytes the
+/// move changes, each declared: values held in no table of their own. Every
+/// row of a family the move does not upgrade is the bytes it was, which is
+/// what lets 0.98 read it unconverted.
+const CHANGED_BYTES_098: [&str; 0] = [];
+
+/// The entries outside the families 0.98 upgrades whose Datom text the move
+/// changes: the Deliver and Send requests whose SHA-256 a row keeps, which
+/// print a faculty's name where they printed an Address. A digest 0.97 kept
+/// is carried as it was: it names the request 0.97 admitted.
+const CHANGED_TEXT_098: [&str; 18] = [
+    "deliver_request/HardAbrupt/Order",
+    "deliver_request/MiddleAbrupt/Order",
+    "deliver_request/Soft/Done",
+    "deliver_request/Soft/Living",
+    "deliver_request/Soft/Notice",
+    "deliver_request/Soft/Order",
+    "deliver_request/Soft/Question",
+    "deliver_request/Soft/Result",
+    "deliver_request/Soft/Task",
+    "send_request/HardAbrupt/Order",
+    "send_request/MiddleAbrupt/Order",
+    "send_request/Soft/Done",
+    "send_request/Soft/Living",
+    "send_request/Soft/Notice",
+    "send_request/Soft/Order",
+    "send_request/Soft/Question",
+    "send_request/Soft/Result",
+    "send_request/Soft/Task",
+];
+
+/// The entries the corpus gained at 0.98: the family of the faculty a
+/// presentation goes to and the workspace trust declarations, families no
+/// earlier Matrix holds.
+const ADDED_AT_0_98: [&str; 3] = [
+    "meta_presentation_faculty_configuration/value",
+    "meta_workspace_trust_configuration/UnderHome",
+    "meta_workspace_trust_configuration/Absolute",
+];
+
+/// The entries the corpus lost at 0.98: the rows of the request tracking
+/// families 0.98 retires, whose rows the upgrade drops.
+const RETIRED_AT_0_98: [&str; 6] = [
+    "closed_requests/Delivered",
+    "closed_requests/Scheduled",
+    "kept_answers/value",
+    "reminders/value",
+    "meta_default_minutes_configuration/value",
+    "meta_task_reminder_configuration/value",
+];
+
+/// The entries the corpus gained at 0.98 that have Datom text: the
+/// workspace trust rows have no Datom codec.
+const ADDED_TEXT_AT_0_98: [&str; 1] = ["meta_presentation_faculty_configuration/value"];
+
+/// The corpus at 0.98 differs from the record of 0.96 and 0.97 only in rows
+/// of the families the move upgrades and in the declared entries; the
+/// entries gone are the rows of the retired families, and the new entries
+/// are the declared ones.
+#[test]
+fn the_0_96_record_and_the_0_98_goldens_differ_only_where_the_move_upgrades() {
+    for (record, golden, declared, added, what) in [
+        (
+            RECORD_ARCHIVED_096,
+            GOLDEN_ARCHIVED,
+            &CHANGED_BYTES_098[..],
+            &ADDED_AT_0_98[..],
+            "bytes",
+        ),
+        (
+            RECORD_DATOM_096,
+            GOLDEN_DATOM,
+            &CHANGED_TEXT_098[..],
+            &ADDED_TEXT_AT_0_98[..],
+            "text",
+        ),
+    ] {
+        let before = read_golden(record).expect("the record of 0.96 is kept");
+        let now = read_golden(golden).expect("the 0.98 golden is recorded");
+        let differing: std::collections::BTreeSet<String> = now
+            .iter()
+            .filter(|(name, value)| before.get(*name).is_some_and(|was| was != *value))
+            .filter(|(name, _)| upgraded_table(name).is_none())
+            .map(|(name, _)| name.clone())
+            .collect();
+        assert_eq!(
+            differing,
+            names(declared),
+            "the entries outside the upgraded families whose {what} differ"
+        );
+        let gone: std::collections::BTreeSet<String> = before
+            .keys()
+            .filter(|name| !now.contains_key(*name))
+            .cloned()
+            .collect();
+        assert_eq!(
+            gone,
+            names(&RETIRED_AT_0_98),
+            "the entries gone from the {what}"
+        );
+        let new: std::collections::BTreeSet<String> = now
+            .keys()
+            .filter(|name| !before.contains_key(*name))
+            .cloned()
+            .collect();
+        assert_eq!(new, names(added), "the entries new in the {what}");
+    }
+}
+
+/// The entries gone at 0.98 are every row the record of 0.96 holds of a
+/// family the upgrade retires, and only those.
+#[test]
+fn the_entries_gone_at_0_98_are_the_rows_of_the_retired_families() {
+    let retired: std::collections::BTreeSet<String> = retired_tables()
+        .into_iter()
+        .map(|table| table.to_owned())
+        .collect();
+    let record = read_golden(RECORD_ARCHIVED_096).expect("the record of 0.96 is kept");
+    let rows_of_retired: std::collections::BTreeSet<String> = record
+        .keys()
+        .filter(|name| {
+            name.split('/')
+                .next()
+                .is_some_and(|first| retired.contains(&format!("flow_nexus_{first}")))
+        })
+        .cloned()
+        .collect();
+    assert_eq!(rows_of_retired, names(&RETIRED_AT_0_98));
+}
+
+/// Every row of every family the move upgrades, read from the bytes the
+/// record of 0.96 holds for it as its frozen 0.97 record and crossed by the
+/// corpus's directory, is the bytes of the 0.98 golden: the upgrade turns
+/// each row 0.97 wrote into the row 0.98 writes, a refusal 0.98 renumbered
+/// read by the name it had, not by its place.
+#[test]
+fn every_row_of_the_upgraded_families_crosses_to_its_0_98_golden() {
+    let record = read_golden(RECORD_ARCHIVED_096).expect("the record of 0.96 is kept");
+    let golden = read_golden(GOLDEN_ARCHIVED).expect("the 0.98 archived golden is recorded");
+    let directory = corpus_directory();
+    let mut tables = std::collections::BTreeSet::new();
+    let mut found = Vec::new();
+    let mut moved = 0;
+    for (name, old_hex) in &record {
+        let Some(table) = upgraded_table(name) else {
+            continue;
+        };
+        tables.insert(table);
+        let crossed = cross_archived(table, &unhexed(old_hex), &directory)
+            .expect("an upgraded table crosses");
+        match crossed {
+            Ok(bytes) => {
+                let now = hexed(&bytes);
+                if golden.get(name) != Some(&now) {
+                    found.push(format!(
+                        "{name}: the row 0.97 wrote crosses to\n    {}\n  where 0.98 writes\n    {}",
+                        shortened(&now),
+                        golden.get(name).map_or("nothing".to_owned(), |hex| shortened(hex))
+                    ));
+                }
+                if &now != old_hex {
+                    moved += 1;
+                }
+            }
+            Err(refusal) => found.push(format!("{name}: the crossing refuses: {refusal}")),
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "{} rows do not cross to their 0.98 golden:\n{}",
+        found.len(),
+        found.join("\n")
     );
-    let declared_rows: std::collections::BTreeSet<String> = CHANGED_BYTES_096
-        .iter()
-        .filter(|name| name.starts_with("meta_"))
-        .map(|name| (*name).to_owned())
+    let corpus_tables: std::collections::BTreeSet<&'static str> = upgraded_identities()
+        .into_iter()
+        .map(|identity| identity.table)
+        .filter(|table| tables_covered(&corpus().entries).contains(*table))
         .collect();
     assert_eq!(
-        moved, declared_rows,
-        "the rows whose bytes the upgrade changes"
+        tables, corpus_tables,
+        "every upgraded family the corpus holds is crossed"
     );
+    assert!(moved > 0, "the move changes the rows that held an Address");
 }

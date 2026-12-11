@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 pub(crate) trait ChecksStartup {
     fn validate_startup(&mut self) -> Result<(), StoreError>;
-    fn disputed_claims(&self) -> &BTreeMap<String, Vec<Address>>;
+    fn disputed_claims(&self) -> &BTreeMap<String, Vec<Faculty>>;
     fn disputed_claim(&self, flow: &str) -> Result<bool, StoreError>;
-    fn disputed_address(&self, address: &Address) -> Result<Option<String>, StoreError>;
+    fn disputed_faculty(&self, faculty: &Faculty) -> Result<Option<String>, StoreError>;
     fn disputed_pane(&self, session: &str, pane: &str) -> Result<Option<String>, StoreError>;
 }
 
@@ -89,7 +89,7 @@ impl ChecksStartup for FlowStore {
             event_tables.events,
             context_sizes,
             warning_progress,
-            address_holds,
+            faculty_holds,
             opened_threads,
             send_calls,
             launch_cleanups,
@@ -99,12 +99,10 @@ impl ChecksStartup for FlowStore {
             launch_claim_attempts,
             unbegun_launches,
             compactions,
-            reminders,
             successor_intents,
             ordered_replacements,
             undecodable_frames,
             turn_ends,
-            kept_answers,
             caller_only.registrations,
             caller_only.returns,
             scheduled_reminders,
@@ -117,7 +115,6 @@ impl ChecksStartup for FlowStore {
             permaflow_holds,
             launch_start_permits,
             held_launches,
-            closed_requests,
             heartbeat_standings,
             restarts,
             seat_births,
@@ -133,11 +130,11 @@ impl ChecksStartup for FlowStore {
             meta_configuration_tables.send_servers,
             meta_configuration_tables.metaflows,
             meta_configuration_tables.investigation,
-            meta_configuration_tables.default_minutes,
             meta_configuration_tables.request_policy,
             meta_configuration_tables.harness_flags,
             meta_configuration_tables.heartbeat,
-            meta_configuration_tables.protected_addresses,
+            meta_configuration_tables.protected_faculties,
+            meta_configuration_tables.presentation_faculties,
             meta_configuration_tables.harness_hook,
             meta_configuration_tables.turn_retention,
             meta_configuration_tables.waits,
@@ -161,19 +158,19 @@ impl ChecksStartup for FlowStore {
             logical_deliveries.deliver_calls,
             logical_deliveries.store_identity,
         );
-        let mut claims: BTreeMap<String, Vec<Address>> = BTreeMap::new();
+        let mut claims: BTreeMap<String, Vec<Faculty>> = BTreeMap::new();
         for row in self.checked(self.metaflows)? {
             let metaflow = row.metaflow;
             if let flow_ethos::State::Awake(id) = metaflow.state {
-                claims.entry(id.0).or_default().push(metaflow.address);
+                claims.entry(id.0).or_default().push(metaflow.faculty);
             }
         }
-        claims.retain(|_, addresses| addresses.len() > 1);
+        claims.retain(|_, faculties| faculties.len() > 1);
         self.disputed_claims = claims;
         Ok(())
     }
 
-    fn disputed_claims(&self) -> &BTreeMap<String, Vec<Address>> {
+    fn disputed_claims(&self) -> &BTreeMap<String, Vec<Faculty>> {
         &self.disputed_claims
     }
 
@@ -195,10 +192,10 @@ impl ChecksStartup for FlowStore {
             == 2)
     }
 
-    fn disputed_address(&self, address: &Address) -> Result<Option<String>, StoreError> {
+    fn disputed_faculty(&self, faculty: &Faculty) -> Result<Option<String>, StoreError> {
         let rows = self.engine.match_records(QueryPlan::key(
             self.metaflows,
-            RecordKey::new(Self::address_record_key(address)),
+            RecordKey::new(Self::faculty_record_key(faculty)),
         ))?;
         if let [row] = rows.records()
             && let flow_ethos::State::Awake(id) = &row.metaflow.state

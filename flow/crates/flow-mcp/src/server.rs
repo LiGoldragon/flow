@@ -36,7 +36,7 @@ impl Tool {
         let (description, example) = match self {
             Self::Flow => (
                 "Send one request to the Flow Nexus, written as the datom the flow command takes, and read its reply. The sender is never written: the harness names the calling thread.",
-                "One Flow Input datom, e.g. Send.{ { Psyche direction Opus } Notice.«The fix is landed.» }",
+                "One Flow Input datom, e.g. Send.{ { Direction System } Notice.«The fix is landed.» }; a recipient is a faculty, written { Role Domain }",
             ),
             Self::FlowMeta => (
                 "Send one request to the Flow Nexus's meta Signal, written as the datom the flow-meta command takes, and read its reply. The sender is never written: the harness names the calling thread.",

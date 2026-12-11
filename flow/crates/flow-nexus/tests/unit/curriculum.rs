@@ -2,7 +2,9 @@
 //! frozen context, and its own CLI asked it twice through a proxy that kept
 //! each frame raw: a ComposeStartup naming a module it lacks, answered
 //! `Rejected` (a typed Output variant), and one it
-//! composes, answered `StartupComposed`. Flow asks as that CLI asks, byte
+//! composes, answered `StartupComposed`. The queries were captured again from
+//! Curriculum 0.3.26's own CLI for the faculty caller (curriculum-60609's
+//! README). Flow asks as that CLI asks, byte
 //! for byte; its schema reads each answer as written; and its production
 //! composer, given each answer on a socket, refuses the first with
 //! Curriculum's text kept whole and verifies the second.
@@ -12,8 +14,9 @@ use crate::context::{
     OpensCurriculumComposer, RendersCurriculumIdentity, SelectsStartup, VerifiedContext,
     VerifiesContext,
 };
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use signal_curriculum_nexus::{Input, Output};
-use signal_flow::{Address, Aspect, ContextRefusal, HarnessKind, Model};
+use signal_flow::{ContextRefusal, Faculty, HarnessKind};
 use std::io::{Read, Write};
 
 /// The typed missing-module query, as the accepted producer CLI sent it.
@@ -27,9 +30,9 @@ const STARTUP_COMPOSED_QUERY: &[u8] =
 const STARTUP_COMPOSED_ANSWER: &[u8] =
     include_bytes!("curriculum-60609/startup-composed.answer.rkyv");
 
-fn request(address: Address, system: &[&str], user: &[&str]) -> ContextRequest {
+fn request(address: Faculty, system: &[&str], user: &[&str]) -> ContextRequest {
     ContextRequest {
-        address,
+        faculty: address,
         harness_kind: HarnessKind::Codex,
         system_modules: signal_flow::SystemModules(
             system
@@ -48,11 +51,7 @@ fn request(address: Address, system: &[&str], user: &[&str]) -> ContextRequest {
 
 fn missing_module_request() -> ContextRequest {
     request(
-        Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Sol,
-        },
+        "coreMindSol".fixture_faculty(),
         &["spirit:core:0", "intent:absent:0"],
         &[],
     )
@@ -60,11 +59,7 @@ fn missing_module_request() -> ContextRequest {
 
 fn startup_request() -> ContextRequest {
     request(
-        Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Sol,
-        },
+        "coreMindSol".fixture_faculty(),
         &["spirit:core:0", "intent:energy:0"],
         &[],
     )
@@ -203,11 +198,7 @@ fn real_numeric_binding_and_exact_span_frames_keep_actual_provenance() {
         ),
     ] {
         let request = request(
-            Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("core".into()),
-                model: Model::Sol,
-            },
+            "coreMindSol".fixture_faculty(),
             &[identity, "intent:energy:0"],
             &[],
         );
@@ -403,13 +394,9 @@ fn the_paired_curriculum_serves_state_on_demand_outside_every_startup() {
         crate::context::ModuleStanding::Held
     );
 
-    for aspect in [Aspect::Psyche, Aspect::Mind, Aspect::Field] {
+    for aspect in ["Psyche", "Mind", "Field"] {
         let startup = request(
-            Address {
-                aspect,
-                topic: flow_ethos::Topic("stateCheck".into()),
-                model: Model::Sol,
-            },
+            format!("stateCheck{aspect}Sol").fixture_faculty(),
             &["spirit:core:0", "intent:main-flow:0"],
             &["knowledge:control:0"],
         );

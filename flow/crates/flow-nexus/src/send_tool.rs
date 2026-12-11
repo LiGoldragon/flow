@@ -21,7 +21,7 @@
 //! A call is handled under the dispatch gate. Its sender is read from
 //! Flow's records each time, a replayed call included: the one live flow
 //! Flow holds on the calling thread, and the metaflow Awake as it; before
-//! that flow is Awake, the Address of the unsettled launch that opened the
+//! that flow is Awake, the Faculty of the unsettled launch that opened the
 //! thread, while no other flow or launch holds it. Its
 //! request is durably admitted with its priority, and
 //! the accepted call and logical-delivery identity are recorded in the same
@@ -30,10 +30,10 @@
 //!
 //! A call names no priority: `way` is Send, plain sending, unless it is
 //! Interrupt, Escape then sending; an Awake seat receives either now. A
-//! call to an address with no running flow
+//! call to a faculty with no running flow
 //! answers Down without admitting or keeping the message.
 
-use crate::assignment_authority::StewardsAddressAuthority;
+use crate::assignment_authority::StewardsFacultyAuthority;
 use crate::caller::NamesRootThread;
 use crate::codex::{
     CodexAdapter, ExchangesOnSubscription, ProxyEvent, ResponderSignal, SubscribesThread,
@@ -51,7 +51,6 @@ use crate::generated::send_tool::{
 };
 use crate::generated::turn_ledger::{LedgerEvent, ThreadStanding};
 use crate::launching::ChecksLaunchEffect;
-use crate::launching::NamesTopic;
 use crate::live::HoldsLiveValue;
 use crate::sending::{AdmitsSendPayload, MintsId, SendsRequests};
 use crate::store::current_seat::RecordsCurrentSeats;
@@ -63,9 +62,10 @@ use crate::submission::NotesAppServerMessage;
 use crate::waking::SleepsAndWakesSeats;
 use crate::{HoldsStopRequest, RunningNexus, store::AnnouncesLaunchChanges};
 use datom_codec::Datomizable;
+use flow_ethos::{Domain, OpenEnum, Role};
 use protos::{Compactable, Protosizable};
 use sha2::{Digest, Sha256};
-use signal_flow::{Address, Aspect, HarnessKind, Model, SendableMessage, SendableRequest};
+use signal_flow::{Faculty, HarnessKind, SendableMessage, SendableRequest};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, mpsc},
@@ -85,22 +85,18 @@ impl DeclaresSendTool for SendTool {
         serde_json::json!({
             "type": "function",
             "name": Self::tool_name().0,
-            "description": "Send one request from this flow to the flow at a metaflow Address. Down means no flow is running at the address; nothing was kept. An Order takes no answer. Result answers a Question, naming its id in request. The answer is a durable logical-delivery outcome or a typed refusal.",
+            "description": "Send one request from this flow to the flow at a metaflow Faculty. Down means no flow is running at the faculty; nothing was kept. An Order takes no answer. Result answers a Question, naming its id in request. The answer is a durable logical-delivery outcome or a typed refusal.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "target": {
+                    "faculty": {
                         "type": "object",
-                        "description": "The Address of the receiving metaflow.",
+                        "description": "The faculty of the receiving metaflow, as its role and its domain.",
                         "properties": {
-                            "aspect": { "type": "string", "enum": ["Psyche", "Mind", "Field"] },
-                            "topic": { "type": "string", "minLength": 1 },
-                            "model": {
-                                "type": "string",
-                                "enum": ["Fable", "Opus", "Sonnet", "Haiku", "Astra", "Sol", "Luna", "Terra"]
-                            }
+                            "role": { "type": "string", "minLength": 1 },
+                            "domain": { "type": "string", "minLength": 1 }
                         },
-                        "required": ["aspect", "topic", "model"],
+                        "required": ["role", "domain"],
                         "additionalProperties": false
                     },
                     "way": {
@@ -111,7 +107,7 @@ impl DeclaresSendTool for SendTool {
                     "kind": {
                         "type": "string",
                         "enum": ["Order", "Question", "Result", "Notice"],
-                        "description": "Order: work for the target. Question: a question it answers. Result: answers a Question. Notice: an error or blocker affecting its work."
+                        "description": "Order: work for the faculty. Question: a question it answers. Result: answers a Question. Notice: an error or blocker affecting its work."
                     },
                     "body": { "type": "string", "minLength": 1 },
                     "request": {
@@ -120,7 +116,7 @@ impl DeclaresSendTool for SendTool {
                         "description": "The request id answered by a Result. Present exactly for Result."
                     }
                 },
-                "required": ["target", "kind", "body"],
+                "required": ["faculty", "kind", "body"],
                 "allOf": [{
                     "if": {
                         "properties": { "kind": { "const": "Result" } },
@@ -218,35 +214,28 @@ impl JournalsSendInvocations for RunningNexus {
 /// a name outside its enumeration, a missing or empty string, or a field
 /// the schema does not name reads as nothing.
 trait ReadsSendFields {
-    fn aspect(value: &serde_json::Value) -> Option<Aspect>;
-    fn model(value: &serde_json::Value) -> Option<Model>;
+    fn faculty(value: &serde_json::Value) -> Option<Faculty>;
     fn way(value: Option<&serde_json::Value>) -> Option<SendWay>;
     fn kind(value: &serde_json::Value, request: Option<&serde_json::Value>) -> Option<SendKind>;
     fn only_fields(value: &serde_json::Value, fields: &[&str]) -> bool;
 }
 
 impl ReadsSendFields for ToolCall {
-    fn aspect(value: &serde_json::Value) -> Option<Aspect> {
-        match value.as_str()? {
-            "Psyche" => Some(Aspect::Psyche),
-            "Mind" => Some(Aspect::Mind),
-            "Field" => Some(Aspect::Field),
-            _ => None,
+    fn faculty(value: &serde_json::Value) -> Option<Faculty> {
+        if !Self::only_fields(value, &["role", "domain"]) {
+            return None;
         }
-    }
-
-    fn model(value: &serde_json::Value) -> Option<Model> {
-        match value.as_str()? {
-            "Fable" => Some(Model::Fable),
-            "Opus" => Some(Model::Opus),
-            "Sonnet" => Some(Model::Sonnet),
-            "Haiku" => Some(Model::Haiku),
-            "Astra" => Some(Model::Astra),
-            "Sol" => Some(Model::Sol),
-            "Luna" => Some(Model::Luna),
-            "Terra" => Some(Model::Terra),
-            _ => None,
-        }
+        let word = |field: &str| {
+            value
+                .get(field)?
+                .as_str()
+                .filter(|word| !word.is_empty())
+                .map(str::to_owned)
+        };
+        Some(Faculty {
+            role: Role::named(&word("role")?, ()).ok()?,
+            domain: Domain::named(&word("domain")?, ()).ok()?,
+        })
     }
 
     fn kind(value: &serde_json::Value, request: Option<&serde_json::Value>) -> Option<SendKind> {
@@ -281,17 +270,10 @@ impl ReadsSendFields for ToolCall {
 impl ReadsSendArguments for ToolCall {
     fn send_arguments(&self) -> Option<SendArguments> {
         let arguments = serde_json::from_str::<serde_json::Value>(&self.arguments.0).ok()?;
-        if !Self::only_fields(&arguments, &["target", "way", "kind", "body", "request"]) {
+        if !Self::only_fields(&arguments, &["faculty", "way", "kind", "body", "request"]) {
             return None;
         }
-        let target = arguments.get("target")?;
-        if !Self::only_fields(target, &["aspect", "topic", "model"]) {
-            return None;
-        }
-        let topic = target
-            .get("topic")?
-            .as_str()
-            .filter(|topic| !topic.is_empty())?;
+        let faculty = Self::faculty(arguments.get("faculty")?)?;
         let body = arguments
             .get("body")?
             .as_str()
@@ -302,11 +284,7 @@ impl ReadsSendArguments for ToolCall {
             return None;
         }
         Some(SendArguments {
-            target: crate::generated::send_tool::Target(Address {
-                aspect: Self::aspect(target.get("aspect")?)?,
-                topic: signal_flow::Topic(topic.to_owned()),
-                model: Self::model(target.get("model")?)?,
-            }),
+            faculty,
             send_way: Self::way(arguments.get("way"))?,
             send_kind,
             body: crate::generated::send_tool::Body(body.to_owned()),
@@ -373,14 +351,14 @@ impl BecomesMessage for SendArguments {
 #[derive(datom_codec::Datomizable)]
 struct VisibleToolAccepted {
     sender: signal_flow::SentBy,
-    target: Address,
+    faculty: Faculty,
     visible_send_acceptance: signal_flow::VisibleSendAcceptance,
 }
 
 #[derive(datom_codec::Datomizable)]
 struct VisibleToolLegacyUnknown {
     sender: signal_flow::SentBy,
-    target: Address,
+    faculty: Faculty,
 }
 
 #[derive(datom_codec::Datomizable)]
@@ -396,7 +374,7 @@ enum VisibleToolOutcome {
     Archived(VisibleToolLegacyUnknown),
     Refused(SendRefusal),
     Kept(VisibleToolKept),
-    Down(Address),
+    Down(Faculty),
 }
 
 trait ProjectsToolOutcome {
@@ -408,7 +386,7 @@ impl ProjectsToolOutcome for SendOutcome {
         match self {
             SendOutcome::Accepted(value) => VisibleToolOutcome::Accepted(VisibleToolAccepted {
                 sender: value.sent_by.clone(),
-                target: value.target.clone().0,
+                faculty: value.faculty.clone(),
                 visible_send_acceptance: signal_flow::VisibleSendAcceptance {
                     request_id: value.send_acceptance.request_id.clone(),
                     delivery_id: value.send_acceptance.delivery_id,
@@ -421,16 +399,16 @@ impl ProjectsToolOutcome for SendOutcome {
             SendOutcome::Archived(value) => {
                 VisibleToolOutcome::Archived(VisibleToolLegacyUnknown {
                     sender: value.sent_by.clone(),
-                    target: value.target.clone().0,
+                    faculty: value.faculty.clone(),
                 })
             }
             SendOutcome::LegacyUnknown(value) => {
                 VisibleToolOutcome::LegacyUnknown(VisibleToolLegacyUnknown {
                     sender: value.sent_by.clone(),
-                    target: value.target.clone().0,
+                    faculty: value.faculty.clone(),
                 })
             }
-            SendOutcome::Down(value) => VisibleToolOutcome::Down(value.0.clone()),
+            SendOutcome::Down(value) => VisibleToolOutcome::Down(value.clone()),
             SendOutcome::Refused(value) => VisibleToolOutcome::Refused(value.clone()),
             SendOutcome::Kept(value) => VisibleToolOutcome::Kept(VisibleToolKept {
                 sender: value.sent_by.clone(),
@@ -502,7 +480,7 @@ impl HandlesSendCallAnswers for RunningNexus {
             && let SendOutcome::Accepted(accepted) = &outcome
             && accepted.send_acceptance.delivery_state == signal_flow::DeliveryState::Queued
         {
-            self.wake_due(accepted.target.clone().0);
+            self.wake_due(accepted.faculty.clone());
         }
         let outcome = match outcome {
             SendOutcome::Accepted(mut accepted) => {
@@ -584,24 +562,16 @@ impl HandlesSendCall for RunningNexus {
             let Some(arguments) = call.send_arguments() else {
                 return refused_kept(SendRefusal::Malformed, content_sha256.0);
             };
-            // The target's topic is an uncapitalized camelCase identifier,
-            // taken as written: its capitals are never lowered.
-            if !arguments.target.0.topic.0.as_str().is_camel_case_topic() {
-                return refused_kept(
-                    SendRefusal::TopicRefused(arguments.target.0.topic.clone()),
-                    content_sha256.0,
-                );
-            }
             let written = match arguments.message(self.store.as_ref()) {
                 Ok(written) => written,
                 Err(error) => return store_refused(error),
             };
-            use crate::store::kept_answer::{AnswerRoute, RoutesAnswers};
+            use crate::store::answer_route::{AnswerRoute, RoutesAnswers};
             match self.store.answers_pull_only(&written) {
                 Ok(true) => {}
-                Ok(false) => match self.ordinary_send_recipient(&arguments.target.0) {
+                Ok(false) => match self.ordinary_send_recipient(&arguments.faculty) {
                     Ok(Some(_)) => {}
-                    Ok(None) => return SendOutcome::Down(arguments.target),
+                    Ok(None) => return SendOutcome::Down(arguments.faculty),
                     Err(error) => return store_refused(error),
                 },
                 Err(error) => return store_refused(error),
@@ -618,15 +588,6 @@ impl HandlesSendCall for RunningNexus {
                 Ok(Err(signal_flow::Refusal::Unresolved)) => {
                     return refused_kept(SendRefusal::Unresolved, content_sha256.0);
                 }
-                Ok(Err(signal_flow::Refusal::WrongAnswer(wrong))) => {
-                    return refused_kept(
-                        SendRefusal::WrongAnswer(crate::generated::send_tool::WrongAnswer_Data {
-                            request_id: wrong.request_id,
-                            request_kind: wrong.request_kind,
-                        }),
-                        content_sha256.0,
-                    );
-                }
                 Ok(Err(_)) => return refused_kept(SendRefusal::Store, content_sha256.0),
                 Err(error) => return store_refused(error),
             };
@@ -635,37 +596,22 @@ impl HandlesSendCall for RunningNexus {
                 return refused_kept(SendRefusal::Oversized(size), content_sha256.0);
             }
             // A Result goes to the sender of the request it names, whatever
-            // target the call writes; one whose sender is no Address is
-            // kept with the request.
-            let target = {
+            // faculty the call writes; one whose sender no answer reaches is
+            // refused.
+            let faculty = {
                 match self.store.answer_route(&message) {
-                    Ok(AnswerRoute::Unanswering) => arguments.target.clone(),
-                    Ok(AnswerRoute::To(address)) => crate::generated::send_tool::Target(address),
-                    Ok(AnswerRoute::Kept(binding) | AnswerRoute::PullOnly(binding)) => {
-                        let request_id = binding.request_id.clone();
-                        let outcome = match self.store.keep_answer(binding, &sender, &message) {
-                            Ok(()) => SendOutcome::Kept(crate::generated::send_tool::Kept_Data {
-                                sent_by: sender.clone(),
-                                request_id,
-                            }),
-                            Err(error) => return store_refused(error),
-                        };
-                        return match self.store.record_send_call(SendCall {
-                            tool_call_key: key.clone(),
-                            content_sha256,
-                            send_outcome: outcome.clone(),
-                        }) {
-                            Ok(()) => outcome,
-                            Err(error) => store_refused(error),
-                        };
+                    Ok(AnswerRoute::Unanswering) => arguments.faculty.clone(),
+                    Ok(AnswerRoute::To(faculty)) => faculty,
+                    Ok(AnswerRoute::Unreachable) => {
+                        return refused_kept(SendRefusal::Unresolved, content_sha256.0);
                     }
                     Err(error) => return store_refused(error),
                 }
             };
-            if target != arguments.target {
-                match self.ordinary_send_recipient(&target.0) {
+            if faculty != arguments.faculty {
+                match self.ordinary_send_recipient(&faculty) {
                     Ok(Some(_)) => {}
-                    Ok(None) => return SendOutcome::Down(target),
+                    Ok(None) => return SendOutcome::Down(faculty),
                     Err(error) => return store_refused(error),
                 }
             }
@@ -673,10 +619,9 @@ impl HandlesSendCall for RunningNexus {
             let admitted_at = std::time::SystemTime::now();
             let outcome = self
                 .store
-                .accept_tool_send(key, &content_sha256.0, sender, &target, message, now)
+                .accept_tool_send(key, &content_sha256.0, sender, &faculty, message, now)
                 .unwrap_or_else(store_refused);
-            // Each admission is logged with its kind; the send tool
-            // holds no reminder, so a Task it admits names no deadline.
+            // Each admission is logged with its kind.
             if matches!(&outcome, SendOutcome::Accepted(_)) {
                 use crate::admission::{Admission, LogsAdmission};
                 let (signal_flow::Message::HardAbrupt(request)
@@ -686,7 +631,6 @@ impl HandlesSendCall for RunningNexus {
                     "{}",
                     Admission {
                         request,
-                        deadline: None,
                         at: admitted_at,
                     }
                     .log_line()
@@ -769,7 +713,7 @@ pub(crate) trait RespondsToSendCalls {
     );
     /// Handles one server request the connection brought, when it is a
     /// tool call, and answers it; then, whether the answer was written or
-    /// not, asks Flow to wake the target whose persisted delivery policy is
+    /// not, asks Flow to wake the faculty whose persisted delivery policy is
     /// Wake. Err when the answer could not be written.
     fn observe_thread_family(&self, thread: &str);
     fn apply_observed_family(
@@ -825,7 +769,7 @@ impl RespondsToSendCalls for RunningNexus {
         use crate::store::metaflow::SleepsMetaflows;
         let thread = &node.session_id.0;
         let ended = standing == Some(SeatStanding::Ended);
-        let mut end_address = None;
+        let mut end_faculty = None;
         let rest = standing == Some(SeatStanding::Alive(SeatActivity::Resting));
         {
             let _gate = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
@@ -839,11 +783,11 @@ impl RespondsToSendCalls for RunningNexus {
             if ended {
                 use crate::generated::operation::{Operation, Outcome, Record_Data};
                 use crate::performing::Performs;
-                end_address = self
+                end_faculty = self
                     .store
                     .metaflow_awake_as(&node.flow_id.0)
                     .ok()?
-                    .map(|seat| seat.address);
+                    .map(|seat| seat.faculty);
                 if self.perform(Operation::Record(Record_Data::Exited(node.flow_id.clone())))
                     != Outcome::Recorded
                 {
@@ -866,8 +810,8 @@ impl RespondsToSendCalls for RunningNexus {
             }
         }
         if ended {
-            if let Some(address) = end_address {
-                self.wake_due(address);
+            if let Some(faculty) = end_faculty {
+                self.wake_due(faculty);
             }
             return None;
         }
@@ -875,7 +819,7 @@ impl RespondsToSendCalls for RunningNexus {
             return Some(self.settle_native_rest(&node.flow_id.0, thread));
         }
         if let Ok(Some(seat)) = self.store.metaflow_awake_as(&node.flow_id.0) {
-            self.defer_wake(seat.address);
+            self.defer_wake(seat.faculty);
         }
         None
     }
@@ -1096,7 +1040,7 @@ impl RespondsToSendCalls for RunningNexus {
         };
         let answered = subscription.answer(id, answer.outcome.tool_response());
         if let SendOutcome::Accepted(accepted) = answer.outcome {
-            self.wake_due(accepted.target.0);
+            self.wake_due(accepted.faculty);
         }
         answered
     }
@@ -1113,7 +1057,7 @@ pub(crate) type LaunchResponder = ThreadConnection;
 pub struct LaunchCalls {
     effects: std::sync::Mutex<std::collections::HashMap<String, LaunchEffectScope>>,
     responders: std::sync::Mutex<std::collections::HashMap<String, LaunchResponder>>,
-    deferred_wakes: std::sync::Mutex<Vec<Address>>,
+    deferred_wakes: std::sync::Mutex<Vec<Faculty>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1226,12 +1170,12 @@ pub(crate) trait ServesLaunchCalls {
     ) -> Result<(), crate::codex::CodexAdapterUnavailable>;
     /// Drains calls already read for this launch, then closes its connection.
     fn close_launch_responder(&self, launch: &str);
-    /// Under the dispatch gate: keeps `target` to be considered for its wake
+    /// Under the dispatch gate: keeps `faculty` to be considered for its wake
     /// once the gate is given back.
-    fn defer_wake(&self, target: Address);
-    /// Whether `target` is kept to be considered for its wake.
-    fn has_deferred_wake(&self, target: &Address) -> bool;
-    /// Off the dispatch gate, considers every target deferred under it.
+    fn defer_wake(&self, faculty: Faculty);
+    /// Whether `faculty` is kept to be considered for its wake.
+    fn has_deferred_wake(&self, faculty: &Faculty) -> bool;
+    /// Off the dispatch gate, considers every faculty deferred under it.
     fn wake_deferred(&self);
 }
 
@@ -1380,7 +1324,7 @@ impl ServesLaunchCalls for RunningNexus {
             .subscription
             .answer(id, answer.outcome.tool_response());
         if let SendOutcome::Accepted(accepted) = answer.outcome {
-            self.defer_wake(accepted.target.0);
+            self.defer_wake(accepted.faculty);
         }
         answered
     }
@@ -1410,23 +1354,23 @@ impl ServesLaunchCalls for RunningNexus {
         responder.subscription.close();
     }
 
-    fn defer_wake(&self, target: Address) {
+    fn defer_wake(&self, faculty: Faculty) {
         let mut deferred = self
             .launch_calls
             .deferred_wakes
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !deferred.contains(&target) {
-            deferred.push(target);
+        if !deferred.contains(&faculty) {
+            deferred.push(faculty);
         }
     }
 
-    fn has_deferred_wake(&self, target: &Address) -> bool {
+    fn has_deferred_wake(&self, faculty: &Faculty) -> bool {
         self.launch_calls
             .deferred_wakes
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .contains(target)
+            .contains(faculty)
     }
 
     fn wake_deferred(&self) {
@@ -1437,8 +1381,8 @@ impl ServesLaunchCalls for RunningNexus {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
-        for target in wakes {
-            self.wake_due(target);
+        for faculty in wakes {
+            self.wake_due(faculty);
         }
     }
 }

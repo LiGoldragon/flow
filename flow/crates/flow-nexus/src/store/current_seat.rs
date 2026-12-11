@@ -196,7 +196,7 @@ impl RecordsCurrentSeats for FlowStore {
                 commit,
                 crate::generated::overriding::Seat {
                     flow_id: FlowId(id.into()),
-                    address: seat.address,
+                    faculty: seat.faculty,
                 },
                 &standing,
             )?,

@@ -54,11 +54,11 @@
     "curriculum": {
       "flake": false,
       "locked": {
-        "lastModified": 1795284025,
-        "narHash": "sha256-iekNliI2XWps+O7eDDMTjD7qiJmVY2i74bSrciNzx7M=",
+        "lastModified": 1796936222,
+        "narHash": "sha256-7ZCvNwU0B+MswtEv/tSBiVH+hhFaKGq5B+BeSNJyVVk=",
         "owner": "LiGoldragon",
         "repo": "Curriculum",
-        "rev": "46c6ebe26ef4b25a9b4d9d5b9446b3dfaf059f13",
+        "rev": "9fa7402e41683d373375ffe5c64a467deb45c40e",
         "type": "github"
       },
       "original": {

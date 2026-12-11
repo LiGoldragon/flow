@@ -19,13 +19,13 @@ use sema_engine::{
 
 pub(super) const TRANSITIONS_TABLE: &str = "flow_nexus_flow_transitions";
 pub(super) const TRANSITIONS_FAMILY: &str = "flow-nexus-flow-transitions";
-pub(super) const TRANSITIONS_SCHEMA: &str = "flow-nexus-flow-transitions-v1";
+pub(super) const TRANSITIONS_SCHEMA: &str = "flow-nexus-flow-transitions-v2";
 pub(super) const HOLD_TABLE: &str = "flow_nexus_hold";
 pub(super) const HOLD_FAMILY: &str = "flow-nexus-hold";
 pub(super) const HOLD_SCHEMA: &str = "flow-nexus-hold-v1";
 pub(super) const PERMAFLOW_HOLD_TABLE: &str = "flow_nexus_permaflow_holds";
 pub(super) const PERMAFLOW_HOLD_FAMILY: &str = "flow-nexus-permaflow-holds";
-pub(super) const PERMAFLOW_HOLD_SCHEMA: &str = "flow-nexus-permaflow-holds-v1";
+pub(super) const PERMAFLOW_HOLD_SCHEMA: &str = "flow-nexus-permaflow-holds-v2";
 /// The switch is one row.
 const HOLD_KEY: &str = "hold";
 
@@ -37,7 +37,7 @@ impl EngineRecord for Flow {
 
 impl MemoryDefinition for Flow {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -83,13 +83,13 @@ impl DescribesOverrideTable for StoredHold {
 
 impl EngineRecord for StoredPermaflowHold {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(FlowStore::address_record_key(&self.address))
+        RecordKey::new(FlowStore::faculty_record_key(&self.faculty))
     }
 }
 
 impl MemoryDefinition for StoredPermaflowHold {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
 
     fn schema_hash() -> SchemaHash {
@@ -132,7 +132,7 @@ impl StagesOverrideTransition for FlowStore {
             .cloned();
         Ok(match held {
             Some(mut flow) => {
-                flow.address = transitioned.seat.address;
+                flow.faculty = transitioned.seat.faculty;
                 flow.transition_vector.push(transitioned.transition);
                 commit.mutate(self.flow_transitions, flow)
             }
@@ -140,7 +140,7 @@ impl StagesOverrideTransition for FlowStore {
                 self.flow_transitions,
                 Flow {
                     flow_id: transitioned.seat.flow_id,
-                    address: transitioned.seat.address,
+                    faculty: transitioned.seat.faculty,
                     transition_vector: vec![transitioned.transition],
                 },
             ),
@@ -149,56 +149,56 @@ impl StagesOverrideTransition for FlowStore {
 }
 
 impl RemembersOverrides for FlowStore {
-    fn permaflow_held<N: crate::generated::overriding::Addressed>(
+    fn permaflow_held<N: crate::generated::overriding::NamesFaculty>(
         &self,
         input: N,
     ) -> Result<bool, StoreError> {
-        let address = input.address();
+        let faculty = input.faculty();
         use super::unregistration::ParksUnregisteredSeats;
-        if self.parked_owner(&address)?.is_some() {
+        if self.parked_owner(&faculty)?.is_some() {
             return Ok(true);
         }
         Ok(!self
             .engine
             .match_records(QueryPlan::key(
                 self.permaflow_holds,
-                StoredPermaflowHold { address }.record_key(),
+                StoredPermaflowHold { faculty }.record_key(),
             ))?
             .records()
             .is_empty())
     }
 
-    fn hold_permaflow<N: crate::generated::overriding::Addressed>(
+    fn hold_permaflow<N: crate::generated::overriding::NamesFaculty>(
         &self,
         input: N,
     ) -> Result<bool, StoreError> {
-        let address = input.address();
-        if self.permaflow_held(address.clone())? {
+        let faculty = input.faculty();
+        if self.permaflow_held(faculty.clone())? {
             return Ok(false);
         }
         let commit = self
             .engine
             .begin_atomic_commit()
-            .assert(self.permaflow_holds, StoredPermaflowHold { address });
+            .assert(self.permaflow_holds, StoredPermaflowHold { faculty });
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(true)
     }
 
-    fn release_permaflow<N: crate::generated::overriding::Addressed>(
+    fn release_permaflow<N: crate::generated::overriding::NamesFaculty>(
         &self,
         input: N,
     ) -> Result<bool, StoreError> {
-        let address = input.address();
-        let held = self.permaflow_held(address.clone())?;
-        match self.decide_launch_release(&address, None)? {
+        let faculty = input.faculty();
+        let held = self.permaflow_held(faculty.clone())?;
+        match self.decide_launch_release(&faculty, None)? {
             Ok(()) => Ok(held),
             Err(_) => Err(StoreError::StateInvariant),
         }
     }
 
     /// Appends the transition to its flow's record, the record naming the
-    /// seat's Address, in one write.
+    /// seat's Faculty, in one write.
     fn record_transition(&self, transitioned: Transitioned) -> Result<bool, StoreError> {
         let _gate = self
             .transitions_gate
@@ -328,7 +328,7 @@ impl RemembersOverrides for FlowStore {
         {
             commit = commit.retract(self.context_sizes, key());
         }
-        if let Some(mut metaflow) = self.metaflow(&transitioned.seat.address)?
+        if let Some(mut metaflow) = self.metaflow(&transitioned.seat.faculty)?
             && metaflow.past.0.contains(&transitioned.seat.flow_id)
         {
             metaflow
@@ -347,10 +347,10 @@ impl RemembersOverrides for FlowStore {
         Ok(true)
     }
 
-    /// A flow named is seated at the Address its record names, else the
+    /// A flow named is seated at the Faculty its record names, else the
     /// metaflow Awake as it, else the metaflow whose Past holds it, else the
-    /// Address its launch named; a flow Flow holds no row for, or at no
-    /// Address, has no seat. An Address is
+    /// Faculty its launch named; a flow Flow holds no row for, or at no
+    /// Faculty, has no seat. An Faculty is
     /// seated by the flow it is Awake as, else the last flow of its Past.
     fn seat(&self, subject: Subject) -> Result<Option<Seat>, StoreError> {
         match subject {
@@ -361,7 +361,7 @@ impl RemembersOverrides for FlowStore {
                 if let Some(metaflow) = self.metaflow_awake_as(&flow_id.0)? {
                     return Ok(Some(Seat {
                         flow_id,
-                        address: metaflow.address,
+                        faculty: metaflow.faculty,
                     }));
                 }
                 if let Some(metaflow) = self
@@ -371,33 +371,33 @@ impl RemembersOverrides for FlowStore {
                 {
                     return Ok(Some(Seat {
                         flow_id,
-                        address: metaflow.address,
+                        faculty: metaflow.faculty,
                     }));
                 }
-                // A flow no metaflow names is seated at the Address its
+                // A flow no metaflow names is seated at the Faculty its
                 // launch named.
                 use crate::store::ReadsLaunchAttempt;
                 for launch_request_id in self.launch_requests_bound_to(&flow_id.0)? {
                     if let Some(attempt) = self.launch_attempt(&launch_request_id)? {
                         return Ok(Some(Seat {
                             flow_id,
-                            address: attempt.launch_profile.address,
+                            faculty: attempt.launch_profile.faculty,
                         }));
                     }
                 }
                 Ok(None)
             }
-            Subject::Permaflow(address) => {
+            Subject::Permaflow(faculty) => {
                 Ok(self
-                    .metaflow(&address)?
+                    .metaflow(&faculty)?
                     .and_then(|metaflow| match metaflow.state {
-                        flow_ethos::State::Awake(flow_id) => Some(Seat { flow_id, address }),
+                        flow_ethos::State::Awake(flow_id) => Some(Seat { flow_id, faculty }),
                         flow_ethos::State::Asleep => metaflow
                             .past
                             .0
                             .last()
                             .cloned()
-                            .map(|flow_id| Seat { flow_id, address }),
+                            .map(|flow_id| Seat { flow_id, faculty }),
                     }))
             }
         }
@@ -417,7 +417,7 @@ impl RemembersOverrides for FlowStore {
             {
                 seats.push(Seat {
                     flow_id,
-                    address: metaflow.address,
+                    faculty: metaflow.faculty,
                 });
             }
         }
@@ -637,7 +637,7 @@ pub(crate) trait DecidesParkedLaunches {
     ) -> Result<sema_engine::AtomicCommit, StoreError>;
     fn decide_launch_release(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
     ) -> Result<Result<(), Vec<signal_flow::LaunchRequestId>>, StoreError>;
 }
@@ -682,7 +682,7 @@ impl DecidesParkedLaunches for FlowStore {
     }
     fn decide_launch_release(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
     ) -> Result<Result<(), Vec<signal_flow::LaunchRequestId>>, StoreError> {
         use super::native_absence::KeepsNativeAbsence;
@@ -700,10 +700,10 @@ impl DecidesParkedLaunches for FlowStore {
         // Our caller holds the same dispatch gate that admits a launch and the
         // hold/effects gates. Never decide from a previously emitted snapshot.
         use super::unregistration::ParksUnregisteredSeats;
-        if self.parked_owner(address)?.is_some() {
+        if self.parked_owner(faculty)?.is_some() {
             return Err(StoreError::StateInvariant);
         }
-        let held = self.permaflow_held(address.clone())?;
+        let held = self.permaflow_held(faculty.clone())?;
         let mut parked = Vec::new();
         let mut markers = Vec::new();
         for row in self.held_launches()? {
@@ -711,7 +711,7 @@ impl DecidesParkedLaunches for FlowStore {
             let attempt = self
                 .launch_attempt(&id.0)?
                 .ok_or(StoreError::StateInvariant)?;
-            if &attempt.launch_profile.address != address {
+            if &attempt.launch_profile.faculty != faculty {
                 continue;
             }
             if self.launch_outcome(&id.0)?.is_none()
@@ -727,7 +727,7 @@ impl DecidesParkedLaunches for FlowStore {
                 markers.push(id);
             }
         }
-        let order = self.ordered_replacement(address)?;
+        let order = self.ordered_replacement(faculty)?;
         let ordered = order.as_ref().and_then(NamesOrderedLaunch::ordered_launch);
         if let Some(launch) = ordered {
             let id = &launch.launch_profile.launch_request_id;
@@ -747,7 +747,7 @@ impl DecidesParkedLaunches for FlowStore {
         }
         if let Some(choice) = choice {
             if parked.is_empty()
-                || choice.address != *address
+                || choice.faculty != *faculty
                 || choice.launch_request_id_vector.len() != parked.len()
                 || !parked
                     .iter()
@@ -766,7 +766,7 @@ impl DecidesParkedLaunches for FlowStore {
             commit = commit.retract(
                 self.permaflow_holds,
                 StoredPermaflowHold {
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                 }
                 .record_key(),
             );
@@ -799,7 +799,7 @@ impl DecidesParkedLaunches for FlowStore {
                             }
                             commit = commit.retract(
                                 self.ordered_replacements,
-                                RecordKey::new(FlowStore::address_record_key(address)),
+                                RecordKey::new(FlowStore::faculty_record_key(faculty)),
                             );
                         }
                         commit = commit.assert(

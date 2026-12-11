@@ -18,7 +18,7 @@ use sema_engine::AtomicCommit;
 use signal_flow::{DeliveryState, NativeReceipt, PromptDeliveryResult};
 pub(super) const TABLE: &str = "flow_nexus_fresh_launch_cohorts";
 pub(super) const FAMILY: &str = "flow-nexus-fresh-launch-cohort";
-pub(super) const SCHEMA: &str = "flow-nexus-fresh-launch-cohort-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-fresh-launch-cohort-v2";
 
 /// Reserved alone does not prove that no native effect was possible if a
 /// malformed old row nevertheless contains evidence of a later phase.
@@ -142,17 +142,26 @@ impl DescribesFreshCohorts for FreshLaunchCohort {
         )
     }
 }
+impl MemoryDefinition for FreshLaunchCohort {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(2)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(SCHEMA)
+    }
+}
 impl EngineRecord for FreshLaunchCohort {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(FlowStore::address_record_key(&self.address))
+        RecordKey::new(FlowStore::faculty_record_key(&self.faculty))
     }
 }
 pub(crate) trait TracksFreshLaunches {
-    fn fresh_cohort(&self, address: &Address) -> Result<Option<FreshLaunchCohort>, StoreError>;
+    fn fresh_cohort(&self, faculty: &Faculty) -> Result<Option<FreshLaunchCohort>, StoreError>;
     #[cfg(test)]
     fn claim_fresh(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &signal_flow::LaunchRequestId,
         prefix: &[QueueEntry],
     ) -> Result<bool, StoreError>;
@@ -162,7 +171,7 @@ pub(crate) trait TracksFreshLaunches {
         &self,
         commit: AtomicCommit,
         attempt: &signal_flow::LaunchAttempt,
-        taking: &mut metaflow::TakenAddress,
+        taking: &mut metaflow::TakenFaculty,
     ) -> Result<AtomicCommit, StoreError>;
 }
 trait SelectsClaimedPrefix {
@@ -171,7 +180,7 @@ trait SelectsClaimedPrefix {
 impl SelectsClaimedPrefix for FreshLaunchCohort {
     fn take_prefix(&self, stored: &mut StoredMetaflow) -> Result<Vec<QueueEntry>, StoreError> {
         let queue = &mut stored.metaflow.queue.0;
-        if stored.metaflow.address != self.address
+        if stored.metaflow.faculty != self.faculty
             || !queue
                 .iter()
                 .take(self.delivery_id_vector.len())
@@ -184,10 +193,10 @@ impl SelectsClaimedPrefix for FreshLaunchCohort {
     }
 }
 impl TracksFreshLaunches for FlowStore {
-    fn fresh_cohort(&self, address: &Address) -> Result<Option<FreshLaunchCohort>, StoreError> {
+    fn fresh_cohort(&self, faculty: &Faculty) -> Result<Option<FreshLaunchCohort>, StoreError> {
         let found = self.engine.match_records(QueryPlan::key(
             self.fresh_launch_cohorts,
-            RecordKey::new(Self::address_record_key(address)),
+            RecordKey::new(Self::faculty_record_key(faculty)),
         ))?;
         Ok(match found.records() {
             [] => None,
@@ -198,7 +207,7 @@ impl TracksFreshLaunches for FlowStore {
     #[cfg(test)]
     fn claim_fresh(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         request: &signal_flow::LaunchRequestId,
         prefix: &[QueueEntry],
     ) -> Result<bool, StoreError> {
@@ -207,12 +216,12 @@ impl TracksFreshLaunches for FlowStore {
             .write_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(stored) = self.stored_metaflow(address)? else {
+        let Some(stored) = self.stored_metaflow(faculty)? else {
             return Ok(false);
         };
         if stored.metaflow.state != flow_ethos::State::Asleep
             || !stored.metaflow.queue.0.starts_with(prefix)
-            || self.fresh_cohort(address)?.is_some()
+            || self.fresh_cohort(faculty)?.is_some()
         {
             return Ok(false);
         }
@@ -222,7 +231,7 @@ impl TracksFreshLaunches for FlowStore {
             }
         }
         let claim = FreshLaunchCohort {
-            address: address.clone(),
+            faculty: faculty.clone(),
             launch_request_id: request.clone(),
             delivery_id_vector: prefix.iter().map(|q| q.delivery_id).collect(),
         };
@@ -249,7 +258,7 @@ impl TracksFreshLaunches for FlowStore {
         Ok(())
     }
     fn reconcile_fresh(&self, claim: &FreshLaunchCohort) -> Result<(), StoreError> {
-        let Some(current) = self.fresh_cohort(&claim.address)? else {
+        let Some(current) = self.fresh_cohort(&claim.faculty)? else {
             return Ok(());
         };
         if current != *claim {
@@ -257,7 +266,7 @@ impl TracksFreshLaunches for FlowStore {
         }
         use super::successor::OwesSuccessors;
         if self
-            .successor_intent(&claim.address)?
+            .successor_intent(&claim.faculty)?
             .is_some_and(|intent| {
                 !intent.launch_request_id.0.is_empty()
                     && intent.launch_request_id != claim.launch_request_id
@@ -271,7 +280,7 @@ impl TracksFreshLaunches for FlowStore {
         let id = &claim.launch_request_id.0;
         let attempt = self.launch_attempt(id)?;
         if let Some(attempt) = &attempt
-            && (attempt.launch_profile.address != claim.address
+            && (attempt.launch_profile.faculty != claim.faculty
                 || attempt.launch_request_id != claim.launch_request_id)
         {
             return Err(StoreError::StateInvariant);
@@ -294,7 +303,7 @@ impl TracksFreshLaunches for FlowStore {
                 || self.start_permitted(&claim.launch_request_id)?
                 || ((self.marked_held_launch(claim.launch_request_id.clone())?
                     || self.ordered_launch_request(id)?.is_some())
-                    && self.metaflow_declaration(&claim.address)?.is_some())
+                    && self.metaflow_declaration(&claim.faculty)?.is_some())
             {
                 // A genuinely parked request is still governed by its
                 // disposition. A begun claim has a separate exact recovery.
@@ -348,7 +357,7 @@ impl TracksFreshLaunches for FlowStore {
             )?;
             return Ok(());
         }
-        // The old native session may still own the Address, even after all
+        // The old native session may still own the Faculty, even after all
         // possibly submitted requests have become final Uncertain. Keep its
         // launch identity until that same attempt confirms; later arrivals
         // must not launch a duplicate session.
@@ -356,12 +365,12 @@ impl TracksFreshLaunches for FlowStore {
             return Ok(());
         }
         let mut stored = self
-            .stored_metaflow(&claim.address)?
+            .stored_metaflow(&claim.faculty)?
             .ok_or(StoreError::StateInvariant)?;
         let prefix = claim.take_prefix(&mut stored)?;
         let (commit, _) = self.stage_queue_states(
             self.engine.begin_atomic_commit(),
-            &claim.address,
+            &claim.faculty,
             &prefix,
             &DeliveryState::Uncertain,
             Some(&RequestState::Settled),
@@ -380,9 +389,9 @@ impl TracksFreshLaunches for FlowStore {
         &self,
         mut commit: AtomicCommit,
         attempt: &signal_flow::LaunchAttempt,
-        taking: &mut metaflow::TakenAddress,
+        taking: &mut metaflow::TakenFaculty,
     ) -> Result<AtomicCommit, StoreError> {
-        let Some(claim) = self.fresh_cohort(&attempt.launch_profile.address)? else {
+        let Some(claim) = self.fresh_cohort(&attempt.launch_profile.faculty)? else {
             return Ok(commit);
         };
         if claim.launch_request_id != attempt.launch_request_id {
@@ -390,7 +399,7 @@ impl TracksFreshLaunches for FlowStore {
         }
         use super::successor::OwesSuccessors;
         if self
-            .successor_intent(&claim.address)?
+            .successor_intent(&claim.faculty)?
             .is_some_and(|intent| {
                 !intent.launch_request_id.0.is_empty()
                     && intent.launch_request_id != claim.launch_request_id
@@ -424,14 +433,14 @@ impl TracksFreshLaunches for FlowStore {
         };
         let (staged, arrivals) = self.stage_queue_states(
             commit,
-            &claim.address,
+            &claim.faculty,
             &entries,
             &state,
             Some(&RequestState::Settled),
         )?;
         commit = self.stage_queue_arrivals(
             staged,
-            &claim.address,
+            &claim.faculty,
             Some(&binding.flow_id.0),
             true,
             arrivals,
@@ -444,7 +453,7 @@ impl TracksFreshLaunches for FlowStore {
             let reply = SimplifiedReplyBinding {
                 flow_id: binding.flow_id.clone(),
                 input_delivery_id: InputDeliveryId(entry.delivery_id),
-                source: Source(claim.address),
+                source: Source(claim.faculty),
                 recipient: Recipient(to.clone()),
                 completed: Completed(false),
             };

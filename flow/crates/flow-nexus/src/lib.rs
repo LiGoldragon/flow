@@ -1,6 +1,6 @@
 //! Flow Nexus dispatches typed ordinary and privileged Signal requests.
 // signal-flow 64's CompositionRefusal carries RecoveryPredecessorMismatch
-// whole, two Addresses and three FlowIds, as the contract spells it: every
+// whole, two Faculties and three FlowIds, as the contract spells it: every
 // error that holds a CompositionRefusal (CompositionError, an operation's
 // Failed) is that wide, and is returned as it is.
 #![allow(clippy::result_large_err)]
@@ -74,7 +74,6 @@ use metaflow::DispatchesMetaflowPeer;
 mod claude_changes;
 #[cfg(test)]
 mod exec_witness;
-mod faculty_crossing;
 #[cfg(test)]
 mod fixture_executable;
 /// Generated from the operation and startup Ethos roots; `build.rs` keeps
@@ -93,28 +92,17 @@ pub mod observe_agent;
 pub mod observe_configuration;
 pub mod observe_metaflows;
 pub mod observe_sends;
-mod ordinary_079;
-mod ordinary_087;
-mod ordinary_088;
-mod ordinary_089;
-mod ordinary_090;
 pub mod overriding;
 pub mod peer;
 pub mod performing;
 pub mod place;
 pub mod placed_socket;
-mod readdressing;
 pub mod reaping;
 mod registering;
+mod renaming;
 pub mod reporting;
 pub mod request_waking;
 pub mod rest_watching;
-mod retained_meta_138;
-mod retained_meta_139;
-mod retained_meta_140;
-mod retained_meta_types;
-mod retained_ordinary;
-mod retained_signal_types;
 pub mod seat_observation;
 pub mod seat_routes;
 pub mod send_tool;
@@ -135,6 +123,7 @@ pub mod turn_ends;
 pub mod undecodable;
 pub mod values;
 pub mod waking;
+mod workspace_trust;
 
 use crate::generated::operation::{Operation, Outcome, Record_Data};
 use binding::{ChecksFlowContainer, ChecksProcessIdentity, VerifiesAdoptedSeat};
@@ -148,7 +137,7 @@ use handover_observation::{
 };
 #[cfg(test)]
 use launching::ReadsHarnessArguments;
-use launching::{AdmitsLaunch, LaunchesFlows, ObservesLaunch};
+use launching::{LaunchesFlows, ObservesLaunch};
 use observe_agent::ObservesAgent;
 use observe_sends::ObservesLogicalSends;
 use peer::{NamesMetaPeer, ResolvesPeer};
@@ -240,9 +229,6 @@ pub struct RunningNexus {
     /// Announced each time a Configure replaces a family, and at a stop;
     /// see `observe_configuration`.
     pub configuration_changes: store::LaunchChanges,
-    /// The retained entrances greeted since this Nexus started, and by
-    /// what; see `tagged_entrance::EntranceGreetings`.
-    pub(crate) entrance_greetings: tagged_entrance::EntranceGreetings,
 }
 
 /// The handover source for fresh successors: the predecessor's sections in
@@ -266,11 +252,11 @@ impl crate::handover::YieldsHandover for MemoryHandoverSource {
 
     fn handover(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         predecessor: &str,
         launch_root: &Path,
     ) -> crate::handover::Handover {
-        match self.store_handover(address, predecessor) {
+        match self.store_handover(faculty, predecessor) {
             Ok(Some(sections)) if !sections.is_empty() => crate::handover::Handover::Text(
                 sections
                     .into_iter()
@@ -284,7 +270,7 @@ impl crate::handover::YieldsHandover for MemoryHandoverSource {
                     .join("\n\n"),
             ),
             Ok(_) if launch_root.as_os_str().is_empty() => crate::handover::Handover::Absent,
-            Ok(_) => crate::handover::HandoverFile.handover(address, predecessor, launch_root),
+            Ok(_) => crate::handover::HandoverFile.handover(faculty, predecessor, launch_root),
             Err(error) => crate::handover::Handover::Unreadable(
                 signal_flow::HandoverFault::Unreadable(error.to_string()),
             ),
@@ -295,10 +281,10 @@ impl crate::handover::YieldsHandover for MemoryHandoverSource {
 impl crate::composition::ReadsSuccessorRecovery for MemoryHandoverSource {
     fn successor_intent(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<Option<crate::generated::memory::SuccessorIntent>, StoreError> {
         use crate::store::successor::OwesSuccessors;
-        self.0.successor_intent(address)
+        self.0.successor_intent(faculty)
     }
     fn successor_recovery_text(
         &self,
@@ -311,7 +297,7 @@ impl crate::composition::ReadsSuccessorRecovery for MemoryHandoverSource {
 trait ReadsMemoryHandoverSource {
     fn store_handover(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         predecessor: &str,
     ) -> Result<Option<Vec<signal_flow::Section>>, StoreError>;
 }
@@ -319,17 +305,16 @@ trait ReadsMemoryHandoverSource {
 impl ReadsMemoryHandoverSource for MemoryHandoverSource {
     fn store_handover(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         predecessor: &str,
     ) -> Result<Option<Vec<signal_flow::Section>>, StoreError> {
         use crate::store::handover::HoldsHandovers;
-        self.0.handover_for_flow(address, predecessor)
+        self.0.handover_for_flow(faculty, predecessor)
     }
 }
 
 /// A query's typed answer is independent of its caller. The caller's origin
-/// is recorded on its launches, binds Refresh to its own flow, and keeps
-/// Cancel from notifying the cancelling flow.
+/// is recorded on its launches and binds Refresh to its own flow.
 pub trait Dispatches {
     /// A query no calling process stands behind: its origin is Unbound.
     fn dispatch(&self, query: Input) -> Output {
@@ -338,16 +323,16 @@ pub trait Dispatches {
     /// A query from `origin`, the calling process as the Nexus derived it,
     /// which a launch records.
     fn dispatch_from(&self, query: Input, origin: Origin) -> Output;
-    /// The flow whose handover an Address's Keep or Drop writes: the flow
-    /// the Address is Awake as.
+    /// The flow whose handover a faculty's Keep or Drop writes: the flow
+    /// the faculty is Awake as.
     fn handover_writer(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<crate::store::handover::HandoverWriter, signal_flow::HandoverRefusal>;
     fn keep_handover(&self, request: signal_flow::Keep_Data) -> Output;
     fn drop_handover(&self, request: signal_flow::Drop_Data) -> Output;
-    fn glance_handover(&self, address: signal_flow::Address) -> Output;
-    fn read_handover(&self, address: signal_flow::Address) -> Output;
+    fn glance_handover(&self, faculty: signal_flow::Faculty) -> Output;
+    fn read_handover(&self, faculty: signal_flow::Faculty) -> Output;
     /// A meta query with no peer behind it: one that records who asked
     /// records process 0.
     fn dispatch_meta(&self, query: meta_signal_flow::Input) -> meta_signal_flow::Output {
@@ -398,10 +383,10 @@ impl Dispatches for RunningNexus {
     fn dispatch(&self, query: Input) -> Output {
         match query {
             // Low-level launch fixtures exercise the archived profile code,
-            // not the ordinary connection's address-start authority.
+            // not the ordinary connection's faculty-start authority.
             #[cfg(test)]
             Input::StartProfile(profile) => {
-                if let Err(rejection) = self.harness_arguments(&profile.address) {
+                if let Err(rejection) = self.harness_arguments(&profile.faculty) {
                     return Output::StartRejected(rejection);
                 }
                 OrdinaryCall {
@@ -433,15 +418,15 @@ impl Dispatches for RunningNexus {
 
     fn handover_writer(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<crate::store::handover::HandoverWriter, signal_flow::HandoverRefusal> {
         use crate::store::handover::HoldsHandovers;
-        self.store.handover_writer(address)
+        self.store.handover_writer(faculty)
     }
 
     fn keep_handover(&self, request: signal_flow::Keep_Data) -> Output {
         use crate::store::handover::HoldsHandovers;
-        let writer = match self.handover_writer(&request.address) {
+        let writer = match self.handover_writer(&request.faculty) {
             Ok(writer) => writer,
             Err(error) => return Output::KeepRefused(error),
         };
@@ -449,7 +434,7 @@ impl Dispatches for RunningNexus {
         // the handover owed it first, once, in its own commit.
         crate::reaping::TakesUpObligations::take_up_at_handover_write(
             self,
-            &writer.address,
+            &writer.faculty,
             &writer.flow_id,
         );
         let title = request.section.title.clone();
@@ -462,7 +447,7 @@ impl Dispatches for RunningNexus {
             .keep_handover_for_flow(&writer, request.section, touch)
         {
             Ok(touch) => Output::Kept(signal_flow::Kept_Data {
-                address: request.address,
+                faculty: request.faculty,
                 title,
                 touch,
             }),
@@ -472,7 +457,7 @@ impl Dispatches for RunningNexus {
 
     fn drop_handover(&self, request: signal_flow::Drop_Data) -> Output {
         use crate::store::handover::HoldsHandovers;
-        let writer = match self.handover_writer(&request.address) {
+        let writer = match self.handover_writer(&request.faculty) {
             Ok(writer) => writer,
             Err(error) => return Output::DropRefused(error),
         };
@@ -480,7 +465,7 @@ impl Dispatches for RunningNexus {
         // the handover owed it first, once, in its own commit.
         crate::reaping::TakesUpObligations::take_up_at_handover_write(
             self,
-            &writer.address,
+            &writer.faculty,
             &writer.flow_id,
         );
         let title = request.title.clone();
@@ -490,7 +475,7 @@ impl Dispatches for RunningNexus {
         };
         match self.store.drop_handover_for_flow(&writer, title, touch) {
             Ok(touch) => Output::Dropped(signal_flow::Dropped_Data {
-                address: request.address,
+                faculty: request.faculty,
                 title: request.title,
                 touch,
             }),
@@ -498,9 +483,9 @@ impl Dispatches for RunningNexus {
         }
     }
 
-    fn glance_handover(&self, address: signal_flow::Address) -> Output {
+    fn glance_handover(&self, faculty: signal_flow::Faculty) -> Output {
         use crate::store::handover::HoldsHandovers;
-        match self.store.handover_headings(&address) {
+        match self.store.handover_headings(&faculty) {
             Ok(value) => Output::Glanced(value),
             Err(error) => {
                 Output::GlanceRefused(signal_flow::HandoverRefusal::Store(error.to_string()))
@@ -508,9 +493,9 @@ impl Dispatches for RunningNexus {
         }
     }
 
-    fn read_handover(&self, address: signal_flow::Address) -> Output {
+    fn read_handover(&self, faculty: signal_flow::Faculty) -> Output {
         use crate::store::handover::HoldsHandovers;
-        match self.store.handover(&address) {
+        match self.store.handover(&faculty) {
             Ok(value) => Output::Handover(value),
             Err(error) => {
                 Output::ReadRefused(signal_flow::HandoverRefusal::Store(error.to_string()))
@@ -562,7 +547,7 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let down = match nexus.store.down(&launch_profile.address) {
+        let down = match nexus.store.down(&launch_profile.faculty) {
             Ok(down) => down,
             Err(_) => {
                 return Err(Output::StartRejected(
@@ -615,7 +600,7 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
         let settled = nexus.settled(launch_profile);
         if down.is_some() {
             // Exact replay observes a prior refusal but cannot lift
-            // Down or resume an issued launch at this Address.
+            // Down or resume an issued launch at this faculty.
             if let Some(answer @ Output::StartRejected(_)) = settled
                 && matches!(
                     nexus.store.launch_attempt(&launch_profile.launch_request_id.0),
@@ -629,24 +614,13 @@ impl AnswersStartProfile for OrdinaryCall<'_> {
         let answered = match settled {
             Some(settled) => settled,
             None => {
-                // A caller's new launch is admitted before anything of it
-                // is written: a camelCase topic.
-                match nexus.admission_refusal(launch_profile) {
-                    Ok(None) => {}
-                    Ok(Some(rejection)) => return Err(Output::StartRejected(rejection)),
-                    Err(_) => {
-                        return Err(Output::StartRejected(
-                            StartRejection::LaunchPersistenceRefused,
-                        ));
-                    }
-                }
                 if !fixture {
                     use crate::store::fresh_launch::ProvesPreNative;
                     let request = &launch_profile.launch_request_id.0;
                     match nexus.store.launch_attempt(request) {
                         // An exact recorded attempt may reconcile what was
                         // already issued, never issue a first native effect
-                        // on an absent address. start() checks profile identity.
+                        // on an absent faculty. start() checks profile identity.
                         Ok(Some(attempt)) if !attempt.proves_pre_native() => {}
                         Ok(Some(attempt)) if &attempt.launch_profile != launch_profile => {
                             return Err(Output::StartRejected(
@@ -709,10 +683,10 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     // Their public result is selected explicitly, not by ordinal pairing.
     fn start(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<signal_flow::PromptDeliveryIntent, Output> {
-        use crate::taking_down::ControlsDownAddresses;
-        Err(self.nexus.start_address(address, self.origin.clone(), None))
+        use crate::taking_down::ControlsDownFaculties;
+        Err(self.nexus.start_faculty(faculty, self.origin.clone(), None))
     }
 
     fn start_with_handover(
@@ -720,7 +694,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         start: &signal_flow::StartWithHandover_Data,
     ) -> Result<signal_flow::StopRejection, Output> {
         use crate::handover::ReadsHandoverFile;
-        use crate::taking_down::ControlsDownAddresses;
+        use crate::taking_down::ControlsDownFaculties;
         // The file is read once, here, before any lock or custody write.
         let text = match start.handover_path.handover_text() {
             Ok(text) => text,
@@ -735,22 +709,22 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         };
         Err(self
             .nexus
-            .start_address(&start.address, self.origin.clone(), Some(text)))
+            .start_faculty(&start.faculty, self.origin.clone(), Some(text)))
     }
 
-    fn take_down(&self, address: &signal_flow::Address) -> Result<StartRejection, Output> {
-        use crate::taking_down::ControlsDownAddresses;
-        Err(self.nexus.take_down_address(address))
+    fn take_down(&self, faculty: &signal_flow::Faculty) -> Result<StartRejection, Output> {
+        use crate::taking_down::ControlsDownFaculties;
+        Err(self.nexus.take_down_faculty(faculty))
     }
 
     // Off the gate: the refresh takes it for each of its steps.
-    fn refresh(&self, address: &signal_flow::Address) -> Result<signal_flow::Refreshed, Output> {
+    fn refresh(&self, faculty: &signal_flow::Faculty) -> Result<signal_flow::Refreshed, Output> {
         use crate::caller::ReadsRefreshCaller;
         use crate::waking::RefreshesMetaflows;
         let caller = self
             .nexus
-            .origin_refresh_caller(self.origin.clone(), address);
-        match self.nexus.refresh(address, &caller) {
+            .origin_refresh_caller(self.origin.clone(), faculty);
+        match self.nexus.refresh(faculty, &caller) {
             Output::Refreshed(refreshed) => Ok(refreshed),
             other => Err(other),
         }
@@ -875,17 +849,9 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         launch_profile: &signal_flow::LaunchProfile,
     ) -> Result<signal_flow::Replaced, Output> {
         let nexus = self.nexus;
-        let answered = match nexus.admission_refusal(launch_profile) {
-            Ok(None) => {
-                use crate::waking::RefreshesMetaflows;
-                nexus.replace_held(launch_profile.clone(), self.origin.clone())
-            }
-            Ok(Some(rejection)) => {
-                Output::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(rejection))
-            }
-            Err(_) => Output::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
-                StartRejection::LaunchPersistenceRefused,
-            )),
+        let answered = {
+            use crate::waking::RefreshesMetaflows;
+            nexus.replace_held(launch_profile.clone(), self.origin.clone())
         };
         match answered {
             Output::Replaced(replaced) => Ok(replaced),
@@ -937,9 +903,9 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
                     Err(error) => Output::Refused(signal_flow::Refusal::Store(error.to_string())),
                 }
             }
-            ObserveSelection::Retirement(address) => {
+            ObserveSelection::Retirement(faculty) => {
                 use crate::store::handover::HoldsHandovers;
-                match nexus.store.observe_handover_retirement(address) {
+                match nexus.store.observe_handover_retirement(faculty) {
                     Ok(subscription) => {
                         let response = Output::RetirementObserved(subscription.snapshot.clone());
                         nexus.store.handover_observations.detach(&subscription);
@@ -999,13 +965,13 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         }
     }
 
-    fn identify(&self, process: &Process) -> Result<signal_flow::Address, Output> {
+    fn identify(&self, process: &Process) -> Result<signal_flow::Faculty, Output> {
         match self
             .nexus
             .dispatch_metaflow_peer(Input::Identify(process.clone()), None)
             .response
         {
-            Output::Identified(address) => Ok(address),
+            Output::Identified(faculty) => Ok(faculty),
             other => Err(other),
         }
     }
@@ -1057,11 +1023,11 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         }
     }
 
-    // Current names its flow as Send does, by a faculty's name or by an
-    // Address, resolved by the faculty directory on each call, since a
-    // Readdress can move a faculty to another Address. A name no faculty
+    // Current names its flow as Send does, by a faculty's current name or by
+    // a name it has had, resolved by the faculty directory on each call,
+    // since a Rename can give a faculty another name. A name no faculty
     // answers to is answered UnknownFaculty, as a Send to it is.
-    fn current(&self, target: &signal_flow::Target) -> Result<signal_flow::Current_Data, Output> {
+    fn current(&self, named: &signal_flow::Faculty) -> Result<signal_flow::Current_Data, Output> {
         use crate::generated::memory::SeatStanding;
         use crate::store::ChecksStartup;
         use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
@@ -1075,11 +1041,11 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         let refused = |error: crate::store::StoreError| {
             Output::Refused(signal_flow::Refusal::Store(error.to_string()))
         };
-        let address = &nexus
+        let faculty = &nexus
             .store
-            .resolve_target(target)
+            .resolve_faculty(named)
             .map_err(refused)?
-            .ok_or_else(|| Output::UnknownFaculty(target.clone()))?;
+            .ok_or_else(|| Output::UnknownFaculty(named.clone()))?;
         let uncertain = || {
             Output::Refused(signal_flow::Refusal::Store(
                 "Current owner at this place is unresolved".into(),
@@ -1087,12 +1053,12 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         };
         use crate::registering::ObservesForeignRegistration;
         use crate::registering::RegistrationPresence;
-        match nexus.address_registration(address).map_err(refused)? {
+        match nexus.faculty_registration(faculty).map_err(refused)? {
             RegistrationPresence::Local => {}
             RegistrationPresence::Foreign => return Ok(Current_Data::Down),
             // A visitor counts as registered here: Current names it.
             RegistrationPresence::Visitor => {
-                return match nexus.store.current_metaflow(address).map_err(refused)? {
+                return match nexus.store.current_metaflow(faculty).map_err(refused)? {
                     Output::Current(Current_Data::Awake(flow)) => Ok(Current_Data::Awake(flow)),
                     _ => Err(uncertain()),
                 };
@@ -1102,14 +1068,14 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
 
         if nexus
             .store
-            .disputed_address(address)
+            .disputed_faculty(faculty)
             .map_err(refused)?
             .is_some()
         {
             return Err(uncertain());
         }
-        let local = nexus.store.current_metaflow(address).map_err(refused)?;
-        if let Some(record) = nexus.store.down(address).map_err(refused)? {
+        let local = nexus.store.current_metaflow(faculty).map_err(refused)?;
+        if let Some(record) = nexus.store.down(faculty).map_err(refused)? {
             // Only a completed fence with no local owner is a definite
             // non-holder. Do not expose transitional custody as Down.
             return match (&record.phase, &local) {
@@ -1122,12 +1088,12 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         }
         match local {
             Output::Current(Current_Data::Awake(_)) => {
-                // The acknowledged successor does not own the Address until
+                // The acknowledged successor does not own the faculty until
                 // confirmation. A launch with no receiving predecessor is
                 // unresolved; answer the actual custody uncertainty.
                 let flow = nexus
                     .store
-                    .receiving_flow(address)
+                    .receiving_flow(faculty)
                     .map_err(refused)?
                     .ok_or_else(uncertain)?;
                 if matches!(
@@ -1136,7 +1102,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
                 ) {
                     // Project a known end; never normalize a row or spend
                     // work as a side effect of reading Current.
-                    if nexus.restarting.is_waking(address) || nexus.refreshing.is_waking(address) {
+                    if nexus.restarting.is_waking(faculty) || nexus.refreshing.is_waking(faculty) {
                         return Err(uncertain());
                     }
                     return Ok(Current_Data::Asleep);
@@ -1169,13 +1135,13 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     fn identify_thread(
         &self,
         identify_thread: &signal_flow::IdentifyThread_Data,
-    ) -> Result<signal_flow::Address, Output> {
+    ) -> Result<signal_flow::Faculty, Output> {
         match self
             .nexus
             .dispatch_metaflow_peer(Input::IdentifyThread(identify_thread.clone()), None)
             .response
         {
-            Output::ThreadIdentified(address) => Ok(address),
+            Output::ThreadIdentified(faculty) => Ok(faculty),
             other => Err(other),
         }
     }
@@ -1224,7 +1190,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     fn observe_sends(
         &self,
         delivery_cursor_option: &Option<signal_flow::DeliveryCursor>,
-    ) -> Result<signal_flow::VisibleSendObservation, Output> {
+    ) -> Result<signal_flow::FacultySendObservation, Output> {
         self.snapshot_sends(delivery_cursor_option)
     }
 
@@ -1234,7 +1200,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     fn snapshot_sends(
         &self,
         delivery_cursor_option: &Option<signal_flow::DeliveryCursor>,
-    ) -> Result<signal_flow::VisibleSendObservation, Output> {
+    ) -> Result<signal_flow::FacultySendObservation, Output> {
         use crate::store::logical_delivery::RecordsLogicalDeliveries;
         self.nexus
             .store
@@ -1253,7 +1219,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     fn observe_sender(
         &self,
         observe_sender: &signal_flow::ObserveSender_Data,
-    ) -> Result<signal_flow::VisibleDeliverySnapshot, Output> {
+    ) -> Result<signal_flow::FacultyDeliverySnapshot, Output> {
         use crate::observe_sends::ObservesLogicalSends;
         use crate::store::logical_delivery::RecordsLogicalDeliveries;
         let nexus = self.nexus;
@@ -1268,7 +1234,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
                 })
         });
         Err(match observed {
-            Ok(observation) => Output::SendsObservedAtAddresses(
+            Ok(observation) => Output::SendsObserved(
                 crate::message_projection::ProjectsSendObservation::visible_send_observation(
                     &observation,
                 ),
@@ -1282,7 +1248,7 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     fn observe_deliveries(
         &self,
         _delivery_cursor_option: &Option<signal_flow::DeliveryCursor>,
-    ) -> Result<signal_flow::VisibleSendObservation, Output> {
+    ) -> Result<signal_flow::FacultySendObservation, Output> {
         use crate::store::logical_delivery::RecordsLogicalDeliveries;
         self.nexus
             .store
@@ -1297,9 +1263,9 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
 
     fn deliver_all(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<signal_flow::VisibleDrainOutcome, Output> {
-        match self.nexus.deliver_all(address.clone()) {
+        match self.nexus.deliver_all(faculty.clone()) {
             Output::Drained(drained) => Ok(drained),
             other => Err(other),
         }
@@ -1373,42 +1339,22 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
         }
     }
 
-    fn glance(&self, address: &signal_flow::Address) -> Result<Vec<signal_flow::Heading>, Output> {
-        match self.nexus.glance_handover(address.clone()) {
+    fn glance(&self, faculty: &signal_flow::Faculty) -> Result<Vec<signal_flow::Heading>, Output> {
+        match self.nexus.glance_handover(faculty.clone()) {
             Output::Glanced(headings) => Ok(headings),
             other => Err(other),
         }
     }
 
-    fn read(&self, address: &signal_flow::Address) -> Result<Vec<signal_flow::Section>, Output> {
-        match self.nexus.read_handover(address.clone()) {
+    fn read(&self, faculty: &signal_flow::Faculty) -> Result<Vec<signal_flow::Section>, Output> {
+        match self.nexus.read_handover(faculty.clone()) {
             Output::Handover(sections) => Ok(sections),
             other => Err(other),
         }
     }
 
-    fn cancel(
-        &self,
-        request_id: &signal_flow::RequestId,
-    ) -> Result<signal_flow::RequestId, Output> {
-        match self.nexus.cancel(request_id, &self.origin) {
-            Output::Cancelled(cancelled) => Ok(cancelled),
-            other => Err(other),
-        }
-    }
-
-    fn silence(
-        &self,
-        request_id: &signal_flow::RequestId,
-    ) -> Result<signal_flow::RequestId, Output> {
-        match self.nexus.silence(request_id) {
-            Output::Silenced(silenced) => Ok(silenced),
-            other => Err(other),
-        }
-    }
-
-    fn clear(&self, address: &signal_flow::Address) -> Result<Vec<signal_flow::RequestId>, Output> {
-        match self.nexus.clear(address) {
+    fn clear(&self, faculty: &signal_flow::Faculty) -> Result<Vec<signal_flow::RequestId>, Output> {
+        match self.nexus.clear(faculty) {
             Output::Cleared(cleared) => Ok(cleared),
             other => Err(other),
         }
@@ -1422,15 +1368,15 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     }
 
     fn push(&self, push: &signal_flow::Push_Data) -> Result<Vec<signal_flow::RequestId>, Output> {
-        match self.nexus.push(&push.address, &push.priority) {
+        match self.nexus.push(&push.faculty, &push.priority) {
             Output::Pushed(pushed) => Ok(pushed),
             other => Err(other),
         }
     }
 
-    fn queues(&self) -> Result<Vec<signal_flow::Queue>, Output> {
+    fn queues(&self) -> Result<Vec<signal_flow::FacultyQueue>, Output> {
         match self.nexus.queues() {
-            Output::QueuesAtAddresses(queues) => Ok(queues),
+            Output::Queues(queues) => Ok(queues),
             other => Err(other),
         }
     }
@@ -1449,29 +1395,6 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
             .remind(remind.clone(), signal_flow::SentBy::Unbound)
         {
             Output::Reminded(reminded) => Ok(reminded),
-            other => Err(other),
-        }
-    }
-
-    fn answer(&self, request_id: &signal_flow::RequestId) -> Result<signal_flow::Reading, Output> {
-        match OperatesOnRequestsAndQueues::answer(self.nexus, request_id) {
-            Output::Answered(answer) => Ok(answer),
-            other => Err(other),
-        }
-    }
-
-    // No calling process stands behind it: the closer is recorded as None.
-    // A CloseRequest from a connection is answered with the process the
-    // connection showed (connection_adapter).
-    fn close_request(
-        &self,
-        request_id: &signal_flow::RequestId,
-    ) -> Result<signal_flow::RequestId, Output> {
-        match self
-            .nexus
-            .close_request_from(request_id, None, &self.origin)
-        {
-            Output::RequestClosed(closed) => Ok(closed),
             other => Err(other),
         }
     }
@@ -1518,7 +1441,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
         use crate::registering::{RegistersRunningSession, RegistrationKind};
         match self.nexus.register_running_session(
-            &register.address,
+            &register.faculty,
             &register.session,
             RegistrationKind::Owner,
         ) {
@@ -1533,7 +1456,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     ) -> Result<meta_signal_flow::DeliveryRejection, meta_signal_flow::Output> {
         use crate::registering::{RegistersRunningSession, RegistrationKind};
         Err(self.nexus.register_running_session(
-            &register.address,
+            &register.faculty,
             &register.session,
             RegistrationKind::Visitor,
         ))
@@ -1753,14 +1676,14 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         };
         let result = match nexus.verified_seat_node(
             &container.herdr_session_name.0,
-            &request.address,
+            &request.faculty,
             &binding,
         ) {
             Err(reason) => refusal(reason),
             Ok(node) => {
                 let role = signal_flow::CallerIdentity {
                     flow_id: flow_id.clone(),
-                    aspect: binding.aspect.clone(),
+                    faculty: binding.faculty.clone(),
                     model_name: binding.model_name.clone(),
                 };
                 use crate::codex_authority::ReadsCodexAuthority;
@@ -1768,7 +1691,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 match nexus.store.adopt_existing_flow(
                     node,
                     role,
-                    request.address,
+                    request.faculty,
                     &binding,
                     None,
                     responder,
@@ -1880,9 +1803,9 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
 
     fn read_queue_deliveries(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<meta_signal_flow::QueueDeliveriesRead_Data, meta_signal_flow::Output> {
-        match self.nexus.read_queue_deliveries(address.clone()) {
+        match self.nexus.read_queue_deliveries(faculty.clone()) {
             meta_signal_flow::Output::QueueDeliveriesRead(deliveries) => Ok(deliveries),
             other => Err(other),
         }
@@ -1927,9 +1850,9 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
 
     fn debug(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<meta_signal_flow::DebugSnapshot, meta_signal_flow::Output> {
-        self.nexus.store.debug_snapshot(address).map_err(|error| {
+        self.nexus.store.debug_snapshot(faculty).map_err(|error| {
             meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
                 meta_signal_flow::StoreFailure(error.to_string()),
             ))
@@ -1978,8 +1901,8 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .store
             .abandon_queue_delivery(&request.queue_attempt_id.0, record.clone())
         {
-            Ok(Ok(address)) => Ok(QueueDeliveryAbandoned_Data {
-                address,
+            Ok(Ok(faculty)) => Ok(QueueDeliveryAbandoned_Data {
+                faculty,
                 abandonment_record: record,
             }),
             Ok(Err(refusal)) => Err(Output::AbandonQueueDeliveryRejected(refusal)),
@@ -1993,10 +1916,10 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
 
     fn inspect(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<meta_signal_flow::Inspected_Data, meta_signal_flow::Output> {
         use crate::repairing::RepairsFromMeta;
-        match self.nexus.inspect(address.clone()) {
+        match self.nexus.inspect(faculty.clone()) {
             meta_signal_flow::Output::Inspected(inspected) => Ok(inspected),
             other => Err(other),
         }
@@ -2021,10 +1944,10 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     fn rebind(
         &self,
         rebind: &meta_signal_flow::Rebind_Data,
-    ) -> Result<signal_flow::Address, meta_signal_flow::Output> {
+    ) -> Result<signal_flow::Faculty, meta_signal_flow::Output> {
         use crate::repairing::RepairsFromMeta;
         match self.nexus.rebind(rebind.clone()) {
-            meta_signal_flow::Output::Rebound(address) => Ok(address),
+            meta_signal_flow::Output::Rebound(faculty) => Ok(faculty),
             other => Err(other),
         }
     }
@@ -2081,19 +2004,19 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         let refused = |error: crate::store::StoreError| refusal(error.to_string());
         if nexus
             .store
-            .metaflow_declaration(&input.address)
+            .metaflow_declaration(&input.faculty)
             .map_err(refused)?
             .is_none()
         {
             return Err(Output::ForceAssignRejected(
-                ForceAssignRejected_Data::UnknownAddress,
+                ForceAssignRejected_Data::UnknownFaculty,
             ));
         }
         let model_unconfigured =
             || Output::ForceAssignRejected(ForceAssignRejected_Data::ModelUnconfigured);
         let model = nexus
             .store
-            .configured_model(&input.address)
+            .configured_model(&input.faculty)
             .map_err(refused)?
             .ok_or_else(model_unconfigured)?;
         // Read the named pane only. In particular, neither a reported model
@@ -2131,9 +2054,9 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         nexus
             .store
             .effect_epochs
-            .assign(&input.address, || {
+            .assign(&input.faculty, || {
                 nexus.store.force_assign(store::force_assign::Assignment {
-                    address: &input.address,
+                    faculty: &input.faculty,
                     flow_id: id,
                     native_session: &input.native_session_id,
                     route,
@@ -2143,17 +2066,6 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 })
             })
             .map_err(refused)
-    }
-
-    fn readdress(
-        &self,
-        readdress: &meta_signal_flow::Readdress_Data,
-    ) -> Result<meta_signal_flow::CommandRejection, meta_signal_flow::Output> {
-        use crate::readdressing::ReaddressesPermaflows;
-        Err(match self.nexus.readdress_permaflow(readdress) {
-            Ok(moved) => meta_signal_flow::Output::Readdressed(moved),
-            Err(refusal) => meta_signal_flow::Output::ReaddressRefused(refusal),
-        })
     }
 
     // The override panel, at the root of the meta Signal: each override is
@@ -2174,11 +2086,11 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         let seat = nexus.seat_named(Subject::Named(set_state.flow_id.clone()))?;
         use crate::store::down::RecordsDown;
         if set_state.state == meta_signal_flow::State::Down
-            || !matches!(nexus.store.down(&seat.address), Ok(None))
+            || !matches!(nexus.store.down(&seat.faculty), Ok(None))
         {
             return Err(meta_signal_flow::Output::Refused(
                 meta_signal_flow::Refused_Data::StoreRefused(meta_signal_flow::StoreFailure(
-                    "Use TakeDown or Start at the address.".into(),
+                    "Use TakeDown or Start at the faculty.".into(),
                 )),
             ));
         }
@@ -2228,7 +2140,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         use crate::waking::SleepsAndWakesSeats;
         use meta_signal_flow::{Output, Refused_Data, State, StoreFailure};
         let nexus = self.nexus;
-        let address = {
+        let faculty = {
             let _turn = nexus
                 .dispatch_gate
                 .lock()
@@ -2242,7 +2154,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             );
             let awake = matches!(
                 nexus.store.metaflow_awake_as(&flow_id.0),
-                Ok(Some(metaflow)) if metaflow.address == seat.address
+                Ok(Some(metaflow)) if metaflow.faculty == seat.faculty
             );
             if !(live && awake) {
                 return Err(Output::Refused(Refused_Data::Unharnessed(flow_id.clone())));
@@ -2264,7 +2176,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 }
             };
             let warning = HandoverReminderNotice {
-                address: seat.address.clone(),
+                faculty: seat.faculty.clone(),
                 text: words,
                 generation: 0,
             }
@@ -2274,7 +2186,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 warning.trim_start().to_owned(),
             ));
             match nexus.store.accept_logical_delivery(
-                &seat.address,
+                &seat.faculty,
                 signal_flow::SentBy::Flow,
                 message.queued_delivery(),
                 message,
@@ -2296,11 +2208,11 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 seat: seat.clone(),
                 transition: State::Crystallizing.overridden(),
             })?;
-            seat.address
+            seat.faculty
         };
         // Handed over off the gate, as any queued MiddleAbrupt request is; a
         // held Nexus keeps it queued.
-        nexus.drain_awake(&address);
+        nexus.drain_awake(&faculty);
         Ok(flow_id.clone())
     }
 
@@ -2311,13 +2223,13 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     // that Started finds the pane gone and settles.
     fn renew(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
         use crate::generated::overriding::AdmitsPermaflowControl;
         let _effect =
             self.nexus
                 .machine_control(crate::generated::overriding::Subject::Permaflow(
-                    address.clone(),
+                    faculty.clone(),
                 ))?;
         use crate::delivery::lease::LeasesPanes;
         use crate::generated::memory::RefreshCaller;
@@ -2328,7 +2240,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         use crate::herdr::{PanePresence, ReadsHerdrPanes};
         use crate::performing::Performs;
         use crate::store::ReadsFlowRows;
-        use crate::store::address_hold::HoldsLaunchAddress;
+        use crate::store::faculty_hold::HoldsLaunchFaculty;
         use crate::store::metaflow::SleepsMetaflows;
         use crate::store::restart::RecordsRestarts;
         use crate::store::successor::SuccessionCause;
@@ -2345,7 +2257,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         use crate::store::down::RecordsDown;
-        match nexus.store.down(address) {
+        match nexus.store.down(faculty) {
             Ok(None) => {}
             Ok(Some(_)) => return unrenewed(RefreshRejection::NotAwake),
             Err(error) => {
@@ -2354,15 +2266,15 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 ))));
             }
         }
-        let Some(lock) = nexus.waking.hold(address) else {
+        let Some(lock) = nexus.waking.hold(faculty) else {
             return unrenewed(RefreshRejection::Locked);
         };
-        nexus.rest_ended_awake(address);
-        let metaflow = match nexus.store.metaflow(address) {
+        nexus.rest_ended_awake(faculty);
+        let metaflow = match nexus.store.metaflow(faculty) {
             Ok(Some(metaflow)) => metaflow,
             Ok(None) => {
-                return Err(Output::Refused(Refused_Data::UnknownAddress(
-                    address.clone(),
+                return Err(Output::Refused(Refused_Data::UnknownFaculty(
+                    faculty.clone(),
                 )));
             }
             Err(error) => {
@@ -2377,7 +2289,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         if !matches!(nexus.store.restart_record(&flow_id.0), Ok(None)) {
             return Err(Output::Refused(Refused_Data::Restarting(flow_id)));
         }
-        match nexus.store.address_hold(&flow_id.0) {
+        match nexus.store.faculty_hold(&flow_id.0) {
             Ok(None) => {}
             Ok(Some(_)) => return unrenewed(RefreshRejection::SuccessorUnconfirmed),
             Err(error) => {
@@ -2423,7 +2335,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         crate::send_tool::ServesLaunchCalls::wake_deferred(nexus);
         let successor = match renewed {
             AtStop::ReapPending(pending) => pending.launched.flow_id,
-            AtStop::Refreshed(_) => match nexus.store.metaflow(address) {
+            AtStop::Refreshed(_) => match nexus.store.metaflow(faculty) {
                 Ok(Some(metaflow)) => match metaflow.state {
                     flow_ethos::State::Awake(successor) => successor,
                     flow_ethos::State::Asleep => {
@@ -2431,8 +2343,8 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                     }
                 },
                 Ok(None) => {
-                    return Err(Output::Refused(Refused_Data::UnknownAddress(
-                        address.clone(),
+                    return Err(Output::Refused(Refused_Data::UnknownFaculty(
+                        faculty.clone(),
                     )));
                 }
                 Err(error) => {
@@ -2458,6 +2370,12 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                     _ => RefreshRejection::PersistenceRefused,
                 });
             }
+            // An earlier launch refused and not yet settled is not refused
+            // again: the successor stays unconfirmed, and owed, as a
+            // Refresh answers it.
+            AtStop::Kept(KeptAtStop::RefreshLaunchUnsettled(_)) => {
+                return unrenewed(RefreshRejection::SuccessorUnconfirmed);
+            }
             AtStop::Kept(KeptAtStop::RefreshUnplaceable) => {
                 return unrenewed(RefreshRejection::Undeclared);
             }
@@ -2467,7 +2385,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         // interrupted, then its pane, still there, closed under its lease.
         let seat = Seat {
             flow_id,
-            address: address.clone(),
+            faculty: faculty.clone(),
         };
         let interruption = nexus.interrupt_running_turn(seat.clone());
         let closing = match &node.herdr_route_selection {
@@ -2498,7 +2416,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         }
         // What queued while the lock stood is handed to the fresh flow,
         // oldest first; a held Nexus keeps it queued.
-        nexus.wake_due(address.clone());
+        nexus.wake_due(faculty.clone());
         Ok(successor)
     }
 
@@ -2536,7 +2454,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         let seat = nexus.seat_named(Subject::Named(flow_id.clone()))?;
         {
             use crate::store::down::RecordsDown;
-            if !matches!(nexus.store.down(&seat.address), Ok(None)) {
+            if !matches!(nexus.store.down(&seat.faculty), Ok(None)) {
                 return Err(Output::Refused(Refused_Data::Restarting(flow_id.clone())));
             }
         }
@@ -2553,7 +2471,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             match nexus.store.restart_record(&flow_id.0) {
                 Ok(None) => {}
                 Ok(Some(record))
-                    if matches!(nexus.unresolved_restart_at(&record.address), Ok(false)) => {}
+                    if matches!(nexus.unresolved_restart_of(&record.faculty), Ok(false)) => {}
                 Ok(Some(_)) => {
                     return Err(Output::Refused(Refused_Data::Restarting(flow_id.clone())));
                 }
@@ -2610,75 +2528,23 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
         })?;
         let entry = directory
-            .holder_of(faculty)
+            .named(faculty)
             .ok_or_else(|| Output::DeliveryFacultyUnknown(faculty.clone()))?;
-        match self.deliver_at_address(&entry.address) {
+        match self.deliver_at_faculty(&entry.faculty) {
             Ok(_) => Err(Output::Delivered(entry.faculty.clone())),
-            Err(Output::Refused(Refused_Data::UnknownAddress(_))) => {
+            Err(Output::Refused(Refused_Data::UnknownFaculty(_))) => {
                 Err(Output::DeliveryFacultyUnknown(faculty.clone()))
             }
             Err(refusal) => Err(refusal),
         }
     }
 
-    // An explicit drain hands queued work only to a running seat.
-    fn deliver_at_address(
-        &self,
-        address: &signal_flow::Address,
-    ) -> Result<signal_flow::Address, meta_signal_flow::Output> {
-        use crate::generated::overriding::AdmitsPermaflowControl;
-        let _effect =
-            self.nexus
-                .machine_control(crate::generated::overriding::Subject::Permaflow(
-                    address.clone(),
-                ))?;
-        use crate::generated::overriding::{HeedsOverrides, Subject};
-        use crate::sending::SendsRequests;
-        use meta_signal_flow::{Output, Refused_Data, StoreFailure};
-        let nexus = self.nexus;
-        match nexus.deliver_all(address.clone()) {
-            signal_flow::Output::Drained(_) => {}
-            signal_flow::Output::Down(_) => {
-                use crate::store::metaflow::SleepsMetaflows;
-                use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
-                let known = nexus.store.metaflow(address).and_then(|row| {
-                    if row.is_some() {
-                        Ok(true)
-                    } else {
-                        nexus
-                            .store
-                            .metaflow_declaration(address)
-                            .map(|row| row.is_some())
-                    }
-                });
-                return Err(match known {
-                    Ok(true) => Output::OrdinaryRefused(signal_flow::Refusal::Asleep),
-                    Ok(false) => Output::Refused(Refused_Data::UnknownAddress(address.clone())),
-                    Err(error) => {
-                        Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
-                    }
-                });
-            }
-            refused => {
-                return Err(Output::Refused(Refused_Data::StoreRefused(StoreFailure(
-                    format!("{refused:?}"),
-                ))));
-            }
-        }
-        let _turn = nexus
-            .dispatch_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        nexus.record_named(Subject::Permaflow(address.clone()))?;
-        Ok(address.clone())
-    }
-
     // The sender lock a permaflow holds as a recipient is taken away,
     // whoever holds it and whether or not it has lapsed.
     fn unlock(
         &self,
-        address: &signal_flow::Address,
-    ) -> Result<signal_flow::Address, meta_signal_flow::Output> {
+        faculty: &signal_flow::Faculty,
+    ) -> Result<signal_flow::Faculty, meta_signal_flow::Output> {
         use crate::generated::overriding::{HeedsOverrides, Subject};
         use crate::reminding::CountsUnixSeconds;
         use crate::store::ManagesMetaflowState;
@@ -2689,11 +2555,11 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match nexus.store.metaflow(address) {
+        match nexus.store.metaflow(faculty) {
             Ok(Some(_)) => {}
             Ok(None) => {
-                return Err(Output::Refused(Refused_Data::UnknownAddress(
-                    address.clone(),
+                return Err(Output::Refused(Refused_Data::UnknownFaculty(
+                    faculty.clone(),
                 )));
             }
             Err(error) => {
@@ -2702,7 +2568,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 ))));
             }
         }
-        match nexus.store.stored_metaflow_lock(address) {
+        match nexus.store.stored_metaflow_lock(faculty) {
             Ok(Some(stored)) => {
                 let now = std::time::SystemTime::now().seconds_since_epoch();
                 if let Err(error) = nexus.store.release_metaflow_lock(stored.lock, now) {
@@ -2718,8 +2584,8 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
                 ))));
             }
         }
-        nexus.record_named(Subject::Permaflow(address.clone()))?;
-        Ok(address.clone())
+        nexus.record_named(Subject::Permaflow(faculty.clone()))?;
+        Ok(faculty.clone())
     }
 
     // Forget removes the exact binding and parks its work without asking
@@ -2734,7 +2600,7 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         };
         use crate::performing::Performs;
         use crate::store::ReadsFlowRows;
-        use crate::store::address_hold::HoldsLaunchAddress;
+        use crate::store::faculty_hold::HoldsLaunchFaculty;
         use crate::store::metaflow::SleepsMetaflows;
         use crate::store::restart::RecordsRestarts;
         use crate::waking::ParksForgetBinding;
@@ -2770,12 +2636,12 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             .metaflow_awake_as(&flow_id.0)
             .map_err(store_refused)?
         {
-            return nexus.park_forget_binding(&awake.address, flow_id);
+            return nexus.park_forget_binding(&awake.faculty, flow_id);
         }
         if node.flow_lifecycle.is_live()
             || nexus
                 .store
-                .address_hold(&flow_id.0)
+                .faculty_hold(&flow_id.0)
                 .map_err(store_refused)?
                 .is_some()
         {
@@ -2850,26 +2716,26 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     }
     fn hold_permaflow(
         &self,
-        address: &signal_flow::Address,
-    ) -> Result<signal_flow::Address, meta_signal_flow::Output> {
+        faculty: &signal_flow::Faculty,
+    ) -> Result<signal_flow::Faculty, meta_signal_flow::Output> {
         use crate::generated::overriding::SerializesPermaflowHolds;
         self.nexus
-            .establish_permaflow_hold(address.clone())
+            .establish_permaflow_hold(faculty.clone())
             .map_err(|error| {
                 meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
                     meta_signal_flow::StoreFailure(error.to_string()),
                 ))
             })?;
-        Ok(address.clone())
+        Ok(faculty.clone())
     }
 
     fn release_permaflow(
         &self,
-        address: &signal_flow::Address,
-    ) -> Result<signal_flow::Address, meta_signal_flow::Output> {
+        faculty: &signal_flow::Faculty,
+    ) -> Result<signal_flow::Faculty, meta_signal_flow::Output> {
         use crate::waking::ReleasesParkedLaunches;
-        self.nexus.release_parked_launches(address, None)?;
-        Ok(address.clone())
+        self.nexus.release_parked_launches(faculty, None)?;
+        Ok(faculty.clone())
     }
     fn release_parked_launches(
         &self,
@@ -2877,8 +2743,62 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
     ) -> Result<meta_signal_flow::ParkedLaunchRelease, meta_signal_flow::Output> {
         use crate::waking::ReleasesParkedLaunches;
         self.nexus
-            .release_parked_launches(&release.address, Some(release))?;
+            .release_parked_launches(&release.faculty, Some(release))?;
         Ok(release.clone())
+    }
+}
+
+impl MetaCall<'_> {
+    // An explicit drain hands queued work only to a running seat.
+    fn deliver_at_faculty(
+        &self,
+        faculty: &signal_flow::Faculty,
+    ) -> Result<signal_flow::Faculty, meta_signal_flow::Output> {
+        use crate::generated::overriding::AdmitsPermaflowControl;
+        let _effect =
+            self.nexus
+                .machine_control(crate::generated::overriding::Subject::Permaflow(
+                    faculty.clone(),
+                ))?;
+        use crate::generated::overriding::{HeedsOverrides, Subject};
+        use crate::sending::SendsRequests;
+        use meta_signal_flow::{Output, Refused_Data, StoreFailure};
+        let nexus = self.nexus;
+        match nexus.deliver_all(faculty.clone()) {
+            signal_flow::Output::Drained(_) => {}
+            signal_flow::Output::Down(_) => {
+                use crate::store::metaflow::SleepsMetaflows;
+                use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+                let known = nexus.store.metaflow(faculty).and_then(|row| {
+                    if row.is_some() {
+                        Ok(true)
+                    } else {
+                        nexus
+                            .store
+                            .metaflow_declaration(faculty)
+                            .map(|row| row.is_some())
+                    }
+                });
+                return Err(match known {
+                    Ok(true) => Output::OrdinaryRefused(signal_flow::Refusal::Asleep),
+                    Ok(false) => Output::Refused(Refused_Data::UnknownFaculty(faculty.clone())),
+                    Err(error) => {
+                        Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
+                    }
+                });
+            }
+            refused => {
+                return Err(Output::Refused(Refused_Data::StoreRefused(StoreFailure(
+                    format!("{refused:?}"),
+                ))));
+            }
+        }
+        let _turn = nexus
+            .dispatch_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        nexus.record_named(Subject::Permaflow(faculty.clone()))?;
+        Ok(faculty.clone())
     }
 }
 
@@ -3001,7 +2921,6 @@ impl OpensPlacedNexus for RunningNexus {
             .with_source_root(&configured.source_root)
             .with_codex_endpoints(configured.codex_endpoints.clone())
             .with_codex_placements(store.clone())
-            .with_faculty_names(store.clone())
             .with_launch_effects(store.clone())
             .with_harness_hook(&harness_hook)
             .with_harness_hook_events(harness_hook_events)
@@ -3030,7 +2949,6 @@ impl OpensPlacedNexus for RunningNexus {
             stopped_at_confirmation: waking::StoppedAtConfirmation::default(),
             refresh_refusals: waking::RefreshRefusals::default(),
             pane_watch_rearms: Default::default(),
-            entrance_greetings: Default::default(),
             pending_rests: Default::default(),
             #[cfg(test)]
             pane_watch_hooks: Default::default(),
@@ -3054,34 +2972,31 @@ impl ReportsDisputedClaims for RunningNexus {
     fn report_disputed_claims(&self) {
         use crate::store::logical_delivery::RecordsLogicalDeliveries;
         use crate::store::{ChecksStartup, ManagesMetaflowState};
-        for (flow, addresses) in self.store.disputed_claims() {
-            let claimants = addresses
+        use datom_codec::Datomizable;
+        use protos::{Compactable, Protosizable};
+        for (flow, faculties) in self.store.disputed_claims() {
+            let claimants = faculties
                 .iter()
-                .map(|address| {
-                    format!(
-                        "{{ {:?} {} {:?} }}",
-                        address.aspect, address.topic.0, address.model
-                    )
-                })
+                .map(|faculty| faculty.datomize(Vec::new()).protosize().compact())
                 .collect::<Vec<_>>()
                 .join(", ");
             let words = format!(
-                "Flow {flow} has unresolved ownership claims: {claimants}. Neither is the owner; use the manual bind-to-address override to settle it.",
+                "Flow {flow} has unresolved ownership claims: {claimants}. Neither is the owner; use the manual bind-to-faculty override to settle it.",
             );
             eprintln!("flow-nexus: {words}");
-            if let Ok(Some(address)) = self.store.configured_investigator()
-                && crate::sending::SendsRequests::confirmed_running_recipient(self, &address)
+            if let Ok(Some(faculty)) = self.store.configured_investigator()
+                && crate::sending::SendsRequests::confirmed_running_recipient(self, &faculty)
                     .is_ok_and(|id| id.is_some())
             {
                 match self.store.accept_logical_delivery(
-                    &address,
+                    &faculty,
                     signal_flow::SentBy::Flow,
                     flow_ethos::Delivery::Wake,
                     signal_flow::Message::Soft(signal_flow::Request::Notice(words)),
                     None,
                 ) {
                     Ok(signal_flow::PrivateSendResponse::SendAccepted(_)) => {
-                        self.defer_wake(address);
+                        self.defer_wake(faculty);
                         self.wake_deferred();
                     }
                     other => {
@@ -3095,14 +3010,15 @@ impl ReportsDisputedClaims for RunningNexus {
 
 /// What a running Nexus derives from its committed configuration and
 /// holds between uses: the Codex endpoints, the source root its flows
-/// directory lies under, and the composer's Curriculum socket and
-/// presentation prompt.
+/// directory lies under, and the composer's Curriculum socket, presentation
+/// prompt and the faculties that receive it.
 struct ConfiguredRunner {
     codex_endpoints: CodexEndpoints,
     source_root: PathBuf,
     curriculum_nexus_path: String,
     herdr_target: herdr::HerdrTarget,
     presentation_prompt_option: Option<String>,
+    presentation_faculties: Vec<signal_flow::Faculty>,
 }
 
 impl From<&meta_signal_flow::ConfigurationSnapshot> for ConfiguredRunner {
@@ -3122,6 +3038,7 @@ impl From<&meta_signal_flow::ConfigurationSnapshot> for ConfiguredRunner {
                 .presentation_prompt_option
                 .clone()
                 .map(|value| value.0),
+            presentation_faculties: snapshot.configured_presentation_faculties.0.clone(),
         }
     }
 }
@@ -3152,6 +3069,7 @@ impl StartsUnconfigured for ConfiguredRunner {
             curriculum_nexus_path: String::new(),
             herdr_target: herdr::HerdrTarget::Unconfigured,
             presentation_prompt_option: None,
+            presentation_faculties: Vec::new(),
         }
     }
 }
@@ -3180,6 +3098,7 @@ impl ComposesFromConfiguration for ConfiguredRunner {
             self.presentation_prompt_option.clone(),
             handover_source.clone(),
         )
+        .with_presentation_faculties(self.presentation_faculties.clone())
         .with_handover_source(handover_source)
     }
 }
@@ -3220,6 +3139,7 @@ impl AppliesConfiguration for RunningNexus {
                 != now.configured_nexus.0.curriculum_nexus_path
                 || before.configured_nexus.0.presentation_prompt_option
                     != now.configured_nexus.0.presentation_prompt_option
+                || before.configured_presentation_faculties != now.configured_presentation_faculties
         });
         if launching_changed {
             self.herdr.reconfigure(
@@ -3378,15 +3298,7 @@ impl ServesConnection for Connection {
 
         let result =
             nexus.observe_delivery_changes(selection, cursor, &disconnected, &mut |response| {
-                use crate::message_projection::ProjectsFacultyReply;
-                use crate::tagged_entrance::SelectsFacultyDisplay;
-                let named = self
-                    .entrance
-                    .reads_faculties()
-                    .then(|| response.faculty_reply(&nexus.store))
-                    .flatten();
-                self.entrance
-                    .ordinary_reply(&mut self.peer, named.as_ref().unwrap_or(response))
+                self.entrance.ordinary_reply(&mut self.peer, response)
             });
         let _ = self.peer.shutdown(Shutdown::Both);
         let watcher_result = watcher
@@ -3538,36 +3450,11 @@ impl ServesConnection for Connection {
     }
 
     fn serve_ordinary(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::{
-            ServesOrdinary079, ServesOrdinary087, ServesOrdinary088, ServesOrdinary089,
-            ServesOrdinary090, ServesTaggedFlow095, ServesTaggedFlow096, ServesTaggedFlow097,
-        };
         use crate::undecodable::ReadsOrdinaryFrames;
         // The greeting selects the exact request and reply types on this
         // connection, never another socket or a second decoder.
-        let alternatives = [
-            SignalEntrance::Tagged
-                .offer::<flow_mcp_signal::ordinary::FromFlowId>(Self::serve_tagged_ordinary),
-            SignalEntrance::Ordinary079.offer::<signal_flow_079::Input>(Self::serve_direct_079),
-            SignalEntrance::TaggedOrdinary079
-                .offer::<ordinary_079::FromFlowId>(Self::serve_tagged_079),
-            SignalEntrance::Ordinary087.offer::<signal_flow_087::Input>(Self::serve_direct_087),
-            SignalEntrance::Ordinary088.offer::<signal_flow_088::Input>(Self::serve_direct_088),
-            SignalEntrance::TaggedOrdinary088
-                .offer::<flow_mcp_signal::retained_0_95::ordinary::FromFlowId>(
-                    Self::serve_tagged_088,
-                ),
-            SignalEntrance::Ordinary089.offer::<signal_flow_089::Input>(Self::serve_direct_089),
-            SignalEntrance::TaggedOrdinary089
-                .offer::<flow_mcp_signal::retained_0_96::ordinary::FromFlowId>(
-                    Self::serve_tagged_089,
-                ),
-            SignalEntrance::Ordinary090.offer::<signal_flow_090::Input>(Self::serve_direct_090),
-            SignalEntrance::TaggedOrdinary090
-                .offer::<flow_mcp_signal::retained_0_97::ordinary::FromFlowId>(
-                    Self::serve_tagged_090,
-                ),
-        ];
+        let alternatives = [SignalEntrance::Tagged
+            .offer::<flow_mcp_signal::ordinary::FromFlowId>(Self::serve_tagged_ordinary)];
         match self.greet::<Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
             Ok(None) => {}
@@ -3587,43 +3474,8 @@ impl ServesConnection for Connection {
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::{ServesTaggedFlow096, ServesTaggedFlow097};
-        let alternatives = [
-            SignalEntrance::Tagged
-                .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
-            SignalEntrance::Meta138.offer::<::meta_signal_flow_138::Input>(
-                |mut connection, nexus| {
-                    use crate::retained_meta_138::ReadsMeta138Request;
-                    use connection_adapter::AdaptsDecodedConnection;
-                    let input = connection.peer.read_frame()?.read_meta_138_request()?;
-                    connection.serve_decoded_meta(nexus, input, None)
-                },
-            ),
-            SignalEntrance::Meta139.offer::<::meta_signal_flow_139::Input>(
-                |mut connection, nexus| {
-                    use crate::retained_meta_139::ReadsMeta139Request;
-                    use connection_adapter::AdaptsDecodedConnection;
-                    let input = connection.peer.read_frame()?.read_meta_139_request()?;
-                    connection.serve_decoded_meta(nexus, input, None)
-                },
-            ),
-            SignalEntrance::TaggedMeta139
-                .offer::<flow_mcp_signal::retained_0_96::meta::FromFlowId>(
-                    Self::serve_tagged_meta_139,
-                ),
-            SignalEntrance::Meta140.offer::<::meta_signal_flow_140::Input>(
-                |mut connection, nexus| {
-                    use crate::retained_meta_140::ReadsMeta140Request;
-                    use connection_adapter::AdaptsDecodedConnection;
-                    let input = connection.peer.read_frame()?.read_meta_140_request()?;
-                    connection.serve_decoded_meta(nexus, input, None)
-                },
-            ),
-            SignalEntrance::TaggedMeta140
-                .offer::<flow_mcp_signal::retained_0_97::meta::FromFlowId>(
-                    Self::serve_tagged_meta_140,
-                ),
-        ];
+        let alternatives = [SignalEntrance::Tagged
+            .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta)];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
             Ok(Some(serve)) => return serve(self, nexus),
             Ok(None) => {}
@@ -3691,7 +3543,32 @@ pub trait ConfiguresFromMeta {
 }
 
 impl ConfiguresFromMeta for RunningNexus {
+    /// A Rename, or an Amend of a name, moves what the Nexus holds in
+    /// memory as well, so it is committed inside its fence (`renaming`).
     fn configure_meta(&self, edit: store::ConfigurationEdit) -> meta_signal_flow::Output {
+        use renaming::RenamesPermaflows;
+        use store::rekey::NamesRename;
+        let renaming = match &edit {
+            store::ConfigurationEdit::Declare(change) => change
+                .renaming()
+                .map(|(name, to)| (name.clone(), to.clone())),
+            store::ConfigurationEdit::Remove(_) => None,
+        };
+        match renaming {
+            Some((name, to)) => self.rename_permaflow(edit, &name, &to),
+            None => self.commit_configuration(edit),
+        }
+    }
+}
+
+/// A configuration edit committed, applied and answered, under whatever
+/// fence its caller holds.
+pub(crate) trait CommitsConfiguration {
+    fn commit_configuration(&self, edit: store::ConfigurationEdit) -> meta_signal_flow::Output;
+}
+
+impl CommitsConfiguration for RunningNexus {
+    fn commit_configuration(&self, edit: store::ConfigurationEdit) -> meta_signal_flow::Output {
         use store::EchoesConfigurationEdit;
         let before = self.store.configuration_snapshot().ok().flatten();
         // A taken edit is answered by its echo, whether or not it wrote.
@@ -3745,9 +3622,9 @@ impl ConfiguresFromMeta for RunningNexus {
                     meta_signal_flow::ConfigureRefusal::UnknownFeature(leave_out),
                 )
             }
-            Err(store::StoreError::UnknownPermaflow(address)) => {
+            Err(store::StoreError::UnknownPermaflow(faculty)) => {
                 meta_signal_flow::Output::ConfigureRefused(
-                    meta_signal_flow::ConfigureRefusal::UnknownPermaflowAtAddress(address),
+                    meta_signal_flow::ConfigureRefusal::UnknownPermaflow(faculty),
                 )
             }
             Err(store::StoreError::ConfigureRefused(refusal)) => {
@@ -3761,16 +3638,6 @@ impl ConfiguresFromMeta for RunningNexus {
             Err(store::StoreError::CurriculumUnavailable) => {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::CurriculumUnavailable,
-                )
-            }
-            Err(store::StoreError::TopicRefused(topic)) => {
-                meta_signal_flow::Output::ConfigureRefused(
-                    meta_signal_flow::ConfigureRefusal::TopicRefused(flow_ethos::Topic(topic)),
-                )
-            }
-            Err(store::StoreError::MinutesRefused(refusal)) => {
-                meta_signal_flow::Output::ConfigureRefused(
-                    meta_signal_flow::ConfigureRefusal::MinutesRefused(refusal),
                 )
             }
             Err(store::StoreError::CountersRefused(refusal)) => {
@@ -4133,14 +4000,14 @@ trait DispatchesSerially {
     /// Store transitions are read-modify-write; one dispatch runs at a time
     /// across both sockets while frames are read concurrently. A query
     /// that takes the gate for its own steps (a Refresh, a Replace, a
-    /// Restart, a bind, a delivery, a Cancel, a CloseRequest, a Clear, a
-    /// Push) runs off it, as a wake does.
+    /// Restart, a bind, a delivery, a Remind, a Clear, a Push) runs off it,
+    /// as a wake does.
     fn dispatch_serially(&self, query: Input, origin: Origin) -> Output;
     /// A Refresh from the caller read off its connection, off the gate as
     /// any Refresh is dispatched.
     fn dispatch_refresh(
         &self,
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
         caller: crate::generated::memory::RefreshCaller,
     ) -> Output;
     fn dispatch_meta_serially(
@@ -4153,11 +4020,11 @@ trait DispatchesSerially {
 impl DispatchesSerially for RunningNexus {
     fn dispatch_refresh(
         &self,
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
         caller: crate::generated::memory::RefreshCaller,
     ) -> Output {
         use crate::waking::RefreshesMetaflows;
-        self.refresh(&address, &caller)
+        self.refresh(&faculty, &caller)
     }
 
     fn dispatch_serially(&self, query: Input, origin: Origin) -> Output {
@@ -4178,8 +4045,6 @@ impl DispatchesSerially for RunningNexus {
         | Input::Lock(_)
         | Input::Deliver(_)
         | Input::Release(_)
-        | Input::Cancel(_)
-        | Input::CloseRequest(_)
         | Input::Remind(_)
         | Input::Clear(_)
         | Input::ClearAll
@@ -4234,7 +4099,6 @@ impl DispatchesSerially for RunningNexus {
         | meta_signal_flow::Input::Renew(_)
         | meta_signal_flow::Input::Close(_)
         | meta_signal_flow::Input::Command(_)
-        | meta_signal_flow::Input::DeliverAtAddress(_)
         | meta_signal_flow::Input::Deliver(_)
         | meta_signal_flow::Input::Unlock(_)
         | meta_signal_flow::Input::Hold
@@ -4247,13 +4111,21 @@ impl DispatchesSerially for RunningNexus {
             self.wake_deferred();
             return response;
         }
+        // A Rename, or an Amend of a name, takes the configuration turn,
+        // the manual control and the gate itself, in that order
+        // (`renaming`).
+        if let meta_signal_flow::Input::Configure(change) = &query
+            && store::rekey::NamesRename::renaming(change).is_some()
+        {
+            return self.dispatch_meta_from(query, resolver);
+        }
         let configuration = matches!(
             &query,
             meta_signal_flow::Input::Configure(_) | meta_signal_flow::Input::Remove(_)
         )
         .then(|| self.store.effect_epochs.configuring());
         let withdrawing = match &query {
-            meta_signal_flow::Input::Withdraw(withdraw) => Some(withdraw.address.clone()),
+            meta_signal_flow::Input::Withdraw(withdraw) => Some(withdraw.faculty.clone()),
             _ => None,
         };
         let response = {
@@ -4270,10 +4142,10 @@ impl DispatchesSerially for RunningNexus {
         // handed that request now, the gate given back.
         match (&response, withdrawing) {
             (meta_signal_flow::Output::QueueDeliveryResolved(resolved), _) => {
-                self.drain_awake(&resolved.address);
+                self.drain_awake(&resolved.faculty);
             }
-            (meta_signal_flow::Output::Withdrawn, Some(address)) => {
-                self.drain_awake(&address);
+            (meta_signal_flow::Output::Withdrawn, Some(faculty)) => {
+                self.drain_awake(&faculty);
             }
             _ => {}
         }
@@ -4332,13 +4204,13 @@ impl AnnouncesReadiness for Readiness {
         let Some(target) = std::env::var_os("NOTIFY_SOCKET") else {
             return Ok(());
         };
-        let address = match target.as_encoded_bytes().strip_prefix(b"@") {
+        let socket_address = match target.as_encoded_bytes().strip_prefix(b"@") {
             Some(name) => SocketAddr::from_abstract_name(name),
             None => SocketAddr::from_pathname(Path::new(&target)),
         }
         .map_err(|error| format!("NOTIFY_SOCKET {}: {error}", target.display()))?;
         UnixDatagram::unbound()
-            .and_then(|socket| socket.send_to_addr(b"READY=1", &address))
+            .and_then(|socket| socket.send_to_addr(b"READY=1", &socket_address))
             .map(|_| ())
             .map_err(|error| format!("NOTIFY_SOCKET {}: {error}", target.display()))
     }
@@ -4397,14 +4269,6 @@ impl GreetsPeers for Connection {
         match receipt {
             signal::HandshakeReceipt::Greeted(_) => {
                 self.entrance = alternative.map_or(SignalEntrance::Direct, |offer| offer.replies);
-                {
-                    use crate::tagged_entrance::JournalsEntranceGreetings;
-                    nexus.greeted_through(
-                        self.entrance,
-                        self.process.as_ref(),
-                        self.peer.peer_process(),
-                    );
-                }
                 Ok(alternative.map(|offer| offer.serve))
             }
             signal::HandshakeReceipt::GreetingRefused(_) => {
@@ -4495,8 +4359,6 @@ mod tests {
     mod delivery;
     mod down_admission;
     mod ending;
-    mod faculty_struct_upgrade;
-    pub(crate) mod feature_name_upgrade;
     mod handover;
     mod handover_archive;
     pub(crate) mod handover_configuration;
@@ -4507,20 +4369,16 @@ mod tests {
     mod launching_nexus;
     mod model;
     mod observe_metaflows;
-    mod open_requests;
     mod overriding;
     mod queue_drain;
     mod queue_operations;
-    mod readdress;
     mod reap_takeover;
     pub(crate) mod reaping;
     mod recovery;
     mod refresh_and_compaction;
     mod refreshing;
-    mod refusal_shape_upgrade;
     mod registering;
     mod rehearsing;
-    mod reminding;
     mod repairing;
     mod reservation;
     mod restarting;
@@ -4577,11 +4435,11 @@ mod tests {
     /// Interrupt is what the test's HardAbrupt message becomes, and a plain
     /// Send is what every other one becomes.
     pub(crate) fn send_input(
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         message: signal_flow::SendableMessage,
     ) -> signal_flow::Input {
         let targeted = |sendable_request| signal_flow::TargetedRequest {
-            target: signal_flow::Target::Addressed(address.clone()),
+            faculty: faculty.clone(),
             sendable_request,
         };
         match message {
@@ -4599,10 +4457,10 @@ mod tests {
     /// readings, one message alone or a vector.
     pub(crate) fn prompt_of(entries: &[flow_ethos::QueueEntry]) -> String {
         use crate::composition::RendersQueuedWork;
-        use crate::message_projection::{NameDirectory, ProjectsReading};
+        use crate::message_projection::ProjectsReading;
         entries
             .iter()
-            .map(|entry| entry.reading(&NameDirectory(Vec::new())))
+            .map(|entry| entry.reading())
             .collect::<Vec<_>>()
             .prompt_text()
     }
@@ -4635,6 +4493,7 @@ mod tests {
         CallerPane, CallerProcess, IdentifiesPeer, LocatesCallerPane, ReadsProcess, ResolvesCaller,
     };
     use crate::fixture_executable::{FixtureExecutable, InstallsScript};
+    use crate::store::faculty_fixture::NamesFixtureFaculty;
     use crate::{
         codex::{CodexEndpoint, CodexEndpoints},
         composition::{ComposesLaunch, LaunchComposer, OpensLaunchComposer},
@@ -4648,8 +4507,8 @@ mod tests {
         },
     };
     use signal_flow::{
-        Aspect, CallerIdentity, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin,
-        HarnessKind, HerdrPaneBinding, HerdrRoute, HerdrRouteSelection, Input, LaunchAttemptPhase,
+        CallerIdentity, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind,
+        HerdrPaneBinding, HerdrRoute, HerdrRouteSelection, Input, LaunchAttemptPhase,
         LaunchProfile, LaunchStatusOutcome, Model, NativeLaunchBinding, NativeLaunchIntent,
         NativeTranscriptAbsence, NativeTranscriptBoundary, Origin, Output, PromptDeliveryIntent,
         PromptDeliveryResult, RegistrationAcknowledgement, StartRejection,
@@ -4673,16 +4532,19 @@ mod tests {
         _herdr_server: UnixListener,
     }
 
-    fn declared_assignment_fixture(fixture: &NexusFixture, addresses: &[signal_flow::Address]) {
+    fn declared_assignment_fixture(
+        fixture: &NexusFixture,
+        faculties: &[(signal_flow::Faculty, Model)],
+    ) {
         use crate::store::ManagesMetaflowState;
-        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+        use crate::store::faculty_fixture::RegistersFixtureNames;
         configure_existing_binding_model(fixture);
-        let declarations: Vec<meta_signal_flow::ConfigureMetaflow> = addresses
+        let declarations: Vec<meta_signal_flow::ConfigureMetaflow> = faculties
             .iter()
             .cloned()
-            .map(|address| meta_signal_flow::ConfigureMetaflow {
-                faculty: address.fixture_faculty(),
-                address,
+            .map(|(faculty, model)| meta_signal_flow::ConfigureMetaflow {
+                faculty,
+                model,
                 root_option: None,
                 leave_outs: signal_flow::LeaveOuts(vec![]),
                 system_modules: signal_flow::SystemModules(vec![]),
@@ -4710,21 +4572,17 @@ mod tests {
             .unwrap();
     }
 
-    fn assignment_address(topic: &str) -> signal_flow::Address {
-        signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic(topic.into()),
-            model: Model::Sol,
-        }
+    fn assignment_faculty(topic: &str) -> signal_flow::Faculty {
+        topic.fixture_faculty()
     }
 
     fn assignment_call(
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
         pane: &str,
         session: &str,
     ) -> meta_signal_flow::Input {
         meta_signal_flow::Input::ForceAssign(meta_signal_flow::ForceAssign_Data {
-            address: address.clone(),
+            faculty: faculty.clone(),
             seat_pane: signal_flow::SeatPane {
                 herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
                 herdr_pane_id: signal_flow::HerdrPaneId(pane.into()),
@@ -4734,7 +4592,7 @@ mod tests {
     }
 
     #[test]
-    fn force_assign_moves_thread_and_pane_without_moving_other_addresses() {
+    fn force_assign_moves_thread_and_pane_without_moving_other_faculties() {
         use super::DispatchesSerially;
         use crate::generated::overriding::RemembersOverrides;
         use crate::generated::transitions::{AskedFlow, RecordsTransitions};
@@ -4746,28 +4604,25 @@ mod tests {
         use meta_signal_flow::{ForceAssignRejected_Data, Output, State};
 
         let mut fixture = NexusFixture::new();
-        let target = assignment_address("assigned");
-        let thread_owner = assignment_address("oldThread");
-        let pane_owner = assignment_address("oldPane");
-        let unrelated = assignment_address("unrelated");
-        let unconfigured = signal_flow::Address {
-            model: Model::Terra,
-            ..assignment_address("unconfigured")
-        };
+        let target = assignment_faculty("assigned");
+        let thread_owner = assignment_faculty("oldThread");
+        let pane_owner = assignment_faculty("oldPane");
+        let unrelated = assignment_faculty("unrelated");
+        let unconfigured = assignment_faculty("unconfigured");
         declared_assignment_fixture(
             &fixture,
             &[
-                target.clone(),
-                thread_owner.clone(),
-                pane_owner.clone(),
-                unrelated.clone(),
-                unconfigured.clone(),
+                (target.clone(), Model::Sol),
+                (thread_owner.clone(), Model::Sol),
+                (pane_owner.clone(), Model::Sol),
+                (unrelated.clone(), Model::Sol),
+                (unconfigured.clone(), Model::Terra),
             ],
         );
-        let assigned_addresses = [&target, &thread_owner, &pane_owner];
-        for (index, address) in assigned_addresses.into_iter().enumerate() {
+        let assigned_faculties = [&target, &thread_owner, &pane_owner];
+        for (index, faculty) in assigned_faculties.into_iter().enumerate() {
             fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: flow_ethos::State::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![signal_flow::QueueEntry {
@@ -4782,8 +4637,8 @@ mod tests {
             });
         }
         let capabilities = signal_flow::Lock_Data {
-            first_address: target.clone(),
-            second_address: pane_owner.clone(),
+            first_faculty: target.clone(),
+            second_faculty: pane_owner.clone(),
         };
         let signal_flow::Output::Locked(lock) = fixture
             .nexus
@@ -4793,16 +4648,16 @@ mod tests {
         else {
             panic!("lock not taken");
         };
-        let before = assigned_addresses.map(|address| {
+        let before = assigned_faculties.map(|faculty| {
             (
                 fixture
                     .nexus
                     .store
-                    .metaflow(address)
+                    .metaflow(faculty)
                     .unwrap()
                     .unwrap()
                     .queue,
-                fixture.nexus.store.metaflow_declaration(address).unwrap(),
+                fixture.nexus.store.metaflow_declaration(faculty).unwrap(),
             )
         });
         let snapshot = serde_json::json!({"result":{"snapshot":{"panes":[
@@ -4835,16 +4690,16 @@ printf '%s\n' "$CODEX_SESSION_ID"
 "#,
         );
         fixture.nexus.herdr.flow_id_executable = identity;
-        let assign = |address, pane, thread| {
+        let assign = |faculty, pane, thread| {
             fixture.nexus.dispatch_meta_serially(
-                assignment_call(address, pane, thread),
+                assignment_call(faculty, pane, thread),
                 Some(adoption_resolver()),
             )
         };
-        let undeclared = assignment_address("undeclared");
+        let undeclared = assignment_faculty("undeclared");
         assert_eq!(
             assign(&undeclared, "p1", "aaaaaa"),
-            Output::ForceAssignRejected(ForceAssignRejected_Data::UnknownAddress)
+            Output::ForceAssignRejected(ForceAssignRejected_Data::UnknownFaculty)
         );
         assert_eq!(
             assign(&unconfigured, "missing", "aaaaaa"),
@@ -4900,19 +4755,19 @@ printf '%s\n' "$CODEX_SESSION_ID"
                 .unwrap(),
             signal_flow::Output::Refused(signal_flow::Refusal::Held(lock))
         );
-        for (address, (queue, declaration)) in assigned_addresses.into_iter().zip(before) {
+        for (faculty, (queue, declaration)) in assigned_faculties.into_iter().zip(before) {
             assert_eq!(
                 fixture
                     .nexus
                     .store
-                    .metaflow(address)
+                    .metaflow(faculty)
                     .unwrap()
                     .unwrap()
                     .queue,
                 queue
             );
             assert_eq!(
-                fixture.nexus.store.metaflow_declaration(address).unwrap(),
+                fixture.nexus.store.metaflow_declaration(faculty).unwrap(),
                 declaration
             );
         }
@@ -4926,8 +4781,8 @@ printf '%s\n' "$CODEX_SESSION_ID"
             fixture.nexus.store.flow_node("aaaaaa").unwrap().unwrap(),
             incumbent
         );
-        for (address, id) in [(&thread_owner, "bbbbbb"), (&pane_owner, "cccccc")] {
-            let row = fixture.nexus.store.metaflow(address).unwrap().unwrap();
+        for (faculty, id) in [(&thread_owner, "bbbbbb"), (&pane_owner, "cccccc")] {
+            let row = fixture.nexus.store.metaflow(faculty).unwrap().unwrap();
             assert_eq!(row.state, flow_ethos::State::Asleep);
             assert_eq!(row.past.0.last().unwrap().0, id);
         }
@@ -5057,25 +4912,25 @@ printf '%s\n' "$CODEX_SESSION_ID"
         use crate::store::{ReadsLaunchAttempt, RecordsLaunchOutcome};
         use crate::waking::HoldsWakingMetaflows;
 
-        for (assigned_pane, third_address) in
+        for (assigned_pane, third_faculty) in
             [("kept", false), ("old-open", false), ("old-open", true)]
         {
             let mut fixture = NexusFixture::new();
             let launch = fixture.staged_launch("oldOpen", None);
-            let assign_at = if third_address {
-                assignment_address("otherAddress")
+            let assign_at = if third_faculty {
+                assignment_faculty("otherFaculty")
             } else {
-                launch.profile.address.clone()
+                launch.profile.faculty.clone()
             };
-            let mut declarations = vec![launch.profile.address.clone()];
-            if third_address {
-                declarations.push(assign_at.clone());
+            let mut declarations = vec![(launch.profile.faculty.clone(), Model::Sol)];
+            if third_faculty {
+                declarations.push((assign_at.clone(), Model::Sol));
             }
             declared_assignment_fixture(&fixture, &declarations);
             let third_before = fixture
                 .nexus
                 .store
-                .metaflow(&launch.profile.address)
+                .metaflow(&launch.profile.faculty)
                 .unwrap();
             launch.reserve(&fixture.nexus);
             let root = fixture.directory.path();
@@ -5121,12 +4976,12 @@ printf 'cccccc\n'
             );
             fixture.nexus.herdr.flow_id_executable = identity;
             let nexus = &fixture.nexus;
-            let address = &launch.profile.address;
+            let faculty = &launch.profile.faculty;
             let request = &launch.profile.launch_request_id;
             std::thread::scope(|scope| {
                 let old = scope.spawn(|| {
-                    let _authority = nexus.store.effect_epochs.enter(address);
-                    let _old_lease = nexus.waking.hold(address).unwrap();
+                    let _authority = nexus.store.effect_epochs.enter(faculty);
+                    let _old_lease = nexus.waking.hold(faculty).unwrap();
                     nexus.launch_reserved(
                         launch.composed.clone(),
                         launch.origin.clone(),
@@ -5155,11 +5010,11 @@ printf 'cccccc\n'
                         .unwrap()
                 });
                 let answer = rx.recv_timeout(Duration::from_secs(3));
-                let new_lease = if !third_address
+                let new_lease = if !third_faculty
                     && matches!(answer, Ok(meta_signal_flow::Output::ForceAssigned(_)))
                 {
                     // Retiring the old lease must not take a new lease away.
-                    nexus.waking.hold(address)
+                    nexus.waking.hold(faculty)
                 } else {
                     None
                 };
@@ -5170,10 +5025,10 @@ printf 'cccccc\n'
                     "{answer:?}"
                 );
                 assert!(matches!(reply, Output::StartRejected(_)), "{reply:?}");
-                if third_address {
+                if third_faculty {
                     assert!(new_lease.is_none());
                 } else {
-                    assert!(new_lease.is_some() && nexus.waking.is_waking(address));
+                    assert!(new_lease.is_some() && nexus.waking.is_waking(faculty));
                 }
             });
             let calls = fs::read_to_string(&log).unwrap();
@@ -5185,10 +5040,10 @@ printf 'cccccc\n'
             );
             assert_eq!(
                 nexus.store.launch_revoked(&request.0).unwrap(),
-                !third_address
+                !third_faculty
             );
-            if third_address {
-                assert_eq!(nexus.store.metaflow(address).unwrap(), third_before);
+            if third_faculty {
+                assert_eq!(nexus.store.metaflow(faculty).unwrap(), third_before);
                 assert!(matches!(nexus.store.launch_outcome(&request.0).unwrap(),
                     Some(LaunchOutcome::StartRejected(StartRejection::NativeLaunchRefused(refused)))
                     if refused.native_launch_stage == signal_flow::NativeLaunchStage::Open));
@@ -5220,8 +5075,8 @@ printf 'cccccc\n'
         use std::sync::mpsc;
 
         let mut fixture = NexusFixture::new();
-        let address = assignment_address("configRace");
-        declared_assignment_fixture(&fixture, std::slice::from_ref(&address));
+        let faculty = assignment_faculty("configRace");
+        declared_assignment_fixture(&fixture, &[(faculty.clone(), Model::Sol)]);
         let root = fixture.directory.path();
         let issued = root.join("claim-issued");
         let finish = root.join("finish-claim");
@@ -5250,7 +5105,7 @@ printf 'cccccc\n'
         ));
         fixture.nexus.herdr.flow_id_executable = identity;
         let nexus = &fixture.nexus;
-        let call = assignment_call(&address, "hand", "fixture-session");
+        let call = assignment_call(&faculty, "hand", "fixture-session");
         let next_model = Model::Sol.declared_effort_range().native;
         assert_ne!(next_model.0, "gpt-sol");
         let edit = Input::Configure(ConfigurationChange::Models(vec![ConfigureModel {
@@ -5315,13 +5170,9 @@ printf 'cccccc\n'
         use crate::store::ManagesMetaflowState;
         use crate::store::metaflow::SeedsMetaflow;
         let fixture = NexusFixture::new();
-        let address = signal_flow::Address {
-            aspect: Aspect::Psyche,
-            topic: flow_ethos::Topic("retiredTest".into()),
-            model: signal_flow::Model::Haiku,
-        };
+        let faculty = "retiredTest".fixture_faculty();
         let history = flow_ethos::Metaflow {
-            address: address.clone(),
+            faculty: faculty.clone(),
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![flow_ethos::FlowId("abcdef".into())]),
             queue: flow_ethos::Queue(vec![]),
@@ -5353,10 +5204,9 @@ printf 'cccccc\n'
     fn forget_parks_work_without_writing_the_native_seat() {
         use crate::DispatchesSerially;
         use crate::binding::{ChecksProcessIdentity, ReadsProcessIdentity};
-        use crate::queue_operations::OperatesOnRequestsAndQueues;
         use crate::registering::ObservedRegistration;
         use crate::socket_link::{LaunchSockets, LinksOrdinarySocket, ObservesSocketLinks};
-        use crate::store::logical_delivery::{MintsRequestIds, RequestClosure};
+        use crate::store::logical_delivery::MintsRequestIds;
         use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
         use crate::store::registration::RecordsRegistration;
         use crate::store::unregistration::ParksUnregisteredSeats;
@@ -5364,15 +5214,14 @@ printf 'cccccc\n'
         use crate::waking::{HoldsWakingMetaflows, SleepsAndWakesSeats};
         use meta_signal_flow::{Input as Meta, Output as Answer, Refused_Data};
         use signal_flow::{
-            Current_Data, DeliveryState, FlowId, Message, Origin, PrivateSendResponse, Request,
-            SentBy,
+            Current_Data, DeliveryState, FlowId, Message, PrivateSendResponse, Request, SentBy,
         };
 
         let mut fixture = NexusFixture::new();
-        let address = assignment_address("parkedOwner");
-        let sender = assignment_address("originalSender");
-        let unrelated = assignment_address("unrelatedOwner");
-        declared_assignment_fixture(&fixture, std::slice::from_ref(&address));
+        let faculty = assignment_faculty("parkedOwner");
+        let sender = assignment_faculty("originalSender");
+        let unrelated = assignment_faculty("unrelatedOwner");
+        declared_assignment_fixture(&fixture, &[(faculty.clone(), Model::Sol)]);
         let node = fixture.node();
         let id = node.flow_id.clone();
         let target_process = MarkedProcess::spawn("sleep", &["60"], "w1:p3");
@@ -5405,33 +5254,25 @@ printf 'cccccc\n'
         fixture
             .nexus
             .store
-            .record_and_retarget(&address, observe(), &target)
+            .record_and_retarget(&faculty, observe(), &target)
             .unwrap();
 
         let sender_id = FlowId("5e1de2".into());
         let other_id = FlowId("f0e000".into());
-        for (address, id) in [(&sender, &sender_id), (&unrelated, &other_id)] {
+        for (faculty, id) in [(&sender, &sender_id), (&unrelated, &other_id)] {
             fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: flow_ethos::State::Awake(id.clone()),
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
             });
         }
-        let origin = |flow_id: FlowId| {
-            Origin::Flow(signal_flow::FlowOrigin {
-                flow_id,
-                session_id: signal_flow::SessionId("fixture-sender".into()),
-            })
-        };
-        let caller = origin(sender_id);
-        let stranger = origin(other_id);
         let accept = |work: &str| {
             let PrivateSendResponse::SendAccepted(receipt) = fixture
                 .nexus
                 .store
                 .accept_logical_delivery(
-                    &address,
+                    &faculty,
                     SentBy::Sender(sender.clone()),
                     flow_ethos::Delivery::Queue,
                     Message::Soft(Request::Question(work.into())),
@@ -5443,13 +5284,13 @@ printf 'cccccc\n'
             };
             receipt
         };
-        let delivered = accept("delivered open to close");
-        let still_open = accept("delivered open to retain");
-        for receipt in [&delivered, &still_open] {
+        let delivered = accept("delivered work");
+        let still_bound = accept("delivered work whose id still routes");
+        for receipt in [&delivered, &still_bound] {
             let first = fixture
                 .nexus
                 .store
-                .metaflow(&address)
+                .metaflow(&faculty)
                 .unwrap()
                 .unwrap()
                 .queue
@@ -5464,23 +5305,15 @@ printf 'cccccc\n'
                 fixture
                     .nexus
                     .store
-                    .remove_oldest_queued(&address, &first)
+                    .remove_oldest_queued(&faculty, &first)
                     .unwrap()
             );
         }
-        let cancelled = accept("old queue entry to cancel");
         let carried = accept("old queue entry to carry");
-        let closed = accept("already closed work");
-        assert_eq!(
-            fixture
-                .nexus
-                .close_request_from(&closed.request_id, None, &caller),
-            Output::RequestClosed(closed.request_id.clone())
-        );
         let snapshot = fixture
             .nexus
             .store
-            .metaflow(&address)
+            .metaflow(&faculty)
             .unwrap()
             .unwrap()
             .queue;
@@ -5496,7 +5329,7 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .metaflow(&address)
+                .metaflow(&faculty)
                 .unwrap()
                 .unwrap()
                 .queue,
@@ -5504,7 +5337,7 @@ printf 'cccccc\n'
         );
 
         // This lease admits a workflow that can still issue new steps.
-        let effect = fixture.nexus.waking.hold(&address).unwrap();
+        let effect = fixture.nexus.waking.hold(&faculty).unwrap();
         assert_eq!(
             fixture
                 .nexus
@@ -5525,7 +5358,7 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .metaflow(&address)
+                .metaflow(&faculty)
                 .unwrap()
                 .unwrap()
                 .queue,
@@ -5562,18 +5395,14 @@ printf 'cccccc\n'
         fixture.restarted();
         fixture.nexus.recover_wakes();
         assert_eq!(
-            fixture
-                .nexus
-                .dispatch(Input::Current(signal_flow::Target::Addressed(
-                    address.clone()
-                ))),
+            fixture.nexus.dispatch(Input::Current(faculty.clone())),
             Output::Current(Current_Data::Asleep)
         );
         assert!(
             fixture
                 .nexus
                 .store
-                .parked_owner(&address)
+                .parked_owner(&faculty)
                 .unwrap()
                 .is_some()
         );
@@ -5581,7 +5410,7 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .metaflow(&address)
+                .metaflow(&faculty)
                 .unwrap()
                 .unwrap()
                 .queue,
@@ -5589,36 +5418,16 @@ printf 'cccccc\n'
         );
         assert!(matches!(
             fixture.nexus.dispatch(send_input(
-                &address, signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice("not admitted".into()))
+                &faculty, signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice("not admitted".into()))
             )),
-            Output::Down(refused) if refused == address
+            Output::Down(refused) if refused == faculty
         ));
-        assert_eq!(
-            fixture.nexus.cancel(&cancelled.request_id, &stranger),
-            Output::CancelRejected(signal_flow::RequestRejection::UnknownRequest)
-        );
-        assert_eq!(
-            fixture
-                .nexus
-                .close_request_from(&delivered.request_id, None, &stranger),
-            Output::CloseRequestRejected(signal_flow::RequestRejection::UnknownRequest)
-        );
-        assert_eq!(
-            fixture.nexus.cancel(&cancelled.request_id, &caller),
-            Output::Cancelled(cancelled.request_id.clone())
-        );
-        assert_eq!(
-            fixture
-                .nexus
-                .close_request_from(&delivered.request_id, None, &caller),
-            Output::RequestClosed(delivered.request_id.clone())
-        );
 
         assert_eq!(
             fixture
                 .nexus
                 .store
-                .record_and_retarget(&address, observe(), &target)
+                .record_and_retarget(&faculty, observe(), &target)
                 .unwrap(),
             id
         );
@@ -5626,54 +5435,31 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .parked_owner(&address)
+                .parked_owner(&faculty)
                 .unwrap()
                 .is_none()
         );
-        let now = fixture.nexus.store.metaflow(&address).unwrap().unwrap();
+        let now = fixture.nexus.store.metaflow(&faculty).unwrap().unwrap();
         assert_eq!(now.state, flow_ethos::State::Awake(id));
         assert_eq!(now.queue.0.len(), 1);
         assert_eq!(now.queue.0[0].request_id, carried.request_id);
-        assert_eq!(
-            fixture
-                .nexus
-                .store
-                .request_binding(&still_open.request_id)
-                .unwrap()
-                .unwrap()
-                .request_closure,
-            RequestClosure::Open
-        );
-        assert_eq!(
-            fixture
-                .nexus
-                .store
-                .logical_delivery_snapshot(&still_open.delivery_id)
-                .unwrap()
-                .unwrap()
-                .delivery_state,
-            DeliveryState::Read
-        );
-        for (request, state) in [
-            (cancelled, DeliveryState::Withdrawn),
-            (delivered, DeliveryState::Read),
-            (closed, DeliveryState::Withdrawn),
-        ] {
-            let terminal = fixture
+        for request in [&delivered, &still_bound] {
+            let read = fixture
                 .nexus
                 .store
                 .logical_delivery_snapshot(&request.delivery_id)
                 .unwrap()
                 .unwrap();
-            assert_eq!(terminal.request_id, request.request_id);
-            assert_eq!(terminal.delivery_state, state);
+            assert_eq!(read.request_id, request.request_id);
+            assert_eq!(read.delivery_state, DeliveryState::Read);
+            // Its id still routes an answer to its sender.
             assert!(
                 fixture
                     .nexus
                     .store
                     .request_binding(&request.request_id)
                     .unwrap()
-                    .is_none_or(|binding| binding.request_closure != RequestClosure::Open)
+                    .is_some()
             );
         }
         assert_eq!(fs::read_link(&link).unwrap(), target);
@@ -5688,13 +5474,10 @@ printf 'cccccc\n'
         let fixture = NexusFixture::new();
         fixture.set_agents(vec![fixture.current_agent()]);
         fixture.register_with(FlowLifecycle::Active);
-        let address = signal_flow::Address {
-            aspect: Aspect::Psyche,
-            topic: flow_ethos::Topic("core".into()),
-            model: signal_flow::Model::Opus,
-        };
+        let faculty = "core".fixture_faculty();
+        declared_assignment_fixture(&fixture, &[(faculty.clone(), Model::Opus)]);
         let send = send_input(
-            &address,
+            &faculty,
             signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(
                 "ledger witness".into(),
             )),
@@ -5702,7 +5485,7 @@ printf 'cccccc\n'
         // Before Start/binding, Down allocates and journals no outcome.
         assert_eq!(
             fixture.nexus.dispatch(send.clone()),
-            Output::Down(address.clone())
+            Output::Down(faculty.clone())
         );
         assert!(fixture.nexus.store.read_send_outcomes().unwrap().is_empty());
         // Once the target is live, a Send no process stands behind is
@@ -5710,7 +5493,7 @@ printf 'cccccc\n'
         {
             use crate::store::metaflow::SeedsMetaflow;
             fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: flow_ethos::State::Awake(fixture.node().flow_id),
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -5940,7 +5723,7 @@ printf 'cccccc\n'
     fn existing_binding(flow_id: &str, pane: &str) -> meta_signal_flow::FlowBinding {
         meta_signal_flow::FlowBinding {
             flow_id: flow_ethos::FlowId(flow_id.into()),
-            aspect: Aspect::Mind,
+            faculty: "core".fixture_faculty(),
             model_name: flow_ethos::ModelName("gpt-sol".into()),
             harness_kind: HarnessKind::Codex,
             native_session_id: signal_flow::NativeSessionId(
@@ -6019,6 +5802,7 @@ printf 'cccccc\n'
             .iter()
             .map(|binding| {
                 let harness = binding.harness_kind.expected_harness();
+                declare_bound_faculty(fixture, &binding.faculty);
                 write_native_identity_claim(fixture, binding);
                 let mut agent = serde_json::json!({
                     "agent": harness,
@@ -6099,19 +5883,16 @@ printf 'cccccc\n'
         binding: meta_signal_flow::FlowBinding,
     ) -> meta_signal_flow::FlowBindingResult {
         configure_existing_binding_model(fixture);
+        declare_bound_faculty(fixture, &binding.faculty);
         write_native_identity_claim(fixture, &binding);
         let socket_path = fixture.directory.path().join("herdr-verify.sock");
         let _ = fs::remove_file(&socket_path);
         let _listener = UnixListener::bind(&socket_path).expect("live Herdr fixture socket");
-        let address = signal_flow::Address {
-            aspect: binding.aspect.clone(),
-            topic: flow_ethos::Topic("core".into()),
-            model: signal_flow::Model::Sol,
-        };
+        let faculty = binding.faculty.clone();
         let meta_signal_flow::Output::BoundExisting(bound) = fixture.nexus.dispatch_meta_from(
             meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                 flow_container: flow_container(&socket_path),
-                address,
+                faculty,
                 flow_binding: binding,
             }),
             Some(adoption_resolver()),
@@ -6429,7 +6210,6 @@ printf 'cccccc\n'
                 stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
                 refresh_refusals: crate::waking::RefreshRefusals::default(),
                 pane_watch_rearms: Default::default(),
-                entrance_greetings: Default::default(),
                 pending_rests: Default::default(),
                 pane_watch_hooks: Default::default(),
                 stopping: crate::Stopping::default(),
@@ -6574,7 +6354,7 @@ printf 'cccccc\n'
                         harness_profiles: flow_ethos::HarnessProfiles(
                             delivery.harness_profile_vector,
                         ),
-                        meta_aspects: delivery.meta_aspects,
+                        meta_faculties: delivery.meta_faculties,
                         message_nexus_path_option: delivery.message_nexus_path_option,
                         message_nexus_binary_option: None,
                         curriculum_nexus_path: meta_signal_flow::CurriculumNexusPath(
@@ -6854,93 +6634,6 @@ printf 'cccccc\n'
         });
     }
 
-    /// O2 and O3: a signal-flow 60 peer, its greeting, its raw Report and its
-    /// raw Bind, and a first frame too short for a greeting, are each refused
-    /// typed before any Input is decoded; nothing takes effect; each leaves
-    /// one record, metadata alone.
-    #[test]
-    fn a_signal_flow_60_peer_is_refused_typed_before_any_query_is_decoded() {
-        use super::{CarriesSignalFrames, Connection, ServesConnection};
-        use crate::store::ManagesMetaflowState;
-        use crate::store::undecodable_frame::RecordsUndecodableFrames;
-        use signal::Contracted;
-        use signal_flow_60::Process;
-        let fixture = NexusFixture::new();
-        let marker = "REFUSED-FRAME-BODY-MARKER";
-        let report = signal_flow_60::Query::Report(signal_flow_60::Report_Data {
-            flow_id: signal_flow_60::FlowId("abcdef".into()),
-            process_option: None,
-            event: signal_flow_60::Event::ToolUsed(marker.into()),
-        });
-        let address = signal_flow_60::Address {
-            aspect: signal_flow_60::Aspect::Field,
-            topic: signal_flow_60::Topic("bindRefused".into()),
-            model: signal_flow_60::Model::Sol,
-        };
-        let bind = signal_flow_60::Query::Bind(signal_flow_60::Bind_Data {
-            address: address.clone(),
-            process: Process {
-                pid: retained_flow_ethos::Pid(1),
-                started: retained_flow_ethos::Started(1),
-            },
-        });
-        let frames: Vec<Vec<u8>> = vec![
-            rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow_60::Query::greeting())
-                .unwrap()
-                .to_vec(),
-            rkyv::to_bytes::<rkyv::rancor::Error>(&report)
-                .unwrap()
-                .to_vec(),
-            rkyv::to_bytes::<rkyv::rancor::Error>(&bind)
-                .unwrap()
-                .to_vec(),
-            vec![1, 2, 3, 4],
-        ];
-        assert_ne!(
-            signal_flow_60::Query::contract_digest(),
-            signal_flow::Input::contract_digest()
-        );
-        let metaflows = fixture.nexus.store.list_metaflows().unwrap();
-        for (index, frame) in frames.into_iter().enumerate() {
-            let (peer, mut client) = UnixStream::pair().unwrap();
-            client
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            std::thread::scope(|scope| {
-                let server = scope.spawn(|| {
-                    Connection::accepted(peer)
-                        .unwrap()
-                        .serve_ordinary(&fixture.nexus)
-                });
-                client.write_frame(&frame).unwrap();
-                assert_eq!(
-                    client.receipt(),
-                    refused_ordinary_greeting(),
-                    "frame {index}"
-                );
-                assert!(
-                    client.read_frame().is_err(),
-                    "frame {index}: the connection ends"
-                );
-                assert!(server.join().unwrap().is_err());
-            });
-            let records = fixture.nexus.store.undecodable_frames().unwrap();
-            assert_eq!(records.len(), index + 1, "one record per refusal");
-            let record = rkyv::to_bytes::<rkyv::rancor::Error>(records.last().unwrap()).unwrap();
-            assert!(
-                !record
-                    .windows(marker.len())
-                    .any(|part| part == marker.as_bytes()),
-                "the record keeps nothing of the frame"
-            );
-        }
-        assert_eq!(
-            fixture.nexus.store.list_metaflows().unwrap(),
-            metaflows,
-            "the raw Bind took no effect"
-        );
-    }
-
     /// O6: the empty connection a stop wakes the ordinary accept loop with
     /// ends at the greeting read, and the loop returns.
     #[test]
@@ -7121,7 +6814,7 @@ printf 'cccccc\n'
 
     fn middle_abrupt(text: &str) -> meta_signal_flow::Message {
         meta_signal_flow::Message::MiddleAbrupt(meta_signal_flow::Letter {
-            visible_sender: signal_flow::VisibleSender::Notification,
+            message_sender: flow_ethos::MessageSender::Flow,
             content: meta_signal_flow::Content::Text(text.into()),
         })
     }
@@ -7237,12 +6930,12 @@ printf 'cccccc\n'
     }
 
     /// A launch refused after its flow was registered in its pane closes
-    /// that pane and records the flow Stopped, which gives back the Address
+    /// that pane and records the flow Stopped, which gives back the faculty
     /// its acknowledgement held.
     #[test]
     fn a_refused_launch_closes_its_pane_and_stops_its_flow() {
         use crate::launching::{AbandonsRefusedLaunch, LaunchesFlows};
-        use crate::store::address_hold::HoldsLaunchAddress;
+        use crate::store::faculty_hold::HoldsLaunchFaculty;
         use crate::store::metaflow::SleepsMetaflows;
 
         let fixture = NexusFixture::new();
@@ -7274,7 +6967,7 @@ printf 'cccccc\n'
             fixture.nexus.store.metaflow_awake_as("908786").unwrap(),
             None
         );
-        assert_eq!(fixture.nexus.store.address_hold("908786").unwrap(), None);
+        assert_eq!(fixture.nexus.store.faculty_hold("908786").unwrap(), None);
         assert_eq!(
             fixture.nexus.settle(
                 "refused-title-request",
@@ -7578,16 +7271,13 @@ printf 'cccccc\n'
             )))
             .unwrap();
         configure_existing_binding_model(&new);
-        let address = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("registerSeat".into()),
-            model: Model::Sol,
-        };
+        let faculty = "registerSeat".fixture_faculty();
+        declare_bound_faculty(&new, &faculty);
         let node = old.node();
         let id = node.flow_id.clone();
         old.nexus.store.register_flow(node.clone()).unwrap();
         old.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: address.clone(),
+            faculty: faculty.clone(),
             state: flow_ethos::State::Awake(id.clone()),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -7596,7 +7286,7 @@ printf 'cccccc\n'
         binding.native_session_id = signal_flow::NativeSessionId(node.session_id.0.clone());
         let process = binding.process_identity.clone();
         let path = link_settings.publish_link(&id, &source).unwrap();
-        assert!(!old.nexus.observes_foreign_registration(&address).unwrap());
+        assert!(!old.nexus.observes_foreign_registration(&faculty).unwrap());
         let read = || ObservedRegistration {
             binding: binding.clone(),
             node: node.clone(),
@@ -7608,7 +7298,7 @@ printf 'cccccc\n'
         assert!(
             new.nexus
                 .store
-                .record_and_retarget(&address, read(), &regular)
+                .record_and_retarget(&faculty, read(), &regular)
                 .is_err()
         );
         assert_eq!(fs::read_link(&path).unwrap(), source);
@@ -7617,7 +7307,7 @@ printf 'cccccc\n'
         assert_eq!(
             new.nexus
                 .store
-                .record_and_retarget(&address, read(), &target)
+                .record_and_retarget(&faculty, read(), &target)
                 .unwrap(),
             id
         );
@@ -7627,7 +7317,7 @@ printf 'cccccc\n'
             old.nexus.settle_native_rest(&id.0, &node.session_id.0),
             AtStop::Kept(KeptAtStop::NotAwake),
         );
-        assert!(old.nexus.observes_foreign_registration(&address).unwrap());
+        assert!(old.nexus.observes_foreign_registration(&faculty).unwrap());
         assert!(old.nexus.store.flow_node(&id.0).unwrap().is_none());
         assert!(new.nexus.store.flow_node(&id.0).unwrap().is_some());
         assert_eq!(fs::read_link(&path).unwrap(), target);
@@ -7654,11 +7344,8 @@ printf 'cccccc\n'
             mcp: None,
             fixed_mcp: None,
         };
-        let address = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("registerVisitor".into()),
-            model: Model::Sol,
-        };
+        let faculty = "registerVisitor".fixture_faculty();
+        declared_assignment_fixture(&visitor, &[(faculty.clone(), Model::Sol)]);
         let mut node = owner.node();
         node.flow_lifecycle = FlowLifecycle::Active;
         let id = node.flow_id.clone();
@@ -7674,7 +7361,7 @@ printf 'cccccc\n'
         assert!(
             store
                 .record_running_registration(
-                    &address,
+                    &faculty,
                     observe(),
                     &source,
                     RegistrationKind::Visitor
@@ -7686,7 +7373,7 @@ printf 'cccccc\n'
             assert_eq!(
                 store
                     .record_running_registration(
-                        &address,
+                        &faculty,
                         observe(),
                         &receiver,
                         RegistrationKind::Visitor
@@ -7697,7 +7384,7 @@ printf 'cccccc\n'
         }
         assert!(store.visitor_registration(&id.0).unwrap().is_some());
         assert_eq!(fs::read_link(link).unwrap(), source);
-        // A registered visitor holds its address here: Current names it.
+        // A registered visitor holds its faculty here: Current names it.
         use crate::store::socket_links::ConfiguresSocketLinks;
         store
             .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
@@ -7705,9 +7392,7 @@ printf 'cccccc\n'
             )))
             .unwrap();
         assert_eq!(
-            visitor
-                .nexus
-                .dispatch(Input::Current(signal_flow::Target::Addressed(address))),
+            visitor.nexus.dispatch(Input::Current(faculty)),
             Output::Current(signal_flow::Current_Data::Awake(id))
         );
     }
@@ -7717,7 +7402,7 @@ printf 'cccccc\n'
     struct RegisteredVisitor {
         receiving: NexusFixture,
         links: tempfile::TempDir,
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
         id: flow_ethos::FlowId,
         link: PathBuf,
         source: PathBuf,
@@ -7756,11 +7441,8 @@ printf 'cccccc\n'
                 mcp: None,
                 fixed_mcp: None,
             };
-            let address = signal_flow::Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("withdrawVisitor".into()),
-                model: Model::Sol,
-            };
+            let faculty = "withdrawVisitor".fixture_faculty();
+            declare_bound_faculty(&receiving, &faculty);
             let mut node = other.node();
             node.flow_lifecycle = FlowLifecycle::Active;
             let id = node.flow_id.clone();
@@ -7771,7 +7453,7 @@ printf 'cccccc\n'
                 .nexus
                 .store
                 .record_running_registration(
-                    &address,
+                    &faculty,
                     ObservedRegistration {
                         binding,
                         node,
@@ -7784,7 +7466,7 @@ printf 'cccccc\n'
             Self {
                 receiving,
                 links,
-                address,
+                faculty,
                 id,
                 link,
                 source,
@@ -7798,23 +7480,23 @@ printf 'cccccc\n'
             self.receiving
                 .nexus
                 .store
-                .withdraw_if_foreign(&self.address, |id| {
+                .withdraw_if_foreign(&self.faculty, |id| {
                     Ok(if *id == self.id { Foreign } else { Local })
                 })
                 .unwrap()
         }
 
-        fn address_presence(&self) -> crate::registering::RegistrationPresence {
+        fn faculty_presence(&self) -> crate::registering::RegistrationPresence {
             use crate::registering::ObservesForeignRegistration;
             self.receiving
                 .nexus
-                .address_registration(&self.address)
+                .faculty_registration(&self.faculty)
                 .unwrap()
         }
     }
 
     #[test]
-    fn withdrawing_a_visitor_removes_its_own_link_and_the_address_reads_local() {
+    fn withdrawing_a_visitor_removes_its_own_link_and_the_faculty_reads_local() {
         use crate::registering::{RegistrationKind, RegistrationPresence};
         use crate::store::registration::RecordsRegistration;
 
@@ -7830,7 +7512,7 @@ printf 'cccccc\n'
         );
         assert_eq!(visitor.withdraw(), RegistrationPresence::Foreign);
         assert!(fs::symlink_metadata(&visitor.link).is_err());
-        assert_eq!(visitor.address_presence(), RegistrationPresence::Local);
+        assert_eq!(visitor.faculty_presence(), RegistrationPresence::Local);
         // The other Nexus's own socket is never touched.
         assert!(fs::symlink_metadata(&visitor.source).is_ok());
     }
@@ -7852,7 +7534,7 @@ printf 'cccccc\n'
         );
         assert_eq!(visitor.withdraw(), RegistrationPresence::Foreign);
         assert_eq!(fs::read_link(&visitor.link).unwrap(), visitor.source);
-        assert_eq!(visitor.address_presence(), RegistrationPresence::Foreign);
+        assert_eq!(visitor.faculty_presence(), RegistrationPresence::Foreign);
     }
 
     #[test]
@@ -7873,12 +7555,12 @@ printf 'cccccc\n'
         let visitor = RegisteredVisitor::registered(RegistrationKind::Visitor);
         fs::remove_file(&visitor.link).unwrap();
         assert_eq!(visitor.withdraw(), RegistrationPresence::Foreign);
-        assert_eq!(visitor.address_presence(), RegistrationPresence::Local);
+        assert_eq!(visitor.faculty_presence(), RegistrationPresence::Local);
     }
 
     /// A visitor whose end this Nexus recorded, by its exit or by its
-    /// address's sleep, before reading it gone, is withdrawn at the next
-    /// read of its address once its process is gone: its registration and
+    /// faculty's sleep, before reading it gone, is withdrawn at the next
+    /// read of its faculty once its process is gone: its registration and
     /// its own link go, and a Start by hand is admitted.
     #[test]
     fn a_visitor_ended_here_before_it_was_read_gone_is_withdrawn_at_the_next_read() {
@@ -7902,7 +7584,7 @@ printf 'cccccc\n'
                     .receiving
                     .nexus
                     .store
-                    .sleep_metaflow(&visitor.address, &visitor.id.0)
+                    .sleep_metaflow(&visitor.faculty, &visitor.id.0)
                     .unwrap()
             },
         ];
@@ -7919,7 +7601,7 @@ printf 'cccccc\n'
                 visitor
                     .receiving
                     .nexus
-                    .ordinary_control(Subject::Permaflow(visitor.address.clone()))
+                    .ordinary_control(Subject::Permaflow(visitor.faculty.clone()))
                     .is_ok()
             );
             assert!(fs::symlink_metadata(&visitor.link).is_err());
@@ -7932,7 +7614,7 @@ printf 'cccccc\n'
                     .unwrap()
                     .is_none()
             );
-            assert_eq!(visitor.address_presence(), RegistrationPresence::Local);
+            assert_eq!(visitor.faculty_presence(), RegistrationPresence::Local);
             // The other Nexus's own socket is never touched.
             assert!(fs::symlink_metadata(&visitor.source).is_ok());
         }
@@ -7963,7 +7645,7 @@ printf 'cccccc\n'
         nexus: NexusFixture,
         _links: tempfile::TempDir,
         _listeners: [UnixListener; 2],
-        address: signal_flow::Address,
+        faculty: signal_flow::Faculty,
         id: signal_flow::FlowId,
         link: PathBuf,
     }
@@ -7989,11 +7671,8 @@ printf 'cccccc\n'
                 mcp: None,
                 fixed_mcp: None,
             };
-            let address = signal_flow::Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("registerVisitor".into()),
-                model: Model::Sol,
-            };
+            let faculty = "registerVisitor".fixture_faculty();
+            declare_bound_faculty(&nexus, &faculty);
             let node = nexus.node();
             let id = node.flow_id.clone();
             let mut binding = existing_binding(&id.0, "w1:p3");
@@ -8004,7 +7683,7 @@ printf 'cccccc\n'
                 .nexus
                 .store
                 .record_running_registration(
-                    &address,
+                    &faculty,
                     ObservedRegistration {
                         binding,
                         node,
@@ -8027,7 +7706,7 @@ printf 'cccccc\n'
                 nexus,
                 _links: links,
                 _listeners: listeners,
-                address,
+                faculty,
                 id,
                 link,
             }
@@ -8083,7 +7762,7 @@ printf 'cccccc\n'
         let world = VisitorWorld::registered(current_process_identity());
         let child = VisitorChild::spawned();
         let peer = child.process();
-        let sends_as_visitor = crate::caller::ProcessAuthority::Sending(world.address.clone());
+        let sends_as_visitor = crate::caller::ProcessAuthority::Sending(world.faculty.clone());
         let configure = |limit: i64| {
             assert_eq!(
                 world
@@ -8114,7 +7793,7 @@ printf 'cccccc\n'
     }
 
     /// A request a visitor's process sends straight to the ordinary socket
-    /// is sent as the visitor's Address, whatever its depth below the
+    /// is sent as the visitor's faculty, whatever its depth below the
     /// proven process; nothing else is the visitor's.
     #[test]
     fn a_descendant_of_a_visitors_proven_process_sends_as_the_visitor() {
@@ -8136,17 +7815,17 @@ printf 'cccccc\n'
         );
         assert_eq!(
             world.authority_of(&peer),
-            crate::caller::ProcessAuthority::Sending(world.address.clone())
+            crate::caller::ProcessAuthority::Sending(world.faculty.clone())
         );
         assert_eq!(
             world.sender_of(&peer),
-            signal_flow::SentBy::Sender(world.address.clone())
+            signal_flow::SentBy::Sender(world.faculty.clone())
         );
         // The proven process itself is the nearest ancestor.
         let proven = FlowStore::process_identity_for_pid(std::process::id()).unwrap();
         assert_eq!(
             world.authority_of(&proven),
-            crate::caller::ProcessAuthority::Sending(world.address.clone())
+            crate::caller::ProcessAuthority::Sending(world.faculty.clone())
         );
         // A Launch or Refresh names its origin from a Bound caller only.
         assert_eq!(
@@ -8165,7 +7844,7 @@ printf 'cccccc\n'
         let peer = child.process();
         assert_eq!(
             unverified.sender_of(&peer),
-            signal_flow::SentBy::Sender(unverified.address.clone())
+            signal_flow::SentBy::Sender(unverified.faculty.clone())
         );
         // Its link no longer names the stamped foreign link: Unverified.
         fs::remove_file(&unverified.link).unwrap();
@@ -8181,7 +7860,7 @@ printf 'cccccc\n'
                 .nexus
                 .nexus
                 .store
-                .withdraw_if_foreign(&withdrawn.address, |_| Ok(RegistrationPresence::Foreign))
+                .withdraw_if_foreign(&withdrawn.faculty, |_| Ok(RegistrationPresence::Foreign))
                 .unwrap(),
             RegistrationPresence::Foreign
         );
@@ -8261,17 +7940,15 @@ printf 'cccccc\n'
         let mut accepted = existing_binding("a001", "pane-1");
         accepted.native_session_id =
             signal_flow::NativeSessionId("01a0b22c-e24f-7452-9940-64490878680f".into());
-        let address = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("message".into()),
-            model: Model::Sol,
-        };
+        let faculty = "message".fixture_faculty();
+        // The binding names the faculty it is bound at.
+        accepted.faculty = faculty.clone();
 
         let response = with_bound_world(&fixture, &[&accepted.clone()], || {
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: container.clone(),
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     flow_binding: accepted,
                 }),
                 Some(adoption_resolver()),
@@ -8324,11 +8001,7 @@ printf 'cccccc\n'
                 .dispatch_meta(meta_signal_flow::Input::MetaBindExisting(
                     meta_signal_flow::MetaBindExisting {
                         flow_container: container,
-                        address: signal_flow::Address {
-                            aspect: Aspect::Mind,
-                            topic: flow_ethos::Topic("message".into()),
-                            model: Model::Sol,
-                        },
+                        faculty: "message".fixture_faculty(),
                         flow_binding: existing_binding("a002", "pane-1"),
                     }
                 ),),
@@ -8353,17 +8026,15 @@ printf 'cccccc\n'
         let fixture = NexusFixture::new();
         let socket_path = fixture.directory.path().join("herdr-owner.sock");
         let _listener = UnixListener::bind(&socket_path).expect("live Herdr fixture socket");
-        let binding = existing_binding("a003", "pane-1");
-        let address = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("message".into()),
-            model: Model::Sol,
-        };
+        let faculty = "message".fixture_faculty();
+        let mut binding = existing_binding("a003", "pane-1");
+        // The binding names the faculty it is bound at.
+        binding.faculty = faculty.clone();
         let response = with_bound_world(&fixture, &[&binding], || {
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: flow_container(&socket_path),
-                    address,
+                    faculty,
                     flow_binding: binding.clone(),
                 }),
                 Some(meta_signal_flow::ResolverIdentity {
@@ -8406,11 +8077,7 @@ printf 'cccccc\n'
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: flow_container(&socket_path),
-                    address: signal_flow::Address {
-                        aspect: Aspect::Mind,
-                        topic: flow_ethos::Topic("core".into()),
-                        model: Model::Sol,
-                    },
+                    faculty: "core".fixture_faculty(),
                     flow_binding: binding.clone(),
                 }),
                 Some(adoption_resolver()),
@@ -8440,11 +8107,7 @@ printf 'cccccc\n'
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: flow_container(&socket_path),
-                    address: signal_flow::Address {
-                        aspect: Aspect::Mind,
-                        topic: flow_ethos::Topic("core".into()),
-                        model: Model::Sol,
-                    },
+                    faculty: "core".fixture_faculty(),
                     flow_binding: accepted.clone(),
                 }),
                 Some(adoption_resolver()),
@@ -8464,18 +8127,14 @@ printf 'cccccc\n'
         use crate::store::ManagesMetaflowState;
         use crate::store::metaflow::SeedsMetaflow;
         let fixture = NexusFixture::new();
-        let address = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("message".into()),
-            model: Model::Sol,
-        };
+        let faculty = "message".fixture_faculty();
         let mut previous = fixture.node();
         previous.flow_id = flow_ethos::FlowId("historical-owner".into());
         previous.session_id = signal_flow::SessionId("historical-session".into());
         previous.flow_lifecycle = FlowLifecycle::Active;
         let previous_role = CallerIdentity {
             flow_id: previous.flow_id.clone(),
-            aspect: Aspect::Mind,
+            faculty: faculty.clone(),
             model_name: flow_ethos::ModelName("gpt-sol".into()),
         };
         fixture
@@ -8484,17 +8143,13 @@ printf 'cccccc\n'
             .register_flow_in_role(previous, previous_role)
             .expect("legacy owner row persists without native proof");
         let original = flow_ethos::Metaflow {
-            address: address.clone(),
+            faculty: faculty.clone(),
             state: flow_ethos::State::Awake(flow_ethos::FlowId("historical-owner".into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![signal_flow::QueueEntry {
                 delivery_id: flow_ethos::DeliveryId(101),
                 request_id: flow_ethos::RequestId("test".into()),
-                sent_by: signal_flow::SentBy::Sender(signal_flow::Address {
-                    aspect: Aspect::Field,
-                    topic: flow_ethos::Topic("core".into()),
-                    model: Model::Luna,
-                }),
+                sent_by: signal_flow::SentBy::Sender("coreFieldLuna".fixture_faculty()),
                 delivery: flow_ethos::Delivery::Queue,
                 message: signal_flow::Message::Soft(signal_flow::Request::Order(
                     "leave queued".into(),
@@ -8505,12 +8160,14 @@ printf 'cccccc\n'
 
         let socket_path = fixture.directory.path().join("herdr-unknown-owner.sock");
         let _listener = UnixListener::bind(&socket_path).expect("live Herdr fixture socket");
-        let binding = existing_binding("a004", "pane-1");
+        let mut binding = existing_binding("a004", "pane-1");
+        // The binding names the faculty it is bound at.
+        binding.faculty = faculty.clone();
         let response = with_bound_world(&fixture, &[&binding], || {
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: flow_container(&socket_path),
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     flow_binding: binding.clone(),
                 }),
                 Some(adoption_resolver()),
@@ -8522,7 +8179,7 @@ printf 'cccccc\n'
                 flow_binding_result: meta_signal_flow::FlowBindingResult::Refused(
                     meta_signal_flow::RefusedFlowBinding {
                         flow_binding_refusal_reason:
-                            meta_signal_flow::FlowBindingRefusalReason::AddressOwnerUnknown,
+                            meta_signal_flow::FlowBindingRefusalReason::FacultyOwnerUnknown,
                         ..
                     }
                 ),
@@ -8549,24 +8206,16 @@ printf 'cccccc\n'
         use crate::store::metaflow::SeedsMetaflow;
         let fixture = NexusFixture::new();
         let binding = existing_binding("a001", "pane-1");
-        let address = signal_flow::Address {
-            aspect: binding.aspect.clone(),
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Sol,
-        };
+        let faculty = binding.faculty.clone();
         let original_queue = vec![signal_flow::QueueEntry {
             delivery_id: flow_ethos::DeliveryId(101),
             request_id: flow_ethos::RequestId("test".into()),
-            sent_by: signal_flow::SentBy::Sender(signal_flow::Address {
-                aspect: Aspect::Field,
-                topic: flow_ethos::Topic("core".into()),
-                model: Model::Luna,
-            }),
+            sent_by: signal_flow::SentBy::Sender("coreFieldLuna".fixture_faculty()),
             delivery: flow_ethos::Delivery::Queue,
             message: signal_flow::Message::Soft(signal_flow::Request::Order("leave queued".into())),
         }];
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address,
+            faculty,
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(original_queue.clone()),
@@ -8588,22 +8237,18 @@ printf 'cccccc\n'
     }
 
     #[test]
-    fn adoption_refuses_a_different_live_address_owner_without_mutation() {
+    fn adoption_refuses_a_different_live_faculty_owner_without_mutation() {
         use crate::store::ManagesMetaflowState;
         let fixture = NexusFixture::new();
         let socket_path = fixture.directory.path().join("herdr-live-owner.sock");
         let _listener = UnixListener::bind(&socket_path).expect("live Herdr fixture socket");
-        let address = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Sol,
-        };
+        let faculty = "core".fixture_faculty();
         let incumbent = existing_binding("a005", "pane-incumbent");
         let incumbent_result = with_bound_world(&fixture, &[&incumbent], || {
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: flow_container(&socket_path),
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     flow_binding: incumbent.clone(),
                 }),
                 Some(adoption_resolver()),
@@ -8623,7 +8268,7 @@ printf 'cccccc\n'
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: flow_container(&socket_path),
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     flow_binding: challenger.clone(),
                 }),
                 Some(adoption_resolver()),
@@ -8635,7 +8280,7 @@ printf 'cccccc\n'
                 flow_binding_result: meta_signal_flow::FlowBindingResult::Refused(
                     meta_signal_flow::RefusedFlowBinding {
                         flow_binding_refusal_reason:
-                            meta_signal_flow::FlowBindingRefusalReason::AddressOwnerLive,
+                            meta_signal_flow::FlowBindingRefusalReason::FacultyOwnerLive,
                         ..
                     }
                 ),
@@ -8654,32 +8299,26 @@ printf 'cccccc\n'
     }
 
     /// A binding is refused RoleMismatch, writing nothing, when its seat's
-    /// identity does not match its Address: its model is not the native
-    /// model configured for the Address's Model, or its aspect is not the
-    /// Address's. No power or rank is read.
+    /// identity does not match its faculty: its model is not the native
+    /// model configured for the faculty's Model, or its faculty is not the
+    /// one named. No power or rank is read.
     #[test]
-    fn adoption_refuses_an_address_whose_role_does_not_match_without_partial_rows() {
+    fn adoption_refuses_a_faculty_whose_role_does_not_match_without_partial_rows() {
         use crate::store::ManagesMetaflowState;
-        for (case, address) in [
+        for (case, faculty, model) in [
             (
                 "the binding's model is not the one configured for Astra",
-                signal_flow::Address {
-                    aspect: Aspect::Mind,
-                    topic: flow_ethos::Topic("message".into()),
-                    model: Model::Astra,
-                },
+                "core".fixture_faculty(),
+                Model::Astra,
             ),
             (
-                "the binding's aspect is not the Address's",
-                signal_flow::Address {
-                    aspect: Aspect::Field,
-                    topic: flow_ethos::Topic("message".into()),
-                    model: Model::Sol,
-                },
+                "the binding's faculty is not the one named",
+                "message".fixture_faculty(),
+                Model::Sol,
             ),
         ] {
             let fixture = NexusFixture::new();
-            configure_existing_binding_model(&fixture);
+            declared_assignment_fixture(&fixture, &[(faculty.clone(), model)]);
             let socket_path = fixture.directory.path().join("herdr-role-mismatch.sock");
             let _listener = UnixListener::bind(&socket_path).expect("live Herdr fixture socket");
             let binding = existing_binding("a007", "pane-1");
@@ -8687,7 +8326,7 @@ printf 'cccccc\n'
                 fixture.nexus.dispatch_meta_from(
                     meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                         flow_container: flow_container(&socket_path),
-                        address,
+                        faculty,
                         flow_binding: binding.clone(),
                     }),
                     Some(adoption_resolver()),
@@ -8868,11 +8507,7 @@ printf 'cccccc\n'
                 fixture.nexus.dispatch_meta_from(
                     meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                         flow_container: flow_container(&socket_path),
-                        address: signal_flow::Address {
-                            aspect: binding.aspect.clone(),
-                            topic: flow_ethos::Topic("core".into()),
-                            model: signal_flow::Model::Sol,
-                        },
+                        faculty: binding.faculty.clone(),
                         flow_binding: binding,
                     }),
                     Some(adoption_resolver()),
@@ -8914,7 +8549,7 @@ printf 'cccccc\n'
 
         let role = CallerIdentity {
             flow_id: flow_ethos::FlowId("908786".into()),
-            aspect: Aspect::Mind,
+            faculty: "core".fixture_faculty(),
             model_name: flow_ethos::ModelName("gpt-sol".into()),
         };
         for _ in 0..2 {
@@ -9136,18 +8771,10 @@ printf 'cccccc\n'
         use crate::store::metaflow::SeedsMetaflow;
 
         let fixture = NexusFixture::new();
-        let sender = signal_flow::Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Luna,
-        };
-        let recipient = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("message".into()),
-            model: Model::Sol,
-        };
+        let sender = "coreFieldLuna".fixture_faculty();
+        let recipient = "message".fixture_faculty();
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: recipient.clone(),
+            faculty: recipient.clone(),
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -9222,28 +8849,16 @@ printf 'cccccc\n'
         use crate::store::metaflow::SeedsMetaflow;
 
         let fixture = NexusFixture::new();
-        let sender = signal_flow::Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("observerA".into()),
-            model: Model::Luna,
-        };
-        let other_sender = signal_flow::Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("observerB".into()),
-            model: Model::Luna,
-        };
-        let recipient = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("message".into()),
-            model: Model::Sol,
-        };
+        let sender = "observerAFieldLuna".fixture_faculty();
+        let other_sender = "observerBFieldLuna".fixture_faculty();
+        let recipient = "message".fixture_faculty();
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: recipient.clone(),
+            faculty: recipient.clone(),
             state: flow_ethos::State::Asleep,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
         });
-        let admit = |sender: &signal_flow::Address, words: &str| {
+        let admit = |sender: &signal_flow::Faculty, words: &str| {
             let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
                 .nexus
                 .store
@@ -9452,11 +9067,7 @@ printf 'cccccc\n'
         let node = fixture.node();
         fixture.register_with(FlowLifecycle::Active);
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: signal_flow::Address {
-                aspect: signal_flow::Aspect::Mind,
-                topic: signal_flow::Topic("core".into()),
-                model: signal_flow::Model::Sol,
-            },
+            faculty: "core".fixture_faculty(),
             state: flow_ethos::State::Awake(flow_ethos::FlowId("908786".into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -9662,7 +9273,7 @@ printf 'cccccc\n'
 
     impl NexusFixture {
         /// Declares the model a profile names as the one native model
-        /// configured for its Address's Model, as a running Nexus's
+        /// configured for its faculty's Model, as a running Nexus's
         /// configuration would before such a Start.
         fn configure_model_of(&self, profile: &LaunchProfile) {
             use crate::store::ManagesMetaflowState as _;
@@ -9670,11 +9281,45 @@ printf 'cccccc\n'
                 .store
                 .configure_change(meta_signal_flow::ConfigurationChange::Models(vec![
                     meta_signal_flow::ConfigureModel {
-                        model: profile.address.model.clone(),
+                        model: Model::Sol,
                         native: meta_signal_flow::Native(profile.model_name.0.clone()),
                     },
                 ]))
                 .expect("model configured");
+        }
+
+        /// The launch's faculty, declared on `model` with the modules, kind
+        /// and tools the launch names, Maintained as a faculty no
+        /// declaration names reads: a launch starts only a declared
+        /// faculty, on its model.
+        fn declare_maintained_launch(&self, profile: &LaunchProfile, model: Model) {
+            use crate::store::ManagesMetaflowState as _;
+            use crate::store::faculty_fixture::RegistersFixtureNames as _;
+            let declaration = meta_signal_flow::ConfigureMetaflow {
+                faculty: profile.faculty.clone(),
+                model,
+                effort: meta_signal_flow::Effort::Default,
+                leave_outs: signal_flow::LeaveOuts(vec![]),
+                root_option: None,
+                system_modules: profile.system_modules.clone(),
+                prompt_modules: profile.prompt_modules.clone(),
+                flow_kind: profile.flow_kind.clone(),
+                tool_set: profile.tool_set.clone(),
+                continuity: meta_signal_flow::Continuity::Maintained,
+                refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+                purpose: meta_signal_flow::Purpose("Test launch".into()),
+                records: meta_signal_flow::Records(vec![]),
+            };
+            self.nexus
+                .store
+                .configure_change(std::slice::from_ref(&declaration).fixture_domains())
+                .expect("fixture names are registered");
+            self.nexus
+                .store
+                .configure_change(meta_signal_flow::ConfigurationChange::Permaflow(
+                    crate::store::faculty_fixture::permaflow(declaration),
+                ))
+                .expect("the launch's permaflow is declared");
         }
 
         fn staged_launch(
@@ -9695,13 +9340,9 @@ printf 'cccccc\n'
                 )]),
                 flow_kind: signal_flow::FlowKind::Regular,
                 tool_set: signal_flow::ToolSet::Default,
-                // Each staged launch is the seat of its own Address, its
-                // topic the request id with its hyphens taken out.
-                address: signal_flow::Address {
-                    aspect: Aspect::Field,
-                    topic: flow_ethos::Topic(launch_request_id.replace('-', "")),
-                    model: signal_flow::Model::Sol,
-                },
+                // Each staged launch is the seat of its own faculty, its
+                // name the request id with its hyphens taken out.
+                faculty: launch_request_id.replace('-', "").fixture_faculty(),
                 model_name: flow_ethos::ModelName("fixture-model".into()),
                 effort: signal_flow::Effort("medium".into()),
                 flow_id_option: predecessor.map(str::to_owned).map(flow_ethos::FlowId),
@@ -9736,6 +9377,7 @@ printf 'cccccc\n'
             let transcript_root = self.directory.path().join("native-transcripts/codex");
             fs::create_dir_all(&transcript_root).expect("transcript root");
             self.configure_model_of(&profile);
+            self.declare_maintained_launch(&profile, Model::Sol);
             StagedLaunch {
                 binding: NativeLaunchBinding {
                     launch_request_id: signal_flow::LaunchRequestId(launch_request_id.into()),
@@ -9887,7 +9529,7 @@ printf 'cccccc\n'
     #[test]
     fn metaflows_resolve_their_own_workspace_or_the_nexus_source_root() {
         use crate::launching::ResolvesLaunchRoot as _;
-        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+        use crate::store::faculty_fixture::RegistersFixtureNames;
         use crate::store::{ConfiguresFlowStore as _, ManagesMetaflowState as _};
         let fixture = NexusFixture::new();
         let first = fixture.staged_launch("workspace-first", None).profile;
@@ -9896,9 +9538,9 @@ printf 'cccccc\n'
         fs::create_dir(&own_root).unwrap();
         let declaration =
             |profile: &LaunchProfile, root_option| meta_signal_flow::ConfigureMetaflow {
-                faculty: profile.address.fixture_faculty(),
+                faculty: profile.faculty.clone(),
+                model: Model::Sol,
                 effort: meta_signal_flow::Effort::Default,
-                address: profile.address.clone(),
                 root_option,
                 leave_outs: signal_flow::LeaveOuts(Vec::new()),
                 system_modules: profile.system_modules.clone(),
@@ -9932,11 +9574,11 @@ printf 'cccccc\n'
             ))
             .unwrap();
         assert_eq!(
-            fixture.nexus.launch_root(&first.address).unwrap().0,
+            fixture.nexus.launch_root(&first.faculty).unwrap().0,
             own_root.to_string_lossy()
         );
         assert_eq!(
-            fixture.nexus.launch_root(&second.address).unwrap(),
+            fixture.nexus.launch_root(&second.faculty).unwrap(),
             meta_signal_flow::Root(
                 fixture
                     .nexus
@@ -9951,15 +9593,15 @@ printf 'cccccc\n'
 
     #[test]
     fn invalid_metaflow_workspace_is_refused_before_launch_reservation_or_native_artifacts() {
-        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+        use crate::store::faculty_fixture::RegistersFixtureNames;
         use crate::store::{ManagesMetaflowState as _, ReadsLaunchAttempt as _};
         let fixture = NexusFixture::new();
         let staged = fixture.staged_launch("invalid-workspace", None);
         let invalid = fixture.directory.path().join("absent-workspace");
         let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-            faculty: staged.profile.address.fixture_faculty(),
+            faculty: staged.profile.faculty.clone(),
+            model: Model::Sol,
             effort: meta_signal_flow::Effort::Default,
-            address: staged.profile.address.clone(),
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: Some(meta_signal_flow::Root(
                 invalid.to_string_lossy().into_owned(),
@@ -10064,7 +9706,7 @@ printf 'cccccc\n'
 
         /// Registers the bound flow in the role its profile names, as
         /// Start does, and journals the acknowledgement, which takes the
-        /// launch's Address.
+        /// launch's faculty.
         fn register_and_acknowledge(&self, nexus: &RunningNexus) {
             nexus
                 .store
@@ -10087,7 +9729,7 @@ printf 'cccccc\n'
                     },
                     signal_flow::CallerIdentity {
                         flow_id: self.binding.flow_id.clone(),
-                        aspect: self.profile.address.aspect.clone(),
+                        faculty: self.profile.faculty.clone(),
                         model_name: self.profile.model_name.clone(),
                     },
                 )
@@ -10245,31 +9887,31 @@ printf 'cccccc\n'
         );
     }
 
-    /// 42265e: a launch registered at its Address but never confirmed was
-    /// Stopped; the Address came back, yet the unsettled attempt kept
+    /// 42265e: a launch registered at its faculty but never confirmed was
+    /// Stopped; the faculty came back, yet the unsettled attempt kept
     /// refusing every fresh Start there. A launch whose flow has ended is
-    /// settled by that end, and the Address takes a fresh launch.
+    /// settled by that end, and the faculty takes a fresh launch.
     #[test]
-    fn an_unconfirmed_launch_stopped_leaves_its_address_to_a_fresh_start() {
+    fn an_unconfirmed_launch_stopped_leaves_its_faculty_to_a_fresh_start() {
         use crate::store::ReadsLaunchAttempt as _;
-        use crate::store::address_hold::HoldsLaunchAddress as _;
+        use crate::store::faculty_hold::HoldsLaunchFaculty as _;
         use crate::store::metaflow::SleepsMetaflows as _;
-        use crate::store::metaflow::TakesLaunchAddress as _;
+        use crate::store::metaflow::TakesLaunchFaculty as _;
         let fixture = NexusFixture::new();
         fixture.herdr_for_replacement(0);
         let mut seat = fixture.staged_launch("seat-request", None);
-        let address = seat.profile.address.clone();
+        let faculty = seat.profile.faculty.clone();
         seat.stage_to_ambiguity(&fixture.nexus);
         let mut fresh = fixture.staged_launch("fresh-request", None);
-        fresh.profile.address = address.clone();
+        fresh.profile.faculty = faculty.clone();
         assert_eq!(
             fixture
                 .nexus
                 .store
-                .launch_address_refusal(&fresh.profile)
+                .launch_faculty_refusal(&fresh.profile)
                 .unwrap(),
-            Some(StartRejection::AddressAwake),
-            "the unconfirmed launch holds the Address while its flow lives"
+            Some(StartRejection::FacultyAwake),
+            "the unconfirmed launch holds the Faculty while its flow lives"
         );
 
         assert!(matches!(
@@ -10279,8 +9921,8 @@ printf 'cccccc\n'
             Output::Stopped(_)
         ));
         assert_eq!(fixture.lifecycle("908786"), FlowLifecycle::Stopped);
-        assert_eq!(fixture.nexus.store.metaflow(&address).unwrap(), None);
-        assert_eq!(fixture.nexus.store.address_hold("908786").unwrap(), None);
+        assert_eq!(fixture.nexus.store.metaflow(&faculty).unwrap(), None);
+        assert_eq!(fixture.nexus.store.faculty_hold("908786").unwrap(), None);
         assert_eq!(
             fixture.nexus.store.launch_outcome("seat-request").unwrap(),
             None,
@@ -10290,10 +9932,10 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .launch_address_refusal(&fresh.profile)
+                .launch_faculty_refusal(&fresh.profile)
                 .unwrap(),
             None,
-            "a fresh Start at the Address is not refused"
+            "a fresh Start at the Faculty is not refused"
         );
         assert!(
             fixture
@@ -10307,20 +9949,20 @@ printf 'cccccc\n'
     }
 
     /// A store an older Nexus left with a hold and an Awake metaflow behind
-    /// an ended flow: the next Start at that Address gives the hold back
-    /// before it reads the Address, with no hand edit.
+    /// an ended flow: the next Start at that faculty gives the hold back
+    /// before it reads the faculty, with no hand edit.
     #[test]
     fn a_stale_hold_behind_an_ended_flow_is_given_back_at_start() {
-        use crate::store::address_hold::HoldsLaunchAddress as _;
-        use crate::store::address_hold::LeavesStaleHold as _;
+        use crate::store::faculty_hold::HoldsLaunchFaculty as _;
+        use crate::store::faculty_hold::LeavesStaleHold as _;
         use crate::store::metaflow::SleepsMetaflows as _;
         let fixture = NexusFixture::new();
         fixture.herdr_for_replacement(0);
         let mut seat = fixture.staged_launch("seat-request", None);
-        let address = seat.profile.address.clone();
+        let faculty = seat.profile.faculty.clone();
         seat.stage_to_ambiguity(&fixture.nexus);
         assert!(fixture.nexus.store.record_stopped("908786").unwrap());
-        fixture.nexus.store.leave_stale_hold("908786", &address);
+        fixture.nexus.store.leave_stale_hold("908786", &faculty);
         // Now the old native seat is gone too, rather than just stopped in
         // the store.
         fixture.set_agents(vec![]);
@@ -10328,56 +9970,56 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .address_hold("908786")
+                .faculty_hold("908786")
                 .unwrap()
                 .is_some()
         );
 
         let mut fresh = fixture.staged_launch("fresh-request", None);
-        fresh.profile.address = address.clone();
+        fresh.profile.faculty = faculty.clone();
         // The Start gives the stale hold back before anything launches; the
         // fixture's Herdr refuses what follows.
         let response = fixture.nexus.dispatch(Input::StartProfile(fresh.request()));
         assert!(
             !matches!(
                 response,
-                Output::StartRejected(StartRejection::AddressAwake)
+                Output::StartRejected(StartRejection::FacultyAwake)
             ),
-            "the Address is free: {response:?}"
+            "the Faculty is free: {response:?}"
         );
-        assert_eq!(fixture.nexus.store.address_hold("908786").unwrap(), None);
+        assert_eq!(fixture.nexus.store.faculty_hold("908786").unwrap(), None);
         assert!(
             fixture
                 .nexus
                 .store
-                .metaflow(&address)
+                .metaflow(&faculty)
                 .unwrap()
                 .is_none_or(|metaflow| metaflow.state
                     != flow_ethos::State::Awake(flow_ethos::FlowId("908786".into()))),
-            "the ended flow no longer names the Address"
+            "the ended flow no longer names the Faculty"
         );
     }
 
-    /// A launch at an Address that is in flight before its native binding,
+    /// A launch at a faculty that is in flight before its native binding,
     /// while no metaflow exists yet, still refuses another Start there.
     #[test]
-    fn a_launch_in_flight_before_binding_refuses_another_start_at_its_address() {
+    fn a_launch_in_flight_before_binding_refuses_another_start_at_its_faculty() {
         use crate::store::metaflow::SleepsMetaflows as _;
         let fixture = NexusFixture::new();
         let calls = fixture.herdr_for_replacement(0);
         let seat = fixture.staged_launch("seat-request", None);
-        let address = seat.profile.address.clone();
+        let faculty = seat.profile.faculty.clone();
         seat.reserve(&fixture.nexus);
         seat.record_native_intent(&fixture.nexus);
-        assert_eq!(fixture.nexus.store.metaflow(&address).unwrap(), None);
+        assert_eq!(fixture.nexus.store.metaflow(&faculty).unwrap(), None);
         let before = fs::read_to_string(&calls).unwrap_or_default();
         let mut second = fixture.staged_launch("second-request", None);
-        second.profile.address = address;
+        second.profile.faculty = faculty;
         assert_eq!(
             fixture
                 .nexus
                 .dispatch(Input::StartProfile(second.request())),
-            Output::StartRejected(StartRejection::AddressAwake)
+            Output::StartRejected(StartRejection::FacultyAwake)
         );
         assert_eq!(
             fs::read_to_string(&calls).unwrap_or_default(),
@@ -10468,12 +10110,12 @@ printf 'cccccc\n'
                 "the fixture must actually enter observation-only recovery"
             );
             let request = launch.launch_profile.launch_request_id.clone();
-            let address = launch.launch_profile.address.clone();
+            let faculty = launch.launch_profile.faculty.clone();
             let origin = Origin::Unbound;
             assert!(matches!(
                 nexus
                     .store
-                    .begin_implicit_down_start(&address, &request, None, String::new())
+                    .begin_implicit_down_start(&faculty, &request, None, String::new())
                     .unwrap(),
                 ImplicitStartAdmission::Started,
             ));
@@ -10604,13 +10246,13 @@ printf 'cccccc\n'
                 assert_eq!(result, Output::LaunchPending(durable));
                 match scenario {
                     Receipt::Absent => assert_eq!(
-                        nexus.recover_implicit_down_start(&address, &request),
+                        nexus.recover_implicit_down_start(&faculty, &request),
                         result
                     ),
                     Receipt::AfterCutoff | Receipt::ReadCrossesCutoff => {
                         let recovered = nexus.settle(
                             &request.0,
-                            nexus.recover_implicit_down_start(&address, &request),
+                            nexus.recover_implicit_down_start(&faculty, &request),
                         );
                         assert!(
                             matches!(recovered, Output::Started(started) if started.flow_id == binding.flow_id),
@@ -10630,26 +10272,26 @@ printf 'cccccc\n'
         }
     }
 
-    /// A launch names the Address of its seat: the write acknowledging the
+    /// A launch names the faculty of its seat: the write acknowledging the
     /// seat's witnessed binding records that metaflow Awake as the launched
     /// flow and holds it, confirmation keeps it in the write that makes the
-    /// flow Active, and a Start at an Address a live seat holds is refused
+    /// flow Active, and a Start at a faculty a live seat holds is refused
     /// before anything launches.
     #[test]
-    fn a_confirmed_launch_takes_its_address_and_a_held_address_refuses_the_next_start() {
-        use crate::store::address_hold::HoldsLaunchAddress as _;
+    fn a_confirmed_launch_takes_its_faculty_and_a_held_faculty_refuses_the_next_start() {
+        use crate::store::faculty_hold::HoldsLaunchFaculty as _;
         use crate::store::metaflow::SleepsMetaflows as _;
         let fixture = NexusFixture::new();
         let calls = fixture.herdr_for_replacement(0);
         let mut seat = fixture.staged_launch("seat-request", None);
-        let address = seat.profile.address.clone();
+        let faculty = seat.profile.faculty.clone();
         seat.stage_to_ambiguity(&fixture.nexus);
         let held = fixture
             .nexus
             .store
-            .metaflow(&address)
+            .metaflow(&faculty)
             .unwrap()
-            .expect("the acknowledged binding took the Address");
+            .expect("the acknowledged binding took the Faculty");
         assert_eq!(
             held.state,
             flow_ethos::State::Awake(flow_ethos::FlowId("908786".into()))
@@ -10658,19 +10300,19 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .address_hold("908786")
+                .faculty_hold("908786")
                 .unwrap()
                 .is_some(),
             "until confirmation the launch only holds it"
         );
         let mut second = fixture.staged_launch("second-request", None);
-        second.profile.address = address.clone();
+        second.profile.faculty = faculty.clone();
         assert_eq!(
             fixture
                 .nexus
                 .dispatch(Input::StartProfile(second.request())),
-            Output::StartRejected(StartRejection::AddressAwake),
-            "another unsettled launch names the Address"
+            Output::StartRejected(StartRejection::FacultyAwake),
+            "another unsettled launch names the Faculty"
         );
 
         seat.write_receipt();
@@ -10681,7 +10323,7 @@ printf 'cccccc\n'
         let metaflow = fixture
             .nexus
             .store
-            .metaflow(&address)
+            .metaflow(&faculty)
             .unwrap()
             .expect("the launch recorded its metaflow");
         assert_eq!(
@@ -10693,10 +10335,10 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .address_hold(&started.flow_id.0)
+                .faculty_hold(&started.flow_id.0)
                 .unwrap(),
             None,
-            "confirmation keeps the Address and drops the hold"
+            "confirmation keeps the Faculty and drops the hold"
         );
         assert_eq!(
             fixture
@@ -10712,8 +10354,8 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .dispatch(Input::StartProfile(second.request())),
-            Output::StartRejected(StartRejection::AddressAwake),
-            "the Address is Awake as a live flow"
+            Output::StartRejected(StartRejection::FacultyAwake),
+            "the Faculty is Awake as a live flow"
         );
         assert_eq!(
             fs::read_to_string(&calls).unwrap_or_default(),
@@ -10806,7 +10448,7 @@ printf 'cccccc\n'
         let mut refused = fixture.staged_launch("refused-request", Some("fac697"));
         use crate::store::metaflow::SeedsMetaflow;
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: refused.profile.address.clone(),
+            faculty: refused.profile.faculty.clone(),
             state: flow_ethos::State::Awake(flow_ethos::FlowId("fac697".into())),
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -10846,11 +10488,7 @@ printf 'cccccc\n'
             fixture.nexus.dispatch_meta_from(
                 meta_signal_flow::Input::MetaBindExisting(meta_signal_flow::MetaBindExisting {
                     flow_container: flow_container(&socket_path),
-                    address: signal_flow::Address {
-                        aspect: binding.aspect.clone(),
-                        topic: flow_ethos::Topic("core".into()),
-                        model: signal_flow::Model::Sol,
-                    },
+                    faculty: binding.faculty.clone(),
                     flow_binding: binding,
                 }),
                 Some(adoption_resolver()),
@@ -10864,6 +10502,46 @@ printf 'cccccc\n'
             ),
             "{response:?}"
         );
+    }
+
+    /// A faculty a thread is bound or registered at, declared on Sol beside
+    /// every other declaration unless the test declared it already: a
+    /// thread is bound, and a registration recorded, only at a declared
+    /// faculty, on that faculty's model.
+    fn declare_bound_faculty(fixture: &NexusFixture, faculty: &signal_flow::Faculty) {
+        use crate::store::ManagesMetaflowState;
+        use crate::store::faculties::ReadsFaculties;
+        use crate::store::faculty_fixture::RegistersFixtureNames;
+        if fixture.nexus.store.next_model(faculty).is_ok() {
+            return;
+        }
+        let declaration = meta_signal_flow::ConfigureMetaflow {
+            faculty: faculty.clone(),
+            model: Model::Sol,
+            root_option: None,
+            leave_outs: signal_flow::LeaveOuts(vec![]),
+            system_modules: signal_flow::SystemModules(vec![]),
+            prompt_modules: signal_flow::PromptModules(vec![]),
+            flow_kind: signal_flow::FlowKind::Regular,
+            tool_set: signal_flow::ToolSet::Default,
+            continuity: meta_signal_flow::Continuity::Maintained,
+            refresh_mode: meta_signal_flow::RefreshMode::Automatic,
+            purpose: meta_signal_flow::Purpose("Test bound faculty".into()),
+            records: meta_signal_flow::Records(vec![]),
+            effort: meta_signal_flow::Effort::Default,
+        };
+        fixture
+            .nexus
+            .store
+            .configure_change(std::slice::from_ref(&declaration).fixture_domains())
+            .expect("fixture names are registered");
+        fixture
+            .nexus
+            .store
+            .configure_change(meta_signal_flow::ConfigurationChange::Permaflow(
+                crate::store::faculty_fixture::permaflow(declaration),
+            ))
+            .expect("the bound faculty's permaflow is declared");
     }
 
     fn codex_agent_in(pane: &str, terminal: &str) -> serde_json::Value {
@@ -10883,7 +10561,7 @@ printf 'cccccc\n'
     fn mind_live() -> CallerIdentity {
         CallerIdentity {
             flow_id: flow_ethos::FlowId("a001".into()),
-            aspect: Aspect::Mind,
+            faculty: "core".fixture_faculty(),
             model_name: flow_ethos::ModelName("gpt-sol".into()),
         }
     }
@@ -10891,7 +10569,7 @@ printf 'cccccc\n'
     /// A freshly spawned process is not yet marked. glibc's `posix_spawn`
     /// wakes the vfork parent from inside the child's `execve`, at
     /// `mm_release`, which the kernel reaches before it has laid the new
-    /// environment into the new address space: for a few dozen microseconds
+    /// environment into the new faculty space: for a few dozen microseconds
     /// `/proc/<pid>/environ` reads back empty (the `comm` is already the new
     /// program's). A reader cannot tell that from a scrubbed environment, so
     /// it would take the peer for the owner. Every fixture peer is therefore
@@ -11054,75 +10732,6 @@ printf 'cccccc\n'
         );
     }
 
-    /// The Report of a hook built on an earlier contract, a Stop without its
-    /// background work, decodes as no Input: it is refused in this
-    /// contract's words, naming the calling process and its seat (the pane
-    /// it runs in and the flow bound there), and the refusal is recorded,
-    /// so Observe.Undecodable shows it to an owner the earlier client
-    /// could not answer.
-    #[test]
-    fn an_undecodable_report_frame_is_recorded_as_a_typed_refusal_with_process_and_seat_and_appears_in_observe()
-     {
-        use crate::store::ReadsFlowMemory;
-        use crate::undecodable::{ObservesUndecodableFrames, ReadsOrdinaryFrames};
-        let fixture = NexusFixture::new();
-        bind_existing_caller(&fixture, "a001", "pane-1");
-        fixture.set_agents(vec![codex_agent_in("pane-1", "terminal-pane-1")]);
-        let hook = MarkedProcess::spawn("sleep", &["30"], "pane-1");
-        let caller = CallerProcess {
-            process_id: hook.0.id(),
-        };
-        let process = FlowStore::process_identity_for_pid(hook.0.id()).expect("hook identity");
-        let earlier = signal_flow_before_request_ids::Query::Report(
-            signal_flow_before_request_ids::Report_Data {
-                flow_id: "a001".into(),
-                event: signal_flow_before_request_ids::Event::Stopped(
-                    signal_flow_before_request_ids::NativeStop {
-                        native_session_id_option: Some("session-a001".into()),
-                        transcript_path_option: Some("/p/session-a001.jsonl".into()),
-                        last_assistant_message_option: None,
-                    },
-                ),
-            },
-        );
-        let frame = rkyv::to_bytes::<rkyv::rancor::Error>(&earlier).expect("earlier frame");
-
-        let refused = fixture
-            .nexus
-            .ordinary_query(&frame, Some(&process), Some(caller))
-            .map(|_| ())
-            .map_err(|refused| *refused);
-        let Err(Output::FrameRefused(refused)) = refused else {
-            panic!("an earlier hook's Report decodes as no Input");
-        };
-        assert_eq!(
-            refused
-                .flow_id_option
-                .as_ref()
-                .map(|value| value.0.as_str()),
-            Some("a001")
-        );
-        assert_eq!(refused.seat_evidence.process, process);
-        assert_eq!(
-            refused.seat_evidence.seat_pane_option,
-            Some(signal_flow::SeatPane {
-                herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
-                herdr_pane_id: signal_flow::HerdrPaneId("pane-1".into()),
-            })
-        );
-
-        let mut observed = Vec::new();
-        let ended = fixture.nexus.observe_undecodable(
-            &std::sync::atomic::AtomicBool::new(false),
-            &mut |response| {
-                observed.push(response.clone());
-                Err("the observer has what it came for".into())
-            },
-        );
-        assert!(ended.is_err());
-        assert_eq!(observed, vec![Output::UndecodableObserved(vec![refused])]);
-    }
-
     /// A flow sends through Flow from the process it runs: the sender is
     /// the metaflow Awake as the flow bound in the caller's pane, the request
     /// to a running recipient is queued under that sender. A process in no
@@ -11133,19 +10742,14 @@ printf 'cccccc\n'
         use crate::store::ReadsFlowMemory;
         use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
         use flow_ethos::Metaflow;
-        use signal_flow::{Address, Message, Model, Request, SendRequest, SentBy};
+        use signal_flow::{Faculty, Message, Request, SendRequest, SentBy};
         let fixture = NexusFixture::new();
         bind_existing_caller(&fixture, "a001", "pane-1");
         fixture.set_agents(vec![codex_agent_in("pane-1", "terminal-pane-1")]);
-        let address = |aspect: Aspect, topic: &str, model: Model| Address {
-            aspect,
-            topic: flow_ethos::Topic(topic.into()),
-            model,
-        };
-        let sender = address(Aspect::Mind, "core", Model::Sol);
-        let sibling = address(Aspect::Mind, "flow", Model::Sol);
-        let field = address(Aspect::Field, "core", Model::Sol);
-        let elsewhere = address(Aspect::Psyche, "flow", Model::Sol);
+        let sender = "core".fixture_faculty();
+        let sibling = "flow".fixture_faculty();
+        let field = "coreField".fixture_faculty();
+        let elsewhere = "flowPsyche".fixture_faculty();
         for (target, flow_number) in [(&sibling, 1), (&field, 2), (&elsewhere, 3)] {
             use crate::generated::memory::SeatActivity;
             let mut node = fixture.node();
@@ -11165,7 +10769,7 @@ printf 'cccccc\n'
             ));
             fixture.native_activity(&flow_id.0, SeatActivity::Working);
             fixture.nexus.store.seed_metaflow(Metaflow {
-                address: target.clone(),
+                faculty: target.clone(),
                 state: flow_ethos::State::Awake(flow_id),
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -11173,12 +10777,12 @@ printf 'cccccc\n'
         }
         let caller = MarkedProcess::spawn("sleep", &["30"], "pane-1");
         let peer = FlowStore::process_identity_for_pid(caller.0.id()).expect("caller identity");
-        let send = |recipient: Address, request: Request, peer: &signal_flow::Process| {
+        let send = |recipient: Faculty, request: Request, peer: &signal_flow::Process| {
             fixture
                 .nexus
                 .send_request(
                     SendRequest {
-                        address: recipient,
+                        faculty: recipient,
                         sendable_message: sendable_message(Message::Soft(request)),
                     },
                     Some(peer),
@@ -11255,31 +10859,26 @@ printf 'cccccc\n'
         );
     }
 
-    /// Result correlation uses only the reverse route and the exact typed
-    /// Order retained in the delivery ledger, whoever answers. Missing and
-    /// misaddressed matches leave every retained request untouched.
+    /// Result correlation uses only the id's binding to the request's
+    /// delivery, whoever answers: a Result naming a bound id resolves to that
+    /// delivery, and one naming an id bound to none is Unresolved.
     #[test]
     fn a_result_resolves_one_owned_request_id_and_refuses_missing_or_foreign_ids() {
         use crate::store::RecordsLogicalDeliveries;
         use crate::store::metaflow::SeedsMetaflow;
         use flow_ethos::{ResultPayload, State};
         use signal_flow::{
-            Address, Message, Model, PrivateSendResponse, Refusal, SendableMessage,
-            SendableRequest, SentBy,
+            Message, PrivateSendResponse, Refusal, SendableMessage, SendableRequest, SentBy,
         };
 
         let fixture = NexusFixture::new();
-        let at = |topic: &str| Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic(topic.into()),
-            model: Model::Sol,
-        };
+        let at = |topic: &str| topic.fixture_faculty();
         let sender = at("resultSender");
         let recipient = at("resultRecipient");
         let stranger = at("resultStranger");
-        for address in [&sender, &recipient, &stranger] {
+        for faculty in [&sender, &recipient, &stranger] {
             fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: State::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -11340,21 +10939,17 @@ printf 'cccccc\n'
         use crate::store::metaflow::SeedsMetaflow;
         use flow_ethos::{ResultPayload, State};
         use signal_flow::{
-            Address, ArchiveRejection, Message, Model, PrivateSendResponse, SendableMessage,
-            SendableRequest, SentBy,
+            ArchiveRejection, Message, PrivateSendResponse, SendableMessage, SendableRequest,
+            SentBy,
         };
 
         let fixture = NexusFixture::new();
-        let at = |topic: &str| Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic(topic.into()),
-            model: Model::Sol,
-        };
+        let at = |topic: &str| topic.fixture_faculty();
         let sender = at("archiveQuestionSender");
         let recipient = at("archiveQuestionRecipient");
-        for address in [&sender, &recipient] {
+        for faculty in [&sender, &recipient] {
             fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: State::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -11459,39 +11054,31 @@ printf 'cccccc\n'
         );
     }
 
-    /// Done resolution is the same exact typed operation for Tasks. The
-    /// resolved private task key and its new delivery enter one atomic
-    /// admission; repeating the public Done cannot close another task.
+    /// Done resolution is the same exact typed operation for Tasks: the
+    /// public Done naming a Task's id resolves through that id's binding to
+    /// the Task's delivery and is admitted; a Done naming an id bound to no
+    /// delivery is Unresolved.
     #[test]
-    fn a_done_closes_one_owned_task_id_once() {
+    fn a_done_resolves_one_task_id_by_its_binding() {
         use crate::store::RecordsLogicalDeliveries;
         use crate::store::metaflow::SeedsMetaflow;
-        use flow_ethos::{AnswerableTask, DonePayload, State};
+        use flow_ethos::{DonePayload, State};
         use signal_flow::{
-            Address, Message, Model, PrivateSendResponse, Refusal, SendableMessage,
-            SendableRequest, SentBy,
+            Message, PrivateSendResponse, Refusal, SendableMessage, SendableRequest, SentBy,
         };
 
         let fixture = NexusFixture::new();
-        let at = |topic: &str| Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic(topic.into()),
-            model: Model::Sol,
-        };
+        let at = |topic: &str| topic.fixture_faculty();
         let sender = at("taskSender");
         let recipient = at("taskRecipient");
-        for address in [&sender, &recipient] {
+        for faculty in [&sender, &recipient] {
             fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: State::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
             });
         }
-        let task = AnswerableTask {
-            minutes: flow_ethos::Minutes(5),
-            string: "Do it".into(),
-        };
         let PrivateSendResponse::SendAccepted(accepted) = fixture
             .nexus
             .store
@@ -11499,7 +11086,7 @@ printf 'cccccc\n'
                 &recipient,
                 SentBy::Sender(sender.clone()),
                 flow_ethos::Delivery::Queue,
-                Message::Soft(flow_ethos::Request::Task(task)),
+                Message::Soft(flow_ethos::Request::Task("Do it".into())),
                 None,
             )
             .expect("task admission")
@@ -11556,32 +11143,33 @@ printf 'cccccc\n'
             fixture
                 .nexus
                 .store
-                .resolve_sendable_message(done())
+                .resolve_sendable_message(SendableMessage::Soft(SendableRequest::Done(
+                    signal_flow::SendableRequest_Done_Data {
+                        request_id: flow_ethos::RequestId("none".into()),
+                        string: "done".into(),
+                    },
+                )))
                 .unwrap(),
             Err(Refusal::Unresolved)
         );
     }
 
     /// A profile is composed from the declaration. Only Start can start
-    /// a down address; Launch keeps the declared live replacement path.
+    /// a down faculty; Launch keeps the declared live replacement path.
     #[test]
     fn a_launch_is_composed_from_the_declaration_or_refused_undeclared() {
         use crate::sending::LaunchesDeclared;
-        use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+        use crate::store::faculty_fixture::RegistersFixtureNames;
         use meta_signal_flow::{ConfigurationChange, ConfigureMetaflow, ConfigureModel};
-        use signal_flow::{Address, LaunchRequest, Model};
+        use signal_flow::{Faculty, LaunchRequest, Model};
         let fixture = NexusFixture::new();
-        let declared = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("publisher".into()),
-            model: Model::Terra,
-        };
+        let declared = "publisher".fixture_faculty();
         let declarations = vec![ConfigureMetaflow {
-            faculty: declared.fixture_faculty(),
+            faculty: declared.clone(),
+            model: Model::Terra,
             effort: meta_signal_flow::Effort::Default,
             leave_outs: signal_flow::LeaveOuts(Vec::new()),
             root_option: None,
-            address: declared.clone(),
             system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
                 "spirit:core:0".into(),
             )]),
@@ -11624,8 +11212,8 @@ printf 'cccccc\n'
                 )),
             meta_signal_flow::Output::Configured(_)
         ));
-        let launch = |address: Address| LaunchRequest {
-            address,
+        let launch = |faculty: Faculty| LaunchRequest {
+            faculty,
             remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(1)),
             instruction_prompt: signal_flow::InstructionPrompt(
                 "Publish the newest edition.".into(),
@@ -11635,13 +11223,13 @@ printf 'cccccc\n'
             .nexus
             .declared_profile(launch(declared.clone()), false)
         else {
-            panic!("a declared down Address has a profile but no predecessor");
+            panic!("a declared down Faculty has a profile but no predecessor");
         };
         assert!(matches!(
             fixture.nexus.declared_launch(launch(declared.clone())),
             Err(refusal) if *refusal == Output::StartRejected(StartRejection::StartRequired)
         ));
-        assert_eq!(profile.address, declared);
+        assert_eq!(profile.faculty, declared);
         assert_eq!(
             profile.system_modules.0,
             vec![signal_flow::ModuleIdentity("spirit:core:0".to_owned())]
@@ -11690,7 +11278,7 @@ printf 'cccccc\n'
         {
             use crate::store::metaflow::SeedsMetaflow;
             fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-                address: declared.clone(),
+                faculty: declared.clone(),
                 state: flow_ethos::State::Awake(fixture.node().flow_id),
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -11701,11 +11289,9 @@ printf 'cccccc\n'
             Ok(Input::Replace(profile)) if profile.flow_id_option == Some(fixture.node().flow_id)
         ));
         assert_eq!(
-            fixture.nexus.dispatch(Input::Launch(launch(Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("nowhere".into()),
-                model: Model::Sol,
-            }))),
+            fixture
+                .nexus
+                .dispatch(Input::Launch(launch("nowhere".fixture_faculty()))),
             Output::StartRejected(StartRejection::Undeclared)
         );
     }
@@ -11961,8 +11547,7 @@ printf 'cccccc\n'
         use signal::Contracted;
         for greeting in [
             meta_signal_flow::Input::greeting(),
-            meta_signal_flow_77::Query::greeting(),
-            // The ordinary 61 greeting is no meta greeting either.
+            // The ordinary greeting is no meta greeting.
             signal_flow::Input::greeting(),
         ] {
             let fixture = NexusFixture::new();
@@ -12038,48 +11623,6 @@ printf 'cccccc\n'
                 }
             });
         }
-
-        use crate::store::ReadsFlowRows;
-        let fixture = NexusFixture::new();
-        bind_existing_caller(&fixture, "a001", "pane-1");
-        let before = fixture.nexus.store.flow_node("a001").unwrap();
-        let (peer, mut client) = UnixStream::pair().unwrap();
-        client
-            .write_frame(
-                &rkyv::to_bytes::<rkyv::rancor::Error>(&meta_signal_flow_77::Query::Retire(
-                    retained_flow_ethos::FlowId("a001".into()),
-                ))
-                .unwrap(),
-            )
-            .unwrap();
-        let result = Connection {
-            peer,
-            process: None,
-            entrance: crate::SignalEntrance::Direct,
-        }
-        .serve_meta(&fixture.nexus);
-        assert!(result.unwrap_err().contains("meta greeting refused"));
-        let receipt = rkyv::from_bytes::<signal::HandshakeReceipt, rkyv::rancor::Error>(
-            &client.read_frame().unwrap(),
-        )
-        .unwrap();
-        assert_eq!(
-            receipt,
-            signal::HandshakeReceipt::GreetingRefused(
-                signal::HandshakeRejection::ContractMismatch(
-                    meta_signal_flow::Input::contract_digest()
-                ),
-            )
-        );
-        assert!(
-            client.read_frame().is_err(),
-            "raw legacy queries are closed without dispatch"
-        );
-        assert_eq!(
-            fixture.nexus.store.flow_node("a001").unwrap(),
-            before,
-            "the raw Retire query never takes effect"
-        );
     }
 
     #[test]

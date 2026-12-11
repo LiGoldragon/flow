@@ -2,30 +2,33 @@ use super::{ControlsHerdrSnapshot, GreetsOrdinarySocket, NexusFixture};
 use crate::generated::memory::SeatStanding;
 use crate::store::counters::ConfiguresCounters;
 use crate::store::current_seat::RecordsCurrentSeats;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::send_outcome::RecordsSendOutcomes;
 use crate::{CarriesSignalFrames, Connection, ServesConnection};
 use flow_ethos::Metaflow;
-use flow_ethos::{Aspect, Delivery, Model, Past, Queue, State, Topic};
+use flow_ethos::{Delivery, Past, Queue, State};
 use signal_flow::{
-    Address, Deliver_Data, FlowLifecycle, Input, Message, Output, Request, SendableMessage,
+    Deliver_Data, Faculty, FlowLifecycle, Input, Message, Output, Request, SendableMessage,
     SendableRequest, SentBy,
 };
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-fn address(topic: &str) -> Address {
-    Address {
-        aspect: Aspect::Field,
-        topic: Topic(topic.into()),
-        model: Model::Sol,
-    }
+fn address(topic: &str) -> Faculty {
+    format!("{topic}FieldSol").fixture_faculty()
 }
 
-fn seed(fixture: &NexusFixture, address: Address, state: State) {
+/// Declares the permaflow `address` names, on Sol: a Send reaches only a
+/// declared faculty.
+fn declare(fixture: &NexusFixture, address: &Faculty) {
+    super::waking::declare_maintained(fixture, address.clone(), signal_flow::Model::Sol);
+}
+
+fn seed(fixture: &NexusFixture, address: Faculty, state: State) {
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address,
+        faculty: address,
         state,
         past: Past(vec![]),
         queue: Queue(vec![]),
@@ -56,7 +59,7 @@ fn ordinary(fixture: &NexusFixture, input: Input) -> Output {
     })
 }
 
-fn send(address: &Address, message: SendableMessage) -> Input {
+fn send(address: &Faculty, message: SendableMessage) -> Input {
     super::send_input(address, message)
 }
 
@@ -69,6 +72,7 @@ fn ordinary_send_to_unknown_or_asleep_addresses_has_no_retained_effect() {
     let fixture = NexusFixture::new();
     let unknown = address("unknownTarget");
     let asleep = address("asleepTarget");
+    declare(&fixture, &asleep);
     seed(&fixture, asleep.clone(), State::Asleep);
     let store = &fixture.nexus.store;
     let counters_before = store.counters().unwrap();
@@ -81,18 +85,14 @@ fn ordinary_send_to_unknown_or_asleep_addresses_has_no_retained_effect() {
         ),
         (
             &asleep,
-            SendableMessage::MiddleAbrupt(SendableRequest::Task(signal_flow::AnswerableTask {
-                minutes: flow_ethos::Minutes(5),
-                string: "Run".into(),
-            })),
+            SendableMessage::MiddleAbrupt(SendableRequest::Task("Run".into())),
         ),
         (&asleep, question()),
         (
             &asleep,
             SendableMessage::Soft(SendableRequest::Notice("Notice".into())),
         ),
-        // A down address must not attempt to resolve an answer or report it
-        // as an open request failure.
+        // A down faculty must not attempt to resolve an answer.
         (
             &asleep,
             SendableMessage::MiddleAbrupt(SendableRequest::Result(
@@ -103,10 +103,14 @@ fn ordinary_send_to_unknown_or_asleep_addresses_has_no_retained_effect() {
             )),
         ),
     ] {
-        assert_eq!(
-            ordinary(&fixture, send(target, message)),
+        // A faculty no declaration names is unknown; a declared one with
+        // no running flow is down.
+        let expected = if target == &unknown {
+            Output::UnknownFaculty(target.clone())
+        } else {
             Output::Down(target.clone())
-        );
+        };
+        assert_eq!(ordinary(&fixture, send(target, message)), expected);
     }
 
     assert_eq!(store.counters().unwrap(), counters_before);
@@ -127,6 +131,7 @@ fn ordinary_send_and_locked_deliver_refuse_a_pending_start_without_minting() {
     fixture.set_agents(vec![fixture.current_agent()]);
     fixture.register_with(FlowLifecycle::Pending);
     let target = address("pendingTarget");
+    declare(&fixture, &target);
     seed(
         &fixture,
         target.clone(),
@@ -135,8 +140,8 @@ fn ordinary_send_and_locked_deliver_refuse_a_pending_start_without_minting() {
     let lock = match ordinary(
         &fixture,
         Input::Lock(signal_flow::Lock_Data {
-            first_address: address("deliverySender"),
-            second_address: target.clone(),
+            first_faculty: address("deliverySender"),
+            second_faculty: target.clone(),
         }),
     ) {
         Output::Locked(lock) => lock,
@@ -173,6 +178,7 @@ fn ordinary_send_admits_a_running_seat_but_not_a_seat_with_an_observed_end() {
     fixture.set_agents(vec![fixture.current_agent()]);
     fixture.register_with(FlowLifecycle::Active);
     let target = address("runningTarget");
+    declare(&fixture, &target);
     let flow_id = fixture.node().flow_id;
     seed(&fixture, target.clone(), State::Awake(flow_id.clone()));
     let store = &fixture.nexus.store;
@@ -203,10 +209,7 @@ fn ordinary_send_admits_a_verified_adoption_before_its_first_observation() {
 
     let fixture = NexusFixture::new();
     super::bind_existing_caller(&fixture, "a001", "pane-1");
-    let target = Address {
-        aspect: Aspect::Mind,
-        ..address("core")
-    };
+    let target = "core".fixture_faculty();
     let store = &fixture.nexus.store;
     assert!(matches!(
         store.current_seat("a001").unwrap(),
@@ -246,14 +249,16 @@ fn deliver_all_never_starts_a_down_seat_holding_historical_work() {
 }
 
 #[test]
-fn a_reply_routed_to_a_down_sender_keeps_the_original_question_open() {
-    use crate::store::logical_delivery::{MintsRequestIds, RequestClosure};
+fn a_reply_routed_to_a_down_sender_leaves_the_question_bound() {
+    use crate::store::logical_delivery::MintsRequestIds;
 
     let fixture = NexusFixture::new();
     fixture.set_agents(vec![fixture.current_agent()]);
     fixture.register_with(FlowLifecycle::Active);
     let recipient = address("runningAnswerRecipient");
     let down_sender = address("downQuestionSender");
+    declare(&fixture, &recipient);
+    declare(&fixture, &down_sender);
     seed(
         &fixture,
         recipient.clone(),
@@ -301,13 +306,13 @@ fn a_reply_routed_to_a_down_sender_keeps_the_original_question_open() {
         Output::Down(down_sender.clone())
     );
     assert_eq!(store.counters().unwrap(), before);
-    assert_eq!(
+    // The refused reply changed nothing: the question's id still routes an
+    // answer to its sender.
+    assert!(
         store
             .request_binding(&question.request_id)
             .unwrap()
-            .unwrap()
-            .request_closure,
-        RequestClosure::Open
+            .is_some()
     );
     assert!(
         store

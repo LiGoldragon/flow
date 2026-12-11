@@ -62,9 +62,9 @@ pub enum TargetRefusal {
     FlowExited,
     RouteUnavailable,
     PersistenceRefused,
-    /// The flow's Address receives as this later flow.
+    /// The flow's faculty receives as this later flow.
     Superseded(signal_flow::FlowId),
-    /// The flow's launch holds its Address unconfirmed.
+    /// The flow's launch holds its faculty unconfirmed.
     Unconfirmed,
 }
 
@@ -99,7 +99,7 @@ impl From<TargetRefusal> for CommandRejection {
     }
 }
 
-/// The flow a write is addressed to, as Flow holds it, with the harness
+/// The flow a write is typed into, as Flow holds it, with the harness
 /// profile it is typed with.
 pub struct DeliveryTarget {
     pub node: FlowNode,
@@ -166,7 +166,7 @@ impl FindsDeliveryTarget for RunningNexus {
                 return Err(TargetRefusal::PersistenceRefused);
             }
         }
-        // Which flow an Address receives as is read from the record its
+        // Which flow a faculty receives as is read from the record its
         // launch writes at confirmation, never from a pending reap or
         // handover.
         match self.store.succession(flow_id) {
@@ -308,13 +308,13 @@ impl DeliversMessages for RunningNexus {
             &*self.store,
             &request.flow_id.0,
         ) {
-            Ok(Some(metaflow)) => match self.waking.hold(&metaflow.address) {
+            Ok(Some(metaflow)) => match self.waking.hold(&metaflow.faculty) {
                 Some(lease) => Some(lease),
                 None => return Output::DeliveryRejected(DeliveryRejection::RouteUnavailable),
             },
             Ok(None) => None,
             Err(error) => {
-                error.journaled("reading its address");
+                error.journaled("reading its faculty");
                 return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
             }
         };
@@ -486,7 +486,7 @@ impl DeliversUnderLease for RunningNexus {
         ) {
             Ok(metaflow) => metaflow,
             Err(error) => {
-                error.journaled("reading its address");
+                error.journaled("reading its faculty");
                 return Output::DeliveryRejected(DeliveryRejection::PersistenceRefused);
             }
         };
@@ -499,7 +499,7 @@ impl DeliversUnderLease for RunningNexus {
             (None, None) => {}
             (Some(lease), Some(metaflow)) => {
                 if !lease.owned_by(&self.waking)
-                    || lease.address() != &metaflow.address
+                    || lease.faculty() != &metaflow.faculty
                     || !matches!(metaflow.state, flow_ethos::State::Awake(ref id) if id == &request.flow_id)
                 {
                     return Output::DeliveryRejected(DeliveryRejection::RouteUnavailable);

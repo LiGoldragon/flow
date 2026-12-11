@@ -1,23 +1,20 @@
 use super::{GreetsOrdinarySocket, NexusFixture};
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::{CarriesSignalFrames, Connection, ServesConnection};
-use flow_ethos::{Aspect, Delivery, Model, Topic};
-use signal_flow::{Address, DeliveryCursor, Input, Message, Output, Request, SentBy};
+use flow_ethos::{Delivery, Model};
+use signal_flow::{DeliveryCursor, Faculty, Input, Message, Output, Request, SentBy};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-fn address(aspect: Aspect, topic: &str, model: Model) -> Address {
-    Address {
-        aspect,
-        topic: Topic(topic.into()),
-        model,
-    }
+fn address(aspect: &str, topic: &str, model: Model) -> Faculty {
+    format!("{topic}{aspect}{model:?}").fixture_faculty()
 }
 
 fn accept(
     fixture: &NexusFixture,
-    sender: &Address,
-    recipient: &Address,
+    sender: &Faculty,
+    recipient: &Faculty,
     text: &str,
 ) -> signal_flow::SendAcceptance {
     let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
@@ -63,11 +60,11 @@ fn snapshot_over_socket(fixture: &NexusFixture, cursor: Option<DeliveryCursor>) 
 #[test]
 fn snapshot_sends_is_a_cursor_filtered_public_snapshot_and_then_eof() {
     let fixture = NexusFixture::new();
-    let sender = address(Aspect::Field, "snapshotSender", Model::Luna);
-    let recipient = address(Aspect::Mind, "snapshotRecipient", Model::Sol);
+    let sender = address("Field", "snapshotSender", Model::Luna);
+    let recipient = address("Mind", "snapshotRecipient", Model::Sol);
     use crate::store::metaflow::SeedsMetaflow;
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-        address: recipient.clone(),
+        faculty: recipient.clone(),
         state: flow_ethos::State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -80,8 +77,8 @@ fn snapshot_sends_is_a_cursor_filtered_public_snapshot_and_then_eof() {
     };
     assert_eq!(initial.faculty_delivery_snapshot_vector.len(), 2);
     assert!(initial.faculty_delivery_snapshot_vector.iter().all(|row| {
-        row.target == flow_ethos::Target::Addressed(recipient.clone())
-            && row.message_sender == flow_ethos::MessageSender::Addressed(sender.clone())
+        row.faculty == recipient.clone()
+            && row.message_sender == flow_ethos::MessageSender::Named(sender.clone())
     }));
 
     let Output::SendsSnapshotted(after_first) = snapshot_over_socket(

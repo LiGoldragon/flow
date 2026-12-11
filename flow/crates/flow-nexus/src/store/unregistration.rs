@@ -1,23 +1,23 @@
-//! The parked Address keeps its request ledger. Only the native binding
+//! The parked Faculty keeps its request ledger. Only the native binding
 //! leaves the active tables; the marker owes no native effect.
 use super::overriding::StagesOverrideTransition;
 use super::{
     AnnouncesLaunchChanges, EngineRecord, FamilyName, FlowStore, Generation, ManagesMetaflowState,
     MemoryDefinition, MemoryVersion, MetaflowState, QueryPlan, ReadsFlowMemory, ReadsFlowRoles,
     ReadsFlowStore, RecordKey, SchemaHash, StoreError, TableDescriptor, TableName,
-    address_hold::HoldsLaunchAddress, codex_bindings::PublishesCodexBindings,
+    codex_bindings::PublishesCodexBindings, faculty_hold::HoldsLaunchFaculty,
 };
 use crate::generated::overriding::{EntersByOverride, Seat, Transitioned};
 use meta_signal_flow::State;
-use signal_flow::{Address, FlowId, FlowLifecycle, HerdrRoute, NativeSessionId};
+use signal_flow::{Faculty, FlowId, FlowLifecycle, HerdrRoute, NativeSessionId};
 
 pub(super) const TABLE: &str = "flow_nexus_unregistered_seats";
 pub(super) const FAMILY: &str = "flow-nexus-unregistered-seat";
-pub(super) const SCHEMA: &str = "flow-nexus-unregistered-seat-v1";
+pub(super) const SCHEMA: &str = "flow-nexus-unregistered-seat-v2";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnregisteredSeat {
-    pub(crate) address: Address,
+    pub(crate) faculty: Faculty,
     pub(crate) flow_id: FlowId,
     pub(crate) session: NativeSessionId,
     pub(crate) generation: Generation,
@@ -26,13 +26,13 @@ pub(crate) struct UnregisteredSeat {
 
 impl EngineRecord for UnregisteredSeat {
     fn record_key(&self) -> RecordKey {
-        RecordKey::new(FlowStore::address_record_key(&self.address))
+        RecordKey::new(FlowStore::faculty_record_key(&self.faculty))
     }
 }
 
 impl MemoryDefinition for UnregisteredSeat {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(SCHEMA)
@@ -60,23 +60,23 @@ pub(crate) enum ParkResult {
 }
 
 pub(crate) trait ParksUnregisteredSeats {
-    fn parked_owner(&self, address: &Address) -> Result<Option<UnregisteredSeat>, StoreError>;
+    fn parked_owner(&self, faculty: &Faculty) -> Result<Option<UnregisteredSeat>, StoreError>;
     fn parked_flow(&self, id: &FlowId) -> Result<Option<UnregisteredSeat>, StoreError>;
     fn parked_native(&self, session: &str) -> Result<Option<UnregisteredSeat>, StoreError>;
     fn parked_route(&self, route: &HerdrRoute) -> Result<bool, StoreError>;
-    fn park_forget_binding(&self, address: &Address, id: &FlowId)
+    fn park_forget_binding(&self, faculty: &Faculty, id: &FlowId)
     -> Result<ParkResult, StoreError>;
 }
 
 impl ParksUnregisteredSeats for FlowStore {
-    fn parked_owner(&self, address: &Address) -> Result<Option<UnregisteredSeat>, StoreError> {
-        let key = RecordKey::new(Self::address_record_key(address));
+    fn parked_owner(&self, faculty: &Faculty) -> Result<Option<UnregisteredSeat>, StoreError> {
+        let key = RecordKey::new(Self::faculty_record_key(faculty));
         let rows = self
             .engine
             .match_records(QueryPlan::key(self.unregistered_seats, key))?;
         match rows.records() {
             [] => Ok(None),
-            [row] if &row.address == address => Ok(Some(row.clone())),
+            [row] if &row.faculty == faculty => Ok(Some(row.clone())),
             _ => Err(StoreError::StateInvariant),
         }
     }
@@ -102,7 +102,7 @@ impl ParksUnregisteredSeats for FlowStore {
 
     fn park_forget_binding(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &FlowId,
     ) -> Result<ParkResult, StoreError> {
         use super::{
@@ -120,7 +120,7 @@ impl ParksUnregisteredSeats for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(mut row) = self.stored_metaflow(address)? else {
+        let Some(mut row) = self.stored_metaflow(faculty)? else {
             return Ok(ParkResult::NotCurrent);
         };
         let MetaflowState::Awake(current) = &row.metaflow.state else {
@@ -133,17 +133,17 @@ impl ParksUnregisteredSeats for FlowStore {
             return Ok(ParkResult::NotCurrent);
         };
         if flow.flow_lifecycle != FlowLifecycle::Active
-            || self.parked_owner(address)?.is_some()
+            || self.parked_owner(faculty)?.is_some()
             || self.parked_flow(id)?.is_some()
-            || self.down(address)?.is_some()
-            || self.address_hold(&id.0)?.is_some()
-            || self.restart_at(address)?.is_some()
-            || self.fresh_cohort(address)?.is_some()
-            || self.successor_intent(address)?.is_some()
-            || self.ordered_replacement(address)?.is_some()
-            || self.pending_handover(address)?.is_some()
-            || !self.pending_reaps_at(address)?.is_empty()
-            || self.down_has_competing_launch(address)?
+            || self.down(faculty)?.is_some()
+            || self.faculty_hold(&id.0)?.is_some()
+            || self.restart_at(faculty)?.is_some()
+            || self.fresh_cohort(faculty)?.is_some()
+            || self.successor_intent(faculty)?.is_some()
+            || self.ordered_replacement(faculty)?.is_some()
+            || self.pending_handover(faculty)?.is_some()
+            || !self.pending_reaps_at(faculty)?.is_empty()
+            || self.down_has_competing_launch(faculty)?
         {
             return Ok(ParkResult::Competing);
         }
@@ -160,7 +160,7 @@ impl ParksUnregisteredSeats for FlowStore {
                 .records()
                 .iter()
                 .any(|other| {
-                    other.metaflow.address != *address
+                    other.metaflow.faculty != *faculty
                         && other.metaflow.state == MetaflowState::Awake(id.clone())
                 })
         {
@@ -182,7 +182,7 @@ impl ParksUnregisteredSeats for FlowStore {
         if self.native_owner_proof_record(&id.0)?.is_some() {
             commit = commit.retract(self.native_owner_proofs, key);
         }
-        if let Some(binding) = self.stored_metaflow_process(address)? {
+        if let Some(binding) = self.stored_metaflow_process(faculty)? {
             commit = commit.retract(self.metaflow_processes, binding.record_key());
         }
         let commit = self.stage_authority_revocation(commit, &id.0)?;
@@ -193,7 +193,7 @@ impl ParksUnregisteredSeats for FlowStore {
             commit,
             Transitioned {
                 seat: Seat {
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     flow_id: id.clone(),
                 },
                 transition: State::Asleep.overridden(),
@@ -202,7 +202,7 @@ impl ParksUnregisteredSeats for FlowStore {
         self.commit_flow_bindings(commit.mutate(self.metaflows, row).assert(
             self.unregistered_seats,
             UnregisteredSeat {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 flow_id: id.clone(),
                 session: NativeSessionId(session.0),
                 generation: flow.generation,

@@ -57,7 +57,7 @@ fn awake_claude_seat(fixture: &NexusFixture) {
         vec![],
         vec![],
     ));
-    maintain(fixture, address(Model::Sol));
+    maintain(fixture, address(Model::Sol), Model::Sol);
 }
 
 /// One Claude hook report, as the hook sends it: recorded, answered, then
@@ -211,7 +211,7 @@ fn each_claude_report_is_one_event_leading_to_its_state() {
         .into_iter()
         .find(|flow| flow.flow_id.0 == seat)
         .unwrap();
-    assert_eq!(flow.address, address(Model::Sol));
+    assert_eq!(flow.faculty, address(Model::Sol));
     assert!(flow.transition_vector.iter().all(|t| t.moment.0 > 0));
 }
 
@@ -380,7 +380,7 @@ fn an_arrival_in_an_ended_turn_keeps_the_state_before() {
         caused: Caused {
             seat: Seat {
                 flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-                address: address(Model::Sol),
+                faculty: address(Model::Sol),
             },
             cause: Cause::Arrived(flow_ethos::RequestId("r3c1".into())),
             moment: Moment(0),
@@ -415,7 +415,7 @@ fn the_current_decision_state_is_not_an_audit_transition() {
     append_main_rows(&fixture, &[end_turn("ended-turn")]);
     let seat = Seat {
         flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
     };
     let state = |fixture: &NexusFixture| {
         fixture

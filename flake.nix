@@ -49,7 +49,7 @@
     }:
     let
       lib = base.inputs.nixpkgs.lib;
-      version = "0.97.4";
+      version = "0.98.0";
       forSystems = function: lib.genAttrs base.lib.systems function;
       # The revision the process checks bind their binaries to, given to the
       # test at run time: the committed revision, or the dirty one a working
@@ -166,11 +166,12 @@ EOF
             "datom"
           ];
           members = removeAttrs workspace.packages [ "default" ];
-          # The frozen pre-request-id contracts the memory upgrade reads.
+          # The frozen 0.97 contracts the memory upgrade reads.
           # They carry no tests; flow-nexus's tests exercise them.
           untested = [
-            "flow-ethos-before-request-ids"
-            "signal-flow-before-request-ids"
+            "flow-ethos-before-faculty-key"
+            "signal-flow-before-faculty-key"
+            "meta-signal-flow-before-faculty-key"
           ];
           # flow-ethos is tested in its datom form, the one its dependents
           # build and the one its tests are written for, over the datom

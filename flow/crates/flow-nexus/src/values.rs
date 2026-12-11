@@ -236,8 +236,8 @@ impl<T: CallerProcessing + ?Sized> CallerProcessing for &T {
 impl<T: crate::generated::starter::ReadsVerifiedContext + ?Sized>
     crate::generated::starter::ReadsVerifiedContext for &T
 {
-    fn address(&self) -> signal_flow::Address {
-        (**self).address()
+    fn faculty(&self) -> signal_flow::Faculty {
+        (**self).faculty()
     }
 
     fn system_text(&self) -> String {

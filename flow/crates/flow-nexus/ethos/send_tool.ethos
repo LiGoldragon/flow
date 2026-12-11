@@ -1,10 +1,10 @@
 ; The send tool: every Codex thread Flow opens declares one dynamic tool,
-; `send`, and the Nexus answers its calls. A call names a target Address, a
+; `send`, and the Nexus answers its calls. A call names a target faculty, a
 ; kind and a body; the sender is never in the call. It is the metaflow
 ; Flow's records bind to the calling thread, read again each time a call is
 ; handled, a replayed one included: the metaflow Awake as the thread's live
 ; flow, or, while the launch that opened the thread is unsettled and no
-; other flow or launch holds its Address, that launching metaflow. A thread
+; other flow or launch holds its faculty, that launching metaflow. A thread
 ; no live flow of an Awake metaflow runs sends as Unbound, as a caller in
 ; no flow does on the ordinary socket. The thread is recorded as its launch's when it
 ; is opened, and the connection that opened it, subscribed to its calls,
@@ -28,16 +28,15 @@
 ; a turn on a thread through the app-server socket.
 
 Library
-[ signal_flow:[ Address Message SendAcceptance SendPayloadSize Topic RequestId SentBy RequestKind ]
+[ signal_flow:[ Faculty Message SendAcceptance SendPayloadSize RequestId SentBy ]
   serde_json:JsonValue.Value ]
 [ SendKind.[ Order Question Result.RequestId Notice ]
-  Target.Address
   Body.String
   ; What the model passes the tool, typed. Send is plain sending, admitted
   ; at MiddleAbrupt, and the way a call names when it names none; Interrupt
   ; is Escape, then sending, admitted at HardAbrupt.
   SendWay.[ Send Interrupt ]
-  SendArguments.{ Target SendWay SendKind Body }
+  SendArguments.{ Faculty SendWay SendKind Body }
   ThreadId.String
   TurnId.String
   CallId.String
@@ -56,38 +55,33 @@ Library
   ; other content. UnknownRecipient: the target is no metaflow. Held:
   ; Message holds a lock on the target, about to deliver. Store: the store
   ; refused; the Nexus log names why. Oversized: the rendered native
-  ; prompt exceeds Flow's Send admission budget. TopicRefused: the target's
-  ; topic is not an uncapitalized camelCase identifier; it carries the topic
-  ; as written.
+  ; prompt exceeds Flow's Send admission budget.
   SendRefusal.[ UnknownTool
                 Malformed
                 ThreadUnowned
                 FlowEnded
                 NotAwake
                 KeyReused
-                UnknownRecipient.Target
+                UnknownRecipient.Faculty
                 Held
                 Oversized.SendPayloadSize
                 Store
-                TopicRefused.Topic
                 Unresolved
                 RequestIdSpaceFull
-                RequestIdDrawsCollided
-                ; A Result naming a delivered request it does not answer, with
-                ; that request's kind; appended, so no stored ordinal moves.
-                WrongAnswer.{ RequestId RequestKind } ]
+                RequestIdDrawsCollided ]
   ; Accepted is a durable logical delivery, never a claim of delivery.
   ; LegacyUnknown preserves historical calls which predate logical IDs.
   ; An outcome names its sender, the type every sender is recorded as.
-  ; Kept: a Result whose request's sender is no Address, kept with that
-  ; request, which it names.
+  ; Kept: a Result whose request's sender was no faculty, kept with that
+  ; request, which it names; no answer is kept any longer, and it stays for
+  ; the calls recorded with it.
   ; Down is transient: the target has no running flow; no call is recorded.
-  SendOutcome.[ Accepted.{ SentBy Target SendAcceptance }
-                LegacyUnknown.{ SentBy Target }
-                Archived.{ SentBy Target }
+  SendOutcome.[ Accepted.{ SentBy Faculty SendAcceptance }
+                LegacyUnknown.{ SentBy Faculty }
+                Archived.{ SentBy Faculty }
                 Refused.SendRefusal
                 Kept.{ SentBy RequestId }
-                Down.Target ]
+                Down.Faculty ]
   ; A typed journal entry for each handling attempt, including a replay.
   SendInvocationId.String
   SendInvocation.{ SendInvocationId ToolCallKey ToolName ContentSha256 SendOutcome }

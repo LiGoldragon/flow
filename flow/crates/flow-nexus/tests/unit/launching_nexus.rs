@@ -6,6 +6,7 @@ use crate::herdr::launch::{ChecksComposedLaunch, PreparesClaudePane, tests::laun
 use crate::live::HoldsLiveValue;
 use crate::place::{LaysOutPlace, Place};
 use crate::store::ConfiguresOnlyStore;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::{Dispatches, OpensRunningNexus, RunningNexus, store::ConfigurationOnlyStore};
 use meta_signal_flow::{ConfigurationChange, ConfigureNexus};
 use signal_flow::HarnessKind;
@@ -37,7 +38,7 @@ fn nexus_configuration(root: &Path) -> ConfigureNexus {
         first_codex_endpoint: endpoint(root, "stable"),
         second_codex_endpoint: endpoint(root, "next"),
         harness_profiles: flow_ethos::HarnessProfiles(vec![]),
-        meta_aspects: flow_ethos::MetaAspects(vec![meta_signal_flow::Aspect::Psyche]),
+        meta_faculties: flow_ethos::MetaFaculties(vec!["psycheCore".fixture_faculty()]),
         message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
             root.join("message.sock").to_string_lossy().into_owned(),
         )),

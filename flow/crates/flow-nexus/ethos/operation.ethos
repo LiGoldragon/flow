@@ -21,9 +21,9 @@
 ; its last turn, read from its transcript when its hook reports Stopped;
 ; a Compact of the flow is judged against it.
 ; Register binds a flow's row and role. Confirm makes a Pending launch
-; Active and records the Address its launch profile names Awake as it, in
-; one write, and answers Started; an Address Awake as a live flow fails
-; AddressAwake, and the launch stays Pending. Open makes the launch pane; Spawn starts
+; Active and records the faculty its launch profile names Awake as it, in
+; one write, and answers Started; a faculty Awake as a live flow fails
+; FacultyAwake, and the launch stays Pending. Open makes the launch pane; Spawn starts
 ; the native harness in it. A Codex Spawn first opens the thread through
 ; the app-server with the system prompt as its base instructions and the
 ; launch's exclusions in its config and reads them back; the thread is
@@ -84,7 +84,7 @@
 ; Library's enums, with the types they carry.
 
 Library
-[ signal_flow:[ FlowId LaunchRequestId FlowNode CallerIdentity LaunchProfile ComposedLaunch Origin LaunchAttemptReservation HerdrPaneBinding NativeLaunchIntent NativeLaunchBinding RegistrationAcknowledgement PromptDeliveryIntent PromptDeliveryResult Launched Event Address Request QueueEntry DeliveryId ContextRefusal CompositionRefusal LeaveOutRefusal NativeSessionId HarnessSpawnRefusal NativeLaunchRefusal ReapStanding HandoverCloseRefusal ]
+[ signal_flow:[ FlowId LaunchRequestId FlowNode CallerIdentity LaunchProfile ComposedLaunch Origin LaunchAttemptReservation HerdrPaneBinding NativeLaunchIntent NativeLaunchBinding RegistrationAcknowledgement PromptDeliveryIntent PromptDeliveryResult Launched Event Faculty Request QueueEntry DeliveryId ContextRefusal CompositionRefusal LeaveOutRefusal NativeSessionId HarnessSpawnRefusal NativeLaunchRefusal ReapStanding HandoverCloseRefusal ]
   meta_signal_flow:[ Root RestartRecord ]
   flow_nexus:[ LaunchOutcome Replacement SeatBirth PendingReap PendingHandover SupersededHandover LaunchedRecord ReplacedRecord Transitioned Holding Caused ] ]
 [ Operation.[ Compose.LaunchProfile
@@ -104,12 +104,12 @@ Library
            Settled.{ LaunchRequestId LaunchOutcome }
            Harness.{ FlowId Event }
            Context.{ FlowId Tokens.Integer }
-           Asleep.{ Address FlowId }
-           Awoken.{ Address FlowId DeliveredCount.Integer }
+           Asleep.{ Faculty FlowId }
+           Awoken.{ Faculty FlowId DeliveredCount.Integer }
            Restart.RestartRecord
            Rebound.SeatBirth
            ; One commit: the predecessor Stopped (when live), the ReapPending
-           ; outcome, the PendingReap, and the supersession at its Address.
+           ; outcome, the PendingReap, and the supersession at its faculty.
            ReapOwed.{ PendingReap ReplacedRecord }
            ; The PendingReap's standing rewritten.
            ReapRefused.{ FlowId ReapStanding }
@@ -117,23 +117,23 @@ Library
            ; the PendingReap retracted.
            Reaped.FlowId
            ; One commit: the HandoverPending outcome, the PendingHandover, and
-           ; the supersession at its Address.
+           ; the supersession at its faculty.
            HandoverOwed.{ PendingHandover LaunchedRecord }
            ; The PendingHandover's refusal rewritten.
-           HandoverRefused.{ Address HandoverCloseRefusal }
+           HandoverRefused.{ Faculty HandoverCloseRefusal }
            ; One commit: the generation closed, Started, the PendingHandover
            ; retracted.
-           HandedOver.Address
+           HandedOver.Faculty
            ; One commit: the generation closed (when any moves), Started, and
-           ; the supersession at its Address.
+           ; the supersession at its faculty.
            StartedHandedOver.LaunchedRecord
            ; An override's transition appended to its flow's record.
            Transitioned
            ; The override panel's switch set.
            Switched.Holding
-           ; The manual Address hold is independent of the global switch.
-           PermaflowHeld.Address
-           PermaflowReleased.Address
+           ; The manual faculty hold is independent of the global switch.
+           PermaflowHeld.Faculty
+           PermaflowReleased.Faculty
            ; One commit: a flow with no harness forgotten, its transition
            ; recorded.
            Forgotten.Transitioned
@@ -154,8 +154,8 @@ Library
   Close.FlowNode
   Discard.HerdrPaneBinding
   Release.FlowId
-  Wake.Address
-  Drain.Address ]
+  Wake.Faculty
+  Drain.Faculty ]
   Outcome.[ Composed.ComposedLaunch
   Reserved.{ LaunchAttemptReservation Option<FlowId> }
   Recorded
@@ -185,7 +185,7 @@ Library
            NotAsleep
            NotAwake
            NothingQueued
-           AddressAwake
+           FacultyAwake
            ContextRefused.ContextRefusal
            LeaveOutRefused.LeaveOutRefusal
            SpawnRefused.HarnessSpawnRefusal

@@ -44,7 +44,7 @@ impl HeedsOverrides for RunningNexus {
         matches!(self.store.holding(), Ok(Holding::Held(_)))
     }
 
-    fn permaflow_held<N: crate::generated::overriding::Addressed>(&self, input: N) -> bool {
+    fn permaflow_held<N: crate::generated::overriding::NamesFaculty>(&self, input: N) -> bool {
         // An unread hold is kept: no machine effect is admitted on uncertainty.
         !matches!(self.store.permaflow_held(input), Ok(false))
     }
@@ -59,7 +59,7 @@ impl HeedsOverrides for RunningNexus {
             Ok(Some(seat)) => Ok(seat),
             Ok(None) => Err(Output::Refused(match subject {
                 Subject::Named(flow_id) => Refused_Data::UnknownFlow(flow_id),
-                Subject::Permaflow(address) => Refused_Data::UnknownAddress(address),
+                Subject::Permaflow(faculty) => Refused_Data::UnknownFaculty(faculty),
             })),
             Err(error) => Err(Output::Refused(Refused_Data::StoreRefused(StoreFailure(
                 error.to_string(),
@@ -76,7 +76,7 @@ impl HeedsOverrides for RunningNexus {
         }
     }
 
-    // A subject that names no seat, an Address no flow ever ran at, has no
+    // A subject that names no seat, a faculty no flow ever ran at, has no
     // transition to record.
     fn record_named(&self, subject: Subject) -> Result<bool, Output> {
         match self.store.seat(subject) {
@@ -185,8 +185,8 @@ impl InterruptsRunningTurns for RunningNexus {
     }
 }
 
-impl crate::generated::overriding::Addressed for signal_flow::Address {
-    fn address(&self) -> signal_flow::Address {
+impl crate::generated::overriding::NamesFaculty for signal_flow::Faculty {
+    fn faculty(&self) -> signal_flow::Faculty {
         self.clone()
     }
 }
@@ -198,14 +198,14 @@ impl crate::generated::overriding::AdmitsPermaflowControl for RunningNexus {
     ) -> Result<Option<crate::waking::WakingLease>, signal_flow::Output> {
         self.machine_control(subject)
             .map_err(|answer| match answer {
-                Output::Refused(Refused_Data::PermaflowHeld(address)) => {
-                    signal_flow::Output::Refused(signal_flow::Refusal::PermaflowHeld(address))
+                Output::Refused(Refused_Data::PermaflowHeld(faculty)) => {
+                    signal_flow::Output::Refused(signal_flow::Refusal::PermaflowHeld(faculty))
                 }
                 Output::Refused(Refused_Data::StoreRefused(failure)) => {
                     signal_flow::Output::Refused(signal_flow::Refusal::Store(failure.0))
                 }
-                Output::Refused(Refused_Data::UnknownAddress(address)) => {
-                    signal_flow::Output::Refused(signal_flow::Refusal::HeldElsewhere(address))
+                Output::Refused(Refused_Data::UnknownFaculty(faculty)) => {
+                    signal_flow::Output::Refused(signal_flow::Refusal::HeldElsewhere(faculty))
                 }
                 _ => signal_flow::Output::Refused(signal_flow::Refusal::NotConfigured),
             })
@@ -216,31 +216,31 @@ impl crate::generated::overriding::AdmitsPermaflowControl for RunningNexus {
         subject: Subject,
     ) -> Result<Option<crate::waking::WakingLease>, Output> {
         use crate::generated::overriding::SerializesPermaflowEffects;
-        let address = match subject {
-            Subject::Permaflow(address) => Some(address),
+        let faculty = match subject {
+            Subject::Permaflow(faculty) => Some(faculty),
             subject => self
                 .store
                 .seat(subject)
                 .map_err(|error| {
                     Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
                 })?
-                .map(|seat| seat.address),
+                .map(|seat| seat.faculty),
         };
-        let Some(address) = address else {
+        let Some(faculty) = faculty else {
             return Ok(None);
         };
         use crate::registering::ObservesForeignRegistration;
         if self
-            .observes_foreign_registration(&address)
+            .observes_foreign_registration(&faculty)
             .map_err(|error| {
                 Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
             })?
         {
-            return Err(Output::Refused(Refused_Data::UnknownAddress(address)));
+            return Err(Output::Refused(Refused_Data::UnknownFaculty(faculty)));
         }
-        let effect = self.waking.effect(address.clone());
-        if self.permaflow_held(address.clone()) {
-            return Err(Output::Refused(Refused_Data::PermaflowHeld(address)));
+        let effect = self.waking.effect(faculty.clone());
+        if self.permaflow_held(faculty.clone()) {
+            return Err(Output::Refused(Refused_Data::PermaflowHeld(faculty)));
         }
         Ok(Some(effect))
     }

@@ -6,10 +6,9 @@ pub use flow_ethos::MessageSender;
 /// is a faculty and its state, as MetaflowsWithIds lists it.
 pub use flow_ethos::Metaflow as ObservedMetaflow;
 pub use flow_ethos::{
-    Address, AnswerableTask, Aspect, Context, DeliveryId, DonePayload, Faculty, FlowId,
-    HarnessKind, Key, Lock, Message, MetaSocketPath, Model, ModelName, NativeInput,
-    OrdinarySocketPath, Process, QueueEntry, Request, RequestId, ResultPayload, SentBy, Source,
-    Start, State, Subaspect, Target, Topic, Verbatim,
+    Context, DeliveryId, DonePayload, Faculty, FlowId, HarnessKind, Key, Lock, Message,
+    MetaSocketPath, Model, ModelName, NativeInput, OrdinarySocketPath, Process, QueueEntry,
+    Request, RequestId, ResultPayload, SentBy, Source, Start, State, Subaspect, Topic, Verbatim,
 };
 
 pub use signal::{ByteViewable, Restorable, Signal, Signalizable};

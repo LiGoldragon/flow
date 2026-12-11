@@ -1,7 +1,7 @@
 //! Ephemeral FIFO observation of handover-generation retirement.
 
 use signal_flow::{
-    Address, HandoverGenerationKey, Output, RetirementChange, RetirementObservationFailure,
+    Faculty, HandoverGenerationKey, Output, RetirementChange, RetirementObservationFailure,
     RetirementSnapshot,
 };
 use std::{
@@ -23,7 +23,7 @@ struct ObservationRegistry {
 }
 
 struct RegisteredObservation {
-    address: Address,
+    faculty: Faculty,
     queue: Arc<ObservationQueue>,
 }
 
@@ -48,9 +48,9 @@ pub struct RetirementSubscription {
 }
 
 pub(crate) trait ObservesHandoverRetirement {
-    fn attach(&self, address: Address, keys: Vec<HandoverGenerationKey>) -> RetirementSubscription;
+    fn attach(&self, faculty: Faculty, keys: Vec<HandoverGenerationKey>) -> RetirementSubscription;
     fn change(&self, change: RetirementChange);
-    fn fail(&self, address: &Address, failure: RetirementObservationFailure);
+    fn fail(&self, faculty: &Faculty, failure: RetirementObservationFailure);
     fn fail_all(&self, failure: RetirementObservationFailure);
     fn detach(&self, subscription: &RetirementSubscription);
     #[cfg(test)]
@@ -69,12 +69,12 @@ trait QueuesRetirementChanges {
     fn fail(&self, failure: RetirementObservationFailure);
 }
 
-trait NamesRetirementAddress {
-    fn address(&self) -> &Address;
+trait NamesRetirementFaculty {
+    fn faculty(&self) -> &Faculty;
 }
 
 impl ObservesHandoverRetirement for HandoverRetirementObservations {
-    fn attach(&self, address: Address, keys: Vec<HandoverGenerationKey>) -> RetirementSubscription {
+    fn attach(&self, faculty: Faculty, keys: Vec<HandoverGenerationKey>) -> RetirementSubscription {
         let mut registry = self
             .registry
             .lock()
@@ -89,7 +89,7 @@ impl ObservesHandoverRetirement for HandoverRetirementObservations {
         registry.subscriptions.insert(
             id,
             RegisteredObservation {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 queue: Arc::clone(&queue),
             },
         );
@@ -97,14 +97,14 @@ impl ObservesHandoverRetirement for HandoverRetirementObservations {
             id,
             queue,
             snapshot: RetirementSnapshot {
-                address,
+                faculty,
                 handover_generation_key_vector: keys,
             },
         }
     }
 
     fn change(&self, change: RetirementChange) {
-        let address = change.address();
+        let faculty = change.faculty();
         let registry = self
             .registry
             .lock()
@@ -112,13 +112,13 @@ impl ObservesHandoverRetirement for HandoverRetirementObservations {
         for observation in registry
             .subscriptions
             .values()
-            .filter(|observation| &observation.address == address)
+            .filter(|observation| &observation.faculty == faculty)
         {
             observation.queue.push(change.clone());
         }
     }
 
-    fn fail(&self, address: &Address, failure: RetirementObservationFailure) {
+    fn fail(&self, faculty: &Faculty, failure: RetirementObservationFailure) {
         let registry = self
             .registry
             .lock()
@@ -126,7 +126,7 @@ impl ObservesHandoverRetirement for HandoverRetirementObservations {
         for observation in registry
             .subscriptions
             .values()
-            .filter(|observation| &observation.address == address)
+            .filter(|observation| &observation.faculty == faculty)
         {
             observation.queue.fail(failure.clone());
         }
@@ -235,14 +235,14 @@ impl QueuesRetirementChanges for ObservationQueue {
     }
 }
 
-impl NamesRetirementAddress for RetirementChange {
-    fn address(&self) -> &Address {
+impl NamesRetirementFaculty for RetirementChange {
+    fn faculty(&self) -> &Faculty {
         match self {
             RetirementChange::GenerationClosed(key) | RetirementChange::GenerationRemoved(key) => {
-                &key.address
+                &key.faculty
             }
             RetirementChange::ArchiveCommitted(committed) => {
-                &committed.handover_generation_key.address
+                &committed.handover_generation_key.faculty
             }
         }
     }
@@ -251,27 +251,26 @@ impl NamesRetirementAddress for RetirementChange {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use signal_flow::{Aspect, Model};
+    use flow_ethos::{Domain, Role};
 
     trait BuildsObservationFixture {
-        fn address() -> Address;
+        fn faculty() -> Faculty;
         fn key(generation: i64) -> HandoverGenerationKey;
     }
 
     struct Fixture;
 
     impl BuildsObservationFixture for Fixture {
-        fn address() -> Address {
-            Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("retirementQueue".into()),
-                model: Model::Sol,
+        fn faculty() -> Faculty {
+            Faculty {
+                role: Role::Code,
+                domain: Domain::System,
             }
         }
 
         fn key(generation: i64) -> HandoverGenerationKey {
             HandoverGenerationKey {
-                address: Self::address(),
+                faculty: Self::faculty(),
                 handover_generation: signal_flow::HandoverGeneration(generation),
                 predecessor: signal_flow::Predecessor(flow_ethos::FlowId(format!(
                     "predecessor-{generation}"
@@ -286,7 +285,7 @@ mod tests {
     #[test]
     fn overflow_is_an_out_of_band_terminal_after_the_complete_fifo() {
         let observations = HandoverRetirementObservations::default();
-        let subscription = observations.attach(Fixture::address(), Vec::new());
+        let subscription = observations.attach(Fixture::faculty(), Vec::new());
         for generation in 0..=RETIREMENT_OBSERVATION_CAPACITY as i64 {
             observations.change(RetirementChange::GenerationClosed(Fixture::key(generation)));
         }
@@ -307,7 +306,7 @@ mod tests {
     #[test]
     fn disconnect_wakes_an_idle_subscription_as_incomplete() {
         let observations = HandoverRetirementObservations::default();
-        let subscription = observations.attach(Fixture::address(), Vec::new());
+        let subscription = observations.attach(Fixture::faculty(), Vec::new());
         subscription.disconnect();
         assert_eq!(
             subscription.next_response(),

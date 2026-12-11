@@ -4,7 +4,7 @@ use flow_mcp_signal::ordinary::{FromFlowId, Reply};
 use rkyv::rancor::Error;
 use serde_json::{Value, json};
 use signal::{Contracted, Handshake};
-use signal_flow::{Address, Aspect, Input, Model, Output, Reached, Sending, VisibleRefusal};
+use signal_flow::{Input, Output, Reached, Sending, VisibleRefusal, VisibleUnknown};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -97,7 +97,7 @@ fn the_same_mcp_process_follows_the_link_for_the_exact_calling_thread() {
         let datom = if index == 0 {
             "Queues"
         } else {
-            "SendSeveral.[ ToOne.{ { Mind recipient Sol } Notice.«first» } ToSeveral.{ [ { Mind absent Sol } { Mind BadTopic Sol } ] Notice.«second» } ]"
+            "SendSeveral.[ ToOne.{ { Code Recipient } Notice.«first» } ToSeveral.{ [ { Code Absent } { Code Undeclared } ] Notice.«second» } ]"
         };
         writeln!(
             input,
@@ -141,23 +141,25 @@ fn the_same_mcp_process_follows_the_link_for_the_exact_calling_thread() {
             let [Sending::ToOne(first), Sending::ToSeveral(rest)] = sends.as_slice() else {
                 panic!("MCP did not retain the written sending shapes");
             };
-            let address = |topic: &str| Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic(topic.into()),
-                model: Model::Sol,
+            let code = |domain: &str| {
+                use flow_ethos::OpenEnum;
+                flow_ethos::Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: flow_ethos::Domain::named(domain, ())
+                        .expect("a fixture domain is a variant name"),
+                }
             };
-            let target = |topic: &str| flow_ethos::Target::Addressed(address(topic));
-            assert_eq!(first.target, target("recipient"));
-            assert_eq!(rest.target_vector, [target("absent"), target("BadTopic")]);
+            assert_eq!(first.faculty, code("Recipient"));
+            assert_eq!(rest.faculty_vector, [code("Absent"), code("Undeclared")]);
             (
                 Output::SentSeveral(vec![
                     Reached::Sent(flow_ethos::RequestId("k7ph".into())),
-                    Reached::Down(address("absent")),
-                    Reached::Refused(VisibleRefusal::TopicRefused(flow_ethos::Topic(
-                        "BadTopic".into(),
-                    ))),
+                    Reached::Down(code("Absent")),
+                    Reached::Refused(VisibleRefusal::Unknown(VisibleUnknown::Faculty(code(
+                        "Undeclared",
+                    )))),
                 ]),
-                "SentSeveral.[ Sent.k7ph Down.{ Mind absent Sol } Refused.TopicRefused.BadTopic ]",
+                "SentSeveral.[ Sent.k7ph Down.{ Code Absent } Refused.Unknown.Faculty.{ Code Undeclared } ]",
             )
         };
         let body = Reply::Answered(output_value);

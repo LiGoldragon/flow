@@ -92,7 +92,7 @@ impl NexusFixture {
                 ),
                 flow_id: flow_ethos::FlowId("908786".into()),
                 message: Message::Soft(Letter {
-                    visible_sender: signal_flow::VisibleSender::Notification,
+                    message_sender: flow_ethos::MessageSender::Flow,
                     content: Content::Text(text.into()),
                 }),
             }))
@@ -353,7 +353,7 @@ fn a_stalled_prompt_left_in_the_composer_is_submitted() {
 
 fn hard_abrupt(text: &str) -> Message {
     Message::HardAbrupt(Letter {
-        visible_sender: signal_flow::VisibleSender::Notification,
+        message_sender: flow_ethos::MessageSender::Flow,
         content: Content::Text(text.into()),
     })
 }
@@ -575,7 +575,7 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
     fixture.register_under(FixtureComposer::Claude);
     use crate::message_projection::ProjectsReading as _;
     let message = Message::HardAbrupt(Letter {
-        visible_sender: signal_flow::VisibleSender::Notification,
+        message_sender: flow_ethos::MessageSender::Flow,
         content: Content::Waking(vec![
             signal_flow::QueueEntry {
                 delivery_id: flow_ethos::DeliveryId(2),
@@ -584,7 +584,7 @@ fn a_native_input_matching_a_letter_shaped_prompt_is_submitted_again_never_retra
                 delivery: flow_ethos::Delivery::Wake,
                 message: signal_flow::Message::HardAbrupt(signal_flow::Request::Order(text.into())),
             }
-            .reading(&crate::message_projection::NameDirectory(Vec::new())),
+            .reading(),
         ]),
     });
 

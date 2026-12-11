@@ -5,7 +5,6 @@ use super::waking::{
     FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, maintain_without_prompt,
     metaflow,
 };
-use crate::Dispatches;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::operation::{LaunchReservation, Operation, Outcome, Reserved_Data};
 use crate::generated::starter::CarriesFlowId;
@@ -17,16 +16,20 @@ use crate::store::down::{DownPhase, ImplicitStartAdmission, ReadsRefusedClaudePa
 use crate::store::launch_reservation_owner::TracksLaunchClaims;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
+use crate::store::successor::OwesSuccessors;
 use crate::store::{
-    LaunchOutcome, ReadsCreatedLaunchPane, ReadsLaunchAttempt, RecordsCreatedLaunchPane,
-    RecordsLaunchOutcome, RecordsNativeLaunchIntent,
+    LaunchOutcome, ReadsCreatedLaunchPane, ReadsFlowRows, ReadsLaunchAttempt,
+    RecordsCreatedLaunchPane, RecordsLaunchOutcome, RecordsNativeLaunchIntent,
 };
+use crate::waking::SleepsAndWakesSeats;
+use crate::{Dispatches, DispatchesSerially};
 use flow_ethos::{Delivery, State};
 use signal_flow::{
-    Address, DeliveryId, DeliveryState, HarnessKind, HerdrAgentName, HerdrPaneBinding, HerdrPaneId,
+    DeliveryId, DeliveryState, Faculty, HarnessKind, HerdrAgentName, HerdrPaneBinding, HerdrPaneId,
     HerdrTerminalId, HerdrWorkspaceId, Input, InstructionPrompt, LaunchAttemptReservation,
     LaunchRequest, LaunchRequestId, Message, Model, NativeLaunchIntent, Origin, Output,
-    PrivateSendResponse, Remembering, RememberingDepth, Request, SentBy,
+    PrivateSendResponse, RefreshRejection, Remembering, RememberingDepth, ReplaceRejection,
+    Request, SentBy, StartRejection,
 };
 use std::fs;
 
@@ -40,7 +43,7 @@ enum Snapshot {
 struct CrashFoundStart {
     fixture: NexusFixture,
     world: FreshWorld,
-    address: Address,
+    address: Faculty,
     request: LaunchRequestId,
     queued: DeliveryId,
     pane: HerdrPaneBinding,
@@ -51,7 +54,7 @@ impl CrashFoundStart {
         let mut fixture = NexusFixture::new();
         let world = fixture.fresh_claude_world();
         let address = address(Model::Sol);
-        maintain(&fixture, address.clone());
+        maintain(&fixture, address.clone(), Model::Sol);
         fixture
             .nexus
             .store
@@ -76,7 +79,7 @@ impl CrashFoundStart {
             .nexus
             .declared_profile(
                 LaunchRequest {
-                    address: address.clone(),
+                    faculty: address.clone(),
                     remembering: Remembering::Predecessors(RememberingDepth(0)),
                     instruction_prompt: InstructionPrompt(String::new()),
                 },
@@ -328,7 +331,7 @@ fn implicit_start_recovery_issued_spawn_cannot_retry_on_pane_absence() {
 struct TrustPromptStart {
     fixture: NexusFixture,
     world: FreshWorld,
-    address: Address,
+    address: Faculty,
     request: LaunchRequestId,
     refused: Output,
 }
@@ -371,11 +374,34 @@ impl TrustPromptStart {
     }
 
     fn new() -> Self {
-        use serde_json::json;
         let mut fixture = NexusFixture::new();
         let world = fixture.fresh_claude_world();
         let address = address(Model::Sol);
-        maintain_without_prompt(&fixture, address.clone());
+        maintain_without_prompt(&fixture, address.clone(), Model::Sol);
+        Self::install_herdr(&fixture, &world);
+        let refused = fixture.nexus.dispatch(Input::Start(address.clone()));
+        let DownPhase::Starting(request) =
+            fixture.nexus.store.down(&address).unwrap().unwrap().phase
+        else {
+            panic!("the refused Start still owns Down.Starting: {refused:?}");
+        };
+        let start = Self {
+            fixture,
+            world,
+            address,
+            request,
+            refused,
+        };
+        start.assert_fenced();
+        start
+    }
+
+    /// The fresh world's Herdr, refusing `agent start` `agent_not_ready`
+    /// while the `agent-not-ready` flag stands, and showing the refused agent
+    /// in its pane, w7:p1, until `pane-gone` makes the pane gone. Its calls
+    /// are counted from here.
+    fn install_herdr(fixture: &NexusFixture, world: &FreshWorld) {
+        use serde_json::json;
         fs::write(world.state.join("restart-world"), "").unwrap();
         let other = json!({
             "pane_id":"w5:p2", "terminal_id":"term-other", "workspace_id":"w5",
@@ -442,21 +468,6 @@ exec '{base}' "$@"
             base = base.display(),
         ));
         fs::write(world.state.join("calls"), "").unwrap();
-        let refused = fixture.nexus.dispatch(Input::Start(address.clone()));
-        let DownPhase::Starting(request) =
-            fixture.nexus.store.down(&address).unwrap().unwrap().phase
-        else {
-            panic!("the refused Start still owns Down.Starting: {refused:?}");
-        };
-        let start = Self {
-            fixture,
-            world,
-            address,
-            request,
-            refused,
-        };
-        start.assert_fenced();
-        start
     }
 
     fn assert_fenced(&self) {
@@ -488,9 +499,7 @@ exec '{base}' "$@"
         assert!(!matches!(
             self.fixture
                 .nexus
-                .dispatch(Input::Current(signal_flow::Target::Addressed(
-                    self.address.clone(),
-                ))),
+                .dispatch(Input::Current(self.address.clone())),
             Output::Current(_)
         ));
     }
@@ -512,8 +521,10 @@ fn a_refused_claude_start_whose_pane_is_gone_is_settled_by_release_permaflow() {
     use signal_flow::Current_Data;
     let start = TrustPromptStart::new();
     let state = &start.world.state;
-    // Flow's own Herdr snapshot no longer shows the pane.
+    // Flow's own Herdr snapshot no longer shows the pane, and Claude's own
+    // session registry shows no process of the session it reserved.
     fs::write(state.join("pane-gone"), "").unwrap();
+    claude_registry(&start.fixture, None);
     start.release();
     let store = &start.fixture.nexus.store;
     assert_eq!(
@@ -535,9 +546,7 @@ fn a_refused_claude_start_whose_pane_is_gone_is_settled_by_release_permaflow() {
         start
             .fixture
             .nexus
-            .dispatch(Input::Current(signal_flow::Target::Addressed(
-                start.address.clone(),
-            ))),
+            .dispatch(Input::Current(start.address.clone())),
         Output::Current(Current_Data::Down)
     );
     // A new Start launches fresh, with a new request.
@@ -589,4 +598,502 @@ fn a_refused_claude_start_whose_pane_still_shows_its_agent_keeps_the_fence() {
         "Release launches nothing: {}",
         start.world.calls()
     );
+}
+
+/// Makes Claude's own session registry readable. With `live`, it records
+/// that session as run by a live process, this test process standing in
+/// for its harness, and returns the record.
+fn claude_registry(fixture: &NexusFixture, live: Option<&str>) -> Option<std::path::PathBuf> {
+    let registry = &fixture.nexus.herdr.claude_sessions.directory;
+    assert!(registry.starts_with(fixture.directory.path()));
+    fs::create_dir_all(registry).unwrap();
+    let session = live?;
+    Some(claude_record(
+        fixture,
+        &std::process::id().to_string(),
+        session,
+    ))
+}
+
+/// Records `session` in Claude's own registry, as the record `name`, run by
+/// a live process: this test process, standing in for its harness.
+fn claude_record(fixture: &NexusFixture, name: &str, session: &str) -> std::path::PathBuf {
+    let registry = &fixture.nexus.herdr.claude_sessions.directory;
+    let pid = std::process::id();
+    let stat = fs::read_to_string("/proc/self/stat").unwrap();
+    let birth = stat
+        .rsplit_once(") ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .nth(19)
+        .unwrap()
+        .to_owned();
+    let record = registry.join(format!("{name}.json"));
+    fs::write(
+        &record,
+        serde_json::json!({"sessionId": session, "pid": pid, "procStart": birth}).to_string(),
+    )
+    .unwrap();
+    record
+}
+
+/// A harness can outlive its pane: while Claude's own registry shows a
+/// live process of the session the refused launch reserved, its pane being
+/// gone lifts no fence. Once that process is gone, Release settles it.
+#[test]
+fn a_refused_claude_start_whose_session_still_runs_keeps_the_fence_without_its_pane() {
+    let start = TrustPromptStart::new();
+    let store = &start.fixture.nexus.store;
+    fs::write(start.world.state.join("pane-gone"), "").unwrap();
+    let session = store
+        .launch_claim(&start.request)
+        .unwrap()
+        .expect("the refused launch reserved a Claude session")
+        .native_session_id;
+    let record = claude_registry(&start.fixture, Some(session.0.as_str())).unwrap();
+    start.release();
+    start.assert_fenced();
+    assert!(
+        !store
+            .completed_orphaned_claude_pane(&start.request)
+            .unwrap()
+    );
+
+    fs::remove_file(record).unwrap();
+    start.release();
+    assert!(
+        store
+            .completed_orphaned_claude_pane(&start.request)
+            .unwrap()
+    );
+    assert!(store.reservation_clear(&start.request).unwrap());
+    assert_eq!(
+        store.down(&start.address).unwrap().unwrap().phase,
+        DownPhase::Down
+    );
+}
+
+/// A Refresh of the resting Claude seat abc123 whose successor's
+/// `agent start` Herdr refused `agent_not_ready`, as at the workspace-trust
+/// prompt, while the refused pane still shows the agent.
+struct TrustPromptRefresh {
+    fixture: NexusFixture,
+    world: FreshWorld,
+    address: Faculty,
+    request: LaunchRequestId,
+}
+
+impl TrustPromptRefresh {
+    fn new() -> Self {
+        let (fixture, world) = super::refresh_and_compaction::resting_seat();
+        let address = address(Model::Sol);
+        TrustPromptStart::install_herdr(&fixture, &world);
+        let refused = fixture
+            .nexus
+            .dispatch_serially(Input::Refresh(address.clone()), Origin::Unbound);
+        assert!(
+            matches!(
+                &refused,
+                Output::RefreshRejected(RefreshRejection::SuccessorRefused(
+                    ReplaceRejection::LaunchRefused(StartRejection::HarnessSpawnRefused(_))
+                ))
+            ),
+            "{refused:?}; {}",
+            world.calls()
+        );
+        let store = &fixture.nexus.store;
+        let request = store
+            .successor_intent(&address)
+            .unwrap()
+            .expect("the refused successor stays owed")
+            .launch_request_id;
+        assert_eq!(
+            store.launch_outcome(&request.0).unwrap(),
+            Some(LaunchOutcome::ReplaceRejected(
+                ReplaceRejection::LaunchRefused(match refused {
+                    Output::RefreshRejected(RefreshRejection::SuccessorRefused(
+                        ReplaceRejection::LaunchRefused(refusal),
+                    )) => refusal,
+                    other => panic!("{other:?}"),
+                })
+            ))
+        );
+        assert_eq!(world.claude_starts(), 1, "{}", world.calls());
+        let refresh = Self {
+            fixture,
+            world,
+            address,
+            request,
+        };
+        refresh.assert_owed();
+        refresh
+    }
+
+    fn refresh(&self) -> Output {
+        self.fixture
+            .nexus
+            .dispatch_serially(Input::Refresh(self.address.clone()), Origin::Unbound)
+    }
+
+    /// The refused launch's pane custody stands, its reservation held, and
+    /// the successor is owed under it; abc123 stays Awake.
+    fn assert_owed(&self) {
+        let store = &self.fixture.nexus.store;
+        assert_eq!(
+            store
+                .successor_intent(&self.address)
+                .unwrap()
+                .map(|intent| intent.launch_request_id),
+            Some(self.request.clone())
+        );
+        let pane = store
+            .refused_claude_pane(&self.request)
+            .unwrap()
+            .expect("the refused launch keeps its pane custody");
+        assert!(!pane.orphaned.0);
+        assert!(!store.reservation_clear(&self.request).unwrap());
+        self.assert_predecessor_awake();
+    }
+
+    fn assert_predecessor_awake(&self) {
+        assert_eq!(
+            self.fixture
+                .nexus
+                .store
+                .metaflow(&self.address)
+                .unwrap()
+                .unwrap()
+                .state,
+            State::Awake(flow_ethos::FlowId(
+                super::refresh_and_compaction::RESTING_SEAT.into()
+            ))
+        );
+    }
+
+    fn workspaces(&self) -> usize {
+        self.world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("workspace create"))
+            .count()
+    }
+
+    /// Herdr's snapshots looked at so far.
+    fn looked(&self) -> usize {
+        self.world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("api snapshot"))
+            .count()
+    }
+
+    /// Claude's own registry made readable, showing abc123's session run
+    /// by a live process. Returns the session the refused launch reserved,
+    /// which no process runs.
+    fn registry_shows_predecessor(&self) -> String {
+        let store = &self.fixture.nexus.store;
+        let running = store
+            .flow_node(super::refresh_and_compaction::RESTING_SEAT)
+            .unwrap()
+            .expect("abc123 is registered")
+            .session_id;
+        claude_registry(&self.fixture, Some(running.0.as_str()));
+        store
+            .launch_claim(&self.request)
+            .unwrap()
+            .expect("the refused launch reserved a Claude session")
+            .native_session_id
+            .0
+    }
+
+    /// The cutover: the Nexus is configured to launch into the Herdr
+    /// session "default", while the refused pane stays recorded in
+    /// "fixture-session", where the fixture Herdr still shows its agent.
+    fn cut_over(&self) {
+        let pane = self
+            .fixture
+            .nexus
+            .store
+            .refused_claude_pane(&self.request)
+            .unwrap()
+            .expect("the refused launch keeps its pane custody");
+        assert_eq!(
+            pane.herdr_pane_binding.herdr_session_name.0,
+            "fixture-session"
+        );
+        self.fixture.declare_launch_session("default");
+    }
+
+    /// A Nexus start: the store reopened, interrupted launches reconciled
+    /// before anything is served, then owed successors taken up.
+    fn nexus_start(&mut self) {
+        self.fixture.restarted();
+        self.fixture.nexus.reconcile_interrupted_launches();
+        self.fixture.nexus.recover_wakes();
+    }
+
+    /// The refused launch settled and its successor retired: its pane
+    /// custody orphaned, its reservation returned, nothing owed, nothing
+    /// launched, and abc123 still Awake.
+    fn assert_retired(&self) {
+        let store = &self.fixture.nexus.store;
+        assert!(store.completed_orphaned_claude_pane(&self.request).unwrap());
+        assert!(store.reservation_clear(&self.request).unwrap());
+        assert_eq!(store.successor_intent(&self.address).unwrap(), None);
+        assert_eq!(self.world.claude_starts(), 1, "{}", self.world.calls());
+        assert_eq!(self.workspaces(), 1);
+        self.assert_predecessor_awake();
+    }
+}
+
+/// A refusal stored for a successor is never the answer to a new Refresh.
+/// While the refused pane still shows its agent, a Refresh, and the
+/// successor's take-up at a Nexus start, leave it owed and start nothing:
+/// the Refresh is answered unsettled. Once Herdr shows the pane gone and
+/// Claude's own registry no process of its session, the next Refresh
+/// retires it and launches anew, under a new request.
+#[test]
+fn a_refused_claude_refresh_is_retired_once_its_pane_and_harness_are_gone() {
+    let mut refresh = TrustPromptRefresh::new();
+    let state = refresh.world.state.clone();
+    let first = fs::read_to_string(state.join("refused-name")).unwrap();
+    let looked = |refresh: &TrustPromptRefresh| {
+        refresh
+            .world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("api snapshot"))
+            .count()
+    };
+
+    let before = looked(&refresh);
+    assert_eq!(
+        refresh.refresh(),
+        Output::RefreshRejected(RefreshRejection::SuccessorUnconfirmed)
+    );
+    assert!(
+        looked(&refresh) > before,
+        "the Refresh looked at the refused pane: {}",
+        refresh.world.calls()
+    );
+    assert_eq!(
+        refresh.world.claude_starts(),
+        1,
+        "{}",
+        refresh.world.calls()
+    );
+    assert_eq!(refresh.workspaces(), 1);
+    refresh.assert_owed();
+
+    refresh.fixture.restarted();
+    refresh.fixture.nexus.reconcile_interrupted_launches();
+    refresh.fixture.nexus.recover_wakes();
+    assert_eq!(
+        refresh.world.claude_starts(),
+        1,
+        "{}",
+        refresh.world.calls()
+    );
+    assert_eq!(refresh.workspaces(), 1);
+    refresh.assert_owed();
+
+    // Herdr shows the pane gone; Claude's registry shows abc123's session
+    // still run, and no process of the session the refused launch reserved.
+    let store = &refresh.fixture.nexus.store;
+    let running = store
+        .flow_node(super::refresh_and_compaction::RESTING_SEAT)
+        .unwrap()
+        .expect("abc123 is registered")
+        .session_id;
+    claude_registry(&refresh.fixture, Some(running.0.as_str()));
+    fs::write(state.join("pane-gone"), "").unwrap();
+    let before = store.launch_claim_requests().unwrap();
+    let third = refresh.refresh();
+    // Herdr refuses the new launch as well: that refusal is its own.
+    assert!(
+        matches!(
+            &third,
+            Output::RefreshRejected(RefreshRejection::SuccessorRefused(
+                ReplaceRejection::LaunchRefused(StartRejection::HarnessSpawnRefused(_))
+            ))
+        ),
+        "{third:?}; {}",
+        refresh.world.calls()
+    );
+    assert_eq!(
+        refresh.world.claude_starts(),
+        2,
+        "{}",
+        refresh.world.calls()
+    );
+    assert_eq!(refresh.workspaces(), 2);
+    assert!(
+        store
+            .completed_orphaned_claude_pane(&refresh.request)
+            .unwrap()
+    );
+    assert!(store.reservation_clear(&refresh.request).unwrap());
+    let minted = store
+        .launch_claim_requests()
+        .unwrap()
+        .into_iter()
+        .filter(|request| !before.contains(request))
+        .collect::<Vec<_>>();
+    assert_eq!(minted.len(), 1, "{minted:?}");
+    assert_ne!(minted[0], refresh.request);
+    assert_ne!(
+        fs::read_to_string(state.join("refused-name")).unwrap(),
+        first,
+        "the new launch is named for its new request"
+    );
+    // Its pane gone at once and no process of its session, the new refusal
+    // settles in the same Refresh: nothing is owed after it.
+    assert!(store.completed_orphaned_claude_pane(&minted[0]).unwrap());
+    assert!(store.reservation_clear(&minted[0]).unwrap());
+    assert_eq!(store.successor_intent(&refresh.address).unwrap(), None);
+    assert!(
+        matches!(
+            store.launch_outcome(&refresh.request.0).unwrap(),
+            Some(LaunchOutcome::ReplaceRejected(
+                ReplaceRejection::LaunchRefused(StartRejection::HarnessSpawnRefused(_))
+            ))
+        ),
+        "the earlier request keeps its own refusal"
+    );
+    refresh.assert_predecessor_awake();
+}
+
+/// A refused successor whose pane is recorded in a Herdr session other
+/// than the configured one is out of reach: Herdr is not read for it, and
+/// would still show its agent there. Claude's own registry showing no
+/// process of the session the refused launch reserved, the Nexus start
+/// settles the launch and retires the successor, and the next Refresh
+/// launches under a new request, in the configured session.
+#[test]
+fn a_refused_claude_refresh_out_of_reach_is_retired_at_the_nexus_start() {
+    let mut refresh = TrustPromptRefresh::new();
+    refresh.registry_shows_predecessor();
+    refresh.cut_over();
+    refresh.nexus_start();
+    refresh.assert_retired();
+
+    let store = &refresh.fixture.nexus.store;
+    let before = store.launch_claim_requests().unwrap();
+    let next = refresh.refresh();
+    // Herdr refuses the new launch as well: that refusal is its own.
+    assert!(
+        matches!(
+            &next,
+            Output::RefreshRejected(RefreshRejection::SuccessorRefused(
+                ReplaceRejection::LaunchRefused(StartRejection::HarnessSpawnRefused(_))
+            ))
+        ),
+        "{next:?}; {}",
+        refresh.world.calls()
+    );
+    assert_eq!(
+        refresh.world.claude_starts(),
+        2,
+        "{}",
+        refresh.world.calls()
+    );
+    let minted = store
+        .launch_claim_requests()
+        .unwrap()
+        .into_iter()
+        .filter(|request| !before.contains(request))
+        .collect::<Vec<_>>();
+    assert_eq!(minted.len(), 1, "{minted:?}");
+    assert_ne!(minted[0], refresh.request);
+    assert_eq!(
+        store
+            .launch_attempt(&minted[0].0)
+            .unwrap()
+            .expect("the new launch is recorded")
+            .launch_profile
+            .herdr_session_name
+            .0,
+        "default"
+    );
+    assert!(
+        matches!(
+            store.launch_outcome(&minted[0].0).unwrap(),
+            Some(LaunchOutcome::ReplaceRejected(
+                ReplaceRejection::LaunchRefused(StartRejection::HarnessSpawnRefused(_))
+            ))
+        ),
+        "the new request records its own refusal"
+    );
+    assert_ne!(
+        store
+            .successor_intent(&refresh.address)
+            .unwrap()
+            .map(|intent| intent.launch_request_id),
+        Some(refresh.request.clone()),
+        "the retired successor is not owed again"
+    );
+    refresh.assert_predecessor_awake();
+}
+
+/// Out of reach, a refused successor still waits for its harness: while
+/// Claude's own registry shows a live process of the session the refused
+/// launch reserved, the Nexus start keeps the fence and a Refresh launches
+/// nothing. Once that process is gone, the next Nexus start retires it.
+#[test]
+fn a_refused_claude_refresh_out_of_reach_whose_session_still_runs_stays_owed() {
+    let mut refresh = TrustPromptRefresh::new();
+    let reserved = refresh.registry_shows_predecessor();
+    let record = claude_record(&refresh.fixture, "reserved", &reserved);
+    refresh.cut_over();
+    refresh.nexus_start();
+    refresh.assert_owed();
+    assert!(
+        !refresh
+            .fixture
+            .nexus
+            .store
+            .completed_orphaned_claude_pane(&refresh.request)
+            .unwrap()
+    );
+    assert_eq!(
+        refresh.refresh(),
+        Output::RefreshRejected(RefreshRejection::SuccessorUnconfirmed)
+    );
+    assert_eq!(
+        refresh.world.claude_starts(),
+        1,
+        "{}",
+        refresh.world.calls()
+    );
+    assert_eq!(refresh.workspaces(), 1);
+    refresh.assert_owed();
+
+    fs::remove_file(record).unwrap();
+    refresh.nexus_start();
+    refresh.assert_retired();
+}
+
+/// A refused successor whose pane is recorded in the configured session is
+/// held to Herdr's own snapshot, as before: with no process of its reserved
+/// session in Claude's own registry, the Nexus start reads Herdr and keeps
+/// it owed while Herdr shows the pane, and retires it once Herdr shows the
+/// pane gone.
+#[test]
+fn a_refused_claude_refresh_in_the_configured_session_still_needs_its_pane_gone() {
+    let mut refresh = TrustPromptRefresh::new();
+    refresh.registry_shows_predecessor();
+    let before = refresh.looked();
+    refresh.nexus_start();
+    assert!(
+        refresh.looked() > before,
+        "the Nexus start looked at the refused pane: {}",
+        refresh.world.calls()
+    );
+    refresh.assert_owed();
+    assert_eq!(refresh.world.claude_starts(), 1);
+
+    fs::write(refresh.world.state.join("pane-gone"), "").unwrap();
+    refresh.nexus_start();
+    refresh.assert_retired();
 }

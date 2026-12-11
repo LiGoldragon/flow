@@ -30,7 +30,7 @@ pub struct Said {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Flow_Data {
-    pub address: crate::Address,
+    pub faculty: crate::Faculty,
     pub flow_id: crate::FlowId,
 }
 #[rustfmt::skip]
@@ -111,6 +111,6 @@ pub enum HeldFamily {
     QueueEvidence,
     CurrentLogicalDelivery,
     LogicalDeliveryEvent,
-    AddressHoldV3,
+    FacultyHoldV3,
     SendOutcome,
 }

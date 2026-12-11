@@ -24,7 +24,7 @@ pub(crate) enum CrashPoint {
     /// Both kinds of no-native proof and terminal result are durable, but
     /// the exact Claude reservation has not yet been returned.
     BeforeProvenReservationRelease,
-    /// K0: W1 landed; the successor holds its Address, unconfirmed.
+    /// K0: W1 landed; the successor holds its faculty, unconfirmed.
     AfterAcknowledgement,
     /// K1, K6, K8, and K10 at a later launch: W2 landed, before the
     /// settlement's first commit.
@@ -85,17 +85,17 @@ pub(crate) enum RefusedWrite {
     /// A Bind of a metaflow to a process or a launched flow, with its
     /// reassignment.
     MetaflowBind,
-    /// A repair that rebinds an Address's current flow, with its
+    /// A repair that rebinds a faculty's current flow, with its
     /// reassignment.
     CurrentFlowRebind,
     /// A Record.Asleep of an ended flow's metaflow, with its reassignment.
     MetaflowSleep,
     /// A Record.Awoken of a metaflow as a flow, with its reassignment.
     MetaflowAwaken,
-    /// The forgetting of an Address held only through an ended binding,
+    /// The forgetting of a faculty held only through an ended binding,
     /// The reap supervisor's read of the pending reaps in its next pass.
     PassRead,
-    /// The superseding read of the Address's current receiver.
+    /// The superseding read of the faculty's current receiver.
     SupersedingRead,
 }
 

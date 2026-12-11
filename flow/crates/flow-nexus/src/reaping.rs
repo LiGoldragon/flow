@@ -10,9 +10,9 @@
 //! to Herdr's close events, reads the predecessor's pane, closes it once
 //! when it is still the predecessor's, and waits for Herdr to show it
 //! gone. The third, under the gate after revalidation, closes the
-//! handover generation for the successor when the Address still receives
+//! handover generation for the successor when the Faculty still receives
 //! as it, records `Replaced` and retracts the row. No worker write is a
-//! routing write: which flow an Address receives as is written by the
+//! routing write: which flow a Faculty receives as is written by the
 //! launch's acknowledgement, confirmation, give-back and end alone.
 //!
 //! A pane is counted gone only on a positively observed absence: the
@@ -38,7 +38,7 @@
 //! pane Bare and Herdr announces no going for it.
 //!
 //! Who owes a reap is recorded on its row (`ReapResponsibility`) and
-//! follows the Address's receiving flow: the commit that ends a flow, and
+//! follows the Faculty's receiving flow: the commit that ends a flow, and
 //! the one that makes another flow the receiving one, reassigns it
 //! (store `reaps_reassigned`). A worker is armed for one identity, the
 //! row's launch and its responsibility; a reassignment cancels it
@@ -64,7 +64,7 @@ use crate::observation_lifetime::{
     CancelsObservation, ObservationCancellation, ObservationCancellationCause,
 };
 use crate::observe_agent::LocatesHerdrSession;
-use crate::store::address_hold::HoldsLaunchAddress;
+use crate::store::faculty_hold::HoldsLaunchFaculty;
 use crate::store::handover::{ClosesHandovers, HoldsHandovers, JudgesHandoverOwner};
 use crate::store::metaflow::{ReadsSuccession, SleepsMetaflows};
 use crate::store::pending_handover::RecordsPendingHandovers;
@@ -77,7 +77,7 @@ use crate::store::{
 };
 use crate::{PendingHandover, PendingReap};
 use signal_flow::{
-    Address, FlowId, FlowLifecycle, FlowNode, HandoverCloseRefusal, HandoverOwnerRefusal,
+    Faculty, FlowId, FlowLifecycle, FlowNode, HandoverCloseRefusal, HandoverOwnerRefusal,
     HerdrRoute, HerdrRouteSelection, Launched, Output, ReapStanding, Replaced,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,28 +118,28 @@ pub(crate) trait HandsOverGenerations {
     fn settle_fresh(
         &self,
         launch_request_id: &str,
-        address: &Address,
+        faculty: &Faculty,
         started: &Launched,
     ) -> Output;
-    /// The handover owed at `address` taken up at a bearing event.
-    fn retry_handover(&self, address: &Address) -> Option<Output>;
+    /// The handover owed at `faculty` taken up at a bearing event.
+    fn retry_handover(&self, faculty: &Faculty) -> Option<Output>;
     /// The handover a receiving flow is owed and no row records: the row
-    /// at the Address names another owner, no PendingHandover names the
+    /// at the Faculty names another owner, no PendingHandover names the
     /// receiving flow, and no reap carries it. The receiving flow and its
     /// launch.
-    fn derived_handover(&self, address: &Address) -> Option<(FlowId, String)>;
-    /// The flow the Address's lineage names before `flow_id`.
-    fn predecessor_before(&self, address: &Address, flow_id: &str) -> Option<String>;
+    fn derived_handover(&self, faculty: &Faculty) -> Option<(FlowId, String)>;
+    /// The flow the Faculty's lineage names before `flow_id`.
+    fn predecessor_before(&self, faculty: &Faculty, flow_id: &str) -> Option<String>;
 }
 
 /// The bearing events that take obligations up, each once.
 pub(crate) trait TakesUpObligations {
     /// The flow's rest, under the gate: each reap whose successor it is,
-    /// and the handover at its Address when it is the receiving flow.
+    /// and the handover at its Faculty when it is the receiving flow.
     fn take_up_at_rest(&self, flow_id: &str);
     /// The receiving flow's own handover write, under the gate, before the
-    /// write: the handover owed at its Address.
-    fn take_up_at_handover_write(&self, address: &Address, flow_id: &str);
+    /// write: the handover owed at its Faculty.
+    fn take_up_at_handover_write(&self, faculty: &Faculty, flow_id: &str);
     /// The Nexus start, one pass under the gate: W3 for each derived reap,
     /// C1/C2 for each receiving flow whose fresh launch has no outcome.
     fn recover_obligations(&self);
@@ -191,23 +191,21 @@ impl ReapsPredecessors for RunningNexus {
     fn owe_reap(&self, replacement: &Replacement, launched: &Launched) -> Output {
         let predecessor = replacement.predecessor.0.clone();
         let launch_request_id = replacement.launch_request_id.clone();
-        let address = self
+        let faculty = self
             .store
             .launch_attempt(&launch_request_id.0)
             .ok()
             .flatten()
-            .map(|attempt| attempt.launch_profile.address);
+            .map(|attempt| attempt.launch_profile.faculty);
         let replaced = ReplacedRecord {
             flow_id: FlowId(predecessor.clone()),
             launched_record: LaunchedRecord::from(launched),
         };
-        let Some(address) = address else {
+        let Some(faculty) = faculty else {
             // A confirmed launch always has its attempt; without it nothing
             // of the reap can be named, and it stands derived.
-            return Output::ReapPending(self.store_reap_reply(
-                &replaced,
-                None,
-                ReapStanding::Unrecorded,
+            return Output::Refused(signal_flow::Refusal::Store(
+                "a reap whose launch records no faculty".into(),
             ));
         };
         let standing = match self.store.judged_lifecycle(&predecessor) {
@@ -218,7 +216,7 @@ impl ReapsPredecessors for RunningNexus {
         let row = PendingReap {
             predecessor: Predecessor(predecessor.clone()),
             launch_request_id: launch_request_id.clone(),
-            address: address.clone(),
+            faculty: faculty.clone(),
             reap_standing: standing.clone(),
             reap_responsibility: ReapResponsibility::LaunchSuccessor,
         };
@@ -231,7 +229,7 @@ impl ReapsPredecessors for RunningNexus {
                     );
                 }
                 Output::ReapPending(signal_flow::ReapPending {
-                    address,
+                    faculty,
                     predecessor: signal_flow::Predecessor(FlowId(predecessor)),
                     launched: launched.clone(),
                     reap_standing: standing,
@@ -243,7 +241,7 @@ impl ReapsPredecessors for RunningNexus {
                     launched.flow_id.0, launch_request_id.0
                 );
                 Output::ReapPending(signal_flow::ReapPending {
-                    address,
+                    faculty,
                     predecessor: signal_flow::Predecessor(FlowId(predecessor)),
                     launched: launched.clone(),
                     reap_standing: ReapStanding::Unrecorded,
@@ -319,9 +317,9 @@ impl ReapsPredecessors for RunningNexus {
         let row = self.store.pending_reap(predecessor).ok()??;
         let replaced = self.store.reaped_record(&row).ok()??;
         let successor = replaced.launched_record.flow_id.clone();
-        // The Address's receiving flow read afresh decides the generation:
-        // the successor's only while the Address still receives as it.
-        let receiving = match self.store.receiving_flow(&row.address) {
+        // The Faculty's receiving flow read afresh decides the generation:
+        // the successor's only while the Faculty still receives as it.
+        let receiving = match self.store.receiving_flow(&row.faculty) {
             Ok(receiving) => receiving,
             Err(_) => {
                 let _ = self
@@ -333,7 +331,7 @@ impl ReapsPredecessors for RunningNexus {
         let closing = if receiving.as_ref() == Some(&successor) {
             match self
                 .store
-                .handover_closing(&row.address, predecessor, &successor.0)
+                .handover_closing(&row.faculty, predecessor, &successor.0)
             {
                 Ok(closing) => closing,
                 Err(refusal) => {
@@ -374,11 +372,11 @@ impl ReapsPredecessors for RunningNexus {
         match replaced {
             Some(replaced) => Output::ReapPending(self.store_reap_reply(
                 &replaced,
-                Some(row.address.clone()),
+                row.faculty.clone(),
                 row.reap_standing.clone(),
             )),
             None => Output::ReapPending(signal_flow::ReapPending {
-                address: row.address.clone(),
+                faculty: row.faculty.clone(),
                 predecessor: signal_flow::Predecessor(FlowId(row.predecessor.0.clone())),
                 launched: Launched {
                     flow_id: FlowId(String::new()),
@@ -402,7 +400,7 @@ trait NamesReapReply {
     fn store_reap_reply(
         &self,
         replaced: &ReplacedRecord,
-        address: Option<Address>,
+        faculty: Faculty,
         standing: ReapStanding,
     ) -> signal_flow::ReapPending;
     fn current_reap_reply(&self, predecessor: &str) -> Option<Output>;
@@ -415,16 +413,16 @@ impl NamesReapReply for RunningNexus {
     fn store_reap_reply(
         &self,
         replaced: &ReplacedRecord,
-        address: Option<Address>,
+        faculty: Faculty,
         standing: ReapStanding,
     ) -> signal_flow::ReapPending {
-        use crate::store::NamesPendingReplies;
-        let mut reply = self.store.reap_pending_reply(replaced);
-        if let Some(address) = address {
-            reply.address = address;
+        use crate::generated::starter::NamesLaunchedRoute;
+        signal_flow::ReapPending {
+            faculty,
+            predecessor: signal_flow::Predecessor(replaced.flow_id.clone()),
+            launched: self.store.launched(&replaced.launched_record),
+            reap_standing: standing,
         }
-        reply.reap_standing = standing;
-        reply
     }
 
     fn current_reap_reply(&self, predecessor: &str) -> Option<Output> {
@@ -445,34 +443,34 @@ impl HandsOverGenerations for RunningNexus {
     fn settle_fresh(
         &self,
         launch_request_id: &str,
-        address: &Address,
+        faculty: &Faculty,
         started: &Launched,
     ) -> Output {
         let launched = LaunchedRecord::from(started);
         let flow_id = started.flow_id.0.clone();
         let predecessor = self
-            .predecessor_before(address, &flow_id)
+            .predecessor_before(faculty, &flow_id)
             .unwrap_or_default();
         let owner = || {
             self.store
-                .handover_memory(address)
+                .handover_memory(faculty)
                 .ok()
                 .flatten()
                 .and_then(|row| row.flow_id_option)
                 .map(|flow| flow.0)
                 .unwrap_or_else(|| predecessor.clone())
         };
-        let refusal = match self.store.handover_closing(address, &predecessor, &flow_id) {
+        let refusal = match self.store.handover_closing(faculty, &predecessor, &flow_id) {
             Ok(closing) => match self.store.started_handed_over(
                 launch_request_id,
-                address,
+                faculty,
                 launched.clone(),
                 closing,
             ) {
                 Ok(()) => return Output::Started(started.clone()),
                 Err(error) => {
                     eprintln!(
-                        "flow-nexus: the handover at {address:?} for {flow_id} (launch {launch_request_id}) was not settled: {error}"
+                        "flow-nexus: the handover at {faculty:?} for {flow_id} (launch {launch_request_id}) was not settled: {error}"
                     );
                     HandoverCloseRefusal::PersistenceRefused
                 }
@@ -488,7 +486,7 @@ impl HandsOverGenerations for RunningNexus {
             HandoverCloseRefusal::PersistenceRefused => owner(),
         };
         let pending = PendingHandover {
-            address: address.clone(),
+            faculty: faculty.clone(),
             handover_owner: signal_flow::HandoverOwner(FlowId(owner.clone())),
             successor: signal_flow::Successor(started.flow_id.clone()),
             launch_request_id: signal_flow::LaunchRequestId(launch_request_id.into()),
@@ -496,21 +494,21 @@ impl HandsOverGenerations for RunningNexus {
         };
         if let Err(error) = self.store.handover_owed(pending, launched) {
             eprintln!(
-                "flow-nexus: the handover at {address:?} for {flow_id} (launch {launch_request_id}) is owed and unrecorded: {refusal:?}: {error}"
+                "flow-nexus: the handover at {faculty:?} for {flow_id} (launch {launch_request_id}) is owed and unrecorded: {refusal:?}: {error}"
             );
         }
         Output::HandoverPending(signal_flow::HandoverPending {
-            address: address.clone(),
+            faculty: faculty.clone(),
             handover_owner: signal_flow::HandoverOwner(FlowId(owner)),
             launched: started.clone(),
             handover_close_refusal: refusal,
         })
     }
 
-    fn retry_handover(&self, address: &Address) -> Option<Output> {
+    fn retry_handover(&self, faculty: &Faculty) -> Option<Output> {
         use crate::store::NamesPendingReplies;
-        let receiving = self.store.receiving_flow(address).ok()??;
-        let row = self.store.pending_handover(address).ok()?;
+        let receiving = self.store.receiving_flow(faculty).ok()??;
+        let row = self.store.pending_handover(faculty).ok()?;
         if let Some(row) = row.filter(|row| row.successor.0 == receiving) {
             // [PSYCHE-2]: a missing owner stands; nothing is written.
             if matches!(
@@ -520,13 +518,13 @@ impl HandsOverGenerations for RunningNexus {
                 return self.handover_reply(&row);
             }
             let predecessor = self
-                .predecessor_before(address, &receiving.0)
+                .predecessor_before(faculty, &receiving.0)
                 .unwrap_or_else(|| row.handover_owner.0.0.clone());
             match self
                 .store
-                .handover_closing(address, &predecessor, &receiving.0)
+                .handover_closing(faculty, &predecessor, &receiving.0)
             {
-                Ok(closing) => match self.store.handed_over(address, closing) {
+                Ok(closing) => match self.store.handed_over(faculty, closing) {
                     Ok(()) => {
                         return self
                             .store
@@ -539,19 +537,19 @@ impl HandsOverGenerations for RunningNexus {
                     }
                     Err(error) => {
                         eprintln!(
-                            "flow-nexus: the handover at {address:?} for {} is pending: its settlement was refused: {error}",
+                            "flow-nexus: the handover at {faculty:?} for {} is pending: its settlement was refused: {error}",
                             receiving.0
                         );
                         let _ = self
                             .store
-                            .handover_refused(address, HandoverCloseRefusal::PersistenceRefused);
+                            .handover_refused(faculty, HandoverCloseRefusal::PersistenceRefused);
                     }
                 },
                 Err(refusal) => {
-                    let _ = self.store.handover_refused(address, refusal);
+                    let _ = self.store.handover_refused(faculty, refusal);
                 }
             }
-            let row = self.store.pending_handover(address).ok()??;
+            let row = self.store.pending_handover(faculty).ok()??;
             return Some(Output::HandoverPending(
                 self.store.handover_pending_reply(&LaunchedRecord {
                     flow_id: row.successor.0.clone(),
@@ -563,10 +561,10 @@ impl HandsOverGenerations for RunningNexus {
                         .map(|node| node.session_id)
                         .unwrap_or(signal_flow::SessionId(String::new())),
                     origin: signal_flow::Origin::Unbound,
-                }),
+                })?,
             ));
         }
-        let (flow_id, launch_request_id) = self.derived_handover(address)?;
+        let (flow_id, launch_request_id) = self.derived_handover(faculty)?;
         let node = self.store.flow_node(&flow_id.0).ok()??;
         let launched = Launched {
             flow_id: node.flow_id.clone(),
@@ -574,20 +572,20 @@ impl HandsOverGenerations for RunningNexus {
             herdr_route_selection: node.herdr_route_selection.clone(),
             origin: node.origin.clone(),
         };
-        Some(self.settle_fresh(&launch_request_id, address, &launched))
+        Some(self.settle_fresh(&launch_request_id, faculty, &launched))
     }
 
-    fn derived_handover(&self, address: &Address) -> Option<(FlowId, String)> {
+    fn derived_handover(&self, faculty: &Faculty) -> Option<(FlowId, String)> {
         use crate::store::pending_handover::DerivesOwedHandover;
         self.store
-            .derived_handover(address)
+            .derived_handover(faculty)
             .ok()
             .flatten()
             .map(|(flow_id, launch_request_id, _)| (flow_id, launch_request_id))
     }
 
-    fn predecessor_before(&self, address: &Address, flow_id: &str) -> Option<String> {
-        let metaflow = self.store.metaflow(address).ok()??;
+    fn predecessor_before(&self, faculty: &Faculty, flow_id: &str) -> Option<String> {
+        let metaflow = self.store.metaflow(faculty).ok()??;
         metaflow
             .past
             .0
@@ -607,7 +605,7 @@ impl NamesHandoverReply for RunningNexus {
     fn handover_reply(&self, row: &PendingHandover) -> Option<Output> {
         let node = self.store.flow_node(&row.successor.0.0).ok()??;
         Some(Output::HandoverPending(signal_flow::HandoverPending {
-            address: row.address.clone(),
+            faculty: row.faculty.clone(),
             handover_owner: row.handover_owner.clone(),
             launched: Launched {
                 flow_id: node.flow_id,
@@ -623,15 +621,15 @@ impl NamesHandoverReply for RunningNexus {
 /// The fresh launch a receiving flow has no outcome for: a crash after its
 /// confirmation, or its C1 and C2 both refused.
 trait FindsUnsettledFreshLaunch {
-    /// The receiving flow of `address` and its fresh launch, when the
+    /// The receiving flow of `faculty` and its fresh launch, when the
     /// launch's outcome, its Replacement and the flow's hold each read
     /// absent and the flow is past Pending; None on any read refused.
-    fn unsettled_fresh_launch(&self, address: &Address) -> Option<(String, Launched)>;
+    fn unsettled_fresh_launch(&self, faculty: &Faculty) -> Option<(String, Launched)>;
 }
 
 impl FindsUnsettledFreshLaunch for RunningNexus {
-    fn unsettled_fresh_launch(&self, address: &Address) -> Option<(String, Launched)> {
-        let Ok(Some(receiving)) = self.store.receiving_flow(address) else {
+    fn unsettled_fresh_launch(&self, faculty: &Faculty) -> Option<(String, Launched)> {
+        let Ok(Some(receiving)) = self.store.receiving_flow(faculty) else {
             return None;
         };
         let Ok(Some(launch_request_id)) = self
@@ -643,7 +641,7 @@ impl FindsUnsettledFreshLaunch for RunningNexus {
         };
         if !matches!(self.store.launch_outcome(&launch_request_id), Ok(None))
             || !matches!(self.store.replacement(&launch_request_id), Ok(None))
-            || !matches!(self.store.address_hold(&receiving.0), Ok(None))
+            || !matches!(self.store.faculty_hold(&receiving.0), Ok(None))
         {
             return None;
         }
@@ -668,16 +666,16 @@ impl FindsUnsettledFreshLaunch for RunningNexus {
 /// The predecessors of the pending reaps `owner` owes, as their rows read
 /// now; empty when they cannot be read.
 trait ReadsOwedReaps {
-    fn reaps_owed_by(&self, owner: &ReapOwner, address: Option<&Address>) -> BTreeSet<String>;
+    fn reaps_owed_by(&self, owner: &ReapOwner, faculty: Option<&Faculty>) -> BTreeSet<String>;
 }
 
 impl ReadsOwedReaps for RunningNexus {
-    fn reaps_owed_by(&self, owner: &ReapOwner, address: Option<&Address>) -> BTreeSet<String> {
+    fn reaps_owed_by(&self, owner: &ReapOwner, faculty: Option<&Faculty>) -> BTreeSet<String> {
         self.store
             .pending_reaps()
             .unwrap_or_default()
             .into_iter()
-            .filter(|row| address.is_none_or(|address| &row.address == address))
+            .filter(|row| faculty.is_none_or(|faculty| &row.faculty == faculty))
             .filter(|row| matches!(self.store.reap_owner(row), Ok(Some(found)) if found == *owner))
             .map(|row| row.predecessor.0)
             .collect()
@@ -693,7 +691,7 @@ impl TakesUpObligations for RunningNexus {
         let owed = self.reaps_owed_by(&resting, None);
         // a. Its own unrecorded settlement, once: W3 for its derived reap,
         // or C1/C2 for its fresh launch with no outcome. Either carries the
-        // takeover of what its Address owes.
+        // takeover of what its Faculty owes.
         let mut settled_fresh = false;
         for derived in self.store.derived_reaps().unwrap_or_default() {
             if derived.successor.0 == flow_id {
@@ -704,11 +702,11 @@ impl TakesUpObligations for RunningNexus {
         let awake = self.store.metaflow_awake_as(flow_id).ok().flatten();
         if let Some(metaflow) = &awake
             && let Some((launch_request_id, launched)) =
-                self.unsettled_fresh_launch(&metaflow.address)
+                self.unsettled_fresh_launch(&metaflow.faculty)
             && launched.flow_id.0 == flow_id
         {
             settled_fresh = true;
-            let answer = self.settle_fresh(&launch_request_id, &metaflow.address, &launched);
+            let answer = self.settle_fresh(&launch_request_id, &metaflow.faculty, &launched);
             Self::log_obligation(flow_id, &answer);
         }
         // b. Each PendingReap this flow owes: its successor's, or one it
@@ -724,24 +722,24 @@ impl TakesUpObligations for RunningNexus {
                 Self::log_obligation(flow_id, &answer);
             }
         }
-        // c. The handover at its Address, when it is the receiving flow;
+        // c. The handover at its Faculty, when it is the receiving flow;
         // one settlement attempt per rest, so not after (a) ran one.
         if !settled_fresh
             && let Some(metaflow) = &awake
-            && let Some(answer) = self.retry_handover(&metaflow.address)
+            && let Some(answer) = self.retry_handover(&metaflow.faculty)
         {
             Self::log_obligation(flow_id, &answer);
         }
     }
 
-    fn take_up_at_handover_write(&self, address: &Address, flow_id: &str) {
+    fn take_up_at_handover_write(&self, faculty: &Faculty, flow_id: &str) {
         if !matches!(
-            self.store.receiving_flow(address),
+            self.store.receiving_flow(faculty),
             Ok(Some(receiving)) if receiving.0 == flow_id
         ) {
             return;
         }
-        if let Some(answer) = self.retry_handover(address) {
+        if let Some(answer) = self.retry_handover(faculty) {
             Self::log_obligation(flow_id, &answer);
         }
     }
@@ -763,22 +761,22 @@ impl TakesUpObligations for RunningNexus {
             crate::store::ManagesMetaflowState::list_metaflows(&*self.store).unwrap_or_default();
         for metaflow in metaflows {
             let Some((launch_request_id, launched)) =
-                self.unsettled_fresh_launch(&metaflow.address)
+                self.unsettled_fresh_launch(&metaflow.faculty)
             else {
                 continue;
             };
-            let answer = self.settle_fresh(&launch_request_id, &metaflow.address, &launched);
+            let answer = self.settle_fresh(&launch_request_id, &metaflow.faculty, &launched);
             Self::log_obligation(&launched.flow_id.0, &answer);
         }
         // The Nexus start is the bearing event of what no flow owes: each
-        // reap its Address holds is taken up once, in the store alone, with
+        // reap its Faculty holds is taken up once, in the store alone, with
         // no Herdr call. A store-only settlement (its worker's own commit
         // was refused) is settled from the closure its standing records; a
         // predecessor that could not be read is read once more. A refusal
         // is no event: nothing retries it before a later bearing event, and
         // Unknown and Missing stand unless this read changes them. A row
         // whose pane step is owed is the supervisor's first pass's.
-        for predecessor in self.reaps_owed_by(&ReapOwner::Address, None) {
+        for predecessor in self.reaps_owed_by(&ReapOwner::Faculty, None) {
             let Ok(Some(row)) = self.store.pending_reap(&predecessor) else {
                 continue;
             };
@@ -811,7 +809,7 @@ impl LogsObligation for RunningNexus {
             Output::HandoverPending(pending) => {
                 eprintln!(
                     "flow-nexus: the handover at {:?} for {flow_id} is pending: {:?}",
-                    pending.address, pending.handover_close_refusal
+                    pending.faculty, pending.handover_close_refusal
                 );
             }
             _ => {}
@@ -1088,7 +1086,7 @@ impl<'scope> PassesPaneWatches<'scope> for ReapedPaneWatches<'scope> {
         for row in rows {
             if crate::generated::overriding::HeedsOverrides::permaflow_held(
                 nexus,
-                row.address.clone(),
+                row.faculty.clone(),
             ) {
                 continue;
             }
@@ -1395,12 +1393,12 @@ impl WatchesReapedPane for RunningNexus {
                     Ok(None) => return PaneWatchEnd::Stale,
                     Err(_) => return PaneWatchEnd::Lapsed(PaneWatchLapse::StoreUnreadable),
                 };
-                let _effect = self.waking.effect(row.address.clone());
-                if self.permaflow_held(row.address.clone()) {
+                let _effect = self.waking.effect(row.faculty.clone());
+                if self.permaflow_held(row.faculty.clone()) {
                     return PaneWatchEnd::Lapsed(PaneWatchLapse::PermaflowHeld);
                 }
                 use crate::registering::ObservesForeignRegistration;
-                match self.observes_foreign_flow(&row.address, &node.flow_id) {
+                match self.observes_foreign_flow(&row.faculty, &node.flow_id) {
                     Ok(false) => {}
                     // A visitor carried from an old Nexus keeps its link to
                     // that Nexus's socket path; once the path is an alias of

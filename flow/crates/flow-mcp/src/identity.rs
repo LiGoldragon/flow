@@ -12,7 +12,7 @@ pub const FLOW_ID_VARIABLE: &str = "FLOW_ID";
 /// projection of the native thread ids it has bound, each with its FlowId.
 pub const CODEX_BINDINGS_VARIABLE: &str = "FLOW_MCP_CODEX_BINDINGS";
 
-/// A thread's FlowId, as the Flow Nexus binds it to an address. It is never
+/// A thread's FlowId, as the Flow Nexus binds it to a faculty. It is never
 /// shortened: a FlowId lengthened on a collision is sent at its full length.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlowId(pub String);

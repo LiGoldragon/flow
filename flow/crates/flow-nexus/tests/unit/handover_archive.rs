@@ -8,10 +8,12 @@ use crate::handover_archive::{
 use crate::handover_observation::{ObservesHandoverRetirement, ReadsRetirementSubscription};
 use crate::reminding::ArchivesHandoverOnTick;
 use crate::store::ManagesMetaflowState;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
+use crate::store::faculty_fixture::ReadsFixtureWord as _;
 use crate::store::handover::HoldsHandovers;
 use crate::{Connection, ServesConnection};
 use meta_signal_flow::ConfigurationChange;
-use signal_flow::{Address, Aspect, Model, Output, RetirementObservationFailure};
+use signal_flow::{Faculty, Output, RetirementObservationFailure};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
 use std::{
@@ -90,7 +92,7 @@ impl PublishesHandoverArchive for BlockingPublisher {
         self.entered.wait();
         self.proceed.wait();
         Ok(HandoverArchivePublication {
-            path: request.address.topic.0.into(),
+            path: request.faculty.fixture_word().into(),
             commit: "commit".into(),
             blob: "blob".into(),
         })
@@ -106,7 +108,7 @@ impl PublishesHandoverArchive for RecordingPublisher {
             return Err(HandoverArchiveRefusal::Git("test failure".into()));
         }
         Ok(HandoverArchivePublication {
-            path: request.address.topic.0.into(),
+            path: request.faculty.fixture_word().into(),
             commit: "test-commit".into(),
             blob: "test-blob".into(),
         })
@@ -132,11 +134,7 @@ fn run(path: &Path, args: &[&str]) {
 }
 fn request(_path: &Path) -> HandoverArchiveRequest {
     HandoverArchiveRequest {
-        address: Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Sol,
-        },
+        faculty: "coreMindSol".fixture_faculty(),
         flow_id: "abc123".into(),
         document: "handover\n".into(),
     }
@@ -147,16 +145,12 @@ fn timed_retirement_at_phase(
 ) -> (
     NexusFixture,
     tempfile::TempDir,
-    Address,
+    Faculty,
     Arc<DelayingRealGit>,
 ) {
     let fixture = NexusFixture::new();
     let archive = repo();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic(format!("{:?}Deadline", phase)),
-        model: Model::Sol,
-    };
+    let address = format!("{phase:?}DeadlineMindSol").fixture_faculty();
     fixture
         .nexus
         .store
@@ -193,7 +187,7 @@ fn inspection_phase_uses_whole_publication_budget_and_retains_generation() {
     assert!(
         !archive
             .path()
-            .join(format!("Mind/{}/Sol/before.md", address.topic.0))
+            .join(format!("Code/{}/before.md", address.fixture_word()))
             .exists()
     );
 }
@@ -202,7 +196,7 @@ fn inspection_phase_uses_whole_publication_budget_and_retains_generation() {
 fn add_phase_uses_whole_publication_budget_and_retains_generation() {
     let (_fixture, archive, address, runner) = timed_retirement_at_phase(DelayedGitPhase::Add);
     assert!(runner.deadlines.lock().unwrap().len() >= 2);
-    let relative = format!("Mind/{}/Sol/before.md", address.topic.0);
+    let relative = format!("Code/{}/before.md", address.fixture_word());
     assert!(archive.path().join(&relative).exists());
     assert_eq!(
         runout(archive.path(), &["diff", "--cached", "--name-only"]),
@@ -223,11 +217,7 @@ fn add_phase_uses_whole_publication_budget_and_retains_generation() {
 fn post_commit_timeout_reverifies_same_generation_before_removal() {
     let fixture = NexusFixture::new();
     let archive = repo();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("RealPostCommitDeadline".into()),
-        model: Model::Sol,
-    };
+    let address = "RealPostCommitDeadlineMindSol".fixture_faculty();
     fixture
         .nexus
         .store
@@ -258,7 +248,7 @@ fn post_commit_timeout_reverifies_same_generation_before_removal() {
     let retained = fixture.nexus.store.closed_handovers(&address, 0).unwrap();
     assert_eq!(retained.len(), 1);
     assert_eq!(retained[0].predecessor.0, "before");
-    let relative = format!("Mind/{}/Sol/before.md", address.topic.0);
+    let relative = format!("Code/{}/before.md", address.fixture_word());
     let commit = runout(archive.path(), &["rev-parse", "HEAD"]);
     let blob = runout(
         archive.path(),
@@ -321,11 +311,7 @@ fn post_commit_timeout_reverifies_same_generation_before_removal() {
 fn separate_session_pipe_holder_cannot_extend_the_budget_or_remove_the_generation() {
     let fixture = NexusFixture::new();
     let archive = repo();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("SeparateSessionPipes".into()),
-        model: Model::Sol,
-    };
+    let address = "SeparateSessionPipesMindSol".fixture_faculty();
     fixture
         .nexus
         .store
@@ -446,7 +432,7 @@ fn conflict_and_traversal_are_refused() {
 fn existing_read_error_is_not_absence() {
     let d = repo();
     let p = ExistingGitHandoverArchive::new(d.path());
-    let target = d.path().join("Mind/core/Sol/abc123.md");
+    let target = d.path().join("Code/CoreMindSol/abc123.md");
     fs::create_dir_all(&target).unwrap();
     assert!(matches!(
         p.publish(request(d.path())),
@@ -458,7 +444,7 @@ fn existing_read_error_is_not_absence() {
 fn symlinked_archive_parent_is_refused() {
     let d = repo();
     let outside = tempfile::tempdir().unwrap();
-    std::os::unix::fs::symlink(outside.path(), d.path().join("Mind")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), d.path().join("Code")).unwrap();
     assert_eq!(
         ExistingGitHandoverArchive::new(d.path()).publish(request(d.path())),
         Err(HandoverArchiveRefusal::InvalidPath)
@@ -468,11 +454,7 @@ fn symlinked_archive_parent_is_refused() {
 #[test]
 fn retirement_publishes_before_removal_and_retries_failures() {
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("retire".into()),
-        model: Model::Sol,
-    };
+    let address = "retireMindSol".fixture_faculty();
     fixture
         .nexus
         .store
@@ -528,11 +510,7 @@ fn retirement_publishes_before_removal_and_retries_failures() {
 #[test]
 fn retirement_scan_read_failure_is_explicitly_incomplete() {
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("retirementScanReadFailure".into()),
-        model: Model::Sol,
-    };
+    let address = "retirementScanReadFailureMindSol".fixture_faculty();
     fixture
         .nexus
         .store
@@ -575,11 +553,7 @@ fn retirement_scan_read_failure_is_explicitly_incomplete() {
 #[test]
 fn attaching_during_publication_sees_closed_then_archive_then_removed() {
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("attachDuringPublication".into()),
-        model: Model::Sol,
-    };
+    let address = "attachDuringPublicationMindSol".fixture_faculty();
     fixture
         .nexus
         .store
@@ -627,11 +601,7 @@ fn attaching_during_publication_sees_closed_then_archive_then_removed() {
 #[test]
 fn initial_snapshot_write_failure_detaches_the_ephemeral_subscription() {
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("initialWriteFailure".into()),
-        model: Model::Sol,
-    };
+    let address = "initialWriteFailureMindSol".fixture_faculty();
     let subscription = fixture
         .nexus
         .store
@@ -671,11 +641,7 @@ fn initial_snapshot_write_failure_detaches_the_ephemeral_subscription() {
 #[test]
 fn retention_boundary_and_zero_count_are_explicit() {
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("retention".into()),
-        model: Model::Sol,
-    };
+    let address = "retentionMindSol".fixture_faculty();
     fixture
         .nexus
         .store
@@ -732,11 +698,7 @@ fn retention_boundary_and_zero_count_are_explicit() {
 fn archive_tick_finds_closed_handover_without_a_metaflow_row() {
     let fixture = NexusFixture::new();
     let archive = repo();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("orphaned".into()),
-        model: Model::Sol,
-    };
+    let address = "orphanedMindSol".fixture_faculty();
     fixture
         .nexus
         .store
@@ -749,7 +711,7 @@ fn archive_tick_finds_closed_handover_without_a_metaflow_row() {
             .list_metaflows()
             .unwrap()
             .iter()
-            .all(|row| row.address != address)
+            .all(|row| row.faculty != address)
     );
     fixture
         .nexus
@@ -771,7 +733,7 @@ fn archive_tick_finds_closed_handover_without_a_metaflow_row() {
     assert!(
         archive
             .path()
-            .join("Mind/orphaned/Sol/predecessor.md")
+            .join("Code/OrphanedMindSol/predecessor.md")
             .exists()
     );
     assert!(

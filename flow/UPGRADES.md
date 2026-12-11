@@ -1,3 +1,74 @@
+# Flow 0.98.0: a flow is named by its faculty; request tracking is gone
+
+A flow is reached by its faculty name, `{ Role Domain }`, alone. The
+three-field address `{ Aspect Topic Model }` and `Target` leave the contracts
+(signal-flow 0.92.0, meta-signal-flow 0.142.0, flow-ethos 0.61.0,
+flow-mcp-signal 0.8.0), the daemon, its Matrix and the clients: `flow`,
+`flow-meta`, `flow-hook` and `flow-mcp` read and write the faculty alone, and
+the three-field form is refused. A faculty's model is its directory entry's,
+set by its declaration or by `NextModel`. Send, Interrupt, SendSeveral,
+Current, Rename, NextModel and NextCodexServer resolve a name the faculty has
+had; every other input takes the faculty as written, and a faculty with no
+declaration is answered as each input's unknown, so it is no longer started,
+bound or adopted. The startup header writes `Metaflow: { Role Domain }`, a
+pane's title is the bare faculty, a handover archive is kept at
+`Role/Domain/<flow>.md`, and Curriculum is sent `CallerFaculty`
+(signal-curriculum-nexus 0.3.4). The Nexus configuration's `MetaAspects` is
+`MetaFaculties`.
+
+Readdress is gone. Rename, or an Amend of a permaflow's name, rekeys every row
+under the new name in one commit, `MetaFaculties` and the delivery
+configuration among them, keeps the old name in the directory's Former, and
+moves the Nexus's pending rests and recipient retries. It is refused
+`FacultyActing` while an effect (a launch, restart, refresh or deferred wake)
+is under way at either name. The presentation prompt goes to the faculties a
+new meta setting, `PresentationFaculties`, names, empty by default; it went
+only to `{ Psyche core Fable }`, which no permaflow held. The reply redirect
+from that address to the book is removed with it.
+
+No earlier contract is retained: the Nexus greets signal-flow 0.92.0 and
+meta-signal-flow 0.142.0 alone, direct or tagged, and every frozen contract
+crate, entrance and client reader of 0.79 to 0.97 is removed. A thread whose
+hook, CLI or flow-mcp is older is refused at its greeting until it is
+Restarted onto the new clients.
+
+Request tracking leaves the Nexus. A request is a message, and its kind is a
+label: a Task is `Task.String`, with no minutes; there is no open set, no
+closed record, no wrong-kind refusal, no task reminder, no carry of open
+requests into a successor's first prompt, and no `Cancel`, `CloseRequest`,
+`Answer` or `Silence`. A Result or Done reaches its asker through the
+request id's binding alone, and one whose asker is no faculty is refused
+`Unresolved`. `Remind` stays, a flow's own timer. A Task's prompt reads
+`Task:` and its words.
+
+The Matrix format changes. A Matrix a 0.97 Nexus last wrote is upgraded on
+open, in one atomic commit with the new stamp: the families keyed or holding
+an address are rewritten under the faculty the directory names for it (rows
+naming an address no faculty holds are dropped and logged), the request ids
+lose their state, a stored Task loses its minutes, and the families of
+request tracking (reminders, kept answers, closed requests, the default
+minutes and the task reminder text) are emptied. Any other format is refused
+`OtherMatrixFormat`; the upgrades from formats before 0.97 are removed. On a
+copy of the live 0.97.1 Matrix it carried 22462 rows, dropped 41 and emptied
+178.
+
+A Claude start that Herdr refuses after its pane exists no longer leaves a
+successor that can never be retired: once Herdr's snapshot shows its pane
+gone and no process holds the session reserved for it, its custody is proven
+clear, the successor's retirement accepts that proof, and the next Refresh
+or Renew launches under a new request id. Until then a Refresh is answered
+`SuccessorUnconfirmed` and runs no new start; a refusal stored for an earlier
+request is never the answer to a new Refresh.
+
+Before every start of a harness whose workspace trust is declared (a new meta
+setting, `WorkspaceTrust`, in a family of its own, empty by default), the
+Nexus writes the declared value at the declared key of the declared file for
+the launch's trust root, by read, merge and atomic rename, keeping every other
+key, and reads it back; a start whose key does not read back is refused
+`WorkspaceUntrusted` and never meets the harness's trust question. A Restart
+checks it before it closes anything. For Claude:
+`Configure.WorkspaceTrust.{ Claude UnderHome.«.claude.json» [ Key.«projects» TrustRoot Key.«hasTrustDialogAccepted» ] «true» RepositoryMainCheckout }`.
+
 # Flow 0.97.4: Current takes a faculty's name
 
 `Current` names its flow as `Send` does, by a faculty's name or by an Address

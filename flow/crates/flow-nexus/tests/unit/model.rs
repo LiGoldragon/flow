@@ -1,10 +1,11 @@
-//! A seat runs the native model configured for its Address's Model,
+//! A seat runs the native model configured for its faculty's Model,
 //! named exactly. A Start or a Replace naming any other model is refused
 //! before the Nexus writes, claims, composes or opens anything.
 
 use super::NexusFixture;
 use crate::store::ManagesMetaflowState as _;
-use signal_flow::{Address, Aspect, LaunchProfile, Model};
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
+use signal_flow::{LaunchProfile, Model};
 
 /// Declares the Models family whole: one native model per Model.
 pub(super) fn configure(fixture: &NexusFixture, models: &[(Model, &str)]) {
@@ -25,19 +26,17 @@ pub(super) fn configure(fixture: &NexusFixture, models: &[(Model, &str)]) {
 
 /// A fresh launch of one seat, naming one model.
 pub(super) fn seat(
-    aspect: Aspect,
+    aspect: &str,
     model: Model,
     native: &str,
     launch_request_id: &str,
 ) -> LaunchProfile {
     LaunchProfile {
         launch_request_id: signal_flow::LaunchRequestId(launch_request_id.into()),
-        address: Address {
-            aspect,
-            // A topic is camelCase: the request id with its hyphens taken out.
-            topic: flow_ethos::Topic(launch_request_id.replace('-', "")),
-            model,
-        },
+        // The fixture name of the seat: the request id with its hyphens
+        // taken out, then the aspect and the model it stands for.
+        faculty: format!("{}{aspect}{model:?}", launch_request_id.replace('-', ""))
+            .fixture_faculty(),
         model_name: flow_ethos::ModelName(native.into()),
         flow_id_option: None,
         remembering: signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0)),

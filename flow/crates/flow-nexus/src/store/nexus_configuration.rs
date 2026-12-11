@@ -8,7 +8,7 @@ use sema_engine::{
 };
 
 pub(super) const META_NEXUS_CONFIGURATION_FAMILY: &str = "flow-nexus-meta-nexus-configuration";
-pub(super) const META_NEXUS_CONFIGURATION_SCHEMA: &str = "flow-nexus-meta-nexus-configuration-v6";
+pub(super) const META_NEXUS_CONFIGURATION_SCHEMA: &str = "flow-nexus-meta-nexus-configuration-v7";
 
 impl EngineRecord for StoredMetaNexusConfiguration {
     fn record_key(&self) -> RecordKey {
@@ -18,7 +18,7 @@ impl EngineRecord for StoredMetaNexusConfiguration {
 
 impl MemoryDefinition for StoredMetaNexusConfiguration {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(6)
+        MemoryVersion::new(7)
     }
 
     fn schema_hash() -> SchemaHash {

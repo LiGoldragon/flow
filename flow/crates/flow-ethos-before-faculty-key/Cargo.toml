@@ -1,0 +1,38 @@
+[package]
+name = "flow-ethos-before-faculty-key"
+version = "0.60.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+build = "build.rs"
+
+# Flow 0.97.4's flow-ethos (1818c397), frozen for the Matrix upgrade of 0.98:
+# the three-field Address `{ Aspect Topic Model }` as 0.97 stored it, under the
+# frozen signal-flow-before-faculty-key and meta-signal-flow-before-faculty-key.
+# The library target keeps the name flow_ethos, so their generated
+# `flow_ethos::` paths hold unchanged.
+[lib]
+name = "flow_ethos"
+path = "src/lib.rs"
+
+[features]
+default = []
+datom = ["dep:protos"]
+
+[dependencies]
+datom-codec.workspace = true
+# Cargo tells a git source by its rev string: protos, datom-codec and
+# ethos-zero are pinned by the strings their other consumers write, so one
+# source of each stands in the graph.
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+
+[build-dependencies]
+ethos-zero.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+unused = { level = "warn", priority = -1 }
+dead_code = "warn"

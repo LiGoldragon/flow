@@ -20,7 +20,7 @@
 //! keeps whole in `ContextRefusal::ComposerRejected`, but for a remembered
 //! flow's records missing, `RecordMissing`. Its answer names no
 //! metaflow, so the metaflow check is Flow's own: the request carries the
-//! launch's Address, and the composed launch keeps it with the identities
+//! launch's faculty, and the composed launch keeps it with the identities
 //! asked for it.
 
 use crate::generated::emission::{CurriculumExchange, Emittable};
@@ -29,13 +29,13 @@ pub use crate::generated::starter::{
     OpensCurriculumComposer, ParsesCurriculumIdentity, ProvenanceListing, ReadsVerifiedContext,
     RendersCurriculumIdentity, SelectsStartup, StartupComposing, Textual, VerifiesContext,
 };
-use crate::model::RunsModel;
+use flow_ethos::OpenEnum;
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
-    CallerMetaflow, ContextProvenance, Input as CurriculumQuery, Output as CurriculumOutcome,
-    StartupComposition, StartupPlacement, StartupSelection, Target,
+    CallerFaculty, ContextProvenance, FacultyDomain, FacultyRole, Input as CurriculumQuery,
+    Output as CurriculumOutcome, StartupComposition, StartupPlacement, StartupSelection, Target,
 };
-use signal_flow::{Address, Aspect, ContextRefusal, HarnessKind};
+use signal_flow::{ContextRefusal, Faculty, HarnessKind};
 use std::path::PathBuf;
 
 /// The Curriculum Nexus, asked over its Unix socket: one big-endian u32
@@ -153,6 +153,7 @@ impl ParsesCurriculumIdentity for str {
             "raw" => ModuleKind::Raw,
             "notion" => ModuleKind::Notion,
             "state" => ModuleKind::State,
+            "rationale" => ModuleKind::Rationale,
             _ => return None,
         };
         if subject.is_empty()
@@ -207,6 +208,7 @@ impl RendersCurriculumIdentity for signal_curriculum_nexus::ModuleIdentity {
             ModuleKind::Raw => "raw",
             ModuleKind::Notion => "notion",
             ModuleKind::State => "state",
+            ModuleKind::Rationale => "rationale",
         };
         let version = match &self.versions {
             Versions::Single(version) => version.0.to_string(),
@@ -305,15 +307,9 @@ impl SelectsStartup for ContextRequest {
                 .ok_or_else(|| ContextRefusal::ModuleMissing(Some(identity.clone())))
         };
         Ok(StartupSelection {
-            caller_metaflow: CallerMetaflow {
-                first_string: match self.address.aspect {
-                    Aspect::Psyche => "Psyche",
-                    Aspect::Mind => "Mind",
-                    Aspect::Field => "Field",
-                }
-                .into(),
-                second_string: self.address.topic.clone().0,
-                third_string: self.address.model.name().into(),
+            caller_faculty: CallerFaculty {
+                faculty_role: FacultyRole(self.faculty.role.variant_name().into()),
+                faculty_domain: FacultyDomain(self.faculty.domain.variant_name().into()),
             },
             target: match self.harness_kind {
                 HarnessKind::Claude => Target::Claude,
@@ -385,7 +381,7 @@ impl ComposesFlowContext for CurriculumComposer {
 /// any text but the composer's verified answer out of a prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedContext {
-    address: Address,
+    faculty: Faculty,
     system_text: String,
     user_segments: Vec<String>,
     records_text: String,
@@ -524,7 +520,7 @@ impl VerifiesContext for VerifiedContext {
             .rendered_segments(&user_rows)
             .ok_or(ContextRefusal::PayloadMismatch)?;
         Ok(Self {
-            address: request.address.clone(),
+            faculty: request.faculty.clone(),
             system_text: composition.system_text.0,
             user_segments,
             records_text: composition.records_text.0,
@@ -532,14 +528,14 @@ impl VerifiesContext for VerifiedContext {
     }
 }
 
-/// What a verified context holds: the Address it was composed for, the
+/// What a verified context holds: the faculty it was composed for, the
 /// system text, and the USER text cut where each module begins, the first
 /// segment holding the opening lines with the first module. The segments'
 /// concatenation is the USER text exactly; there are none when no module is
 /// USER placed.
 impl ReadsVerifiedContext for VerifiedContext {
-    fn address(&self) -> Address {
-        self.address.clone()
+    fn faculty(&self) -> Faculty {
+        self.faculty.clone()
     }
 
     fn system_text(&self) -> String {
@@ -690,7 +686,8 @@ mod tests {
         ParsesCurriculumIdentity, ReadsVerifiedContext, RendersCurriculumIdentity, SelectsStartup,
         VerifiedContext, VerifiesContext,
     };
-    use signal_flow::{Address, Aspect, ContextRefusal, HarnessKind, Model};
+    use flow_ethos::{Domain, Role};
+    use signal_flow::{ContextRefusal, Faculty, HarnessKind};
 
     /// Records Flow did not ask for, or whose payload digest differs, are
     /// refused.
@@ -739,10 +736,9 @@ mod tests {
 
     fn request() -> ContextRequest {
         ContextRequest {
-            address: Address {
-                aspect: Aspect::Field,
-                topic: flow_ethos::Topic("flow".into()),
-                model: Model::Sol,
+            faculty: Faculty {
+                role: Role::Code,
+                domain: Domain::System,
             },
             harness_kind: HarnessKind::Claude,
             system_modules: signal_flow::SystemModules(vec![
@@ -782,7 +778,7 @@ mod tests {
         assert!(verified.user_segments()[0].starts_with(CONTEXT_OPENING));
         assert!(verified.user_segments()[1].starts_with("\n<!-- module: knowledge:flow:0 -->\n"));
         assert!(verified.system_text().contains("Spirit body."));
-        assert_eq!(verified.address(), request.address);
+        assert_eq!(verified.faculty(), request.faculty);
     }
 
     #[test]
@@ -850,6 +846,7 @@ mod tests {
             "raw",
             "notion",
             "state",
+            "rationale",
         ] {
             for subject in ["core", "psyche-core-tertiary", "book-page2-description"] {
                 for version in ["0", "1", "0-1", "1-9", "9223372036854775807"] {

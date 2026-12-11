@@ -17,10 +17,6 @@ pub enum SendKind {
     Notice,
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct Target(pub signal_flow::Address);
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Body(pub alloc::string::String);
@@ -35,7 +31,7 @@ pub enum SendWay {
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct SendArguments {
-    pub target: Target,
+    pub faculty: signal_flow::Faculty,
     pub send_way: SendWay,
     pub send_kind: SendKind,
     pub body: Body,
@@ -83,13 +79,6 @@ pub struct ContentSha256(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub struct WrongAnswer_Data {
-    pub request_id: signal_flow::RequestId,
-    pub request_kind: signal_flow::RequestKind,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum SendRefusal {
     UnknownTool,
     Malformed,
@@ -97,22 +86,20 @@ pub enum SendRefusal {
     FlowEnded,
     NotAwake,
     KeyReused,
-    UnknownRecipient(Target),
+    UnknownRecipient(signal_flow::Faculty),
     Held,
     Oversized(signal_flow::SendPayloadSize),
     Store,
-    TopicRefused(signal_flow::Topic),
     Unresolved,
     RequestIdSpaceFull,
     RequestIdDrawsCollided,
-    WrongAnswer(WrongAnswer_Data),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Accepted_Data {
     pub sent_by: signal_flow::SentBy,
-    pub target: Target,
+    pub faculty: signal_flow::Faculty,
     pub send_acceptance: signal_flow::SendAcceptance,
 }
 #[rustfmt::skip]
@@ -120,14 +107,14 @@ pub struct Accepted_Data {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct LegacyUnknown_Data {
     pub sent_by: signal_flow::SentBy,
-    pub target: Target,
+    pub faculty: signal_flow::Faculty,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct Archived_Data {
     pub sent_by: signal_flow::SentBy,
-    pub target: Target,
+    pub faculty: signal_flow::Faculty,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -145,7 +132,7 @@ pub enum SendOutcome {
     Archived(Archived_Data),
     Refused(SendRefusal),
     Kept(Kept_Data),
-    Down(Target),
+    Down(signal_flow::Faculty),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

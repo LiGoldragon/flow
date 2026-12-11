@@ -1,8 +1,8 @@
-//! Revocable authority for an address's launch/restart/refresh. Dispatch
+//! Revocable authority for a faculty's launch/restart/refresh. Dispatch
 //! serializes admission; this gate serializes bounded writes or submission,
 //! never a harness reply. A nested start cannot take a fresh authority.
 
-use signal_flow::Address;
+use signal_flow::Faculty;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{
@@ -12,16 +12,16 @@ use std::sync::{
 
 #[derive(Default)]
 pub(crate) struct EffectEpochs {
-    address_epochs: Arc<Mutex<Epochs>>,
+    faculty_epochs: Arc<Mutex<Epochs>>,
     configuration: Mutex<()>,
 }
 
-type Epochs = HashMap<Address, Weak<AtomicBool>>;
+type Epochs = HashMap<Faculty, Weak<AtomicBool>>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct EffectAuthority {
     epochs: Arc<Mutex<Epochs>>,
-    address: Address,
+    faculty: Faculty,
     revoked: Arc<AtomicBool>,
 }
 
@@ -40,27 +40,27 @@ impl Drop for EffectScope {
 pub(crate) trait OrdersAssignmentEffects {
     /// Serialize changes to the configuration used to derive an assignment.
     fn configuring(&self) -> std::sync::MutexGuard<'_, ()>;
-    fn enter(&self, address: &Address) -> EffectScope;
+    fn enter(&self, faculty: &Faculty) -> EffectScope;
     /// Hold the effect admission gate only across a local store change.
     /// A live epoch, or a competing step holding the gate, gives no fence.
-    fn when_unassigned<T>(&self, address: &Address, commit: impl FnOnce() -> T) -> Option<T>;
+    fn when_unassigned<T>(&self, faculty: &Faculty, commit: impl FnOnce() -> T) -> Option<T>;
     fn assign<E>(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         commit: impl FnOnce() -> Result<meta_signal_flow::ForceAssigned_Data, E>,
     ) -> Result<meta_signal_flow::ForceAssigned_Data, E>;
     /// Holds the epoch gate across `work`, which revokes the epoch of the
-    /// Address a permaflow leaves once its move has committed.
+    /// name a faculty leaves once its Rename has committed.
     fn fencing<T>(&self, work: impl FnOnce(&mut EpochFence<'_>) -> T) -> T;
 }
 
-/// The epoch gate, held while a permaflow moves to another Address.
+/// The epoch gate, held while a faculty takes another name.
 pub(crate) struct EpochFence<'a>(std::sync::MutexGuard<'a, Epochs>);
 
 impl EpochFence<'_> {
-    /// Revokes the authority of `address`: no later submission passes it.
-    pub(crate) fn revoke(&mut self, address: &Address) {
-        if let Some(epoch) = self.0.remove(address).and_then(|epoch| epoch.upgrade()) {
+    /// Revokes the authority of `faculty`: no later submission passes it.
+    pub(crate) fn revoke(&mut self, faculty: &Faculty) {
+        if let Some(epoch) = self.0.remove(faculty).and_then(|epoch| epoch.upgrade()) {
             epoch.store(true, Ordering::Release);
         }
     }
@@ -74,38 +74,38 @@ impl OrdersAssignmentEffects for EffectEpochs {
         self.configuration.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn enter(&self, address: &Address) -> EffectScope {
+    fn enter(&self, faculty: &Faculty) -> EffectScope {
         let inherited = EffectAuthority::current().filter(|current| {
-            current.address == *address && Arc::ptr_eq(&self.address_epochs, &current.epochs)
+            current.faculty == *faculty && Arc::ptr_eq(&self.faculty_epochs, &current.epochs)
         });
         inherited
             .unwrap_or_else(|| {
                 let mut epochs = self
-                    .address_epochs
+                    .faculty_epochs
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
                 epochs.retain(|_, epoch| epoch.strong_count() != 0);
                 let revoked = epochs
-                    .get(address)
+                    .get(faculty)
                     .and_then(Weak::upgrade)
                     .unwrap_or_else(|| {
                         let epoch = Arc::new(AtomicBool::new(false));
-                        epochs.insert(address.clone(), Arc::downgrade(&epoch));
+                        epochs.insert(faculty.clone(), Arc::downgrade(&epoch));
                         epoch
                     });
                 EffectAuthority {
-                    epochs: Arc::clone(&self.address_epochs),
-                    address: address.clone(),
+                    epochs: Arc::clone(&self.faculty_epochs),
+                    faculty: faculty.clone(),
                     revoked,
                 }
             })
             .enter()
     }
 
-    fn when_unassigned<T>(&self, address: &Address, commit: impl FnOnce() -> T) -> Option<T> {
-        let epochs = self.address_epochs.try_lock().ok()?;
+    fn when_unassigned<T>(&self, faculty: &Faculty, commit: impl FnOnce() -> T) -> Option<T> {
+        let epochs = self.faculty_epochs.try_lock().ok()?;
         if epochs
-            .get(address)
+            .get(faculty)
             .is_some_and(|epoch| epoch.strong_count() != 0)
         {
             return None;
@@ -117,15 +117,15 @@ impl OrdersAssignmentEffects for EffectEpochs {
     /// On failure the old authority still holds.
     fn assign<E>(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         commit: impl FnOnce() -> Result<meta_signal_flow::ForceAssigned_Data, E>,
     ) -> Result<meta_signal_flow::ForceAssigned_Data, E> {
         let mut epochs = self
-            .address_epochs
+            .faculty_epochs
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let assigned = commit()?;
-        for affected in std::iter::once(address).chain(&assigned.vacated.0) {
+        for affected in std::iter::once(faculty).chain(&assigned.vacated.0) {
             if let Some(epoch) = epochs.remove(affected).and_then(|epoch| epoch.upgrade()) {
                 epoch.store(true, Ordering::Release);
             }
@@ -135,7 +135,7 @@ impl OrdersAssignmentEffects for EffectEpochs {
 
     fn fencing<T>(&self, work: impl FnOnce(&mut EpochFence<'_>) -> T) -> T {
         let mut fence = EpochFence(
-            self.address_epochs
+            self.faculty_epochs
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()),
         );
@@ -187,19 +187,19 @@ impl ClosesRevokedSpare for crate::RunningNexus {
     }
 }
 
-pub(crate) trait StewardsAddressAuthority: Sized {
+pub(crate) trait StewardsFacultyAuthority: Sized {
     fn current() -> Option<Self>;
     fn enter(self) -> EffectScope;
     fn detached() -> EffectScope;
     fn is_revoked(&self) -> bool;
     fn revoked() -> bool;
-    fn owns(address: &Address) -> bool;
+    fn owns(faculty: &Faculty) -> bool;
     fn while_current<T>(work: impl FnOnce() -> T) -> Option<T>;
     fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child>;
     fn admit() -> bool;
 }
 
-impl StewardsAddressAuthority for EffectAuthority {
+impl StewardsFacultyAuthority for EffectAuthority {
     fn current() -> Option<Self> {
         ACTIVE.with(|active| active.borrow().clone())
     }
@@ -222,8 +222,8 @@ impl StewardsAddressAuthority for EffectAuthority {
         Self::current().is_some_and(|scope| scope.is_revoked())
     }
 
-    fn owns(address: &Address) -> bool {
-        Self::current().is_some_and(|scope| scope.address == *address && !scope.is_revoked())
+    fn owns(faculty: &Faculty) -> bool {
+        Self::current().is_some_and(|scope| scope.faculty == *faculty && !scope.is_revoked())
     }
 
     fn while_current<T>(work: impl FnOnce() -> T) -> Option<T> {
@@ -236,7 +236,7 @@ impl StewardsAddressAuthority for EffectAuthority {
 
     fn spawn(command: &mut std::process::Command) -> std::io::Result<std::process::Child> {
         Self::while_current(|| command.spawn())
-            .unwrap_or_else(|| Err(std::io::Error::other("address authority superseded")))
+            .unwrap_or_else(|| Err(std::io::Error::other("faculty authority superseded")))
     }
 
     /// Admit a write to the app-server at the request boundary. The

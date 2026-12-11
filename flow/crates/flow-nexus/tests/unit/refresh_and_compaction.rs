@@ -15,7 +15,7 @@ use crate::store::compaction::{Investigation, RecordsCompactions};
 use crate::store::context::{
     JudgesThreshold, NamesFlowModel, RecordsContextSize, ThresholdStanding,
 };
-use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
+use crate::store::faculty_fixture::{NamesFixtureFaculty, ReadsFixtureWord, RegistersFixtureNames};
 use crate::store::handover::HoldsHandovers;
 use crate::store::handover_configuration::ReadsHandoverConfiguration;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
@@ -28,19 +28,85 @@ use meta_signal_flow::{
     ConfigurationChange, ConfigureMetaflow, ConfigureModel, ConfigureThreshold, Continuity,
 };
 use signal_flow::{
-    Address, Aspect, CallerIdentity, FlowLifecycle, Message, Model, Request, Section, SentBy,
+    CallerIdentity, Faculty, FlowLifecycle, Message, Model, Request, Section, SentBy,
 };
 use std::fs;
 use std::io::Write;
 
 const CLAUDE_MODEL: &str = "claude-opus-5-5";
 
-fn seat_address() -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Sol,
-    }
+fn seat_address() -> Faculty {
+    "flowMindSol".fixture_faculty()
+}
+
+/// The handover the resting seat's flow abc123 leaves.
+const RESTING_HANDOVER: &str = "# Handover\n\nThe build-base move is half done.";
+
+/// The Maintained Mind flow Secondary, Awake as the Claude flow abc123,
+/// resting, with its handover left, ready to be refreshed in the fresh
+/// world.
+pub(super) const RESTING_SEAT: &str = "abc123";
+
+pub(super) fn resting_seat() -> (NexusFixture, super::waking::FreshWorld) {
+    use super::waking::{
+        WakesFreshClaude, address, launched_claude_ended_by, maintain, metaflow, rested_at_stop,
+    };
+    use crate::store::RecordsLaunchOutcome as _;
+    let mut fixture = NexusFixture::new();
+    let seat = launched_claude_ended_by(&fixture, |_| true);
+    rested_at_stop(&fixture, RESTING_SEAT);
+    let directory = fixture.directory.path().join("flows").join(RESTING_SEAT);
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("handover.md"), RESTING_HANDOVER).unwrap();
+    let world = fixture.fresh_claude_world();
+    fixture
+        .nexus
+        .store
+        .record_launch_outcome(
+            &seat.profile.launch_request_id.0,
+            crate::store::LaunchOutcome::Started(crate::LaunchedRecord {
+                flow_id: flow_ethos::FlowId(RESTING_SEAT.into()),
+                session_id: signal_flow::SessionId(seat.session.clone()),
+                origin: signal_flow::Origin::Unbound,
+            }),
+        )
+        .unwrap();
+    // Herdr shows abc123's agent in its pane, w1:p3, until it is closed.
+    fs::write(world.state.join("restart-world"), "").unwrap();
+    fs::write(world.state.join("old-pane"), "w1:p3").unwrap();
+    fs::write(
+        world.state.join("old-agent"),
+        serde_json::json!({
+            "name": seat.profile.launch_request_id.0,
+            "agent": "claude",
+            "agent_status": "idle",
+            "workspace_id": "w1",
+            "tab_id": "w1:t1",
+            "pane_id": "w1:p3",
+            "terminal_id": "term-old",
+            "interactive_ready": true,
+            "agent_session": {
+                "source": "herdr:claude", "agent": "claude",
+                "kind": "id", "value": seat.session,
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    maintain(&fixture, address(Model::Sol), Model::Sol);
+    fixture.nexus.store.seed_metaflow(metaflow(
+        Model::Sol,
+        State::Awake(flow_ethos::FlowId(RESTING_SEAT.into())),
+        vec![],
+        vec![],
+    ));
+    fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
+        faculty: "corePsycheOpus".fixture_faculty(),
+        state: State::Asleep,
+        past: flow_ethos::Past(vec![]),
+        queue: flow_ethos::Queue(vec![]),
+    });
+    (fixture, world)
 }
 
 /// The Claude seat runs `CLAUDE_MODEL`, whose refresh threshold is
@@ -74,7 +140,7 @@ pub(super) fn seat_refreshing_at(fixture: &NexusFixture, refresh: i64) {
 pub(super) fn seat_warned_at(fixture: &NexusFixture, refresh: i64, words: &str) {
     fixture.nexus.store.seed_role(CallerIdentity {
         flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-        aspect: Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName(CLAUDE_MODEL.into()),
     });
     fixture
@@ -105,7 +171,7 @@ pub(super) fn seat_metaflow(fixture: &NexusFixture, queue: Vec<Request>) {
 
 fn seat_metaflow_with(queue: Vec<Request>) -> Metaflow {
     Metaflow {
-        address: seat_address(),
+        faculty: seat_address(),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(
@@ -155,11 +221,11 @@ pub(super) fn declare_seat(
     system_modules: Vec<String>,
 ) {
     let declarations = vec![ConfigureMetaflow {
-        faculty: seat_address().fixture_faculty(),
+        faculty: seat_address(),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
-        address: seat_address(),
         system_modules: signal_flow::SystemModules(
             system_modules
                 .into_iter()
@@ -201,7 +267,7 @@ pub(super) fn declare_seat(
 /// refresh's Replace resumes it and finds it confirmed.
 pub(super) fn staged_refresh_successor(fixture: &NexusFixture) -> StagedLaunch {
     let mut successor = fixture.staged_launch(SUCCESSOR_REQUEST, Some(CLAUDE_SEAT));
-    successor.profile.address = seat_address();
+    successor.profile.faculty = seat_address();
     successor.profile.model_name = flow_ethos::ModelName("fixture-model".into());
     // staged_launch already declares fixture-session and binds this launch
     // to that named test route; do not substitute Herdr's unnamed profile.
@@ -230,7 +296,7 @@ pub(super) fn owe_staged_successor(fixture: &NexusFixture) {
         .nexus
         .store
         .owe_successor(SuccessorIntent {
-            address: seat_address(),
+            faculty: seat_address(),
             predecessor: crate::generated::memory::Predecessor(CLAUDE_SEAT.into()),
             succession_cause: SuccessionCause::Refresh,
             launch_request_id: signal_flow::LaunchRequestId(SUCCESSOR_REQUEST.into()),
@@ -276,8 +342,8 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
     use crate::generated::send_tool::{Arguments, HandlesSendCall, SendOutcome};
     use crate::sending::{LaunchesDeclared, SendsRequests};
     use crate::store::ReadsLaunchAttempt;
-    use crate::store::address_hold::HoldsLaunchAddress;
     use crate::store::current_seat::RecordsCurrentSeats;
+    use crate::store::faculty_hold::HoldsLaunchFaculty;
     use crate::store::logical_delivery::RecordsLogicalDeliveries;
     use crate::store::ordered_replacement::OrdersReplacements;
     use crate::test_faults::PausesAckCommit;
@@ -289,7 +355,7 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
     use std::sync::{TryLockError, mpsc};
     use std::time::{Duration, Instant};
 
-    let (fixture, world) = super::open_requests::resting_seat();
+    let (fixture, world) = resting_seat();
     let target = seat_address();
     let nexus = &fixture.nexus;
     let store = &nexus.store;
@@ -300,11 +366,11 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
     fs::write(world.state.join("hold-startup-prompt"), "").unwrap();
     let before_receipt = world.state.join("startup-prompt-held");
     let declared = || LaunchRequest {
-        address: target.clone(),
+        faculty: target.clone(),
         remembering: Remembering::Predecessors(RememberingDepth(1)),
         instruction_prompt: InstructionPrompt("Take over at the address.".into()),
     };
-    let predecessor = super::open_requests::RESTING_SEAT;
+    let predecessor = RESTING_SEAT;
     let (input, ordered_request) = match entry {
         ReplacementEntry::Refresh => (Some(Input::Refresh(target.clone())), None),
         ReplacementEntry::Replace => (Some(nexus.declared_launch(declared()).unwrap()), None),
@@ -346,9 +412,7 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
         let old = store.metaflow(&target).unwrap().unwrap();
         assert_eq!(
             old.state,
-            State::Awake(flow_ethos::FlowId(
-                super::open_requests::RESTING_SEAT.into()
-            ))
+            State::Awake(flow_ethos::FlowId(RESTING_SEAT.into()))
         );
         assert!(old.queue.0.is_empty());
 
@@ -358,7 +422,7 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
         scope.spawn(move || {
             let answer = nexus.admit_ordinary_send(
                 SendRequest {
-                    address: ordinary_target,
+                    faculty: ordinary_target,
                     sendable_message: SendableMessage::Soft(SendableRequest::Question(
                         "ordinary across staged Ack".into(),
                     )),
@@ -374,7 +438,7 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
         );
         tool.arguments = Arguments(
             serde_json::json!({
-                "target": {"aspect":"Mind", "topic":"flow", "model":"Sol"},
+                "faculty": {"role": "Code", "domain": target.fixture_word()},
                 "kind":"Question", "body":"tool across staged Ack",
             })
             .to_string(),
@@ -401,11 +465,11 @@ fn successor_ack_serializes_both_admissions(entry: ReplacementEntry) {
         let State::Awake(successor) = &pending.state else {
             panic!("{pending:?}")
         };
-        assert_ne!(successor.0, super::open_requests::RESTING_SEAT);
+        assert_ne!(successor.0, RESTING_SEAT);
         let node = store.flow_node(&successor.0).unwrap().unwrap();
         assert_eq!(node.flow_lifecycle, FlowLifecycle::Pending);
-        let hold = store.address_hold(&successor.0).unwrap().unwrap();
-        assert_eq!(hold.address, target);
+        let hold = store.faculty_hold(&successor.0).unwrap().unwrap();
+        assert_eq!(hold.faculty, target);
         let intent = store.successor_intent(&target).unwrap().unwrap();
         if let Some(expected) = ordered_request {
             assert_eq!(intent.launch_request_id, expected);
@@ -830,7 +894,8 @@ fn a_busy_maintained_flow_is_warned_once_and_kept_until_a_successor_confirms() {
         State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into()))
     );
     let typed = fixture.typed().expect("the warning reached the pane");
-    let notice = format!("{WORDS}\nflows/{CLAUDE_SEAT}/handover.md\nRefresh.{{ Mind flow Sol }}");
+    let notice =
+        format!("{WORDS}\nflows/{CLAUDE_SEAT}/handover.md\nRefresh.{{ Code FlowMindSol }}");
     assert!(typed.contains(&notice), "{typed}");
     assert!(!typed.contains("flow-nexus"), "{typed}");
     assert!(!typed.contains("Keep"), "{typed}");
@@ -879,19 +944,12 @@ fn a_seat_whose_successor_cannot_compose_stays_and_is_handed_its_queue() {
     // The Astra of the seat's aspect and topic, and the Psyche core Opus
     // a refused successor was once told to, are held: neither is told.
     let held = [
-        signal_flow::Address {
-            model: Model::Astra,
-            ..seat_address()
-        },
-        signal_flow::Address {
-            aspect: Aspect::Psyche,
-            topic: flow_ethos::Topic("core".into()),
-            model: Model::Opus,
-        },
+        "flowMindAstra".fixture_faculty(),
+        "corePsycheOpus".fixture_faculty(),
     ];
     for address in &held {
         fixture.nexus.store.seed_metaflow(Metaflow {
-            address: address.clone(),
+            faculty: address.clone(),
             state: State::Asleep,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -945,7 +1003,7 @@ fn a_one_shot_finishes_without_refresh_both_sides_of_the_threshold() {
         // has a separate oracle for the warning turn and the next safe rest.
         fixture.nexus.store.seed_role(CallerIdentity {
             flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-            aspect: Aspect::Mind,
+            faculty: "callerMind".fixture_faculty(),
             model_name: flow_ethos::ModelName(CLAUDE_MODEL.into()),
         });
         fixture
@@ -1063,7 +1121,7 @@ fn manual_maintained_keeps_cold_context_and_drains_work_to_the_same_seat() {
         .nexus
         .store
         .hold_handover_reminder(crate::generated::memory::HandoverReminder {
-            address: at.clone(),
+            faculty: at.clone(),
             handover_generation: generation,
             model_name: flow_ethos::ModelName(CLAUDE_MODEL.into()),
             opened_at: crate::generated::memory::OpenedAt(0),
@@ -1073,8 +1131,8 @@ fn manual_maintained_keeps_cold_context_and_drains_work_to_the_same_seat() {
             reminder_text: meta_signal_flow::ReminderText("old automatic warning".into()),
         })
         .unwrap();
-    let change = ConfigurationChange::AmendAtAddress(meta_signal_flow::AmendAtAddress_Data {
-        address: at.clone(),
+    let change = ConfigurationChange::Amend(meta_signal_flow::Amend_Data {
+        faculty: at.clone(),
         change: meta_signal_flow::Change::RefreshMode(meta_signal_flow::RefreshMode::Manual),
     });
     fixture.nexus.store.configure_change(change).unwrap();
@@ -1093,7 +1151,7 @@ fn manual_maintained_keeps_cold_context_and_drains_work_to_the_same_seat() {
             .configured_metaflows
             .0
             .iter()
-            .any(|declared| declared.address == at
+            .any(|declared| declared.faculty == at
                 && declared.refresh_mode == meta_signal_flow::RefreshMode::Manual)
     );
     let before = fixture.nexus.store.flow_node(CLAUDE_SEAT).unwrap().unwrap();
@@ -1250,7 +1308,7 @@ fn a_maintained_seat_refreshed_with_nothing_queued_starts_its_successor_first() 
         matches!(
             &at_stop,
             AtStop::ReapPending(pending)
-                if pending.address == seat_address()
+                if pending.faculty == seat_address()
                     && pending.reap_standing == signal_flow::ReapStanding::Owed
         ),
         "{at_stop:?}"
@@ -1508,7 +1566,7 @@ fn a_compaction_during_continuous_work_is_recorded_once_without_an_order() {
         ["continuous"]
     );
     assert_eq!(compactions[0].investigation, Investigation::NotConfigured);
-    assert_eq!(compactions[0].address_option, Some(seat_address()));
+    assert_eq!(compactions[0].faculty_option, Some(seat_address()));
 }
 
 /// With no Investigation seat configured the warning is logged and the
@@ -1617,18 +1675,14 @@ fn unconfirmed_successor_keeps_predecessor_unreaped() {
 
 const FABLE_MODEL: &str = "claude-fable-5-2";
 
-fn fable_address(topic: &str) -> Address {
-    Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic(topic.into()),
-        model: Model::Fable,
-    }
+fn fable_address(topic: &str) -> Faculty {
+    format!("{topic}PsycheFable").fixture_faculty()
 }
 
 /// The Claude seat runs `FABLE_MODEL` past its 200 000 token threshold,
 /// Awake at `{ Psyche core Fable }` with one Order queued, its metaflow
-/// declared OnDemand; `protected` is the configured ProtectedAddresses.
-fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>) {
+/// declared OnDemand; `protected` is the configured ProtectedFaculties.
+fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Faculty>) {
     fixture.accept_pane_operations(
         vec![claude_agent(fixture)],
         PromptFixture::Prompted("w1:p3"),
@@ -1637,15 +1691,15 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
     append_main_rows(fixture, &[end_turn("last-turn")]);
     fixture.nexus.store.seed_role(CallerIdentity {
         flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-        aspect: Aspect::Psyche,
+        faculty: "callerPsyche".fixture_faculty(),
         model_name: flow_ethos::ModelName(FABLE_MODEL.into()),
     });
     let declarations = vec![ConfigureMetaflow {
-        faculty: fable_address("core").fixture_faculty(),
+        faculty: fable_address("core"),
+        model: Model::Fable,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
-        address: fable_address("core"),
         system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
             "spirit:core:0".into(),
         )]),
@@ -1674,7 +1728,7 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
             model: Model::Fable,
             native: meta_signal_flow::Native(FABLE_MODEL.into()),
         }]),
-        ConfigurationChange::ProtectedAddresses(protected),
+        ConfigurationChange::ProtectedFaculties(protected),
         ConfigurationChange::HandoverPolicies(vec![meta_signal_flow::HandoverPolicy {
             model_name: flow_ethos::ModelName(FABLE_MODEL.into()),
             warning_share_left: meta_signal_flow::WarningShareLeft(15),
@@ -1689,7 +1743,7 @@ fn fable_seat_past_its_threshold(fixture: &NexusFixture, protected: Vec<Address>
             .expect("configured");
     }
     let mut metaflow = seat_metaflow_with(vec![Request::Notice("Kept for this flow.".into())]);
-    metaflow.address = fable_address("core");
+    metaflow.faculty = fable_address("core");
     fixture.nexus.store.seed_metaflow(metaflow);
     fixture
         .nexus

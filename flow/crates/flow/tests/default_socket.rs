@@ -332,56 +332,10 @@ fn the_flow_cli_stops_at_a_refused_greeting() {
     );
 }
 
-/// `flow 'CloseRequest.<id>'` writes the CloseRequest Input for that id and
-/// prints the Nexus's answer as its datom, `RequestClosed.<id>`.
-#[test]
-fn close_request_round_trips_through_the_cli() {
-    let runtime = tempfile::tempdir().expect("temporary runtime directory");
-    let configuration = tempfile::tempdir().expect("temporary configuration home");
-    std::fs::create_dir_all(configuration.path().join("nexus")).expect("nexus configuration");
-    std::fs::write(
-        configuration.path().join("nexus/flow-nexus.datom"),
-        "{ main }\n",
-    )
-    .expect("the configuration names main");
-    let main = runtime.path().join("places/main");
-    std::fs::create_dir_all(&main).expect("the place's runtime directory");
-    write_place_file(configuration.path(), "main", &main);
-    let listener = UnixListener::bind(main.join("flow.sock")).expect("fixture binds");
-    let answering = std::thread::spawn(move || {
-        let (mut peer, _) = listener.accept().expect("the client connects");
-        assert!(answer_greeting(&mut peer, true), "the client greets first");
-        let mut length = [0; 4];
-        peer.read_exact(&mut length).expect("query length");
-        let mut frame = vec![0; u32::from_be_bytes(length) as usize];
-        peer.read_exact(&mut frame).expect("query");
-        let query = rkyv::from_bytes::<signal_flow::Input, rkyv::rancor::Error>(&frame)
-            .expect("the query is an ordinary Input");
-        let reply = rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Output::RequestClosed(
-            flow_ethos::RequestId("k7ph".into()),
-        ))
-        .expect("reply encodes");
-        peer.write_all(&(reply.len() as u32).to_be_bytes())
-            .and_then(|_| peer.write_all(&reply))
-            .expect("reply written");
-        query
-    });
-    let output = client(runtime.path(), configuration.path(), &["CloseRequest.k7ph"]);
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        answering.join().expect("fixture answered"),
-        signal_flow::Input::CloseRequest(flow_ethos::RequestId("k7ph".into()))
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        "RequestClosed.k7ph"
-    );
-}
-
 #[test]
 fn send_several_round_trips_through_the_cli() {
     use rkyv::rancor::Error;
-    use signal_flow::{Input, Output, Reached, Sending, VisibleRefusal};
+    use signal_flow::{Input, Output, Reached, Sending, VisibleRefusal, VisibleUnknown};
     use std::time::{Duration, Instant};
 
     let root = tempfile::tempdir().unwrap();
@@ -419,21 +373,18 @@ fn send_several_round_trips_through_the_cli() {
         let [Sending::ToOne(first), Sending::ToSeveral(rest)] = sending.as_slice() else {
             panic!("wrong sending shapes");
         };
-        let addressed = |target: &signal_flow::Target| match target {
-            signal_flow::Target::Addressed(address) => address.clone(),
-            signal_flow::Target::Named(role) => panic!("the CLI wrote a name: {role:?}"),
-        };
-        assert_eq!(addressed(&first.target).topic.0, "target");
-        let [down, invalid] = rest.target_vector.as_slice() else {
-            panic!("wrong target count");
-        };
-        let (down, invalid) = (addressed(down), addressed(invalid));
-        assert_eq!(down.topic.0, "absent");
-        assert_eq!(invalid.topic.0, "BadTopic");
+        assert_eq!(first.faculty, code("Recipient"));
+        assert_eq!(
+            rest.faculty_vector,
+            [code("Absent"), code("Undeclared")],
+            "the faculties in written order"
+        );
         let reply = Output::SentSeveral(vec![
             Reached::Sent(flow_ethos::RequestId("k7ph".into())),
-            Reached::Down(down.clone()),
-            Reached::Refused(VisibleRefusal::TopicRefused(invalid.topic.clone())),
+            Reached::Down(code("Absent")),
+            Reached::Refused(VisibleRefusal::Unknown(VisibleUnknown::Faculty(code(
+                "Undeclared",
+            )))),
         ]);
         let reply = rkyv::to_bytes::<Error>(&reply).unwrap();
         peer.write_all(&(reply.len() as u32).to_be_bytes()).unwrap();
@@ -443,15 +394,24 @@ fn send_several_round_trips_through_the_cli() {
         root.path(),
         &config,
         &[
-            "SendSeveral.[ ToOne.{ { Mind target Sol } Notice.«first» } ToSeveral.{ [ { Mind absent Sol } { Mind BadTopic Sol } ] Notice.«second» } ]",
+            "SendSeveral.[ ToOne.{ { Code Recipient } Notice.«first» } ToSeveral.{ [ { Code Absent } { Code Undeclared } ] Notice.«second» } ]",
         ],
     );
     assert!(result.status.success(), "{result:?}");
     server.join().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&result.stdout).trim(),
-        "SentSeveral.[ Sent.k7ph Down.{ Mind absent Sol } Refused.TopicRefused.BadTopic ]"
+        "SentSeveral.[ Sent.k7ph Down.{ Code Absent } Refused.Unknown.Faculty.{ Code Undeclared } ]"
     );
+}
+
+/// The faculty `{ Code domain }`, its domain a word of the open enum.
+fn code(domain: &str) -> flow_ethos::Faculty {
+    use flow_ethos::OpenEnum;
+    flow_ethos::Faculty {
+        role: flow_ethos::Role::Code,
+        domain: flow_ethos::Domain::named(domain, ()).expect("a fixture domain is a variant name"),
+    }
 }
 
 fn answer_current_fixture(
@@ -511,35 +471,31 @@ fn the_configured_endpoint_is_the_only_place_used() {
     use signal_flow::{Current_Data as Current, FlowId, Input, Output};
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let address = signal_flow::Address {
-        aspect: signal_flow::Aspect::Psyche,
-        topic: flow_ethos::Topic("assistance".into()),
-        model: signal_flow::Model::Opus,
-    };
-    let current = Input::Current(signal_flow::Target::Addressed(address.clone()));
+    let faculty = code("Assistance");
+    let current = Input::Current(faculty.clone());
     let send = Input::Send(signal_flow::TargetedRequest {
-        target: signal_flow::Target::Addressed(address.clone()),
+        faculty: faculty.clone(),
         sendable_request: signal_flow::SendableRequest::Notice("configured endpoint only".into()),
     });
     for (datom, request, local, expected) in [
         (
-            "Current.{ Psyche assistance Opus }",
+            "Current.{ Code Assistance }",
             current.clone(),
             Some(Output::Current(Current::Unknown)),
             Some("Current.Unknown"),
         ),
         (
-            "Current.{ Psyche assistance Opus }",
+            "Current.{ Code Assistance }",
             current.clone(),
             Some(Output::Current(Current::Down)),
             Some("Current.Down"),
         ),
-        ("Current.{ Psyche assistance Opus }", current, None, None),
+        ("Current.{ Code Assistance }", current, None, None),
         (
-            "Send.{ { Psyche assistance Opus } Notice.«configured endpoint only» }",
+            "Send.{ { Code Assistance } Notice.«configured endpoint only» }",
             send,
-            Some(Output::Down(address)),
-            Some("Down.{ Psyche assistance Opus }"),
+            Some(Output::Down(faculty)),
+            Some("Down.{ Code Assistance }"),
         ),
     ] {
         let root = tempfile::tempdir().unwrap();

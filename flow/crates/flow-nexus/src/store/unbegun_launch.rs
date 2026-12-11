@@ -8,7 +8,7 @@ use crate::generated::overriding::ParksHeldLaunches;
 
 pub(super) const TABLE: &str = "flow_nexus_unbegun_launches";
 pub(super) const FAMILY: &str = "flow-nexus-unbegun-launch";
-pub(super) const SCHEMA: &str = "flow-nexus-unbegun-launch-v2";
+pub(super) const SCHEMA: &str = "flow-nexus-unbegun-launch-v3";
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum UnbegunOrigin {
@@ -31,7 +31,7 @@ impl EngineRecord for UnbegunLaunch {
 
 impl MemoryDefinition for UnbegunLaunch {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(SCHEMA)
@@ -49,7 +49,6 @@ impl DescribesUnbegunLaunchTable for UnbegunLaunch {
             FamilyName::new(FAMILY),
             Self::schema_hash(),
         )
-        .with_predecessor::<super::feature_name_upgrade::frozen::UnbegunLaunchBefore>()
     }
 }
 
@@ -146,7 +145,7 @@ impl TracksUnbegunLaunches for FlowStore {
                 Ok(attempt.is_some() && self.marked_held_launch(request.clone())?)
             }
             UnbegunOrigin::Ordered => Ok(self
-                .ordered_replacement(&proof.profile.address)?
+                .ordered_replacement(&proof.profile.faculty)?
                 .is_some_and(|order| {
                     Some(order.predecessor.0.as_str())
                         == proof

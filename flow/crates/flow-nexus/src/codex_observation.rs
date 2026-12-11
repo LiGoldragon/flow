@@ -19,7 +19,7 @@ use crate::store::{
 use crate::{HoldsStopRequest, RunningNexus};
 use flow_ethos::socket_link::NamesSocketLink;
 use signal_flow::{
-    Address, EndpointSelection, FlowLifecycle, FlowNode, HarnessKind, RouteReadiness,
+    EndpointSelection, Faculty, FlowLifecycle, FlowNode, HarnessKind, RouteReadiness,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -51,7 +51,7 @@ impl From<&CodexAdapter> for Endpoint {
 #[derive(Clone, PartialEq, Eq)]
 struct ObservedSeat {
     node: FlowNode,
-    address: Address,
+    faculty: Faculty,
     link_path: PathBuf,
 }
 
@@ -180,7 +180,7 @@ impl PlansCodexObservations for RunningNexus {
         let awake = self.store.metaflow_awake_as(&node.flow_id.0).ok()??;
         Some(ObservedSeat {
             node: node.clone(),
-            address: awake.address,
+            faculty: awake.faculty,
             link_path,
         })
     }

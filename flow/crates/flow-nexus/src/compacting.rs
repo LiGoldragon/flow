@@ -26,13 +26,14 @@ use crate::codex_turns::TracksCodexTurns;
 use crate::generated::transitions::{
     CodexFlowReport, CodexReport, Measured_Data, ReportedEvent, ReportsEvents,
 };
-use crate::model::RunsModel;
 use crate::store::compaction::{Compaction, Investigation, RecordsCompactions};
 use crate::store::context::RecordsContextSize;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::{NamesLiveFlow, ReadsFlowRows};
 use crate::waking::ReadsClaudeDelivery;
-use signal_flow::{Address, Aspect, FlowNode, HarnessKind};
+use datom_codec::Datomizable;
+use protos::{Compactable, Protosizable};
+use signal_flow::{Faculty, FlowNode, HarnessKind};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -223,7 +224,7 @@ impl ReadsCodexContextSignal for serde_json::Value {
 /// The warning written for a continuous-work compaction.
 pub struct CompactionWarning<'warning> {
     pub flow_id: &'warning str,
-    pub address: Option<&'warning Address>,
+    pub faculty: Option<&'warning Faculty>,
     pub harness_kind: &'warning HarnessKind,
     pub session: &'warning str,
     pub transcript: Option<&'warning Path>,
@@ -236,7 +237,7 @@ pub trait RendersCompactionWarning {
 
 impl RendersCompactionWarning for CompactionWarning<'_> {
     fn text(&self) -> String {
-        let seat = self.address.map_or_else(
+        let seat = self.faculty.map_or_else(
             || "a flow no metaflow is Awake as".to_owned(),
             WritesSeat::seat_text,
         );
@@ -258,19 +259,14 @@ impl RendersCompactionWarning for CompactionWarning<'_> {
     }
 }
 
-/// An Address as a title writes it: `{ Mind flow Sol }`.
+/// A Faculty as a title writes it: `{ Code System }`.
 pub trait WritesSeat {
     fn seat_text(&self) -> String;
 }
 
-impl WritesSeat for Address {
+impl WritesSeat for Faculty {
     fn seat_text(&self) -> String {
-        let aspect = match self.aspect {
-            Aspect::Psyche => "Psyche",
-            Aspect::Mind => "Mind",
-            Aspect::Field => "Field",
-        };
-        format!("{{ {aspect} {} {} }}", self.topic.0, self.model.name())
+        self.datomize(Vec::new()).protosize().compact()
     }
 }
 
@@ -424,19 +420,19 @@ impl WatchesCompactions for RunningNexus {
                 return;
             }
         }
-        let address = self
+        let faculty = self
             .store
             .metaflow_awake_as(flow_id)
             .ok()
             .flatten()
-            .map(|metaflow| metaflow.address);
+            .map(|metaflow| metaflow.faculty);
         let transcript = match node.harness_kind {
             HarnessKind::Claude => self.claude_transcript(node),
             HarnessKind::Codex => None,
         };
         let warning = CompactionWarning {
             flow_id,
-            address: address.as_ref(),
+            faculty: faculty.as_ref(),
             harness_kind: &node.harness_kind,
             session: &node.session_id.0,
             transcript: transcript.as_deref(),
@@ -446,7 +442,7 @@ impl WatchesCompactions for RunningNexus {
         let compaction = Compaction {
             flow_id: flow_ethos::FlowId(flow_id.to_owned()),
             boundary: crate::generated::memory::Boundary(boundary.to_owned()),
-            address_option: address.clone(),
+            faculty_option: faculty.clone(),
             investigation: Investigation::NotConfigured,
         };
         match self.store.record_compaction(compaction.clone()) {
@@ -481,7 +477,8 @@ mod tests {
         ClaudeCompaction, CodexContextSignal, CompactionWarning, ReadsClaudeCompactions,
         ReadsCodexContextSignal, RendersCompactionWarning, WritesTranscriptTime,
     };
-    use signal_flow::{Address, Aspect, HarnessKind, Model};
+    use flow_ethos::{Domain, Role};
+    use signal_flow::{Faculty, HarnessKind};
     use std::io::Write;
 
     fn boundary(uuid: &str, trigger: &str, timestamp: &str) -> String {
@@ -602,15 +599,14 @@ mod tests {
 
     #[test]
     fn the_warning_names_the_flow_and_its_seat() {
-        let address = Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("flow".into()),
-            model: Model::Sol,
+        let faculty = Faculty {
+            role: Role::Code,
+            domain: Domain::System,
         };
         let transcript = std::path::PathBuf::from("/home/li/.claude/projects/p/s.jsonl");
         let text = CompactionWarning {
             flow_id: "5a4d0b",
-            address: Some(&address),
+            faculty: Some(&faculty),
             harness_kind: &HarnessKind::Claude,
             session: "s",
             transcript: Some(&transcript),
@@ -618,7 +614,7 @@ mod tests {
         }
         .text();
         assert!(text.starts_with(
-            "Flow warning: flow 5a4d0b ({ Mind flow Sol }) compacted its context at 219141 tokens while it kept working without being given more work."
+            "Flow warning: flow 5a4d0b ({ Code System }) compacted its context at 219141 tokens while it kept working without being given more work."
         ));
         assert!(text.contains("Its transcript is /home/li/.claude/projects/p/s.jsonl."));
         assert!(!text.contains("Investigate"));

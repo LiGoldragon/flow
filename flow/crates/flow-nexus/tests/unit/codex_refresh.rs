@@ -15,9 +15,10 @@ use crate::codex_refresh::RefreshesCodexThread;
 use crate::live::HoldsLiveValue;
 use crate::store::ReadsFlowRows as _;
 use crate::store::codex_thread_configuration::KeepsCodexThreadConfiguration;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::restart::RecordsRestarts;
 use meta_signal_flow::{OldSeat, RestartFailure, RestartPhase, RestartRecord};
-use signal_flow::{Address, Aspect, HarnessKind, HerdrRouteSelection, Model};
+use signal_flow::{Faculty, HarnessKind, HerdrRouteSelection};
 use std::{
     fs,
     os::unix::{net::UnixListener, process::CommandExt as _},
@@ -29,12 +30,8 @@ const THREAD: &str = "01a0b22c-0000-7000-8000-0000000000a1";
 const FLOW: &str = "a1a1a1";
 const OLD_FLOW_MCP: &str = "/nix/store/old-flow/bin/flow-mcp";
 
-fn seat_address() -> Address {
-    Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("operator".into()),
-        model: Model::Luna,
-    }
+fn seat_address() -> Faculty {
+    "operatorFieldLuna".fixture_faculty()
 }
 
 /// The world of one restart: a Codex seat on its thread, an app-server the
@@ -103,7 +100,7 @@ impl World {
         let record = RestartRecord {
             flow_id: flow_ethos::FlowId(FLOW.into()),
             native_session_id: signal_flow::NativeSessionId(THREAD.into()),
-            address: seat_address(),
+            faculty: seat_address(),
             old_seat: OldSeat {
                 herdr_route: route,
                 process_option: None,
@@ -112,7 +109,7 @@ impl World {
             attempts: meta_signal_flow::Attempts(1),
         };
         let mut launch = crate::herdr::launch::tests::launch(HarnessKind::Codex);
-        launch.launch_profile.address = seat_address();
+        launch.launch_profile.faculty = seat_address();
         launch.launch_profile.model_name = flow_ethos::ModelName("gpt-sol".into());
         Self {
             fixture,

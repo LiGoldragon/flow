@@ -5,7 +5,7 @@
 //! paths decide what to do next; this is the only place they act.
 
 use crate::RunningNexus;
-use crate::assignment_authority::{EffectAuthority, StewardsAddressAuthority};
+use crate::assignment_authority::{EffectAuthority, StewardsFacultyAuthority};
 use crate::codex::{OpensCodexThread, SubmitsBoundCodexPart, ThreadOpenProgress};
 use crate::composition::{ComposesInRoot, HandoverRoot, HarnessedProfile};
 use crate::generated::operation::{
@@ -317,7 +317,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                     .harness_for(&profile.model_name.0);
                 let default = self
                     .store
-                    .declared_leave_outs(&profile.address)
+                    .declared_leave_outs(&profile.faculty)
                     .unwrap_or_default();
                 // Each leave-out is a feature its harness declares; the first
                 // it does not is refused, naming it.
@@ -344,7 +344,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                 let request = profile.launch_request_id.clone();
                 use crate::composition::ComposesCrystals;
                 use crate::store::down::RecordsDown;
-                match self.store.down_start_crystals(&profile.address, &request) {
+                match self.store.down_start_crystals(&profile.faculty, &request) {
                     Ok(Some(crystals)) => {
                         return match self.composer.current().compose_crystals(
                             profile,
@@ -380,29 +380,12 @@ impl ReportsSpawnEvidence for RunningNexus {
                 // refused if it is given a handover.
                 let launch_root = match profile.flow_id_option {
                     None => None,
-                    Some(_) => Some(self.launch_root(&profile.address).inspect_err(|rejection| {
+                    Some(_) => Some(self.launch_root(&profile.faculty).inspect_err(|rejection| {
                         eprintln!(
                             "flow-nexus: launch {request} root unresolved: {rejection:?}",
                             request = request.0
                         );
                     })),
-                };
-                // A successor is given every request delivered to its
-                // permaflow's flows and still open, under the id it was
-                // delivered with.
-                let open_requests = match profile.flow_id_option {
-                    None => Vec::new(),
-                    Some(_) => {
-                        use crate::message_projection::ProjectsReading;
-                        use crate::store::logical_delivery::HoldsOpenRequests;
-                        match self.store.open_requests(&profile.address) {
-                            Ok(open) => open
-                                .iter()
-                                .map(|entry| entry.reading(self.store.as_ref()))
-                                .collect::<Vec<_>>(),
-                            Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
-                        }
-                    }
                 };
                 match self.composer.current().compose_in_root(
                     HarnessedProfile {
@@ -418,7 +401,6 @@ impl ReportsSpawnEvidence for RunningNexus {
                         Some(Ok(root)) => HandoverRoot::At(std::path::Path::new(&root.0)),
                         Some(Err(_)) => HandoverRoot::Unresolved,
                     },
-                    &open_requests,
                 ) {
                     Ok(launch) => Outcome::Composed(launch),
                     Err(error) => {
@@ -450,8 +432,8 @@ impl ReportsSpawnEvidence for RunningNexus {
             Operation::Confirm(flow_id) => {
                 self.fenced_record(|| match self.store.confirm_started(&flow_id.0) {
                     Ok(Output::Started(started)) => Outcome::Started(started),
-                    Ok(Output::StartRejected(StartRejection::AddressAwake)) => {
-                        Outcome::Failed(Failed_Data::AddressAwake)
+                    Ok(Output::StartRejected(StartRejection::FacultyAwake)) => {
+                        Outcome::Failed(Failed_Data::FacultyAwake)
                     }
                     Ok(_) => Outcome::Failed(Failed_Data::Unstarted),
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
@@ -533,7 +515,7 @@ impl ReportsSpawnEvidence for RunningNexus {
                                     // remote-resumed TUI never reports it to
                                     // Herdr, so a launch recovered after this
                                     // start binds to it, and a call is sent from
-                                    // this launch's Address), and its FlowId is
+                                    // this launch's Faculty), and its FlowId is
                                     // claimed, which names its title.
                                     use crate::herdr::launch::ClaimsNativeIdentity;
                                     use crate::store::opened_thread::RecordsOpenedThreads;
@@ -625,22 +607,31 @@ impl ReportsSpawnEvidence for RunningNexus {
                     HarnessKind::Claude => None,
                 };
                 // Herdr's start returns once the TUI is at rest; the thread
-                // it attaches to has no turn yet.
-                let started = match &opened {
-                    Some(thread) => self.herdr.attach_configured_codex_harness(
-                        &composed_launch,
-                        &herdr_pane_binding,
-                        thread,
-                        &harness_arguments.0,
-                    ),
-                    None => self.herdr.start_configured_native_harness(
-                        &composed_launch,
-                        &herdr_pane_binding,
-                        flow_id_option.as_ref().map(|value| value.0.as_str()),
-                        &sockets,
-                        &harness_arguments.0,
-                    ),
-                };
+                // it attaches to has no turn yet. The workspace trust the
+                // harness declares is written and read back first: a start
+                // that would meet the harness's trust question is refused,
+                // before submission, as a typed WorkspaceUntrusted.
+                use crate::workspace_trust::GrantsWorkspaceTrust;
+                let started = self
+                    .grant_workspace_trust(
+                        &composed_launch.harness_kind,
+                        std::path::Path::new(&root.0),
+                    )
+                    .and_then(|()| match &opened {
+                        Some(thread) => self.herdr.attach_configured_codex_harness(
+                            &composed_launch,
+                            &herdr_pane_binding,
+                            thread,
+                            &harness_arguments.0,
+                        ),
+                        None => self.herdr.start_configured_native_harness(
+                            &composed_launch,
+                            &herdr_pane_binding,
+                            flow_id_option.as_ref().map(|value| value.0.as_str()),
+                            &sockets,
+                            &harness_arguments.0,
+                        ),
+                    });
                 *spawn_absence = (composed_launch.harness_kind == HarnessKind::Claude
                     && matches!(
                         &started,
@@ -805,13 +796,14 @@ impl ReportsSpawnEvidence for RunningNexus {
             // pane, with its FlowId; no prompt follows.
             Operation::Resume(PaneLaunch {
                 composed_launch,
+                root,
                 herdr_pane_binding,
                 flow_id_option,
                 native_session_id_option,
                 harness_arguments,
-                ..
             }) => {
                 use crate::herdr::launch::ResumesHarness;
+                use crate::workspace_trust::GrantsWorkspaceTrust;
                 let (Some(flow_id), Some(session)) = (flow_id_option, native_session_id_option)
                 else {
                     return NativeLaunchRefusal::refused(
@@ -832,14 +824,23 @@ impl ReportsSpawnEvidence for RunningNexus {
                         .logged();
                     }
                 };
-                match self.herdr.resume_configured_harness(
-                    &composed_launch,
-                    &herdr_pane_binding,
-                    &flow_id.0,
-                    &session.0,
-                    &sockets,
-                    &harness_arguments.0,
-                ) {
+                // As at a start, the declared workspace trust is written and
+                // read back before the harness resumes.
+                match self
+                    .grant_workspace_trust(
+                        &composed_launch.harness_kind,
+                        std::path::Path::new(&root.0),
+                    )
+                    .and_then(|()| {
+                        self.herdr.resume_configured_harness(
+                            &composed_launch,
+                            &herdr_pane_binding,
+                            &flow_id.0,
+                            &session.0,
+                            &sockets,
+                            &harness_arguments.0,
+                        )
+                    }) {
                     Ok(()) => Outcome::Spawned(None),
                     Err(
                         SpawnFailure::Refused(spawn_refusal_cause)
@@ -880,8 +881,8 @@ impl ReportsSpawnEvidence for RunningNexus {
                     _ => Outcome::Failed(Failed_Data::StoreRefused),
                 }
             }
-            Operation::Wake(address) => self.wake(address),
-            Operation::Drain(address) => self.drain(address),
+            Operation::Wake(faculty) => self.wake(faculty),
+            Operation::Drain(faculty) => self.drain(faculty),
         }
     }
 }
@@ -1183,7 +1184,7 @@ impl PerformsInParts for RunningNexus {
                 self.fenced_record(|| self.store.record_native_launch_binding(binding).recorded())
             }
             Record_Data::Acknowledgement(acknowledgement) => {
-                // Taking the Address reworks its durable queue. Admissions
+                // Taking the Faculty reworks its durable queue. Admissions
                 // must not commit between the snapshot and the Ack commit.
                 // This turn ends before Title or Submit touches the harness.
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
@@ -1267,12 +1268,12 @@ impl PerformsInParts for RunningNexus {
                 .store
                 .record_launch_outcome(&launch_request_id.0, launch_outcome)
                 .recorded(),
-            Record_Data::Asleep(Record_Data_Asleep_Data { address, flow_id }) => {
+            Record_Data::Asleep(Record_Data_Asleep_Data { faculty, flow_id }) => {
                 use crate::store::metaflow::SleepsMetaflows;
-                self.store.sleep_metaflow(&address, &flow_id.0).recorded()
+                self.store.sleep_metaflow(&faculty, &flow_id.0).recorded()
             }
             Record_Data::Awoken(Record_Data_Awoken_Data {
-                address,
+                faculty,
                 flow_id,
                 delivered_count: delivered,
             }) => {
@@ -1280,7 +1281,7 @@ impl PerformsInParts for RunningNexus {
                 match usize::try_from(delivered.0) {
                     Ok(delivered) => self
                         .store
-                        .awaken_metaflow(&address, &flow_id.0, delivered)
+                        .awaken_metaflow(&faculty, &flow_id.0, delivered)
                         .recorded(),
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
                 }
@@ -1369,12 +1370,12 @@ impl PerformsInParts for RunningNexus {
             Record_Data::HandoverRefused(refused) => {
                 use crate::store::pending_handover::RecordsPendingHandovers;
                 self.store
-                    .handover_refused(&refused.address, refused.handover_close_refusal)
+                    .handover_refused(&refused.faculty, refused.handover_close_refusal)
                     .recorded()
             }
-            Record_Data::HandedOver(address) => {
+            Record_Data::HandedOver(faculty) => {
                 use crate::reaping::HandsOverGenerations;
-                match self.retry_handover(&address) {
+                match self.retry_handover(&faculty) {
                     Some(Output::Started(_)) => Outcome::Recorded,
                     _ => Outcome::Failed(Failed_Data::StoreRefused),
                 }
@@ -1382,7 +1383,7 @@ impl PerformsInParts for RunningNexus {
             Record_Data::StartedHandedOver(launched) => {
                 use crate::reaping::HandsOverGenerations;
                 use crate::store::ReadsLaunchAttempt;
-                let Some((launch_request_id, address)) = self
+                let Some((launch_request_id, faculty)) = self
                     .store
                     .launch_requests_bound_to(&launched.flow_id.0)
                     .ok()
@@ -1392,14 +1393,14 @@ impl PerformsInParts for RunningNexus {
                             .launch_attempt(&id)
                             .ok()
                             .flatten()
-                            .map(|attempt| (id, attempt.launch_profile.address))
+                            .map(|attempt| (id, attempt.launch_profile.faculty))
                     })
                 else {
                     return Outcome::Failed(Failed_Data::StoreRefused);
                 };
                 use crate::generated::starter::NamesLaunchedRoute;
                 let started = self.store.launched(&launched);
-                match self.settle_fresh(&launch_request_id, &address, &started) {
+                match self.settle_fresh(&launch_request_id, &faculty, &started) {
                     Output::Started(_) => Outcome::Recorded,
                     _ => Outcome::Failed(Failed_Data::StoreRefused),
                 }
@@ -1428,16 +1429,16 @@ impl PerformsInParts for RunningNexus {
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
                 }
             }
-            Record_Data::PermaflowHeld(address) => {
+            Record_Data::PermaflowHeld(faculty) => {
                 use crate::generated::overriding::RemembersOverrides;
-                match self.store.hold_permaflow(address) {
+                match self.store.hold_permaflow(faculty) {
                     Ok(_) => Outcome::Recorded,
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
                 }
             }
-            Record_Data::PermaflowReleased(address) => {
+            Record_Data::PermaflowReleased(faculty) => {
                 use crate::generated::overriding::RemembersOverrides;
-                match self.store.release_permaflow(address) {
+                match self.store.release_permaflow(faculty) {
                     Ok(_) => Outcome::Recorded,
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
                 }
@@ -1521,13 +1522,13 @@ impl ChecksOrderedReservation for RunningNexus {
         // gap. That exception is not authority to begin a replacement.
         // Check restart custody first so the shared predicate is a
         // durable-only read here (no legacy restart native probe).
-        if self.restarting.is_waking(&order.address)
-            || self.store.restart_at(&order.address)?.is_some()
+        if self.restarting.is_waking(&order.faculty)
+            || self.store.restart_at(&order.faculty)?.is_some()
             || self.store.restart_record(&order.predecessor.0)?.is_some()
         {
             return Ok(false);
         }
-        self.running_predecessor(&order.address, &order.predecessor.0)
+        self.running_predecessor(&order.faculty, &order.predecessor.0)
     }
 
     fn ordered_reservation_refusal(

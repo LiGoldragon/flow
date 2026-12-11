@@ -5,7 +5,7 @@
 //! byte for byte, and the frozen archive is read back as the generated type.
 
 use rkyv::rancor;
-use signal_flow::{Address, Aspect, Model, Topic};
+use signal_flow::Faculty;
 
 /// The two archives of one value, the frozen declaration's and the
 /// generated one's, are the same bytes, and the frozen bytes read back as
@@ -49,16 +49,11 @@ where
 /// The declarations as they stood by hand, field for field.
 mod frozen {
     use rkyv::{Archive, Deserialize, Serialize};
-    use signal_flow::Address;
+    use signal_flow::Faculty;
 
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct StoredMetaInvestigationConfiguration {
-        pub(super) investigation: Address,
-    }
-
-    #[derive(Archive, Serialize, Deserialize)]
-    pub(super) struct StoredMetaDefaultMinutesConfiguration {
-        pub(super) default_minutes: i64,
+        pub(super) investigation: Faculty,
     }
 
     #[derive(Archive, Serialize, Deserialize)]
@@ -133,7 +128,7 @@ mod frozen {
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct StoredMetaflowProcess {
         pub(super) process: signal_flow::Process,
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
     }
 
     #[derive(Archive, Serialize, Deserialize)]
@@ -199,7 +194,7 @@ mod frozen {
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct StoredDeliveryRequest {
         pub(super) request_id: String,
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
         pub(super) queue_evidence: meta_signal_flow::QueueEvidence,
         pub(super) state: RequestState,
     }
@@ -254,7 +249,7 @@ mod frozen {
         pub(super) thread_id: String,
         pub(super) harness_kind: signal_flow::HarnessKind,
         pub(super) history_anchor: NativeHistoryAnchor,
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
         pub(super) queue_evidence: meta_signal_flow::QueueEvidence,
         pub(super) phase: QueueDeliveryPhase,
     }
@@ -271,7 +266,7 @@ mod frozen {
     pub(super) struct Compaction {
         pub(super) flow_id: String,
         pub(super) boundary: String,
-        pub(super) address: Option<Address>,
+        pub(super) faculty: Option<Faculty>,
         pub(super) investigation: Investigation,
     }
 
@@ -292,7 +287,7 @@ mod frozen {
 
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct HandoverMemory {
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
         pub(super) current: Vec<signal_flow::Section>,
         pub(super) touch: Option<signal_flow::Touch>,
         pub(super) generation: i64,
@@ -302,7 +297,7 @@ mod frozen {
 
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct HandoverReminder {
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
         pub(super) generation: i64,
         pub(super) model_name: String,
         pub(super) opened_at: i64,
@@ -348,7 +343,7 @@ mod frozen {
 
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct OrderedReplacement {
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
         pub(super) predecessor: String,
         pub(super) order: ReplacementOrder,
     }
@@ -363,7 +358,7 @@ mod frozen {
 
     #[derive(Archive, Serialize, Deserialize)]
     pub(super) struct SuccessorIntent {
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
         pub(super) predecessor: String,
         pub(super) cause: SuccessionCause,
         pub(super) launch_request_id: String,
@@ -376,25 +371,22 @@ mod frozen {
     }
 
     #[derive(Archive, Serialize, Deserialize)]
-    pub(super) struct AddressHold {
+    pub(super) struct FacultyHold {
         pub(super) flow_id: String,
-        pub(super) address: Address,
+        pub(super) faculty: Faculty,
         pub(super) found: Option<flow_ethos::Metaflow>,
     }
 }
 
-/// An Address the samples share.
-trait SamplesAddress {
+/// A Faculty the samples share.
+trait SamplesFaculty {
     fn sample(topic: &str) -> Self;
 }
 
-impl SamplesAddress for Address {
+impl SamplesFaculty for Faculty {
     fn sample(topic: &str) -> Self {
-        Address {
-            aspect: Aspect::Mind,
-            topic: Topic(topic.into()),
-            model: Model::Sonnet,
-        }
+        use crate::store::faculty_fixture::NamesFixtureFaculty;
+        topic.fixture_faculty()
     }
 }
 
@@ -407,16 +399,10 @@ mod tests {
     fn meta_configuration_records_archive_as_they_did() {
         use crate::generated::memory as generated;
         frozen::StoredMetaInvestigationConfiguration {
-            investigation: Address::sample("investigation"),
+            investigation: Faculty::sample("investigation"),
         }
         .archives_alike(&generated::StoredMetaInvestigationConfiguration {
-            address: Address::sample("investigation"),
-        });
-        frozen::StoredMetaDefaultMinutesConfiguration {
-            default_minutes: 45,
-        }
-        .archives_alike(&generated::StoredMetaDefaultMinutesConfiguration {
-            minutes: flow_ethos::Minutes(45),
+            faculty: Faculty::sample("investigation"),
         });
         frozen::StoredMetaRequestPolicyConfiguration {
             request_id_draws: meta_signal_flow::DrawBound(8),
@@ -436,7 +422,7 @@ mod tests {
         });
         let heartbeat = meta_signal_flow::HeartbeatConfig {
             heartbeat_period_seconds: meta_signal_flow::HeartbeatPeriodSeconds(600),
-            heartbeat_recipients: meta_signal_flow::HeartbeatRecipients(vec![Address::sample(
+            heartbeat_recipients: meta_signal_flow::HeartbeatRecipients(vec![Faculty::sample(
                 "heartbeat",
             )]),
         };
@@ -447,8 +433,8 @@ mod tests {
             heartbeat_config: heartbeat,
         });
         let lock = signal_flow::Lock {
-            first_address: Address::sample("first"),
-            second_address: Address::sample("second"),
+            first_faculty: Faculty::sample("first"),
+            second_faculty: Faculty::sample("second"),
             until: flow_ethos::Until(1_800_000_000),
         };
         frozen::StoredMetaflowLock { lock: lock.clone() }
@@ -557,11 +543,11 @@ mod tests {
         };
         frozen::StoredMetaflowProcess {
             process: process.clone(),
-            address: Address::sample("process"),
+            faculty: Faculty::sample("process"),
         }
         .archives_alike(&generated::StoredMetaflowProcess {
             process,
-            address: Address::sample("process"),
+            faculty: Faculty::sample("process"),
         });
     }
 
@@ -653,7 +639,7 @@ mod tests {
             meta_signal_flow::QueueEvidence::Logical(flow_ethos::QueueEntry {
                 delivery_id: flow_ethos::DeliveryId(1),
                 request_id: flow_ethos::RequestId("m2x9".into()),
-                sent_by: signal_flow::SentBy::Sender(Address::sample("sender")),
+                sent_by: signal_flow::SentBy::Sender(Faculty::sample("sender")),
                 delivery: flow_ethos::Delivery::Wake,
                 message: flow_ethos::Message::Soft(flow_ethos::Request::Notice(
                     "queued words".into(),
@@ -665,7 +651,6 @@ mod tests {
     #[test]
     fn queue_delivery_records_archive_as_they_did() {
         use crate::generated::memory as generated;
-        use crate::store::archived_layouts::{QueueDeliveryAttemptV10, QueueDeliveryPhaseV10};
         use meta_signal_flow::QueueEvidence;
         for (frozen_state, state) in [
             (
@@ -687,160 +672,16 @@ mod tests {
         ] {
             frozen::StoredDeliveryRequest {
                 request_id: "logical-q".into(),
-                address: Address::sample("queue"),
+                faculty: Faculty::sample("queue"),
                 queue_evidence: QueueEvidence::sample(),
                 state: frozen_state,
             }
             .archives_alike(&generated::StoredDeliveryRequest {
                 queue_request_id: meta_signal_flow::QueueRequestId("logical-q".into()),
-                address: Address::sample("queue"),
+                faculty: Faculty::sample("queue"),
                 queue_evidence: QueueEvidence::sample(),
                 request_state: state,
             });
-        }
-        let frozen_receipt = || frozen::NativeDeliveryReceipt {
-            native_request_id: 41,
-            thread_id: "thread".into(),
-            turn_id: "turn".into(),
-            native_receipt: r#"{"id":41,"result":{}}"#.into(),
-        };
-        let receipt = || generated::NativeDeliveryReceipt {
-            native_request_id: generated::NativeRequestId(41),
-            thread_id: generated::ThreadId("thread".into()),
-            turn_id: generated::TurnId("turn".into()),
-            native_receipt_text: generated::NativeReceiptText(r#"{"id":41,"result":{}}"#.into()),
-        };
-        let phases = vec![
-            (
-                frozen::QueueDeliveryPhase::Prepared,
-                QueueDeliveryPhaseV10::Prepared,
-            ),
-            (
-                frozen::QueueDeliveryPhase::Uncertain(None),
-                QueueDeliveryPhaseV10::Uncertain(None),
-            ),
-            (
-                frozen::QueueDeliveryPhase::ReceiptRecorded(frozen_receipt()),
-                QueueDeliveryPhaseV10::ReceiptRecorded(receipt()),
-            ),
-            (
-                frozen::QueueDeliveryPhase::Settled(frozen_receipt()),
-                QueueDeliveryPhaseV10::Settled(receipt()),
-            ),
-            (
-                frozen::QueueDeliveryPhase::Read {
-                    answer: "logical-answer".into(),
-                    late_receipt: None,
-                },
-                QueueDeliveryPhaseV10::Read(generated::Read_Data {
-                    answer: generated::Answer("logical-answer".into()),
-                    late_receipt: generated::LateReceipt(None),
-                }),
-            ),
-            (
-                frozen::QueueDeliveryPhase::Read {
-                    answer: "logical-answer".into(),
-                    late_receipt: Some(frozen_receipt()),
-                },
-                QueueDeliveryPhaseV10::Read(generated::Read_Data {
-                    answer: generated::Answer("logical-answer".into()),
-                    late_receipt: generated::LateReceipt(Some(receipt())),
-                }),
-            ),
-            (
-                frozen::QueueDeliveryPhase::Absent(frozen::AbsenceRecord {
-                    proof: meta_signal_flow::AbsenceProof::HistoryAbsent,
-                    observation: "never reached".into(),
-                }),
-                QueueDeliveryPhaseV10::Absent(generated::AbsenceRecord {
-                    absence_proof: meta_signal_flow::AbsenceProof::HistoryAbsent,
-                    observation: generated::Observation("never reached".into()),
-                }),
-            ),
-        ];
-        let anchors = || {
-            vec![
-                (
-                    frozen::NativeHistoryAnchor::ClaudeTranscript(frozen::NativeTranscriptCursor {
-                        device: 66_311,
-                        inode: u64::MAX - 5,
-                        offset: 1_048_576,
-                    }),
-                    generated::NativeHistoryAnchor::ClaudeTranscript(
-                        generated::NativeTranscriptCursor {
-                            device: generated::Device(66_311),
-                            inode: generated::Inode((u64::MAX - 5) as i64),
-                            offset: generated::Offset(1_048_576),
-                        },
-                    ),
-                ),
-                (
-                    frozen::NativeHistoryAnchor::CodexTurns(Some("turn-0".into())),
-                    generated::NativeHistoryAnchor::CodexTurns(Some("turn-0".into())),
-                ),
-                (
-                    frozen::NativeHistoryAnchor::CodexTurns(None),
-                    generated::NativeHistoryAnchor::CodexTurns(None),
-                ),
-            ]
-        };
-        for (frozen_phase, phase) in phases {
-            for (frozen_anchor, anchor) in anchors() {
-                frozen::QueueDeliveryAttempt {
-                    request_id: "logical-q".into(),
-                    attempt_id: "queue-attempt-0000000000000029".into(),
-                    native_request_id: 41,
-                    flow_id: "flow-q".into(),
-                    thread_id: "thread".into(),
-                    harness_kind: signal_flow::HarnessKind::Claude,
-                    history_anchor: frozen_anchor,
-                    address: Address::sample("queue"),
-                    queue_evidence: QueueEvidence::sample(),
-                    phase: match &frozen_phase {
-                        frozen::QueueDeliveryPhase::Prepared => {
-                            frozen::QueueDeliveryPhase::Prepared
-                        }
-                        frozen::QueueDeliveryPhase::Uncertain(_) => {
-                            frozen::QueueDeliveryPhase::Uncertain(None)
-                        }
-                        frozen::QueueDeliveryPhase::ReceiptRecorded(_) => {
-                            frozen::QueueDeliveryPhase::ReceiptRecorded(frozen_receipt())
-                        }
-                        frozen::QueueDeliveryPhase::Settled(_) => {
-                            frozen::QueueDeliveryPhase::Settled(frozen_receipt())
-                        }
-                        frozen::QueueDeliveryPhase::Read { late_receipt, .. } => {
-                            frozen::QueueDeliveryPhase::Read {
-                                answer: "logical-answer".into(),
-                                late_receipt: late_receipt.as_ref().map(|_| frozen_receipt()),
-                            }
-                        }
-                        frozen::QueueDeliveryPhase::Absent(_) => {
-                            frozen::QueueDeliveryPhase::Absent(frozen::AbsenceRecord {
-                                proof: meta_signal_flow::AbsenceProof::HistoryAbsent,
-                                observation: "never reached".into(),
-                            })
-                        }
-                        frozen::QueueDeliveryPhase::Resolved(record) => {
-                            frozen::QueueDeliveryPhase::Resolved(record.clone())
-                        }
-                    },
-                }
-                .archives_alike(&QueueDeliveryAttemptV10 {
-                    queue_request_id: meta_signal_flow::QueueRequestId("logical-q".into()),
-                    queue_attempt_id: meta_signal_flow::QueueAttemptId(
-                        "queue-attempt-0000000000000029".into(),
-                    ),
-                    native_request_id: generated::NativeRequestId(41),
-                    flow_id: signal_flow::FlowId("flow-q".into()),
-                    thread_id: generated::ThreadId("thread".into()),
-                    harness_kind: signal_flow::HarnessKind::Claude,
-                    native_history_anchor: anchor,
-                    address: Address::sample("queue"),
-                    queue_evidence: QueueEvidence::sample(),
-                    queue_delivery_phase: phase.clone(),
-                });
-            }
         }
     }
 
@@ -868,13 +709,13 @@ mod tests {
             frozen::Compaction {
                 flow_id: "flow-c".into(),
                 boundary: "boundary-uuid".into(),
-                address: Some(Address::sample("compacted")),
+                faculty: Some(Faculty::sample("compacted")),
                 investigation: frozen_investigation,
             }
             .archives_alike(&generated::Compaction {
                 flow_id: signal_flow::FlowId("flow-c".into()),
                 boundary: generated::Boundary("boundary-uuid".into()),
-                address_option: Some(Address::sample("compacted")),
+                faculty_option: Some(Faculty::sample("compacted")),
                 investigation,
             });
         }
@@ -887,7 +728,7 @@ mod tests {
             tokens: signal_flow::Tokens(180_000),
         });
         frozen::HandoverMemory {
-            address: Address::sample("handover"),
+            faculty: Faculty::sample("handover"),
             current: Vec::new(),
             touch: None,
             generation: 3,
@@ -901,7 +742,7 @@ mod tests {
             }],
         }
         .archives_alike(&generated::HandoverMemory {
-            address: Address::sample("handover"),
+            faculty: Faculty::sample("handover"),
             section_vector: Vec::new(),
             touch_option: None,
             handover_generation: signal_flow::HandoverGeneration(3),
@@ -915,7 +756,7 @@ mod tests {
             }],
         });
         frozen::HandoverReminder {
-            address: Address::sample("handover"),
+            faculty: Faculty::sample("handover"),
             generation: 3,
             model_name: "sonnet".into(),
             opened_at: 1_700_000_000,
@@ -925,7 +766,7 @@ mod tests {
             reminder_text: "hand over".into(),
         }
         .archives_alike(&generated::HandoverReminder {
-            address: Address::sample("handover"),
+            faculty: Faculty::sample("handover"),
             handover_generation: signal_flow::HandoverGeneration(3),
             model_name: signal_flow::ModelName("sonnet".into()),
             opened_at: generated::OpenedAt(1_700_000_000),
@@ -974,53 +815,6 @@ mod tests {
             launch_request_id: signal_flow::LaunchRequestId("launch-l".into()),
             native_session_id: signal_flow::NativeSessionId("thread-l".into()),
         });
-        // The ordered replacement the hand type declared is the v1 format,
-        // kept in `store::archived_layouts` as fixture evidence since v2 gave a Refresh its
-        // caller.
-        use crate::store::archived_layouts::{OrderedReplacementV1, ReplacementOrderV1};
-        for (frozen_order, order) in [
-            (
-                frozen::ReplacementOrder::Refresh,
-                ReplacementOrderV1::Refresh,
-            ),
-            (
-                frozen::ReplacementOrder::Restart,
-                ReplacementOrderV1::Restart,
-            ),
-        ] {
-            frozen::OrderedReplacement {
-                address: Address::sample("replaced"),
-                predecessor: "flow-old".into(),
-                order: frozen_order,
-            }
-            .archives_alike(&OrderedReplacementV1 {
-                address: Address::sample("replaced"),
-                predecessor: generated::Predecessor("flow-old".into()),
-                replacement_order: order,
-            });
-        }
-        // The successor intent the hand type declared is the v3 format,
-        // kept in `store::archived_layouts` as fixture evidence since v4 added the emergency cause.
-        use crate::store::archived_layouts::{SuccessionCauseV3, SuccessorIntentV3};
-        for (frozen_cause, cause) in [
-            (frozen::SuccessionCause::Refresh, SuccessionCauseV3::Refresh),
-            (frozen::SuccessionCause::Exit, SuccessionCauseV3::Exit),
-            (frozen::SuccessionCause::Ordered, SuccessionCauseV3::Ordered),
-            (frozen::SuccessionCause::Replace, SuccessionCauseV3::Replace),
-        ] {
-            frozen::SuccessorIntent {
-                address: Address::sample("succeeded"),
-                predecessor: "flow-old".into(),
-                cause: frozen_cause,
-                launch_request_id: "launch-s".into(),
-            }
-            .archives_alike(&SuccessorIntentV3 {
-                address: Address::sample("succeeded"),
-                predecessor: generated::Predecessor("flow-old".into()),
-                succession_cause: cause,
-                launch_request_id: signal_flow::LaunchRequestId("launch-s".into()),
-            });
-        }
         let frame = signal_flow::UndecodableFrame {
             flow_id_option: Some(signal_flow::FlowId("flow-u".into())),
             seat_evidence: signal_flow::SeatEvidence {
@@ -1044,23 +838,17 @@ mod tests {
             ),
             undecodable_frame: frame,
         });
-        frozen::AddressHold {
+        frozen::FacultyHold {
             flow_id: "flow-h".into(),
-            address: Address::sample("held"),
+            faculty: Faculty::sample("held"),
             found: None,
         }
-        .archives_alike(&generated::AddressHold {
+        .archives_alike(&generated::FacultyHold {
             flow_id: signal_flow::FlowId("flow-h".into()),
-            address: Address::sample("held"),
+            faculty: Faculty::sample("held"),
             metaflow_option: None,
         });
     }
-}
-
-// The release that introduced bounded observation changes the wire digest, not
-// the archive of a recorded v11 launch outcome. Exercise the store reader too.
-mod launch_outcome_069 {
-    include!("../../tests/unit/launch_outcome_069.rs");
 }
 
 // The Matrix as it is stored, bytes and text, recorded for a pin move. It

@@ -125,7 +125,7 @@ mod tests {
                     first_codex_endpoint: settings.stable_codex,
                     second_codex_endpoint: settings.next_codex,
                     harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                    meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                    meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                     message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                         settings.message_nexus_path.clone(),
                     )),

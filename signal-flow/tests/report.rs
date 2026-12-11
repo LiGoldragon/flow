@@ -2,8 +2,8 @@
 //! it, and a FlowId Flow does not hold is refused as Refused.Unknown.FlowId.
 
 use signal_flow::{
-    Address, Aspect, BackgroundTask, BackgroundTaskKind, Event, Input, Model, NativePrompt,
-    NativeStop, Output, Report_Data, Topic, VisibleRefusal, VisibleUnknown,
+    BackgroundTask, BackgroundTaskKind, Event, Faculty, Input, NativePrompt, NativeStop, Output,
+    Report_Data, VisibleRefusal, VisibleUnknown,
 };
 
 fn reports() -> Vec<Input> {
@@ -81,10 +81,9 @@ fn reports() -> Vec<Input> {
 fn replies() -> Vec<Output> {
     vec![
         Output::Reported,
-        Output::SendRefused(VisibleRefusal::Unknown(VisibleUnknown::Address(Address {
-            aspect: Aspect::Mind,
-            topic: Topic("core".to_string()),
-            model: Model::Sol,
+        Output::SendRefused(VisibleRefusal::Unknown(VisibleUnknown::Faculty(Faculty {
+            role: flow_ethos::Role::Code,
+            domain: flow_ethos::Domain::System,
         }))),
     ]
 }
@@ -172,7 +171,7 @@ mod datom {
     fn reported_and_unknown_flow_have_exact_inline_datoms() {
         for (reply, expected) in super::replies()
             .into_iter()
-            .zip(["Reported", "SendRefused.Unknown.Address.{ Mind core Sol }"])
+            .zip(["Reported", "SendRefused.Unknown.Faculty.{ Code System }"])
         {
             let text = reply.datomize(vec![]).protosize().compact();
             assert_eq!(text, expected);

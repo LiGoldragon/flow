@@ -9,26 +9,25 @@ use super::handover::HoldsHandovers;
 use super::handover_reminders::SchedulesHandoverReminders;
 use super::metaflow::SleepsMetaflows;
 use super::queue_delivery::{AccountsQueueDelivery, QueueDeliveryAttempt, RequestState};
-use super::reminder::RecordsReminders;
 use super::writer_version::StampsWrites as _;
 use super::*;
 pub(crate) use crate::generated::memory::StoredStoreIdentity;
 pub(crate) use crate::generated::memory::{
     ArchivedCursor, CurrentLogicalDelivery, DeliverCall, DeliveryAdmission, LogicalDeliveryCounter,
-    LogicalDeliveryEvent, LogicalDeliveryPurpose, NextCursor, RequestBinding, RequestClosure,
-    RequestIdBinding, SimplifiedReplyBinding,
+    LogicalDeliveryEvent, LogicalDeliveryPurpose, NextCursor, RequestBinding, RequestIdBinding,
+    SimplifiedReplyBinding,
 };
 use crate::generated::memory::{LateReceipt, Read_Data};
 use crate::generated::send_tool::{
     Accepted_Data, SendCall, SendOutcome as ToolSendOutcome, SendRefusal as ToolSendRefusal,
-    Target, ToolCallKey,
+    ToolCallKey,
 };
 use datom_codec::Datomizable;
 use flow_ethos::{Delivery, Message, QueueEntry};
 use protos::{Compactable, Protosizable};
 use sema_engine::AtomicCommit;
 use signal_flow::{
-    Address, DeliveryId, DeliverySnapshot, DeliveryState, Lock, NativeReceipt, Refusal, Request,
+    DeliveryId, DeliverySnapshot, DeliveryState, Faculty, Lock, NativeReceipt, Refusal, Request,
     SendAcceptance, SendObservation, SentBy, Unknown_Data,
 };
 
@@ -45,13 +44,13 @@ pub(crate) trait RecordsQueueWrites {
     fn queue_entry_is_writable(&self, entry: &QueueEntry) -> Result<bool, StoreError>;
     fn begin_queue_write(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         entries: &[QueueEntry],
     ) -> Result<bool, StoreError>;
     fn finish_queue_write(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         entries: &[QueueEntry],
         state: Option<DeliveryState>,
@@ -60,7 +59,7 @@ pub(crate) trait RecordsQueueWrites {
     /// Remove only entries that never crossed a native-write boundary.
     /// The terminal sender-visible update and queue removal are atomic.
     /// False means the exact queue isn't free of unresolved custody.
-    fn reject_down_queue(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError>;
+    fn reject_down_queue(&self, faculty: &Faculty, flow_id: &str) -> Result<bool, StoreError>;
 }
 
 impl RecordsQueueWrites for FlowStore {
@@ -80,7 +79,7 @@ impl RecordsQueueWrites for FlowStore {
 
     fn begin_queue_write(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         entries: &[QueueEntry],
     ) -> Result<bool, StoreError> {
@@ -89,11 +88,11 @@ impl RecordsQueueWrites for FlowStore {
             .write_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(stored) = self.stored_metaflow(address)? else {
+        let Some(stored) = self.stored_metaflow(faculty)? else {
             return Ok(false);
         };
         use super::fresh_launch::TracksFreshLaunches;
-        if self.fresh_cohort(address)?.is_some()
+        if self.fresh_cohort(faculty)?.is_some()
             || entries.is_empty()
             || stored.metaflow.state
                 != flow_ethos::State::Awake(flow_ethos::FlowId(flow_id.to_owned()))
@@ -134,7 +133,7 @@ impl RecordsQueueWrites for FlowStore {
         // reads Queued for a request that may already be placed.
         let (commit, _) = self.stage_queue_states(
             commit,
-            address,
+            faculty,
             entries,
             &DeliveryState::Attempting,
             Some(&RequestState::InFlight),
@@ -145,22 +144,22 @@ impl RecordsQueueWrites for FlowStore {
 
     fn finish_queue_write(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         entries: &[QueueEntry],
         state: Option<DeliveryState>,
     ) -> Result<bool, StoreError> {
-        self.commit_queue_outcome(address, entries, QueueOutcome::Written(flow_id, state))
+        self.commit_queue_outcome(faculty, entries, QueueOutcome::Written(flow_id, state))
     }
 
-    fn reject_down_queue(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError> {
+    fn reject_down_queue(&self, faculty: &Faculty, flow_id: &str) -> Result<bool, StoreError> {
         use super::fresh_launch::TracksFreshLaunches;
         let _guard = self
             .logical_deliveries
             .write_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(mut stored) = self.stored_metaflow(address)? else {
+        let Some(mut stored) = self.stored_metaflow(faculty)? else {
             return Ok(false);
         };
         let exact = match &stored.metaflow.state {
@@ -172,11 +171,11 @@ impl RecordsQueueWrites for FlowStore {
                 .last()
                 .is_some_and(|id| id.0 == flow_id),
         };
-        if !exact || self.fresh_cohort(address)?.is_some() {
+        if !exact || self.fresh_cohort(faculty)?.is_some() {
             return Ok(false);
         }
         let (commit, cleared) =
-            self.stage_down_queue(address, &mut stored, self.engine.begin_atomic_commit())?;
+            self.stage_down_queue(faculty, &mut stored, self.engine.begin_atomic_commit())?;
         if commit.operation_count() != 0 {
             self.engine
                 .commit_atomic(commit.mutate(self.metaflows, stored))?;
@@ -192,7 +191,7 @@ impl RecordsQueueWrites for FlowStore {
         for attempt in self.unfinished_queue_attempts()? {
             if let meta_signal_flow::QueueEvidence::Logical(entry) = &attempt.queue_evidence {
                 by_request
-                    .entry((attempt.address.clone(), entry.delivery_id))
+                    .entry((attempt.faculty.clone(), entry.delivery_id))
                     .or_default()
                     .push(attempt);
             }
@@ -200,14 +199,14 @@ impl RecordsQueueWrites for FlowStore {
         for metaflow in self.list_metaflows()? {
             // A parked queue is not recovered as a running seat. Its
             // delivery evidence remains for the next explicit binding.
-            if self.parked_owner(&metaflow.address)?.is_some() {
+            if self.parked_owner(&metaflow.faculty)?.is_some() {
                 continue;
             }
             let current_flow_id = match &metaflow.state {
                 flow_ethos::State::Awake(flow_id) => Some(flow_id.0.clone()),
                 flow_ethos::State::Asleep => None,
             };
-            let address = metaflow.address;
+            let faculty = metaflow.faculty;
             let mut queue = metaflow.queue.0;
             // A failed read is not proof that the pane was never touched.
             // Refuse recovery rather than rearming a possible native write.
@@ -242,7 +241,7 @@ impl RecordsQueueWrites for FlowStore {
                 // their records back from Attempting to Queued.
                 let (commit, _) = self.stage_queue_states(
                     commit,
-                    &address,
+                    &faculty,
                     &queue[..ids.len()],
                     &DeliveryState::Queued,
                     Some(&RequestState::Queued),
@@ -252,7 +251,7 @@ impl RecordsQueueWrites for FlowStore {
             let mut interrupted = Vec::new();
             let mut attempts = Vec::new();
             for entry in queue.drain(..) {
-                let stock = by_request.remove(&(address.clone(), entry.delivery_id));
+                let stock = by_request.remove(&(faculty.clone(), entry.delivery_id));
                 if stock.is_some()
                     || self.queue_request_state(&entry.delivery_id.record_key())?
                         == Some(RequestState::InFlight)
@@ -263,7 +262,7 @@ impl RecordsQueueWrites for FlowStore {
             }
             if !interrupted.is_empty()
                 && !self.commit_queue_outcome(
-                    &address,
+                    &faculty,
                     &interrupted,
                     QueueOutcome::Interrupted(attempts),
                 )?
@@ -280,7 +279,7 @@ impl RecordsQueueWrites for FlowStore {
 pub(super) trait StagesDownQueue {
     fn stage_down_queue(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         stored: &mut StoredMetaflow,
         commit: AtomicCommit,
     ) -> Result<(AtomicCommit, bool), StoreError>;
@@ -289,11 +288,11 @@ pub(super) trait StagesDownQueue {
 impl StagesDownQueue for FlowStore {
     fn stage_down_queue(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         stored: &mut StoredMetaflow,
         commit: AtomicCommit,
     ) -> Result<(AtomicCommit, bool), StoreError> {
-        let unsettled = self.unsettled_deliveries(address)?;
+        let unsettled = self.unsettled_deliveries(faculty)?;
         let mut rejected = Vec::new();
         for entry in &stored.metaflow.queue.0 {
             if self.queue_entry_is_writable(entry)?
@@ -304,7 +303,7 @@ impl StagesDownQueue for FlowStore {
                             held.delivery_id == entry.delivery_id
                         }
                         // An old attempt without logical identity cannot safely
-                        // be distinguished from a queue entry in this address.
+                        // be distinguished from a queue entry in this faculty.
                         _ => true,
                     })
             {
@@ -325,21 +324,13 @@ impl StagesDownQueue for FlowStore {
         // This is an admitted delivery's terminal outcome, not a new
         // Send's synchronous Down response. Failed.Asleep is the durable
         // delivery state projected to the sender as RecipientUnavailable.
-        let (mut commit, _) = self.stage_queue_states(
+        let (commit, _) = self.stage_queue_states(
             commit,
-            address,
+            faculty,
             &rejected,
             &DeliveryState::Failed(Refusal::Asleep),
             Some(&RequestState::Parked),
         )?;
-        for entry in &rejected {
-            if self.reminder(&entry.delivery_id.record_key())?.is_some() {
-                commit = commit.retract(
-                    self.reminders,
-                    RecordKey::new(entry.delivery_id.record_key()),
-                );
-            }
-        }
         Ok((commit, cleared))
     }
 }
@@ -347,7 +338,7 @@ impl StagesDownQueue for FlowStore {
 trait CommitsQueueOutcomes {
     fn commit_queue_outcome(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         handed: &[QueueEntry],
         outcome: QueueOutcome<'_>,
     ) -> Result<bool, StoreError>;
@@ -356,7 +347,7 @@ trait CommitsQueueOutcomes {
 impl CommitsQueueOutcomes for FlowStore {
     fn commit_queue_outcome(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         handed: &[QueueEntry],
         outcome: QueueOutcome<'_>,
     ) -> Result<bool, StoreError> {
@@ -365,7 +356,7 @@ impl CommitsQueueOutcomes for FlowStore {
             .write_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Some(mut stored) = self.stored_metaflow(address)? else {
+        let Some(mut stored) = self.stored_metaflow(faculty)? else {
             return Ok(false);
         };
         let queue = &mut stored.metaflow.queue.0;
@@ -414,7 +405,7 @@ impl CommitsQueueOutcomes for FlowStore {
             commit = self.stage_interrupted_queue_attempt(attempt, commit)?;
         }
         let (mut commit, arrived) =
-            self.stage_queue_states(commit, address, handed, &state, request_state.as_ref())?;
+            self.stage_queue_states(commit, faculty, handed, &state, request_state.as_ref())?;
         let _transitions = self
             .transitions_gate
             .lock()
@@ -453,7 +444,7 @@ impl CommitsQueueOutcomes for FlowStore {
             commit = commit.mutate(self.metaflows, stored);
         }
         commit =
-            self.stage_queue_arrivals(commit, address, flow_id, receiver_is_current, arrived)?;
+            self.stage_queue_arrivals(commit, faculty, flow_id, receiver_is_current, arrived)?;
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(true)
@@ -465,7 +456,7 @@ pub(super) trait StagesQueueStates {
     fn stage_queue_arrivals(
         &self,
         commit: AtomicCommit,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
         receiver_is_current: bool,
         arrived: Vec<signal_flow::RequestId>,
@@ -473,7 +464,7 @@ pub(super) trait StagesQueueStates {
     fn stage_queue_states(
         &self,
         commit: AtomicCommit,
-        address: &Address,
+        faculty: &Faculty,
         handed: &[QueueEntry],
         state: &DeliveryState,
         request_state: Option<&RequestState>,
@@ -483,7 +474,7 @@ impl StagesQueueStates for FlowStore {
     fn stage_queue_arrivals(
         &self,
         mut commit: AtomicCommit,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: Option<&str>,
         receiver_is_current: bool,
         arrived: Vec<signal_flow::RequestId>,
@@ -501,7 +492,7 @@ impl StagesQueueStates for FlowStore {
             );
             let seat = crate::generated::overriding::Seat {
                 flow_id: signal_flow::FlowId(flow_id.to_owned()),
-                address: address.clone(),
+                faculty: faculty.clone(),
             };
             // An exit can win the dispatch gate while Herdr writes. The
             // receipt still belongs to its original seat, but cannot put
@@ -538,7 +529,7 @@ impl StagesQueueStates for FlowStore {
     fn stage_queue_states(
         &self,
         mut commit: AtomicCommit,
-        address: &Address,
+        faculty: &Faculty,
         handed: &[QueueEntry],
         state: &DeliveryState,
         request_state: Option<&RequestState>,
@@ -552,7 +543,7 @@ impl StagesQueueStates for FlowStore {
         for entry in handed {
             if let Some(request_state) = request_state {
                 commit =
-                    self.stage_queue_request_state(address, entry, request_state.clone(), commit)?;
+                    self.stage_queue_request_state(faculty, entry, request_state.clone(), commit)?;
             }
             let records = self.engine.match_records(QueryPlan::key(
                 self.logical_deliveries.current,
@@ -569,7 +560,7 @@ impl StagesQueueStates for FlowStore {
             if records.records().len() != 1 {
                 return Err(StoreError::StateInvariant);
             }
-            if current.delivery_snapshot.address != *address {
+            if current.delivery_snapshot.faculty != *faculty {
                 return Err(StoreError::StateInvariant);
             }
             // A request whose record is already final, as a hand-over a
@@ -633,11 +624,11 @@ pub(super) const CURRENT_TABLE_NAME: TableName =
     TableName::new("flow_nexus_logical_delivery_current");
 pub(super) const EVENT_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_events");
 pub(super) const CURRENT_FAMILY: &str = "flow-nexus-logical-delivery-current";
-pub(super) const CURRENT_SCHEMA: &str = "flow-nexus-logical-delivery-current-v9";
+pub(super) const CURRENT_SCHEMA: &str = "flow-nexus-logical-delivery-current-v10";
 pub(super) const EVENT_FAMILY: &str = "flow-nexus-logical-delivery-event";
-pub(super) const EVENT_SCHEMA: &str = "flow-nexus-logical-delivery-event-v8";
+pub(super) const EVENT_SCHEMA: &str = "flow-nexus-logical-delivery-event-v9";
 pub(super) const DELIVER_CALL_FAMILY: &str = "flow-nexus-deliver-call";
-pub(super) const DELIVER_CALL_SCHEMA: &str = "flow-nexus-deliver-call-v3";
+pub(super) const DELIVER_CALL_SCHEMA: &str = "flow-nexus-deliver-call-v4";
 const SIMPLIFIED_REPLY_TABLE_NAME: TableName =
     TableName::new("flow_nexus_simplified_reply_bindings");
 pub(super) const DRY_SEAT_TABLE: &str = "flow_nexus_dry_seats";
@@ -645,6 +636,8 @@ pub(super) const DRY_SEAT_FAMILY: &str = "flow-nexus-dry-seat";
 pub(super) const DRY_SEAT_SCHEMA: &str = "flow-nexus-dry-seat-v1";
 const PURPOSE_TABLE_NAME: TableName = TableName::new("flow_nexus_logical_delivery_purposes");
 const REQUEST_ID_TABLE_NAME: TableName = TableName::new("flow_nexus_request_ids");
+pub(super) const REQUEST_ID_FAMILY: &str = "flow-nexus-request-id";
+pub(super) const REQUEST_ID_SCHEMA: &str = "flow-nexus-request-id-v2";
 pub(super) const DELIVER_CALL_TABLE_NAME: TableName = TableName::new("flow_nexus_deliver_calls");
 
 /// The entropy boundary for request ids.  Production draws from the operating
@@ -696,10 +689,10 @@ impl EngineRecord for RequestIdBinding {
 }
 impl MemoryDefinition for RequestIdBinding {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-request-id-v1")
+        SchemaHash::for_label(REQUEST_ID_SCHEMA)
     }
 }
 
@@ -718,18 +711,23 @@ impl NamesDelivery for RequestIdBinding {
     }
 }
 
-/// The durable binding an answer may still close. This check is pure and
-/// precedes every answer mutation, so a delayed duplicate against an
-/// evolved closed binding is `Unresolved` and writes nothing.
-pub(crate) trait OpensAnswerBinding {
-    fn open_answer_binding(self) -> Result<RequestIdBinding, Refusal>;
+/// The delivery an answer naming a request id reaches its asker through:
+/// the id's binding to a logical delivery, and nothing of the request's
+/// state. This check is pure and precedes every answer mutation, so an
+/// answer naming an id bound to no delivery is `Unresolved` and writes
+/// nothing.
+pub(crate) trait RoutesAnswerBinding {
+    fn answer_delivery(self) -> Result<(RequestIdBinding, DeliveryId), Refusal>;
 }
 
-impl OpensAnswerBinding for Option<RequestIdBinding> {
-    fn open_answer_binding(self) -> Result<RequestIdBinding, Refusal> {
+impl RoutesAnswerBinding for Option<RequestIdBinding> {
+    fn answer_delivery(self) -> Result<(RequestIdBinding, DeliveryId), Refusal> {
         match self {
-            Some(binding) if binding.request_closure == RequestClosure::Open => Ok(binding),
-            _ => Err(Refusal::Unresolved),
+            Some(binding) => match binding.delivered().cloned() {
+                Some(delivery_id) => Ok((binding, delivery_id)),
+                None => Err(Refusal::Unresolved),
+            },
+            None => Err(Refusal::Unresolved),
         }
     }
 }
@@ -751,7 +749,7 @@ impl EngineRecord for DeliverCall {
 }
 impl MemoryDefinition for DeliverCall {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(3)
+        MemoryVersion::new(4)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(DELIVER_CALL_SCHEMA)
@@ -766,22 +764,10 @@ impl EngineRecord for LogicalDeliveryPurpose {
 
 impl MemoryDefinition for LogicalDeliveryPurpose {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-logical-delivery-purpose-v2")
-    }
-}
-
-pub(crate) trait CorePresentationRoute {
-    fn is_core_presentation(&self) -> bool;
-}
-
-impl CorePresentationRoute for Address {
-    fn is_core_presentation(&self) -> bool {
-        self.aspect == signal_flow::Aspect::Psyche
-            && self.topic.0 == "core"
-            && self.model == signal_flow::Model::Fable
+        SchemaHash::for_label("flow-nexus-logical-delivery-purpose-v3")
     }
 }
 
@@ -819,7 +805,7 @@ impl EngineRecord for CurrentLogicalDelivery {
 
 impl MemoryDefinition for CurrentLogicalDelivery {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(9)
+        MemoryVersion::new(10)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(CURRENT_SCHEMA)
@@ -834,7 +820,7 @@ impl EngineRecord for LogicalDeliveryEvent {
 
 impl MemoryDefinition for LogicalDeliveryEvent {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(8)
+        MemoryVersion::new(9)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(EVENT_SCHEMA)
@@ -855,8 +841,10 @@ pub(crate) enum SimplifiedReplyStanding {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SimplifiedReplyDestination {
-    Queued(Address),
-    Kept,
+    Queued(Faculty),
+    /// The input's sender holds no seat here: no answer reaches it, and the
+    /// binding is complete.
+    Unreachable,
 }
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -898,10 +886,10 @@ impl EngineRecord for SimplifiedReplyBinding {
 
 impl MemoryDefinition for SimplifiedReplyBinding {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(2)
+        MemoryVersion::new(3)
     }
     fn schema_hash() -> SchemaHash {
-        SchemaHash::for_label("flow-nexus-simplified-reply-binding-v2")
+        SchemaHash::for_label("flow-nexus-simplified-reply-binding-v3")
     }
 }
 
@@ -980,14 +968,12 @@ impl DeclaresLogicalDeliveryTables for LogicalDeliveryTables {
                 CURRENT_TABLE_NAME,
                 FamilyName::new(CURRENT_FAMILY),
                 CurrentLogicalDelivery::schema_hash(),
-            )
-            .with_predecessor::<super::refusal_shape_upgrade::frozen::CurrentLogicalDelivery092>(),
+            ),
             events: TableDescriptor::new(
                 EVENT_TABLE_NAME,
                 FamilyName::new(EVENT_FAMILY),
                 LogicalDeliveryEvent::schema_hash(),
-            )
-            .with_predecessor::<super::refusal_shape_upgrade::frozen::LogicalDeliveryEvent092>(),
+            ),
             simplified_replies: TableDescriptor::new(
                 SIMPLIFIED_REPLY_TABLE_NAME,
                 FamilyName::new("flow-nexus-simplified-reply-binding"),
@@ -1005,16 +991,14 @@ impl DeclaresLogicalDeliveryTables for LogicalDeliveryTables {
             ),
             request_ids: TableDescriptor::new(
                 REQUEST_ID_TABLE_NAME,
-                FamilyName::new("flow-nexus-request-id"),
+                FamilyName::new(REQUEST_ID_FAMILY),
                 RequestIdBinding::schema_hash(),
             ),
             deliver_calls: TableDescriptor::new(
                 DELIVER_CALL_TABLE_NAME,
                 FamilyName::new(DELIVER_CALL_FAMILY),
                 DeliverCall::schema_hash(),
-            )
-            .with_predecessor::<super::delivery_cursor_upgrade::DeliverCallBeforeNoCursor>()
-            .with_predecessor::<super::refusal_shape_upgrade::frozen::DeliverCall092>(),
+            ),
             store_identity: TableDescriptor::new(
                 STORE_IDENTITY_TABLE_NAME,
                 FamilyName::new("flow-nexus-store-identity"),
@@ -1116,7 +1100,7 @@ pub(crate) struct LogicalDeliveryTransition {
 #[derive(Clone)]
 pub(crate) struct DeliverCallSpec {
     pub key: signal_flow::DeliverKey,
-    pub sender: Address,
+    pub sender: Faculty,
     pub digest: String,
 }
 
@@ -1130,16 +1114,6 @@ pub(crate) trait MintsRequestIds {
         &self,
         id: &flow_ethos::RequestId,
     ) -> Result<Option<RequestIdBinding>, StoreError>;
-    /// Whether the retained request is answerable: a delivered Question
-    /// for a Result, or a delivered Task for a Done. Binding history alone
-    /// does not imply an outstanding answer obligation. A retained request
-    /// of another kind refuses the answer as WrongAnswer, naming its kind;
-    /// anything else unanswerable is Unresolved.
-    fn answerable_by(
-        &self,
-        binding: &RequestIdBinding,
-        task: bool,
-    ) -> Result<Result<(), Refusal>, StoreError>;
     fn store_identity(&self) -> Result<signal_flow::StoreIdentity, StoreError>;
 }
 
@@ -1174,54 +1148,6 @@ impl MintsRequestIds for FlowStore {
             RecordKey::new(id.clone().0),
         ))?;
         Ok(rows.records().first().cloned())
-    }
-    fn answerable_by(
-        &self,
-        binding: &RequestIdBinding,
-        task: bool,
-    ) -> Result<Result<(), Refusal>, StoreError> {
-        use signal_flow::{Refusal_WrongAnswer_Data, RequestKind};
-        let Some(delivery_id) = binding.delivered() else {
-            return Ok(Err(Refusal::Unresolved));
-        };
-        let Some(retained) = self
-            .retained_logical_requests()?
-            .into_iter()
-            .find(|value| value.entry.delivery_id == *delivery_id)
-        else {
-            return Ok(Err(Refusal::Unresolved));
-        };
-        let request = match &retained.entry.message {
-            Message::HardAbrupt(value) | Message::MiddleAbrupt(value) | Message::Soft(value) => {
-                value
-            }
-        };
-        let kind = match request {
-            Request::Order(_) => RequestKind::Order,
-            Request::Question(_) => RequestKind::Question,
-            Request::Living(_) => RequestKind::Living,
-            Request::Result(_) => RequestKind::Result,
-            Request::Notice(_) => RequestKind::Notice,
-            Request::Task(_) => RequestKind::Task,
-            Request::Done(_) => RequestKind::Done,
-            Request::Reminder(_) => RequestKind::Reminder,
-        };
-        let answered = if task {
-            RequestKind::Task
-        } else {
-            RequestKind::Question
-        };
-        if kind != answered {
-            return Ok(Err(Refusal::WrongAnswer(Refusal_WrongAnswer_Data {
-                request_id: binding.request_id.clone(),
-                request_kind: kind,
-            })));
-        }
-        Ok(if self.delivered_to_be_answered(delivery_id)? {
-            Ok(())
-        } else {
-            Err(Refusal::Unresolved)
-        })
     }
     fn mint_request_id(&self) -> Result<Result<flow_ethos::RequestId, Refusal>, StoreError> {
         let held = self
@@ -1263,86 +1189,6 @@ impl MintsRequestIds for FlowStore {
     }
 }
 
-/// Whether a message's request is answered at all. A Question and a Task
-/// are, by a Result and a Done; every other kind (an Order, a Living, a
-/// Result, a Notice, a Done, a Reminder) takes no answer and is finished
-/// once it reaches its recipient. This is the one set of kinds that rule
-/// names.
-pub(crate) trait TakesAnswer {
-    fn takes_answer(&self) -> bool;
-}
-
-impl TakesAnswer for Message {
-    fn takes_answer(&self) -> bool {
-        let (Message::HardAbrupt(request)
-        | Message::MiddleAbrupt(request)
-        | Message::Soft(request)) = self;
-        match request {
-            Request::Question(_) | Request::Task(_) => true,
-            Request::Order(_)
-            | Request::Living(_)
-            | Request::Result(_)
-            | Request::Notice(_)
-            | Request::Done(_)
-            | Request::Reminder(_) => false,
-        }
-    }
-}
-
-/// The requests a permaflow owes an answer. A request is open from its
-/// delivery until the Result or Done that answers it, and it is the
-/// permaflow's, not the flow's: a Question or Task a sender's
-/// delivery reached any flow of the Address, its id still bound to it and
-/// open. Every fact read is Memory's (the retained request, its delivery's
-/// current state, its id's binding), so a refresh, a restart and an upgrade
-/// keep it.
-pub(crate) trait HoldsOpenRequests {
-    /// Whether the delivery has reached its recipient as far as an answer
-    /// may close it: delivered, uncertain, or carried as open after abandonment.
-    fn delivered_to_be_answered(&self, id: &DeliveryId) -> Result<bool, StoreError>;
-    /// The Address's open requests, oldest first, each as it was delivered,
-    /// under the id it was delivered with.
-    fn open_requests(&self, address: &Address) -> Result<Vec<QueueEntry>, StoreError>;
-}
-
-impl HoldsOpenRequests for FlowStore {
-    fn delivered_to_be_answered(&self, id: &DeliveryId) -> Result<bool, StoreError> {
-        Ok(self.logical_delivery_snapshot(id)?.is_some_and(|value| {
-            matches!(
-                value.delivery_state,
-                DeliveryState::Delivered(_) | DeliveryState::Uncertain | DeliveryState::Abandoned
-            )
-        }))
-    }
-
-    fn open_requests(&self, address: &Address) -> Result<Vec<QueueEntry>, StoreError> {
-        let mut open = Vec::new();
-        for retained in self.retained_logical_requests()? {
-            if retained.address != *address
-                || !matches!(retained.entry.sent_by, SentBy::Sender(_) | SentBy::Unbound)
-            {
-                continue;
-            }
-            if !retained.entry.message.takes_answer() {
-                continue;
-            }
-            let bound_open = self
-                .request_binding(&retained.entry.request_id)?
-                .is_some_and(|binding| {
-                    binding.delivered() == Some(&retained.entry.delivery_id)
-                        && binding.request_closure == RequestClosure::Open
-                });
-            if bound_open && self.delivered_to_be_answered(&retained.entry.delivery_id)? {
-                open.push(retained.entry);
-            }
-        }
-        // A delivery id is its admission cursor: its order is the order the
-        // requests were sent in.
-        open.sort_by_key(|entry| entry.delivery_id.0);
-        Ok(open)
-    }
-}
-
 /// The seat whose receipt establishes arrival.
 pub(crate) enum DeliveryRecipient<'flow> {
     Current,
@@ -1362,7 +1208,7 @@ pub(crate) trait RecordsLogicalDeliveries {
     ) -> Result<Option<meta_signal_flow::DeliveryDebugged_Data>, StoreError>;
     fn seed_store_identity(&self) -> Result<(), StoreError>;
     /// Archives the request of `request_id`, whoever asks: its delivery
-    /// settled, its id and a Task's reminder retracted.
+    /// settled, its id retracted.
     fn archive_request(
         &self,
         request_id: &str,
@@ -1371,7 +1217,6 @@ pub(crate) trait RecordsLogicalDeliveries {
         &self,
         request_id: &str,
         commit: AtomicCommit,
-        ending: Option<&super::closed_request::RequestEnding>,
     ) -> Result<Result<(), signal_flow::ArchiveRejection>, StoreError>;
     #[cfg(test)]
     fn archive_request_with_injected_commit_failure(
@@ -1381,8 +1226,9 @@ pub(crate) trait RecordsLogicalDeliveries {
     fn seed_missing_queued_deliveries(&self) -> Result<(), StoreError>;
     /// Resolves a public message against durable private evidence; answer
     /// correlation is exact typed data. The request a Send carries, as Flow holds it: a Result or Done is
-    /// resolved to the request it names, which must be open, delivered and
-    /// of its kind, whatever Address the Send writes; the Nexus routes it.
+    /// resolved to the delivery the id it names is bound to, whatever its
+    /// kind or state and whatever Faculty the Send writes; the Nexus routes
+    /// it.
     fn resolve_sendable_message(
         &self,
         message: signal_flow::SendableMessage,
@@ -1392,20 +1238,20 @@ pub(crate) trait RecordsLogicalDeliveries {
         key: &ToolCallKey,
         content_sha256: &str,
         sender: SentBy,
-        target: &Target,
+        faculty: &Faculty,
         message: Message,
         now: i64,
     ) -> Result<ToolSendOutcome, StoreError>;
     fn accept_logical_delivery(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         sent_by: SentBy,
         delivery: Delivery,
         message: Message,
         held_lock: Option<VerifiedDeliveryLock>,
     ) -> Result<signal_flow::PrivateSendResponse, StoreError> {
         self.accept_logical_delivery_for(
-            address,
+            faculty,
             sent_by,
             delivery,
             message,
@@ -1415,8 +1261,8 @@ pub(crate) trait RecordsLogicalDeliveries {
     }
     fn accept_deliver_call(
         &self,
-        address: &Address,
-        sender: Address,
+        faculty: &Faculty,
+        sender: Faculty,
         delivery: Delivery,
         message: Message,
         held_lock: VerifiedDeliveryLock,
@@ -1424,7 +1270,7 @@ pub(crate) trait RecordsLogicalDeliveries {
     ) -> Result<signal_flow::PrivateSendResponse, StoreError>;
     fn accept_logical_delivery_for(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         sent_by: SentBy,
         delivery: Delivery,
         message: Message,
@@ -1433,13 +1279,13 @@ pub(crate) trait RecordsLogicalDeliveries {
     ) -> Result<signal_flow::PrivateSendResponse, StoreError>;
     fn accept_handover_reminder(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         message: Message,
         reminder: crate::store::handover_reminders::HandoverReminder,
     ) -> Result<signal_flow::PrivateSendResponse, StoreError>;
     fn accept_logical_delivery_for_with_transition(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         sent_by: SentBy,
         delivery: Delivery,
         message: Message,
@@ -1494,7 +1340,7 @@ pub(crate) trait RecordsLogicalDeliveries {
     #[cfg(test)]
     fn record_hand_over(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         handed: &[QueueEntry],
         state: DeliveryState,
@@ -1526,7 +1372,7 @@ pub(crate) trait RecordsLogicalDeliveries {
     ) -> Result<SendObservation, StoreError>;
     fn debug_snapshot(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<meta_signal_flow::DebugSnapshot, StoreError>;
     fn delivery_purposes(&self) -> Result<Vec<LogicalDeliveryPurpose>, StoreError>;
     fn dry_seat(&self, flow_id: &str) -> Result<Option<DrySeat>, StoreError>;
@@ -1589,14 +1435,26 @@ impl RecordsLogicalDeliveries for FlowStore {
                 native_prompt_id: signal_flow::NativePromptId(recorded.turn_id.0.clone()),
             })
         });
-        let read_by = match binding.request_closure {
-            RequestClosure::Answered(answer) => Some(answer),
-            RequestClosure::Open
-            | RequestClosure::Kept
-            | RequestClosure::Cancelled
-            | RequestClosure::Closed
-            | RequestClosure::Unsent => None,
-        };
+        // Read by the first answer that names it, as its retained row holds it.
+        let read_by = self
+            .retained_logical_requests()?
+            .into_iter()
+            .filter(|retained| {
+                let (Message::HardAbrupt(request)
+                | Message::MiddleAbrupt(request)
+                | Message::Soft(request)) = &retained.entry.message;
+                match request {
+                    Request::Result(flow_ethos::ResultPayload::Answered(answer)) => {
+                        answer.delivery_id == *delivery_id
+                    }
+                    Request::Done(flow_ethos::DonePayload::Answered(answer)) => {
+                        answer.delivery_id == *delivery_id
+                    }
+                    _ => false,
+                }
+            })
+            .map(|retained| retained.entry.delivery_id)
+            .min_by_key(|answer| answer.0);
         Ok(Some(meta_signal_flow::DeliveryDebugged_Data {
             delivery_snapshot: snapshot,
             receipt: meta_signal_flow::Receipt(receipt),
@@ -1648,15 +1506,15 @@ impl RecordsLogicalDeliveries for FlowStore {
 
     fn accept_deliver_call(
         &self,
-        address: &Address,
-        sender: Address,
+        faculty: &Faculty,
+        sender: Faculty,
         delivery: Delivery,
         message: Message,
         held_lock: VerifiedDeliveryLock,
         spec: DeliverCallSpec,
     ) -> Result<signal_flow::PrivateSendResponse, StoreError> {
         self.accept_logical_delivery_for_with_transition(
-            address,
+            faculty,
             SentBy::Sender(sender),
             delivery,
             message,
@@ -1674,14 +1532,13 @@ impl RecordsLogicalDeliveries for FlowStore {
         &self,
         request_id: &str,
     ) -> Result<Result<(), signal_flow::ArchiveRejection>, StoreError> {
-        self.commit_archive_request(request_id, self.engine.begin_atomic_commit(), None)
+        self.commit_archive_request(request_id, self.engine.begin_atomic_commit())
     }
 
     fn commit_archive_request(
         &self,
         request_id: &str,
         commit: AtomicCommit,
-        ending: Option<&super::closed_request::RequestEnding>,
     ) -> Result<Result<(), signal_flow::ArchiveRejection>, StoreError> {
         use signal_flow::{ArchiveHold, ArchiveRejection};
         let _guard = self
@@ -1712,7 +1569,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         use super::fresh_launch::TracksFreshLaunches;
         if queue_state == Some(RequestState::InFlight)
             || self
-                .fresh_cohort(&retained.address)?
+                .fresh_cohort(&retained.faculty)?
                 .is_some_and(|claim| claim.delivery_id_vector.contains(&delivery_id))
         {
             return Ok(Err(ArchiveRejection::NotYet(
@@ -1720,13 +1577,11 @@ impl RecordsLogicalDeliveries for FlowStore {
             )));
         }
         use super::queue_delivery::EndsQueueDeliveryPhase;
-        let unfinished: Vec<_> = self
+        let unfinished = self
             .delivery_attempts_for(&delivery_id)?
             .into_iter()
-            .filter(|attempt| !attempt.queue_delivery_phase.is_finished())
-            .collect();
-        if !unfinished.is_empty() && ending.is_none() && queue_state != Some(RequestState::Settled)
-        {
+            .any(|attempt| !attempt.queue_delivery_phase.is_finished());
+        if unfinished && queue_state != Some(RequestState::Settled) {
             return Ok(Err(ArchiveRejection::NotYet(
                 ArchiveHold::AttemptUnfinished,
             )));
@@ -1758,7 +1613,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                     Request::Done(flow_ethos::DonePayload::Answered(answer)) => {
                         answer.request_id.0 == request_id
                     }
-                    Request::Reminder(reminder) => reminder.request_id.0 == request_id,
                     _ => false,
                 },
             };
@@ -1808,27 +1662,6 @@ impl RecordsLogicalDeliveries for FlowStore {
         if current.archived_cursor.0.is_some() {
             return Err(StoreError::StateInvariant);
         }
-        let (commit, terminal) = match ending {
-            Some(_) => {
-                use crate::reminding::CountsUnixSeconds;
-                use meta_signal_flow::{
-                    AbandonmentCause, AbandonmentRecord, QueueResolutionReason, UnixSeconds,
-                };
-                let abandoned = AbandonmentRecord {
-                    abandonment_cause: AbandonmentCause::RequestEnded(binding.request_id.clone()),
-                    queue_resolution_reason: QueueResolutionReason("The request ended.".into()),
-                    unix_seconds: UnixSeconds(std::time::SystemTime::now().seconds_since_epoch()),
-                };
-                self.stage_request_end(&retained, unfinished, abandoned, commit)?
-            }
-            None => (commit, None),
-        };
-        // A request handed over Uncertain holds no attempt and no queue
-        // entry: ending it abandons it.
-        let terminal = match (&terminal, &current.delivery_snapshot.delivery_state) {
-            (None, DeliveryState::Uncertain) if ending.is_some() => Some(DeliveryState::Abandoned),
-            _ => terminal,
-        };
         if !matches!(
             current.delivery_snapshot.delivery_state,
             DeliveryState::Delivered(_)
@@ -1836,45 +1669,12 @@ impl RecordsLogicalDeliveries for FlowStore {
                 | DeliveryState::Failed(_)
                 | DeliveryState::Withdrawn
                 | DeliveryState::Abandoned
-        ) && terminal.is_none()
-        {
+        ) {
             return Ok(Err(ArchiveRejection::NotYet(ArchiveHold::DeliveryNotEnded)));
         }
         let allocation = self.allocate_logical_cursor()?;
-        let mut cursor = allocation.cursor;
-        let is_task = matches!(
-            &retained.entry.message,
-            Message::HardAbrupt(Request::Task(_))
-                | Message::MiddleAbrupt(Request::Task(_))
-                | Message::Soft(Request::Task(_))
-        );
-        let task_reminder = if is_task {
-            let reminders = self.engine.match_records(QueryPlan::key(
-                self.reminders,
-                RecordKey::new(delivery_id.record_key()),
-            ))?;
-            match reminders.records() {
-                [] => false,
-                [_] => true,
-                _ => return Err(StoreError::StateInvariant),
-            }
-        } else {
-            false
-        };
+        let cursor = allocation.cursor;
         let mut archived = current.clone();
-        let commit = if let Some(terminal) = terminal {
-            archived.delivery_snapshot.delivery_state = terminal;
-            archived.delivery_snapshot.delivery_cursor = signal_flow::DeliveryCursor(cursor);
-            cursor = cursor.checked_add(1).ok_or(StoreError::StateInvariant)?;
-            commit.assert(
-                self.logical_deliveries.events,
-                LogicalDeliveryEvent {
-                    delivery_snapshot: archived.delivery_snapshot.clone(),
-                },
-            )
-        } else {
-            commit
-        };
         archived.archived_cursor = ArchivedCursor(Some(signal_flow::DeliveryCursor(cursor)));
         let mut event = archived.delivery_snapshot.clone();
         event.delivery_cursor = signal_flow::DeliveryCursor(cursor);
@@ -1901,11 +1701,6 @@ impl RecordsLogicalDeliveries for FlowStore {
         } else {
             commit.assert(self.logical_deliveries.counter, next_counter)
         };
-        let commit = if task_reminder {
-            commit.retract(self.reminders, RecordKey::new(delivery_id.record_key()))
-        } else {
-            commit
-        };
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(Ok(()))
@@ -1920,7 +1715,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             self.logical_deliveries.current,
             RecordKey::new("missing-archive-row"),
         );
-        self.commit_archive_request(request_id, failing, None)
+        self.commit_archive_request(request_id, failing)
     }
 
     fn seed_store_identity(&self) -> Result<(), StoreError> {
@@ -1952,10 +1747,10 @@ impl RecordsLogicalDeliveries for FlowStore {
     }
     fn debug_snapshot(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<meta_signal_flow::DebugSnapshot, StoreError> {
         let mut flow_id_vector = Vec::new();
-        if let Some(metaflow) = self.metaflow(address)? {
+        if let Some(metaflow) = self.metaflow(faculty)? {
             flow_id_vector.extend(metaflow.past.0);
             if let flow_ethos::State::Awake(flow_id) = metaflow.state {
                 flow_id_vector.push(flow_id);
@@ -1967,11 +1762,11 @@ impl RecordsLogicalDeliveries for FlowStore {
         let delivery_id_vector = current
             .records()
             .iter()
-            .filter(|row| row.delivery_snapshot.address == *address)
+            .filter(|row| row.delivery_snapshot.faculty == *faculty)
             .map(|row| row.delivery_snapshot.delivery_id)
             .collect();
         Ok(meta_signal_flow::DebugSnapshot {
-            address: address.clone(),
+            faculty: faculty.clone(),
             flow_id_vector,
             delivery_id_vector,
         })
@@ -1979,13 +1774,13 @@ impl RecordsLogicalDeliveries for FlowStore {
     #[cfg(test)]
     fn record_hand_over(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         handed: &[QueueEntry],
         state: DeliveryState,
     ) -> Result<bool, StoreError> {
         self.commit_queue_outcome(
-            address,
+            faculty,
             handed,
             QueueOutcome::FixtureHandOver(flow_id, state),
         )
@@ -2210,68 +2005,19 @@ impl RecordsLogicalDeliveries for FlowStore {
             return Ok(None);
         }
         use super::caller_only::RecognizesCallerOnly;
+        // A caller that holds no seat here is reached by no answer: the
+        // reply is taken, its binding completed, and nothing is queued.
         if self.pull_only_return(&snapshot.request_id)?.is_some() {
-            use super::kept_answer::{RoutesAnswers, StagesKeptAnswers};
-            let request = self
-                .request_binding(&snapshot.request_id)?
-                .ok_or(StoreError::StateInvariant)?;
-            if request.delivered() != Some(input_delivery_id) {
-                return Err(StoreError::StateInvariant);
-            }
-            let retained = self
-                .retained_logical_requests()?
-                .into_iter()
-                .find(|retained| retained.entry.delivery_id == *input_delivery_id)
-                .ok_or(StoreError::StateInvariant)?;
-            let original = match retained.entry.message {
-                Message::HardAbrupt(request)
-                | Message::MiddleAbrupt(request)
-                | Message::Soft(request) => request,
-            };
-            let answer = Message::Soft(match original {
-                Request::Task(_) => Request::Done(flow_ethos::DonePayload::Answered(
-                    flow_ethos::DonePayload_Answered_Data {
-                        request_id: snapshot.request_id.clone(),
-                        delivery_id: *input_delivery_id,
-                        string: body.to_owned(),
-                    },
-                )),
-                _ => Request::Result(flow_ethos::ResultPayload::Answered(
-                    flow_ethos::ResultPayload_Answered_Data {
-                        request_id: snapshot.request_id.clone(),
-                        delivery_id: *input_delivery_id,
-                        string: body.to_owned(),
-                    },
-                )),
-            });
-            let answerer = SentBy::Sender(binding.source.0.clone());
             binding.completed = crate::generated::memory::Completed(true);
-            let commit = self
-                .engine
-                .begin_atomic_commit()
-                .mutate(self.logical_deliveries.simplified_replies, binding);
-            let commit = match request.request_closure {
-                RequestClosure::Open => {
-                    self.stage_kept_answer(commit, request, &answerer, &answer)?
-                }
-                _ => commit,
-            };
-            self.engine.commit_atomic(commit)?;
+            self.engine.commit_atomic(
+                self.engine
+                    .begin_atomic_commit()
+                    .mutate(self.logical_deliveries.simplified_replies, binding),
+            )?;
             self.launch_changes.announce();
-            return Ok(self
-                .kept_answer(&snapshot.request_id)?
-                .map(|_| SimplifiedReplyDestination::Kept));
+            return Ok(Some(SimplifiedReplyDestination::Unreachable));
         }
-        let core_presentation = binding.source.0.is_core_presentation();
-        let destination = if core_presentation {
-            Address {
-                aspect: signal_flow::Aspect::Psyche,
-                topic: signal_flow::Topic("book".into()),
-                model: signal_flow::Model::Sonnet,
-            }
-        } else {
-            binding.recipient.0.clone()
-        };
+        let destination = binding.recipient.0.clone();
         let Some(mut target) = self.stored_metaflow(&destination)? else {
             return Ok(None);
         };
@@ -2287,18 +2033,16 @@ impl RecordsLogicalDeliveries for FlowStore {
             request_id: request_id.clone(),
             sent_by: SentBy::Sender(source.clone()),
             delivery: flow_ethos::Delivery::Wake,
-            message: Message::Soft(if core_presentation {
-                Request::Order(body.to_owned())
-            } else {
-                Request::Result(flow_ethos::ResultPayload::Historical(body.to_owned()))
-            }),
+            message: Message::Soft(Request::Result(flow_ethos::ResultPayload::Historical(
+                body.to_owned(),
+            ))),
         });
         let snapshot = DeliverySnapshot {
             delivery_cursor: signal_flow::DeliveryCursor(cursor),
             delivery_id: id,
             request_id: request_id.clone(),
             sent_by: SentBy::Sender(source),
-            address: destination.clone(),
+            faculty: destination.clone(),
             delivery_state: DeliveryState::Queued,
         };
         binding.completed = crate::generated::memory::Completed(true);
@@ -2337,7 +2081,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                     RequestIdBinding {
                         request_id,
                         request_binding: RequestBinding::Delivered(snapshot.delivery_id),
-                        request_closure: RequestClosure::Open,
                     },
                 ),
         )?;
@@ -2350,7 +2093,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         key: &ToolCallKey,
         content_sha256: &str,
         sender: SentBy,
-        target: &Target,
+        faculty: &Faculty,
         message: Message,
         now: i64,
     ) -> Result<ToolSendOutcome, StoreError> {
@@ -2388,7 +2131,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                     return Ok(ToolSendOutcome::Archived(
                         crate::generated::send_tool::Archived_Data {
                             sent_by: accepted.sent_by.clone(),
-                            target: accepted.target.clone(),
+                            faculty: accepted.faculty.clone(),
                         },
                     ));
                 }
@@ -2403,15 +2146,15 @@ impl RecordsLogicalDeliveries for FlowStore {
             content_sha256: crate::generated::send_tool::ContentSha256(content_sha256.to_owned()),
             send_outcome,
         };
-        let Some(mut stored) = self.stored_metaflow(&target.0)? else {
+        let Some(mut stored) = self.stored_metaflow(faculty)? else {
             let outcome =
-                ToolSendOutcome::Refused(ToolSendRefusal::UnknownRecipient(target.clone()));
+                ToolSendOutcome::Refused(ToolSendRefusal::UnknownRecipient(faculty.clone()));
             self.engine
                 .assert(Assertion::new(self.send_calls, record(outcome.clone())))?;
             return Ok(outcome);
         };
         if self
-            .stored_metaflow_lock(&target.0)?
+            .stored_metaflow_lock(faculty)?
             .is_some_and(|held| held.lock.until > flow_ethos::generated::library::Until(now))
         {
             let outcome = ToolSendOutcome::Refused(ToolSendRefusal::Held);
@@ -2478,7 +2221,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             delivery_id: id,
             request_id: request_id.clone(),
             sent_by: sender.clone(),
-            address: stored.metaflow.address.clone(),
+            faculty: stored.metaflow.faculty.clone(),
             delivery_state: DeliveryState::Queued,
         };
         let acceptance = SendAcceptance {
@@ -2489,7 +2232,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         let accepted_logical_id = acceptance.delivery_id;
         let outcome = ToolSendOutcome::Accepted(Accepted_Data {
             sent_by: sender.clone(),
-            target: target.clone(),
+            faculty: faculty.clone(),
             send_acceptance: acceptance,
         });
         let next_counter = LogicalDeliveryCounter {
@@ -2500,7 +2243,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             ),
         };
         // The target's metaflow row is written once, last: an answer to an
-        // Uncertain request of the same Address takes that request out of
+        // Uncertain request of the same Faculty takes that request out of
         // this row's queue before it is written.
         let commit = self.engine.begin_atomic_commit();
         let commit = if create_counter {
@@ -2508,8 +2251,8 @@ impl RecordsLogicalDeliveries for FlowStore {
         } else {
             commit.mutate(self.logical_deliveries.counter, next_counter)
         };
-        let commit = self.assert_logical_request(&target.0, entry, commit);
-        let commit = if let Some(mut binding) = answered_binding {
+        let commit = self.assert_logical_request(faculty, entry, commit);
+        let commit = if let Some(binding) = answered_binding {
             // A scheduled reminder has no delivery to answer.
             let Some(answered_logical_id) = binding.delivered().cloned() else {
                 return Err(StoreError::StateInvariant);
@@ -2524,8 +2267,6 @@ impl RecordsLogicalDeliveries for FlowStore {
             if current.archived_cursor.0.is_some() {
                 return Err(StoreError::StateInvariant);
             }
-            binding.request_closure = RequestClosure::Answered(accepted_logical_id);
-            let commit = commit.mutate(self.logical_deliveries.request_ids, binding);
             if answered_uncertain {
                 let mut read = current.clone();
                 read.delivery_snapshot.delivery_cursor = signal_flow::DeliveryCursor(cursor + 1);
@@ -2573,14 +2314,13 @@ impl RecordsLogicalDeliveries for FlowStore {
                     RequestIdBinding {
                         request_id,
                         request_binding: RequestBinding::Delivered(accepted_logical_id),
-                        request_closure: RequestClosure::Open,
                     },
                 )
                 .assert(
                     self.logical_deliveries.purposes,
                     LogicalDeliveryPurpose {
                         delivery_id: id,
-                        address: target.clone().0,
+                        faculty: faculty.clone(),
                         delivery_purpose: crate::heartbeat::DeliveryPurpose::Ordinary,
                     },
                 )
@@ -2611,18 +2351,10 @@ impl RecordsLogicalDeliveries for FlowStore {
             SendableRequest::Notice(value) => Request::Notice(value),
             SendableRequest::Task(value) => Request::Task(value),
             SendableRequest::Result(result) => {
-                let binding = match self
-                    .request_binding(&result.request_id)?
-                    .open_answer_binding()
+                let delivery_id = match self.request_binding(&result.request_id)?.answer_delivery()
                 {
-                    Ok(binding) => binding,
+                    Ok((_, delivery_id)) => delivery_id,
                     Err(refusal) => return Ok(Err(refusal)),
-                };
-                if let Err(refusal) = self.answerable_by(&binding, false)? {
-                    return Ok(Err(refusal));
-                }
-                let Some(delivery_id) = binding.delivered().cloned() else {
-                    return Ok(Err(Refusal::Unresolved));
                 };
                 Request::Result(ResultPayload::Answered(ResultPayload_Answered_Data {
                     delivery_id,
@@ -2631,18 +2363,9 @@ impl RecordsLogicalDeliveries for FlowStore {
                 }))
             }
             SendableRequest::Done(done) => {
-                let binding = match self
-                    .request_binding(&done.request_id)?
-                    .open_answer_binding()
-                {
-                    Ok(binding) => binding,
+                let delivery_id = match self.request_binding(&done.request_id)?.answer_delivery() {
+                    Ok((_, delivery_id)) => delivery_id,
                     Err(refusal) => return Ok(Err(refusal)),
-                };
-                if let Err(refusal) = self.answerable_by(&binding, true)? {
-                    return Ok(Err(refusal));
-                }
-                let Some(delivery_id) = binding.delivered().cloned() else {
-                    return Ok(Err(Refusal::Unresolved));
                 };
                 Request::Done(flow_ethos::DonePayload::Answered(
                     flow_ethos::DonePayload_Answered_Data {
@@ -2688,7 +2411,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                     delivery_id: entry.delivery_id,
                     request_id: entry.request_id.clone(),
                     sent_by: entry.sent_by.clone(),
-                    address: metaflow.metaflow.address.clone(),
+                    faculty: metaflow.metaflow.faculty.clone(),
                     delivery_state: DeliveryState::Queued,
                 });
                 cursor = cursor.checked_add(1).ok_or(StoreError::StateInvariant)?;
@@ -2727,7 +2450,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                     RequestIdBinding {
                         request_id: snapshot.request_id.clone(),
                         request_binding: RequestBinding::Delivered(snapshot.delivery_id),
-                        request_closure: RequestClosure::Open,
                     },
                 );
         }
@@ -2737,7 +2459,7 @@ impl RecordsLogicalDeliveries for FlowStore {
     }
     fn accept_logical_delivery_for(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         sent_by: SentBy,
         delivery: Delivery,
         message: Message,
@@ -2745,7 +2467,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         purpose: crate::heartbeat::DeliveryPurpose,
     ) -> Result<signal_flow::PrivateSendResponse, StoreError> {
         self.accept_logical_delivery_for_with_transition(
-            address,
+            faculty,
             sent_by,
             delivery,
             message,
@@ -2761,12 +2483,12 @@ impl RecordsLogicalDeliveries for FlowStore {
     }
     fn accept_handover_reminder(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         message: Message,
         reminder: crate::store::handover_reminders::HandoverReminder,
     ) -> Result<signal_flow::PrivateSendResponse, StoreError> {
         self.accept_logical_delivery_for_with_transition(
-            address,
+            faculty,
             SentBy::Flow,
             Delivery::Queue,
             message,
@@ -2782,7 +2504,7 @@ impl RecordsLogicalDeliveries for FlowStore {
     }
     fn accept_logical_delivery_for_with_transition(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         sent_by: SentBy,
         delivery: Delivery,
         message: Message,
@@ -2796,10 +2518,10 @@ impl RecordsLogicalDeliveries for FlowStore {
             .unwrap_or_else(|e| e.into_inner());
         use super::down::{DownPhase, RecordsDown};
         if self
-            .down(address)?
+            .down(faculty)?
             .is_some_and(|row| row.phase == DownPhase::Down)
         {
-            return Ok(signal_flow::PrivateSendResponse::Down(address.clone()));
+            return Ok(signal_flow::PrivateSendResponse::Down(faculty.clone()));
         }
         // Reminder admission follows the global order logical -> handover.
         // Keep/Drop takes only the handover gate, so its mutation cannot race
@@ -2835,11 +2557,11 @@ impl RecordsLogicalDeliveries for FlowStore {
                 ));
             }
             let stale = || {
-                signal_flow::PrivateSendResponse::Refused(Refusal::Unknown(Unknown_Data::Address(
-                    address.clone(),
+                signal_flow::PrivateSendResponse::Refused(Refusal::Unknown(Unknown_Data::Faculty(
+                    faculty.clone(),
                 )))
             };
-            let Some(live) = self.handover_memory(&expected.address)? else {
+            let Some(live) = self.handover_memory(&expected.faculty)? else {
                 return Ok(stale());
             };
             if live.handover_generation != expected.handover_generation
@@ -2852,20 +2574,20 @@ impl RecordsLogicalDeliveries for FlowStore {
             // therefore suppresses the stale warning rather than queueing it.
             if let Some(flow_id) = live.flow_id_option.as_ref().map(|value| value.0.as_str())
                 && let Some(threshold) = self.configured_threshold(&expected.model_name.0)?
-                && self.handover_green(&expected.address, flow_id, threshold.refresh_threshold.0)?
+                && self.handover_green(&expected.faculty, flow_id, threshold.refresh_threshold.0)?
             {
                 return Ok(stale());
             }
             if let Some(held) =
-                self.handover_reminder(&expected.address, expected.handover_generation.0)?
+                self.handover_reminder(&expected.faculty, expected.handover_generation.0)?
                 && held.sent >= expected.sent
             {
                 return Ok(stale());
             }
         }
-        let Some(mut stored) = self.stored_metaflow(address)? else {
+        let Some(mut stored) = self.stored_metaflow(faculty)? else {
             return Ok(signal_flow::PrivateSendResponse::Refused(Refusal::Unknown(
-                Unknown_Data::Address(address.clone()),
+                Unknown_Data::Faculty(faculty.clone()),
             )));
         };
         // Dispatch is held by the observation caller. These store gates then
@@ -2891,37 +2613,8 @@ impl RecordsLogicalDeliveries for FlowStore {
             | Message::MiddleAbrupt(request)
             | Message::Soft(request) => request.clone(),
         };
-        if let Request::Done(flow_ethos::DonePayload::Answered(done)) = &request
-            && self.reminder(&done.delivery_id.record_key())?.is_none()
-        {
-            return Ok(signal_flow::PrivateSendResponse::Refused(
-                Refusal::Unresolved,
-            ));
-        }
-        // Flow owns the Minutes rule at admission: above zero, and every
-        // deadline its reminders reach, computed with checked arithmetic,
-        // inside the clock. No policy maximum exists.
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_secs() as i64)
-            .unwrap_or(0);
-        let task_due = match &request {
-            Request::Task(task) => {
-                use super::reminder::RulesMinutes;
-                match task.minutes.0.ruled_interval(now) {
-                    Ok(interval) => Some(now + interval),
-                    Err(refusal) => {
-                        return Ok(signal_flow::PrivateSendResponse::Refused(
-                            Refusal::MinutesRefused(refusal),
-                        ));
-                    }
-                }
-            }
-            _ => None,
-        };
-        let task_sender = sent_by.clone();
         let lock = if let Some(held) = held_lock {
-            let Some(existing) = self.stored_metaflow_lock(address)? else {
+            let Some(existing) = self.stored_metaflow_lock(faculty)? else {
                 return Ok(signal_flow::PrivateSendResponse::Refused(Refusal::Unknown(
                     Unknown_Data::Lock(held.lock),
                 )));
@@ -2979,7 +2672,7 @@ impl RecordsLogicalDeliveries for FlowStore {
             delivery_id: id,
             request_id: request_id.clone(),
             sent_by,
-            address: stored.metaflow.address.clone(),
+            faculty: stored.metaflow.faculty.clone(),
             delivery_state: DeliveryState::Queued,
         };
         let next_counter = LogicalDeliveryCounter {
@@ -2990,7 +2683,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         };
         // The recipient's metaflow row is written once, after the answered
         // request is settled: an answer to an Uncertain request of the same
-        // Address takes that request out of this row's queue first.
+        // Faculty takes that request out of this row's queue first.
         let commit = self.engine.begin_atomic_commit();
         let commit = if create {
             commit.assert(self.logical_deliveries.counter, next_counter)
@@ -3016,7 +2709,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                 self.logical_deliveries.purposes,
                 LogicalDeliveryPurpose {
                     delivery_id: id,
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     delivery_purpose: purpose.clone(),
                 },
             )
@@ -3025,7 +2718,6 @@ impl RecordsLogicalDeliveries for FlowStore {
                 RequestIdBinding {
                     request_id: request_id.clone(),
                     request_binding: RequestBinding::Delivered(id),
-                    request_closure: RequestClosure::Open,
                 },
             );
         let commit = if let Some(call) = deliver_call {
@@ -3045,19 +2737,19 @@ impl RecordsLogicalDeliveries for FlowStore {
         } else {
             commit
         };
-        let commit = self.assert_logical_request(address, entry, commit);
+        let commit = self.assert_logical_request(faculty, entry, commit);
         let commit = match &caller_only {
             Some(caller) => commit.assert(
                 self.caller_only.returns,
                 crate::generated::memory::PullOnlyReturn {
                     request_id: request_id.clone(),
                     flow_id: caller.flow_id.clone(),
-                    address: caller.address.clone(),
+                    faculty: caller.faculty.clone(),
                 },
             ),
             None => commit,
         };
-        let commit = if let Some(mut binding) = answered_binding {
+        let commit = if let Some(binding) = answered_binding {
             // A scheduled reminder has no delivery to answer.
             let Some(answered_logical_id) = binding.delivered().cloned() else {
                 return Err(StoreError::StateInvariant);
@@ -3072,8 +2764,6 @@ impl RecordsLogicalDeliveries for FlowStore {
             if current.archived_cursor.0.is_some() {
                 return Err(StoreError::StateInvariant);
             }
-            binding.request_closure = RequestClosure::Answered(id);
-            let commit = commit.mutate(self.logical_deliveries.request_ids, binding);
             if answered_uncertain {
                 let mut read = current.clone();
                 read.delivery_snapshot.delivery_cursor = signal_flow::DeliveryCursor(next + 1);
@@ -3093,35 +2783,10 @@ impl RecordsLogicalDeliveries for FlowStore {
             commit
         };
         let commit = commit.mutate(self.metaflows, stored);
-        let commit = match &request {
-            Request::Task(task) if caller_only.is_none() => {
-                let (reminded, due) = match &task_sender {
-                    SentBy::Sender(sender) => (sender.clone(), task_due),
-                    _ => (address.clone(), None),
-                };
-                commit.assert(
-                    self.reminders,
-                    super::reminder::Reminder {
-                        delivery_id: id,
-                        address: reminded,
-                        recipient: crate::generated::memory::Recipient(address.clone()),
-                        minutes: task.minutes,
-                        due_option: due.map(crate::generated::memory::Due),
-                        sent: crate::generated::memory::Sent(0),
-                    },
-                )
-            }
-            Request::Done(flow_ethos::DonePayload::Answered(done)) => commit.retract(
-                self.reminders,
-                RecordKey::new(done.delivery_id.record_key()),
-            ),
-            Request::Done(flow_ethos::DonePayload::Historical(_)) => commit,
-            _ => commit,
-        };
         let commit = if let Some(lock) = lock {
             commit.retract(
                 self.metaflow_locks,
-                RecordKey::new(FlowStore::address_record_key(&lock.second_address)),
+                RecordKey::new(FlowStore::faculty_record_key(&lock.second_faculty)),
             )
         } else {
             commit
@@ -3129,7 +2794,7 @@ impl RecordsLogicalDeliveries for FlowStore {
         let commit = if purpose == crate::heartbeat::DeliveryPurpose::Heartbeat {
             let standing = self.engine.match_records(QueryPlan::key(
                 self.heartbeat_standings,
-                RecordKey::new(FlowStore::address_record_key(address)),
+                RecordKey::new(FlowStore::faculty_record_key(faculty)),
             ))?;
             if let [held] = standing.records() {
                 let mut next = held.clone();
@@ -3273,7 +2938,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
         });
-        let commit = match self.metaflow(&snapshot.address)? {
+        let commit = match self.metaflow(&snapshot.faculty)? {
             Some(metaflow) if arriving => match metaflow.state {
                 flow_ethos::State::Awake(flow_id)
                     if matches!(recipient, DeliveryRecipient::Current)
@@ -3289,7 +2954,7 @@ impl RecordsLogicalDeliveries for FlowStore {
                     );
                     let seat = crate::generated::overriding::Seat {
                         flow_id,
-                        address: snapshot.address.clone(),
+                        faculty: snapshot.faculty.clone(),
                     };
                     let arrival = Arrival {
                         caused: Caused {

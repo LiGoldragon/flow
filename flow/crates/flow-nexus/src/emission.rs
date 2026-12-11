@@ -2,7 +2,7 @@
 //! that holds the words each emission is spoken in, and that makes each
 //! external call and observes its outcome.
 
-use crate::assignment_authority::StewardsAddressAuthority;
+use crate::assignment_authority::StewardsFacultyAuthority;
 use crate::generated::emission::{
     AgentStatus, AgentTarget, AgentWait, ClaudeEnvironment, ClaudeSessionStart, CurriculumExchange,
     Emittable, FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
@@ -925,7 +925,7 @@ impl ExchangesHerdrSocketLine for HerdrSocketCall {
         // A later startup part cannot enter Herdr after ForceAssign.
         // Like an app-server frame, an admitted exchange may finish.
         if !crate::assignment_authority::EffectAuthority::admit() {
-            return Err("address authority superseded".into());
+            return Err("faculty authority superseded".into());
         }
         stream
             .write_all(line.as_bytes())

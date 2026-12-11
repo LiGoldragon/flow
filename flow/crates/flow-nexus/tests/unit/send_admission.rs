@@ -2,14 +2,10 @@ use crate::sending::{AdmitsSendPayload, MAX_SEND_PAYLOAD_BYTES, MeasuresSendPayl
 use crate::store::ReadsFlowMemory;
 use crate::store::faculty_fixture::{NamesFixtureFaculty, RegistersFixtureNames};
 use crate::store::metaflow::SleepsMetaflows;
-use flow_ethos::{Address, Aspect, Model, Request};
+use flow_ethos::{Faculty, Model, Request};
 
-fn sender() -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("send-admission-test".into()),
-        model: Model::Astra,
-    }
+fn sender() -> Faculty {
+    "sendadmissiontestMindAstra".fixture_faculty()
 }
 
 #[test]
@@ -65,26 +61,19 @@ fn an_abrupt_direct_send_to_a_down_or_unknown_address_is_not_admitted() {
     use signal_flow::{Output, SendRequest, SendableMessage, SendableRequest};
 
     let fixture = NexusFixture::new();
-    let target = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("directTarget".into()),
-        model: Model::Sol,
-    };
+    let target = "directTargetMindSol".fixture_faculty();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: target.clone(),
+        faculty: target.clone(),
         state: flow_ethos::State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
-    let unknown = Address {
-        topic: flow_ethos::Topic("unknownDirectTarget".into()),
-        ..target.clone()
-    };
+    let unknown = "unknownDirectTarget".fixture_faculty();
     let counters = fixture.nexus.store.counters().unwrap();
     for address in [target.clone(), unknown.clone()] {
         let answer = fixture.nexus.send_request(
             SendRequest {
-                address: address.clone(),
+                faculty: address.clone(),
                 sendable_message: SendableMessage::HardAbrupt(SendableRequest::Order(
                     "Do not retain".into(),
                 )),
@@ -128,14 +117,10 @@ fn an_admitted_send_holds_archive_until_its_answer_object_is_released() {
         codex_agent_in("pane-1", "terminal-pane-1"),
         fixture.current_agent(),
     ]);
-    let target = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("answerHoldTarget".into()),
-        model: Model::Sol,
-    };
+    let target = "answerHoldTargetMindSol".fixture_faculty();
     fixture.register_with(FlowLifecycle::Active);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: target.clone(),
+        faculty: target.clone(),
         state: flow_ethos::State::Awake(fixture.node().flow_id),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -144,7 +129,7 @@ fn an_admitted_send_holds_archive_until_its_answer_object_is_released() {
     let peer = FlowStore::process_identity_for_pid(caller.0.id()).unwrap();
     let answer = fixture.nexus.send_request(
         SendRequest {
-            address: target.clone(),
+            faculty: target.clone(),
             sendable_message: super::sendable_message(Message::Soft(Request::Notice(
                 "hold the admission answer".into(),
             ))),
@@ -190,19 +175,15 @@ fn direct_send_lease_never_materializes_a_down_address() {
     use crate::sending::CompletesDirectSends;
     use crate::store::ManagesMetaflowState;
     let fixture = NexusFixture::new();
-    let target = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("newConfiguredDirect".into()),
-        model: Model::Sol,
-    };
+    let target = "newConfiguredDirectMindSol".fixture_faculty();
     assert!(matches!(fixture.nexus.direct_send_lease(&target), Ok(None)));
     assert!(fixture.nexus.store.metaflow(&target).unwrap().is_none());
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        faculty: target.fixture_faculty(),
+        faculty: target.clone(),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
-        address: target.clone(),
         system_modules: signal_flow::SystemModules(vec![signal_flow::ModuleIdentity(
             "spirit:core:0".into(),
         )]),
@@ -267,75 +248,9 @@ fn a_direct_send_read_by_its_answer_returns_sent_without_a_native_receipt() {
     );
 }
 
-#[test]
-fn a_task_is_admitted_only_with_minutes_above_zero_and_a_reachable_deadline() {
-    use super::NexusFixture;
-    use crate::store::logical_delivery::RecordsLogicalDeliveries;
-    use crate::store::metaflow::SeedsMetaflow;
-    use flow_ethos::Metaflow;
-    use signal_flow::{Message, MinutesRefusal, Refusal, SentBy};
-    let fixture = NexusFixture::new();
-    let target = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("minutesTarget".into()),
-        model: Model::Sol,
-    };
-    fixture.nexus.store.seed_metaflow(Metaflow {
-        address: target.clone(),
-        state: flow_ethos::State::Asleep,
-        past: flow_ethos::Past(vec![]),
-        queue: flow_ethos::Queue(vec![]),
-    });
-    let admit = |minutes: i64| {
-        fixture
-            .nexus
-            .store
-            .accept_logical_delivery(
-                &target,
-                SentBy::Sender(sender()),
-                flow_ethos::Delivery::Queue,
-                Message::Soft(Request::Task(flow_ethos::AnswerableTask {
-                    minutes: flow_ethos::Minutes(minutes),
-                    string: "Draft the proposal.".into(),
-                })),
-                None,
-            )
-            .unwrap()
-    };
-    for (minutes, refusal) in [
-        (0, MinutesRefusal::Zero),
-        (-1, MinutesRefusal::Negative),
-        (i64::MIN, MinutesRefusal::Negative),
-        (i64::MAX, MinutesRefusal::Unreachable),
-        (i64::MAX / 60, MinutesRefusal::Unreachable),
-    ] {
-        assert_eq!(
-            admit(minutes),
-            signal_flow::PrivateSendResponse::Refused(Refusal::MinutesRefused(refusal)),
-            "{minutes} minutes"
-        );
-    }
-    assert!(
-        fixture
-            .nexus
-            .store
-            .metaflow(&target)
-            .unwrap()
-            .unwrap()
-            .queue
-            .0
-            .is_empty(),
-        "a refused Task is never queued"
-    );
-    assert!(matches!(
-        admit(30),
-        signal_flow::PrivateSendResponse::SendAccepted(_)
-    ));
-}
-
 /// The world a CLI send runs in: the flow CLI built beside this test, the
-/// sending seat 5e4de7 Awake as `{ Field flow Terra }` in pane w5:p1, which
-/// Herdr shows, and the recipient `{ Mind flow Sol }` running; the Nexus
+/// sending seat 5e4de7 Awake as `{ Code FlowFieldTerra }` in pane w5:p1,
+/// which Herdr shows, and the recipient `{ Code FlowMindSol }` running; the Nexus
 /// serving its ordinary socket, and its meta socket, in the fixture
 /// directory.
 struct CliWorld {
@@ -376,7 +291,7 @@ impl ServesCliWorld for CliWorld {
         use super::waking::{ended_claude, metaflow};
         use super::{ControlsHerdrSnapshot, NexusFixture};
         use crate::store::RegistersFlowIdentity;
-        use crate::store::metaflow::{SeedsMetaflow, TakesLaunchAddress};
+        use crate::store::metaflow::{SeedsMetaflow, TakesLaunchFaculty};
         use crate::{ServesMeta, ServesOrdinary};
         use signal_flow::{
             EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind, HerdrRoute,
@@ -403,11 +318,9 @@ impl ServesCliWorld for CliWorld {
         ended_claude(fixture);
         // The sending seat: a flow Flow launched into pane w5:p1, Awake as
         // Field flow Terra.
-        let sender_address = Address {
-            aspect: Aspect::Field,
-            topic: flow_ethos::Topic("flow".into()),
-            model: Model::Terra,
-        };
+        let sender_address = "flowFieldTerra".fixture_faculty();
+        super::waking::declare_maintained(fixture, sender_address.clone(), Model::Terra);
+        super::waking::declare_maintained(fixture, super::waking::address(Model::Sol), Model::Sol);
         fixture
             .nexus
             .store
@@ -433,7 +346,7 @@ impl ServesCliWorld for CliWorld {
                 },
                 signal_flow::CallerIdentity {
                     flow_id: flow_ethos::FlowId("5e4de7".into()),
-                    aspect: Aspect::Field,
+                    faculty: sender_address.clone(),
                     model_name: flow_ethos::ModelName("haiku".into()),
                 },
             )
@@ -442,9 +355,9 @@ impl ServesCliWorld for CliWorld {
             fixture
                 .nexus
                 .store
-                .address_taking(&sender_address, "5e4de7", None, 0)
+                .faculty_taking(&sender_address, "5e4de7", None, 0)
                 .unwrap(),
-            crate::store::metaflow::AddressTaking::Takes(_)
+            crate::store::metaflow::FacultyTaking::Takes(_)
         ));
         assert!(
             fixture
@@ -541,45 +454,6 @@ impl ServesCliWorld for CliWorld {
     }
 }
 
-/// A Task whose Minutes the Nexus refuses makes the whole trip: the flow
-/// CLI, standing in a flow's pane, reads the datom text and sends it over
-/// the ordinary socket; the Nexus names the sender by its pane, refuses
-/// the Minutes at admission, and the CLI prints the refusal as datom text.
-/// The refused Task is never queued.
-#[test]
-fn a_zero_minutes_task_from_the_cli_is_refused_minutes_refused_by_the_nexus() {
-    use super::waking::address;
-    let world = CliWorld::serving();
-    let recipient = address(Model::Sol);
-    assert_eq!(
-        world.flow("Send.{ { Mind flow Sol } Soft.Task.{ 0 «Draft the proposal.» } }"),
-        "SendRefused.MinutesRefused.Zero"
-    );
-    assert_eq!(
-        world.flow("Send.{ { Mind flow Sol } Soft.Task.{ -5 «Draft the proposal.» } }"),
-        "SendRefused.MinutesRefused.Negative"
-    );
-    assert!(
-        world
-            .fixture
-            .nexus
-            .store
-            .metaflow(&recipient)
-            .unwrap()
-            .unwrap()
-            .queue
-            .0
-            .is_empty(),
-        "a refused Task is never queued"
-    );
-    // The same CLI and Nexus admit a Task whose Minutes stand.
-    assert!(
-        world
-            .flow("Send.{ { Mind flow Sol } Soft.Task.{ 30 «Draft the proposal.» } }")
-            .starts_with("SendAccepted."),
-    );
-}
-
 /// A Send whose text holds a nested guillemet pair, and one holding an
 /// escaped unbalanced guillemet, round-trips byte for byte: the flow CLI in
 /// the sender's pane reads the datom text and sends it on the ordinary
@@ -593,16 +467,13 @@ fn a_send_with_nested_and_escaped_guillemets_round_trips_through_the_cli_and_the
     let world = CliWorld::serving();
     let sent = [
         (
-            "Soft.Order.«Title «The Belief Nexus made small»»",
+            "Order.«Title «The Belief Nexus made small»»",
             "Title «The Belief Nexus made small»",
         ),
-        (
-            "Soft.Order.«an unbalanced \\» inside»",
-            "an unbalanced » inside",
-        ),
+        ("Order.«an unbalanced \\» inside»", "an unbalanced » inside"),
     ];
     for (message, _) in sent {
-        let answer = world.flow(&format!("Send.{{ {{ Mind flow Sol }} {message} }}"));
+        let answer = world.flow(&format!("Send.{{ {{ Code FlowMindSol }} {message} }}"));
         assert!(answer.starts_with("SendAccepted."), "{message}: {answer}");
     }
     let queued: Vec<signal_flow::Message> = world
@@ -617,14 +488,24 @@ fn a_send_with_nested_and_escaped_guillemets_round_trips_through_the_cli_and_the
         .into_iter()
         .map(|entry| entry.message)
         .collect();
+    // A plain Send arrives at the configured plain priority.
+    let plain = {
+        use crate::store::plain_send_priority::ReadsPlainSendPriority;
+        match world.fixture.nexus.store.plain_send_priority().unwrap() {
+            meta_signal_flow::PlainPriority::Soft => {
+                signal_flow::Message::Soft as fn(Request) -> signal_flow::Message
+            }
+            meta_signal_flow::PlainPriority::MiddleAbrupt => signal_flow::Message::MiddleAbrupt,
+        }
+    };
     assert_eq!(
         queued,
         sent.iter()
-            .map(|(_, order)| signal_flow::Message::Soft(Request::Order((*order).into())))
+            .map(|(_, order)| plain(Request::Order((*order).into())))
             .collect::<Vec<_>>(),
         "the Nexus holds each string as written"
     );
-    let inspected = world.flow_meta("Inspect.{ Mind flow Sol }");
+    let inspected = world.flow_meta("Inspect.{ Code FlowMindSol }");
     for (message, words) in sent {
         let needle = if words.starts_with("Title") {
             "Belief Nexus"

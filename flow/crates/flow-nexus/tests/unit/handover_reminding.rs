@@ -1,19 +1,16 @@
 use crate::handover_reminding::RemindsHandoverCallers;
 use crate::handover_reminding::{DecidesHandoverReminder, RendersHandoverWarning};
 use crate::reporting::RecordsReports;
+use crate::store::faculty_fixture::NamesFixtureFaculty as _;
 use crate::store::handover::HoldsHandovers;
 use crate::store::handover_reminders::SchedulesHandoverReminders;
 use crate::store::handover_reminders::{
     HandoverReminder, HandoverReminderRules, OpensHandoverReminder,
 };
-use signal_flow::{Address, Aspect, Model};
+use signal_flow::Faculty;
 
-fn address() -> Address {
-    Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Sol,
-    }
+fn address() -> Faculty {
+    "coreFieldSol".fixture_faculty()
 }
 
 #[test]
@@ -84,7 +81,7 @@ fn the_warning_is_the_configured_words_the_handover_path_and_the_refresh() {
     let text = notice.notice_text("ab12cd");
     assert_eq!(
         text,
-        "continue\nflows/ab12cd/handover.md\nRefresh.{ Field core Sol }"
+        "continue\nflows/ab12cd/handover.md\nRefresh.{ Code CoreFieldSol }"
     );
     assert!(!text.contains('<'), "{text}");
     assert_eq!(text.matches("handover.md").count(), 1, "{text}");
@@ -94,7 +91,7 @@ fn the_warning_is_the_configured_words_the_handover_path_and_the_refresh() {
 fn window_requires_boundary_qualified_current_flow_touch() {
     use crate::handover_reminding::{DiscoversHandoverWindow, HandoverWindowObservation};
     let mut o = HandoverWindowObservation {
-        address: address(),
+        faculty: address(),
         generation: 1,
         model_name: "m".into(),
         refresh_threshold: 101,
@@ -148,11 +145,11 @@ fn runtime_tick_delivers_due_middle_abrupt_notice_to_a_running_seat() {
         .unwrap();
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: flow_ethos::FlowId("fixture-seat".into()),
-        aspect: Aspect::Field,
+        faculty: "callerField".fixture_faculty(),
         model_name: flow_ethos::ModelName("m".into()),
     });
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: State::Awake(flow_ethos::FlowId("fixture-seat".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -194,7 +191,7 @@ fn runtime_tick_delivers_due_middle_abrupt_notice_to_a_running_seat() {
     assert!(metaflow.queue.0.iter().any(|entry| matches!(
         &entry.message,
         flow_ethos::Message::MiddleAbrupt(flow_ethos::Request::Notice(text))
-            if text == "configured\nflows/fixture-seat/handover.md\nRefresh.{ Field core Sol }"
+            if text == "configured\nflows/fixture-seat/handover.md\nRefresh.{ Code CoreFieldSol }"
     )));
     fixture
         .nexus
@@ -239,18 +236,14 @@ fn runtime_tick_drains_due_middle_abrupt_notice_past_threshold_into_the_pane() {
     );
     claude_seat(&fixture, 200);
     claude_prompt_taken(&fixture);
-    let address = signal_flow::Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Sol,
-    };
+    let address = "flowMindSol".fixture_faculty();
     fixture.nexus.store.seed_role(CallerIdentity {
         flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-        aspect: Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName("claude-opus-5-5".into()),
     });
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -322,7 +315,7 @@ fn reminder_admission_waits_for_handover_gate_before_commit() {
     let fixture = NexusFixture::new();
     let address = address();
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId("fixture-seat".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -375,7 +368,7 @@ fn reminder_snapshot_closed_before_admission_creates_no_notice() {
     let fixture = NexusFixture::new();
     let address = address();
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId("predecessor".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -457,7 +450,6 @@ fn stop_measurement_opens_first_warning_before_the_next_timer_tick() {
     use crate::store::handover_reminders::SchedulesHandoverReminders;
     use crate::store::{ManagesMetaflowState, SeedsRole};
     use meta_signal_flow::{ConfigurationChange, ConfigureThreshold, Continuity, HandoverPolicy};
-    use signal_flow::{Aspect, Model};
     for tokens in [85_i64, 86_i64] {
         let fixture = NexusFixture::new();
         fixture.accept_pane_operations(
@@ -466,14 +458,10 @@ fn stop_measurement_opens_first_warning_before_the_next_timer_tick() {
         );
         claude_seat(&fixture, tokens);
         append_main_rows(&fixture, &[end_turn("last-turn")]);
-        let address = signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("flow".into()),
-            model: Model::Sol,
-        };
+        let address = "flowMindSol".fixture_faculty();
         fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
             flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-            aspect: Aspect::Mind,
+            faculty: "callerMind".fixture_faculty(),
             model_name: flow_ethos::ModelName("claude-opus-5-5".into()),
         });
         declare_seat(
@@ -544,16 +532,12 @@ fn runtime_discovery_warns_once_across_later_ticks_and_window_reopening() {
     use crate::store::{ManagesMetaflowState, SeedsRole};
     use flow_ethos::Metaflow;
     use meta_signal_flow::{ConfigurationChange, ConfigureThreshold, HandoverPolicy};
-    use signal_flow::{Address, Aspect, CallerIdentity, Model};
+    use signal_flow::CallerIdentity;
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Sol,
-    };
+    let address = "flowMindSol".fixture_faculty();
     fixture.nexus.store.seed_role(CallerIdentity {
         flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-        aspect: Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName(CLAUDE_MODEL.into()),
     });
     fixture
@@ -582,7 +566,7 @@ fn runtime_discovery_warns_once_across_later_ticks_and_window_reopening() {
         .ensure_live_handover(&address, CLAUDE_SEAT)
         .unwrap();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -662,16 +646,12 @@ fn green_keep_preserves_the_once_only_warning_witness() {
     use crate::store::{ManagesMetaflowState, SeedsRole};
     use flow_ethos::Metaflow;
     use meta_signal_flow::{ConfigurationChange, ConfigureThreshold, HandoverPolicy};
-    use signal_flow::{Address, Aspect, CallerIdentity, Known_Data, Model, Touch};
+    use signal_flow::{CallerIdentity, Known_Data, Touch};
     let fixture = NexusFixture::new();
-    let address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Sol,
-    };
+    let address = "flowMindSol".fixture_faculty();
     fixture.nexus.store.seed_role(CallerIdentity {
         flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
-        aspect: Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName(CLAUDE_MODEL.into()),
     });
     fixture
@@ -700,7 +680,7 @@ fn green_keep_preserves_the_once_only_warning_witness() {
         .ensure_live_handover(&address, CLAUDE_SEAT)
         .unwrap();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -724,7 +704,7 @@ fn green_keep_preserves_the_once_only_warning_witness() {
         .store
         .keep_handover_for_flow(
             &HandoverWriter {
-                address: address.clone(),
+                faculty: address.clone(),
                 flow_id: CLAUDE_SEAT.into(),
             },
             signal_flow::Section {
@@ -762,7 +742,7 @@ fn atomic_same_expected_reminder_state_rejects_duplicate_admission() {
     let fixture = NexusFixture::new();
     let address = address();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: State::Awake(flow_ethos::FlowId("fixture-seat".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -808,7 +788,7 @@ fn reminder_state_reopens_with_anchored_due_without_duplicate_initial() {
     use crate::store::logical_delivery::RecordsLogicalDeliveries;
     use crate::store::metaflow::SeedsMetaflow;
     store.seed_metaflow(flow_ethos::Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: flow_ethos::State::Awake(flow_ethos::FlowId("fixture-seat".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -903,11 +883,7 @@ fn a_tool_event_without_warning_policy_preserves_legacy_observations() {
     use crate::store::metaflow::SleepsMetaflows;
     let fixture = tool_observation_fixture();
     let store = &fixture.nexus.store;
-    let address = signal_flow::Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Sol,
-    };
+    let address = "flowMindSol".fixture_faculty();
     store.ensure_live_handover(&address, CLAUDE_SEAT).unwrap();
     let context = store.context_size(CLAUDE_SEAT).unwrap();
     let threshold = store.threshold_standing(CLAUDE_SEAT).unwrap();

@@ -236,7 +236,7 @@ fn proven_reservation_release_recovers(fault: ProvenReservationReleaseFault) {
     let resume = |fixture: &NexusFixture| match fault {
         ProvenReservationReleaseFault::Crash => fixture.nexus.reconcile_interrupted_launches(),
         ProvenReservationReleaseFault::RefusedMemoryWrite => {
-            let at = launch.profile.address.clone();
+            let at = launch.profile.faculty.clone();
             assert_eq!(
                 fixture
                     .nexus
@@ -317,7 +317,7 @@ fn recovers_pre_intent_claude_reservation(interruption: PreIntentClaudeInterrupt
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     fs::write(world.state.join("restart-world"), "").unwrap();
     let extended_alias = matches!(
         interruption,
@@ -398,7 +398,7 @@ fn recovers_pre_intent_claude_reservation(interruption: PreIntentClaudeInterrupt
     expected_down.phase = DownPhase::Down;
     assert!(pending.as_ref().is_none_or(|pending| *pending == request));
     let attempt = store.launch_attempt(&request.0).unwrap().unwrap();
-    assert_eq!(attempt.launch_profile.address, at);
+    assert_eq!(attempt.launch_profile.faculty, at);
     assert_eq!(attempt.launch_attempt_phase, LaunchAttemptPhase::Reserved);
     assert!(attempt.native_launch_intent_option.is_none());
     assert!(store.recorded_launch_pane(&request.0).unwrap().is_none());
@@ -647,7 +647,7 @@ fn implicit_pre_intent_claude_held_crash_retains_exact_start_and_queue() {
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     fs::write(world.state.join("restart-world"), "").unwrap();
     let store = &fixture.nexus.store;
     store.seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
@@ -783,7 +783,7 @@ fn begun_parked_claude_permit_settles_only_with_the_exact_return() {
         Output::LaunchPending(_)
     ));
     let mut release = meta_signal_flow::ParkedLaunchRelease {
-        address: at.clone(),
+        faculty: at.clone(),
         parked_launch_disposition: meta_signal_flow::ParkedLaunchDisposition::Start,
         launch_request_id_vector: vec![request.clone()],
     };
@@ -1249,7 +1249,7 @@ fn foreign_registration_leaves_a_held_launch_unbegun() {
             .decide_launch_release(
                 &at,
                 Some(&meta_signal_flow::ParkedLaunchRelease {
-                    address: at.clone(),
+                    faculty: at.clone(),
                     parked_launch_disposition: meta_signal_flow::ParkedLaunchDisposition::Start,
                     launch_request_id_vector: vec![request.clone()],
                 })

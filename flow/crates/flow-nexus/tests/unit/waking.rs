@@ -15,6 +15,7 @@ use crate::store::ManagesMetaflowState;
 use crate::store::context::RecordsContextSize;
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::delivery_record_key::KeysDeliveryRecord;
+use crate::store::faculty_fixture::ReadsFixtureWord as _;
 use crate::store::logical_delivery::{RecordsLogicalDeliveries, RecordsQueueWrites};
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{
@@ -28,18 +29,14 @@ use crate::waking::{
 use flow_ethos::Metaflow;
 use flow_ethos::{Delivery, State};
 use signal_flow::{
-    Address, Aspect, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind,
-    HerdrRoute, HerdrRouteSelection, LaunchProfile, Message, Model, NativeLaunchBinding,
-    NativeLaunchIntent, Origin, QueueEntry, Request, SentBy,
+    EndpointSelection, Faculty, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind, HerdrRoute,
+    HerdrRouteSelection, LaunchProfile, Message, Model, NativeLaunchBinding, NativeLaunchIntent,
+    Origin, QueueEntry, Request, SentBy,
 };
 use std::fs;
 
-pub(super) fn address(model: Model) -> Address {
-    Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model,
-    }
+pub(super) fn address(model: Model) -> Faculty {
+    format!("flowMind{model:?}").fixture_faculty()
 }
 
 pub(super) fn metaflow(
@@ -49,7 +46,7 @@ pub(super) fn metaflow(
     queue: Vec<Request>,
 ) -> Metaflow {
     Metaflow {
-        address: address(model),
+        faculty: address(model),
         state,
         past: flow_ethos::Past(
             past.into_iter()
@@ -111,28 +108,29 @@ impl Unsent for Vec<Request> {
     }
 }
 
-/// Declares the metaflow at `address` Maintained: it always has a flow, and
-/// an idle seat keeps its harness.
-pub(super) fn maintain(fixture: &NexusFixture, address: Address) {
-    maintain_at_root(fixture, address, None, true);
+/// Declares the metaflow of `faculty` Maintained on `model`: it always has
+/// a flow, and an idle seat keeps its harness.
+pub(super) fn maintain(fixture: &NexusFixture, faculty: Faculty, model: Model) {
+    maintain_at_root(fixture, faculty, model, None, true);
 }
 
-pub(super) fn maintain_without_prompt(fixture: &NexusFixture, address: Address) {
-    maintain_at_root(fixture, address, None, false);
+pub(super) fn maintain_without_prompt(fixture: &NexusFixture, faculty: Faculty, model: Model) {
+    maintain_at_root(fixture, faculty, model, None, false);
 }
 
 fn maintain_at_root(
     fixture: &NexusFixture,
-    address: Address,
+    faculty: Faculty,
+    model: Model,
     root_option: Option<meta_signal_flow::Root>,
     with_prompt: bool,
 ) {
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        faculty: address.fixture_faculty(),
+        faculty,
+        model,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option,
-        address,
         system_modules: signal_flow::SystemModules(vec![
             signal_flow::ModuleIdentity("spirit:core:0".into()),
             signal_flow::ModuleIdentity("intent:flow:0".into()),
@@ -164,15 +162,41 @@ fn maintain_at_root(
         .expect("metaflow declared Maintained");
 }
 
-/// Declares the permaflow at `address` OneShot with the fixture's modules,
-/// beside every other declaration.
-pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
+/// Declares the permaflow of `faculty` OneShot on `model` with the
+/// fixture's modules, beside every other declaration.
+pub(super) fn declare_on_demand(fixture: &NexusFixture, faculty: Faculty, model: Model) {
+    declare_permaflow(
+        fixture,
+        faculty,
+        model,
+        meta_signal_flow::Continuity::OneShot,
+    );
+}
+
+/// Declares the permaflow of `faculty` Maintained on `model` with the
+/// fixture's modules, beside every other declaration: as a faculty no
+/// declaration names reads, now that a Send reaches only a declared one.
+pub(super) fn declare_maintained(fixture: &NexusFixture, faculty: Faculty, model: Model) {
+    declare_permaflow(
+        fixture,
+        faculty,
+        model,
+        meta_signal_flow::Continuity::Maintained,
+    );
+}
+
+fn declare_permaflow(
+    fixture: &NexusFixture,
+    faculty: Faculty,
+    model: Model,
+    continuity: meta_signal_flow::Continuity,
+) {
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        faculty: address.fixture_faculty(),
+        faculty,
+        model,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
-        address,
         system_modules: signal_flow::SystemModules(vec![
             signal_flow::ModuleIdentity("spirit:core:0".into()),
             signal_flow::ModuleIdentity("intent:flow:0".into()),
@@ -182,7 +206,7 @@ pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
         )]),
         flow_kind: signal_flow::FlowKind::Regular,
         tool_set: signal_flow::ToolSet::Default,
-        continuity: meta_signal_flow::Continuity::OneShot,
+        continuity,
         refresh_mode: meta_signal_flow::RefreshMode::Automatic,
         purpose: meta_signal_flow::Purpose(String::new()),
         records: meta_signal_flow::Records(vec![]),
@@ -195,29 +219,40 @@ pub(super) fn declare_on_demand(fixture: &NexusFixture, address: Address) {
     fixture
         .nexus
         .store
-        .configure_change(meta_signal_flow::ConfigurationChange::PermaflowAtAddress(
-            declaration,
+        .configure_change(meta_signal_flow::ConfigurationChange::Permaflow(
+            crate::store::faculty_fixture::permaflow(declaration),
         ))
         .expect("the permaflow is declared");
 }
 
 /// Declares the permaflow a launch of record started, OneShot, with the
 /// modules, kind and tools that launch named, beside every other
-/// declaration: a wake composes its fresh flow from a declaration alone.
-pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) {
+/// declaration, unless the test declared it already: a wake composes its
+/// fresh flow from a declaration alone.
+pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile, model: Model) {
     use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
     if matches!(
-        fixture.nexus.store.metaflow_declaration(&profile.address),
+        fixture.nexus.store.metaflow_declaration(&profile.faculty),
         Ok(Some(_))
     ) {
         return;
     }
+    declare_launch_of_record(fixture, profile, model);
+}
+
+/// Declares the permaflow a launch of record started, OneShot, over any
+/// declaration it had, a staged launch's among them.
+pub(super) fn declare_launch_of_record(
+    fixture: &NexusFixture,
+    profile: &LaunchProfile,
+    model: Model,
+) {
     let declaration = meta_signal_flow::ConfigureMetaflow {
-        faculty: profile.address.fixture_faculty(),
+        faculty: profile.faculty.clone(),
+        model,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
-        address: profile.address.clone(),
         system_modules: profile.system_modules.clone(),
         prompt_modules: profile.prompt_modules.clone(),
         flow_kind: profile.flow_kind.clone(),
@@ -243,8 +278,8 @@ pub(super) fn declare_launched(fixture: &NexusFixture, profile: &LaunchProfile) 
     fixture
         .nexus
         .store
-        .configure_change(meta_signal_flow::ConfigurationChange::PermaflowAtAddress(
-            declaration,
+        .configure_change(meta_signal_flow::ConfigurationChange::Permaflow(
+            crate::store::faculty_fixture::permaflow(declaration),
         ))
         .expect("the launched permaflow is declared");
 }
@@ -515,7 +550,7 @@ fn an_idle_maintained_claude_flow_keeps_its_pane_and_stays_awake() {
             vec![],
             vec![],
         ));
-        maintain(&fixture, address(model.clone()));
+        maintain(&fixture, address(model.clone()), model.clone());
 
         fixture.nexus.after_report(
             &flow_ethos::FlowId(CLAUDE_SEAT.to_owned().to_owned()),
@@ -562,7 +597,7 @@ fn an_idle_maintained_codex_flow_keeps_its_pane_and_stays_awake() {
         vec![],
         vec![],
     ));
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     assert_eq!(
         fixture.nexus.settle_stopped("908786"),
         AtStop::Kept(KeptAtStop::InTurn)
@@ -693,7 +728,7 @@ fn a_request_to_an_idle_awake_claude_flow_is_delivered_into_its_pane() {
         vec![],
         vec![],
     ));
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     assert_eq!(fixture.nexus.settle_stopped(CLAUDE_SEAT), AtStop::Idle);
     assert!(fixture.typed().is_none(), "nothing typed while idle");
 
@@ -730,7 +765,7 @@ pub(super) fn soft_recipient(
         vec![],
         vec![],
     ));
-    maintain(fixture, address(Model::Sol));
+    maintain(fixture, address(Model::Sol), Model::Sol);
     soft_recipient_shows(fixture, resting);
     let caller = super::MarkedProcess::spawn("sleep", &["30"], "pane-1");
     let peer = FlowStore::process_identity_for_pid(caller.0.id()).unwrap();
@@ -790,13 +825,13 @@ pub(super) fn send_soft(
     use crate::sending::SendsRequests;
     let answer = fixture.nexus.send_request(
         signal_flow::SendRequest {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             sendable_message: super::sendable_message(Message::Soft(Request::Order(body.into()))),
         },
         Some(peer),
     );
     if let Some(pending) = answer.pending {
-        fixture.nexus.wake_due(pending.address);
+        fixture.nexus.wake_due(pending.faculty);
     }
     answer.response
 }
@@ -929,8 +964,8 @@ fn several_held_soft_messages_are_delivered_in_order_at_one_idle_event() {
 }
 
 /// A hand-over types every queued message as its own NativeInput under
-/// its own sender: a Task from one flow, the reminder Flow raised for it
-/// and a Done from another flow reach the pane as one top-level vector,
+/// its own sender: a Task from one flow, a reminder Flow raised and a
+/// Done from another flow reach the pane as one top-level vector,
 /// oldest first, each naming who sent it, none folded into another's
 /// Notice. What is typed is exactly the text whose receipt settles them.
 #[test]
@@ -949,25 +984,18 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         vec![],
         vec![],
     ));
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     assert_eq!(fixture.nexus.settle_stopped(CLAUDE_SEAT), AtStop::Idle);
 
-    let from = |aspect: Aspect, model: Model| {
-        SentBy::Sender(Address {
-            aspect,
-            topic: flow_ethos::Topic("flow".into()),
-            model,
-        })
+    let from = |aspect: &str, model: Model| {
+        SentBy::Sender(format!("flow{aspect}{model:?}").fixture_faculty())
     };
     let task = QueueEntry {
         delivery_id: flow_ethos::DeliveryId(1),
         request_id: flow_ethos::RequestId("t001".into()),
-        sent_by: from(Aspect::Psyche, Model::Astra),
+        sent_by: from("Psyche", Model::Astra),
         delivery: flow_ethos::Delivery::Wake,
-        message: Message::MiddleAbrupt(Request::Task(flow_ethos::AnswerableTask {
-            minutes: flow_ethos::Minutes(30),
-            string: "Draft the proposal.".into(),
-        })),
+        message: Message::MiddleAbrupt(Request::Task("Draft the proposal.".into())),
     };
     let reminder = QueueEntry {
         delivery_id: flow_ethos::DeliveryId(2),
@@ -975,14 +1003,14 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
         sent_by: SentBy::Flow,
         delivery: flow_ethos::Delivery::Wake,
         message: Message::Soft(Request::Reminder(flow_ethos::Reminder_Data {
-            request_id: flow_ethos::RequestId("t001".into()),
-            string: "The task to Mind flow Sol has no Done after 30 minutes.".into(),
+            request_id: flow_ethos::RequestId("t002".into()),
+            string: "Check the proposal's draft.".into(),
         })),
     };
     let done = QueueEntry {
         delivery_id: flow_ethos::DeliveryId(3),
         request_id: flow_ethos::RequestId("t003".into()),
-        sent_by: from(Aspect::Mind, Model::Sol),
+        sent_by: from("Mind", Model::Sol),
         delivery: flow_ethos::Delivery::Wake,
         message: Message::Soft(Request::Done(flow_ethos::DonePayload::Historical(
             flow_ethos::Historical_Data {
@@ -1007,16 +1035,10 @@ fn an_abrupt_cohort_is_typed_as_one_vector_each_input_naming_its_sender() {
     let inputs = Potential::<Vec<signal_flow::Reading>>::from(typed.clone())
         .actualize(&mut budget)
         .unwrap_or_else(|error| panic!("{typed}: {error:?}"));
-    use crate::message_projection::{NameDirectory, ProjectsReading};
-    use crate::store::faculty_fixture::NamesFixtureFaculty;
-    let sol = address(Model::Sol);
-    let names = NameDirectory(vec![(
-        sol.clone(),
-        flow_ethos::MessageSender::Named(sol.fixture_faculty()),
-    )]);
+    use crate::message_projection::ProjectsReading;
     let expected = cohort
         .iter()
-        .map(|entry| entry.reading(&names))
+        .map(|entry| entry.reading())
         .collect::<Vec<_>>();
     assert_eq!(inputs, expected, "{typed}");
     use crate::composition::RendersQueuedWork;
@@ -1116,7 +1138,7 @@ fn a_resting_seat_with_work_queued_is_handed_the_oldest_request_and_stays_awake(
     .unsent();
     let expected_prompt = super::prompt_of(&queued);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(queued),
@@ -1156,7 +1178,7 @@ fn explicit_delivery_hands_over_every_queued_request_in_order() {
     let first = Request::Notice("first".into()).unsent();
     let second = Request::Result(flow_ethos::ResultPayload::Historical("second".into())).unsent();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![first.clone(), second.clone()]),
@@ -1212,7 +1234,7 @@ fn a_flow_that_stopped_while_working_or_awaited_is_kept() {
         vec![],
         vec![],
     ));
-    maintain(&working, address(Model::Sol));
+    maintain(&working, address(Model::Sol), Model::Sol);
     working
         .nexus
         .store
@@ -1360,7 +1382,7 @@ fn the_store_sleeps_and_awakens_removing_only_the_confirmed_startup_batch() {
     );
     assert!(store.metaflow(&at).unwrap().unwrap().queue.0.is_empty());
     assert_eq!(
-        store.metaflow_awake_as("bbbbbb").unwrap().unwrap().address,
+        store.metaflow_awake_as("bbbbbb").unwrap().unwrap().faculty,
         at
     );
 }
@@ -1496,13 +1518,13 @@ impl BoundPeer {
         }
     }
 
-    fn bind(&self, fixture: &NexusFixture, address: Address) {
+    fn bind(&self, fixture: &NexusFixture, address: Faculty) {
         use crate::store::metaflow::MutatesMetaflows;
         let process = self.process();
         assert!(matches!(
             fixture.nexus.store.bind_metaflow(
                 signal_flow::Bind_Data {
-                    address,
+                    faculty: address,
                     process: process.clone(),
                 },
                 None,
@@ -1517,19 +1539,15 @@ impl BoundPeer {
     }
 }
 
-fn current(fixture: &NexusFixture, address: Address) -> signal_flow::Output {
+fn current(fixture: &NexusFixture, address: Faculty) -> signal_flow::Output {
     use crate::Dispatches;
-    fixture
-        .nexus
-        .dispatch(signal_flow::Input::Current(signal_flow::Target::Addressed(
-            address,
-        )))
+    fixture.nexus.dispatch(signal_flow::Input::Current(address))
 }
 
 /// Wait on the exact ordinary peer's pidfd as the route supervisor does,
 /// then let the same observer reconcile its exit; Current itself does no
 /// process I/O. At recovery the first observation also sees an earlier exit.
-fn finish_bound_peer(fixture: &NexusFixture, peer: BoundPeer, at: &Address, after_reopen: bool) {
+fn finish_bound_peer(fixture: &NexusFixture, peer: BoundPeer, at: &Faculty, after_reopen: bool) {
     use crate::event_wait::AwaitsDescriptors;
     use crate::restarting::ProcFs;
     use crate::seat_routes::WatchesBoundPeers;
@@ -1595,12 +1613,13 @@ fn an_unobservable_or_superseded_bound_peer_cannot_retire_an_address() {
     next.end();
 }
 
-/// An Address Flow holds only through a binding is forgotten once the bound
+/// A metaflow Flow holds only through a binding is forgotten once the bound
 /// process has ended: Flow can neither deliver to it nor wake it, and the
-/// seat behind it is no flow Flow holds.
+/// seat behind it is no flow Flow holds; its declared faculty reads Unknown.
 #[test]
 fn an_address_held_only_through_an_ended_binding_is_forgotten() {
     let fixture = NexusFixture::new();
+    declare_maintained(&fixture, address(Model::Sol), Model::Sol);
     let peer = BoundPeer::spawn();
     peer.bind(&fixture, address(Model::Sol));
     assert!(matches!(
@@ -1623,6 +1642,7 @@ fn an_address_held_only_through_an_ended_binding_is_forgotten() {
 #[test]
 fn an_ended_binding_holding_work_rests_asleep() {
     let fixture = NexusFixture::new();
+    declare_maintained(&fixture, address(Model::Sol), Model::Sol);
     let peer = BoundPeer::spawn();
     peer.bind(&fixture, address(Model::Sol));
     let mut bound = fixture
@@ -1705,11 +1725,7 @@ fn launched_claude_ended_by_with(
         } else {
             signal_flow::ToolSet::Default
         },
-        address: signal_flow::Address {
-            aspect: Aspect::Mind,
-            topic: flow_ethos::Topic("flow".into()),
-            model: signal_flow::Model::Sol,
-        },
+        faculty: "flowMindSol".fixture_faculty(),
         model_name: flow_ethos::ModelName("claude-fixture".into()),
         effort: signal_flow::Effort("medium".into()),
         flow_id_option: None,
@@ -1741,7 +1757,7 @@ fn launched_claude_ended_by_with(
         flow_id: flow_ethos::FlowId("caller".into()),
         session_id: signal_flow::SessionId("caller-session".into()),
     });
-    declare_launched(fixture, &profile);
+    declare_launched(fixture, &profile, Model::Sol);
     fixture
         .nexus
         .store
@@ -1935,12 +1951,12 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
 
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
-    let mut profile =
-        super::model::seat(Aspect::Mind, Model::Sol, "claude-fixture", "dry-simplified");
+    let mut profile = super::model::seat("Mind", Model::Sol, "claude-fixture", "dry-simplified");
     profile.flow_kind = signal_flow::FlowKind::Simplified;
     profile.tool_set = ToolSet::Default;
     profile.instruction_prompt.0.clear();
-    let at = profile.address.clone();
+    fixture.declare_maintained_launch(&profile, Model::Sol);
+    let at = profile.faculty.clone();
 
     let Output::Started(started) = fixture.nexus.dispatch(Input::StartProfile(profile)) else {
         panic!("the independently empty launch starts: {}", world.calls())
@@ -1992,15 +2008,11 @@ fn an_empty_simplified_default_start_is_dry_until_its_first_delivery_after_reope
         world.user_turns(&fixture).is_empty(),
         "reopen types nothing"
     );
-    let sender = Address {
-        aspect: Aspect::Psyche,
-        topic: flow_ethos::Topic("core".into()),
-        model: Model::Opus,
-    };
+    let sender = "corePsycheOpus".fixture_faculty();
     fn accept(
         fixture: &NexusFixture,
-        at: &Address,
-        sender: &Address,
+        at: &Faculty,
+        sender: &Faculty,
         message: Message,
     ) -> signal_flow::SendAcceptance {
         let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
@@ -2184,12 +2196,12 @@ fn positive_native_activity_irrevocably_ends_dry_authority() {
 
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
-    let mut profile =
-        super::model::seat(Aspect::Mind, Model::Sol, "claude-fixture", "dry-activity");
+    let mut profile = super::model::seat("Mind", Model::Sol, "claude-fixture", "dry-activity");
     profile.flow_kind = signal_flow::FlowKind::Simplified;
     profile.tool_set = ToolSet::Default;
     profile.instruction_prompt.0.clear();
-    let at = profile.address.clone();
+    fixture.declare_maintained_launch(&profile, Model::Sol);
+    let at = profile.faculty.clone();
     let Output::Started(started) = fixture.nexus.dispatch(Input::StartProfile(profile)) else {
         panic!("dry start")
     };
@@ -2292,12 +2304,12 @@ fn a_crash_after_the_exact_pane_lease_is_uncertain_and_never_retypes_the_dry_bat
 
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
-    let mut profile =
-        super::model::seat(Aspect::Mind, Model::Sol, "claude-fixture", "dry-ambiguous");
+    let mut profile = super::model::seat("Mind", Model::Sol, "claude-fixture", "dry-ambiguous");
     profile.flow_kind = signal_flow::FlowKind::Simplified;
     profile.tool_set = ToolSet::Default;
     profile.instruction_prompt.0.clear();
-    let at = profile.address.clone();
+    fixture.declare_maintained_launch(&profile, Model::Sol);
+    let at = profile.faculty.clone();
     let Output::Started(started) = fixture.nexus.dispatch(Input::StartProfile(profile)) else {
         panic!("dry start")
     };
@@ -2394,7 +2406,7 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
     let launched = active_simplified_claude(&fixture);
     let at = address(Model::Sol);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: at.clone(),
+        faculty: at.clone(),
         state: State::Awake(flow_ethos::FlowId("abc123".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -2421,11 +2433,7 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
                 101,
             )),
             source: crate::generated::memory::Source(at.clone()),
-            recipient: crate::generated::memory::Recipient(Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("core".into()),
-                model: Model::Sol,
-            }),
+            recipient: crate::generated::memory::Recipient("coreMindSol".fixture_faculty()),
             completed: crate::generated::memory::Completed(false),
         })
         .unwrap();
@@ -2434,7 +2442,7 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
     let send = |body: &str| {
         fixture.nexus.send_request(
             SendRequest {
-                address: at.clone(),
+                faculty: at.clone(),
                 sendable_message: super::sendable_message(Message::Soft(Request::Order(
                     body.into(),
                 ))),
@@ -2478,84 +2486,6 @@ fn a_simplified_reply_wait_returns_each_durable_acceptance_without_native_input(
     );
 }
 
-/// The direct send answers a waiting recipient with its durable acceptance,
-/// and each retained ordinary wire reads that acceptance with its delivery
-/// id as the old cursor, the cursor of its admission.
-#[test]
-fn a_direct_send_acceptance_reads_its_delivery_id_as_the_old_cursor() {
-    use crate::ordinary_079::ProjectsOutput079;
-    use crate::sending::SendsRequests;
-    use crate::store::logical_delivery::SimplifiedReplyBinding;
-    use crate::store::{FlowStore, ReadsFlowMemory};
-    use signal_flow::{Output, SendRequest};
-
-    let fixture = NexusFixture::new();
-    super::bind_existing_caller(&fixture, "a001", "pane-1");
-    let launched = active_simplified_claude(&fixture);
-    let at = address(Model::Sol);
-    fixture.nexus.store.seed_metaflow(Metaflow {
-        address: at.clone(),
-        state: State::Awake(flow_ethos::FlowId("abc123".into())),
-        past: flow_ethos::Past(vec![]),
-        queue: flow_ethos::Queue(vec![]),
-    });
-    let mut recipient_agent = fixture.settled_agent();
-    recipient_agent["agent"] = serde_json::Value::String("claude".into());
-    recipient_agent["agent_session"] = serde_json::json!({
-        "source":"herdr:claude", "agent":"claude", "kind":"id",
-        "value": launched.session
-    });
-    fixture.accept_pane_operations(
-        vec![
-            super::codex_agent_in("pane-1", "terminal-pane-1"),
-            recipient_agent,
-        ],
-        PromptFixture::PromptedUnrecorded("w1:p3"),
-    );
-    fixture
-        .nexus
-        .store
-        .bind_simplified_reply(SimplifiedReplyBinding {
-            flow_id: flow_ethos::FlowId("abc123".into()),
-            input_delivery_id: crate::generated::memory::InputDeliveryId(flow_ethos::DeliveryId(
-                101,
-            )),
-            source: crate::generated::memory::Source(at.clone()),
-            recipient: crate::generated::memory::Recipient(Address {
-                aspect: Aspect::Mind,
-                topic: flow_ethos::Topic("core".into()),
-                model: Model::Sol,
-            }),
-            completed: crate::generated::memory::Completed(false),
-        })
-        .unwrap();
-    let caller = super::MarkedProcess::spawn("sleep", &["30"], "pane-1");
-    let peer = FlowStore::process_identity_for_pid(caller.0.id()).unwrap();
-    let answer = fixture.nexus.send_request(
-        SendRequest {
-            address: at.clone(),
-            sendable_message: super::sendable_message(Message::Soft(Request::Order(
-                "direct".into(),
-            ))),
-        },
-        Some(&peer),
-    );
-    assert!(answer.pending.is_some(), "waiting remains scheduled");
-    let signal_flow::PrivateSendResponse::SendAccepted(acceptance) = &answer.private_response
-    else {
-        panic!("waiting is answered with its durable acceptance")
-    };
-    let Output::SendAccepted(visible) = &answer.response else {
-        panic!("the visible answer is the acceptance")
-    };
-    assert_eq!(visible.delivery_id, acceptance.delivery_id);
-    let signal_flow_079::Output::SendAccepted(old_079) = answer.response.output_079().unwrap()
-    else {
-        panic!("ordinary 0.79 reads the acceptance")
-    };
-    assert_eq!(old_079.delivery_cursor.0, acceptance.delivery_id.0);
-}
-
 /// An address lease never holds admission or another recipient: the held
 /// recipient answers promptly with its acceptance while the other dispatches.
 #[test]
@@ -2568,16 +2498,15 @@ fn a_held_down_address_refuses_without_blocking_an_independent_recipient() {
     super::bind_existing_caller(&fixture, "a001", "pane-1");
     let held = address(Model::Sol);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: held.clone(),
+        faculty: held.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
-    let mut independent = address(Model::Sol);
-    independent.topic = flow_ethos::Topic("independent".into());
+    let independent = "independentMindSol".fixture_faculty();
     claude_seat(&fixture, 40_000);
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: independent.clone(),
+        faculty: independent.clone(),
         state: State::Awake(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -2594,7 +2523,7 @@ fn a_held_down_address_refuses_without_blocking_an_independent_recipient() {
     let lease = fixture.nexus.waking.hold(&held).expect("address held");
     let first = fixture.nexus.send_request(
         SendRequest {
-            address: held.clone(),
+            faculty: held.clone(),
             sendable_message: super::sendable_message(Message::MiddleAbrupt(Request::Order(
                 "held admission".into(),
             ))),
@@ -2771,17 +2700,17 @@ fn the_wake_pane_check_binds_a_codex_flow_by_pane_agent_and_thread() {
 /// Past.
 #[test]
 fn a_launch_takes_its_address_by_binds_rules() {
-    use crate::store::metaflow::{AddressTaking, TakesLaunchAddress};
+    use crate::store::metaflow::{FacultyTaking, TakesLaunchFaculty};
     use signal_flow::StartRejection;
     let fixture = NexusFixture::new();
     let store = &fixture.nexus.store;
     let at = address(Model::Luna);
     let taken = |predecessor: Option<&str>, flow_id: &str| match store
-        .address_taking(&at, flow_id, predecessor, 0)
+        .faculty_taking(&at, flow_id, predecessor, 0)
         .unwrap()
     {
-        AddressTaking::Takes(_) => Ok(()),
-        AddressTaking::Refused(rejection) => Err(rejection),
+        FacultyTaking::Takes(_) => Ok(()),
+        FacultyTaking::Refused(rejection) => Err(rejection),
     };
 
     // No metaflow yet: taken, and recorded only by the write.
@@ -2814,7 +2743,7 @@ fn a_launch_takes_its_address_by_binds_rules() {
         vec![],
         vec![],
     ));
-    assert_eq!(taken(None, "cccccc"), Err(StartRejection::AddressAwake));
+    assert_eq!(taken(None, "cccccc"), Err(StartRejection::FacultyAwake));
     assert!(!store.awaken_metaflow(&at, "cccccc", 0).unwrap());
     assert_eq!(taken(Some("908786"), "cccccc"), Ok(()));
     assert_eq!(
@@ -2877,7 +2806,7 @@ pub(super) fn message_peer(fixture: &NexusFixture) -> (super::MarkedProcess, sig
                 first_codex_endpoint: settings.stable_codex,
                 second_codex_endpoint: settings.next_codex,
                 harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                 message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                     settings.message_nexus_path.clone(),
                 )),
@@ -2902,17 +2831,13 @@ pub(super) fn message_peer(fixture: &NexusFixture) -> (super::MarkedProcess, sig
         ))
         .expect("Nexus configured");
     let message = FlowStore::process_identity_for_pid(message_child.0.id()).unwrap();
-    let message_address = Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("message".into()),
-        model: Model::Astra,
-    };
+    let message_address = "messageFieldAstra".fixture_faculty();
     assert!(matches!(
         fixture
             .nexus
             .dispatch_metaflow_peer(
                 signal_flow::Input::Bind(Bind_Data {
-                    address: message_address,
+                    faculty: message_address,
                     process: message.clone(),
                 }),
                 Some(&message),
@@ -2938,7 +2863,7 @@ fn stale_awake_registration_does_not_admit_locked_deliver() {
 
 fn authenticates_without_starting_the_recipient(recipient: State) {
     use crate::metaflow::DispatchesMetaflowPeer;
-    use crate::store::metaflow::TakesLaunchAddress;
+    use crate::store::metaflow::TakesLaunchFaculty;
     use crate::store::send_outcome::RecordsSendOutcomes;
     use crate::store::{FlowStore, ReadsFlowMemory};
     use signal_flow::{Deliver_Data, Lock_Data, Output};
@@ -2949,11 +2874,7 @@ fn authenticates_without_starting_the_recipient(recipient: State) {
 
     // The sending seat: a flow Flow launched into pane w5:p1, its launch
     // having taken the Address Field flow Quaternary.
-    let sender_address = Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Terra,
-    };
+    let sender_address = "flowFieldTerra".fixture_faculty();
     let sender_route = HerdrRoute {
         herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
         herdr_agent_name: signal_flow::HerdrAgentName("sender-agent".into()),
@@ -2978,7 +2899,7 @@ fn authenticates_without_starting_the_recipient(recipient: State) {
             },
             signal_flow::CallerIdentity {
                 flow_id: flow_ethos::FlowId("5e4de7".into()),
-                aspect: Aspect::Field,
+                faculty: "callerField".fixture_faculty(),
                 model_name: flow_ethos::ModelName("haiku".into()),
             },
         )
@@ -2987,9 +2908,9 @@ fn authenticates_without_starting_the_recipient(recipient: State) {
         fixture
             .nexus
             .store
-            .address_taking(&sender_address, "5e4de7", None, 0)
+            .faculty_taking(&sender_address, "5e4de7", None, 0)
             .unwrap(),
-        crate::store::metaflow::AddressTaking::Takes(_)
+        crate::store::metaflow::FacultyTaking::Takes(_)
     ));
     assert!(
         fixture
@@ -3049,8 +2970,8 @@ fn authenticates_without_starting_the_recipient(recipient: State) {
         .nexus
         .dispatch_metaflow_peer(
             signal_flow::Input::Lock(Lock_Data {
-                first_address: sender_address.clone(),
-                second_address: at.clone(),
+                first_faculty: sender_address.clone(),
+                second_faculty: at.clone(),
             }),
             Some(&message),
         )
@@ -3086,7 +3007,7 @@ fn authenticates_without_starting_the_recipient(recipient: State) {
 fn deliver_all_reports_down_and_preserves_the_existing_queue() {
     use crate::metaflow::DispatchesMetaflowPeer;
     use crate::sending::SendsRequests;
-    use crate::store::metaflow::TakesLaunchAddress;
+    use crate::store::metaflow::TakesLaunchFaculty;
     use crate::store::{FlowStore, ReadsFlowMemory};
     use signal_flow::{
         CallerIdentity, EndpointSelection, FlowLifecycle, FlowNode, FlowOrigin, HarnessKind,
@@ -3095,11 +3016,7 @@ fn deliver_all_reports_down_and_preserves_the_existing_queue() {
 
     let fixture = NexusFixture::new();
     let (_message_child, message) = message_peer(&fixture);
-    let sender_address = Address {
-        aspect: Aspect::Field,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Terra,
-    };
+    let sender_address = "flowFieldTerra".fixture_faculty();
     let route = HerdrRoute {
         herdr_session_name: signal_flow::HerdrSessionName("messaging-build".into()),
         herdr_agent_name: signal_flow::HerdrAgentName("sender-agent".into()),
@@ -3124,7 +3041,7 @@ fn deliver_all_reports_down_and_preserves_the_existing_queue() {
             },
             CallerIdentity {
                 flow_id: flow_ethos::FlowId("deliver-all-sender".into()),
-                aspect: Aspect::Field,
+                faculty: "callerField".fixture_faculty(),
                 model_name: flow_ethos::ModelName("haiku".into()),
             },
         )
@@ -3132,7 +3049,7 @@ fn deliver_all_reports_down_and_preserves_the_existing_queue() {
     fixture
         .nexus
         .store
-        .address_taking(&sender_address, "deliver-all-sender", None, 0)
+        .faculty_taking(&sender_address, "deliver-all-sender", None, 0)
         .unwrap();
     fixture
         .nexus
@@ -3237,7 +3154,7 @@ fn child_written_at(written: &std::path::Path) -> signal_flow::Process {
 #[test]
 fn a_trusted_send_server_identifies_the_awake_flow_of_its_codex_thread() {
     use crate::metaflow::DispatchesMetaflowPeer;
-    use crate::store::metaflow::TakesLaunchAddress;
+    use crate::store::metaflow::TakesLaunchFaculty;
     use crate::store::{FlowStore, ReadsFlowMemory};
     use signal_flow::{IdentifyThread_Data, Output};
 
@@ -3302,11 +3219,7 @@ fn a_trusted_send_server_identifies_the_awake_flow_of_its_codex_thread() {
 
     // The Codex flow Flow recorded on the thread, Awake at its Address. Its
     // TUI runs in a pane; the send server runs under the app-server, in none.
-    let sender_address = Address {
-        aspect: Aspect::Mind,
-        topic: flow_ethos::Topic("flow".into()),
-        model: Model::Luna,
-    };
+    let sender_address = "flowMindLuna".fixture_faculty();
     let registration = fixture
         .nexus
         .store
@@ -3327,7 +3240,7 @@ fn a_trusted_send_server_identifies_the_awake_flow_of_its_codex_thread() {
             },
             signal_flow::CallerIdentity {
                 flow_id: flow_ethos::FlowId("41fa34".into()),
-                aspect: Aspect::Mind,
+                faculty: "callerMind".fixture_faculty(),
                 model_name: flow_ethos::ModelName("gpt-6.1-luna".into()),
             },
         )
@@ -3340,9 +3253,9 @@ fn a_trusted_send_server_identifies_the_awake_flow_of_its_codex_thread() {
         fixture
             .nexus
             .store
-            .address_taking(&sender_address, "41fa34", None, 0)
+            .faculty_taking(&sender_address, "41fa34", None, 0)
             .unwrap(),
-        crate::store::metaflow::AddressTaking::Takes(_)
+        crate::store::metaflow::FacultyTaking::Takes(_)
     ));
     assert!(
         fixture
@@ -3453,7 +3366,7 @@ fn a_launched_seat_sends_an_order_from_its_first_tool_call_before_any_answer() {
     let fixture = NexusFixture::new();
     let (_message_child, message) = message_peer(&fixture);
     let launch = launched_unanswered(&fixture, "first-turn-request");
-    let sender_address = launch.profile.address.clone();
+    let sender_address = launch.profile.faculty.clone();
     assert_eq!(
         fixture
             .nexus
@@ -3487,8 +3400,8 @@ fn a_launched_seat_sends_an_order_from_its_first_tool_call_before_any_answer() {
         .nexus
         .dispatch_metaflow_peer(
             signal_flow::Input::Lock(Lock_Data {
-                first_address: sender_address.clone(),
-                second_address: at.clone(),
+                first_faculty: sender_address.clone(),
+                second_faculty: at.clone(),
             }),
             Some(&message),
         )
@@ -3524,14 +3437,14 @@ fn a_launched_seat_sends_an_order_from_its_first_tool_call_before_any_answer() {
 #[test]
 fn an_unconfirmed_launch_that_fails_or_ends_leaves_no_awake_registration() {
     use crate::launching::LaunchesFlows;
-    use crate::store::address_hold::HoldsLaunchAddress;
+    use crate::store::faculty_hold::HoldsLaunchFaculty;
     use signal_flow::Output;
 
     let fixture = NexusFixture::new();
     // An Address that was Asleep: refused, it is Asleep again.
     let mut asleep = fixture.staged_launch("asleep-request", None);
-    asleep.profile.address = address(Model::Sol);
-    asleep.composed.launch_profile.address = address(Model::Sol);
+    asleep.profile.faculty = address(Model::Sol);
+    asleep.composed.launch_profile.faculty = address(Model::Sol);
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
         State::Asleep,
@@ -3571,12 +3484,12 @@ fn an_unconfirmed_launch_that_fails_or_ends_leaves_no_awake_registration() {
         fixture.nexus.store.metaflow_awake_as("908786").unwrap(),
         None
     );
-    assert_eq!(fixture.nexus.store.address_hold("908786").unwrap(), None);
+    assert_eq!(fixture.nexus.store.faculty_hold("908786").unwrap(), None);
 
     // An Address with no metaflow: the flow's pane goes before any answer.
     let fixture = NexusFixture::new();
     let mut absent = fixture.staged_launch("absent-request", None);
-    let at = absent.profile.address.clone();
+    let at = absent.profile.faculty.clone();
     absent.stage_to_ambiguity(&fixture.nexus);
     assert!(
         fixture
@@ -3588,7 +3501,7 @@ fn an_unconfirmed_launch_that_fails_or_ends_leaves_no_awake_registration() {
     );
     assert!(fixture.nexus.store.record_exited("908786").unwrap());
     assert_eq!(fixture.nexus.store.metaflow(&at).unwrap(), None);
-    assert_eq!(fixture.nexus.store.address_hold("908786").unwrap(), None);
+    assert_eq!(fixture.nexus.store.faculty_hold("908786").unwrap(), None);
 }
 
 /// A native rest stands while Herdr still shows a spinner. No terminal
@@ -3607,7 +3520,7 @@ fn a_seat_herdr_shows_working_at_its_native_rest_stays_idle() {
         vec![],
         vec![],
     ));
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     assert_eq!(fixture.nexus.settle_stopped(CLAUDE_SEAT), AtStop::Idle);
     assert_eq!(
         stored(&fixture, Model::Sol).state,
@@ -3743,7 +3656,7 @@ fn the_hook_has_its_answer_and_its_connection_closed_before_the_rest_wait_ends()
 /// fresh Start may take the Address.
 #[test]
 fn the_stop_of_a_confirmed_seat_leaves_its_metaflow_asleep_to_wake_fresh() {
-    use crate::store::metaflow::TakesLaunchAddress;
+    use crate::store::metaflow::TakesLaunchFaculty;
     let fixture = NexusFixture::new();
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
@@ -3761,7 +3674,7 @@ fn the_stop_of_a_confirmed_seat_leaves_its_metaflow_asleep_to_wake_fresh() {
     let mut fresh = launched.profile.clone();
     fresh.launch_request_id = signal_flow::LaunchRequestId("fresh-after-stop".into());
     assert_eq!(
-        fixture.nexus.store.launch_address_refusal(&fresh).unwrap(),
+        fixture.nexus.store.launch_faculty_refusal(&fresh).unwrap(),
         None,
         "a fresh Start may take the Address"
     );
@@ -3791,7 +3704,7 @@ fn a_retired_seat_stays_down_with_preexisting_queued_work() {
         .0
         .push(Request::Order("Carry on.".into()).unsent());
     fixture.nexus.store.seed_metaflow(retired.clone());
-    fixture.nexus.wake_due(retired.address.clone());
+    fixture.nexus.wake_due(retired.faculty.clone());
     assert_eq!(stored(&fixture, Model::Sol), retired);
 }
 
@@ -4308,7 +4221,7 @@ fn configure_secondary_model(fixture: &NexusFixture, native: &str) {
                 first_codex_endpoint: settings.stable_codex,
                 second_codex_endpoint: settings.next_codex,
                 harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                 message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                     settings.message_nexus_path.clone(),
                 )),
@@ -4351,7 +4264,7 @@ fn configure_secondary_model(fixture: &NexusFixture, native: &str) {
 struct FirstTurnSend {
     world: FreshWorld,
     sender: LaunchProfile,
-    recipient: Address,
+    recipient: Faculty,
 }
 
 /// The id of the first turn's tool call as the app-server sends it.
@@ -4371,11 +4284,11 @@ trait SetsUpFirstTurnSend {
     /// `recipient`, Herdr's start and wait refusing a seat whose turn runs,
     /// the rollout and the FlowId claims a fresh Codex and a fresh Claude
     /// launch read.
-    fn first_turn_send(&mut self, recipient: Address) -> FirstTurnSend;
+    fn first_turn_send(&mut self, recipient: Faculty) -> FirstTurnSend;
 }
 
 impl SetsUpFirstTurnSend for NexusFixture {
-    fn first_turn_send(&mut self, recipient: Address) -> FirstTurnSend {
+    fn first_turn_send(&mut self, recipient: Faculty) -> FirstTurnSend {
         use crate::store::SeedsConfiguration;
         use crate::title::TitlesFlow;
         let sender = LaunchProfile {
@@ -4389,11 +4302,7 @@ impl SetsUpFirstTurnSend for NexusFixture {
             )]),
             flow_kind: signal_flow::FlowKind::Regular,
             tool_set: signal_flow::ToolSet::Default,
-            address: Address {
-                aspect: Aspect::Field,
-                topic: flow_ethos::Topic("sendProof".into()),
-                model: Model::Luna,
-            },
+            faculty: "sendProofFieldLuna".fixture_faculty(),
             model_name: flow_ethos::ModelName("fixture-model".into()),
             effort: signal_flow::Effort("medium".into()),
             flow_id_option: None,
@@ -4417,7 +4326,7 @@ impl SetsUpFirstTurnSend for NexusFixture {
                     first_codex_endpoint: settings.stable_codex,
                     second_codex_endpoint: settings.next_codex,
                     harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                    meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                    meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                     message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                         settings.message_nexus_path.clone(),
                     )),
@@ -4472,7 +4381,7 @@ impl SetsUpFirstTurnSend for NexusFixture {
             .prompt_part_text
             .clone();
         let title = sender
-            .native_title(None, signal_flow::FlowId(FRESH_CODEX_FLOW.into()))
+            .native_title(signal_flow::FlowId(FRESH_CODEX_FLOW.into()))
             .unwrap();
         let title = title.text().to_owned();
         let world = self.fresh_world(&title);
@@ -4488,11 +4397,7 @@ impl SetsUpFirstTurnSend for NexusFixture {
                 "callId": "call-first",
                 "tool": "send",
                 "arguments": {
-                    "target": {
-                        "aspect": "Mind",
-                        "topic": recipient.topic.0,
-                        "model": format!("{:?}", recipient.model)
-                    },
+                    "faculty": {"role": "Code", "domain": recipient.fixture_word()},
                     "kind": "Order",
                     "body": FIRST_CALL_BODY
                 }
@@ -4683,6 +4588,8 @@ fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_noth
         .store
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
     let setup = fixture.first_turn_send(recipient);
+    // A launch starts only a declared faculty, on its model.
+    fixture.declare_maintained_launch(&setup.sender, Model::Luna);
     // The turn calls nothing and never ends.
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
     let started = turn_started_when_requested(setup.world.state.clone());
@@ -4717,11 +4624,11 @@ fn choose_codex_server(fixture: &NexusFixture, server: Option<flow_ethos::CodexS
 /// Everything TakeDown weighs before it fences a live seat, read as it
 /// stands: the address's competing effects, the seat's hold, row, birth and
 /// bound process, and what Herdr shows of its pane and harness process.
-fn take_down_custody(fixture: &NexusFixture, at: &Address, flow: &str) -> String {
+fn take_down_custody(fixture: &NexusFixture, at: &Faculty, flow: &str) -> String {
     use crate::herdr::ReadsHerdrPanes;
     use crate::restarting::{FindsSeatProcesses, ReadsRestartCustody};
-    use crate::store::address_hold::HoldsLaunchAddress;
     use crate::store::down::RecordsDown;
+    use crate::store::faculty_hold::HoldsLaunchFaculty;
     use crate::store::fresh_launch::TracksFreshLaunches;
     use crate::store::restart::RecordsRestarts;
     use crate::waking::HoldsWakingMetaflows;
@@ -4743,15 +4650,15 @@ fn take_down_custody(fixture: &NexusFixture, at: &Address, flow: &str) -> String
         .map(|route| format!("{:?}", nexus.herdr.foreground_processes(route)));
     format!(
         "restarting={} refreshing={} unresolved_restart={:?} fresh_cohort={:?} \
-         competing_launch={:?} address_hold={:?} down={:?} metaflow={:?} \
+         competing_launch={:?} faculty_hold={:?} down={:?} metaflow={:?} \
          node_session={:?} lifecycle={:?} route={route:?} birth={:?} bound={:?} \
          shown={shown:?} foreground={foreground:?} presence={:?}",
         nexus.restarting.is_waking(at),
         nexus.refreshing.is_waking(at),
-        nexus.unresolved_restart_at(at).ok(),
+        nexus.unresolved_restart_of(at).ok(),
         store.fresh_cohort(at).ok().map(|cohort| cohort.is_some()),
         store.down_has_competing_launch(at).ok(),
-        store.address_hold(flow).ok().map(|hold| hold.is_some()),
+        store.faculty_hold(flow).ok().map(|hold| hold.is_some()),
         store.down(at).ok().map(|down| down.is_some()),
         store
             .metaflow(at)
@@ -4802,7 +4709,7 @@ fn declare_live_codex_servers(fixture: &NexusFixture) {
                 first_codex_endpoint: declared(&endpoints.stable),
                 second_codex_endpoint: declared(&endpoints.next),
                 harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                 message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                     settings.message_nexus_path.clone(),
                 )),
@@ -4857,10 +4764,10 @@ fn a_codex_thread_moves_to_the_second_server_and_back() {
     // the across flow's pane closed and its harness ended, and refuses.
     fs::write(setup.world.state.join("restart-world"), "").unwrap();
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
-    let at = setup.sender.address.clone();
-    // The way back is Start of the address, which launches what the
-    // address declares: the permaflow is declared, as a living one is.
-    maintain_without_prompt(&fixture, at.clone());
+    let at = setup.sender.faculty.clone();
+    // The way back is Start of the faculty, which launches what the
+    // faculty declares: the permaflow is declared, as a living one is.
+    maintain_without_prompt(&fixture, at.clone(), Model::Luna);
     let root = fixture.directory.path().to_path_buf();
     let first_state = setup.world.state.clone();
 
@@ -5033,6 +4940,7 @@ fn resume_leaves_a_live_codex_launch_between_open_and_bind() {
 
     let mut fixture = NexusFixture::new();
     let setup = fixture.first_turn_send(address(Model::Sol));
+    fixture.declare_maintained_launch(&setup.sender, Model::Luna);
     fs::remove_file(setup.world.state.join("first-call")).unwrap();
     let state = &setup.world.state;
     let released = Latch::closed(state.join("release-codex-attach"));
@@ -5187,6 +5095,7 @@ fn the_start_sweep_takes_away_what_a_crash_in_a_refusal_and_ended_flows_left() {
         .store
         .seed_metaflow(metaflow(Model::Astra, State::Asleep, vec![], vec![]));
     let setup = fixture.first_turn_send(recipient.clone());
+    fixture.declare_maintained_launch(&setup.sender, Model::Luna);
     let links = tempfile::tempdir().unwrap();
     configure_launch_links(&fixture, links.path());
     fs::write(setup.world.state.join("start-refused"), "").unwrap();
@@ -5428,6 +5337,7 @@ fn a_refused_codex_start_archives_its_idle_thread_and_starts_no_turn() {
         .store
         .seed_metaflow(metaflow(Model::Astra, State::Asleep, vec![], vec![]));
     let setup = fixture.first_turn_send(recipient.clone());
+    fixture.declare_maintained_launch(&setup.sender, Model::Luna);
     // The start publishes a link and keeps a binding file in this directory.
     let links = tempfile::tempdir().unwrap();
     configure_launch_links(&fixture, links.path());
@@ -5674,7 +5584,7 @@ fn script_another_codex_thread(fixture: &NexusFixture, setup: &FirstTurnSend) {
     let next = next_refusal_connection(state);
     let title = setup
         .sender
-        .native_title(None, signal_flow::FlowId(NEXT_REFUSAL_FLOW.into()))
+        .native_title(signal_flow::FlowId(NEXT_REFUSAL_FLOW.into()))
         .unwrap();
     let title = title.text().to_owned();
     let opened = serde_json::json!({"id":2,"result":{
@@ -5744,8 +5654,8 @@ fn exact_codex_refusal_cleanup(refusal: CodexRefusalFixture) {
 
     let mut fixture = NexusFixture::new();
     let setup = fixture.first_turn_send(address(Model::Sol));
-    let at = setup.sender.address.clone();
-    maintain_without_prompt(&fixture, at.clone());
+    let at = setup.sender.faculty.clone();
+    maintain_without_prompt(&fixture, at.clone(), Model::Luna);
     let state = &setup.world.state;
     fs::remove_file(state.join("first-call")).unwrap();
     // Let Herdr enumerate the exact old pane even without an agent, and
@@ -6261,7 +6171,7 @@ fn bare_pane_boot_recovers_the_exact_reserved_claude_flow_after_crash() {
     let mut fixture = NexusFixture::new();
     let world = fixture.fresh_claude_world();
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     fs::write(world.state.join("restart-world"), "").unwrap();
     fs::write(world.state.join("bare-inventory-full"), "").unwrap();
     fs::write(world.state.join("bare-inventory-multitab"), "").unwrap();
@@ -6372,11 +6282,11 @@ fn refusal_before_native_launch_with_inventory(
     )
     .then(|| fixture.first_turn_send(address(Model::Sol)));
     let claude = codex.is_none().then(|| fixture.fresh_claude_world());
-    let at = codex
+    let (at, model) = codex
         .as_ref()
-        .map(|setup| setup.sender.address.clone())
-        .unwrap_or_else(|| address(Model::Sol));
-    maintain_without_prompt(&fixture, at.clone());
+        .map(|setup| (setup.sender.faculty.clone(), Model::Luna))
+        .unwrap_or_else(|| (address(Model::Sol), Model::Sol));
+    maintain_without_prompt(&fixture, at.clone(), model);
     let world = codex
         .as_ref()
         .map(|setup| &setup.world)
@@ -6407,7 +6317,7 @@ fn refusal_before_native_launch_with_inventory(
             .store
             .configure_change(meta_signal_flow::ConfigurationChange::HarnessFlags(vec![
                 meta_signal_flow::ConfigureHarnessFlags {
-                    address: at.clone(),
+                    faculty: at.clone(),
                     harness_flag_text: meta_signal_flow::HarnessFlagText(flags.into()),
                 },
             ]))
@@ -7203,6 +7113,7 @@ fn refused_workspace_create(kind: WorkspaceCreateFixture) {
     maintain_at_root(
         &fixture,
         at.clone(),
+        Model::Sol,
         Some(meta_signal_flow::Root(root.to_string_lossy().into_owned())),
         false,
     );
@@ -7655,7 +7566,7 @@ fn persisted_global_hold_defers_interrupted_launch_cleanup_until_owner_resume() 
                     node,
                     signal_flow::CallerIdentity {
                         flow_id: binding.flow_id,
-                        aspect: setup.sender.address.aspect.clone(),
+                        faculty: setup.sender.faculty.clone(),
                         model_name: setup.sender.model_name.clone(),
                     },
                 )
@@ -7791,11 +7702,7 @@ fn every_call_replayed_before_the_resume_barrier_is_answered_once() {
             "callId": "call-second",
             "tool": "send",
             "arguments": {
-                "target": {
-                    "aspect": "Mind",
-                    "topic": setup.recipient.topic.0,
-                    "model": format!("{:?}", setup.recipient.model)
-                },
+                "faculty": {"role": "Code", "domain": setup.recipient.fixture_word()},
                 "kind": "Order",
                 "body": "a second call"
             }
@@ -7977,13 +7884,13 @@ fn a_launch_whose_address_another_flow_holds_sends_as_unbound() {
     let setup = interrupted_launch(&mut fixture);
     assert_eq!(
         fixture.nexus.store.thread_sender(FRESH_THREAD).unwrap(),
-        signal_flow::SentBy::Sender(setup.sender.address.clone()),
+        signal_flow::SentBy::Sender(setup.sender.faculty.clone()),
         "an unsettled launch whose Address is free sends from it"
     );
     let owner = fixture.node();
     fixture.nexus.store.register_flow(owner.clone()).unwrap();
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: setup.sender.address.clone(),
+        faculty: setup.sender.faculty.clone(),
         state: State::Awake(owner.flow_id.clone()),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -8318,7 +8225,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
     let mut fixture = NexusFixture::new();
     let setup = interrupted_launch(&mut fixture);
     let state = setup.world.state.clone();
-    declare_on_demand(&fixture, setup.recipient.clone());
+    declare_on_demand(&fixture, setup.recipient.clone(), Model::Sol);
     claude_seat(&fixture, 40_000);
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
@@ -8333,11 +8240,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
         "callId": "call-first",
         "tool": "send",
         "arguments": {
-            "target": {
-                "aspect": "Mind",
-                "topic": recipient.topic.0,
-            "model": format!("{:?}", recipient.model)
-            },
+            "faculty": {"role": "Code", "domain": recipient.fixture_word()},
             "kind": "Order",
             "body": FIRST_CALL_BODY
         }
@@ -8355,7 +8258,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
     };
     assert_eq!(
         accepted.sent_by,
-        signal_flow::SentBy::Sender(setup.sender.address.clone())
+        signal_flow::SentBy::Sender(setup.sender.faculty.clone())
     );
     let delivery_id = accepted.send_acceptance.delivery_id;
     assert_eq!(stored(&fixture, Model::Sol).queue.0.len(), 1);
@@ -8399,7 +8302,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
     assert_eq!(target.queue.0.len(), 1, "exactly one enqueue");
     assert_eq!(
         target.queue.0[0].sent_by,
-        SentBy::Sender(setup.sender.address.clone()),
+        SentBy::Sender(setup.sender.faculty.clone()),
         "its sender is kept"
     );
     assert_eq!(target.queue.0[0].delivery_id, delivery_id);
@@ -8411,7 +8314,7 @@ fn a_send_committed_before_its_reply_keeps_its_one_request_across_a_restart() {
 
 /// The sender seat c1a0de, Awake at { Mind flow Sol }, holding a
 /// lock on { Mind flow Astra }.
-fn sender_holding_a_lock(fixture: &NexusFixture) -> Address {
+fn sender_holding_a_lock(fixture: &NexusFixture) -> Faculty {
     use crate::store::SeedsConfiguration;
     use crate::store::metaflow::MutatesMetaflows;
     let settings = crate::store::DefaultConfiguration {
@@ -8430,7 +8333,7 @@ fn sender_holding_a_lock(fixture: &NexusFixture) -> Address {
                 first_codex_endpoint: settings.stable_codex,
                 second_codex_endpoint: settings.next_codex,
                 harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                 message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                     settings.message_nexus_path.clone(),
                 )),
@@ -8476,8 +8379,8 @@ fn sender_holding_a_lock(fixture: &NexusFixture) -> Address {
         .store
         .lock_metaflow(
             signal_flow::Lock_Data {
-                first_address: address(Model::Sol),
-                second_address: recipient.clone(),
+                first_faculty: address(Model::Sol),
+                second_faculty: recipient.clone(),
             },
             now,
         )
@@ -8593,9 +8496,9 @@ fn an_exit_owes_no_successor_for_either_continuity() {
             vec![],
         ));
         if maintained {
-            maintain(&fixture, address(Model::Sol));
+            maintain(&fixture, address(Model::Sol), Model::Sol);
         } else {
-            declare_on_demand(&fixture, address(Model::Sol));
+            declare_on_demand(&fixture, address(Model::Sol), Model::Sol);
         }
         assert_eq!(
             fixture
@@ -8630,7 +8533,7 @@ fn a_maintained_metaflow_stopped_deliberately_is_owed_no_successor() {
         vec![],
         vec![],
     ));
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     for end in [
         Record_Data::Stopped(flow_ethos::FlowId(CLAUDE_SEAT.into())),
         Record_Data::Retired(flow_ethos::FlowId(CLAUDE_SEAT.into())),
@@ -8662,7 +8565,7 @@ fn a_launch_remembers_its_metaflow_s_last_flows_to_its_depth_or_those_it_names()
         vec![],
     ));
     let mut profile = crate::composition::tests::fixture_profile();
-    profile.address = address(Model::Sol);
+    profile.faculty = address(Model::Sol);
     profile.launch_request_id = signal_flow::LaunchRequestId("remember-request".into());
     for (remembering, expected) in [
         (
@@ -8719,7 +8622,7 @@ fn boot_forgets_historical_exit_intents() {
         .nexus
         .store
         .owe_successor(SuccessorIntent {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             predecessor: crate::generated::memory::Predecessor("abc123".into()),
             succession_cause: SuccessionCause::Exit,
             launch_request_id: signal_flow::LaunchRequestId(String::new()),
@@ -8735,7 +8638,7 @@ fn boot_forgets_historical_exit_intents() {
         .nexus
         .store
         .owe_successor(SuccessorIntent {
-            address: address(Model::Astra),
+            faculty: address(Model::Astra),
             predecessor: crate::generated::memory::Predecessor("def456".into()),
             succession_cause: SuccessionCause::Exit,
             launch_request_id: signal_flow::LaunchRequestId(String::new()),
@@ -8784,7 +8687,7 @@ fn assert_no_successor_native_calls(log: &std::path::Path) {
 #[test]
 fn stale_successor_reservations_are_settled_before_unlinking() {
     use crate::generated::overriding::ResumesPermaflowWork;
-    use crate::store::metaflow::TakesLaunchAddress;
+    use crate::store::metaflow::TakesLaunchFaculty;
     use crate::store::successor::{OwesSuccessors, SuccessionCause, SuccessorIntent};
     use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
     let fixture = NexusFixture::new();
@@ -8799,9 +8702,9 @@ fn stale_successor_reservations_are_settled_before_unlinking() {
         ),
     ] {
         let launch = fixture.staged_launch(id, predecessor);
-        let address = launch.profile.address.clone();
+        let address = launch.profile.faculty.clone();
         fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-            address: address.clone(),
+            faculty: address.clone(),
             state: State::Asleep,
             past: flow_ethos::Past(vec![flow_ethos::FlowId("abc123".into())]),
             queue: flow_ethos::Queue(vec![]),
@@ -8811,7 +8714,7 @@ fn stale_successor_reservations_are_settled_before_unlinking() {
             .nexus
             .store
             .owe_successor(SuccessorIntent {
-                address: address.clone(),
+                faculty: address.clone(),
                 predecessor: crate::generated::memory::Predecessor("abc123".into()),
                 succession_cause: cause,
                 launch_request_id: launch.profile.launch_request_id.clone(),
@@ -8823,7 +8726,7 @@ fn stale_successor_reservations_are_settled_before_unlinking() {
             fixture
                 .nexus
                 .store
-                .launch_address_refusal(&fresh)
+                .launch_faculty_refusal(&fresh)
                 .unwrap()
                 .is_some()
         );
@@ -8843,7 +8746,7 @@ fn stale_successor_reservations_are_settled_before_unlinking() {
             None
         );
         assert_eq!(
-            fixture.nexus.store.launch_address_refusal(&fresh).unwrap(),
+            fixture.nexus.store.launch_faculty_refusal(&fresh).unwrap(),
             None
         );
     }
@@ -8860,16 +8763,16 @@ fn legacy_exit_keeps_rejected_native_only_cohort_until_proof() {
     let mut fixture = NexusFixture::new();
     let calls = fixture.herdr_for_replacement(0);
     let launch = fixture.staged_launch("old-exit-native", None);
-    let address = launch.profile.address.clone();
+    let address = launch.profile.faculty.clone();
     let id = launch.profile.launch_request_id.clone();
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
     let exit = SuccessorIntent {
-        address: address.clone(),
+        faculty: address.clone(),
         predecessor: crate::generated::memory::Predecessor("abc123".into()),
         succession_cause: SuccessionCause::Exit,
         launch_request_id: signal_flow::LaunchRequestId(String::new()),
@@ -8912,7 +8815,7 @@ fn legacy_exit_keeps_rejected_native_only_cohort_until_proof() {
             fixture
                 .nexus
                 .dispatch(signal_flow::Input::StartProfile(fresh.clone())),
-            signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+            signal_flow::Output::StartRejected(signal_flow::StartRejection::FacultyAwake)
         );
     }
     assert_no_successor_native_calls(&calls);
@@ -8928,10 +8831,10 @@ fn issued_emergency_refresh_keeps_its_request_across_refusal_and_release() {
     let mut fixture = NexusFixture::new();
     let calls = fixture.herdr_for_replacement(0);
     let launch = fixture.staged_launch("old-emergency-refresh", Some("abc123"));
-    declare_launched(&fixture, &launch.profile);
-    let address = launch.profile.address.clone();
+    declare_launch_of_record(&fixture, &launch.profile, Model::Sol);
+    let address = launch.profile.faculty.clone();
     let metaflow = flow_ethos::Metaflow {
-        address: address.clone(),
+        faculty: address.clone(),
         state: State::Awake(flow_ethos::FlowId("abc123".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -8939,7 +8842,7 @@ fn issued_emergency_refresh_keeps_its_request_across_refusal_and_release() {
     fixture.nexus.store.seed_metaflow(metaflow.clone());
     let id = &launch.profile.launch_request_id;
     let emergency = SuccessorIntent {
-        address: address.clone(),
+        faculty: address.clone(),
         predecessor: crate::generated::memory::Predecessor("abc123".into()),
         succession_cause: SuccessionCause::EmergencyRefreshWithoutHandover(
             EmergencyRefreshWithoutHandover_Data {
@@ -8972,14 +8875,16 @@ fn issued_emergency_refresh_keeps_its_request_across_refusal_and_release() {
         fixture.nexus.store.successor_intent(&address).unwrap(),
         Some(emergency.clone())
     );
-    assert!(matches!(
+    // The stored refusal answered its own request: a new Refresh is told
+    // that launch is not settled, and the intent keeps its request.
+    assert_eq!(
         fixture.nexus.refresh_successor_first(
             "abc123",
             &metaflow,
             SuccessionCause::Ordered(RefreshCaller::Elsewhere(Origin::Unbound))
         ),
-        AtStop::Kept(KeptAtStop::RefreshLaunchRefused(_))
-    ));
+        AtStop::Kept(KeptAtStop::RefreshLaunchUnsettled(id.clone()))
+    );
     let mut conflict = launch.profile.clone();
     conflict.flow_id_option = Some(flow_ethos::FlowId("def456".into()));
     assert_eq!(
@@ -9017,11 +8922,11 @@ fn a_start_starts_no_other_models_seat_first() {
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
     let world = fixture.fresh_claude_world();
     let declarations = vec![meta_signal_flow::ConfigureMetaflow {
-        faculty: address(Model::Sol).fixture_faculty(),
+        faculty: address(Model::Sol),
+        model: Model::Sol,
         effort: meta_signal_flow::Effort::Default,
         leave_outs: signal_flow::LeaveOuts(Vec::new()),
         root_option: None,
-        address: address(Model::Sol),
         system_modules: signal_flow::SystemModules(vec![
             signal_flow::ModuleIdentity("spirit:core:0".into()),
             signal_flow::ModuleIdentity("intent:flow:0".into()),
@@ -9050,7 +8955,7 @@ fn a_start_starts_no_other_models_seat_first() {
         .expect("the Sol metaflow is declared");
     let mut primary = crate::composition::tests::fixture_profile();
     primary.launch_request_id = signal_flow::LaunchRequestId("primary-request".into());
-    primary.address = address(Model::Astra);
+    primary.faculty = address(Model::Astra);
     primary.flow_id_option = None;
     primary.remembering = signal_flow::Remembering::Predecessors(signal_flow::RememberingDepth(0));
 
@@ -9091,7 +8996,7 @@ fn a_reported_session_end_exits_only_the_matching_flow() {
             vec![],
             vec![],
         ));
-        maintain(&fixture, address(Model::Sol));
+        maintain(&fixture, address(Model::Sol), Model::Sol);
 
         fixture.nexus.after_report(
             &flow_ethos::FlowId(CLAUDE_SEAT.to_owned().to_owned()),
@@ -9126,12 +9031,12 @@ fn daemon_start_does_not_start_a_historical_exit_successor() {
         .nexus
         .store
         .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]));
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     fixture
         .nexus
         .store
         .owe_successor(SuccessorIntent {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             predecessor: crate::generated::memory::Predecessor("abc123".into()),
             succession_cause: SuccessionCause::Exit,
             launch_request_id: signal_flow::LaunchRequestId(String::new()),
@@ -9159,7 +9064,7 @@ fn reported_session_end_does_not_start_a_maintained_successor() {
         vec![],
         vec![],
     ));
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     let world = fixture.fresh_claude_world();
 
     let id = signal_flow::FlowId("abc123".into());
@@ -9220,7 +9125,7 @@ fn a_simplified_answer_uses_bound_transcript_b_and_never_hook_a() {
     use crate::waking::{QueuesSimplifiedAnswers, SimplifiedAnswer};
     let fixture = NexusFixture::new();
     let launched = active_simplified_claude(&fixture);
-    let at = launched.profile.address.clone();
+    let at = launched.profile.faculty.clone();
     let sender = address(Model::Astra);
     for (address, state) in [
         (
@@ -9230,7 +9135,7 @@ fn a_simplified_answer_uses_bound_transcript_b_and_never_hook_a() {
         (sender.clone(), State::Asleep),
     ] {
         fixture.nexus.store.seed_metaflow(Metaflow {
-            address,
+            faculty: address,
             state,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -9396,7 +9301,7 @@ fn codex_rest_seat(
         );
     }
     fixture.nexus.store.seed_metaflow(Metaflow {
-        address: address(Model::Sol),
+        faculty: address(Model::Sol),
         state: State::Awake(flow_ethos::FlowId("908786".into())),
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(queue),
@@ -9469,7 +9374,7 @@ pub(super) fn codex_seat_in_fresh_world(fixture: &mut NexusFixture) -> FreshWorl
         .to_string(),
     )
     .unwrap();
-    maintain(fixture, address(Model::Sol));
+    maintain(fixture, address(Model::Sol), Model::Sol);
     fixture.nexus.store.seed_metaflow(metaflow(
         Model::Sol,
         State::Awake(flow_ethos::FlowId("abc123".into())),
@@ -9502,9 +9407,9 @@ fn assert_codex_ordered_refresh_at_rest(continuity: meta_signal_flow::Continuity
     fixture
         .nexus
         .store
-        .configure_change(meta_signal_flow::ConfigurationChange::AmendAtAddress(
-            meta_signal_flow::AmendAtAddress_Data {
-                address: at.clone(),
+        .configure_change(meta_signal_flow::ConfigurationChange::Amend(
+            meta_signal_flow::Amend_Data {
+                faculty: at.clone(),
                 change: meta_signal_flow::Change::Continuity(continuity),
             },
         ))
@@ -9526,7 +9431,7 @@ fn assert_codex_ordered_refresh_at_rest(continuity: meta_signal_flow::Continuity
     let Some(AtStop::ReapPending(pending)) = &at_rest else {
         panic!("{at_rest:?}; Herdr calls: {}", world.calls());
     };
-    assert_eq!(pending.address, at);
+    assert_eq!(pending.faculty, at);
     assert_eq!(pending.predecessor.0.0, "abc123");
     assert_eq!(pending.reap_standing, signal_flow::ReapStanding::Owed);
     assert_eq!(world.claude_starts(), 1, "{}", world.calls());
@@ -9591,7 +9496,7 @@ fn a_one_shot_codex_seat_past_its_threshold_closes_without_a_successor() {
     );
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: flow_ethos::FlowId("908786".into()),
-        aspect: signal_flow::Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName("gpt-sol".into()),
     });
     fixture
@@ -9622,7 +9527,7 @@ fn a_one_shot_codex_seat_past_its_threshold_closes_without_a_successor() {
 fn a_second_idle_status_of_a_resting_codex_seat_settles_nothing() {
     let fixture = NexusFixture::new();
     let thread = codex_rest_seat(&fixture, None, vec![]);
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     assert_eq!(family(&fixture, &thread, Resting), Some(AtStop::Idle));
     assert_eq!(
         family(&fixture, &thread, Resting),
@@ -9645,7 +9550,7 @@ fn a_warned_codex_seat_attempts_refresh_at_its_next_rest_without_closing_early()
     );
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: flow_ethos::FlowId("908786".into()),
-        aspect: signal_flow::Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName("gpt-sol".into()),
     });
     fixture
@@ -9740,12 +9645,12 @@ fn a_resting_codex_seat_with_work_queued_is_handed_the_oldest_request() {
     let oldest = queued(0, "Oldest.");
     let newer = queued(1, "Newer.");
     let thread = codex_rest_seat(&fixture, None, vec![oldest.clone(), newer.clone()]);
-    maintain(&fixture, address(Model::Sol));
+    maintain(&fixture, address(Model::Sol), Model::Sol);
     // The seat's model selects the endpoint whose app-server anchors the
     // hand-over (`thread/turns/list`) before anything is typed.
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: flow_ethos::FlowId("908786".into()),
-        aspect: signal_flow::Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName("gpt-sol".into()),
     });
     use super::send_tool::RunsFakeAppServer;
@@ -9798,7 +9703,7 @@ fn a_successor_refusal_routes_once_to_the_configured_investigator() {
         let investigator_address = address(Model::Astra);
         codex_rest_seat(&fixture, None, vec![]);
         fixture.nexus.store.seed_metaflow(Metaflow {
-            address: investigator_address.clone(),
+            faculty: investigator_address.clone(),
             state: State::Asleep,
             past: flow_ethos::Past(vec![flow_ethos::FlowId("a57a01".into())]),
             queue: flow_ethos::Queue(vec![]),
@@ -9827,7 +9732,7 @@ fn a_successor_refusal_routes_once_to_the_configured_investigator() {
 
         assert!(fixture.nexus.refresh_refusals.holds("908786"));
         let retained = stored(&fixture, Model::Sol);
-        assert_eq!(retained.address, kept);
+        assert_eq!(retained.faculty, kept);
         assert_eq!(
             retained.state,
             State::Awake(flow_ethos::FlowId("908786".into()))
@@ -9845,7 +9750,7 @@ fn a_successor_refusal_routes_once_to_the_configured_investigator() {
         let [fault] = prompts.as_slice() else {
             panic!("the configured investigator receives exactly one order");
         };
-        assert_eq!(fault.address, address(model.clone()));
+        assert_eq!(fault.faculty, address(model.clone()));
         assert_eq!(fault.entry.delivery, Delivery::Wake);
         assert!(
             matches!(&fault.entry.message, Message::Soft(Request::Order(words))
@@ -9871,10 +9776,10 @@ fn a_retained_investigator_receives_one_order_through_its_existing_drain() {
     let mut fixture = NexusFixture::new();
     let kept = address(Model::Sol);
     let thread = codex_rest_seat(&fixture, None, vec![]);
-    maintain(&fixture, kept.clone());
+    maintain(&fixture, kept.clone(), Model::Sol);
     fixture.nexus.store.seed_role(signal_flow::CallerIdentity {
         flow_id: flow_ethos::FlowId("908786".into()),
-        aspect: signal_flow::Aspect::Mind,
+        faculty: "callerMind".fixture_faculty(),
         model_name: flow_ethos::ModelName("gpt-sol".into()),
     });
     let endpoint = super::send_tool::accepting_codex_endpoint(&mut fixture, "gpt-sol", &thread);
@@ -9921,13 +9826,13 @@ fn send_unbound(fixture: &NexusFixture, message: Message) -> signal_flow::Output
     use crate::sending::SendsRequests;
     let answer = fixture.nexus.send_request(
         signal_flow::SendRequest {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             sendable_message: super::sendable_message(message),
         },
         None,
     );
     if let Some(pending) = answer.pending {
-        fixture.nexus.wake_due(pending.address);
+        fixture.nexus.wake_due(pending.faculty);
     }
     answer.response
 }
@@ -9935,7 +9840,7 @@ fn send_unbound(fixture: &NexusFixture, message: Message) -> signal_flow::Output
 /// What wakes a sleeping permaflow is the request's kind: every kind but a
 /// Notice and a Reminder wakes it, at every priority, and a Notice waits at
 /// every priority. A Reminder wakes by the mark it was queued with: Wake for
-/// one a flow asked for with Remind, Queue for a Task's reminder.
+/// one a flow asked for with Remind, and none when it was marked Queue.
 #[test]
 fn the_request_kind_alone_decides_whether_a_sleeping_permaflow_wakes() {
     use crate::request_waking::WakesSleepingPermaflow;
@@ -9947,10 +9852,7 @@ fn the_request_kind_alone_decides_whether_a_sleeping_permaflow_wakes() {
             verbatim: flow_ethos::Verbatim("Fix it today.".into()),
         }),
         Request::Result(flow_ethos::ResultPayload::Historical("result".into())),
-        Request::Task(flow_ethos::AnswerableTask {
-            minutes: flow_ethos::Minutes(30),
-            string: "task".into(),
-        }),
+        Request::Task("task".into()),
         Request::Done(flow_ethos::DonePayload::Historical(
             flow_ethos::Historical_Data {
                 delivery_id: flow_ethos::DeliveryId(102),
@@ -10013,7 +9915,7 @@ fn a_send_to_an_explicitly_stopped_seat_is_down_and_not_saved() {
     let mut fixture = NexusFixture::new();
     ended_claude(&fixture);
     let at = address(Model::Sol);
-    maintain(&fixture, at.clone());
+    maintain(&fixture, at.clone(), Model::Sol);
     let before = metaflow(Model::Sol, State::Asleep, vec!["abc123"], vec![]);
     fixture.nexus.store.seed_metaflow(before.clone());
     let world = fixture.fresh_claude_world();
@@ -10038,7 +9940,7 @@ fn push_sol(fixture: &NexusFixture) -> signal_flow::Output {
     fixture
         .nexus
         .dispatch(signal_flow::Input::Push(signal_flow::Push_Data {
-            address: address(Model::Sol),
+            faculty: address(Model::Sol),
             priority: signal_flow::Priority::Soft,
         }))
 }
@@ -10130,15 +10032,15 @@ fn check_fresh_receipt(late: bool) {
     let mut fixture = NexusFixture::new();
     let calls = fixture.herdr_for_replacement(0);
     let mut launch = fixture.staged_launch("fresh-cohort-proof", None);
-    let at = launch.profile.address.clone();
+    let at = launch.profile.faculty.clone();
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-        address: at.clone(),
+        faculty: at.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
     });
     let exit = SuccessorIntent {
-        address: at.clone(),
+        faculty: at.clone(),
         predecessor: crate::generated::memory::Predecessor("abc123".into()),
         succession_cause: SuccessionCause::Exit,
         launch_request_id: signal_flow::LaunchRequestId(String::new()),
@@ -10273,10 +10175,10 @@ fn boot_refuses_a_legacy_parked_wake_before_native_effect() {
     use crate::store::fresh_launch::TracksFreshLaunches;
     let mut fixture = NexusFixture::new();
     let launch = fixture.staged_launch("parked-cut", None);
-    declare_launched(&fixture, &launch.profile);
-    let at = launch.profile.address.clone();
+    declare_launch_of_record(&fixture, &launch.profile, Model::Sol);
+    let at = launch.profile.faculty.clone();
     fixture.nexus.store.seed_metaflow(flow_ethos::Metaflow {
-        address: at.clone(),
+        faculty: at.clone(),
         state: State::Asleep,
         past: flow_ethos::Past(vec![]),
         queue: flow_ethos::Queue(vec![]),
@@ -10353,7 +10255,7 @@ fn explicit_start_cannot_replace_a_confirmed_seat_by_naming_its_flow() {
         fixture
             .nexus
             .dispatch(signal_flow::Input::StartProfile(profile)),
-        signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+        signal_flow::Output::StartRejected(signal_flow::StartRejection::FacultyAwake)
     );
     assert_eq!(
         stored(&fixture, Model::Sol).state,
@@ -10380,7 +10282,7 @@ fn explicit_start_cannot_duplicate_a_native_session_left_after_a_durable_end() {
         fixture
             .nexus
             .dispatch(signal_flow::Input::StartProfile(profile)),
-        signal_flow::Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+        signal_flow::Output::StartRejected(signal_flow::StartRejection::FacultyAwake)
     );
     assert_eq!(stored(&fixture, Model::Sol).state, State::Asleep);
     assert!(fixture.typed().is_none());
@@ -10413,7 +10315,7 @@ fn release_start_reconciles_only_the_target_lost_order() {
         .nexus
         .store
         .order_replacement(OrderedReplacement {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: profile.clone(),
@@ -10434,7 +10336,7 @@ fn release_start_reconciles_only_the_target_lost_order() {
     // held custody; neither may be touched by this address's release.
     let unrelated_at = address(Model::Opus);
     let mut unrelated_profile = profile.clone();
-    unrelated_profile.address = unrelated_at.clone();
+    unrelated_profile.faculty = unrelated_at.clone();
     unrelated_profile.launch_request_id =
         signal_flow::LaunchRequestId("release-unrelated-order".into());
     let Outcome::Composed(unrelated_composed) = fixture
@@ -10447,7 +10349,7 @@ fn release_start_reconciles_only_the_target_lost_order() {
         .nexus
         .store
         .order_replacement(OrderedReplacement {
-            address: unrelated_at.clone(),
+            faculty: unrelated_at.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: unrelated_profile.clone(),
@@ -10534,7 +10436,7 @@ fn release_start_reconciles_only_the_target_lost_order() {
     let response = fixture
         .nexus
         .dispatch_meta(MetaInput::ReleaseParkedLaunches(ParkedLaunchRelease {
-            address: at.clone(),
+            faculty: at.clone(),
             parked_launch_disposition: ParkedLaunchDisposition::Start,
             launch_request_id_vector: vec![profile.launch_request_id.clone()],
         }));
@@ -10648,7 +10550,7 @@ fn release_start_reconciles_exact_ended_awake_order_without_inferring_unknown_lo
             panic!("ordered launch must compose");
         };
         let order = OrderedReplacement {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: profile.clone(),
@@ -10709,7 +10611,7 @@ fn release_start_reconciles_exact_ended_awake_order_without_inferring_unknown_lo
         let response = fixture
             .nexus
             .dispatch_meta(MetaInput::ReleaseParkedLaunches(ParkedLaunchRelease {
-                address: at.clone(),
+                faculty: at.clone(),
                 parked_launch_disposition: ParkedLaunchDisposition::Start,
                 launch_request_id_vector: vec![profile.launch_request_id.clone()],
             }));
@@ -10793,7 +10695,7 @@ fn release_start_reconciles_exact_order_when_seat_ends_during_resume() {
             panic!("ordered launch must compose");
         };
         let order = OrderedReplacement {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: profile.clone(),
@@ -10833,7 +10735,7 @@ fn release_start_reconciles_exact_order_when_seat_ends_during_resume() {
                 fixture
                     .nexus
                     .dispatch_meta(MetaInput::ReleaseParkedLaunches(ParkedLaunchRelease {
-                        address: at.clone(),
+                        faculty: at.clone(),
                         parked_launch_disposition: ParkedLaunchDisposition::Start,
                         launch_request_id_vector: vec![profile.launch_request_id.clone()],
                     }))
@@ -10970,7 +10872,7 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
             panic!("owed launch must compose");
         };
         let order = OrderedReplacement {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
                 launch_profile: profile.clone(),
@@ -11002,7 +10904,7 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
             Ok(signal_flow::LaunchAttemptReservation::Reserved(_))
         ));
         let intent = SuccessorIntent {
-            address: at.clone(),
+            faculty: at.clone(),
             predecessor: Predecessor(CLAUDE_SEAT.into()),
             succession_cause: SuccessionCause::Replace,
             launch_request_id: profile.launch_request_id.clone(),
@@ -11010,7 +10912,7 @@ fn owed_decision_retires_only_untouched_order_after_exact_predecessor_loss() {
         fixture.nexus.store.owe_successor(intent.clone()).unwrap();
         let foreign = address(Model::Opus);
         let foreign_intent = SuccessorIntent {
-            address: foreign.clone(),
+            faculty: foreign.clone(),
             predecessor: Predecessor("foreign-predecessor".into()),
             succession_cause: SuccessionCause::Replace,
             launch_request_id: signal_flow::LaunchRequestId("foreign-owed".into()),
@@ -11231,7 +11133,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         panic!("ordered launch must compose");
     };
     let order = OrderedReplacement {
-        address: at.clone(),
+        faculty: at.clone(),
         predecessor: Predecessor(predecessor.0.clone()),
         replacement_order: ReplacementOrder::Launch(Box::new(OrderedLaunch {
             launch_profile: profile.clone(),
@@ -11240,7 +11142,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         })),
     };
     let intent = SuccessorIntent {
-        address: at.clone(),
+        faculty: at.clone(),
         predecessor: order.predecessor.clone(),
         succession_cause: SuccessionCause::Replace,
         launch_request_id: profile.launch_request_id.clone(),
@@ -11259,7 +11161,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
         Ok(signal_flow::LaunchAttemptReservation::Reserved(_))
     ));
 
-    let accept = |sender: &Address, body: &str| {
+    let accept = |sender: &Faculty, body: &str| {
         let PrivateSendResponse::SendAccepted(accepted) = fixture
             .nexus
             .store
@@ -11373,7 +11275,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
             fixture
                 .nexus
                 .dispatch_meta(MetaInput::ReleaseParkedLaunches(ParkedLaunchRelease {
-                    address: at.clone(),
+                    faculty: at.clone(),
                     parked_launch_disposition: ParkedLaunchDisposition::Start,
                     launch_request_id_vector: vec![profile.launch_request_id.clone()],
                 })),
@@ -11474,7 +11376,7 @@ fn retired_order_disposes_its_accepted_queue(boot: bool, in_flight: bool) {
             fixture
                 .nexus
                 .dispatch(signal_flow::Input::Start(at.clone())),
-            Output::StartRejected(signal_flow::StartRejection::AddressAwake)
+            Output::StartRejected(signal_flow::StartRejection::FacultyAwake)
         );
         assert!(store.down(&at).unwrap().is_none());
 

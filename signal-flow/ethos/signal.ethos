@@ -10,10 +10,10 @@
 ; socket and names the flow it runs in, by the Herdr pane it or its nearest
 ; marked ancestor runs in, or, for a Codex flow, by the thread the Codex
 ; app-server named in the environment of the command it started. A caller
-; in no flow sends as Unbound and is served. The recipient is the Address
-; the Send names and must be a metaflow Flow holds; a recipient Address whose
-; topic is not an uncapitalized camelCase identifier is refused TopicRefused,
-; carrying the topic as written. A Send names no priority: it is plain
+; in no flow sends as Unbound and is served. The recipient is the faculty
+; the Send names, by its current name or a name it has had, and must be a
+; metaflow Flow holds; a faculty the directory does not hold is answered
+; UnknownFaculty. A Send names no priority: it is plain
 ; sending, admitted at MiddleAbrupt, and Interrupt is Escape, then sending,
 ; admitted at HardAbrupt. An Awake recipient receives every priority
 ; immediately and HardAbrupt alone interrupts; an Asleep recipient queues
@@ -23,75 +23,60 @@
 ; Attempting or Uncertain and is never retried blindly. Living carries the
 ; living's words, one saying; several of his sayings are several Sends.
 ;
-; A Result or a Done goes to the sender of the request it names, whatever
-; Address the Send writes: the Nexus routes it. A request whose sender is
-; no Address (Unbound, Flow, Unknown) keeps its answer with it, and Answer
-; reads it by the request's id: Answered with the answer as it would land
-; in a prompt, or AnswerRejected.
+; Every request is a message; Flow keeps no request open. A Result or a
+; Done goes to the sender of the request it names, whatever faculty the
+; Send writes: the Nexus routes it by the request's id, which is bound to
+; the request's delivery until it is archived, and by nothing else. An
+; answer is refused Unresolved, and nothing is admitted, when its id is
+; bound to no delivery, or when the request's sender is no faculty
+; (Unbound, Flow, Unknown) or a caller that holds no seat here.
 ;
 ; What a recipient reads is a Reading: the kind first, then who it is from,
 ; then the id, then the body; no priority is shown. In a Result or a Done
 ; the id is that of what it answers; in every other kind it is the
 ; message's own. A Reminder names no sender: the Nexus alone sends it.
 ;
-; DeliverAll asks Flow to deliver every queued message for an Address and does
+; DeliverAll asks Flow to deliver every queued message for a faculty and does
 ; not insert a prompt when that queue is empty.
 ;
-; A request, a reminder and a queue are each ended, emptied or forced by an
-; operation of their own. Cancel closes an open request by its id: one
-; still queued leaves its queue, a Task's reminder goes with it, and its
-; sender, and its recipient when the request reached it, are told by a Soft
-; Notice. An attempt to hand it to a seat that is still unfinished, its
-; receipt never seen, is abandoned in the commit that closes it, so a
-; request is always closed when its owner names it. Silence stops a Task's
-; reminders and leaves the Task open. Clear
-; takes everything queued for an Address out of its queue, ClearAll every
-; queue, each answering the ids that left. Push delivers an Address's whole
+; A queue is emptied or forced by an operation of its own. Clear
+; takes everything queued for a faculty out of its queue, ClearAll every
+; queue, each answering the ids that left. Push delivers a faculty's whole
 ; queue now, as one message at the Priority named, waking an Asleep
 ; metaflow, and answers the ids delivered. Queues answers every queue that
 ; holds something, each message as it would land in the prompt, its sender
-; and priority with it; Hot every live flow's Address by the minutes since its
+; and priority with it; Hot every live flow's faculty by the minutes since its
 ; last turn ended, None for a flow none of whose turns has ended yet.
-; Remind asks Flow to remind the Address it names, after Minutes, with
+; Remind asks Flow to remind the faculty it names, after Minutes, with
 ; the String: Reminded names the request, and when the minutes lapse the
-; Address is sent Reminder.{ RequestId String } at MiddleAbrupt, from the
-; caller as it was named when it asked. Its Minutes meets a Task's rule. A
-; reminder is a request like any other: Cancel ends it before it is sent.
+; faculty is sent Reminder.{ RequestId String } at MiddleAbrupt, from the
+; caller as it was named when it asked, and the id is drawn again. Minutes
+; of zero is refused MinutesRefused.Zero, below zero
+; MinutesRefused.Negative, and a deadline that overflows the clock,
+; computed with checked arithmetic, MinutesRefused.Unreachable; no policy
+; maximum exists.
 ;
-; CloseRequest closes an open request by its id with no answer, and tells
-; no one: one still queued leaves its queue, it is archived, so no
-; successor of its recipient is given it among the open requests, a
-; reminder of it goes with it, and no Notice is queued for its sender or
-; its recipient. Any caller closes any request; Flow records the process
-; that closed it, as it read it from the caller's connection. A Result or
-; a Done naming it afterwards is refused Unresolved. RequestClosed names
-; the request closed; CloseRequestRejected why nothing was closed.
-;
-; RequestRejection names why a Cancel, a CloseRequest or a Silence changed
-; nothing: UnknownRequest, no request holds the id; NotYet, the request is
-; held back from its archive, the ArchiveHold naming the one check that
-; holds it; Closed, it is already answered; NotTask, a Silence of a request
-; that is no Task. ArchiveRejection names why an Archive changed nothing,
-; NotYet with its ArchiveHold as well.
+; ArchiveRejection names why an Archive changed nothing: UnknownRequest, no
+; request holds the id; NotYet, the request is held back from its archive,
+; the ArchiveHold naming the one check that holds it.
 ;
 ; ArchiveHold names what holds a request back from its archive:
 ; AdmissionPending, its admission is still being answered;
 ; AttemptUnfinished, an attempt to hand it to a seat is Prepared,
-; Uncertain or ReceiptRecorded (an Archive alone meets it: Cancel and
-; CloseRequest abandon such an attempt); SimplifiedReplyOpen, a simplified
-; flow's reply to it is not yet complete; AnswerUndelivered, a Result, a
-; Done or a Reminder naming it is admitted and its own delivery has not
+; Uncertain or ReceiptRecorded; SimplifiedReplyOpen, a simplified
+; flow's reply to it is not yet complete; AnswerUndelivered, a Result or a
+; Done naming it is admitted and its own delivery has not
 ; ended; DirectSendInFlight, a direct Send of it
 ; is still being answered; DeliveryNotEnded, its delivery is not yet
 ; Delivered, Read, Failed, Withdrawn or Abandoned.
 ;
-; Launch starts the metaflow at Address from its declaration in Flow's
+; Launch starts the metaflow of the faculty from its declaration in Flow's
 ; configuration (the meta Metaflows family): its system and prompt modules,
-; the native model configured for its Address's Model, the effort its
+; the native model configured for its faculty's Model, the effort its
 ; Model runs at, and its default leave-outs. The InstructionPrompt is the brief, the
 ; one string given that flow alone. Every launch opens its pane in the one
 ; Herdr session the meta Configure.Nexus names, whoever asks; a Start's or a
-; Replace's HerdrSessionName is set to it. A Launch addressed to a metaflow Awake
+; Replace's HerdrSessionName is set to it. A Launch naming a metaflow Awake
 ; as a live flow, whoever sends it, is a Replace of that flow whose
 ; successor is the Launch's, and it waits for the flow's idle event. A flow
 ; that rests now is replaced at once. A working one answers LaunchPending
@@ -99,19 +84,19 @@
 ; Nexus that starts again, and Observe.Launch follows it to its outcome.
 ; Until the flow rests it still receives what is sent to it; then, under
 ; the metaflow's lock, the successor is started with the Launch's brief and
-; confirmed, and from its confirmation the Address receives as the
+; confirmed, and from its confirmation the faculty receives as the
 ; successor and the queue goes to it, oldest first. The flow it replaces
 ; is given no turn and is recorded Stopped, and its reap is owed: the
 ; answer is ReapPending, and the outcome becomes Replaced when the reap
-; settles. Any other Launch is a Start. An Address with no declaration is
+; settles. Any other Launch is a Start. A faculty with no declaration is
 ; refused, StartRejected.Undeclared.
 ;
-; A Start, or a Launch that is a Start, whose Address holds a handover
+; A Start, or a Launch that is a Start, whose faculty holds a handover
 ; written by an earlier flow hands that handover to the started flow in
 ; the commit that records it Started, when the handover's owner has ended.
 ; Otherwise it answers HandoverPending: the started flow receives at once,
 ; and the handover is handed to it at its next rest or at its own first
-; handover write. A later launch at the Address that becomes its receiving
+; handover write. A later launch at the faculty that becomes its receiving
 ; flow first takes the handover over, and the earlier launch's outcome
 ; then reads HandoverSuperseded.
 ;
@@ -119,24 +104,24 @@
 ; flight: a Claude flow at a Stop whose BackgroundWork is empty, its turn
 ; shown ended; a Codex flow when its app-server's thread rests.
 ;
-; BindSeat binds the seat in the named Herdr pane to Address, from any
+; BindSeat binds the seat in the named Herdr pane to the faculty, from any
 ; caller. The seat is read from that pane: its harness and native session.
 ; Its FlowId is the claim for that native session, the one Flow itself
 ; makes when it launches a flow, so a seat Flow did not start still has
 ; its real id. The seat is recorded live in its pane and the metaflow Awake
 ; as it; a metaflow Awake as another live flow is refused Taken.
 ;
-; Adopt binds that same seat to Address only when the native session the
+; Adopt binds that same seat to the faculty only when the native session the
 ; pane's seat runs is the NativeSessionId in the request. The caller
 ; supplies no FlowId: Flow derives it from the verified native session.
 ;
-; Refresh ends a flow of the metaflow at Address, and Flow records who
-; called. Any caller may refresh. A caller bound to a flow of that Address
-; refreshes its own flow: when the Address is no longer Awake as that flow,
+; Refresh ends a flow of the metaflow of the faculty, and Flow records who
+; called. Any caller may refresh. A caller bound to a flow of that faculty
+; refreshes its own flow: when the faculty is no longer Awake as that flow,
 ; the refresh is refused CallerNotCurrent, naming the caller's flow and the
-; flow the Address is Awake as, None when it is Asleep. Any other caller, a
-; flow of another Address, a shell or a process in no flow, refreshes the
-; flow the Address is Awake as.
+; flow the faculty is Awake as, None when it is Asleep. Any other caller, a
+; flow of another faculty, a shell or a process in no flow, refreshes the
+; flow the faculty is Awake as.
 ; A refresh waits for the flow's rest: a flow that rests now is refreshed
 ; at once; a working one answers RefreshQueued at once, the refresh
 ; recorded and kept by a Nexus that starts again, and it is refreshed at
@@ -149,13 +134,13 @@
 ; metaflow whose declaration is Maintained, or whose queue holds a request
 ; that asks for a wake, has its successor started in the same event: the
 ; successor is started and its receipt confirmed, from its confirmation the
-; Address receives as it and the queue goes to it, oldest first; the flow
+; faculty receives as it and the queue goes to it, oldest first; the flow
 ; it replaces is recorded Stopped, its reap is owed, and the refresh
 ; answers ReapPending. Any other is left Asleep, and its successor starts
 ; on the next waking request, as any Asleep metaflow wakes, with the whole
 ; queue, oldest first: the ending flow's harness is closed without a turn,
 ; the flow is recorded ended and joins Past, the lock is released, and
-; Refreshed names the Address and the flow that ended. A successor owed is recorded in Flow's
+; Refreshed names the faculty and the flow that ended. A successor owed is recorded in Flow's
 ; memory before it starts, and given when it is confirmed: a Nexus that
 ; starts with one still owed starts it, whatever the context of the flow
 ; it follows. A successor whose Replace is refused answers
@@ -172,25 +157,18 @@
 ; predecessor's pane, is taken outside the dispatch gate, and the reap
 ; settles on the events Flow observes: the predecessor's pane seen gone,
 ; the successor's next rest, Flow's own start. Before it writes, Flow reads
-; again which flow the Address receives as, and hands the handover only to
+; again which flow the faculty receives as, and hands the handover only to
 ; that flow; a step whose reap has since settled or been taken over writes
 ; nothing. ReapStanding says where a pending reap stands.
 ;
-; A Task (flow_ethos Request) is an order with its Minutes: Flow keeps it,
-; named by the DeliveryId it answers the send with, and when the
-; minutes lapse with no Done naming it, sends its sender Soft.Notice with
-; Wake, then again every Minutes, four reminders in all; with the last, the
-; sender is sent the task's failure. Flow owns the Minutes rule at
-; admission: Minutes of zero is refused MinutesRefused.Zero, below zero
-; MinutesRefused.Negative, and a deadline that overflows the clock, computed
-; with checked arithmetic, MinutesRefused.Unreachable; no policy maximum
-; exists. Text that is no integer, or an integer beyond i64, is the CLI's
-; compose Error and never reaches Flow. A Done naming the task closes it; a
-; Done naming no open task is refused NoOpenTask.
+; Order, Question, Task, Result, Done, Notice and Living are labels of a
+; message: Flow keeps no state of any of them. A Task carries its words
+; alone, and a Done answers it as a Result answers a Question, routed by
+; the id it names.
 ;
 ; Restart closes a live flow's harness and resumes the same native session
 ; in a new pane, keeping its FlowId, session, Model and transcript, with the
-; current launch configuration, modules and hooks of its Address aimed at
+; current launch configuration, modules and hooks of its faculty aimed at
 ; this Nexus, and no prompt typed. Anybody may restart a flow, as anybody
 ; may refresh one. A Claude flow resumes its session with --resume; a Codex
 ; flow's TUI resumes its thread through the app-server, which keeps it. A
@@ -199,7 +177,7 @@
 ; refresh is, its background work ended; Interrupt forces that event. The
 ; last flow of an Asleep metaflow has no harness to close: Restart answers
 ; Asleep and does nothing. A past flow is Unsupported.
-; While its restart is under way the flow's Address is held: a Send queues,
+; While its restart is under way the flow's faculty is held: a Send queues,
 ; and the queue is handed to the resumed seat once it is bound. Restarted
 ; names the flow, resumed and bound. A refusal names why: UnknownFlow,
 ; NoHeldSession (no native session recorded), TranscriptAbsent, Busy (a
@@ -208,8 +186,8 @@
 ; bind failed, with its fixed category; session, queue and custody kept),
 ; Interrupted (a spawn's outcome is unproven; only Stop clears it).
 ;
-; A protected Address (the meta ProtectedAddresses) is never refreshed for
-; its threshold; every other act on it is answered as for any Address.
+; A protected faculty (the meta ProtectedFaculties) is never refreshed for
+; its threshold; every other act on it is answered as for any faculty.
 ;
 ; Flow ordinary Signal.
 ;
@@ -221,8 +199,8 @@
 ; A retried LaunchRequestId is the same launch whatever its origin.
 ; A launch's harness is the one whose configured endpoint serves its model
 ; (Codex), else Claude; it is not named in the profile. The successor is launched, and once it is
-; confirmed it is the flow its Address receives as and the predecessor
-; receives nothing more: one record names the Address's receiving flow,
+; confirmed it is the flow its faculty receives as and the predecessor
+; receives nothing more: one record names the faculty's receiving flow,
 ; and its one commit switches it. The predecessor is then recorded Stopped
 ; and its reap owed, answered ReapPending; its pane is closed outside the
 ; dispatch gate, and when the reap settles the outcome is Replaced.
@@ -294,7 +272,7 @@
 ; it ends when the observer goes. A turn end is a Claude flow's Stop in its
 ; own session (its background work does not matter), or a Codex flow's
 ; thread reporting a turn completed, once for each turn; it is recorded for
-; a flow that a metaflow is Awake as, and carries that metaflow's Address.
+; a flow that a metaflow is Awake as, and carries that metaflow's faculty.
 ; The last turn end of each harness is kept in Flow's Memory, so the state
 ; on open outlives a restart. Nothing is re-read on a timer.
 ;
@@ -339,17 +317,17 @@
 ; The optional FlowId is the caller's claim, checked against the
 ; binding: CallerMismatch carries the Caller the binding names.
 ;
-; Bind binds the named live Process to an Address, from any caller.
+; Bind binds the named live Process to a faculty, from any caller.
 ;
 ; Lock, Deliver, Release, Identify, IdentifyThread, Acknowledge,
 ; ObserveSender and ObserveDeliveries are taken from any caller. Lock names
-; the Sender Address the request is queued under (QueueEntry.{ SentBy
+; the sender faculty the request is queued under (QueueEntry.{ SentBy
 ; Request }), and a woken or drained flow reads each queued request with
 ; who sent it; a request queued before senders were kept reads SentBy
-; Unknown, one from a caller in no flow SentBy Unbound. Unknown addresses
+; Unknown, one from a caller in no flow SentBy Unbound. Unknown faculties
 ; are not created.
 ;
-; IdentifyThread names the metaflow a Codex thread runs as: the Address of
+; IdentifyThread names the metaflow a Codex thread runs as: the faculty of
 ; the metaflow Awake as the one live Codex flow whose thread Flow recorded
 ; at its Start; any other thread, or one whose metaflow is not Awake, is
 ; Unidentified. NotMessage and NotSendServer are answered no longer; they
@@ -381,12 +359,12 @@
 ; when it gave one: an exact digest of the whole prompt is the receipt
 ; that the harness took one queued request, and no prompt text travels.
 ;
-; A LaunchProfile names the Address of the seat it launches. When the
-; launch is confirmed, the Nexus records that Address's metaflow Awake as
+; A LaunchProfile names the faculty of the seat it launches. When the
+; launch is confirmed, the Nexus records that faculty's metaflow Awake as
 ; the launched flow, under the rules Bind applies: a metaflow Awake as a
-; live flow is refused (AddressAwake), and an Asleep one, or one Awake as
+; live flow is refused (FacultyAwake), and an Asleep one, or one Awake as
 ; a flow no longer live, is taken over, a displaced flow joining Past. A replacement takes over
-; the metaflow of the predecessor its profile names. A Start whose Address
+; the metaflow of the predecessor its profile names. A Start whose faculty
 ; would be refused is refused before anything launches.
 ;
 ; Launched is what Start answers, carried by the Started reply; it was
@@ -407,7 +385,7 @@
 ; rights, when the StartWithHandover is handled. The file must be at an
 ; absolute path, readable, UTF-8 text and not empty; otherwise nothing is
 ; started and it answers HandoverFileRefused, naming the path and the
-; HandoverFileRefusal. The file's text replaces the address's kept
+; HandoverFileRefusal. The file's text replaces the faculty's kept
 ; crystals for that one start and stands in the first prompt where the
 ; crystals stand; the file is kept as read, so a replay does not read it
 ; again. A StartWithHandover is otherwise answered as a Start is, and a
@@ -437,9 +415,9 @@
 
 Signal
 [
-  flow_ethos:[ Aspect Address FlowId Request Context Verbatim SentBy QueueEntry NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName HarnessKind Minutes AnswerableTask RequestId ResultPayload MessageSender Target FeatureName ] ]
+  flow_ethos:[ FlowId Request Context Verbatim SentBy QueueEntry NativeInput DeliveryId Message Process ObservedMetaflow.Metaflow State Faculty Key Model Topic Subaspect OrdinarySocketPath MetaSocketPath ModelName HarnessKind Minutes RequestId ResultPayload MessageSender FeatureName ] ]
 [ StartProfile.LaunchProfile
-  Refresh.Address
+  Refresh.Faculty
   ResolveRecipient.RecipientResolutionRequest
   Stop.FlowId
   Replace.LaunchProfile
@@ -447,52 +425,49 @@ Signal
   Observe.ObserveSelection
   ResolveCaller.Option<FlowId>
   Report.{ FlowId Option<Process> Event }
-  Lock.{ Address Address }
-  Bind.{ Address Process }
+  Lock.{ Faculty Faculty }
+  Bind.{ Faculty Process }
   Identify.Process
   Deliver.{ :flow_ethos:Lock DeliverKey SendableMessage }
   Acknowledge.⟦ DeliverKey ⟧
   ArchiveRequest.RequestId
   Release.:flow_ethos:Lock
-  ; Current names its flow as Send does: by a faculty's name or by an Address.
-  Current.Target
+  ; Current names its flow as Send does: by a faculty's current name or a name
+  ; it has had.
+  Current.Faculty
   Metaflows
   IdentifyThread.{ Process NativeSessionId }
   Send.TargetedRequest
   ObserveSends.Option<DeliveryCursor>
   ObserveSender.{ Process Option<NativeSessionId> Option<DeliveryCursor> }
   ObserveDeliveries.Option<DeliveryCursor>
-  DeliverAll.Address
+  DeliverAll.Faculty
   Launch.LaunchRequest
   Rehearse.LaunchRequest
-  BindSeat.{ Address SeatPane }
-  Adopt.{ Address SeatPane NativeSessionId }
+  BindSeat.{ Faculty SeatPane }
+  Adopt.{ Faculty SeatPane NativeSessionId }
   Restart.FlowId
-  Keep.{ Address Section }
-  Drop.{ Address Title }
-  Glance.Address
-  Read.Address
-  Cancel.RequestId
-  Silence.RequestId
-  Clear.Address
+  Keep.{ Faculty Section }
+  Drop.{ Faculty Title }
+  Glance.Faculty
+  Read.Faculty
+  Clear.Faculty
   ClearAll
-  Push.{ Address Priority }
+  Push.{ Faculty Priority }
   Queues
   Hot
-  Remind.{ Address Minutes String }
-  Answer.RequestId
-  CloseRequest.RequestId
+  Remind.{ Faculty Minutes String }
   SnapshotSends.Option<DeliveryCursor>
-  ; Start begins a fresh seat from only the address's whole crystals.
+  ; Start begins a fresh seat from only the faculty's whole crystals.
   ; TakeDown closes as is, without asking for another crystallization.
-  Start.Address
-  TakeDown.Address
+  Start.Faculty
+  TakeDown.Faculty
   SendSeveral.⟦ Sending ⟧
   ; Escape, then sending: the one message that must break in.
   Interrupt.TargetedRequest
   MetaflowsWithIds
-  ; Start, with a text file whose text replaces the address's kept crystals.
-  StartWithHandover.{ Address HandoverPath } ]
+  ; Start, with a text file whose text replaces the faculty's kept crystals.
+  StartWithHandover.{ Faculty HandoverPath } ]
 [ Started.Launched
   Refreshed
   RecipientResolved.FlowNode
@@ -504,39 +479,35 @@ Signal
   Reported
   Locked.:flow_ethos:Lock
   Bound.FlowId
-  Identified.Address
+  Identified.Faculty
   SendAccepted.VisibleSendAcceptance
   Acknowledged
   RequestArchived.RequestId
   Released
   Current.[ Awake.FlowId Asleep Unknown Down ]
   Listed.⟦ Faculty ⟧
-  ThreadIdentified.Address
+  ThreadIdentified.Faculty
   Sent.VisibleSendReceipt                ; Send's; Send also answers SendAccepted, Deliver's
-  SendsObservedAtAddresses.VisibleSendObservation
-  SendChangedAtAddresses.VisibleDeliverySnapshot    ; ObserveSender's; its opening frame is SendsObserved
-  DeliveriesObservedAtAddresses.VisibleSendObservation
+  SendsObserved.FacultySendObservation
+  SendChanged.FacultyDeliverySnapshot    ; ObserveSender's; its opening frame is SendsObserved
+  DeliveriesObserved.FacultySendObservation
   Drained.VisibleDrainOutcome
   LaunchPending.LaunchAttempt            ; Launch's; a Launch that starts answers Started
   Rehearsed.Command
   SeatBound.FlowId
   Adopted.FlowId
   Restarted.FlowId
-  Kept.{ Address Title Touch }
-  Dropped.{ Address Title Touch }
+  Kept.{ Faculty Title Touch }
+  Dropped.{ Faculty Title Touch }
   Glanced.⟦ Heading ⟧
   Handover.⟦ Section ⟧
-  Cancelled.RequestId
-  Silenced.RequestId
   Cleared.⟦ RequestId ⟧
   AllCleared.⟦ RequestId ⟧
   Pushed.⟦ RequestId ⟧
-  QueuesAtAddresses.⟦ Queue ⟧
+  Queues.⟦ FacultyQueue ⟧
   Hot.⟦ Warmth ⟧
   Reminded.RequestId
-  Answered.Reading
-  RequestClosed.RequestId
-  SendsSnapshottedAtAddresses.VisibleSendObservation
+  SendsSnapshotted.FacultySendObservation
   StartAmbiguous.PromptDeliveryIntent
   StartRejected.StartRejection
   RehearseRejected.StartRejection
@@ -567,36 +538,27 @@ Signal
   TurnEnded.TurnEnd
   MetaflowsObserved.⟦ ObservedMetaflow ⟧
   MetaflowChanged.ObservedMetaflow
-  MetaflowGone.Address
-  CancelRejected.RequestRejection
-  SilenceRejected.RequestRejection
-  AnswerRejected.AnswerRejection
-  CloseRequestRejected.RequestRejection
+  MetaflowGone.Faculty
   RestartQueued.FlowId
   ReapPending
   HandoverPending
   HandoverSuperseded
   ; Send or Deliver found no running recipient before any admission.
-  Down.Address
-  TakenDown.Address
+  Down.Faculty
+  TakenDown.Faculty
   TakeDownRejected.TakeDownRejection
   StartedDry.Launched
   SentSeveral.⟦ Reached ⟧
   ; A Send, an Interrupt or a SendSeveral named a faculty the directory
-  ; does not hold, by a name or an address; nothing was admitted.
-  UnknownFaculty.Target
+  ; does not hold, by a current or a former name; nothing was admitted.
+  UnknownFaculty.Faculty
   ListedWithIds.⟦ Metaflow ⟧
-  Queues.⟦ FacultyQueue ⟧
-  SendsObserved.FacultySendObservation
-  SendChanged.FacultyDeliverySnapshot
-  DeliveriesObserved.FacultySendObservation
-  SendsSnapshotted.FacultySendObservation
   ; StartWithHandover's file was refused; nothing was started.
   HandoverFileRefused.{ HandoverPath HandoverFileRefusal } ]
 [
   ; A faculty, and the flow it is Awake as or Asleep.
   Metaflow.{ Faculty State }
-  TakeDownRejection.[ UnknownAddress Locked CustodyUnresolved NativeCloseRefused PersistenceRefused ]
+  TakeDownRejection.[ UnknownFaculty Locked CustodyUnresolved NativeCloseRefused PersistenceRefused ]
   SessionId.String
   Tokens.Integer
   Timestamp.Integer
@@ -618,7 +580,7 @@ Signal
   Remembering.[ Predecessors.RememberingDepth Custom.⟦ FlowId ⟧ ]
   ; Launch and Rehearse take the same declared request. Rehearse renders the
   ; final native invocation and creates none of its resources.
-  LaunchRequest.{ Address Remembering InstructionPrompt }
+  LaunchRequest.{ Faculty Remembering InstructionPrompt }
   SystemPromptText.String
   SystemPromptSha256.String
   InstructionPrompt.String
@@ -671,7 +633,7 @@ Signal
   ArtifactToolsAllowed.Boolean
   ; A Start's leave-outs, when it names them, replace the default its
   ; metaflow's configuration names; None takes that default.
-  LaunchProfile.{ LaunchRequestId SystemModules PromptModules Remembering Address ModelName Effort Option<FlowId> HerdrSessionName Option<LeaveOuts> FlowKind ToolSet InstructionPrompt }
+  LaunchProfile.{ LaunchRequestId SystemModules PromptModules Remembering Faculty ModelName Effort Option<FlowId> HerdrSessionName Option<LeaveOuts> FlowKind ToolSet InstructionPrompt }
   TargetReceiptRequest.{ LaunchRequestId PromptSha256 }
   PromptPart.{ PromptPartText PromptSha256 }
   FirstPromptPayload.{ FirstPromptBody PromptSha256 ⟦ PromptPart ⟧ }
@@ -714,10 +676,10 @@ Signal
   FlowNode.{ FlowId SessionId HarnessKind EndpointSelection HerdrRouteSelection Origin FlowLifecycle }
   Launched.{ FlowId SessionId HerdrRouteSelection Origin }
   ; Refreshed names the metaflow refreshed and the flow that ended.
-  Refreshed.{ Address FlowId }
+  Refreshed.{ Faculty FlowId }
   ; RefreshQueued names the metaflow whose working flow is refreshed at its
   ; idle event, and that flow.
-  RefreshQueued.{ Address FlowId }
+  RefreshQueued.{ Faculty FlowId }
   ; BindingRefusal names one checked native-binding failure without raw adapter text.
   ; PaneMismatch covers the agent name, workspace, or pane check.
   ; TerminalMismatch covers the terminal check.
@@ -739,7 +701,7 @@ Signal
   ; refused for: one the declaration of the flow's harness holds no feature for.
   LeaveOutRefusal.LeaveOut
   ; ModelRefusal names why a Start's model was refused: no model is
-  ; configured for its Address's Model, or the configured model,
+  ; configured for its faculty's Model, or the configured model,
   ; which it carries, is another one. Models are compared exactly, name for
   ; name.
   ModelRefusal.[ Unconfigured Differs.ModelName ]
@@ -754,11 +716,32 @@ Signal
   HerdrErrorCode.String
   HerdrErrorMessage.String
   HerdrRefusal.{ Option<HerdrErrorCode> HerdrErrorMessage }
+  ; WorkspaceTrustRefusal names the trust file and the trust root a start
+  ; was refused for, and why. A harness that declares its workspace trust
+  ; (meta Configure.WorkspaceTrust) has the declared value written at its key
+  ; for the launch's trust root before every start, then read back.
+  ; RootUnresolved: the launch directory's trust root could not be found, and
+  ; the root named is the launch directory. RootIsHome: the trust root is the
+  ; home itself, where a harness keeps no trust, so nothing is written.
+  ; ValueNotJson: the declared value is not JSON. Unreadable: the file exists
+  ; and could not be read. Unparsed: the file is not JSON, and it is left as
+  ; it is. NotAnObject: a value on the key's way is not an object, and the
+  ; file is left as it is. Unwritten: the merged file could not be written
+  ; beside the file or renamed over it. ReadBackDiffers: read back just before
+  ; the start, the key is missing or holds another value. A refusal takes no
+  ; more room in an archive than a HerdrRefusal, so a stored
+  ; SpawnRefusalCause keeps its shape.
+  TrustFilePath.String
+  TrustRootPath.String
+  WorkspaceTrustFault.[ RootUnresolved RootIsHome ValueNotJson Unreadable Unparsed NotAnObject Unwritten ReadBackDiffers ]
+  WorkspaceTrustRefusal.{ TrustFilePath TrustRootPath WorkspaceTrustFault }
   ; SpawnRefusalCause names why the harness start in the launch pane was
   ; refused: Herdr refused it, or Flow refused it before Herdr was called
-  ; because an argument carries a control character or the typed command
-  ; is longer than one terminal line holds.
-  SpawnRefusalCause.[ Herdr.HerdrRefusal ControlCharacter CommandTooLong ]
+  ; because an argument carries a control character, the typed command
+  ; is longer than one terminal line holds, or the workspace trust its
+  ; harness declares was not in place (WorkspaceUntrusted), so the start
+  ; would have met the harness's trust question.
+  SpawnRefusalCause.[ Herdr.HerdrRefusal ControlCharacter CommandTooLong WorkspaceUntrusted.WorkspaceTrustRefusal ]
   ; OpenedThread accounts for the Codex thread Flow opened through the
   ; app-server before a refused harness start: its id, what its first turn
   ; had come to when the start was refused, and whether the app-server
@@ -804,17 +787,14 @@ Signal
   NativeLaunchFailure.[ PaneTargetMismatch NativeSessionMissing NativeIdentityConflict FlowClaimUnavailable HarnessMismatch HerdrUnreadable ForeignBinding InvalidFlowId NotReady TranscriptUnreadable TitleReadbackDiffers CodexNamingRefused PaneLabelRefused AdapterRefused BoundaryMismatch ThreadNotNamed PartDiffers LeaveOutShown ModelOrEffortDiffers SessionUnrecorded Unclassified SendToolUnsupported WorkspaceLabelRefused ]
   NativeLaunchRefusal.{ NativeLaunchStage NativeLaunchFailure }
   ; StartRejection preserves a typed BindingRefused result at the public wire.
-  ; AddressAwake: the profile's Address is Awake as a live flow, or another
+  ; FacultyAwake: the profile's faculty is Awake as a live flow, or another
   ; unsettled launch names it.
   ; NativeLaunchRefused: a native step of the launch failed, at its stage.
   ; RegistrationRefused: the started flow was not registered, at its stage.
   ; HarnessSpawnRefused: the harness start itself was refused.
   ; ModelRefused: the profile's model is not the model configured for its
-  ; Address's Model; the Start is refused before anything
+  ; faculty's Model; the Start is refused before anything
   ; launches or is written.
-  ; TopicRefused: the Address's topic is not an uncapitalized camelCase
-  ; identifier (an ASCII lowercase letter, then ASCII letters and digits);
-  ; it carries the topic as written. Flow never lowers its capitals.
   ; CompositionRefused: the launch could not be composed, for its reason.
   ; An Invalid variant names the profile field that is not well formed:
   ; InvalidSystemModules and InvalidPromptModules, a module list empty (the
@@ -831,11 +811,11 @@ Signal
   ; HandoverUnreadable: the launch names a predecessor whose handover could
   ; not be read whole; it carries the predecessor and the fault.
   ; RecoveryUnavailable: the successor recovery Flow recorded for the
-  ; launch's Address could not be read. RecoveryPredecessorMismatch: the
-  ; recorded recovery names another Address or predecessor than the launch.
+  ; launch's faculty could not be read. RecoveryPredecessorMismatch: the
+  ; recorded recovery names another faculty or predecessor than the launch.
   CompositionRefusal.[ InvalidLaunchRequestId InvalidModelName InvalidEffort InvalidToolSet InvalidHerdrSessionName InvalidSystemModules InvalidPromptModules InvalidRemembering InexactModel Unconfigured PresentationUnavailable Unrecorded HandoverUnreadable.{ FlowId HandoverFault }
-                       RecoveryUnavailable.{ Address FlowId String }                         ; the launch's Address, its predecessor, the reader's own text
-                       RecoveryPredecessorMismatch.{ Address Address FlowId FlowId FlowId } ] ; the launch's Address, the recorded Address, then the launch's, the recorded intent's and the recovery's predecessor
+                       RecoveryUnavailable.{ Faculty FlowId String }                         ; the launch's faculty, its predecessor, the reader's own text
+                       RecoveryPredecessorMismatch.{ Faculty Faculty FlowId FlowId FlowId } ] ; the launch's faculty, the recorded faculty, then the launch's, the recorded intent's and the recovery's predecessor
   ; HandoverFault names why a predecessor's handover was not read:
   ; InvalidPredecessor, the predecessor does not name a flow; RootUnresolved,
   ; the launch root it is kept under could not be resolved; NotUtf8, the
@@ -843,12 +823,12 @@ Signal
   ; with the reader's own text.
   HandoverFault.[ InvalidPredecessor RootUnresolved NotUtf8 Unreadable.String ]
   HarnessFlagsRefusal.[ UnclosedSingleQuote UnclosedDoubleQuote TrailingEscape ]
-  StartRejection.[ CompositionRefused.CompositionRefusal MalformedHarnessFlags.HarnessFlagsRefusal LaunchRequestConflict LaunchPersistenceRefused NativeLaunchRefused.NativeLaunchRefusal BindingRefused.BindingRefusal RegistrationRefused.RegistrationRefusal IntentPersistenceRefused OriginUnavailable AddressAwake ContextRefused.ContextRefusal LeaveOutRefused.LeaveOutRefusal HarnessSpawnRefused.HarnessSpawnRefusal ModelRefused.ModelRefusal Undeclared TopicRefused.Topic ToolCatalogRefused.ToolCatalogRefusal ParkedLaunchDropped StartRequired ]
+  StartRejection.[ CompositionRefused.CompositionRefusal MalformedHarnessFlags.HarnessFlagsRefusal LaunchRequestConflict LaunchPersistenceRefused NativeLaunchRefused.NativeLaunchRefusal BindingRefused.BindingRefusal RegistrationRefused.RegistrationRefusal IntentPersistenceRefused OriginUnavailable FacultyAwake ContextRefused.ContextRefusal LeaveOutRefused.LeaveOutRefusal HarnessSpawnRefused.HarnessSpawnRefusal ModelRefused.ModelRefusal Undeclared ToolCatalogRefused.ToolCatalogRefusal ParkedLaunchDropped StartRequired ]
   ; RefreshRejection names why a refresh ended no flow: the metaflow is not
   ; Awake; a refresh, a waking or an unconfirmed launch holds its lock;
   ; Herdr refused to close the ending flow's pane; the flow's end was not
   ; recorded; Herdr could not be read to see the pane; or the caller's own
-  ; flow is no longer the one its Address is Awake as.
+  ; flow is no longer the one its faculty is Awake as.
   RefreshRejection.[ NotAwake
                      Locked
                      CloseRefused
@@ -857,7 +837,7 @@ Signal
                      SuccessorRefused.ReplaceRejection ; the Replace that starts the successor owed was refused
                      Undeclared                        ; no declaration or model names a successor
                      SuccessorUnconfirmed              ; the successor's launch is pending or ambiguous past the confirmation wait
-                     CallerNotCurrent.{ FlowId Option<FlowId> } ]   ; the caller's own flow, then the flow its Address is Awake as, None when Asleep
+                     CallerNotCurrent.{ FlowId Option<FlowId> } ]   ; the caller's own flow, then the flow its faculty is Awake as, None when Asleep
   RecipientResolutionRejection.[ UnknownFlow FlowUnavailable ]
   ; Restarting: a restart step runs for the flow now. SpawnUnproven: the
   ; flow's interrupted restart may have started a harness that Flow cannot
@@ -880,10 +860,10 @@ Signal
                      LaunchRefused.StartRejection ; the successor's start was refused
                      Locked ]                     ; a refresh or a waking holds the metaflow
   ; ReapPending: a replacement whose successor is confirmed and is the flow
-  ; its Address receives as; the reap of the Predecessor is owed, and
+  ; its faculty receives as; the reap of the Predecessor is owed, and
   ; ReapStanding says where it stands. The predecessor receives nothing
   ; from the successor's confirmation on, whatever its own record says.
-  ReapPending.{ Address Predecessor Launched ReapStanding }
+  ReapPending.{ Faculty Predecessor Launched ReapStanding }
   ; Owed: recorded in Flow's Memory, its steps outside it not yet taken; the
   ; answer of every reap as soon as it is owed. Unrecorded: the reap's own
   ; commit was refused; the successor's next rest or Flow's next start
@@ -903,18 +883,18 @@ Signal
                  CloseRefused
                  HandoverRefused.HandoverCloseRefusal
                  SettleUnrecorded ]
-  ; HandoverPending: a flow started fresh at Address and is the flow it
+  ; HandoverPending: a flow started fresh at the faculty and is the flow it
   ; receives as. The handover generation its HandoverOwner holds was not
   ; handed to it, for HandoverCloseRefusal; it is handed over at the started
   ; flow's next rest or at its own first handover write, whichever comes
   ; first. A HandoverOwner no flow row names stays so, and no event takes
   ; it up.
-  HandoverPending.{ Address HandoverOwner Launched HandoverCloseRefusal }
-  ; HandoverSuperseded: a flow started fresh at Address whose handover was
-  ; pending until a later launch at the Address, whose flow is the
+  HandoverPending.{ Faculty HandoverOwner Launched HandoverCloseRefusal }
+  ; HandoverSuperseded: a flow started fresh at the faculty whose handover was
+  ; pending until a later launch at the faculty, whose flow is the
   ; Successor, took the handover over. Final.
-  HandoverSuperseded.{ Address HandoverOwner Launched Successor }
-  ; The flow that holds an Address's handover generation.
+  HandoverSuperseded.{ Faculty HandoverOwner Launched Successor }
+  ; The flow that holds a faculty's handover generation.
   HandoverOwner.FlowId
   ; PersistenceRefused: the owner ended and the commit handing the
   ; handover over was refused. Owner: the owner is not shown ended.
@@ -927,7 +907,7 @@ Signal
   HandoverOwnerRefusal.[ Live.FlowId Missing.FlowId Unknown.FlowId ]
   ObserveSelection.[ Launch.LaunchRequestId
                      Agent.FlowId
-                     Retirement.Address
+                     Retirement.Faculty
                      Undecodable
                      TurnEnds
                      Metaflows ]
@@ -936,12 +916,12 @@ Signal
   ; changes before attachment. Later committed changes are pushed in FIFO
   ; order; RetirementObservationFailed ends an incomplete observation.
   HandoverGeneration.Integer
-  HandoverGenerationKey.{ Address HandoverGeneration Predecessor.FlowId Successor.FlowId }
+  HandoverGenerationKey.{ Faculty HandoverGeneration Predecessor.FlowId Successor.FlowId }
   GitCommit.String
   GitBlob.String
   ArchiveDocumentPath.String
   HandoverArchiveIdentity.{ GitCommit ArchiveDocumentPath GitBlob }
-  RetirementSnapshot.{ Address ⟦ HandoverGenerationKey ⟧ }
+  RetirementSnapshot.{ Faculty ⟦ HandoverGenerationKey ⟧ }
   ArchiveCommitted.{ HandoverGenerationKey HandoverArchiveIdentity }
   RetirementChange.[ GenerationClosed.HandoverGenerationKey
                       ArchiveCommitted
@@ -950,7 +930,7 @@ Signal
   AgentState.[ Idle Working Blocked Done Unknown Gone ]
   AgentObservation.{ FlowId AgentState }
   LaunchStatusRejection.[ UnknownLaunchRequest PersistenceRefused ReadViewChanged InconsistentRecords ]
-  CallerIdentity.{ FlowId Aspect ModelName }
+  CallerIdentity.{ FlowId Faculty ModelName }
   CallerResolutionRejection.[ CallerUnknown
                               CallerMismatch.CallerIdentity ]
   Title.String
@@ -972,40 +952,34 @@ Signal
   ; Input: the flow bound to the caller's seat, if one is, and what Flow read
   ; of the caller's seat and process.
   UndecodableFrame.{ Option<FlowId> SeatEvidence }
-  ; TurnEnd is one turn's end: the Address of the metaflow the flow is
+  ; TurnEnd is one turn's end: the faculty the flow is
   ; Awake as, its harness, the flow, and when Flow observed the end.
-  TurnEnd.{ Address HarnessKind FlowId ObservedAt }
-  ; HeldElsewhere is an address whose flow this Nexus does not hold: its
+  TurnEnd.{ Faculty HarnessKind FlowId ObservedAt }
+  ; HeldElsewhere is a faculty whose flow this Nexus does not hold: its
   ; socket link reaches another Flow Nexus, or its registration here is not
-  ; verified. A control at that address is refused with it.
+  ; verified. A control at that faculty is refused with it.
   Refusal.[ Locked
             Held.:flow_ethos:Lock
             Awake.FlowId
             Asleep
             Lapsed
-            Unknown.[ Address Lock.:flow_ethos:Lock FlowId Key ]
+            Unknown.[ Faculty Lock.:flow_ethos:Lock FlowId Key ]
             NotConfigured
             NotMessage
-            Taken.Address
+            Taken.Faculty
             Unidentified.SeatEvidence
             Store.String
             NotSendServer.Process
             Oversized.SendPayloadSize
             Direct.String
-            TopicRefused.Topic
             Unresolved
             RequestIdSpaceFull
             RequestIdDrawsCollided
             MinutesRefused.MinutesRefusal
-            PermaflowHeld.Address
-            HeldElsewhere.Address
-            WrongAnswer.{ RequestId RequestKind } ]
-  ; WrongAnswer is a Result or Done naming a delivered request it does not
-  ; answer, with that request's kind: a Question takes a Result, a Task a
-  ; Done, and an Order, a Living, a Notice or a Reminder takes no answer.
-  RequestKind.[ Order Question Living Result Notice Task Done Reminder ]
-  ; Why a Task's Minutes was refused at admission: zero, below zero, or a
-  ; deadline the clock cannot hold.
+            PermaflowHeld.Faculty
+            HeldElsewhere.Faculty ]
+  ; Why a Remind's Minutes was refused: zero, below zero, or a deadline the
+  ; clock cannot hold.
   MinutesRefusal.[ Zero
                    Negative
                    Unreachable ]
@@ -1036,56 +1010,40 @@ Signal
                     Living.{ Context Verbatim }
                     Result.{ RequestId String }
                     Notice.String
-                    Task.AnswerableTask
+                    Task.String
                     Done.{ RequestId String } ]
   SendableMessage.[ HardAbrupt.SendableRequest
                     MiddleAbrupt.SendableRequest
                     Soft.SendableRequest ]
-  DeliveredRequest.[ Order.{ RequestId String }
-                      Question.{ RequestId String }
-                      Living.{ RequestId Context Verbatim }
-                      Result.{ RequestId String }
-                      Notice.{ RequestId String }
-                      Task.{ RequestId Minutes String }
-                      Done.{ RequestId String }
-                      Reminder.{ RequestId String }
-                      PriorResult.String
-                      PriorDone.String ]
-  DeliveredMessage.[ HardAbrupt.DeliveredRequest
-                     MiddleAbrupt.DeliveredRequest
-                     Soft.DeliveredRequest ]
   ; Historical evidence retains the public shape that existed before ids.
   VisibleRequest.[ Order.String
                    Question.String
                    Living.{ Context Verbatim }
                    Result.VisibleResultPayload
                    Notice.String
-                   Task.AnswerableTask
+                   Task.String
                    Done.VisibleDonePayload
                    Reminder.{ RequestId String } ]
-  ; Unbound: a sender in no flow.
-  VisibleSender.[ Sender.Address Unknown Notification Unbound ]
-  VisibleNativeInput.{ VisibleSender DeliveredMessage }
   ; What the Nexus admits: a request under the priority it arrives at.
-  SendRequest.{ Address SendableMessage }
+  SendRequest.{ Faculty SendableMessage }
   ; What a Send or an Interrupt names: where it goes and what it asks.
-  TargetedRequest.{ Target SendableRequest }
+  TargetedRequest.{ Faculty SendableRequest }
   ; What a recipient reads.
   Reading.[ Order.{ MessageSender RequestId String }
             Question.{ MessageSender RequestId String }
             Living.{ MessageSender RequestId Context Verbatim }
             Result.{ MessageSender RequestId String }
             Notice.{ MessageSender RequestId String }
-            Task.{ MessageSender RequestId Minutes String }
+            Task.{ MessageSender RequestId String }
             Done.{ MessageSender RequestId String }
             Reminder.{ RequestId String }
             PriorResult.{ MessageSender String }
             PriorDone.{ MessageSender String } ]
-  ; Expand in written entry and address order; are all ordinary Send admissions.
+  ; Expand in written entry and faculty order; are all ordinary Send admissions.
   Sending.[ ToOne.TargetedRequest
-             ToSeveral.{ ⟦ Target ⟧ SendableRequest } ]
+             ToSeveral.{ ⟦ Faculty ⟧ SendableRequest } ]
   Reached.[ Sent.RequestId
-            Down.Address
+            Down.Faculty
             Refused.VisibleRefusal ]
   DeliveryCursor.Integer
   Namespace.String
@@ -1110,26 +1068,24 @@ Signal
   SendReceipt.{ DeliveryId RequestId }
   SendFailure.[ Unadmitted.SendFailureReason
                 Admitted.{ DeliveryId RequestId SendFailureReason } ]
-  SendFailureReason.[ RecipientUnavailable.Address
+  SendFailureReason.[ RecipientUnavailable.Faculty
                       QueueNotPermitted
                       Refused.Refusal
                       ReceiptUncertain
                       NotSent.String ]
   SendAcceptance.{ DeliveryId RequestId DeliveryState }
-  DeliverySnapshot.{ DeliveryCursor DeliveryId RequestId SentBy Address DeliveryState }
+  DeliverySnapshot.{ DeliveryCursor DeliveryId RequestId SentBy Faculty DeliveryState }
   SendObservation.{ StoreIdentity DeliveryCursor ⟦ DeliverySnapshot ⟧ }
-  DrainOutcome.{ Address DrainState.[ Delivered Held.⟦ DeliveryId ⟧ ] }
+  DrainOutcome.{ Faculty DrainState.[ Delivered Held.⟦ DeliveryId ⟧ ] }
   ; The Nexus uses this result while it admits, journals and delivers a
   ; message. It is never an ordinary Signal output.
   PrivateSendResponse.[ SendAccepted.SendAcceptance
                         Refused.Refusal
                         Sent.SendReceipt
                         Failed.SendFailure
-                        Down.Address
-                        Kept.RequestId ]
+                        Down.Faculty ]
   ; Public results project the private delivery ledger without its keys.
-  ; Unresolved and Ambiguous preserve every open task and name why no answer
-  ; was admitted.
+  ; Unresolved names why no answer was admitted.
   VisibleRefusal.[ Locked
                    Held.:flow_ethos:Lock
                    Awake
@@ -1138,21 +1094,19 @@ Signal
                    Unknown.VisibleUnknown
                    NotConfigured
                    NotMessage
-                   Taken.Address
+                   Taken.Faculty
                    Unidentified.SeatEvidence
                    Store.String
                    NotSendServer.Process
                    Oversized.SendPayloadSize
                    Direct.String
-                   TopicRefused.Topic
                    Unresolved
                    RequestIdSpaceFull
                    RequestIdDrawsCollided
                    MinutesRefused.MinutesRefusal
-                   PermaflowHeld.Address
-                   HeldElsewhere.Address
-                   WrongAnswer.{ RequestId RequestKind } ]
-  VisibleUnknown.[ Address Lock.:flow_ethos:Lock Flow Key ]
+                   PermaflowHeld.Faculty
+                   HeldElsewhere.Faculty ]
+  VisibleUnknown.[ Faculty Lock.:flow_ethos:Lock Flow Key ]
   VisibleDeliveryState.[ Queued
                          Attempting
                          Retryable.RetryCause
@@ -1166,18 +1120,15 @@ Signal
   VisibleSendReceipt.RequestId
   VisibleSendFailure.[ Unadmitted.VisibleSendFailureReason
                        Admitted.{ RequestId VisibleSendFailureReason } ]
-  VisibleSendFailureReason.[ RecipientUnavailable.Address
+  VisibleSendFailureReason.[ RecipientUnavailable.Faculty
                              QueueNotPermitted
                              Refused.VisibleRefusal
                              ReceiptUncertain
                              NotSent.String ]
   VisibleSendAcceptance.{ RequestId DeliveryId VisibleDeliveryState }
-  VisibleDeliverySnapshot.{ RequestId DeliveryCursor VisibleSender Address VisibleDeliveryState DeliveryId }
   ; Later delivery events advance the cursor, never the delivery's id.
-  ; A migrated entry with no faculty in the directory keeps its former address.
-  FacultyDeliverySnapshot.{ DeliveryCursor DeliveryId RequestId MessageSender Target VisibleDeliveryState }
+  FacultyDeliverySnapshot.{ DeliveryCursor DeliveryId RequestId MessageSender Faculty VisibleDeliveryState }
   FacultySendObservation.{ StoreIdentity DeliveryCursor ⟦ FacultyDeliverySnapshot ⟧ }
-  VisibleSendObservation.{ StoreIdentity DeliveryCursor ⟦ VisibleDeliverySnapshot ⟧ }
   ArchiveHold.[ AdmissionPending
                 AttemptUnfinished
                 SimplifiedReplyOpen
@@ -1185,20 +1136,12 @@ Signal
                 DirectSendInFlight
                 DeliveryNotEnded ]
   ArchiveRejection.[ UnknownRequest NotYet.ArchiveHold StoreRefused ]
-  RequestRejection.[ UnknownRequest NotYet.ArchiveHold Closed NotTask StoreRefused ]
   ; The priority a Push delivers a queue at.
   Priority.[ HardAbrupt MiddleAbrupt Soft ]
-  ; One queue that holds something, oldest first: each message as it would
-  ; land in the prompt, its sender and its priority with the request.
-  Queue.{ Address ⟦ VisibleNativeInput ⟧ }
-  FacultyQueue.{ Target ⟦ Reading ⟧ }
-  ; Why an Answer reads no answer: UnknownRequest, no request holds the id;
-  ; Open, it is not answered yet; Routed, its answer went to its sender's
-  ; Address; StoreRefused.
-  AnswerRejection.[ UnknownRequest Open Routed StoreRefused ]
-  ; A live flow's Address and the minutes since its last turn ended.
-  Warmth.{ Address Option<Minutes> }
-  VisibleDrainOutcome.{ Address VisibleDrainState.[ Delivered Held ] }
+  FacultyQueue.{ Faculty ⟦ Reading ⟧ }
+  ; A live flow's faculty and the minutes since its last turn ended.
+  Warmth.{ Faculty Option<Minutes> }
+  VisibleDrainOutcome.{ Faculty VisibleDrainState.[ Delivered Held ] }
   ; Started: the harness's session started (Claude's SessionStart), naming
   ; the native session Claude Code gave the hook. One that follows the
   ; flow's own Cleared rebinds the flow to that session; the FlowId stays.
@@ -1213,8 +1156,8 @@ Signal
   Section.{ Title Description Body }
   Heading.{ Title Description }
   Touch.[ Unknown Known.{ FlowId Tokens Timestamp } ]
-  ; UnknownFlow: the Address is Awake as no flow. NotOwner: the handover
-  ; is another flow's, one the Address was Awake as before.
+  ; UnknownFlow: the faculty is Awake as no flow. NotOwner: the handover
+  ; is another flow's, one the faculty was Awake as before.
   HandoverRefusal.[ MissingTitle UnknownFlow NotOwner Store.String ]
   ; HandoverPath is an absolute path to a text file. HandoverFileRefusal
   ; names why StartWithHandover's file was not taken: NotAbsolute, the path

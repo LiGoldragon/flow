@@ -8,7 +8,7 @@ use crate::store::handover_reminders::{HandoverReminder, HandoverReminderRules};
 /// One due reminder is admitted through the ordinary delivery machinery.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoverReminderNotice {
-    pub address: signal_flow::Address,
+    pub faculty: signal_flow::Faculty,
     pub text: String,
     pub generation: i64,
 }
@@ -24,7 +24,7 @@ pub trait DecidesHandoverReminder {
 /// The warning a flow is sent: the configured words, then the path its
 /// handover is written at, `flows/<its FlowId>/handover.md`, which its
 /// successor's first prompt carries, then the Refresh it asks for itself,
-/// its own Address filled in: `Refresh.{ Mind core Opus }`. Every value is
+/// its own Faculty filled in: `Refresh.{ Code System }`. Every value is
 /// Flow's; the configured words carry none.
 pub trait RendersHandoverWarning {
     fn notice_text(&self, flow_id: &str) -> String;
@@ -34,7 +34,7 @@ impl RendersHandoverWarning for HandoverReminderNotice {
     fn notice_text(&self, flow_id: &str) -> String {
         use datom_codec::Datomizable;
         use protos::{Compactable, Protosizable};
-        let refresh = signal_flow::Input::Refresh(self.address.clone())
+        let refresh = signal_flow::Input::Refresh(self.faculty.clone())
             .datomize(Vec::new())
             .protosize()
             .compact();
@@ -45,7 +45,7 @@ impl RendersHandoverWarning for HandoverReminderNotice {
 impl DecidesHandoverReminder for HandoverReminder {
     fn notice_if_due(&self, now: i64) -> Option<HandoverReminderNotice> {
         (self.sent.0 == 0 && now >= self.next_due.0).then(|| HandoverReminderNotice {
-            address: self.address.clone(),
+            faculty: self.faculty.clone(),
             text: self.reminder_text.clone().0,
             generation: self.handover_generation.0,
         })
@@ -65,7 +65,7 @@ impl DecidesHandoverReminder for HandoverReminder {
 /// The live flow supplies this from its latest Stop and current handover row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoverWindowObservation {
-    pub address: signal_flow::Address,
+    pub faculty: signal_flow::Faculty,
     pub generation: i64,
     pub model_name: String,
     pub refresh_threshold: i64,
@@ -101,20 +101,20 @@ impl DiscoversHandoverWindow for HandoverWindowObservation {
 trait PermitsHandoverWarnings {
     fn handover_warning_allowed(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<bool, crate::store::StoreError>;
 }
 
 impl PermitsHandoverWarnings for crate::RunningNexus {
     fn handover_warning_allowed(
         &self,
-        address: &signal_flow::Address,
+        faculty: &signal_flow::Faculty,
     ) -> Result<bool, crate::store::StoreError> {
         use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
         use crate::store::successor::ReadsContinuity;
         Ok(
-            self.store.continuity(address)? != meta_signal_flow::Continuity::OneShot
-                && self.store.refresh_mode(address)? == meta_signal_flow::RefreshMode::Automatic,
+            self.store.continuity(faculty)? != meta_signal_flow::Continuity::OneShot
+                && self.store.refresh_mode(faculty)? == meta_signal_flow::RefreshMode::Automatic,
         )
     }
 }
@@ -155,7 +155,7 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             let flow_ethos::State::Awake(flow_id) = metaflow.state else {
                 continue;
             };
-            if !matches!(self.handover_warning_allowed(&metaflow.address), Ok(true)) {
+            if !matches!(self.handover_warning_allowed(&metaflow.faculty), Ok(true)) {
                 continue;
             }
             let Ok(Some(model_name)) = self.store.flow_model(&flow_id.0) else {
@@ -175,13 +175,13 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             };
             let Ok(live) = self
                 .store
-                .ensure_live_handover(&metaflow.address, &flow_id.0)
+                .ensure_live_handover(&metaflow.faculty, &flow_id.0)
             else {
                 continue;
             };
             let generation = live.handover_generation;
             let Ok(green) = self.store.handover_green(
-                &metaflow.address,
+                &metaflow.faculty,
                 &flow_id.0,
                 refresh.refresh_threshold.0,
             ) else {
@@ -189,7 +189,7 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             };
             let existing = self
                 .store
-                .handover_reminder(&metaflow.address, generation.0)
+                .handover_reminder(&metaflow.faculty, generation.0)
                 .ok()
                 .flatten();
             // Keep the durable once-only witness for this flow, including
@@ -204,7 +204,7 @@ impl RemindsHandoverCallers for crate::RunningNexus {
                 if existing.is_some() {
                     let _ = self
                         .store
-                        .close_handover_reminder(&metaflow.address, generation.0);
+                        .close_handover_reminder(&metaflow.faculty, generation.0);
                 }
                 continue;
             }
@@ -216,13 +216,13 @@ impl RemindsHandoverCallers for crate::RunningNexus {
                 if existing.is_some() {
                     let _ = self
                         .store
-                        .close_handover_reminder(&metaflow.address, generation.0);
+                        .close_handover_reminder(&metaflow.faculty, generation.0);
                 }
                 continue;
             }
             if existing.is_none() {
                 let Ok(reminder) = HandoverReminder::open_handover_reminder(
-                    metaflow.address.clone(),
+                    metaflow.faculty.clone(),
                     generation.0,
                     model_name,
                     now,
@@ -238,17 +238,17 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             return;
         };
         for reminder in due {
-            match self.handover_warning_allowed(&reminder.address) {
+            match self.handover_warning_allowed(&reminder.faculty) {
                 Ok(true) => {}
                 Ok(false) => {
                     let _ = self
                         .store
-                        .close_handover_reminder(&reminder.address, reminder.handover_generation.0);
+                        .close_handover_reminder(&reminder.faculty, reminder.handover_generation.0);
                     continue;
                 }
                 Err(_) => continue,
             }
-            let Ok(live) = self.store.handover_memory(&reminder.address) else {
+            let Ok(live) = self.store.handover_memory(&reminder.faculty) else {
                 continue;
             };
             let Some(live) = live else { continue };
@@ -257,7 +257,7 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             {
                 let _ = self
                     .store
-                    .close_handover_reminder(&reminder.address, reminder.handover_generation.0);
+                    .close_handover_reminder(&reminder.faculty, reminder.handover_generation.0);
                 continue;
             }
             let Some(flow_id) = live.flow_id_option.as_ref().map(|value| value.0.as_str()) else {
@@ -328,11 +328,11 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             };
             let accepted = {
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                if !matches!(self.handover_warning_allowed(&reminder.address), Ok(true)) {
+                if !matches!(self.handover_warning_allowed(&reminder.faculty), Ok(true)) {
                     continue;
                 }
                 self.store.accept_handover_reminder(
-                    &reminder.address,
+                    &reminder.faculty,
                     Message::MiddleAbrupt(Request::Notice(base.notice_text(flow_id))),
                     admitted,
                 )
@@ -343,7 +343,7 @@ impl RemindsHandoverCallers for crate::RunningNexus {
             ) {
                 continue;
             }
-            self.wake_due(reminder.address.clone());
+            self.wake_due(reminder.faculty.clone());
         }
     }
 }

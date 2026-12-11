@@ -18,7 +18,7 @@
 ; a generated type's fields are public.
 
 Library
-[ signal_flow:[ Address HarnessKind LaunchProfile
+[ signal_flow:[ Faculty HarnessKind LaunchProfile
                  PromptDeliveryIntent NativeTargetReceipt FlowId
                  SessionId Origin SystemModules PromptModules
                  HerdrSessionName LeaveOuts FlowKind ToolSet
@@ -33,7 +33,7 @@ Library
   ; raw vision and notion records are composed into its first message.
   RememberedFlows.⟦ FlowId ⟧
   ; What a launch asks of the context composer.
-  ContextRequest.{ Address HarnessKind SystemModules PromptModules RememberedFlows }
+  ContextRequest.{ Faculty HarnessKind SystemModules PromptModules RememberedFlows }
   ; A launch profile with the harness the Nexus derived for its model and
   ; the flows its Remembering resolved to.
   HarnessedProfile.{ LaunchProfile HarnessKind RememberedFlows }
@@ -92,7 +92,7 @@ Library
                               matches_binding.{ [ Textual ] [ Boolean ] } ]
   SelectsStartup.[ startup_selection.[ Result<StartupSelection ContextRefusal> ] ]
   VerifiesContext.[ verified:{ [ ContextRequesting StartupComposing ] [ Result<Self ContextRefusal> ] } ]
-  ReadsVerifiedContext.[ address.[ Address ]
+  ReadsVerifiedContext.[ faculty.[ Faculty ]
                          system_text.[ String ]
                          user_segments.[ ⟦ String ⟧ ]
                          records_text.[ String ] ]
@@ -108,7 +108,7 @@ Library
   AssemblesComposedLaunch.[ assembled:{ [ Profiled SystemPrompted Textual SegmentListing LeaveOutListing ] [ ComposedLaunch ] } ]
   ComposesLaunch.[ compose.{ [ Profiled LeaveOutListing ] [ Result<ComposedLaunch CompositionError> ] } ]
   ; A launch whose FlowId is claimed before its harness starts carries its
-  ; exact Address and FlowId in one inherited system-prompt fact.
+  ; exact faculty and FlowId in one inherited system-prompt fact.
   CarriesFlowId.[ carrying_flow_id.{ [ Textual ] [ ComposedLaunch ] } ]
   ProfilesFreshSeat.[ fresh_profile.[ LaunchProfile ] ]
   PromptsThroughHerdrSocket.[ herdr_session_socket.{ [ Textual ] [ Result<String String> ] } ]

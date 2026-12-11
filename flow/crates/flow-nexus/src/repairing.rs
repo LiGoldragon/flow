@@ -14,11 +14,11 @@ use crate::store::repair::RepairsMetaflows;
 use meta_signal_flow::{
     Output, Rebind_Data, RebindRejected_Data, Rebinding, Refused_Data, StoreFailure, Withdraw_Data,
 };
-use signal_flow::{Address, HerdrRouteSelection};
+use signal_flow::{Faculty, HerdrRouteSelection};
 
 pub trait RepairsFromMeta {
-    /// Inspected, or InspectRejected.UnknownAddress.
-    fn inspect(&self, address: Address) -> Output;
+    /// Inspected, or InspectRejected.UnknownFaculty.
+    fn inspect(&self, faculty: Faculty) -> Output;
     /// Rebound once the new pane or flow is recorded; RebindRejected
     /// changes nothing.
     fn rebind(&self, rebind: Rebind_Data) -> Output;
@@ -38,8 +38,8 @@ impl RefusesStore for RunningNexus {
 }
 
 impl RepairsFromMeta for RunningNexus {
-    fn inspect(&self, address: Address) -> Output {
-        match self.store.inspection(&address) {
+    fn inspect(&self, faculty: Faculty) -> Output {
+        match self.store.inspection(&faculty) {
             Ok(Some(inspected)) => Output::Inspected(
                 crate::message_projection::ProjectsInspection::visible_inspection(inspected),
             ),
@@ -49,8 +49,8 @@ impl RepairsFromMeta for RunningNexus {
     }
 
     fn rebind(&self, rebind: Rebind_Data) -> Output {
-        let Rebind_Data { address, rebinding } = rebind;
-        let flow_id = match self.store.current_flow(&address) {
+        let Rebind_Data { faculty, rebinding } = rebind;
+        let flow_id = match self.store.current_flow(&faculty) {
             Ok(Ok(flow_id)) => flow_id,
             Ok(Err(rejection)) => return Output::RebindRejected(rejection),
             Err(error) => return Self::store_refused(error),
@@ -58,11 +58,11 @@ impl RepairsFromMeta for RunningNexus {
         // An acknowledged, unconfirmed replacement can be the raw Awake
         // row while its predecessor still receives. Do not change either
         // binding on that tentative row.
-        match self.store.receiving_flow(&address) {
+        match self.store.receiving_flow(&faculty) {
             Ok(Some(receiving)) if receiving == flow_id => {}
             Ok(_) => {
                 return Self::store_refused(format!(
-                    "Address {address:?} has an unconfirmed receiving binding"
+                    "Faculty {faculty:?} has an unconfirmed receiving binding"
                 ));
             }
             Err(error) => return Self::store_refused(error),
@@ -116,15 +116,15 @@ impl RepairsFromMeta for RunningNexus {
                 };
                 self.store.rebind_route(&flow_id.0, route).map(Ok)
             }
-            Rebinding::Flow(flow_id) => self.store.rebind_current_flow(&address, &flow_id.0),
+            Rebinding::Flow(flow_id) => self.store.rebind_current_flow(&faculty, &flow_id.0),
         };
         match rebound {
             Ok(Ok(())) => {
                 eprintln!(
-                    "flow-nexus: {:?} {} {:?} rebound by the owner",
-                    address.aspect, address.topic.0, address.model
+                    "flow-nexus: {:?} {:?} rebound by the owner",
+                    faculty.role, faculty.domain
                 );
-                Output::Rebound(address)
+                Output::Rebound(faculty)
             }
             Ok(Err(rejection)) => Output::RebindRejected(rejection),
             Err(error) => Self::store_refused(error),
@@ -133,10 +133,10 @@ impl RepairsFromMeta for RunningNexus {
 
     fn withdraw(&self, withdraw: Withdraw_Data) -> Output {
         let Withdraw_Data {
-            address,
+            faculty,
             delivery_id,
         } = withdraw;
-        match self.store.withdraw_queued(&address, &delivery_id) {
+        match self.store.withdraw_queued(&faculty, &delivery_id) {
             Ok(Ok(())) => {
                 eprintln!(
                     "flow-nexus: queued request {delivery_id} withdrawn by the owner",

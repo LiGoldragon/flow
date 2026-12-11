@@ -2,7 +2,7 @@
 //!
 //! This family deliberately contains scheduling state only. Admission and
 //! delivery remain the ordinary logical-delivery path; the Nexus decides when
-//! to call `advance_handover_reminder` and what address/message to deliver.
+//! to call `advance_handover_reminder` and what faculty/message to deliver.
 
 use super::AnnouncesLaunchChanges;
 use super::writer_version::StampsWrites as _;
@@ -12,25 +12,25 @@ use sema_engine::{
     Assertion, EngineRecord, FamilyName, MemoryDefinition, MemoryVersion, RecordKey, SchemaHash,
     TableDescriptor, TableName,
 };
-use signal_flow::Address;
+use signal_flow::Faculty;
 
 pub(super) const HANDOVER_REMINDER_TABLE_NAME: TableName =
     TableName::new("flow_nexus_handover_reminders");
 pub(super) const HANDOVER_REMINDER_FAMILY: &str = "flow-nexus-handover-reminder";
-pub(super) const HANDOVER_REMINDER_SCHEMA: &str = "flow-nexus-handover-reminder-v1";
+pub(super) const HANDOVER_REMINDER_SCHEMA: &str = "flow-nexus-handover-reminder-v2";
 
 impl EngineRecord for HandoverReminder {
     fn record_key(&self) -> RecordKey {
         RecordKey::new(format!(
             "{}:{}",
-            FlowStore::address_record_key(&self.address),
+            FlowStore::faculty_record_key(&self.faculty),
             self.handover_generation.0
         ))
     }
 }
 impl MemoryDefinition for HandoverReminder {
     fn memory_version() -> MemoryVersion {
-        MemoryVersion::new(1)
+        MemoryVersion::new(2)
     }
     fn schema_hash() -> SchemaHash {
         SchemaHash::for_label(HANDOVER_REMINDER_SCHEMA)
@@ -53,7 +53,7 @@ impl DescribesHandoverReminderTable for HandoverReminder {
 pub trait SchedulesHandoverReminders {
     fn handover_reminder(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         generation: i64,
     ) -> Result<Option<HandoverReminder>, StoreError>;
     fn due_handover_reminders(&self, now: i64) -> Result<Vec<HandoverReminder>, StoreError>;
@@ -63,23 +63,23 @@ pub trait SchedulesHandoverReminders {
     fn hold_handover_reminder(&self, reminder: HandoverReminder) -> Result<(), StoreError>;
     fn close_handover_reminder(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         generation: i64,
     ) -> Result<bool, StoreError>;
-    /// Whether `flow_id`, the Address's current flow, has been sent the
+    /// Whether `flow_id`, the Faculty's current flow, has been sent the
     /// handover warning of its live generation at least once.
-    fn warned(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError>;
+    fn warned(&self, faculty: &Faculty, flow_id: &str) -> Result<bool, StoreError>;
 }
 
 impl SchedulesHandoverReminders for FlowStore {
     fn handover_reminder(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         generation: i64,
     ) -> Result<Option<HandoverReminder>, StoreError> {
         let key = RecordKey::new(format!(
             "{}:{}",
-            Self::address_record_key(address),
+            Self::faculty_record_key(faculty),
             generation
         ));
         Ok(self
@@ -134,10 +134,10 @@ impl SchedulesHandoverReminders for FlowStore {
     }
     fn close_handover_reminder(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         generation: i64,
     ) -> Result<bool, StoreError> {
-        let Some(row) = self.handover_reminder(address, generation)? else {
+        let Some(row) = self.handover_reminder(faculty, generation)? else {
             return Ok(false);
         };
         self.engine.retract(sema_engine::Retraction::new(
@@ -147,16 +147,16 @@ impl SchedulesHandoverReminders for FlowStore {
         self.reminder_changes.announce();
         Ok(true)
     }
-    fn warned(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError> {
+    fn warned(&self, faculty: &Faculty, flow_id: &str) -> Result<bool, StoreError> {
         use super::handover::HoldsHandovers;
-        let Some(live) = self.handover_memory(address)? else {
+        let Some(live) = self.handover_memory(faculty)? else {
             return Ok(false);
         };
         if live.flow_id_option.as_ref().map(|value| value.0.as_str()) != Some(flow_id) {
             return Ok(false);
         }
         Ok(self
-            .handover_reminder(address, live.handover_generation.0)?
+            .handover_reminder(faculty, live.handover_generation.0)?
             .is_some_and(|reminder| reminder.sent.0 > 0))
     }
 }
@@ -194,7 +194,7 @@ impl HandoverReminderRules for HandoverReminder {
 /// initial emission is therefore immediate, while repeats are anchored to it.
 pub trait OpensHandoverReminder {
     fn open_handover_reminder(
-        address: Address,
+        faculty: Faculty,
         generation: i64,
         model_name: String,
         opened_at: i64,
@@ -204,7 +204,7 @@ pub trait OpensHandoverReminder {
 }
 impl OpensHandoverReminder for HandoverReminder {
     fn open_handover_reminder(
-        address: Address,
+        faculty: Faculty,
         generation: i64,
         model_name: String,
         opened_at: i64,
@@ -215,7 +215,7 @@ impl OpensHandoverReminder for HandoverReminder {
             return Err(StoreError::StateInvariant);
         }
         Ok(Self {
-            address,
+            faculty,
             handover_generation: signal_flow::HandoverGeneration(generation),
             model_name: flow_ethos::ModelName(model_name),
             opened_at: crate::generated::memory::OpenedAt(opened_at),

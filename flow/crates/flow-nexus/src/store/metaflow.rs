@@ -18,7 +18,7 @@ use signal_flow::{
 pub(crate) trait EndsOrdinaryBinding {
     fn end_bound_peer(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &FlowId,
         process: &Process,
     ) -> Result<bool, StoreError>;
@@ -26,19 +26,19 @@ pub(crate) trait EndsOrdinaryBinding {
 impl EndsOrdinaryBinding for FlowStore {
     fn end_bound_peer(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &FlowId,
         process: &Process,
     ) -> Result<bool, StoreError> {
         use super::current_seat::RecordsCurrentSeats;
         use crate::generated::memory::SeatStanding;
-        let Some(mut row) = self.stored_metaflow(address)? else {
+        let Some(mut row) = self.stored_metaflow(faculty)? else {
             return Ok(false);
         };
         if row.metaflow.state != MetaflowState::Awake(id.clone())
-            || self.bound_process(address)?.as_ref() != Some(process)
+            || self.bound_process(faculty)?.as_ref() != Some(process)
             || self.flow(&id.0)?.is_some()
-            || self.address_hold(&id.0)?.is_some()
+            || self.faculty_hold(&id.0)?.is_some()
             || self
                 .engine
                 .match_records(QueryPlan::all(self.launch_attempts))?
@@ -57,12 +57,12 @@ impl EndsOrdinaryBinding for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let key = RecordKey::new(Self::address_record_key(address));
+        let key = RecordKey::new(Self::faculty_record_key(faculty));
         let commit = self
             .engine
             .begin_atomic_commit()
             .retract(self.metaflow_processes, key.clone());
-        // Preserve the dead incarnation and its Address ownership in the
+        // Preserve the dead incarnation and its Faculty ownership in the
         // same commit even if the ordinary Current response becomes Unknown.
         let commit = self.stage_observation(commit, &id.0, SeatStanding::Ended)?;
         let commit = if row.metaflow.queue.0.is_empty() && row.metaflow.past.0.is_empty() {
@@ -73,33 +73,33 @@ impl EndsOrdinaryBinding for FlowStore {
             row.metaflow.past.0.push(id.clone());
             commit.mutate(self.metaflows, row)
         };
-        let commit = self.reaps_reassigned(address, None, commit)?.commit;
-        let commit = self.sender_locks_released(address, commit)?;
+        let commit = self.reaps_reassigned(faculty, None, commit)?.commit;
+        let commit = self.sender_locks_released(faculty, commit)?;
         self.engine.commit_atomic(commit)?;
         self.launch_changes.announce();
         Ok(true)
     }
 }
 
-/// Materializes working state for a configured Address, never policy.
+/// Materializes working state for a configured Faculty, never policy.
 pub(crate) trait PreparesDeclaredMetaflow {
-    fn prepare_declared_metaflow(&self, address: &Address) -> Result<bool, StoreError>;
+    fn prepare_declared_metaflow(&self, faculty: &Faculty) -> Result<bool, StoreError>;
 }
 
 impl PreparesDeclaredMetaflow for FlowStore {
-    fn prepare_declared_metaflow(&self, address: &Address) -> Result<bool, StoreError> {
+    fn prepare_declared_metaflow(&self, faculty: &Faculty) -> Result<bool, StoreError> {
         use super::metaflow_declaration::ReadsMetaflowDeclarations;
-        if self.stored_metaflow(address)?.is_some() {
+        if self.stored_metaflow(faculty)?.is_some() {
             return Ok(true);
         }
-        if self.metaflow_declaration(address)?.is_none()
-            || self.configured_model(address)?.is_none()
+        if self.metaflow_declaration(faculty)?.is_none()
+            || self.configured_model(faculty)?.is_none()
         {
             return Ok(false);
         }
         let row = StoredMetaflow {
             metaflow: Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: MetaflowState::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -115,7 +115,7 @@ impl PreparesDeclaredMetaflow for FlowStore {
 }
 
 pub(crate) trait MutatesMetaflows {
-    /// Binds the named live process to its Address, whoever asks.
+    /// Binds the named live process to its Faculty, whoever asks.
     /// `launched` is the FlowId of the launched flow the process runs in,
     /// when Flow can name it; the metaflow is then Awake as that flow, so
     /// its Stop drains its queue.
@@ -137,28 +137,28 @@ pub(crate) trait MutatesMetaflows {
 pub(crate) trait SleepsMetaflows {
     /// Awake as `flow_id` becomes Asleep, and `flow_id` joins Past. The
     /// flow's own row, with its native session, is untouched.
-    fn sleep_metaflow(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError>;
+    fn sleep_metaflow(&self, faculty: &Faculty, flow_id: &str) -> Result<bool, StoreError>;
     /// The metaflow becomes Awake as the started flow, under the rules a
-    /// launch takes its Address by (see [`TakesLaunchAddress`]); a fresh
+    /// launch takes its Faculty by (see [`TakesLaunchFaculty`]); a fresh
     /// wake's launch already took it at its confirmation. Pending requests
-    /// belong to the Address, not either seat. The delivery count must be
+    /// belong to the Faculty, not either seat. The delivery count must be
     /// zero: only an exactly correlated native receipt can consume work.
     fn awaken_metaflow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         delivered: usize,
     ) -> Result<bool, StoreError>;
     #[cfg(test)]
     fn remove_oldest_queued(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         typed: &flow_ethos::QueueEntry,
     ) -> Result<bool, StoreError>;
     /// The metaflow currently Awake as this flow, if any.
     fn metaflow_awake_as(&self, flow_id: &str) -> Result<Option<Metaflow>, StoreError>;
-    /// The metaflow at this Address, if any.
-    fn metaflow(&self, address: &Address) -> Result<Option<Metaflow>, StoreError>;
+    /// The metaflow at this Faculty, if any.
+    fn metaflow(&self, faculty: &Faculty) -> Result<Option<Metaflow>, StoreError>;
 }
 
 impl MutatesMetaflows for FlowStore {
@@ -171,9 +171,9 @@ impl MutatesMetaflows for FlowStore {
         if !FlowStore::process_is_live(peer) {
             return Ok(Output::Refused(Refusal::unidentified(binding.process)));
         }
-        let address = binding.address.clone();
+        let faculty = binding.faculty.clone();
         use super::unregistration::ParksUnregisteredSeats;
-        if self.parked_owner(&address)?.is_some()
+        if self.parked_owner(&faculty)?.is_some()
             || launched
                 .as_ref()
                 .map(|id| self.parked_flow(id))
@@ -181,26 +181,26 @@ impl MutatesMetaflows for FlowStore {
                 .flatten()
                 .is_some()
         {
-            return Ok(Output::Refused(Refusal::PermaflowHeld(address)));
+            return Ok(Output::Refused(Refusal::PermaflowHeld(faculty)));
         }
         use super::down::RecordsDown;
-        if self.down(&address)?.is_some() {
-            return Ok(Output::Down(address));
+        if self.down(&faculty)?.is_some() {
+            return Ok(Output::Down(faculty));
         }
-        let binding_address = address.clone();
+        let binding_faculty = faculty.clone();
         let bindings = self
             .engine
             .match_records(QueryPlan::all(self.metaflow_processes))?;
         if bindings
             .records()
             .iter()
-            .any(|binding| binding.process == *peer && binding.address != address)
+            .any(|binding| binding.process == *peer && binding.faculty != faculty)
         {
-            return Ok(Output::Refused(Refusal::Taken(address)));
+            return Ok(Output::Refused(Refusal::Taken(faculty)));
         }
-        let existing = self.stored_metaflow(&address)?;
+        let existing = self.stored_metaflow(&faculty)?;
         if let Some(stored) = existing.as_ref()
-            && let Some(previous) = self.bound_process(&address)?
+            && let Some(previous) = self.bound_process(&faculty)?
         {
             if previous == *peer
                 && let MetaflowState::Awake(id) = &stored.metaflow.state
@@ -209,7 +209,7 @@ impl MutatesMetaflows for FlowStore {
             }
             use crate::restarting::{ExitProof, ProcFs, ProvesExit};
             if !matches!(previous.exit_proof(&ProcFs), ExitProof::Exited(_)) {
-                return Ok(Output::Refused(Refusal::Taken(address)));
+                return Ok(Output::Refused(Refusal::Taken(faculty)));
             }
         }
         let state = self.state()?;
@@ -219,9 +219,9 @@ impl MutatesMetaflows for FlowStore {
         let flow_id =
             launched.unwrap_or_else(|| FlowId(format!("flow-{:016x}", state.next_flow_number.0)));
         let new_metaflow = existing.is_none();
-        let new_binding = self.bound_process(&address)?.is_none();
+        let new_binding = self.bound_process(&faculty)?.is_none();
         let mut metaflow = existing.map(|row| row.metaflow).unwrap_or(Metaflow {
-            address: address.clone(),
+            faculty: faculty.clone(),
             state: MetaflowState::Asleep,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
@@ -246,17 +246,17 @@ impl MutatesMetaflows for FlowStore {
         };
         let binding = StoredMetaflowProcess {
             process: peer.clone(),
-            address,
+            faculty,
         };
         let commit = if new_binding {
             commit.assert(self.metaflow_processes, binding)
         } else {
             commit.mutate(self.metaflow_processes, binding)
         };
-        // The bound flow is the Address's receiving flow from this commit,
+        // The bound flow is the Faculty's receiving flow from this commit,
         // a process binding's among them: what the flow it displaced owed
         // there is taken over in it.
-        let reassigned = self.reaps_reassigned(&binding_address, Some(&flow_id), commit)?;
+        let reassigned = self.reaps_reassigned(&binding_faculty, Some(&flow_id), commit)?;
         #[cfg(test)]
         {
             use crate::test_faults::{InjectsCrashes, RefusedWrite};
@@ -275,13 +275,13 @@ impl MutatesMetaflows for FlowStore {
     fn lock_metaflow(&self, request: Lock_Data, now: i64) -> Result<Output, StoreError> {
         // The sender is whom the request is queued under; it is checked
         // against nothing.
-        let address = request.second_address;
-        if !self.prepare_declared_metaflow(&address)? {
-            return Ok(Output::Refused(Refusal::Unknown(Unknown_Data::Address(
-                address,
+        let faculty = request.second_faculty;
+        if !self.prepare_declared_metaflow(&faculty)? {
+            return Ok(Output::Refused(Refusal::Unknown(Unknown_Data::Faculty(
+                faculty,
             ))));
         }
-        if let Some(held) = self.stored_metaflow_lock(&address)?
+        if let Some(held) = self.stored_metaflow_lock(&faculty)?
             && held.lock.until > flow_ethos::generated::library::Until(now)
         {
             return Ok(Output::Refused(Refusal::Held(held.lock)));
@@ -298,13 +298,13 @@ impl MutatesMetaflows for FlowStore {
             )));
         };
         let lock = Lock {
-            first_address: request.first_address,
-            second_address: address,
+            first_faculty: request.first_faculty,
+            second_faculty: faculty,
             until: flow_ethos::generated::library::Until(until),
         };
         let row = StoredMetaflowLock { lock: lock.clone() };
         let commit = self.engine.begin_atomic_commit();
-        let commit = if self.stored_metaflow_lock(&lock.second_address)?.is_some() {
+        let commit = if self.stored_metaflow_lock(&lock.second_faculty)?.is_some() {
             commit.mutate(self.metaflow_locks, row)
         } else {
             commit.assert(self.metaflow_locks, row)
@@ -327,7 +327,7 @@ impl MutatesMetaflows for FlowStore {
             Ok(message) => message,
             Err(refusal) => return Ok(signal_flow::PrivateSendResponse::Refused(refusal)),
         };
-        let Some(held) = self.stored_metaflow_lock(&request.lock.second_address)? else {
+        let Some(held) = self.stored_metaflow_lock(&request.lock.second_faculty)? else {
             return Ok(signal_flow::PrivateSendResponse::Refused(Refusal::Unknown(
                 Unknown_Data::Lock(request.lock),
             )));
@@ -340,12 +340,12 @@ impl MutatesMetaflows for FlowStore {
         if held.lock.until <= flow_ethos::generated::library::Until(now) {
             return Ok(signal_flow::PrivateSendResponse::Refused(Refusal::Lapsed));
         }
-        let Some(_) = self.stored_metaflow(&request.lock.second_address)? else {
+        let Some(_) = self.stored_metaflow(&request.lock.second_faculty)? else {
             return Ok(signal_flow::PrivateSendResponse::Refused(Refusal::Unknown(
-                Unknown_Data::Address(request.lock.second_address),
+                Unknown_Data::Faculty(request.lock.second_faculty),
             )));
         };
-        if let Some(refusal) = message.oversized_refusal(&request.lock.first_address) {
+        if let Some(refusal) = message.oversized_refusal(&request.lock.first_faculty) {
             let released = self.release_metaflow_lock(request.lock.clone(), now)?;
             if released != Output::Released {
                 return Ok(signal_flow::PrivateSendResponse::Refused(Refusal::Store(
@@ -359,8 +359,8 @@ impl MutatesMetaflows for FlowStore {
             message.queued_delivery()
         };
         self.accept_deliver_call(
-            &request.lock.second_address,
-            request.lock.first_address.clone(),
+            &request.lock.second_faculty,
+            request.lock.first_faculty.clone(),
             delivery,
             message,
             VerifiedDeliveryLock {
@@ -369,7 +369,7 @@ impl MutatesMetaflows for FlowStore {
             },
             super::logical_delivery::DeliverCallSpec {
                 key: request.deliver_key,
-                sender: request.lock.first_address,
+                sender: request.lock.first_faculty,
                 digest,
             },
         )
@@ -381,7 +381,7 @@ pub(super) trait StagesMetaflowSleep {
     fn stage_metaflow_sleep(
         &self,
         commit: AtomicCommit,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
     ) -> Result<Option<super::pending_reap::ReassignedReaps>, StoreError>;
 }
@@ -390,10 +390,10 @@ impl StagesMetaflowSleep for FlowStore {
     fn stage_metaflow_sleep(
         &self,
         commit: AtomicCommit,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
     ) -> Result<Option<super::pending_reap::ReassignedReaps>, StoreError> {
-        let Some(mut stored) = self.stored_metaflow(address)? else {
+        let Some(mut stored) = self.stored_metaflow(faculty)? else {
             return Ok(None);
         };
         if stored.metaflow.state != MetaflowState::Awake(flow_ethos::FlowId(flow_id.to_owned())) {
@@ -406,12 +406,12 @@ impl StagesMetaflowSleep for FlowStore {
             .0
             .push(flow_ethos::FlowId(flow_id.to_owned()));
         // The ended flow's locks as a sender go in the same write.
-        use super::address_hold::HoldsLaunchAddress;
+        use super::faculty_hold::HoldsLaunchFaculty;
         let commit = commit.mutate(self.metaflows, stored);
-        let commit = self.sender_locks_released(address, commit)?;
-        // The Address receives as nobody from this commit: what the ended
-        // flow owed there is held by the Address, in it.
-        let reassigned = self.reaps_reassigned(address, None, commit)?;
+        let commit = self.sender_locks_released(faculty, commit)?;
+        // The Faculty receives as nobody from this commit: what the ended
+        // flow owed there is held by the Faculty, in it.
+        let reassigned = self.reaps_reassigned(faculty, None, commit)?;
         #[cfg(test)]
         {
             use crate::test_faults::{InjectsCrashes, RefusedWrite};
@@ -425,13 +425,13 @@ impl StagesMetaflowSleep for FlowStore {
 }
 
 impl SleepsMetaflows for FlowStore {
-    fn sleep_metaflow(&self, address: &Address, flow_id: &str) -> Result<bool, StoreError> {
+    fn sleep_metaflow(&self, faculty: &Faculty, flow_id: &str) -> Result<bool, StoreError> {
         let _state = self
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let Some(reassigned) =
-            self.stage_metaflow_sleep(self.engine.begin_atomic_commit(), address, flow_id)?
+            self.stage_metaflow_sleep(self.engine.begin_atomic_commit(), faculty, flow_id)?
         else {
             return Ok(false);
         };
@@ -444,7 +444,7 @@ impl SleepsMetaflows for FlowStore {
 
     fn awaken_metaflow(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         delivered: usize,
     ) -> Result<bool, StoreError> {
@@ -452,21 +452,21 @@ impl SleepsMetaflows for FlowStore {
             .transitions_gate
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let AddressTaking::Takes(taken) = self.address_taking(address, flow_id, None, delivered)?
+        let FacultyTaking::Takes(taken) = self.faculty_taking(faculty, flow_id, None, delivered)?
         else {
             return Ok(false);
         };
         use super::successor::OwesSuccessors;
         // A woken flow is the successor a Maintained metaflow was owed.
         let commit = self.successor_given(
-            address,
+            faculty,
             taken.written(self, self.engine.begin_atomic_commit()),
         )?;
         // The woken flow receives from this commit: what another flow owed
-        // at the Address is taken over in it (its own launch's settlement
+        // at the Faculty is taken over in it (its own launch's settlement
         // took it over already when it is that launch's flow).
         let flow = FlowId(flow_id.to_owned());
-        let reassigned = self.reaps_reassigned(address, Some(&flow), commit)?;
+        let reassigned = self.reaps_reassigned(faculty, Some(&flow), commit)?;
         #[cfg(test)]
         {
             use crate::test_faults::{InjectsCrashes, RefusedWrite};
@@ -485,10 +485,10 @@ impl SleepsMetaflows for FlowStore {
     #[cfg(test)]
     fn remove_oldest_queued(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         typed: &flow_ethos::QueueEntry,
     ) -> Result<bool, StoreError> {
-        let Some(mut stored) = self.stored_metaflow(address)? else {
+        let Some(mut stored) = self.stored_metaflow(faculty)? else {
             return Ok(false);
         };
         if stored.metaflow.queue.0.first() != Some(typed) {
@@ -517,23 +517,23 @@ impl SleepsMetaflows for FlowStore {
             .map(|stored| stored.metaflow.clone()))
     }
 
-    fn metaflow(&self, address: &Address) -> Result<Option<Metaflow>, StoreError> {
-        if let Some(flow) = super::ChecksStartup::disputed_address(self, address)? {
+    fn metaflow(&self, faculty: &Faculty) -> Result<Option<Metaflow>, StoreError> {
+        if let Some(flow) = super::ChecksStartup::disputed_faculty(self, faculty)? {
             return Err(StoreError::DisputedFlow(flow));
         }
-        Ok(self.stored_metaflow(address)?.map(|stored| stored.metaflow))
+        Ok(self.stored_metaflow(faculty)?.map(|stored| stored.metaflow))
     }
 }
 
 /// A caller selected by a tagged Signal, with no process-based fallback.
 pub(crate) struct BoundCaller {
     pub(crate) origin: signal_flow::FlowOrigin,
-    pub(crate) address: Address,
+    pub(crate) faculty: Faculty,
 }
 
 pub(crate) trait ReadsCallerBinding {
-    /// One live native row and one Awake Address, in the same committed
-    /// view. Ordinary Bind can alias a FlowId at several addresses; none of
+    /// One live native row and one Awake Faculty, in the same committed
+    /// view. Ordinary Bind can alias a FlowId at several faculties; none of
     /// them may be guessed for a tagged call.
     fn caller_binding(&self, id: &FlowId) -> Result<Option<BoundCaller>, StoreError>;
 }
@@ -559,7 +559,7 @@ impl ReadsCallerBinding for FlowStore {
                             flow_id: flow.flow_id,
                             session_id,
                         },
-                        address: row.metaflow.address.clone(),
+                        faculty: row.metaflow.faculty.clone(),
                     }),
                     _ => None,
                 }
@@ -574,41 +574,41 @@ impl ReadsCallerBinding for FlowStore {
     }
 }
 
-/// What a launch may do to the metaflow of the Address it names.
-pub(crate) enum AddressTaking {
-    Takes(TakenAddress),
+/// What a launch may do to the metaflow of the Faculty it names.
+pub(crate) enum FacultyTaking {
+    Takes(TakenFaculty),
     Refused(StartRejection),
 }
 
-/// The writes that take an Address for a launched flow.
-pub(crate) struct TakenAddress {
+/// The writes that take a Faculty for a launched flow.
+pub(crate) struct TakenFaculty {
     pub(super) metaflow: StoredMetaflow,
     new: bool,
     /// A binding of a process no longer live, left by an earlier Bind.
     stale_binding: bool,
 }
 
-/// How a flow Flow launched takes the metaflow of its Address. The rules
+/// How a flow Flow launched takes the metaflow of its Faculty. The rules
 /// are Bind's: a metaflow Awake as a live flow, or bound to a live process,
-/// is refused (AddressAwake), and an absent, Asleep, or Awake-as-not-live
+/// is refused (FacultyAwake), and an absent, Asleep, or Awake-as-not-live
 /// one is taken, a displaced flow
 /// joining Past. A launch takes over the predecessor its profile names,
 /// live or not, and a flow already Awake there keeps it. A taken flow is
 /// never also Past.
-pub(crate) trait TakesLaunchAddress {
-    /// Taking `address` binds a seat and preserves every pending request.
+pub(crate) trait TakesLaunchFaculty {
+    /// Taking `faculty` binds a seat and preserves every pending request.
     /// A nonzero delivery count refuses: a binding is not a native receipt.
-    fn address_taking(
+    fn faculty_taking(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         predecessor: Option<&str>,
         delivered: usize,
-    ) -> Result<AddressTaking, StoreError>;
+    ) -> Result<FacultyTaking, StoreError>;
     /// Why a Start of this profile would be refused before anything
-    /// launches: its Address could not be taken, or another launch not yet
+    /// launches: its Faculty could not be taken, or another launch not yet
     /// settled names it.
-    fn launch_address_refusal(
+    fn launch_faculty_refusal(
         &self,
         profile: &LaunchProfile,
     ) -> Result<Option<StartRejection>, StoreError>;
@@ -616,21 +616,21 @@ pub(crate) trait TakesLaunchAddress {
     fn flow_is_live(&self, flow_id: &str) -> Result<bool, StoreError>;
 }
 
-impl TakesLaunchAddress for FlowStore {
-    fn address_taking(
+impl TakesLaunchFaculty for FlowStore {
+    fn faculty_taking(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         flow_id: &str,
         predecessor: Option<&str>,
         delivered: usize,
-    ) -> Result<AddressTaking, StoreError> {
-        let existing = self.stored_metaflow(address)?;
-        let binding = self.bound_process(address)?;
+    ) -> Result<FacultyTaking, StoreError> {
+        let existing = self.stored_metaflow(faculty)?;
+        let binding = self.bound_process(faculty)?;
         let live_binding = binding.as_ref().is_some_and(FlowStore::process_is_live);
         let mut metaflow = match existing.as_ref() {
             Some(stored) => stored.metaflow.clone(),
             None => Metaflow {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 state: MetaflowState::Asleep,
                 past: flow_ethos::Past(vec![]),
                 queue: flow_ethos::Queue(vec![]),
@@ -642,30 +642,30 @@ impl TakesLaunchAddress for FlowStore {
                 if Some(current.0.as_str()) != predecessor
                     && (live_binding || self.flow_is_live(&current.0)?)
                 {
-                    return Ok(AddressTaking::Refused(StartRejection::AddressAwake));
+                    return Ok(FacultyTaking::Refused(StartRejection::FacultyAwake));
                 }
                 metaflow.past.0.push(current.clone());
             }
             MetaflowState::Asleep if live_binding => {
-                return Ok(AddressTaking::Refused(StartRejection::AddressAwake));
+                return Ok(FacultyTaking::Refused(StartRejection::FacultyAwake));
             }
             MetaflowState::Asleep => {}
         }
         if delivered != 0 {
-            return Ok(AddressTaking::Refused(
+            return Ok(FacultyTaking::Refused(
                 StartRejection::LaunchPersistenceRefused,
             ));
         }
         metaflow.past.0.retain(|past| past.0 != flow_id);
         metaflow.state = MetaflowState::Awake(flow_ethos::FlowId(flow_id.to_owned()));
-        Ok(AddressTaking::Takes(TakenAddress {
+        Ok(FacultyTaking::Takes(TakenFaculty {
             metaflow: StoredMetaflow { metaflow },
             new: existing.is_none(),
             stale_binding: binding.is_some() && !live_binding,
         }))
     }
 
-    fn launch_address_refusal(
+    fn launch_faculty_refusal(
         &self,
         profile: &LaunchProfile,
     ) -> Result<Option<StartRejection>, StoreError> {
@@ -673,20 +673,20 @@ impl TakesLaunchAddress for FlowStore {
             .flow_id_option
             .as_ref()
             .map(|value| value.0.as_str());
-        let refused = match self.stored_metaflow(&profile.address)? {
+        let refused = match self.stored_metaflow(&profile.faculty)? {
             Some(stored) => match &stored.metaflow.state {
                 MetaflowState::Awake(current) => (Some(current.0.as_str()) != predecessor
                     && (self.flow_is_live(&current.0)?
                         || self
-                            .bound_process(&profile.address)?
+                            .bound_process(&profile.faculty)?
                             .as_ref()
                             .is_some_and(FlowStore::process_is_live)))
-                .then_some(StartRejection::AddressAwake),
+                .then_some(StartRejection::FacultyAwake),
                 MetaflowState::Asleep => self
-                    .bound_process(&profile.address)?
+                    .bound_process(&profile.faculty)?
                     .as_ref()
                     .is_some_and(FlowStore::process_is_live)
-                    .then_some(StartRejection::AddressAwake),
+                    .then_some(StartRejection::FacultyAwake),
             },
             None => None,
         };
@@ -700,10 +700,10 @@ impl TakesLaunchAddress for FlowStore {
         {
             let attempt = &attempt.launch_attempt;
             if attempt.launch_request_id != profile.launch_request_id
-                && attempt.launch_profile.address == profile.address
+                && attempt.launch_profile.faculty == profile.faculty
                 && self.launch_attempt_unsettled(attempt)?
             {
-                return Ok(Some(StartRejection::AddressAwake));
+                return Ok(Some(StartRejection::FacultyAwake));
             }
         }
         Ok(None)
@@ -719,9 +719,9 @@ impl TakesLaunchAddress for FlowStore {
     }
 }
 
-/// Adds the writes that take an Address to an atomic commit.
-pub(crate) trait WritesTakenAddress {
-    /// The writes that take the Address: the metaflow Awake as the flow and
+/// Adds the writes that take a Faculty to an atomic commit.
+pub(crate) trait WritesTakenFaculty {
+    /// The writes that take the Faculty: the metaflow Awake as the flow and
     /// a stale binding retracted.
     fn written(
         self,
@@ -730,13 +730,13 @@ pub(crate) trait WritesTakenAddress {
     ) -> sema_engine::AtomicCommit;
 }
 
-impl WritesTakenAddress for TakenAddress {
+impl WritesTakenFaculty for TakenFaculty {
     fn written(
         self,
         store: &FlowStore,
         commit: sema_engine::AtomicCommit,
     ) -> sema_engine::AtomicCommit {
-        let key = FlowStore::address_record_key(&self.metaflow.metaflow.address);
+        let key = FlowStore::faculty_record_key(&self.metaflow.metaflow.faculty);
         let commit = if self.new {
             commit.assert(store.metaflows, self.metaflow)
         } else {
@@ -805,7 +805,7 @@ impl SeedsMetaflow for FlowStore {
             entry.request_id = flow_ethos::RequestId(candidate);
         }
         let exists = self
-            .stored_metaflow(&metaflow.address)
+            .stored_metaflow(&metaflow.faculty)
             .expect("metaflow readable")
             .is_some();
         let commit = self.engine.begin_atomic_commit();
@@ -820,20 +820,20 @@ impl SeedsMetaflow for FlowStore {
     }
 }
 
-/// Where a flow stands in its Address's succession, read from the metaflow
-/// row and the AddressHold rows alone: the record its launch writes at
+/// Where a flow stands in its Faculty's succession, read from the metaflow
+/// row and the FacultyHold rows alone: the record its launch writes at
 /// acknowledgement and at confirmation, before any reap or handover. No
 /// obligation, outcome or lifecycle decides it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Succession {
-    /// The Address receives as this flow.
+    /// The Faculty receives as this flow.
     Receiving,
-    /// A later flow of its Address's lineage is confirmed: the Address
+    /// A later flow of its Faculty's lineage is confirmed: the Faculty
     /// receives as `by`, or, Asleep, last received as it.
-    Superseded { address: Address, by: FlowId },
-    /// It holds its Address; its launch is not confirmed.
+    Superseded { faculty: Faculty, by: FlowId },
+    /// It holds its Faculty; its launch is not confirmed.
     Unconfirmed,
-    /// No metaflow or AddressHold names it, or it was the last flow of an
+    /// No metaflow or FacultyHold names it, or it was the last flow of an
     /// Asleep metaflow: it is routed by its lifecycle.
     Unseated,
 }
@@ -858,13 +858,13 @@ impl ReadsSuccessionIndex for SuccessionIndex {
     }
 }
 
-/// Which flow an Address receives as, and where any flow stands.
+/// Which flow a Faculty receives as, and where any flow stands.
 pub(crate) trait ReadsSuccession {
     fn succession(&self, flow_id: &str) -> Result<Succession, StoreError>;
-    /// The flow `address` receives as: the flow its metaflow is Awake as,
+    /// The flow `faculty` receives as: the flow its metaflow is Awake as,
     /// or, while that flow's launch is unconfirmed, the flow its hold found
     /// the metaflow Awake as.
-    fn receiving_flow(&self, address: &Address) -> Result<Option<FlowId>, StoreError>;
+    fn receiving_flow(&self, faculty: &Faculty) -> Result<Option<FlowId>, StoreError>;
     fn successions(&self) -> Result<SuccessionIndex, StoreError>;
 }
 
@@ -872,18 +872,18 @@ pub(crate) trait ReadsSuccession {
 trait ComputesSuccession {
     fn computed(
         metaflows: &[Metaflow],
-        holds: &[super::address_hold::AddressHold],
+        holds: &[super::faculty_hold::FacultyHold],
     ) -> SuccessionIndex;
     fn receiving_of(
         metaflow: &Metaflow,
-        holds: &[super::address_hold::AddressHold],
+        holds: &[super::faculty_hold::FacultyHold],
     ) -> Option<FlowId>;
 }
 
 impl ComputesSuccession for FlowStore {
     fn receiving_of(
         metaflow: &Metaflow,
-        holds: &[super::address_hold::AddressHold],
+        holds: &[super::faculty_hold::FacultyHold],
     ) -> Option<FlowId> {
         let MetaflowState::Awake(awake) = &metaflow.state else {
             return None;
@@ -897,7 +897,7 @@ impl ComputesSuccession for FlowStore {
                     .map(|found| found.state.clone())
             });
         match found {
-            // Between acknowledgement and confirmation the Address receives
+            // Between acknowledgement and confirmation the Faculty receives
             // as the flow the hold found it Awake as, if any.
             Some(Some(MetaflowState::Awake(found))) if found != *awake => Some(found),
             Some(_) => None,
@@ -907,7 +907,7 @@ impl ComputesSuccession for FlowStore {
 
     fn computed(
         metaflows: &[Metaflow],
-        holds: &[super::address_hold::AddressHold],
+        holds: &[super::faculty_hold::FacultyHold],
     ) -> SuccessionIndex {
         let mut successions = std::collections::BTreeMap::new();
         for metaflow in metaflows {
@@ -926,14 +926,14 @@ impl ComputesSuccession for FlowStore {
                 let succession = if Some(flow_id) == receiving.as_ref() {
                     Succession::Receiving
                 } else if at + 1 < lineage.len() {
-                    // Superseded by the flow the Address receives as now,
+                    // Superseded by the flow the Faculty receives as now,
                     // or, Asleep, the last it received as.
                     match receiving.clone().or_else(|| match &awake {
                         None => last.clone(),
                         Some(_) => None,
                     }) {
                         Some(by) if by != *flow_id => Succession::Superseded {
-                            address: metaflow.address.clone(),
+                            faculty: metaflow.faculty.clone(),
                             by,
                         },
                         _ => Succession::Unseated,
@@ -957,13 +957,13 @@ impl ReadsSuccession for FlowStore {
         Ok(self.successions()?.of(flow_id))
     }
 
-    fn receiving_flow(&self, address: &Address) -> Result<Option<FlowId>, StoreError> {
-        let Some(metaflow) = self.stored_metaflow(address)?.map(|stored| stored.metaflow) else {
+    fn receiving_flow(&self, faculty: &Faculty) -> Result<Option<FlowId>, StoreError> {
+        let Some(metaflow) = self.stored_metaflow(faculty)?.map(|stored| stored.metaflow) else {
             return Ok(None);
         };
         let holds = self
             .engine
-            .match_records(QueryPlan::all(self.address_holds))?
+            .match_records(QueryPlan::all(self.faculty_holds))?
             .records()
             .to_vec();
         Ok(Self::receiving_of(&metaflow, &holds))
@@ -979,7 +979,7 @@ impl ReadsSuccession for FlowStore {
             .collect::<Vec<_>>();
         let holds = self
             .engine
-            .match_records(QueryPlan::all(self.address_holds))?
+            .match_records(QueryPlan::all(self.faculty_holds))?
             .records()
             .to_vec();
         Ok(Self::computed(&metaflows, &holds))
@@ -990,7 +990,7 @@ impl ReadsSuccession for FlowStore {
 /// named one by one, or the metaflow's last flows to a depth, oldest first.
 /// The metaflow's lineage is its past then the flow it is Awake as; the flow
 /// the launch itself bound is never its own predecessor, so a launch read
-/// again after its flow took the Address resolves as it first did.
+/// again after its flow took the Faculty resolves as it first did.
 pub(crate) trait ResolvesRemembering {
     fn remembered_flows(
         &self,
@@ -1012,7 +1012,7 @@ impl ResolvesRemembering for FlowStore {
         if depth == 0 {
             return Ok(Vec::new());
         }
-        let Some(stored) = self.stored_metaflow(&profile.address)? else {
+        let Some(stored) = self.stored_metaflow(&profile.faculty)? else {
             return Ok(Vec::new());
         };
         let own = self
@@ -1039,6 +1039,7 @@ impl ResolvesRemembering for FlowStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::faculty_fixture::NamesFixtureFaculty;
 
     fn deliver_key(counter: i64) -> signal_flow::DeliverKey {
         signal_flow::DeliverKey {
@@ -1051,7 +1052,7 @@ mod tests {
         _directory: tempfile::TempDir,
         store: FlowStore,
         peer: Process,
-        message: Address,
+        message: Faculty,
     }
     impl Fixture {
         fn new(binary: String) -> Self {
@@ -1074,7 +1075,7 @@ mod tests {
                     first_codex_endpoint: settings.stable_codex,
                     second_codex_endpoint: settings.next_codex,
                     harness_profiles: flow_ethos::HarnessProfiles(settings.harness_profile_vector),
-                    meta_aspects: flow_ethos::MetaAspects(settings.meta_aspects),
+                    meta_faculties: flow_ethos::MetaFaculties(settings.meta_faculties),
                     message_nexus_path_option: Some(flow_ethos::MessageNexusPath(
                         settings.message_nexus_path.clone(),
                     )),
@@ -1095,23 +1096,19 @@ mod tests {
                 store,
                 peer: FlowStore::process_identity_for_pid(std::process::id())
                     .expect("current process"),
-                message: Address {
-                    aspect: Aspect::Field,
-                    topic: flow_ethos::Topic("message".into()),
-                    model: Model::Astra,
-                },
+                message: "message".fixture_faculty(),
             }
         }
     }
 
     /// Bind is taken from any caller and for any executable: the Message
-    /// Address binds a process whatever binary it runs. Only a process that
+    /// Faculty binds a process whatever binary it runs. Only a process that
     /// is not live is refused.
     #[test]
     fn bind_takes_any_live_process_whatever_its_executable() {
         let fixture = Fixture::new("/not/the/actual/executable".into());
         let binding = Bind_Data {
-            address: fixture.message.clone(),
+            faculty: fixture.message.clone(),
             process: fixture.peer.clone(),
         };
         assert!(matches!(
@@ -1119,10 +1116,7 @@ mod tests {
             Output::Bound(_)
         ));
         let binding = Bind_Data {
-            address: Address {
-                model: Model::Luna,
-                ..fixture.message.clone()
-            },
+            faculty: "otherMessage".fixture_faculty(),
             process: fixture.peer.clone(),
         };
         let mut forged = binding;
@@ -1143,25 +1137,22 @@ mod tests {
                 .into_owned(),
         );
         let binding = Bind_Data {
-            address: fixture.message.clone(),
+            faculty: fixture.message.clone(),
             process: fixture.peer.clone(),
         };
         let first = fixture.store.bind_metaflow(binding.clone(), None).unwrap();
         assert!(matches!(&first, Output::Bound(_)));
         assert_eq!(fixture.store.bind_metaflow(binding, None).unwrap(), first);
-        let target = Address {
-            model: Model::Sol,
-            ..fixture.message.clone()
-        };
+        let target = "lockTarget".fixture_faculty();
         fixture.store.seed_metaflow(Metaflow {
-            address: target.clone(),
+            faculty: target.clone(),
             state: MetaflowState::Asleep,
             past: flow_ethos::Past(vec![]),
             queue: flow_ethos::Queue(vec![]),
         });
         let request = Lock_Data {
-            first_address: fixture.message.clone(),
-            second_address: target.clone(),
+            first_faculty: fixture.message.clone(),
+            second_faculty: target.clone(),
         };
         let Output::Locked(lock) = fixture.store.lock_metaflow(request.clone(), 100).unwrap()
         else {
@@ -1237,7 +1228,7 @@ mod tests {
         // Queued with the Sender its Lock named.
         assert_eq!(
             fixture.store.metaflow(&target).unwrap().unwrap().queue.0[0].sent_by,
-            signal_flow::SentBy::Sender(lock.first_address.clone())
+            signal_flow::SentBy::Sender(lock.first_faculty.clone())
         );
         assert_eq!(
             fixture.store.metaflow(&target).unwrap().unwrap().queue.0[0].message,
@@ -1246,7 +1237,7 @@ mod tests {
         assert!(
             fixture
                 .store
-                .stored_metaflow_lock(&lock.second_address)
+                .stored_metaflow_lock(&lock.second_faculty)
                 .unwrap()
                 .is_none()
         );
@@ -1277,8 +1268,8 @@ mod tests {
                 .into_owned(),
         );
         let request = Lock_Data {
-            first_address: fixture.message.clone(),
-            second_address: fixture.message.clone(),
+            first_faculty: fixture.message.clone(),
+            second_faculty: fixture.message.clone(),
         };
         assert!(matches!(
             fixture.store.lock_metaflow(request.clone(), 10).unwrap(),
@@ -1288,7 +1279,7 @@ mod tests {
             .store
             .bind_metaflow(
                 Bind_Data {
-                    address: fixture.message.clone(),
+                    faculty: fixture.message.clone(),
                     process: fixture.peer.clone(),
                 },
                 None,

@@ -1,6 +1,6 @@
 //! Delivery and replacement of running seats.
 //!
-//! An address with no running seat is down. Queue processing and recovery
+//! An faculty with no running seat is down. Queue processing and recovery
 //! never start a seat there; a fresh start requires an explicit Start.
 //! Already admitted work is drained only onto a running seat. A resting
 //! Maintained seat continues to run; its replacement is confirmed before
@@ -14,7 +14,7 @@
 
 use crate::RunningNexus;
 use crate::assignment_authority::{
-    EffectAuthority, OrdersAssignmentEffects, StewardsAddressAuthority,
+    EffectAuthority, OrdersAssignmentEffects, StewardsFacultyAuthority,
 };
 use crate::claude::{LocatesClaudeTranscript, ReadsClaudeTurns};
 use crate::composition::{FreshSeat, JoinsPurpose};
@@ -34,7 +34,6 @@ use crate::request_waking::WakesSleepingPermaflow;
 use crate::restarting::ReadsRestartCustody;
 use crate::send_tool::{KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::NamesConfiguredModel;
-use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::context::JudgesThreshold;
 use crate::store::current_seat::RecordsCurrentSeats;
 use crate::store::delivery_record_key::KeysDeliveryRecord;
@@ -42,6 +41,7 @@ use crate::store::effort_configuration::ReadsEffort;
 use crate::store::events::RecordedHarnessEvent;
 use crate::store::events::RecordsHarnessEvents;
 use crate::store::events::{IdentifiesNativeStop, RecordedStop};
+use crate::store::faculty_hold::HoldsLaunchFaculty;
 use crate::store::force_assign::PlacesForcedSeats;
 use crate::store::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use crate::store::handover::HoldsHandovers;
@@ -63,7 +63,7 @@ use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use flow_ethos::Metaflow;
 use meta_signal_flow::Continuity;
 use signal_flow::{
-    Address, DeliveryId, FlowId, FlowNode, HarnessKind, HerdrRouteSelection, LaunchProfile,
+    DeliveryId, Faculty, FlowId, FlowNode, HarnessKind, HerdrRouteSelection, LaunchProfile,
     NativePrompt, Origin, Output, QueueEntry,
 };
 use std::collections::{HashMap, HashSet};
@@ -167,8 +167,8 @@ impl HoldsSoftForIdle for RunningNexus {
 /// drain; released under the dispatch gate once the queue is seen empty.
 #[derive(Clone, Debug, Default)]
 pub struct WakingMetaflows {
-    waking: Arc<Mutex<HashMap<Address, Arc<WakeOwner>>>>,
-    effects: Arc<Mutex<HashMap<Address, usize>>>,
+    waking: Arc<Mutex<HashMap<Faculty, Arc<WakeOwner>>>>,
+    effects: Arc<Mutex<HashMap<Faculty, usize>>>,
     released: Arc<Condvar>,
     manual_control: Arc<Mutex<()>>,
 }
@@ -194,7 +194,7 @@ impl ShowsWakeRevocation for WakeOwner {
 pub struct WakingLease {
     held: WakingMetaflows,
     wake_owner: Option<Arc<WakeOwner>>,
-    address: Address,
+    faculty: Faculty,
     /// The priority a Push delivers the queue at, in place of the
     /// priority its own requests carry.
     pushed: Option<signal_flow::Priority>,
@@ -220,13 +220,13 @@ impl PushesAtPriority for WakingLease {
 }
 
 pub(crate) trait IdentifiesWakingLease {
-    fn address(&self) -> &Address;
+    fn faculty(&self) -> &Faculty;
     fn owned_by(&self, holder: &WakingMetaflows) -> bool;
 }
 
 impl IdentifiesWakingLease for WakingLease {
-    fn address(&self) -> &Address {
-        &self.address
+    fn faculty(&self) -> &Faculty {
+        &self.faculty
     }
 
     fn owned_by(&self, holder: &WakingMetaflows) -> bool {
@@ -236,61 +236,61 @@ impl IdentifiesWakingLease for WakingLease {
 
 pub trait HoldsWakingMetaflows {
     /// Holds the metaflow for one effect; None when an effect already holds it.
-    fn hold(&self, address: &Address) -> Option<WakingLease>;
-    fn is_waking(&self, address: &Address) -> bool;
+    fn hold(&self, faculty: &Faculty) -> Option<WakingLease>;
+    fn is_waking(&self, faculty: &Faculty) -> bool;
 }
 
 impl HoldsWakingMetaflows for WakingMetaflows {
-    fn hold(&self, address: &Address) -> Option<WakingLease> {
+    fn hold(&self, faculty: &Faculty) -> Option<WakingLease> {
         let mut waking = self
             .waking
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if waking.get(address).is_some_and(|owner| !owner.revoked()) {
+        if waking.get(faculty).is_some_and(|owner| !owner.revoked()) {
             return None;
         }
         use crate::generated::overriding::SerializesPermaflowEffects;
         let owner = Arc::new(WakeOwner {
             authority: EffectAuthority::current(),
         });
-        waking.insert(address.clone(), Arc::clone(&owner));
-        let mut lease = self.effect(address.clone());
+        waking.insert(faculty.clone(), Arc::clone(&owner));
+        let mut lease = self.effect(faculty.clone());
         lease.wake_owner = Some(owner);
         Some(lease)
     }
 
-    fn is_waking(&self, address: &Address) -> bool {
+    fn is_waking(&self, faculty: &Faculty) -> bool {
         self.waking
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(address)
+            .get(faculty)
             .is_some_and(|owner| !owner.revoked())
     }
 }
 
-/// The manual control of permaflow holds and releases, held while an
-/// Address is moved.
+/// The manual control of permaflow holds and releases, held while a
+/// faculty takes another name.
 pub(crate) struct ManualControl<'a> {
     _guard: std::sync::MutexGuard<'a, ()>,
 }
 
-/// The effects of every Address, held so that none begins or ends.
-pub(crate) struct HeldEffects<'a>(std::sync::MutexGuard<'a, HashMap<Address, usize>>);
+/// The effects of every Faculty, held so that none begins or ends.
+pub(crate) struct HeldEffects<'a>(std::sync::MutexGuard<'a, HashMap<Faculty, usize>>);
 
 impl HeldEffects<'_> {
-    /// Whether an effect is under way at `address`.
-    pub(crate) fn at(&self, address: &Address) -> bool {
-        self.0.contains_key(address)
+    /// Whether an effect is under way at `faculty`.
+    pub(crate) fn at(&self, faculty: &Faculty) -> bool {
+        self.0.contains_key(faculty)
     }
 }
 
-/// What moving a permaflow to another Address asks of its effects: no hold
-/// or release meanwhile, and none under way at either Address.
+/// What a Rename asks of the effects (`renaming`): no hold or release
+/// meanwhile, and none under way at either name.
 pub(crate) trait FencesEffects {
     fn control_manually(&self) -> ManualControl<'_>;
     fn hold_effects(&self) -> HeldEffects<'_>;
-    /// Whether an effect is under way at `address`, read now.
-    fn effect_at(&self, address: &Address) -> bool;
+    /// Whether an effect is under way at `faculty`, read now.
+    fn effect_at(&self, faculty: &Faculty) -> bool;
 }
 
 impl FencesEffects for WakingMetaflows {
@@ -311,11 +311,11 @@ impl FencesEffects for WakingMetaflows {
         )
     }
 
-    fn effect_at(&self, address: &Address) -> bool {
+    fn effect_at(&self, faculty: &Faculty) -> bool {
         self.effects
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains_key(address)
+            .contains_key(faculty)
     }
 }
 
@@ -328,10 +328,10 @@ impl Drop for WakingLease {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if waking
-                .get(&self.address)
+                .get(&self.faculty)
                 .is_some_and(|current| Arc::ptr_eq(current, owner))
             {
-                waking.remove(&self.address);
+                waking.remove(&self.faculty);
             }
         }
         let mut effects = self
@@ -339,10 +339,10 @@ impl Drop for WakingLease {
             .effects
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(count) = effects.get_mut(&self.address) {
+        if let Some(count) = effects.get_mut(&self.faculty) {
             *count -= 1;
             if *count == 0 {
-                effects.remove(&self.address);
+                effects.remove(&self.faculty);
             }
         }
         self.held.released.notify_all();
@@ -350,16 +350,16 @@ impl Drop for WakingLease {
 }
 
 impl crate::generated::overriding::SerializesPermaflowEffects for WakingMetaflows {
-    fn effect<N: crate::generated::overriding::Addressed>(&self, input: N) -> WakingLease {
-        let address = input.address();
+    fn effect<N: crate::generated::overriding::NamesFaculty>(&self, input: N) -> WakingLease {
+        let faculty = input.faculty();
         let mut effects = self
             .effects
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *effects.entry(address.clone()).or_default() += 1;
+        *effects.entry(faculty.clone()).or_default() += 1;
         WakingLease {
             held: self.clone(),
-            address,
+            faculty,
             wake_owner: None,
             pushed: None,
         }
@@ -367,12 +367,12 @@ impl crate::generated::overriding::SerializesPermaflowEffects for WakingMetaflow
 }
 
 impl crate::generated::overriding::SerializesPermaflowHolds for RunningNexus {
-    fn establish_permaflow_hold<N: crate::generated::overriding::Addressed>(
+    fn establish_permaflow_hold<N: crate::generated::overriding::NamesFaculty>(
         &self,
         input: N,
     ) -> Result<bool, crate::store::StoreError> {
         use crate::generated::overriding::RemembersOverrides;
-        let address = input.address();
+        let faculty = input.faculty();
         let _control = self
             .waking
             .manual_control
@@ -389,10 +389,10 @@ impl crate::generated::overriding::SerializesPermaflowHolds for RunningNexus {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         // Materialize a declared, never-started permaflow for Inspect without
         // creating a harness or an owed successor.
-        self.store.prepare_declared_metaflow(&address)?;
-        let moved = !self.store.permaflow_held(address.clone())?;
+        self.store.prepare_declared_metaflow(&faculty)?;
+        let moved = !self.store.permaflow_held(faculty.clone())?;
         if self.perform(Operation::Record(Record_Data::PermaflowHeld(
-            address.clone(),
+            faculty.clone(),
         ))) != Outcome::Recorded
         {
             return Err(crate::store::StoreError::StateInvariant);
@@ -400,7 +400,7 @@ impl crate::generated::overriding::SerializesPermaflowHolds for RunningNexus {
         drop(turn);
         // New leases observe the durable hold before their first effect.
         // Existing leases finish before the acknowledgment leaves.
-        while effects.contains_key(&address) {
+        while effects.contains_key(&faculty) {
             effects = self
                 .waking
                 .released
@@ -413,7 +413,7 @@ impl crate::generated::overriding::SerializesPermaflowHolds for RunningNexus {
 pub(crate) trait ReleasesParkedLaunches {
     fn release_parked_launches(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
     ) -> Result<(), meta_signal_flow::Output>;
 }
@@ -421,7 +421,7 @@ pub(crate) trait ReleasesParkedLaunches {
 impl ReleasesParkedLaunches for RunningNexus {
     fn release_parked_launches(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
     ) -> Result<(), meta_signal_flow::Output> {
         use crate::store::overriding::DecidesParkedLaunches;
@@ -451,7 +451,7 @@ impl ReleasesParkedLaunches for RunningNexus {
                 choice.parked_launch_disposition == meta_signal_flow::ParkedLaunchDisposition::Start
             }) {
                 self.store
-                    .ordered_replacement(address)
+                    .ordered_replacement(faculty)
                     .map_err(store_refused)?
                     .filter(|order| {
                         order.ordered_launch().is_some_and(|launch| {
@@ -464,19 +464,19 @@ impl ReleasesParkedLaunches for RunningNexus {
                 None
             };
             self.store
-                .decide_launch_release(address, choice)
+                .decide_launch_release(faculty, choice)
                 .map_err(store_refused)?
                 .map_err(|ids| {
                     meta_signal_flow::Output::ParkedLaunchReleaseRejected(
                         meta_signal_flow::ParkedLaunchReleaseRejected_Data {
-                            address: address.clone(),
+                            faculty: faculty.clone(),
                             launch_request_id_vector: ids,
                         },
                     )
                 })?;
             captured
         };
-        self.resume_released_permaflow(address.clone(), captured.as_ref());
+        self.resume_released_permaflow(faculty.clone(), captured.as_ref());
         Ok(())
     }
 }
@@ -486,30 +486,30 @@ impl ReleasesParkedLaunches for RunningNexus {
 /// Awake is read for a decision, such a metaflow is recorded Asleep first
 /// and read as it.
 pub trait RestsEndedAwake {
-    /// Records the metaflow at `address` Asleep (`Record.Asleep`), its flow
+    /// Records the metaflow at `faculty` Asleep (`Record.Asleep`), its flow
     /// joining Past, when it is Awake as a flow whose row is Stopped,
     /// Retired or Exited, or as a process binding whose process no longer
-    /// runs, unless it holds an Address hold or a durable Restart record.
-    /// An Address held only through
+    /// runs, unless it holds a Faculty hold or a durable Restart record.
+    /// A Faculty held only through
     /// ended bindings, with nothing queued, is forgotten instead. True when
     /// either was done.
-    fn rest_ended_awake(&self, address: &Address) -> bool;
+    fn rest_ended_awake(&self, faculty: &Faculty) -> bool;
     /// The same for every metaflow, at the Nexus's start.
     fn rest_every_ended_awake(&self);
 }
 
 impl RestsEndedAwake for RunningNexus {
-    fn rest_ended_awake(&self, address: &Address) -> bool {
+    fn rest_ended_awake(&self, faculty: &Faculty) -> bool {
         use crate::store::down::RecordsDown;
-        if !matches!(self.store.down(address), Ok(None)) {
+        if !matches!(self.store.down(faculty), Ok(None)) {
             return false;
         }
         use crate::store::restart::RecordsRestarts;
 
-        let Ok(Some(metaflow)) = self.store.metaflow(address) else {
+        let Ok(Some(metaflow)) = self.store.metaflow(faculty) else {
             return false;
         };
-        if self.refreshing.is_waking(address) {
+        if self.refreshing.is_waking(faculty) {
             return false;
         }
         let (flow_id, asleep) = match metaflow.state {
@@ -535,18 +535,18 @@ impl RestsEndedAwake for RunningNexus {
         let restart_down = match self.store.restart_record(&flow_id.0) {
             Ok(None) => false,
             Ok(Some(record))
-                if !self.restarting.is_waking(address) && self.restart_custody_clear(&record) =>
+                if !self.restarting.is_waking(faculty) && self.restart_custody_clear(&record) =>
             {
                 true
             }
             _ => return false,
         };
-        if !(ended || restart_down) || !matches!(self.store.address_hold(&flow_id.0), Ok(None)) {
+        if !(ended || restart_down) || !matches!(self.store.faculty_hold(&flow_id.0), Ok(None)) {
             return false;
         }
         if restart_down {
             use crate::store::logical_delivery::RecordsQueueWrites;
-            if !matches!(self.store.reject_down_queue(address, &flow_id.0), Ok(true)) {
+            if !matches!(self.store.reject_down_queue(faculty, &flow_id.0), Ok(true)) {
                 return false;
             }
         }
@@ -555,7 +555,7 @@ impl RestsEndedAwake for RunningNexus {
         }
         match self.perform(Operation::Record(Record_Data::Asleep(
             Record_Data_Asleep_Data {
-                address: address.clone(),
+                faculty: faculty.clone(),
                 flow_id: flow_id.clone(),
             },
         ))) {
@@ -575,7 +575,7 @@ impl RestsEndedAwake for RunningNexus {
             return;
         };
         for metaflow in metaflows {
-            self.rest_ended_awake(&metaflow.address);
+            self.rest_ended_awake(&metaflow.faculty);
         }
     }
 }
@@ -648,18 +648,18 @@ pub enum AtStop {
     /// pane.
     Idle,
     /// A OneShot seat finished its due work: its harness was closed
-    /// and its flow recorded Stopped, its metaflow Asleep with its Address
+    /// and its flow recorded Stopped, its metaflow Asleep with its Faculty
     /// and the flow's transcript kept.
-    Slept(Address),
+    Slept(Faculty),
     /// The seat rested with work queued: the oldest request was typed in.
     Drained(QueueEntry),
     /// A confirmed replacement has begun receiving and reaped its predecessor.
-    Refreshed(Address),
+    Refreshed(Faculty),
     /// A restart ordered while the seat worked was carried out at this
     /// idle event: its harness closed, its own session resumed and bound.
-    Restarted(Address),
+    Restarted(Faculty),
     /// The seat was due a refresh and its successor started and is
-    /// confirmed: the Address receives as the successor now, and the
+    /// confirmed: the Faculty receives as the successor now, and the
     /// predecessor's reap is owed, settled on the events that follow.
     ReapPending(Box<signal_flow::ReapPending>),
     /// The seat stays as it is, for the reason named.
@@ -674,7 +674,7 @@ pub enum KeptAtStop {
     StoreUnreadable,
     /// No metaflow is Awake as this flow.
     NotAwake,
-    /// The flow's launch is not confirmed: it only holds its Address.
+    /// The flow's launch is not confirmed: it only holds its Faculty.
     Unconfirmed,
     /// A previously parked launch has no explicit Start decision.
     AwaitingLaunchDisposition,
@@ -702,6 +702,12 @@ pub enum KeptAtStop {
     /// The successor's launch or its replacement was refused; the
     /// predecessor stays Awake, and its next rest tries again.
     RefreshLaunchRefused(Box<Output>),
+    /// The successor's earlier launch, named, was refused, and its custody
+    /// is not proven clear: its pane or its harness may still stand.
+    /// Nothing is launched until it is; its stored refusal answered its own
+    /// request and is not this one's. The predecessor stays Awake, and its
+    /// next rest tries again.
+    RefreshLaunchUnsettled(signal_flow::LaunchRequestId),
     /// A OneShot seat with nothing queued could not be closed: the close
     /// or its Stopped record was refused; it stays Awake.
     SleepRefused(Box<Outcome>),
@@ -720,7 +726,9 @@ impl JudgesSuccessorRefusal for KeptAtStop {
     fn successor_refused(&self) -> bool {
         matches!(
             self,
-            Self::RefreshUnplaceable | Self::RefreshLaunchRefused(_)
+            Self::RefreshUnplaceable
+                | Self::RefreshLaunchRefused(_)
+                | Self::RefreshLaunchUnsettled(_)
         )
     }
 }
@@ -776,14 +784,14 @@ pub trait SleepsAndWakesSeats {
     fn settle_native_rest(&self, flow_id: &str, session: &str) -> AtStop;
     fn settle_rest(&self, flow_id: &str, session: &str, live_idle_edge: bool) -> AtStop;
     /// After an admission reply or a delivery resolution, drains already
-    /// admitted work if the address has a running seat. Never starts one.
-    fn wake_due(&self, address: Address);
+    /// admitted work if the faculty has a running seat. Never starts one.
+    fn wake_due(&self, faculty: Faculty);
     /// Hands queued work to a running seat once its native rest is known.
     /// Takes the dispatch gate, so the caller holds none.
-    fn drain_awake(&self, address: &Address);
-    /// Hands over newly due work and releases the Address lease under the
+    fn drain_awake(&self, faculty: &Faculty);
+    /// Hands over newly due work and releases the Faculty lease under the
     /// gate when no more work is due.
-    fn drain_due_held(&self, address: &Address, lease: WakingLease);
+    fn drain_due_held(&self, faculty: &Faculty, lease: WakingLease);
     /// On Nexus startup, reconciles recorded effects and resumes work on
     /// running seats. No down seat is started.
     fn recover_wakes(&self);
@@ -793,13 +801,13 @@ pub trait SleepsAndWakesSeats {
 /// no launch effect.
 pub trait PerformsWakeAndDrain {
     /// Refuses the retired internal Wake opcode without any effect.
-    fn wake(&self, address: Address) -> Outcome;
+    fn wake(&self, faculty: Faculty) -> Outcome;
     /// Performed under the dispatch gate.
-    fn drain(&self, address: Address) -> Outcome;
+    fn drain(&self, faculty: Faculty) -> Outcome;
     /// Hands over as many queued requests as can be handed now, oldest
     /// first. It stops at any refusal; the work it did not hand over stays
     /// queued. The caller holds the dispatch gate.
-    fn drain_all(&self, address: Address) -> Outcome;
+    fn drain_all(&self, faculty: Faculty) -> Outcome;
 }
 
 /// Delivery and replacement steps for an existing seat.
@@ -830,10 +838,10 @@ pub(crate) trait WakesInParts {
     /// exact attempt can be reconciled. A Replace whose launch was never
     /// recorded had started nothing, and is forgotten.
     fn take_up_owed(&self, intent: SuccessorIntent) -> AtStop;
-    /// Settles the successor owed at `address` by its Replace's answer: a
+    /// Settles the successor owed at `faculty` by its Replace's answer: a
     /// launch with unresolved native custody stays owed under the same
     /// request, including when the response was a refusal.
-    fn settle_owed(&self, address: &Address, response: &Output);
+    fn settle_owed(&self, faculty: &Faculty, response: &Output);
     /// The launch profile of the successor the metaflow's flow is owed: its
     /// declaration, else what the flow's own launch named. None when
     /// nothing names one or no model is configured for it.
@@ -873,10 +881,11 @@ pub(crate) enum SimplifiedAnswer {
     /// The answer to `input` was queued to `recipient`, its binding complete.
     Queued {
         input: DeliveryId,
-        recipient: Address,
+        recipient: Faculty,
     },
-    /// The caller-only origin pulls this answer; there is no seat to wake.
-    Kept { input: DeliveryId },
+    /// The input's sender holds no seat here: no answer reaches it, and
+    /// there is no seat to wake.
+    Unreachable { input: DeliveryId },
     /// The bound input is not yet Delivered.
     InputUnreceived { input: DeliveryId },
     /// The bound input is Delivered, and the turn it opened shows no ended
@@ -946,8 +955,8 @@ impl QueuesSimplifiedAnswers for RunningNexus {
                 self.defer_wake(recipient.clone());
                 SimplifiedAnswer::Queued { input, recipient }
             }
-            Ok(Some(crate::store::logical_delivery::SimplifiedReplyDestination::Kept)) => {
-                SimplifiedAnswer::Kept { input }
+            Ok(Some(crate::store::logical_delivery::SimplifiedReplyDestination::Unreachable)) => {
+                SimplifiedAnswer::Unreachable { input }
             }
             Ok(None) => SimplifiedAnswer::Undelivered { input },
             Err(_) => SimplifiedAnswer::StoreRefused,
@@ -1065,7 +1074,7 @@ impl ClassifiesSuccessorCause for SuccessionCause {
 pub(crate) trait PermitsAutomaticSuccessors {
     fn automatic_successor_allowed(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<bool, crate::store::StoreError>;
     /// Retire an ineligible intent only before its attempt's possible native
     /// effect. An issued attempt keeps its exact ID for explicit observation.
@@ -1077,7 +1086,7 @@ pub(crate) trait PermitsAutomaticSuccessors {
     /// proposed launch. A rejection is not proof of native teardown.
     fn unresolved_successor(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         launch_request_id: &signal_flow::LaunchRequestId,
     ) -> Result<bool, crate::store::StoreError>;
 }
@@ -1100,7 +1109,7 @@ trait ReadsSuccessorCustody {
 
     fn reconcile_historical_wake(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<bool, crate::store::StoreError>;
 }
 
@@ -1131,7 +1140,7 @@ impl ReadsSuccessorCustody for RunningNexus {
         if let Some(attempt) = &attempt {
             let predecessor = attempt.launch_profile.flow_id_option.as_ref();
             if attempt.launch_request_id != intent.launch_request_id
-                || attempt.launch_profile.address != intent.address
+                || attempt.launch_profile.faculty != intent.faculty
                 || !(predecessor.is_some_and(|id| id.0 == intent.predecessor.0)
                     || (predecessor.is_none() && intent.succession_cause == SuccessionCause::Exit))
                 || attempt
@@ -1149,12 +1158,15 @@ impl ReadsSuccessorCustody for RunningNexus {
         &self,
         request: &signal_flow::LaunchRequestId,
     ) -> Result<bool, crate::store::StoreError> {
+        use crate::store::down::ReadsRefusedClaudePanes;
         use crate::store::launch_cleanup::KeepsLaunchCleanups;
         use crate::store::launch_no_pane::KeepsLaunchNoPane;
         use crate::store::native_absence::KeepsNativeAbsence;
         use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
         // The refusal belongs to the launch request, not its native
         // resources; a terminal result without exact teardown is not Down.
+        // A refused Claude launch's orphaned pane counts only with its
+        // reservation returned, which waits for its harness to be shown gone.
         match self.store.launch_outcome(&request.0)? {
             Some(
                 LaunchOutcome::Started(_)
@@ -1169,34 +1181,35 @@ impl ReadsSuccessorCustody for RunningNexus {
             ) => Ok(self.store.reservation_clear(request)?
                 && (self.store.completed_opened_cleanup(&request.0)?
                     || self.store.completed_native_absence(request)?
-                    || self.store.completed_launch_no_pane(request)?)),
+                    || self.store.completed_launch_no_pane(request)?
+                    || self.store.completed_orphaned_claude_pane(request)?)),
             _ => Ok(false),
         }
     }
 
     fn reconcile_historical_wake(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<bool, crate::store::StoreError> {
-        let Some(claim) = self.store.fresh_cohort(address)? else {
+        let Some(claim) = self.store.fresh_cohort(faculty)? else {
             return Ok(false);
         };
         let Some(_launch_effect) = self.launch_calls.try_effect(&claim.launch_request_id.0) else {
             return Ok(true);
         };
         self.store.reconcile_fresh(&claim)?;
-        Ok(self.store.fresh_cohort(address)?.is_some())
+        Ok(self.store.fresh_cohort(faculty)?.is_some())
     }
 }
 
 impl PermitsAutomaticSuccessors for RunningNexus {
     fn automatic_successor_allowed(
         &self,
-        address: &Address,
+        faculty: &Faculty,
     ) -> Result<bool, crate::store::StoreError> {
         Ok(self
             .store
-            .metaflow_declaration(address)?
+            .metaflow_declaration(faculty)?
             .is_some_and(|declaration| {
                 declaration.continuity == Continuity::Maintained
                     && declaration.refresh_mode == meta_signal_flow::RefreshMode::Automatic
@@ -1207,7 +1220,7 @@ impl PermitsAutomaticSuccessors for RunningNexus {
         intent: &SuccessorIntent,
     ) -> Result<(), crate::store::StoreError> {
         use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
-        if self.store.successor_intent(&intent.address)?.as_ref() != Some(intent) {
+        if self.store.successor_intent(&intent.faculty)?.as_ref() != Some(intent) {
             return Ok(());
         }
         if self
@@ -1220,7 +1233,7 @@ impl PermitsAutomaticSuccessors for RunningNexus {
             return Ok(());
         }
         if intent.succession_cause == SuccessionCause::Exit
-            && self.reconcile_historical_wake(&intent.address)?
+            && self.reconcile_historical_wake(&intent.faculty)?
         {
             return Ok(());
         }
@@ -1253,15 +1266,15 @@ impl PermitsAutomaticSuccessors for RunningNexus {
 
     fn unresolved_successor(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         launch_request_id: &signal_flow::LaunchRequestId,
     ) -> Result<bool, crate::store::StoreError> {
-        let Some(intent) = self.store.successor_intent(address)? else {
+        let Some(intent) = self.store.successor_intent(faculty)? else {
             return Ok(false);
         };
         use crate::store::down::RecordsDown;
         if self.store.successor_queue_fenced(&intent)?
-            && !self.store.implicit_down_start(address, launch_request_id)?
+            && !self.store.implicit_down_start(faculty, launch_request_id)?
         {
             return Ok(true);
         }
@@ -1289,30 +1302,95 @@ impl PermitsAutomaticSuccessors for RunningNexus {
     }
 }
 
+/// What became of a successor owed under a request that holds a stored
+/// launch refusal. That refusal answered its own request; it is never the
+/// answer to a new Refresh, nor to the successor's take-up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RefusedSuccessor {
+    /// The request holds no launch refusal.
+    NotRefused,
+    /// The refused launch's custody is proven clear: the successor is no
+    /// longer owed under it.
+    Retired,
+    /// The refused launch's custody is not proven clear: the successor stays
+    /// owed under the same request, and nothing is launched for it.
+    Unsettled,
+}
+
+pub(crate) trait RetiresRefusedSuccessors {
+    /// Whether the request holds a stored launch refusal.
+    fn launch_refused(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, crate::store::StoreError>;
+    /// Retires the intent when its request holds a launch refusal whose
+    /// custody is proven clear. The caller holds the dispatch turn.
+    fn retire_refused_successor(
+        &self,
+        intent: &SuccessorIntent,
+    ) -> Result<RefusedSuccessor, crate::store::StoreError>;
+}
+
+impl RetiresRefusedSuccessors for RunningNexus {
+    fn launch_refused(
+        &self,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, crate::store::StoreError> {
+        use crate::store::{LaunchOutcome, RecordsLaunchOutcome};
+        Ok(matches!(
+            self.store.launch_outcome(&request.0)?,
+            Some(
+                LaunchOutcome::StartRejected(_)
+                    | LaunchOutcome::ReplaceRejected(signal_flow::ReplaceRejection::LaunchRefused(
+                        _
+                    ))
+            )
+        ))
+    }
+
+    fn retire_refused_successor(
+        &self,
+        intent: &SuccessorIntent,
+    ) -> Result<RefusedSuccessor, crate::store::StoreError> {
+        if !self.launch_refused(&intent.launch_request_id)? {
+            return Ok(RefusedSuccessor::NotRefused);
+        }
+        self.forget_pre_native_successor(intent)?;
+        if self.store.successor_intent(&intent.faculty)?.as_ref() != Some(intent) {
+            return Ok(RefusedSuccessor::Retired);
+        }
+        eprintln!(
+            "flow-nexus: the successor owed at {:?} after {} stays owed under {}: that launch was refused earlier and its custody is not proven clear (its pane or harness may stand); nothing is launched, and this is not a new Herdr refusal",
+            intent.faculty, intent.predecessor.0, intent.launch_request_id.0
+        );
+        Ok(RefusedSuccessor::Unsettled)
+    }
+}
+
 pub(crate) trait ReadsRestedRefresh {
-    fn refresh_standing(&self, flow_id: &str, address: &Address, warned: bool) -> Option<bool>;
-    fn settlement_due_on_route(&self, flow_id: &str, address: &Address) -> bool;
+    fn refresh_standing(&self, flow_id: &str, faculty: &Faculty, warned: bool) -> Option<bool>;
+    fn settlement_due_on_route(&self, flow_id: &str, faculty: &Faculty) -> bool;
 }
 impl ReadsRestedRefresh for RunningNexus {
-    fn settlement_due_on_route(&self, flow_id: &str, address: &Address) -> bool {
+    fn settlement_due_on_route(&self, flow_id: &str, faculty: &Faculty) -> bool {
         use crate::store::handover_reminders::SchedulesHandoverReminders;
         if !self.rests_for_closing(flow_id) {
             return false;
         }
-        if matches!(self.store.continuity(address), Ok(Continuity::OneShot)) {
+        if matches!(self.store.continuity(faculty), Ok(Continuity::OneShot)) {
             return true;
         }
-        if matches!(self.store.ordered_replacement(address),Ok(Some(order)) if order.predecessor.0==flow_id)
+        if matches!(self.store.ordered_replacement(faculty),Ok(Some(order)) if order.predecessor.0==flow_id)
         {
             return true;
         }
-        let Ok(warned) = self.store.warned(address, flow_id) else {
+        let Ok(warned) = self.store.warned(faculty, flow_id) else {
             return false;
         };
-        self.refresh_standing(flow_id, address, warned)
+        self.refresh_standing(flow_id, faculty, warned)
             .unwrap_or(false)
     }
-    fn refresh_standing(&self, flow_id: &str, address: &Address, warned: bool) -> Option<bool> {
+    fn refresh_standing(&self, flow_id: &str, faculty: &Faculty, warned: bool) -> Option<bool> {
         use crate::store::context::NamesFlowModel;
         use crate::store::context_warnings::ReadsContextWarningConfiguration;
         let warning_policy_configured = match self.store.flow_model(flow_id) {
@@ -1323,7 +1401,7 @@ impl ReadsRestedRefresh for RunningNexus {
             Ok(None) => false,
             Err(_) => return None,
         };
-        let refresh_due = if !self.automatic_successor_allowed(address).ok()? {
+        let refresh_due = if !self.automatic_successor_allowed(faculty).ok()? {
             false
         } else {
             match self.store.threshold_standing(flow_id) {
@@ -1332,12 +1410,12 @@ impl ReadsRestedRefresh for RunningNexus {
                     use crate::protecting::ProtectsFlows;
                     let warned = !warning_policy_configured
                         && (warned
-                            || match self.store.handover_green(address, flow_id, refresh) {
+                            || match self.store.handover_green(faculty, flow_id, refresh) {
                                 Ok(green) => green,
                                 Err(_) => return None,
                             });
                     warned
-                        && match self.store.protected_address(flow_id) {
+                        && match self.store.protected_faculty(flow_id) {
                             Ok(protected) => protected.is_none(),
                             Err(_) => return None,
                         }
@@ -1372,15 +1450,15 @@ impl SleepsAndWakesSeats for RunningNexus {
                 // The native rest was observed; any refresh, restart, or
                 // OneShot close it could cause is a new effect here.
                 match self
-                    .observes_foreign_flow(&metaflow.address, &flow_ethos::FlowId(flow_id.into()))
+                    .observes_foreign_flow(&metaflow.faculty, &flow_ethos::FlowId(flow_id.into()))
                 {
                     Ok(false) => {}
                     Ok(true) => return AtStop::Kept(KeptAtStop::NotAwake),
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 }
-                let effect = self.waking.effect(metaflow.address.clone());
-                if !matches!(self.store.down(&metaflow.address), Ok(None))
-                    || self.permaflow_held(metaflow.address)
+                let effect = self.waking.effect(metaflow.faculty.clone());
+                if !matches!(self.store.down(&metaflow.faculty), Ok(None))
+                    || self.permaflow_held(metaflow.faculty)
                 {
                     return AtStop::Idle;
                 }
@@ -1390,7 +1468,7 @@ impl SleepsAndWakesSeats for RunningNexus {
             Err(_) => return AtStop::Idle,
         };
 
-        // A restart holds the Address: no drain, sleep or refresh of it.
+        // A restart holds the Faculty: no drain, sleep or refresh of it.
         if !matches!(
             crate::store::restart::RecordsRestarts::restart_record(&*self.store, flow_id),
             Ok(None)
@@ -1418,10 +1496,10 @@ impl SleepsAndWakesSeats for RunningNexus {
                 eprintln!("flow-nexus: flow {flow_id} kept at its Stop: {reason:?}");
             }
             // Work admitted before replacement goes to the running successor.
-            AtStop::Refreshed(address) => {
+            AtStop::Refreshed(faculty) => {
                 eprintln!("flow-nexus: flow {flow_id} refreshed at its rest");
                 self.refresh_refusals.clear(flow_id);
-                self.wake_due(address.clone());
+                self.wake_due(faculty.clone());
             }
             AtStop::Slept(_) => {
                 eprintln!("flow-nexus: flow {flow_id} slept at its rest");
@@ -1438,7 +1516,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                     pending.launched.flow_id.0, pending.reap_standing
                 );
                 self.refresh_refusals.clear(flow_id);
-                self.wake_due(pending.address.clone());
+                self.wake_due(pending.faculty.clone());
             }
             AtStop::Idle | AtStop::Drained(_) => {}
         }
@@ -1447,10 +1525,10 @@ impl SleepsAndWakesSeats for RunningNexus {
         at_stop
     }
 
-    fn drain_awake(&self, address: &Address) {
+    fn drain_awake(&self, faculty: &Faculty) {
         use crate::generated::overriding::SerializesPermaflowEffects;
-        let _effect = self.waking.effect(address.clone());
-        if self.permaflow_held(address.clone()) {
+        let _effect = self.waking.effect(faculty.clone());
+        if self.permaflow_held(faculty.clone()) {
             return;
         }
 
@@ -1467,7 +1545,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                 if EffectAuthority::revoked() {
                     return;
                 }
-                let Ok(Some(metaflow)) = self.store.metaflow(address) else {
+                let Ok(Some(metaflow)) = self.store.metaflow(faculty) else {
                     return;
                 };
                 let flow_ethos::State::Awake(id) = metaflow.state else {
@@ -1477,7 +1555,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                     || metaflow.queue.0.first().is_some_and(|entry| {
                         self.store.pane_input_waits_for_reply(&entry.request_id)
                     })
-                    || !matches!(self.store.address_hold(&id.0), Ok(None))
+                    || !matches!(self.store.faculty_hold(&id.0), Ok(None))
                     || !matches!(
                         crate::store::restart::RecordsRestarts::restart_record(&*self.store, &id.0),
                         Ok(None)
@@ -1485,20 +1563,20 @@ impl SleepsAndWakesSeats for RunningNexus {
                 {
                     return;
                 }
-                let Some(lease) = self.waking.hold(address) else {
+                let Some(lease) = self.waking.hold(faculty) else {
                     return;
                 };
                 lease
             };
-        self.drain_due_held(address, lease);
+        self.drain_due_held(faculty, lease);
         self.wake_deferred();
     }
 
-    fn wake_due(&self, address: Address) {
-        self.drain_awake(&address);
+    fn wake_due(&self, faculty: Faculty) {
+        self.drain_awake(&faculty);
     }
 
-    fn drain_due_held(&self, address: &Address, lease: WakingLease) {
+    fn drain_due_held(&self, faculty: &Faculty, lease: WakingLease) {
         loop {
             let _turn = self
                 .dispatch_gate
@@ -1509,7 +1587,7 @@ impl SleepsAndWakesSeats for RunningNexus {
             if EffectAuthority::revoked() {
                 return;
             }
-            let due = match self.store.metaflow(address) {
+            let due = match self.store.metaflow(faculty) {
                 Ok(Some(Metaflow {
                     state: flow_ethos::State::Awake(flow_id),
                     queue,
@@ -1522,7 +1600,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                 return;
             }
             drop(_turn);
-            match self.drain_held(address.clone(), &lease) {
+            match self.drain_held(faculty.clone(), &lease) {
                 Outcome::Drained(typed) if typed.is_empty() => {
                     drop(lease);
                     return;
@@ -1567,7 +1645,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                 .filter(|metaflow| {
                     !metaflow.queue.0.is_empty()
                         || matches!(
-                            self.store.continuity(&metaflow.address),
+                            self.store.continuity(&metaflow.faculty),
                             Ok(Continuity::OneShot)
                         )
                 })
@@ -1576,7 +1654,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                     _ => None,
                 })
                 .filter(|flow_id| {
-                    matches!(self.store.address_hold(&flow_id.0), Ok(None))
+                    matches!(self.store.faculty_hold(&flow_id.0), Ok(None))
                         && self.rests_now(&flow_id.0)
                 })
                 .collect::<Vec<_>>()
@@ -1586,7 +1664,7 @@ impl SleepsAndWakesSeats for RunningNexus {
         }
         {
             use crate::generated::overriding::{ParksHeldLaunches, ResumesHeldLaunches};
-            let addresses = self
+            let faculties = self
                 .store
                 .held_launches()
                 .unwrap_or_default()
@@ -1597,10 +1675,10 @@ impl SleepsAndWakesSeats for RunningNexus {
                         .ok()
                         .flatten()
                 })
-                .map(|attempt| attempt.launch_profile.address)
+                .map(|attempt| attempt.launch_profile.faculty)
                 .collect::<HashSet<_>>();
-            for address in addresses {
-                self.resume_held_launches(address);
+            for faculty in faculties {
+                self.resume_held_launches(faculty);
             }
         }
         // A restart an earlier Nexus left is taken up first, so a seat it
@@ -1611,7 +1689,7 @@ impl SleepsAndWakesSeats for RunningNexus {
         // settlement. A pane still there is the reap worker's.
         crate::reaping::TakesUpObligations::recover_obligations(self);
         // What an earlier Nexus left queued for an Awake seat is handed
-        // over now, each address's whole queue as one payload.
+        // over now, each faculty's whole queue as one payload.
         let awake = {
             let _turn = self
                 .dispatch_gate
@@ -1625,11 +1703,11 @@ impl SleepsAndWakesSeats for RunningNexus {
                     !metaflow.queue.0.is_empty()
                         && matches!(metaflow.state, flow_ethos::State::Awake(_))
                 })
-                .map(|metaflow| metaflow.address)
+                .map(|metaflow| metaflow.faculty)
                 .collect::<Vec<_>>()
         };
-        for address in awake {
-            self.drain_awake(&address);
+        for faculty in awake {
+            self.drain_awake(&faculty);
         }
         // A successor an earlier Nexus owed and did not see confirmed is
         // taken up again while its predecessor is still the flow the
@@ -1637,7 +1715,7 @@ impl SleepsAndWakesSeats for RunningNexus {
         // refreshed at its rest, under the same launch request. A Refresh
         // ordered from outside, or a Replace, has its successor started
         // whatever the predecessor's context. An intent another flow took
-        // the Address for is forgotten, unless that flow's own launch is
+        // the Faculty for is forgotten, unless that flow's own launch is
         // still unconfirmed. An Asleep metaflow owes no new Start.
         let (refreshes, owed) = {
             let _turn = self
@@ -1649,8 +1727,8 @@ impl SleepsAndWakesSeats for RunningNexus {
             for intent in self.store.successor_intents().unwrap_or_default() {
                 // An in-process successor is not historical, even before it
                 // has a native intent. Its owner settles this exact queue.
-                if self.refreshing.is_waking(&intent.address)
-                    || self.waking.is_waking(&intent.address)
+                if self.refreshing.is_waking(&intent.faculty)
+                    || self.waking.is_waking(&intent.faculty)
                 {
                     continue;
                 }
@@ -1662,7 +1740,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                     let _ = self.forget_pre_native_successor(&intent);
                     continue;
                 }
-                match self.store.metaflow(&intent.address) {
+                match self.store.metaflow(&intent.faculty) {
                     Ok(Some(metaflow)) => match metaflow.state {
                         flow_ethos::State::Awake(current) if current.0 == intent.predecessor.0 => {
                             match intent.succession_cause {
@@ -1671,7 +1749,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                                 // its rest, as a plain one is.
                                 SuccessionCause::Refresh
                                 | SuccessionCause::EmergencyRefreshWithoutHandover(_) => {
-                                    match self.automatic_successor_allowed(&intent.address) {
+                                    match self.automatic_successor_allowed(&intent.faculty) {
                                         Ok(true) => refreshes.push(current),
                                         Ok(false) => {
                                             let _ = self.forget_pre_native_successor(&intent);
@@ -1686,7 +1764,7 @@ impl SleepsAndWakesSeats for RunningNexus {
                             }
                         }
                         flow_ethos::State::Awake(current) => {
-                            if matches!(self.store.address_hold(&current.0), Ok(None)) {
+                            if matches!(self.store.faculty_hold(&current.0), Ok(None)) {
                                 let _ = self.forget_pre_native_successor(&intent);
                             }
                         }
@@ -1720,19 +1798,19 @@ impl SleepsAndWakesSeats for RunningNexus {
         for intent in owed {
             let predecessor = intent.predecessor.0.clone();
             match self.take_up_owed(intent) {
-                AtStop::Refreshed(address) => {
+                AtStop::Refreshed(faculty) => {
                     eprintln!(
                         "flow-nexus: flow {predecessor} replaced by the successor it was owed"
                     );
                     // What queued meanwhile is handed to the successor.
-                    self.wake_due(address);
+                    self.wake_due(faculty);
                 }
                 AtStop::ReapPending(pending) => {
                     eprintln!(
                         "flow-nexus: flow {predecessor} replaced by the successor it was owed; its reap is {:?}",
                         pending.reap_standing
                     );
-                    self.wake_due(pending.address.clone());
+                    self.wake_due(pending.faculty.clone());
                 }
                 kept => {
                     eprintln!(
@@ -1753,13 +1831,13 @@ pub trait RefreshesMetaflows {
     /// flow is only reaped after Replace confirms its successor. The queue
     /// belongs to that successor once the hold is released.
     ///
-    /// A caller that is a flow of the Address refreshes only itself: while
-    /// the Address is no longer Awake as that flow, the refresh is refused
-    /// CallerNotCurrent, naming it and the flow the Address is Awake as.
-    /// Any other caller refreshes the flow the Address is Awake as. Every
+    /// A caller that is a flow of the Faculty refreshes only itself: while
+    /// the Faculty is no longer Awake as that flow, the refresh is refused
+    /// CallerNotCurrent, naming it and the flow the Faculty is Awake as.
+    /// Any other caller refreshes the flow the Faculty is Awake as. Every
     /// refresh is logged with its caller.
-    fn refresh(&self, address: &Address, caller: &RefreshCaller) -> Output;
-    /// A Replace, as a Launch addressed to an Awake metaflow names one: a
+    fn refresh(&self, faculty: &Faculty, caller: &RefreshCaller) -> Output;
+    /// A Replace, as a Launch to the faculty of an Awake metaflow names one: a
     /// refresh whose successor is the profile's. Under the metaflow's lock
     /// the successor is started and confirmed, then the flow it replaces is
     /// reaped, given no turn; once the lock is released the queue is handed
@@ -1769,7 +1847,7 @@ pub trait RefreshesMetaflows {
 }
 
 impl RefreshesMetaflows for RunningNexus {
-    fn refresh(&self, address: &Address, caller: &RefreshCaller) -> Output {
+    fn refresh(&self, faculty: &Faculty, caller: &RefreshCaller) -> Output {
         use crate::store::down::RecordsDown;
         use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
         use signal_flow::{CallerNotCurrent_Data, RefreshRejection, Refusal, Unknown_Data};
@@ -1777,26 +1855,26 @@ impl RefreshesMetaflows for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _authority = self.store.effect_epochs.enter(address);
+        let _authority = self.store.effect_epochs.enter(faculty);
         use crate::registering::ObservesForeignRegistration;
-        match self.observes_foreign_registration(address) {
+        match self.observes_foreign_registration(faculty) {
             Ok(false) => {}
             Ok(true) => return Output::RefreshRejected(RefreshRejection::NotAwake),
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
         }
-        match self.store.down(address) {
+        match self.store.down(faculty) {
             Ok(None) => {}
             Ok(Some(_)) => return Output::RefreshRejected(RefreshRejection::NotAwake),
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
         }
         eprintln!(
-            "flow-nexus: Refresh of {address:?} called by {caller:?}",
-            address = address
+            "flow-nexus: Refresh of {faculty:?} called by {caller:?}",
+            faculty = faculty
         );
-        // A flow of the Address refreshes only itself: a flow its Address
-        // no longer runs as is refused, whatever else holds the Address.
-        if let RefreshCaller::AddressFlow(own) = caller {
-            let current = match self.store.metaflow(address) {
+        // A flow of the Faculty refreshes only itself: a flow its Faculty
+        // no longer runs as is refused, whatever else holds the Faculty.
+        if let RefreshCaller::FacultyFlow(own) = caller {
+            let current = match self.store.metaflow(faculty) {
                 Ok(Some(Metaflow {
                     state: flow_ethos::State::Awake(current),
                     ..
@@ -1813,11 +1891,11 @@ impl RefreshesMetaflows for RunningNexus {
                 ));
             }
         }
-        let Some(lock) = self.waking.hold(address) else {
+        let Some(lock) = self.waking.hold(faculty) else {
             return Output::RefreshRejected(RefreshRejection::Locked);
         };
-        self.rest_ended_awake(address);
-        let metaflow = match self.store.metaflow(address) {
+        self.rest_ended_awake(faculty);
+        let metaflow = match self.store.metaflow(faculty) {
             Ok(Some(
                 metaflow @ Metaflow {
                     state: flow_ethos::State::Awake(_),
@@ -1826,17 +1904,17 @@ impl RefreshesMetaflows for RunningNexus {
             )) => metaflow,
             Ok(Some(_)) => return Output::RefreshRejected(RefreshRejection::NotAwake),
             Ok(None) => {
-                return match self.store.metaflow_declaration(address) {
+                return match self.store.metaflow_declaration(faculty) {
                     Ok(Some(_)) => Output::RefreshRejected(RefreshRejection::NotAwake),
                     Ok(None) => {
-                        Output::Refused(Refusal::Unknown(Unknown_Data::Address(address.clone())))
+                        Output::Refused(Refusal::Unknown(Unknown_Data::Faculty(faculty.clone())))
                     }
                     Err(error) => Output::Refused(Refusal::Store(error.to_string())),
                 };
             }
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
         };
-        // A restart holds the flow's Address as a refresh would.
+        // A restart holds the flow's Faculty as a refresh would.
         if let flow_ethos::State::Awake(current) = &metaflow.state
             && !matches!(
                 crate::store::restart::RecordsRestarts::restart_record(&*self.store, &current.0),
@@ -1848,13 +1926,13 @@ impl RefreshesMetaflows for RunningNexus {
         let flow_ethos::State::Awake(flow_id) = metaflow.state.clone() else {
             return Output::RefreshRejected(RefreshRejection::NotAwake);
         };
-        // A flow whose launch is not yet confirmed only holds its Address:
+        // A flow whose launch is not yet confirmed only holds its Faculty:
         // the launch that holds it is the owed successor's, still pending
         // or ambiguous, or a waking still running.
-        match self.store.address_hold(&flow_id.0) {
+        match self.store.faculty_hold(&flow_id.0) {
             Ok(None) => {}
             Ok(Some(_)) => {
-                return Output::RefreshRejected(match self.store.successor_intent(address) {
+                return Output::RefreshRejected(match self.store.successor_intent(faculty) {
                     Ok(Some(_)) => RefreshRejection::SuccessorUnconfirmed,
                     Ok(None) => RefreshRejection::Locked,
                     Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
@@ -1876,27 +1954,27 @@ impl RefreshesMetaflows for RunningNexus {
             Ok(SeatDecision::Observed(SeatStanding::Ended)) => {
                 return Output::RefreshRejected(RefreshRejection::NotAwake);
             }
-            Ok(SeatDecision::NoRecord) => return self.queue_refresh(address, &flow_id.0, caller),
+            Ok(SeatDecision::NoRecord) => return self.queue_refresh(faculty, &flow_id.0, caller),
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
         }
         // A refresh never closes a working flow, whoever asks: one that does
         // not rest now is refreshed at its idle event.
-        if self.permaflow_held(address.clone()) || !self.rests_for_closing(&flow_id.0) {
-            return self.queue_refresh(address, &flow_id.0, caller);
+        if self.permaflow_held(faculty.clone()) || !self.rests_for_closing(&flow_id.0) {
+            return self.queue_refresh(faculty, &flow_id.0, caller);
         }
-        self.refresh_held(address, metaflow, flow_id, caller, turn, lock)
+        self.refresh_held(faculty, metaflow, flow_id, caller, turn, lock)
     }
 
     fn replace_held(&self, profile: LaunchProfile, origin: Origin) -> Output {
         use crate::store::down::RecordsDown;
         use signal_flow::{ReplaceRejection, StartRejection};
-        let address = profile.address.clone();
+        let faculty = profile.faculty.clone();
         let (response, _authority) = {
             let turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let _authority = self.store.effect_epochs.enter(&address);
+            let _authority = self.store.effect_epochs.enter(&faculty);
             if !matches!(
                 self.store.launch_revoked(&profile.launch_request_id.0),
                 Ok(false)
@@ -1906,22 +1984,22 @@ impl RefreshesMetaflows for RunningNexus {
                 ));
             }
             let refused = |why| Output::ReplaceRejected(ReplaceRejection::LaunchRefused(why));
-            match self.store.down(&address) {
+            match self.store.down(&faculty) {
                 Ok(None) => {}
                 Ok(Some(_)) => return refused(StartRejection::StartRequired),
                 Err(_) => return refused(StartRejection::LaunchPersistenceRefused),
             }
-            let Some(lock) = self.waking.hold(&address) else {
+            let Some(lock) = self.waking.hold(&faculty) else {
                 return Output::ReplaceRejected(ReplaceRejection::Locked);
             };
-            // A restart holds the Address its predecessor runs at.
-            if !matches!(self.unresolved_restart_at(&address), Ok(false)) {
+            // A restart holds the Faculty its predecessor runs at.
+            if !matches!(self.unresolved_restart_of(&faculty), Ok(false)) {
                 return Output::ReplaceRejected(ReplaceRejection::Locked);
             }
             // Retrying a pre-upgrade order without the new authorization
             // record cannot turn its pending status into a replacement.
             use crate::store::overriding::DecidesParkedLaunches;
-            if let Ok(Some(order)) = self.store.ordered_replacement(&address)
+            if let Ok(Some(order)) = self.store.ordered_replacement(&faculty)
                 && let Some(launch) = order.ordered_launch()
                 && launch.launch_profile.launch_request_id == profile.launch_request_id
                 && !self.launch_known(&profile.launch_request_id.0)
@@ -1936,11 +2014,11 @@ impl RefreshesMetaflows for RunningNexus {
             // for its idle event. One already under way or settled resumes.
             if let Some(predecessor) = profile.flow_id_option.clone()
                 && matches!(
-                    self.store.metaflow(&address),
+                    self.store.metaflow(&faculty),
                     Ok(Some(metaflow)) if metaflow.state == flow_ethos::State::Awake(predecessor.clone())
                 )
                 && !self.launch_known(&profile.launch_request_id.0)
-                && (self.permaflow_held(address.clone()) || !self.rests_for_closing(&predecessor.0))
+                && (self.permaflow_held(faculty.clone()) || !self.rests_for_closing(&predecessor.0))
             {
                 return self.queue_replacement(profile, origin, predecessor);
             }
@@ -1955,13 +2033,13 @@ impl RefreshesMetaflows for RunningNexus {
         self.wake_deferred();
         // What queued for the metaflow is handed to the flow it is Awake as
         // now, oldest first.
-        self.wake_due(address);
+        self.wake_due(faculty);
         response
     }
 }
 
 /// Replacements ordered from outside wait for their flow's rest. A
-/// Refresh.Address, whoever asks, and a Launch or Replace naming a live
+/// Refresh.Faculty, whoever asks, and a Launch or Replace naming a live
 /// flow, are carried out at once only when that flow rests; otherwise the
 /// order is recorded, answered RefreshQueued or LaunchPending, and carried
 /// out at the idle event that finds the flow resting. Until then the flow
@@ -1972,7 +2050,7 @@ pub(crate) trait WaitsForRestToReplace {
     /// gate `turn`, both released by it: see [`RefreshesMetaflows::refresh`].
     fn refresh_held(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         metaflow: Metaflow,
         flow_id: FlowId,
         caller: &RefreshCaller,
@@ -1983,7 +2061,7 @@ pub(crate) trait WaitsForRestToReplace {
     /// the gate, and answers RefreshQueued; a Refresh already waiting for it
     /// keeps the caller it was recorded with, and a Launch already waiting
     /// for it refuses it Locked.
-    fn queue_refresh(&self, address: &Address, flow_id: &str, caller: &RefreshCaller) -> Output;
+    fn queue_refresh(&self, faculty: &Faculty, flow_id: &str, caller: &RefreshCaller) -> Output;
     /// Records the Launch or Replace of the working `predecessor`, under the
     /// gate, once its successor composes, and answers LaunchPending with the
     /// attempt it waits as; another order waiting for it refuses it Locked.
@@ -2039,13 +2117,13 @@ impl ReconcilesLostOrders for RunningNexus {
         order: &OrderedReplacement,
         _turn: &std::sync::MutexGuard<'_, ()>,
     ) {
-        if self.permaflow_held(order.address.clone()) {
+        if self.permaflow_held(order.faculty.clone()) {
             return;
         }
-        // Same address admission as the actual ordered invocation, plus
+        // Same faculty admission as the actual ordered invocation, plus
         // the exact request's effect lease. The store rechecks loss and
         // current order under the seat transition gate before writing.
-        let Some(_admission) = self.waking.hold(&order.address) else {
+        let Some(_admission) = self.waking.hold(&order.faculty) else {
             return;
         };
         if let Some(launch) = order.ordered_launch() {
@@ -2069,13 +2147,13 @@ impl ReconcilesLostOrders for RunningNexus {
     ) -> bool {
         // Failure to take custody is not permission for a second seat
         // normalization without the captured order.
-        if self.permaflow_held(order.address.clone()) || self.refreshing.is_waking(&order.address) {
+        if self.permaflow_held(order.faculty.clone()) || self.refreshing.is_waking(&order.faculty) {
             return true;
         }
         let Some(launch) = order.ordered_launch() else {
             return false;
         };
-        let Some(_admission) = self.waking.hold(&order.address) else {
+        let Some(_admission) = self.waking.hold(&order.faculty) else {
             return true;
         };
         let Some(_effect) = self
@@ -2093,7 +2171,7 @@ impl ReconcilesLostOrders for RunningNexus {
 impl WaitsForRestToReplace for RunningNexus {
     fn refresh_held(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         metaflow: Metaflow,
         flow_id: FlowId,
         caller: &RefreshCaller,
@@ -2121,22 +2199,19 @@ impl WaitsForRestToReplace for RunningNexus {
                     "flow-nexus: flow {} refreshed; its successor {} runs; its reap is pending: {:?}",
                     flow_id.0, pending.launched.flow_id.0, pending.reap_standing
                 );
-                self.wake_due(address.clone());
+                self.wake_due(faculty.clone());
                 Output::ReapPending(*pending)
             }
             AtStop::Refreshed(_) => {
                 eprintln!(
-                    "flow-nexus: flow {flow_id} refreshed; {:?} {} {:?} runs its successor",
-                    address.aspect,
-                    address.topic.0,
-                    address.model,
+                    "flow-nexus: flow {flow_id} refreshed; {faculty:?} runs its successor",
                     flow_id = flow_id.0
                 );
                 // What queued while the lock stood is handed to the
                 // successor, oldest first.
-                self.wake_due(address.clone());
+                self.wake_due(faculty.clone());
                 Output::Refreshed(Refreshed {
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     flow_id: flow_id.clone(),
                 })
             }
@@ -2157,6 +2232,11 @@ impl WaitsForRestToReplace for RunningNexus {
                     _ => RefreshRejection::PersistenceRefused,
                 })
             }
+            // An earlier launch refused and not yet settled is not refused
+            // again: the successor stays unconfirmed, and owed.
+            AtStop::Kept(KeptAtStop::RefreshLaunchUnsettled(_)) => {
+                Output::RefreshRejected(RefreshRejection::SuccessorUnconfirmed)
+            }
             AtStop::Kept(KeptAtStop::RefreshUnplaceable) => {
                 Output::RefreshRejected(RefreshRejection::Undeclared)
             }
@@ -2164,20 +2244,20 @@ impl WaitsForRestToReplace for RunningNexus {
         };
         if let Output::RefreshRejected(reason) = &outcome {
             eprintln!(
-                "flow-nexus: refresh of {address:?} flow {} rejected: {reason:?}",
+                "flow-nexus: refresh of {faculty:?} flow {} rejected: {reason:?}",
                 flow_id.0
             );
         }
         outcome
     }
 
-    fn queue_refresh(&self, address: &Address, flow_id: &str, caller: &RefreshCaller) -> Output {
+    fn queue_refresh(&self, faculty: &Faculty, flow_id: &str, caller: &RefreshCaller) -> Output {
         use signal_flow::{RefreshQueued, RefreshRejection, Refusal};
-        match self.store.ordered_replacement(address) {
+        match self.store.ordered_replacement(faculty) {
             Ok(Some(order)) if order.predecessor.0 == flow_id => {
                 return match order.replacement_order {
                     ReplacementOrder::Refresh(_) => Output::RefreshQueued(RefreshQueued {
-                        address: address.clone(),
+                        faculty: faculty.clone(),
                         flow_id: signal_flow::FlowId(flow_id.to_owned()),
                     }),
                     ReplacementOrder::Launch(_) | ReplacementOrder::Restart => {
@@ -2189,7 +2269,7 @@ impl WaitsForRestToReplace for RunningNexus {
             Err(error) => return Output::Refused(Refusal::Store(error.to_string())),
         }
         if let Err(error) = self.store.order_replacement(OrderedReplacement {
-            address: address.clone(),
+            faculty: faculty.clone(),
             predecessor: crate::generated::memory::Predecessor(flow_id.to_owned()),
             replacement_order: ReplacementOrder::Refresh(caller.clone()),
         }) {
@@ -2197,7 +2277,7 @@ impl WaitsForRestToReplace for RunningNexus {
         }
         eprintln!("flow-nexus: flow {flow_id} works; its refresh waits for its rest");
         Output::RefreshQueued(RefreshQueued {
-            address: address.clone(),
+            faculty: faculty.clone(),
             flow_id: signal_flow::FlowId(flow_id.to_owned()),
         })
     }
@@ -2217,7 +2297,7 @@ impl WaitsForRestToReplace for RunningNexus {
                 StartRejection::LaunchPersistenceRefused,
             ))
         };
-        let address = profile.address.clone();
+        let faculty = profile.faculty.clone();
         // Persist the same session-normalized profile the eventually
         // admitted replacement will use for its exact provenance.
         profile.herdr_session_name = match self.launch_session() {
@@ -2225,11 +2305,11 @@ impl WaitsForRestToReplace for RunningNexus {
             Err(_) => return persistence(),
         };
         // The model the Replace launches with, as it will at the rest.
-        match self.store.configured_model(&address) {
+        match self.store.configured_model(&faculty) {
             Ok(Some(model)) => profile.model_name = signal_flow::ModelName(model),
             Ok(None) | Err(_) => return persistence(),
         }
-        match self.store.ordered_replacement(&address) {
+        match self.store.ordered_replacement(&faculty) {
             Ok(Some(order)) if order.predecessor.0 == predecessor.0 => {
                 return match order.ordered_launch() {
                     Some(launch) if launch.launch_profile == profile && launch.origin == origin => {
@@ -2257,7 +2337,7 @@ impl WaitsForRestToReplace for RunningNexus {
         if self
             .store
             .order_replacement(OrderedReplacement {
-                address,
+                faculty,
                 predecessor: crate::generated::memory::Predecessor(predecessor.clone().0),
                 replacement_order: ReplacementOrder::Launch(Box::new(launch.clone())),
             })
@@ -2283,12 +2363,12 @@ impl WaitsForRestToReplace for RunningNexus {
         ordered: Option<&OrderedReplacement>,
     ) -> Output {
         use signal_flow::{ReplaceRejection, StartRejection};
-        let address = profile.address.clone();
+        let faculty = profile.faculty.clone();
         let turn = self
             .dispatch_gate
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _authority = self.store.effect_epochs.enter(&address);
+        let _authority = self.store.effect_epochs.enter(&faculty);
         if EffectAuthority::revoked()
             || !matches!(
                 self.store.launch_revoked(&profile.launch_request_id.0),
@@ -2306,7 +2386,7 @@ impl WaitsForRestToReplace for RunningNexus {
         };
         let captured;
         let ordered = if let Some(order) = ordered {
-            if !matches!(self.store.ordered_replacement(&address), Ok(Some(current)) if current == *order)
+            if !matches!(self.store.ordered_replacement(&faculty), Ok(Some(current)) if current == *order)
             {
                 return conflict();
             }
@@ -2326,7 +2406,7 @@ impl WaitsForRestToReplace for RunningNexus {
             captured.as_ref()
         };
         if ordered.is_some_and(|order| {
-            order.address != address
+            order.faculty != faculty
                 || profile.flow_id_option.as_ref().map(|id| id.0.as_str())
                     != Some(order.predecessor.0.as_str())
                 || order.ordered_launch().is_none_or(|launch| {
@@ -2351,7 +2431,7 @@ impl WaitsForRestToReplace for RunningNexus {
         }
         match self.store.launch_attempt(&profile.launch_request_id.0) {
             Ok(Some(attempt))
-                if attempt.launch_profile.address != address
+                if attempt.launch_profile.faculty != faculty
                     || attempt.launch_profile.flow_id_option != profile.flow_id_option =>
             {
                 return conflict();
@@ -2379,14 +2459,14 @@ impl WaitsForRestToReplace for RunningNexus {
                 ));
             }
         }
-        let keep_intent = match self.store.successor_intent(&address) {
+        let keep_intent = match self.store.successor_intent(&faculty) {
             Ok(Some(intent)) if intent.launch_request_id != profile.launch_request_id => {
                 if self.forget_pre_native_successor(&intent).is_err() {
                     return Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
                         StartRejection::LaunchPersistenceRefused,
                     ));
                 }
-                if !matches!(self.store.successor_intent(&address), Ok(None)) {
+                if !matches!(self.store.successor_intent(&faculty), Ok(None)) {
                     return Output::ReplaceRejected(ReplaceRejection::Locked);
                 }
                 false
@@ -2417,7 +2497,7 @@ impl WaitsForRestToReplace for RunningNexus {
             && self
                 .store
                 .owe_successor(SuccessorIntent {
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     predecessor: crate::generated::memory::Predecessor(predecessor.0),
                     succession_cause: SuccessionCause::Replace,
                     launch_request_id: profile.launch_request_id.clone(),
@@ -2432,10 +2512,10 @@ impl WaitsForRestToReplace for RunningNexus {
         let request = profile.launch_request_id.clone();
         let response = self.replace_with_order(profile, origin, ordered);
         let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-        if matches!(self.store.successor_intent(&address), Ok(Some(intent))
+        if matches!(self.store.successor_intent(&faculty), Ok(Some(intent))
             if intent.launch_request_id == request)
         {
-            self.settle_owed(&address, &response);
+            self.settle_owed(&faculty, &response);
         }
         response
     }
@@ -2463,9 +2543,9 @@ impl WaitsForRestToReplace for RunningNexus {
         {
             return AtStop::Kept(KeptAtStop::AwaitingLaunchDisposition);
         }
-        let address = metaflow.address.clone();
-        let _authority = self.store.effect_epochs.enter(&address);
-        let Some(lock) = self.waking.hold(&address) else {
+        let faculty = metaflow.faculty.clone();
+        let _authority = self.store.effect_epochs.enter(&faculty);
+        let Some(lock) = self.waking.hold(&faculty) else {
             return AtStop::Kept(KeptAtStop::Waking);
         };
         let mut lease = Some(lock);
@@ -2479,7 +2559,7 @@ impl WaitsForRestToReplace for RunningNexus {
         );
         let response = match order.replacement_order {
             // A restart takes the gate for its own steps and holds the
-            // Address by its record: the waking lease is given back first.
+            // Faculty by its record: the waking lease is given back first.
             ReplacementOrder::Restart => {
                 let _ = self.store.forget_ordered_replacement(&processed_order);
                 drop(turn);
@@ -2489,17 +2569,17 @@ impl WaitsForRestToReplace for RunningNexus {
                     &order.predecessor.0,
                 );
                 return match response {
-                    Output::Restarted(_) => AtStop::Restarted(address),
+                    Output::Restarted(_) => AtStop::Restarted(faculty),
                     response => AtStop::Kept(KeptAtStop::OrderedRefused(Box::new(response))),
                 };
             }
             ReplacementOrder::Refresh(caller) => self.refresh_held(
-                &address,
+                &faculty,
                 metaflow,
                 signal_flow::FlowId(order.predecessor.0),
                 &caller,
                 turn,
-                lease.take().expect("ordered refresh owns its address"),
+                lease.take().expect("ordered refresh owns its faculty"),
             ),
             ReplacementOrder::Launch(launch) => {
                 drop(turn);
@@ -2527,7 +2607,7 @@ impl WaitsForRestToReplace for RunningNexus {
             self.wake_deferred();
         }
         match response {
-            Output::Refreshed(_) | Output::Replaced(_) => AtStop::Refreshed(address),
+            Output::Refreshed(_) | Output::Replaced(_) => AtStop::Refreshed(faculty),
             // The successor started and receives; the predecessor's reap is
             // owed: the order was carried out.
             Output::ReapPending(pending) => AtStop::ReapPending(Box::new(pending)),
@@ -2546,7 +2626,7 @@ impl WaitsForRestToReplace for RunningNexus {
                 use crate::store::overriding::DecidesParkedLaunches;
                 use crate::store::unbegun_launch::TracksUnbegunLaunches;
                 if matches!(order.replacement_order, ReplacementOrder::Restart)
-                    || self.permaflow_held(order.address.clone())
+                    || self.permaflow_held(order.faculty.clone())
                     || order.ordered_launch().is_some_and(|launch| {
                         let request = &launch.launch_profile.launch_request_id;
                         !matches!(self.store.legacy_parked_unresolved(request), Ok(false))
@@ -2557,7 +2637,7 @@ impl WaitsForRestToReplace for RunningNexus {
                 {
                     continue;
                 }
-                match self.store.metaflow(&order.address) {
+                match self.store.metaflow(&order.faculty) {
                     Ok(Some(Metaflow {
                         state: flow_ethos::State::Awake(current),
                         ..
@@ -2581,36 +2661,36 @@ impl WaitsForRestToReplace for RunningNexus {
 }
 
 impl PerformsWakeAndDrain for RunningNexus {
-    fn wake(&self, _address: Address) -> Outcome {
+    fn wake(&self, _faculty: Faculty) -> Outcome {
         // The retired internal operation cannot confer Start authority.
         Outcome::Failed(Failed_Data::NotAwake)
     }
 
-    fn drain(&self, address: Address) -> Outcome {
-        let Some(lease) = self.waking.hold(&address) else {
+    fn drain(&self, faculty: Faculty) -> Outcome {
+        let Some(lease) = self.waking.hold(&faculty) else {
             return Outcome::Failed(Failed_Data::NotAwake);
         };
-        self.drain_held(address, &lease)
+        self.drain_held(faculty, &lease)
     }
 
-    fn drain_all(&self, address: Address) -> Outcome {
-        let Some(lease) = self.waking.hold(&address) else {
+    fn drain_all(&self, faculty: Faculty) -> Outcome {
+        let Some(lease) = self.waking.hold(&faculty) else {
             return Outcome::Failed(Failed_Data::NotAwake);
         };
-        self.drain_all_held(address, &lease)
+        self.drain_all_held(faculty, &lease)
     }
 }
 
 pub(crate) trait DrainsHeldSeats {
     /// With the metaflow's waking lease and no caller-held dispatch turn:
-    /// hands the queue of the seat `address` is Awake as to its pane
+    /// hands the queue of the seat `faculty` is Awake as to its pane
     /// in one payload, oldest first, and records the pane writer's own
     /// result in the one store commit that takes those requests from the
     /// queue. Presented or Transported is Delivered and Uncertain is
     /// Uncertain, each final; a refused write leaves them queued.
-    fn drain_held(&self, address: Address, lease: &WakingLease) -> Outcome;
+    fn drain_held(&self, faculty: Faculty, lease: &WakingLease) -> Outcome;
     /// Hands over until the queue is empty or a hand-over takes nothing.
-    fn drain_all_held(&self, address: Address, lease: &WakingLease) -> Outcome;
+    fn drain_all_held(&self, faculty: Faculty, lease: &WakingLease) -> Outcome;
 }
 
 /// What a hand-over's requests are recorded as, read off the pane writer's
@@ -2668,32 +2748,32 @@ impl ReadsReportedPrompt for RunningNexus {
 }
 
 impl DrainsHeldSeats for RunningNexus {
-    fn drain_held(&self, address: Address, lease: &WakingLease) -> Outcome {
+    fn drain_held(&self, faculty: Faculty, lease: &WakingLease) -> Outcome {
         use crate::store::down::RecordsDown;
         let (flow_id, node, cohort, typing_idempotency_key, digest, request) = {
             let _turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            match self.store.down(&address) {
+            match self.store.down(&faculty) {
                 Ok(None) => {}
                 Ok(Some(_)) => return Outcome::Failed(Failed_Data::NotAwake),
                 Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
             }
             use crate::registering::ObservesForeignRegistration;
             use crate::registering::RegistrationPresence::{Local, Visitor};
-            if !matches!(self.address_registration(&address), Ok(Local | Visitor)) {
+            if !matches!(self.faculty_registration(&faculty), Ok(Local | Visitor)) {
                 return Outcome::Failed(Failed_Data::NotAwake);
             }
-            if self.permaflow_held(address.clone()) || self.held() {
+            if self.permaflow_held(faculty.clone()) || self.held() {
                 return Outcome::Drained(Vec::new());
             }
-            match self.store.stored_metaflow_lock(&address) {
+            match self.store.stored_metaflow_lock(&faculty) {
                 Ok(None) => {}
                 Ok(Some(_)) => return Outcome::Drained(Vec::new()),
                 Err(_) => return Outcome::Failed(Failed_Data::StoreRefused),
             }
-            let flow_id = match self.store.metaflow(&address) {
+            let flow_id = match self.store.metaflow(&faculty) {
                 Ok(Some(Metaflow {
                     state: flow_ethos::State::Awake(flow_id),
                     ..
@@ -2720,7 +2800,7 @@ impl DrainsHeldSeats for RunningNexus {
             // once its transcript shows it, so the binding is free for the
             // request now oldest.
             self.queue_simplified_answer(&flow_id.0);
-            let queue = match self.store.metaflow(&address) {
+            let queue = match self.store.metaflow(&faculty) {
                 Ok(Some(metaflow)) => metaflow.queue,
                 _ => return Outcome::Failed(Failed_Data::StoreRefused),
             };
@@ -2786,7 +2866,7 @@ impl DrainsHeldSeats for RunningNexus {
                     input_delivery_id: crate::generated::memory::InputDeliveryId(
                         response_input.delivery_id,
                     ),
-                    source: crate::generated::memory::Source(address.clone()),
+                    source: crate::generated::memory::Source(faculty.clone()),
                     recipient: crate::generated::memory::Recipient(recipient.clone()),
                     completed: crate::generated::memory::Completed(false),
                 };
@@ -2798,14 +2878,14 @@ impl DrainsHeldSeats for RunningNexus {
             // id and sender, no priority shown. Every priority uses the same
             // pane delivery; only a cohort containing HardAbrupt interrupts a
             // working seat.
-            use crate::message_projection::{ProjectsQueueEntry, ProjectsReading};
+            use crate::message_projection::{ProjectsReading, ReadsAsSender};
             let waking = cohort
                 .iter()
-                .map(|entry| entry.reading(self.store.as_ref()))
+                .map(ProjectsReading::reading)
                 .collect::<Vec<_>>();
-            let visible_sender = oldest.visible_input(&address).visible_sender;
+            let message_sender = oldest.sent_by.message_sender();
             let letter = meta_signal_flow::Letter {
-                visible_sender,
+                message_sender,
                 content: meta_signal_flow::Content::Waking(waking),
             };
             let message = if let Some(pushed) = lease.pushed() {
@@ -2857,7 +2937,7 @@ impl DrainsHeldSeats for RunningNexus {
                 message,
             };
             if !matches!(
-                self.store.begin_queue_write(&address, &flow_id.0, &cohort),
+                self.store.begin_queue_write(&faculty, &flow_id.0, &cohort),
                 Ok(true)
             ) {
                 return Outcome::Failed(Failed_Data::StoreRefused);
@@ -2899,7 +2979,7 @@ impl DrainsHeldSeats for RunningNexus {
         let rejected = state.is_none();
         match self
             .store
-            .finish_queue_write(&address, &flow_id.0, &cohort, state)
+            .finish_queue_write(&faculty, &flow_id.0, &cohort, state)
         {
             Ok(true) if rejected => Outcome::Failed(Failed_Data::HerdrRefused),
             Ok(true) => Outcome::Drained(cohort),
@@ -2913,10 +2993,10 @@ impl DrainsHeldSeats for RunningNexus {
         }
     }
 
-    fn drain_all_held(&self, address: Address, lease: &WakingLease) -> Outcome {
+    fn drain_all_held(&self, faculty: Faculty, lease: &WakingLease) -> Outcome {
         let mut delivered = Vec::new();
         loop {
-            match self.drain_held(address.clone(), lease) {
+            match self.drain_held(faculty.clone(), lease) {
                 Outcome::Drained(entries) if entries.is_empty() => {
                     return Outcome::Drained(delivered);
                 }
@@ -2963,29 +3043,34 @@ impl WakesInParts for RunningNexus {
         metaflow: &Metaflow,
         cause: SuccessionCause,
     ) -> AtStop {
+        use crate::launching::SettlesRefusedClaudeLaunches;
         use crate::store::{AnswersLaunchOutcome, RecordsLaunchOutcome};
-        let address = metaflow.address.clone();
+        let faculty = metaflow.faculty.clone();
+        // A refused Claude launch of this faculty whose pane and harness are
+        // shown gone is settled first, off the dispatch turn: its successor
+        // intent can then be retired below, and this Refresh launch anew.
+        self.resume_refused_claude_launches(&faculty);
         let response = {
             let turn = self
                 .dispatch_gate
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let _authority = self.store.effect_epochs.enter(&address);
+            let _authority = self.store.effect_epochs.enter(&faculty);
             if EffectAuthority::revoked()
-                || !matches!(self.store.metaflow(&address), Ok(Some(current))
+                || !matches!(self.store.metaflow(&faculty), Ok(Some(current))
                     if current.state == flow_ethos::State::Awake(FlowId(flow_id.into())))
             {
                 return AtStop::Kept(KeptAtStop::Unconfirmed);
             }
-            let Some(in_flight) = self.refreshing.hold(&address) else {
+            let Some(in_flight) = self.refreshing.hold(&faculty) else {
                 return AtStop::Kept(KeptAtStop::Waking);
             };
-            let mut existing = match self.store.successor_intent(&address) {
+            let mut existing = match self.store.successor_intent(&faculty) {
                 Ok(intent) => intent,
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             };
             if cause.is_automatic_refresh() {
-                match self.automatic_successor_allowed(&address) {
+                match self.automatic_successor_allowed(&faculty) {
                     Ok(true) => {}
                     Ok(false) => {
                         return match existing
@@ -3009,9 +3094,25 @@ impl WakesInParts for RunningNexus {
                 if self.forget_pre_native_successor(intent).is_err() {
                     return AtStop::Kept(KeptAtStop::StoreUnreadable);
                 }
-                match self.store.successor_intent(&address) {
+                match self.store.successor_intent(&faculty) {
                     Ok(None) => existing = None,
                     Ok(Some(_)) => return AtStop::Kept(KeptAtStop::Unconfirmed),
+                    Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+                }
+            }
+            // A refusal stored for the intent answered its own request, never
+            // this one. The intent is retired once its custody is proven
+            // clear, and this Refresh launches under a new request; until
+            // then it stays owed, and nothing is launched.
+            if let Some(intent) = existing.as_ref() {
+                match self.retire_refused_successor(intent) {
+                    Ok(RefusedSuccessor::NotRefused) => {}
+                    Ok(RefusedSuccessor::Retired) => existing = None,
+                    Ok(RefusedSuccessor::Unsettled) => {
+                        return AtStop::Kept(KeptAtStop::RefreshLaunchUnsettled(
+                            intent.launch_request_id.clone(),
+                        ));
+                    }
                     Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
                 }
             }
@@ -3079,7 +3180,7 @@ impl WakesInParts for RunningNexus {
                     return AtStop::Kept(KeptAtStop::RefreshUnplaceable);
                 };
                 let intent = SuccessorIntent {
-                    address: address.clone(),
+                    faculty: faculty.clone(),
                     predecessor: crate::generated::memory::Predecessor(flow_id.to_owned()),
                     succession_cause: cause,
                     launch_request_id: profile.launch_request_id.clone(),
@@ -3089,16 +3190,16 @@ impl WakesInParts for RunningNexus {
                 }
                 Ok((profile, Origin::Unbound))
             };
-            // The per-address fence and its exact durable successor are
+            // The per-faculty fence and its exact durable successor are
             // published together. Release global admission before native
-            // work; this address's input waits behind the per-address lease.
+            // work; this faculty's input waits behind the per-faculty lease.
             drop(turn);
             let response = match launch {
                 Ok((profile, origin)) => self.replace(profile, origin),
                 Err(answered) => answered,
             };
             // Reacquire admission authority for the durable handoff.  A Send
-            // may have entered the address queue while native replacement ran;
+            // may have entered the faculty queue while native replacement ran;
             // settling the exact successor and releasing its fence must be
             // serialized with that admission.
             let settle_turn = self
@@ -3107,7 +3208,7 @@ impl WakesInParts for RunningNexus {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let revoked = EffectAuthority::revoked();
             if !revoked {
-                self.settle_owed(&address, &response);
+                self.settle_owed(&faculty, &response);
             }
             // Drop admission authority before releasing this dispatch turn.
             drop(in_flight);
@@ -3118,7 +3219,7 @@ impl WakesInParts for RunningNexus {
             response
         };
         match response {
-            Output::Replaced(_) => AtStop::Refreshed(address),
+            Output::Replaced(_) => AtStop::Refreshed(faculty),
             // The successor is confirmed and receiving; its predecessor's
             // reap is owed.
             Output::ReapPending(pending) => AtStop::ReapPending(Box::new(pending)),
@@ -3132,17 +3233,17 @@ impl WakesInParts for RunningNexus {
         metaflow: &Metaflow,
         launch_request_id: String,
     ) -> Option<LaunchProfile> {
-        let address = metaflow.address.clone();
+        let faculty = metaflow.faculty.clone();
         // The successor's context is the running metaflow's declaration.
         use crate::launching::NamesLaunchSession;
-        let declaration = self.store.metaflow_declaration(&address).ok().flatten()?;
+        let declaration = self.store.metaflow_declaration(&faculty).ok().flatten()?;
         let session = self.launch_session().ok()?;
-        let model = self.store.configured_model(&address).ok().flatten()?;
+        let model = self.store.configured_model(&faculty).ok().flatten()?;
         let seat = FreshSeat {
-            address: address.clone(),
+            faculty: faculty.clone(),
             launch_request_id,
             model_name: model,
-            effort: self.store.configured_effort(&address).ok()?,
+            effort: self.store.configured_effort(&faculty).ok()?,
             herdr_session_name: session.0,
             system_modules: declaration.system_modules,
             prompt_modules: declaration.prompt_modules,
@@ -3159,8 +3260,8 @@ impl WakesInParts for RunningNexus {
     fn successor_refused(&self, flow_id: &str, reason: &KeptAtStop) {
         use crate::delivery::DeliversMessages;
         use crate::store::logical_delivery::RecordsLogicalDeliveries;
-        let address = match self.store.metaflow_awake_as(flow_id) {
-            Ok(Some(metaflow)) => metaflow.address,
+        let faculty = match self.store.metaflow_awake_as(flow_id) {
+            Ok(Some(metaflow)) => metaflow.faculty,
             _ => return,
         };
         // A standing refusal is reported once. The kept seat still drains.
@@ -3185,8 +3286,7 @@ impl WakesInParts for RunningNexus {
                 match self.store.configured_investigator() {
                     Ok(Some(investigator)) => {
                         let fault = format!(
-                            "Investigate the refused successor for {{ {:?} {} {:?} }}, flow {flow_id}: {reason:?}.",
-                            address.aspect, address.topic.0, address.model,
+                            "Investigate the refused successor for {faculty:?}, flow {flow_id}: {reason:?}.",
                         );
                         match self.store.accept_logical_delivery(
                             &investigator,
@@ -3198,7 +3298,7 @@ impl WakesInParts for RunningNexus {
                             Ok(signal_flow::PrivateSendResponse::SendAccepted(_)) => {
                                 // If the investigator is this seat, its drain below
                                 // carries the order under the effect already held.
-                                if investigator != address {
+                                if investigator != faculty {
                                     self.defer_wake(investigator);
                                 }
                             }
@@ -3216,12 +3316,12 @@ impl WakesInParts for RunningNexus {
                 }
             }
             matches!(
-                self.store.metaflow(&address),
+                self.store.metaflow(&faculty),
                 Ok(Some(metaflow)) if self.due_at_rest(&metaflow.queue.0)
             )
         };
         if drain_due {
-            let _ = self.perform(Operation::Drain(address.clone()));
+            let _ = self.perform(Operation::Drain(faculty.clone()));
         }
         {
             let _turn = self
@@ -3234,7 +3334,7 @@ impl WakesInParts for RunningNexus {
             // `command` takes none itself).
             if compact
                 && matches!(
-                    self.store.refresh_mode(&address),
+                    self.store.refresh_mode(&faculty),
                     Ok(meta_signal_flow::RefreshMode::Automatic)
                 )
             {
@@ -3247,14 +3347,14 @@ impl WakesInParts for RunningNexus {
         }
     }
 
-    fn settle_owed(&self, address: &Address, response: &Output) {
+    fn settle_owed(&self, faculty: &Faculty, response: &Output) {
         if EffectAuthority::revoked() {
             return;
         }
         match response {
             Output::LaunchPending(_) | Output::StartAmbiguous(_) => {}
             _ => {
-                if let Ok(Some(intent)) = self.store.successor_intent(address) {
+                if let Ok(Some(intent)) = self.store.successor_intent(faculty) {
                     let _ = self.forget_pre_native_successor(&intent);
                 }
             }
@@ -3262,40 +3362,40 @@ impl WakesInParts for RunningNexus {
     }
 
     fn take_up_owed(&self, intent: SuccessorIntent) -> AtStop {
-        let address = intent.address.clone();
+        let faculty = intent.faculty.clone();
         use crate::generated::overriding::SerializesPermaflowEffects;
         use crate::registering::ObservesForeignRegistration;
         use crate::store::down::RecordsDown;
         use crate::store::ordered_replacement::OwedOrderedDecision;
-        let _authority = self.store.effect_epochs.enter(&address);
-        let _effect = self.waking.effect(address.clone());
+        let _authority = self.store.effect_epochs.enter(&faculty);
+        let _effect = self.waking.effect(faculty.clone());
         let (lock, metaflow) = {
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            if !matches!(self.store.down(&address), Ok(None))
+            if !matches!(self.store.down(&faculty), Ok(None))
                 || self.held()
-                || self.permaflow_held(address.clone())
+                || self.permaflow_held(faculty.clone())
             {
                 return AtStop::Idle;
             }
             // A live successor owns this intent even before it reserves a
             // native launch. Do not decide that its queue can be rejected
             // or its intent forgotten until admission excludes that owner.
-            if self.refreshing.is_waking(&address) {
+            if self.refreshing.is_waking(&faculty) {
                 return AtStop::Kept(KeptAtStop::Waking);
             }
-            let Some(lock) = self.waking.hold(&address) else {
+            let Some(lock) = self.waking.hold(&faculty) else {
                 return AtStop::Kept(KeptAtStop::Waking);
             };
             let Some(_launch_effect) = self.launch_calls.try_effect(&intent.launch_request_id.0)
             else {
                 return AtStop::Kept(KeptAtStop::Waking);
             };
-            match self.store.successor_intent(&address) {
+            match self.store.successor_intent(&faculty) {
                 Ok(current) if current.as_ref() == Some(&intent) => {}
                 Ok(_) => return AtStop::Idle,
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
-            match self.observes_foreign_registration(&address) {
+            match self.observes_foreign_registration(&faculty) {
                 Ok(false) => {}
                 Ok(true) => return AtStop::Kept(KeptAtStop::NotAwake),
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
@@ -3319,7 +3419,7 @@ impl WakesInParts for RunningNexus {
                         Err(_) => AtStop::Kept(KeptAtStop::StoreUnreadable),
                     };
                 }
-                Ok(OwedOrderedDecision::NoMatchingOrder) => match self.store.metaflow(&address) {
+                Ok(OwedOrderedDecision::NoMatchingOrder) => match self.store.metaflow(&faculty) {
                     Ok(Some(metaflow))
                         if matches!(&metaflow.state, flow_ethos::State::Awake(id)
                             if id.0 == intent.predecessor.0) =>
@@ -3339,13 +3439,13 @@ impl WakesInParts for RunningNexus {
             let allowed = if intent.succession_cause == SuccessionCause::Exit {
                 Ok(false)
             } else if intent.succession_cause.is_automatic_refresh() {
-                self.automatic_successor_allowed(&address)
+                self.automatic_successor_allowed(&faculty)
             } else {
                 Ok(true)
             };
             match allowed {
                 // Give back the exact probe before the launch takes its
-                // own effect lease; retain the address lease throughout.
+                // own effect lease; retain the faculty lease throughout.
                 Ok(true) => (lock, metaflow),
                 Ok(false) => {
                     return match self.forget_pre_native_successor(&intent) {
@@ -3356,6 +3456,34 @@ impl WakesInParts for RunningNexus {
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
         };
+        // A refusal stored for the owed successor answered its own request
+        // and is not replayed as a new one. Once a refused Claude launch is
+        // shown gone, off the dispatch turn, the intent is retired; nothing
+        // is launched for it here either way.
+        match self.launch_refused(&intent.launch_request_id) {
+            Ok(false) => {}
+            Ok(true) => {
+                use crate::launching::SettlesRefusedClaudeLaunches;
+                self.resume_refused_claude_launches(&faculty);
+                let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+                if EffectAuthority::revoked() {
+                    return AtStop::Kept(KeptAtStop::Unconfirmed);
+                }
+                match self.store.successor_intent(&faculty) {
+                    Ok(current) if current.as_ref() == Some(&intent) => {}
+                    Ok(_) => return AtStop::Idle,
+                    Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+                }
+                return match self.retire_refused_successor(&intent) {
+                    Ok(RefusedSuccessor::NotRefused | RefusedSuccessor::Retired) => AtStop::Idle,
+                    Ok(RefusedSuccessor::Unsettled) => AtStop::Kept(
+                        KeptAtStop::RefreshLaunchUnsettled(intent.launch_request_id.clone()),
+                    ),
+                    Err(_) => AtStop::Kept(KeptAtStop::StoreUnreadable),
+                };
+            }
+            Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
+        }
         let taken = match intent.succession_cause {
             SuccessionCause::Replace => {
                 use crate::store::{AnswersLaunchOutcome, RecordsLaunchOutcome};
@@ -3394,12 +3522,12 @@ impl WakesInParts for RunningNexus {
                     ),
                 };
                 let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-                if matches!(self.store.successor_intent(&address), Ok(Some(current)) if current == intent)
+                if matches!(self.store.successor_intent(&faculty), Ok(Some(current)) if current == intent)
                 {
-                    self.settle_owed(&address, &response);
+                    self.settle_owed(&faculty, &response);
                 }
                 match response {
-                    Output::Replaced(_) => AtStop::Refreshed(address),
+                    Output::Replaced(_) => AtStop::Refreshed(faculty),
                     Output::ReapPending(pending) => AtStop::ReapPending(Box::new(pending)),
                     response => AtStop::Kept(KeptAtStop::RefreshLaunchRefused(Box::new(response))),
                 }
@@ -3427,7 +3555,7 @@ impl WakesInParts for RunningNexus {
             match self.store.metaflow_awake_as(flow_id) {
                 Ok(Some(metaflow)) => self
                     .store
-                    .warned(&metaflow.address, flow_id)
+                    .warned(&metaflow.faculty, flow_id)
                     .unwrap_or(false),
                 _ => false,
             }
@@ -3453,19 +3581,19 @@ impl WakesInParts for RunningNexus {
             Ok(None) => return AtStop::Kept(KeptAtStop::NotAwake),
             Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
         };
-        // A seat whose launch is not yet confirmed only holds its Address:
+        // A seat whose launch is not yet confirmed only holds its Faculty:
         // it is not drained until confirmation keeps it.
-        match self.store.address_hold(flow_id) {
+        match self.store.faculty_hold(flow_id) {
             Ok(None) => {}
             Ok(Some(_)) => return AtStop::Kept(KeptAtStop::Unconfirmed),
             Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
         }
-        let address = metaflow.address.clone();
-        if self.waking.is_waking(&address) {
+        let faculty = metaflow.faculty.clone();
+        if self.waking.is_waking(&faculty) {
             return AtStop::Kept(KeptAtStop::Waking);
         }
         // The flow's rest bears on what its launch still owes: each reap it
-        // follows and the handover at its Address, taken up once, in the
+        // follows and the handover at its Faculty, taken up once, in the
         // store alone; a reap's pane step is the worker's, armed again here.
         crate::reaping::TakesUpObligations::take_up_at_rest(self, flow_id);
         let stored_node = match self.store.flow_node(flow_id) {
@@ -3475,7 +3603,7 @@ impl WakesInParts for RunningNexus {
             Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
         };
         let node = self.herdr.refresh_route(stored_node);
-        let continuity = match self.store.continuity(&address) {
+        let continuity = match self.store.continuity(&faculty) {
             Ok(continuity) => continuity,
             Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
         };
@@ -3483,7 +3611,7 @@ impl WakesInParts for RunningNexus {
         // rests; until then the seat is handed what it is sent. A Refresh or
         // a Restart ordered is carried out at this idle event, its
         // background work ended, as a refresh past the threshold is.
-        let ordered = match self.store.ordered_replacement(&address) {
+        let ordered = match self.store.ordered_replacement(&faculty) {
             Ok(order) => order.filter(|order| order.predecessor.0 == flow_id),
             Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
         };
@@ -3502,22 +3630,22 @@ impl WakesInParts for RunningNexus {
         // rest; wait for its next authoritative rest edge.
         use crate::store::handover_reminders::SchedulesHandoverReminders;
         if continuity == Continuity::Maintained && !warned {
-            match self.store.warned(&address, flow_id) {
+            match self.store.warned(&faculty, flow_id) {
                 Ok(true) => return AtStop::Idle,
                 Ok(false) => {}
                 Err(_) => return AtStop::Kept(KeptAtStop::StoreUnreadable),
             }
         }
         if continuity == Continuity::Maintained {
-            let Some(refresh_due) = self.refresh_standing(flow_id, &address, warned) else {
+            let Some(refresh_due) = self.refresh_standing(flow_id, &faculty, warned) else {
                 return AtStop::Kept(KeptAtStop::StoreUnreadable);
             };
             if refresh_due {
                 if !closable {
                     return AtStop::Idle;
                 }
-                let _authority = self.store.effect_epochs.enter(&address);
-                let Some(refreshing) = self.waking.hold(&address) else {
+                let _authority = self.store.effect_epochs.enter(&faculty);
+                let Some(refreshing) = self.waking.hold(&faculty) else {
                     return AtStop::Kept(KeptAtStop::Waking);
                 };
                 drop(turn);
@@ -3536,19 +3664,19 @@ impl WakesInParts for RunningNexus {
         self.queue_simplified_answer(flow_id);
         // Only work due at rest starts the running seat's next turn;
         // Soft Notices alone do not require another turn.
-        let metaflow = match self.store.metaflow(&address) {
+        let metaflow = match self.store.metaflow(&faculty) {
             Ok(Some(metaflow)) => metaflow,
             _ => return AtStop::Kept(KeptAtStop::StoreUnreadable),
         };
         if self.due_at_rest(&metaflow.queue.0) {
-            let Some(lease) = self.waking.hold(&address) else {
+            let Some(lease) = self.waking.hold(&faculty) else {
                 return AtStop::Kept(KeptAtStop::Waking);
             };
             drop(turn);
-            let handed = self.drain_held(address.clone(), &lease);
+            let handed = self.drain_held(faculty.clone(), &lease);
             return match handed {
                 Outcome::Drained(mut typed) if !typed.is_empty() => {
-                    self.drain_due_held(&address, lease);
+                    self.drain_due_held(&faculty, lease);
                     AtStop::Drained(typed.remove(0))
                 }
                 outcome => AtStop::Kept(KeptAtStop::DrainRefused(Box::new(outcome))),
@@ -3560,7 +3688,7 @@ impl WakesInParts for RunningNexus {
             Continuity::Maintained => AtStop::Idle,
             Continuity::OneShot if !closable => AtStop::Idle,
             Continuity::OneShot => match self.close_at_rest(flow_id, &node) {
-                Ok(()) => AtStop::Slept(address),
+                Ok(()) => AtStop::Slept(faculty),
                 Err(outcome) => AtStop::Kept(KeptAtStop::SleepRefused(outcome)),
             },
         }
@@ -3568,15 +3696,15 @@ impl WakesInParts for RunningNexus {
 }
 
 impl crate::generated::overriding::ResumesPermaflowWork for RunningNexus {
-    fn resume_permaflow<N: crate::generated::overriding::Addressed>(&self, input: N) -> bool {
-        self.resume_released_permaflow(input.address(), None)
+    fn resume_permaflow<N: crate::generated::overriding::NamesFaculty>(&self, input: N) -> bool {
+        self.resume_released_permaflow(input.faculty(), None)
     }
 }
 
 trait ResumesReleasedPermaflow {
     fn resume_released_permaflow(
         &self,
-        address: Address,
+        faculty: Faculty,
         order: Option<&OrderedReplacement>,
     ) -> bool;
 }
@@ -3584,7 +3712,7 @@ trait ResumesReleasedPermaflow {
 impl ResumesReleasedPermaflow for RunningNexus {
     fn resume_released_permaflow(
         &self,
-        address: Address,
+        faculty: Faculty,
         order: Option<&OrderedReplacement>,
     ) -> bool {
         use crate::generated::overriding::{
@@ -3593,8 +3721,8 @@ impl ResumesReleasedPermaflow for RunningNexus {
         };
         use crate::reaping::ReapsPredecessors;
         use crate::store::restart::RecordsRestarts;
-        let _effect = self.waking.effect(address.clone());
-        if self.held() || self.permaflow_held(address.clone()) {
+        let _effect = self.waking.effect(faculty.clone());
+        if self.held() || self.permaflow_held(faculty.clone()) {
             if let Some(order) = order {
                 let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
                 // Explicit Release.Start can still settle the exact abandoned
@@ -3603,11 +3731,11 @@ impl ResumesReleasedPermaflow for RunningNexus {
             }
             return false;
         }
-        // Only this Address's deferred work is taken up by its release.
-        self.resume_permaflow_cleanup(address.clone());
-        self.resume_held_launches(address.clone());
+        // Only this Faculty's deferred work is taken up by its release.
+        self.resume_permaflow_cleanup(faculty.clone());
+        self.resume_held_launches(faculty.clone());
         for record in self.store.restart_records().unwrap_or_default() {
-            if record.address == address {
+            if record.faculty == faculty {
                 self.recover_restart(record);
             }
         }
@@ -3622,28 +3750,28 @@ impl ResumesReleasedPermaflow for RunningNexus {
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
             if !order.is_some_and(|order| self.normalize_released_order(order, true, &turn)) {
-                self.rest_ended_awake(&address);
+                self.rest_ended_awake(&faculty);
             }
         }
-        if let Ok(Some(metaflow)) = self.store.metaflow(&address)
+        if let Ok(Some(metaflow)) = self.store.metaflow(&faculty)
             && let flow_ethos::State::Awake(flow_id) = metaflow.state
         {
             self.settle_stopped(&flow_id.0);
         }
-        if let Ok(Some(intent)) = self.store.successor_intent(&address) {
+        if let Ok(Some(intent)) = self.store.successor_intent(&faculty) {
             self.take_up_owed(intent);
         }
         // Reconcile a historical wake's recorded effects, never launch it.
         {
             let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = self.reconcile_historical_wake(&address);
+            let _ = self.reconcile_historical_wake(&faculty);
         }
         for row in self.store.pending_reaps().unwrap_or_default() {
-            if row.address == address {
+            if row.faculty == faculty {
                 self.rearm(&row.predecessor.0);
             }
         }
-        self.wake_due(address);
+        self.wake_due(faculty);
         true
     }
 }
@@ -3652,7 +3780,7 @@ pub(crate) trait ParksForgetBinding {
     /// The caller holds dispatch from exact FlowId lookup through commit.
     fn park_forget_binding(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &signal_flow::FlowId,
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output>;
 }
@@ -3660,7 +3788,7 @@ pub(crate) trait ParksForgetBinding {
 impl ParksForgetBinding for RunningNexus {
     fn park_forget_binding(
         &self,
-        address: &Address,
+        faculty: &Faculty,
         id: &signal_flow::FlowId,
     ) -> Result<signal_flow::FlowId, meta_signal_flow::Output> {
         use crate::assignment_authority::OrdersAssignmentEffects;
@@ -3671,13 +3799,13 @@ impl ParksForgetBinding for RunningNexus {
         // taking new effect steps competes with removing its binding.
         let _control = self.waking.manual_control.try_lock().map_err(|_| busy())?;
         let effects = self.waking.effects.try_lock().map_err(|_| busy())?;
-        if effects.contains_key(address) {
+        if effects.contains_key(faculty) {
             return Err(busy());
         }
         match self
             .store
             .effect_epochs
-            .when_unassigned(address, || self.store.park_forget_binding(address, id))
+            .when_unassigned(faculty, || self.store.park_forget_binding(faculty, id))
             .ok_or_else(busy)?
             .map_err(|error| {
                 Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))

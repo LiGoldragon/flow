@@ -227,36 +227,8 @@ dependencies = [
 
 [[package]]
 name = "ethos-zero"
-version = "27.0.0"
-source = "git+https://github.com/LiGoldragon/ethos-zero?rev=8c95310#8c95310c4c372cfe115cdebc3e85021b98cf2974"
-dependencies = [
- "datom-codec 0.33.1",
- "prettyplease",
- "proc-macro2",
- "protos 0.33.0",
- "quote",
- "rkyv",
- "syn 3.0.5",
-]
-
-[[package]]
-name = "ethos-zero"
 version = "28.0.0"
 source = "git+https://github.com/LiGoldragon/ethos-zero?rev=970459d#970459d100ddee5f62a76c05642ecfabefba6329"
-dependencies = [
- "datom-codec 0.33.1",
- "prettyplease",
- "proc-macro2",
- "protos 0.33.0",
- "quote",
- "rkyv",
- "syn 3.0.5",
-]
-
-[[package]]
-name = "ethos-zero"
-version = "29.0.0"
-source = "git+https://github.com/LiGoldragon/ethos-zero?rev=f23eacf#f23eacf338a90ce4a6dea011554724fa6488fcc9"
 dependencies = [
  "datom-codec 0.33.1",
  "prettyplease",
@@ -295,7 +267,7 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "flow"
-version = "0.97.4"
+version = "0.98.0"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -306,18 +278,26 @@ dependencies = [
  "rkyv",
  "serde_json",
  "signal-flow",
- "signal-flow-079",
- "signal-flow-088",
  "tempfile",
  "translator",
 ]
 
 [[package]]
 name = "flow-defaults"
-version = "0.97.4"
+version = "0.98.0"
 
 [[package]]
 name = "flow-ethos"
+version = "0.61.0"
+dependencies = [
+ "datom-codec 0.35.0",
+ "ethos-zero 32.4.0",
+ "protos 0.34.2",
+ "rkyv",
+]
+
+[[package]]
+name = "flow-ethos-before-faculty-key"
 version = "0.60.0"
 dependencies = [
  "datom-codec 0.35.0",
@@ -327,46 +307,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "flow-ethos-before-faculty-struct"
-version = "0.59.1"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 32.4.0",
- "protos 0.34.2",
- "rkyv",
-]
-
-[[package]]
-name = "flow-ethos-before-harness-features"
-version = "0.57.2"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 29.0.0",
- "protos 0.34.2",
- "rkyv",
-]
-
-[[package]]
-name = "flow-ethos-before-integer-delivery-ids"
-version = "0.54.3"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 22.0.0",
- "protos 0.34.2",
- "rkyv",
-]
-
-[[package]]
-name = "flow-ethos-before-request-ids"
-version = "0.53.2"
-dependencies = [
- "datom-codec 0.35.0",
- "rkyv",
-]
-
-[[package]]
 name = "flow-mcp"
-version = "0.97.4"
+version = "0.98.0"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",
@@ -377,38 +319,31 @@ dependencies = [
  "serde_json",
  "signal",
  "signal-flow",
- "signal-flow-088",
 ]
 
 [[package]]
 name = "flow-mcp-signal"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
  "flow-ethos",
  "meta-signal-flow",
- "meta-signal-flow-139",
- "meta-signal-flow-140",
  "protos 0.34.2",
  "rkyv",
  "signal",
  "signal-flow",
- "signal-flow-088",
- "signal-flow-089",
- "signal-flow-090",
 ]
 
 [[package]]
 name = "flow-meta"
-version = "0.97.4"
+version = "0.98.0"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
  "flow-ethos",
  "flow-place",
  "meta-signal-flow",
- "meta-signal-flow-138",
  "protos 0.34.2",
  "rkyv",
  "signal",
@@ -419,14 +354,14 @@ dependencies = [
 
 [[package]]
 name = "flow-native"
-version = "0.97.4"
+version = "0.98.0"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "flow-nexus"
-version = "0.97.4"
+version = "0.98.0"
 dependencies = [
  "base64",
  "datom-codec 0.35.0",
@@ -434,23 +369,17 @@ dependencies = [
  "flow",
  "flow-defaults",
  "flow-ethos",
- "flow-ethos-before-faculty-struct",
- "flow-ethos-before-harness-features",
- "flow-ethos-before-integer-delivery-ids",
+ "flow-ethos-before-faculty-key",
  "flow-mcp-signal",
  "flow-native",
  "flow-place",
  "getrandom",
  "libc",
  "meta-signal-flow",
- "meta-signal-flow-138",
- "meta-signal-flow-139",
- "meta-signal-flow-140",
- "meta-signal-flow-77",
+ "meta-signal-flow-before-faculty-key",
  "notify",
  "protos 0.34.2",
  "redb",
- "retained-meta-118",
  "rkyv",
  "rustix",
  "sema",
@@ -462,14 +391,7 @@ dependencies = [
  "signal",
  "signal-curriculum-nexus",
  "signal-flow",
- "signal-flow-079",
- "signal-flow-081",
- "signal-flow-087",
- "signal-flow-088",
- "signal-flow-089",
- "signal-flow-090",
- "signal-flow-60",
- "signal-flow-before-request-ids",
+ "signal-flow-before-faculty-key",
  "tempfile",
  "thiserror",
  "translator",
@@ -478,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "flow-place"
-version = "0.97.4"
+version = "0.98.0"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",
@@ -666,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "0.141.0"
+version = "0.142.0"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -678,55 +600,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "meta-signal-flow-138"
-version = "0.138.0"
+name = "meta-signal-flow-before-faculty-key"
+version = "0.141.0"
 dependencies = [
- "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
- "flow-ethos-before-faculty-struct",
- "protos 0.34.2",
+ "flow-ethos-before-faculty-key",
  "rkyv",
  "signal",
- "signal-flow-088",
-]
-
-[[package]]
-name = "meta-signal-flow-139"
-version = "0.139.0"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 32.4.0",
- "flow-ethos",
- "protos 0.34.2",
- "rkyv",
- "signal",
- "signal-flow-089",
-]
-
-[[package]]
-name = "meta-signal-flow-140"
-version = "0.140.0"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 32.4.0",
- "flow-ethos",
- "protos 0.34.2",
- "rkyv",
- "signal",
- "signal-flow-090",
-]
-
-[[package]]
-name = "meta-signal-flow-77"
-version = "77.0.1"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 22.0.0",
- "flow-ethos-before-integer-delivery-ids",
- "protos 0.34.2",
- "rkyv",
- "signal",
- "signal-flow-61",
+ "signal-flow-before-faculty-key",
 ]
 
 [[package]]
@@ -949,19 +830,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "retained-meta-118"
-version = "0.118.3"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 29.0.0",
- "flow-ethos-before-harness-features",
- "protos 0.34.2",
- "rkyv",
- "signal",
- "signal-flow-081",
-]
-
-[[package]]
 name = "rkyv"
 version = "0.8.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1127,8 +995,8 @@ dependencies = [
 
 [[package]]
 name = "signal-curriculum-nexus"
-version = "0.3.1"
-source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8#fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8"
+version = "0.3.4"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=08559c7eeb142793eaeaf3934ee21645ec54dcef#08559c7eeb142793eaeaf3934ee21645ec54dcef"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 28.0.0",
@@ -1138,118 +1006,22 @@ dependencies = [
 
 [[package]]
 name = "signal-flow"
+version = "0.92.0"
+dependencies = [
+ "datom-codec 0.35.0",
+ "ethos-zero 32.4.0",
+ "flow-ethos",
+ "protos 0.34.2",
+ "rkyv",
+ "signal",
+]
+
+[[package]]
+name = "signal-flow-before-faculty-key"
 version = "0.91.0"
 dependencies = [
- "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
- "flow-ethos",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-079"
-version = "0.79.1"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 27.0.0",
- "flow-ethos-before-integer-delivery-ids",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-081"
-version = "0.81.1"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 27.0.0",
- "flow-ethos-before-harness-features",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-087"
-version = "0.87.1"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 32.4.0",
- "flow-ethos-before-faculty-struct",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-088"
-version = "0.88.0"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 32.4.0",
- "flow-ethos-before-faculty-struct",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-089"
-version = "0.89.0"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 32.4.0",
- "flow-ethos",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-090"
-version = "0.90.0"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 32.4.0",
- "flow-ethos",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-60"
-version = "60.0.1"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 22.0.0",
- "flow-ethos-before-integer-delivery-ids",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-61"
-version = "61.0.1"
-dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 22.0.0",
- "flow-ethos-before-integer-delivery-ids",
- "protos 0.34.2",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow-before-request-ids"
-version = "53.0.0"
-dependencies = [
- "datom-codec 0.35.0",
- "flow-ethos-before-request-ids",
+ "flow-ethos-before-faculty-key",
  "rkyv",
  "signal",
 ]

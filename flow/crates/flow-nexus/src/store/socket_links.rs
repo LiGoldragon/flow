@@ -98,6 +98,11 @@ impl ConfiguresSocketLinks for FlowStore {
             // The further servers stand apart from OrdinaryMcp: a thread is
             // given them with or without a flow tool.
             configured_mcp: self.configured_mcp_servers()?,
+            // Flow's own server stands under the name configured now.
+            flow_server_name: {
+                use super::flow_mcp_server_name::ReadsFlowMcpServerName;
+                self.flow_mcp_server_name()?
+            },
         })
     }
 

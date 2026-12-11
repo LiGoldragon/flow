@@ -3713,6 +3713,9 @@ impl OpensSecondNexus for NexusFixture {
                     crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
                 ),
             )),
+            curriculum_answer_limit: std::sync::Arc::new(crate::live::Live::holding(
+                crate::store::curriculum_answer_limit::SEED,
+            )),
             cold_resume_pacing: crate::live::Live::holding(
                 <crate::codex_refresh::ColdResumePacing as crate::codex_refresh::DeclaresColdResumePacing>::seeded(),
             ),
@@ -3722,6 +3725,7 @@ impl OpensSecondNexus for NexusFixture {
             restarting: Default::default(),
             refreshing: Default::default(),
             stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
+            receipts_owed: crate::waking::StoppedAtConfirmation::default(),
             refresh_refusals: crate::waking::RefreshRefusals::default(),
             pane_watch_rearms: Default::default(),
             pending_rests: Default::default(),

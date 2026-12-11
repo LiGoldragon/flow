@@ -73,6 +73,28 @@ impl ReadsMcpServers for FlowStore {
     }
 }
 
+/// Every server as one Configure reads it, inside its turn of the meta
+/// socket.
+pub(super) trait ReadsMcpServerRows {
+    fn mcp_server_rows(
+        engine: &WritingEngine,
+        tables: &MetaConfigurationTables,
+    ) -> Result<Vec<McpServer>, StoreError>;
+}
+
+impl ReadsMcpServerRows for FlowStore {
+    fn mcp_server_rows(
+        engine: &WritingEngine,
+        tables: &MetaConfigurationTables,
+    ) -> Result<Vec<McpServer>, StoreError> {
+        Ok(Self::ordered_mcp_servers(
+            engine
+                .match_records(QueryPlan::all(tables.mcp_servers))?
+                .records(),
+        ))
+    }
+}
+
 /// Every server, in the order of its name, as a launch and the
 /// configuration snapshot read them.
 pub(super) trait OrdersMcpServers {
@@ -93,7 +115,9 @@ impl OrdersMcpServers for FlowStore {
 /// The Configure and the Remove of a server, each one atomic commit.
 pub(super) trait ConfiguresMcpServers {
     /// One server, whole, added or replaced under its name; one that could
-    /// not be given to a thread as it stands is refused McpServerRefused.
+    /// not be given to a thread as it stands, its name the one Flow's own
+    /// server stands under as configured now among them, is refused
+    /// McpServerRefused.
     fn configure_mcp_server(
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,
@@ -113,7 +137,13 @@ impl ConfiguresMcpServers for FlowStore {
         tables: &MetaConfigurationTables,
         declared: McpServer,
     ) -> Result<ConfigurationCommit, StoreError> {
-        if let Some(fault) = declared.mcp_server_fault() {
+        use super::flow_mcp_server_name::{HoldsFlowMcpServerName, StoredFlowMcpServerName};
+        let flow_server_name = StoredFlowMcpServerName::held(
+            engine
+                .match_records(QueryPlan::all(tables.flow_mcp_server_name))?
+                .records(),
+        )?;
+        if let Some(fault) = declared.mcp_server_fault(&flow_server_name) {
             return Err(StoreError::ConfigureRefused(
                 ConfigureRefusal::McpServerRefused(fault),
             ));

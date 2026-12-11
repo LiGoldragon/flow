@@ -143,6 +143,8 @@ impl ChecksStartup for FlowStore {
             meta_configuration_tables.codex_cold_resumes,
             meta_configuration_tables.codex_child_poll,
             meta_configuration_tables.codex_app_server_timeout,
+            meta_configuration_tables.curriculum_answer_limit,
+            meta_configuration_tables.flow_mcp_server_name,
             delivery_tables.deliveries,
             delivery_tables.pane_leases,
             delivery_tables.configuration,

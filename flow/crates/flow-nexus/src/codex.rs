@@ -3737,6 +3737,7 @@ mod tests {
             mcp: Some(executable.clone()),
             fixed_mcp: Some(workspace.path().fixed_mcp_fixture()),
             configured_mcp: Vec::new(),
+            ..LaunchSockets::default()
         }
         .prepare_codex_binding()
         .unwrap()

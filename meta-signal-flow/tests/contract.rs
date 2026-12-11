@@ -189,7 +189,7 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         );
     }
 
-    let text = "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/app-server-control/app-server-control.sock [ gpt-6.1 ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } ] [ { Direction System } { Code System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [ { Opus claude-opus } { Sol gpt-6.1 } ] [ { claude-opus-5-5 200000 } ] Unconfigured Unconfigured Unconfigured 60000 [ { /nix/store/codex/bin/codex /nix/store/send/bin/flow-send-mcp } ] [ { { Code System } Sol Some./srv/core [ AgentsMd SkillListing ] [ spirit:core ] [ vision:flow ] Regular Default Maintained Automatic «Keeps Flow running.» [ flows/a68420/vision/flow.md ] Default } ] [ { { Code System } «--disallowedTools 'Artifact*'» } ] Some.{ Audit System } None [] [] { 1 3 1 } 64 3 Configured./home/someone/.local/bin/flow-hook [] [] recovery-guidance 64 [] [] 64 50 [] [] 3 100 10000 }";
+    let text = "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/app-server-control/app-server-control.sock [ gpt-6.1 ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } ] [ { Direction System } { Code System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [ { Opus claude-opus } { Sol gpt-6.1 } ] [ { claude-opus-5-5 200000 } ] Unconfigured Unconfigured Unconfigured 60000 [ { /nix/store/codex/bin/codex /nix/store/send/bin/flow-send-mcp } ] [ { { Code System } Sol Some./srv/core [ AgentsMd SkillListing ] [ spirit:core ] [ vision:flow ] Regular Default Maintained Automatic «Keeps Flow running.» [ flows/a68420/vision/flow.md ] Default } ] [ { { Code System } «--disallowedTools 'Artifact*'» } ] Some.{ Audit System } None [] [] { 1 3 1 } 64 3 Configured./home/someone/.local/bin/flow-hook [] [] recovery-guidance 64 [] [] 64 50 [] [] 3 100 10000 67108864 flow }";
 
     let response = Potential::<Output>::from(text)
         .actualize(&mut budget())
@@ -276,7 +276,7 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         nexus.herdr_config_root,
         meta_signal_flow::HerdrConfigRoot("/srv/herdr-config".to_owned())
     );
-    // The snapshot ends with a Codex restart's cold resumes and child poll
+    // The snapshot carries a Codex restart's cold resumes and child poll
     // and the Codex app-server timeout.
     assert_eq!(configuration.configured_codex_cold_resumes.0.0, 3);
     assert_eq!(configuration.configured_codex_child_poll.0.0, 100);
@@ -284,6 +284,13 @@ fn configure_ack_echoes_its_change_and_configuration_read_carries_the_snapshot()
         configuration.configured_codex_app_server_timeout.0.0,
         10_000
     );
+    // Then the Curriculum answer limit and the name Flow's own MCP server
+    // stands under.
+    assert_eq!(
+        configuration.configured_curriculum_answer_limit.0.0,
+        67_108_864
+    );
+    assert_eq!(configuration.configured_flow_mcp_server_name.0.0, "flow");
     // Each model holds its one native model.
     assert_eq!(
         configuration.configured_models.0,
@@ -1152,7 +1159,7 @@ fn configure_declares_the_counters_and_the_snapshot_carries_them() {
         "ConfigureRefused.CountersRefused.NotEmpty",
         "ConfigureRefused.CountersRefused.Lowered.{ 121 46 301 }",
         "ConfigureRefused.CountersRefused.NotRunning",
-        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ { Direction System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] { 120 45 300 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 [] [] 3 100 10000 }",
+        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ { Direction System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] { 120 45 300 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 [] [] 3 100 10000 67108864 flow }",
     ] {
         let response = Potential::<Output>::from(reply)
             .actualize(&mut budget())
@@ -1208,7 +1215,7 @@ fn protected_faculties_and_the_meta_restart_round_trip() {
         "Restarted.c1a0de",
         "RestartRefused.Unsupported.c1a0de",
         "OrdinaryRefused.Unknown.Faculty.{ Direction System }",
-        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ { Direction System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [ { Direction System } ] [ { Direction System } ] { 1 3 1 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 [] [] 3 100 10000 }",
+        "Configuration.{ { /srv/source { codex-stable-flow-client /home/someone/.codex /home/someone/.codex/control.sock [ gpt-5.6-terra ] } { codex-next-flow-client /home/someone/.codex-next /home/someone/.codex-next/control.sock [ gpt-6.1 ] } [] [ { Direction System } ] Some./srv/message-nexus.sock Some./usr/bin/message-nexus /srv/curriculum/curriculum.sock 60 None main /srv/herdr-config } [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [ { Direction System } ] [ { Direction System } ] { 1 3 1 } 64 3 Unconfigured [] [] recovery-guidance 64 [] [] 64 50 [] [] 3 100 10000 67108864 flow }",
     ] {
         let response = Potential::<Output>::from(reply)
             .actualize(&mut budget())

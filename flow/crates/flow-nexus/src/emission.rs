@@ -708,9 +708,6 @@ impl AddressesHerdrSession for HerdrCommand {
     }
 }
 
-/// The largest Curriculum answer frame read: generous for two texts.
-const CURRICULUM_ANSWER_FRAME_LIMIT: usize = 64 * 1024 * 1024;
-
 /// One query to the Curriculum Nexus: one big-endian u32 length-prefixed
 /// rkyv `Query` frame out on a fresh connection, one `Outcome` frame back.
 impl Emittable<crate::context::CurriculumComposer> for crate::CurriculumQuery {
@@ -718,7 +715,9 @@ impl Emittable<crate::context::CurriculumComposer> for crate::CurriculumQuery {
         // How long one exchange may take on the Curriculum socket, as
         // Configure declares it now.
         let exchange_wait = composer.exchange_wait.current().duration();
-        match self.framed_exchange(&composer.socket, exchange_wait) {
+        // The longest answer frame read, as Configure declares it now.
+        let answer_limit = *composer.answer_limit.current();
+        match self.framed_exchange(&composer.socket, exchange_wait, answer_limit) {
             Ok(outcome) => CurriculumExchange::Answered(outcome),
             Err(error) => CurriculumExchange::Unexchanged(error),
         }
@@ -732,6 +731,7 @@ trait ExchangesCurriculumFrame {
         &self,
         socket: &std::path::Path,
         exchange_wait: std::time::Duration,
+        answer_limit: meta_signal_flow::ByteBound,
     ) -> Result<crate::CurriculumOutcome, String>;
 }
 
@@ -740,6 +740,7 @@ impl ExchangesCurriculumFrame for crate::CurriculumQuery {
         &self,
         socket: &std::path::Path,
         exchange_wait: std::time::Duration,
+        answer_limit: meta_signal_flow::ByteBound,
     ) -> Result<crate::CurriculumOutcome, String> {
         use std::io::{Read, Write};
         let request = rkyv::to_bytes::<rkyv::rancor::Error>(self)
@@ -760,11 +761,11 @@ impl ExchangesCurriculumFrame for crate::CurriculumQuery {
         stream
             .read_exact(&mut prefix)
             .map_err(|error| format!("answer not read: {error}"))?;
-        let length = u32::from_be_bytes(prefix) as usize;
-        if length > CURRICULUM_ANSWER_FRAME_LIMIT {
+        let length = u32::from_be_bytes(prefix);
+        if i64::from(length) > answer_limit.0 {
             return Err("answer frame exceeds its limit".into());
         }
-        let mut frame = vec![0_u8; length];
+        let mut frame = vec![0_u8; length as usize];
         stream
             .read_exact(&mut frame)
             .map_err(|error| format!("answer not read: {error}"))?;

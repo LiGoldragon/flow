@@ -47,6 +47,10 @@ pub struct CurriculumComposer {
     /// the Nexus, which replaces it, so the next exchange reads the new one.
     pub(crate) exchange_wait:
         std::sync::Arc<crate::live::Live<crate::generated::emission::Milliseconds>>,
+    /// The length past which one answer frame is refused unread, as
+    /// Configure declares it; shared with the Nexus, which replaces it, so
+    /// the next exchange reads the new one.
+    pub(crate) answer_limit: std::sync::Arc<crate::live::Live<meta_signal_flow::ByteBound>>,
 }
 
 /// The wait a Curriculum composer's exchanges are held to.
@@ -66,6 +70,24 @@ impl WaitsOnCurriculum for CurriculumComposer {
         self
     }
 }
+
+/// The length a Curriculum composer's answer frames are held to.
+pub(crate) trait BoundsCurriculumAnswer: Sized {
+    fn with_answer_limit(
+        self,
+        answer_limit: std::sync::Arc<crate::live::Live<meta_signal_flow::ByteBound>>,
+    ) -> Self;
+}
+
+impl BoundsCurriculumAnswer for CurriculumComposer {
+    fn with_answer_limit(
+        mut self,
+        answer_limit: std::sync::Arc<crate::live::Live<meta_signal_flow::ByteBound>>,
+    ) -> Self {
+        self.answer_limit = answer_limit;
+        self
+    }
+}
 /// The opening line of a rendered context text.
 pub const CONTEXT_OPENING: &str = "These are your skills, given here; do not reload them.";
 
@@ -76,11 +98,15 @@ impl OpensCurriculumComposer for CurriculumComposer {
         use crate::live::HoldsLiveValue as _;
         Self {
             socket: PathBuf::from(input.text()),
-            // The configured wait replaces this seed when the Nexus opens.
+            // The configured wait and limit replace these seeds when the
+            // Nexus opens.
             exchange_wait: std::sync::Arc::new(crate::live::Live::holding(
                 crate::generated::emission::Milliseconds(
                     crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
                 ),
+            )),
+            answer_limit: std::sync::Arc::new(crate::live::Live::holding(
+                crate::store::curriculum_answer_limit::SEED,
             )),
         }
     }

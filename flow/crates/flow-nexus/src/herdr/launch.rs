@@ -4319,6 +4319,7 @@ esac
             mcp: Some(executable.clone()),
             fixed_mcp: Some(root.path().fixed_mcp_fixture()),
             configured_mcp: Vec::new(),
+            ..LaunchSockets::default()
         };
         let pane = adapter.create_launch_pane(&launch).unwrap();
         adapter
@@ -4397,6 +4398,7 @@ esac
                     "XDG_RUNTIME_DIR".into(),
                 ]),
             }],
+            ..LaunchSockets::default()
         };
         let pane = adapter.create_launch_pane(&launch).unwrap();
         adapter

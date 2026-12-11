@@ -171,10 +171,10 @@ fn native_family_with_child_reply(root: &str, child: &str, child_status: &str) -
 /// it has sent them; else it holds the connection until the client closes
 /// it.
 pub(super) struct FakeConnection {
-    requests: Vec<serde_json::Value>,
-    closes: bool,
+    pub(super) requests: Vec<serde_json::Value>,
+    pub(super) closes: bool,
     /// The turn the subscription's cut shows running, if any.
-    running: Option<String>,
+    pub(super) running: Option<String>,
 }
 
 pub(super) struct FakeAppServer {
@@ -2566,7 +2566,7 @@ fn from_core(request: Request) -> TestRequest {
 
 /// The app-server's notification of a turn of `thread` starting or
 /// completing.
-fn turn_notice(method: &str, thread: &str, turn: &str) -> serde_json::Value {
+pub(super) fn turn_notice(method: &str, thread: &str, turn: &str) -> serde_json::Value {
     let status = if method == "turn/completed" {
         "completed"
     } else {

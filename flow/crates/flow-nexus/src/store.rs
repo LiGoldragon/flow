@@ -65,11 +65,13 @@ pub mod metaflow_watch;
 pub(crate) mod native_absence;
 use native_absence::{DescribesNativeAbsenceTable, MatchesNativeAbsenceOutcome};
 pub(crate) mod codex_pacing;
+pub(crate) mod curriculum_answer_limit;
 pub(crate) mod faculties;
 #[cfg(test)]
 pub(crate) mod faculty_fixture;
 pub(crate) mod faculty_key_upgrade;
 pub(crate) mod family_descriptors;
+pub(crate) mod flow_mcp_server_name;
 pub(crate) mod force_assign;
 pub(crate) mod harness_features;
 pub(crate) mod mcp_servers;
@@ -90,6 +92,8 @@ pub(crate) mod workspace_trust;
 use codex_pacing::{
     HoldsCodexValue, StoredCodexAppServerTimeout, StoredCodexChildPoll, StoredCodexColdResumes,
 };
+use curriculum_answer_limit::{HoldsCurriculumAnswerLimit, StoredCurriculumAnswerLimit};
+use flow_mcp_server_name::{HoldsFlowMcpServerName, StoredFlowMcpServerName};
 use socket_links::DescribesSocketLinkSettings;
 pub(crate) mod restart;
 pub(crate) mod scheduled_reminder;
@@ -371,6 +375,8 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     codex_pacing::COLD_RESUMES_TABLE,
     codex_pacing::CHILD_POLL_TABLE,
     codex_pacing::APP_SERVER_TIMEOUT_TABLE,
+    curriculum_answer_limit::TABLE,
+    flow_mcp_server_name::TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -452,6 +458,8 @@ const RUNNING_TABLES: &[&str] = &[
     codex_pacing::COLD_RESUMES_TABLE,
     codex_pacing::CHILD_POLL_TABLE,
     codex_pacing::APP_SERVER_TIMEOUT_TABLE,
+    curriculum_answer_limit::TABLE,
+    flow_mcp_server_name::TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -2010,6 +2018,8 @@ pub(crate) struct MetaConfigurationTables {
     codex_cold_resumes: TableReference<StoredCodexColdResumes>,
     codex_child_poll: TableReference<StoredCodexChildPoll>,
     codex_app_server_timeout: TableReference<StoredCodexAppServerTimeout>,
+    curriculum_answer_limit: TableReference<StoredCurriculumAnswerLimit>,
+    flow_mcp_server_name: TableReference<StoredFlowMcpServerName>,
 }
 
 trait RegistersMetaConfigurationTables: Sized {
@@ -2057,6 +2067,9 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             codex_child_poll: engine.register_table(StoredCodexChildPoll::descriptor())?,
             codex_app_server_timeout: engine
                 .register_table(StoredCodexAppServerTimeout::descriptor())?,
+            curriculum_answer_limit: engine
+                .register_table(StoredCurriculumAnswerLimit::descriptor())?,
+            flow_mcp_server_name: engine.register_table(StoredFlowMcpServerName::descriptor())?,
             metaflows: engine.register_table(
                 <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor(),
             )?,
@@ -2224,8 +2237,9 @@ impl ReadsRequestPolicy for FlowStore {
     }
 }
 
-/// The waits, the ancestry limit, the readiness line window, and a Codex
-/// restart's cold resumes and child poll and the Codex app-server timeout a
+/// The waits, the ancestry limit, the readiness line window, a Codex
+/// restart's cold resumes and child poll, the Codex app-server timeout, the
+/// Curriculum answer limit and the name Flow's own MCP server stands under a
 /// Memory holds once opened: each row Configure has not declared is written
 /// with the value the code held before it was configuration.
 trait SeedsLaunchConfiguration {
@@ -2253,6 +2267,10 @@ impl SeedsLaunchConfiguration for FlowStore {
             engine.match_records(QueryPlan::all(tables.codex_child_poll))?;
         let codex_app_server_timeout_rows =
             engine.match_records(QueryPlan::all(tables.codex_app_server_timeout))?;
+        let curriculum_answer_limit_rows =
+            engine.match_records(QueryPlan::all(tables.curriculum_answer_limit))?;
+        let flow_mcp_server_name_rows =
+            engine.match_records(QueryPlan::all(tables.flow_mcp_server_name))?;
         let mut seeded = false;
         for wait_name in <meta_signal_flow::WaitName as NamesWaitRow>::EVERY {
             let milliseconds = wait_name.seeded_milliseconds();
@@ -2303,6 +2321,20 @@ impl SeedsLaunchConfiguration for FlowStore {
             commit = commit.assert(
                 tables.codex_app_server_timeout,
                 StoredCodexAppServerTimeout::seeded(),
+            );
+            seeded = true;
+        }
+        if curriculum_answer_limit_rows.records().is_empty() {
+            commit = commit.assert(
+                tables.curriculum_answer_limit,
+                StoredCurriculumAnswerLimit::seeded(),
+            );
+            seeded = true;
+        }
+        if flow_mcp_server_name_rows.records().is_empty() {
+            commit = commit.assert(
+                tables.flow_mcp_server_name,
+                StoredFlowMcpServerName::seeded(),
             );
             seeded = true;
         }
@@ -2423,6 +2455,8 @@ pub struct ConfiguredFamilies {
     pub codex_cold_resumes: meta_signal_flow::ResumeBound,
     pub codex_child_poll: meta_signal_flow::Duration,
     pub codex_app_server_timeout: meta_signal_flow::Duration,
+    pub curriculum_answer_limit: meta_signal_flow::ByteBound,
+    pub flow_mcp_server_name: meta_signal_flow::McpServerName,
 }
 
 pub trait CompletesSnapshot {
@@ -2499,6 +2533,12 @@ impl CompletesSnapshot for ConfiguredFamilies {
             ),
             configured_codex_app_server_timeout: meta_signal_flow::ConfiguredCodexAppServerTimeout(
                 self.codex_app_server_timeout,
+            ),
+            configured_curriculum_answer_limit: meta_signal_flow::ConfiguredCurriculumAnswerLimit(
+                self.curriculum_answer_limit,
+            ),
+            configured_flow_mcp_server_name: meta_signal_flow::ConfiguredFlowMcpServerName(
+                self.flow_mcp_server_name,
             ),
         }
     }
@@ -2592,6 +2632,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let codex_cold_resumes_descriptor = StoredCodexColdResumes::descriptor();
         let codex_child_poll_descriptor = StoredCodexChildPoll::descriptor();
         let codex_app_server_timeout_descriptor = StoredCodexAppServerTimeout::descriptor();
+        let curriculum_answer_limit_descriptor = StoredCurriculumAnswerLimit::descriptor();
+        let flow_mcp_server_name_descriptor = StoredFlowMcpServerName::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2628,6 +2670,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&codex_cold_resumes_descriptor)
                 .with_family(&codex_child_poll_descriptor)
                 .with_family(&codex_app_server_timeout_descriptor)
+                .with_family(&curriculum_answer_limit_descriptor)
+                .with_family(&flow_mcp_server_name_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2673,6 +2717,8 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             codex_cold_resumes: engine.register_table(codex_cold_resumes_descriptor)?,
             codex_child_poll: engine.register_table(codex_child_poll_descriptor)?,
             codex_app_server_timeout: engine.register_table(codex_app_server_timeout_descriptor)?,
+            curriculum_answer_limit: engine.register_table(curriculum_answer_limit_descriptor)?,
+            flow_mcp_server_name: engine.register_table(flow_mcp_server_name_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -3244,6 +3290,8 @@ impl OpensFlowStore for FlowStore {
                 .with_family(&StoredCodexColdResumes::descriptor())
                 .with_family(&StoredCodexChildPoll::descriptor())
                 .with_family(&StoredCodexAppServerTimeout::descriptor())
+                .with_family(&StoredCurriculumAnswerLimit::descriptor())
+                .with_family(&StoredFlowMcpServerName::descriptor())
                 .with_family(&meta_handover_descriptor)
                 .with_family(&compactions_descriptor)
                 .with_family(&successor_intents_descriptor)
@@ -6829,6 +6877,12 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 codex_pacing::APP_SERVER_TIMEOUT_FAMILY,
                 codex_pacing::APP_SERVER_TIMEOUT_SCHEMA,
             ),
+            curriculum_answer_limit::TABLE => {
+                (curriculum_answer_limit::FAMILY, curriculum_answer_limit::SCHEMA)
+            }
+            flow_mcp_server_name::TABLE => {
+                (flow_mcp_server_name::FAMILY, flow_mcp_server_name::SCHEMA)
+            }
             plain_send_priority::TABLE => (plain_send_priority::FAMILY, plain_send_priority::SCHEMA),
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             harness_features::PIN_TABLE => (harness_features::PIN_FAMILY, harness_features::PIN_SCHEMA),
@@ -7105,6 +7159,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == codex_pacing::COLD_RESUMES_TABLE
                     || *name == codex_pacing::CHILD_POLL_TABLE
                     || *name == codex_pacing::APP_SERVER_TIMEOUT_TABLE
+                    || *name == curriculum_answer_limit::TABLE
+                    || *name == flow_mcp_server_name::TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7428,6 +7484,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             engine.match_records(QueryPlan::all(tables.codex_child_poll))?;
         let codex_app_server_timeout_rows =
             engine.match_records(QueryPlan::all(tables.codex_app_server_timeout))?;
+        let curriculum_answer_limit_rows =
+            engine.match_records(QueryPlan::all(tables.curriculum_answer_limit))?;
+        let flow_mcp_server_name_rows =
+            engine.match_records(QueryPlan::all(tables.flow_mcp_server_name))?;
         let handover = handover_rows
             .records()
             .first()
@@ -7455,6 +7515,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             || codex_cold_resumes_rows.database_marker() != marker
             || codex_child_poll_rows.database_marker() != marker
             || codex_app_server_timeout_rows.database_marker() != marker
+            || curriculum_answer_limit_rows.database_marker() != marker
+            || flow_mcp_server_name_rows.database_marker() != marker
             || policy_rows.database_marker() != marker
             || hook_event_rows.database_marker() != marker
             || engine.current_database_marker()? != marker
@@ -7523,6 +7585,13 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let codex_child_poll = StoredCodexChildPoll::held(codex_child_poll_rows.records())?;
         let codex_app_server_timeout =
             StoredCodexAppServerTimeout::held(codex_app_server_timeout_rows.records())?;
+        // The Curriculum answer limit and the name Flow's own MCP server
+        // stands under, seeded or declared, or the seed while a family holds
+        // none.
+        let curriculum_answer_limit =
+            StoredCurriculumAnswerLimit::held(curriculum_answer_limit_rows.records())?;
+        let flow_mcp_server_name =
+            StoredFlowMcpServerName::held(flow_mcp_server_name_rows.records())?;
         let harness_hook = match harness_hook_rows.records() {
             [] => meta_signal_flow::HarnessHookConfiguration::Unconfigured,
             [stored] => meta_signal_flow::HarnessHookConfiguration::Configured(stored.path.clone()),
@@ -7627,6 +7696,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             codex_cold_resumes,
             codex_child_poll,
             codex_app_server_timeout,
+            curriculum_answer_limit,
+            flow_mcp_server_name,
         }))
     }
 
@@ -8057,6 +8128,24 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     engine,
                     tables.codex_app_server_timeout,
                     vec![StoredCodexAppServerTimeout::declared(duration)?],
+                )
+            }
+            ConfigurationChange::CurriculumAnswerLimit(byte_bound) => {
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.curriculum_answer_limit,
+                    vec![StoredCurriculumAnswerLimit::declared(byte_bound)?],
+                )
+            }
+            // A name no further server holds; the read and the write are one
+            // turn of the meta socket, which serves one dispatch at a time.
+            ConfigurationChange::FlowMcpServerName(name) => {
+                use mcp_servers::ReadsMcpServerRows;
+                let further = FlowStore::mcp_server_rows(engine, tables)?;
+                FlowStore::replace_configuration_family(
+                    engine,
+                    tables.flow_mcp_server_name,
+                    vec![StoredFlowMcpServerName::declared(name, &further)?],
                 )
             }
             ConfigurationChange::PlainSendPriority(priority) => {
@@ -12281,6 +12370,136 @@ mod tests {
                 snapshot.configured_codex_app_server_timeout.0
             ),
             (ResumeBound(5), Duration(250), Duration(20_000))
+        );
+    }
+
+    /// A Matrix Flow 0.98.2 wrote holds neither the Curriculum answer limit
+    /// family nor the Flow MCP server name family, and its catalog is whole
+    /// without them. A configuration-only open and a running open each
+    /// register them and write each one's seed, the value the code held; a
+    /// value Configure declares replaces the seed and is kept across a
+    /// reopen.
+    #[test]
+    fn a_matrix_without_the_answer_limit_and_server_name_families_opens_and_holds_their_seeds() {
+        use super::curriculum_answer_limit::{
+            HoldsCurriculumAnswerLimit, StoredCurriculumAnswerLimit,
+        };
+        use super::flow_mcp_server_name::{HoldsFlowMcpServerName, StoredFlowMcpServerName};
+        use meta_signal_flow::{ByteBound, ConfigurationChange, McpServerName};
+        let families = [
+            super::curriculum_answer_limit::TABLE,
+            super::flow_mcp_server_name::TABLE,
+        ];
+        let strip = |path: &std::path::Path| {
+            let database = redb::Database::open(path).expect("store opens raw");
+            let write = database.begin_write().expect("write starts");
+            {
+                let mut catalog = write
+                    .open_table(super::SEMA_CATALOG_TABLE)
+                    .expect("catalog opens");
+                for table in families {
+                    assert!(
+                        catalog
+                            .remove(table)
+                            .expect("catalog entry removes")
+                            .is_some(),
+                        "{table} was registered"
+                    );
+                }
+            }
+            for table in families {
+                write
+                    .delete_table(redb::TableDefinition::<String, &[u8]>::new(table))
+                    .expect("family table drops");
+            }
+            write.commit().expect("strip commits");
+        };
+        let seeds = (ByteBound(67_108_864), McpServerName("flow".into()));
+        let fixture = StoreFixture::new();
+        fixture.configured();
+        drop(fixture.configured_store());
+        let path = fixture.path();
+
+        for catalog in [super::RUNNING_TABLES, super::CONFIGURATION_ONLY_TABLES] {
+            let without = catalog
+                .iter()
+                .filter(|table| !families.contains(table))
+                .map(|table| (*table).to_owned())
+                .collect::<std::collections::BTreeSet<_>>();
+            assert!(super::FlowStore::has_expected_flow_catalog(&without));
+        }
+
+        strip(&path);
+        let only = super::ConfigurationOnlyStore::open(&path)
+            .expect("a Matrix without the families opens for configuration");
+        let held = only
+            .configuration_snapshot()
+            .expect("the families read")
+            .expect("the Nexus is declared");
+        assert_eq!(
+            (held.curriculum_answer_limit, held.flow_mcp_server_name),
+            seeds.clone()
+        );
+        drop(only);
+
+        strip(&path);
+        let running =
+            FlowStore::open_configured(&path).expect("a Matrix without the families opens running");
+        let tables = &running.meta_configuration_tables;
+        assert_eq!(
+            (
+                running
+                    .engine
+                    .match_records(QueryPlan::all(tables.curriculum_answer_limit))
+                    .unwrap()
+                    .records()
+                    .to_vec(),
+                running
+                    .engine
+                    .match_records(QueryPlan::all(tables.flow_mcp_server_name))
+                    .unwrap()
+                    .records()
+                    .to_vec(),
+            ),
+            (
+                vec![StoredCurriculumAnswerLimit::seeded()],
+                vec![StoredFlowMcpServerName::seeded()],
+            ),
+            "the open writes each seed"
+        );
+        let snapshot = running
+            .configuration_snapshot()
+            .expect("the configuration reads")
+            .expect("the Nexus is declared");
+        assert_eq!(
+            (
+                snapshot.configured_curriculum_answer_limit.0,
+                snapshot.configured_flow_mcp_server_name.0
+            ),
+            seeds
+        );
+
+        for change in [
+            ConfigurationChange::CurriculumAnswerLimit(ByteBound(4096)),
+            ConfigurationChange::FlowMcpServerName(McpServerName("flowNexus".into())),
+        ] {
+            assert_eq!(
+                running.configure_change(change).expect("the value commits"),
+                super::ConfigurationCommit::Written
+            );
+        }
+        drop(running);
+        let reopened = FlowStore::open_configured(&path).expect("the Matrix reopens");
+        let snapshot = reopened
+            .configuration_snapshot()
+            .expect("the configuration reads")
+            .expect("the Nexus is declared");
+        assert_eq!(
+            (
+                snapshot.configured_curriculum_answer_limit.0,
+                snapshot.configured_flow_mcp_server_name.0
+            ),
+            (ByteBound(4096), McpServerName("flowNexus".into()))
         );
     }
 

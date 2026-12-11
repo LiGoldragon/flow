@@ -107,6 +107,7 @@ pub mod seat_observation;
 pub mod seat_routes;
 pub mod send_tool;
 pub mod sending;
+mod slow_start;
 mod socket_link;
 pub mod store;
 pub mod store_backup;
@@ -190,6 +191,10 @@ pub struct RunningNexus {
     /// declares it; each composer holds this same value, so a Configure
     /// reaches the composer already built.
     pub(crate) curriculum_exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
+    /// The length past which one Curriculum answer frame is refused, as
+    /// Configure declares it; each composer holds this same value, so a
+    /// Configure reaches the composer already built.
+    pub(crate) curriculum_answer_limit: Arc<Live<meta_signal_flow::ByteBound>>,
     /// How a restart paces its cold resumes of a Codex thread, as Configure
     /// declares it; a refresh reads it once as it begins.
     pub(crate) cold_resume_pacing: Live<codex_refresh::ColdResumePacing>,
@@ -206,6 +211,9 @@ pub struct RunningNexus {
     pub(crate) refreshing: waking::WakingMetaflows,
     /// Flows confirmed after their Stop, awaiting settlement; see `waking`.
     pub stopped_at_confirmation: waking::StoppedAtConfirmation,
+    /// The Pending Codex flows a turn end was seen for, whose receipt is
+    /// read again once their launch is free; see `slow_start`.
+    pub receipts_owed: waking::StoppedAtConfirmation,
     /// Flows kept because their successor was refused; see `waking`.
     pub refresh_refusals: waking::RefreshRefusals,
     pub(crate) pending_rests: rest_watching::PendingRests,
@@ -2919,6 +2927,13 @@ impl OpensPlacedNexus for RunningNexus {
         let curriculum_exchange_wait = Arc::new(Live::holding(
             herdr::StepWaits::declared(&step_waits).curriculum_exchange,
         ));
+        let curriculum_answer_limit = Arc::new(Live::holding(
+            snapshot
+                .as_ref()
+                .map_or(store::curriculum_answer_limit::SEED, |snapshot| {
+                    snapshot.configured_curriculum_answer_limit.0
+                }),
+        ));
         let cold_resume_pacing = {
             use codex_refresh::DeclaresColdResumePacing;
             snapshot.as_ref().map_or_else(
@@ -2947,10 +2962,13 @@ impl OpensPlacedNexus for RunningNexus {
             fixed_mcp_pair: None,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
-            composer: Live::holding(
-                configured.composer(store.clone(), curriculum_exchange_wait.clone()),
-            ),
+            composer: Live::holding(configured.composer(
+                store.clone(),
+                curriculum_exchange_wait.clone(),
+                curriculum_answer_limit.clone(),
+            )),
             curriculum_exchange_wait,
+            curriculum_answer_limit,
             cold_resume_pacing: Live::holding(cold_resume_pacing),
             dispatch_gate: Mutex::new(()),
             pane_leases: delivery::lease::PaneLeases::default(),
@@ -2958,6 +2976,7 @@ impl OpensPlacedNexus for RunningNexus {
             restarting: waking::WakingMetaflows::default(),
             refreshing: waking::WakingMetaflows::default(),
             stopped_at_confirmation: waking::StoppedAtConfirmation::default(),
+            receipts_owed: waking::StoppedAtConfirmation::default(),
             refresh_refusals: waking::RefreshRefusals::default(),
             pane_watch_rearms: Default::default(),
             pending_rests: Default::default(),
@@ -3094,6 +3113,7 @@ trait ComposesFromConfiguration {
         &self,
         store: Arc<FlowStore>,
         exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
+        answer_limit: Arc<Live<meta_signal_flow::ByteBound>>,
     ) -> LaunchComposer;
 }
 
@@ -3102,13 +3122,15 @@ impl ComposesFromConfiguration for ConfiguredRunner {
         &self,
         store: Arc<FlowStore>,
         exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
+        answer_limit: Arc<Live<meta_signal_flow::ByteBound>>,
     ) -> LaunchComposer {
-        use context::WaitsOnCurriculum as _;
+        use context::{BoundsCurriculumAnswer as _, WaitsOnCurriculum as _};
         let handover_source = Arc::new(MemoryHandoverSource(store));
         LaunchComposer::with_presentation_prompt(
             context::ContextComposer(std::sync::Arc::new(
                 CurriculumComposer::at(&self.curriculum_nexus_path)
-                    .with_exchange_wait(exchange_wait),
+                    .with_exchange_wait(exchange_wait)
+                    .with_answer_limit(answer_limit),
             )),
             self.presentation_prompt_option.clone(),
             handover_source.clone(),
@@ -3193,6 +3215,13 @@ impl AppliesConfiguration for RunningNexus {
             self.herdr
                 .configure_readiness_lines(now.configured_readiness_lines.0);
         }
+        // The next Curriculum exchange reads the configured answer limit.
+        if before.is_none_or(|before| {
+            before.configured_curriculum_answer_limit != now.configured_curriculum_answer_limit
+        }) {
+            self.curriculum_answer_limit
+                .replace(now.configured_curriculum_answer_limit.0);
+        }
         // The next Codex restart resumes and polls as configured; one under
         // way keeps the pacing it began with.
         if before.is_none_or(|before| {
@@ -3211,9 +3240,11 @@ impl AppliesConfiguration for RunningNexus {
             self.herdr.place_herdr(configured.herdr_target.clone());
         }
         if composing_changed {
-            self.composer.replace(
-                configured.composer(self.store.clone(), self.curriculum_exchange_wait.clone()),
-            );
+            self.composer.replace(configured.composer(
+                self.store.clone(),
+                self.curriculum_exchange_wait.clone(),
+                self.curriculum_answer_limit.clone(),
+            ));
         }
         // Every Codex thread's ledger keeps the configured retention from
         // now on.
@@ -4412,6 +4443,7 @@ mod tests {
     mod seat_binding;
     mod send_admission;
     mod send_tool;
+    mod slow_start;
     mod snapshot_sends;
     mod start_admission;
     mod submission;
@@ -5272,6 +5304,7 @@ printf 'cccccc\n'
             mcp: None,
             fixed_mcp: None,
             configured_mcp: Vec::new(),
+            ..LaunchSockets::default()
         };
         let link = link_settings.publish_link(&id, &before_target).unwrap();
         let observe = || ObservedRegistration {
@@ -6230,6 +6263,9 @@ printf 'cccccc\n'
                         crate::store::SEEDED_CURRICULUM_EXCHANGE_WAIT,
                     ),
                 )),
+                curriculum_answer_limit: Arc::new(Live::holding(
+                    crate::store::curriculum_answer_limit::SEED,
+                )),
                 cold_resume_pacing: Live::holding(
                     <crate::codex_refresh::ColdResumePacing as crate::codex_refresh::DeclaresColdResumePacing>::seeded(),
                 ),
@@ -6239,6 +6275,7 @@ printf 'cccccc\n'
                 restarting: crate::waking::WakingMetaflows::default(),
                 refreshing: crate::waking::WakingMetaflows::default(),
                 stopped_at_confirmation: crate::waking::StoppedAtConfirmation::default(),
+                receipts_owed: crate::waking::StoppedAtConfirmation::default(),
                 refresh_refusals: crate::waking::RefreshRefusals::default(),
                 pane_watch_rearms: Default::default(),
                 pending_rests: Default::default(),
@@ -7295,6 +7332,7 @@ printf 'cccccc\n'
             mcp: None,
             fixed_mcp: None,
             configured_mcp: Vec::new(),
+            ..LaunchSockets::default()
         };
         old.nexus
             .store
@@ -7376,6 +7414,7 @@ printf 'cccccc\n'
             mcp: None,
             fixed_mcp: None,
             configured_mcp: Vec::new(),
+            ..LaunchSockets::default()
         };
         let faculty = "registerVisitor".fixture_faculty();
         declared_assignment_fixture(&visitor, &[(faculty.clone(), Model::Sol)]);
@@ -7474,6 +7513,7 @@ printf 'cccccc\n'
                 mcp: None,
                 fixed_mcp: None,
                 configured_mcp: Vec::new(),
+                ..LaunchSockets::default()
             };
             let faculty = "withdrawVisitor".fixture_faculty();
             declare_bound_faculty(&receiving, &faculty);
@@ -7705,6 +7745,7 @@ printf 'cccccc\n'
                 mcp: None,
                 fixed_mcp: None,
                 configured_mcp: Vec::new(),
+                ..LaunchSockets::default()
             };
             let faculty = "registerVisitor".fixture_faculty();
             declare_bound_faculty(&nexus, &faculty);

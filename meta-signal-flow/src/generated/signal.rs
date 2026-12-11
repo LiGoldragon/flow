@@ -648,6 +648,10 @@ pub struct LineBound(pub i64);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ResumeBound(pub i64);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ByteBound(pub i64);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum TrustFileLocation {
@@ -725,6 +729,13 @@ pub struct McpServer {
 pub enum McpServerFault {
     CommandNotAbsolute,
     NameIsFlows,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum FlowMcpServerNameFault {
+    Empty,
+    HeldByFurtherServer,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -824,6 +835,8 @@ pub enum ConfigurationChange {
     CodexColdResumes(ResumeBound),
     CodexChildPoll(Duration),
     CodexAppServerTimeout(Duration),
+    CurriculumAnswerLimit(ByteBound),
+    FlowMcpServerName(McpServerName),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1009,6 +1022,14 @@ pub struct ConfiguredCodexChildPoll(pub Duration);
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfiguredCodexAppServerTimeout(pub Duration);
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredCurriculumAnswerLimit(pub ByteBound);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredFlowMcpServerName(pub McpServerName);
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfigurationSnapshot {
@@ -1043,6 +1064,8 @@ pub struct ConfigurationSnapshot {
     pub configured_codex_cold_resumes: ConfiguredCodexColdResumes,
     pub configured_codex_child_poll: ConfiguredCodexChildPoll,
     pub configured_codex_app_server_timeout: ConfiguredCodexAppServerTimeout,
+    pub configured_curriculum_answer_limit: ConfiguredCurriculumAnswerLimit,
+    pub configured_flow_mcp_server_name: ConfiguredFlowMcpServerName,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1121,6 +1144,8 @@ pub enum ConfigureRefusal {
     CodexColdResumesRefused,
     CodexChildPollRefused,
     CodexAppServerTimeoutRefused,
+    CurriculumAnswerLimitRefused,
+    FlowMcpServerNameRefused(FlowMcpServerNameFault),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

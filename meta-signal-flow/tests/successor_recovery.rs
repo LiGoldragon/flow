@@ -76,7 +76,9 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] []"
         );
         for current in ["initial-guidance", "changed-guidance"] {
-            let text = format!("{{ {preceding} {current} 64 [] [] 64 50 [] [] 3 100 10000 }}");
+            let text = format!(
+                "{{ {preceding} {current} 64 [] [] 64 50 [] [] 3 100 10000 67108864 flow }}"
+            );
             let snapshot = Potential::<ConfigurationSnapshot>::from(text)
                 .actualize(&mut budget())
                 .unwrap();

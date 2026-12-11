@@ -209,12 +209,7 @@ fn further_mcp_servers_are_configured_replaced_removed_and_kept_across_a_reopen(
             McpServerFault::CommandNotAbsolute,
         ),
         (
-            mcp_server(
-                crate::socket_link::FLOW_MCP_SERVER_NAME,
-                "/opt/other/bin/flow-mcp",
-                &[],
-                &[],
-            ),
+            mcp_server("flow", "/opt/other/bin/flow-mcp", &[], &[]),
             McpServerFault::NameIsFlows,
         ),
     ] {
@@ -898,6 +893,12 @@ fn each_family_is_its_last_declaration() {
             configured_codex_app_server_timeout: meta_signal_flow::ConfiguredCodexAppServerTimeout(
                 meta_signal_flow::Duration(10_000)
             ),
+            configured_curriculum_answer_limit: meta_signal_flow::ConfiguredCurriculumAnswerLimit(
+                meta_signal_flow::ByteBound(67_108_864)
+            ),
+            configured_flow_mcp_server_name: meta_signal_flow::ConfiguredFlowMcpServerName(
+                meta_signal_flow::McpServerName("flow".into())
+            ),
         }
     );
     // An empty declaration empties the family.
@@ -1298,7 +1299,7 @@ fn configured_counters_are_kept_across_a_reopen() {
     let kept = ask(&reopened, "Configuration");
     assert!(
         kept.ends_with(&format!(
-            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] 3 100 10000 }}"
+            " None None [] [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 [] [] 3 100 10000 67108864 flow }}"
         )),
         "kept across a reopen: {kept}"
     );
@@ -4015,6 +4016,264 @@ fn a_new_memory_holds_the_seeded_codex_pacing_and_configure_replaces_each_value_
             Span::from_secs(12),
             Span::from_secs(12)
         )
+    );
+}
+
+/// A new Memory holds the seeded Curriculum answer limit, 64 MiB, and the
+/// running Nexus holds it; a Configure replaces it in the Memory and in the
+/// running Nexus at once, so the next exchange reads it. A limit below 1 is
+/// refused and nothing changes; the declaration is kept across a reopen.
+#[test]
+fn a_new_memory_holds_the_seeded_curriculum_answer_limit_and_configure_replaces_it_live() {
+    use meta_signal_flow::ByteBound;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    assert_eq!(
+        snapshot(&nexus).configured_curriculum_answer_limit,
+        meta_signal_flow::ConfiguredCurriculumAnswerLimit(ByteBound(67_108_864))
+    );
+    assert_eq!(
+        *nexus.curriculum_answer_limit.current(),
+        ByteBound(67_108_864)
+    );
+
+    configures(
+        &nexus,
+        ConfigurationChange::CurriculumAnswerLimit(ByteBound(4096)),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_curriculum_answer_limit,
+        meta_signal_flow::ConfiguredCurriculumAnswerLimit(ByteBound(4096))
+    );
+    assert_eq!(*nexus.curriculum_answer_limit.current(), ByteBound(4096));
+    // The smallest limit it takes.
+    configures(
+        &nexus,
+        ConfigurationChange::CurriculumAnswerLimit(ByteBound(1)),
+    );
+    assert_eq!(*nexus.curriculum_answer_limit.current(), ByteBound(1));
+    configures(
+        &nexus,
+        ConfigurationChange::CurriculumAnswerLimit(ByteBound(8192)),
+    );
+
+    // A limit below 1 is refused, and nothing changes.
+    let held = snapshot(&nexus);
+    let held_bytes = store_bytes(&fixture);
+    for value in [0, -1] {
+        assert_eq!(
+            configure(
+                &nexus,
+                ConfigurationChange::CurriculumAnswerLimit(ByteBound(value))
+            ),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::CurriculumAnswerLimitRefused)
+        );
+    }
+    assert_eq!(snapshot(&nexus), held);
+    assert!(
+        store_bytes(&fixture) == held_bytes,
+        "a refusal writes nothing"
+    );
+    assert_eq!(*nexus.curriculum_answer_limit.current(), ByteBound(8192));
+
+    // The declaration is the Memory's, across a restart.
+    configures_nothing(
+        &fixture,
+        &nexus,
+        ConfigurationChange::CurriculumAnswerLimit(ByteBound(8192)),
+    );
+    drop(nexus);
+    let reopened = fixture.open();
+    assert_eq!(snapshot(&reopened), held);
+    assert_eq!(*reopened.curriculum_answer_limit.current(), ByteBound(8192));
+}
+
+/// A new Memory holds `flow`, the name Flow's own MCP server stood under
+/// before it was configuration, and every launch composes it; a Configure
+/// replaces it, and the next launch composes the new name. An empty name, or
+/// one a further server holds, is refused and nothing changes; a further
+/// server is refused NameIsFlows for the name configured then, and `flow`,
+/// left, is a further server's to take. A store opened for configuration
+/// only refuses the same way, and the declaration is kept across a reopen.
+#[test]
+fn the_flow_mcp_server_name_is_seeded_replaced_and_guards_further_servers() {
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    use meta_signal_flow::{FlowMcpServerNameFault, McpServerFault, McpServerName};
+    let launched_name = |nexus: &RunningNexus| {
+        nexus
+            .store
+            .launch_sockets()
+            .expect("the launch sockets read")
+            .flow_server_name
+    };
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    assert_eq!(
+        snapshot(&nexus).configured_flow_mcp_server_name,
+        meta_signal_flow::ConfiguredFlowMcpServerName(McpServerName("flow".into()))
+    );
+    assert_eq!(launched_name(&nexus), McpServerName("flow".into()));
+    // While the name is `flow`, a further server may not take it.
+    let refused_further = |nexus: &RunningNexus, name: &str| {
+        let before = store_bytes(&fixture);
+        assert_eq!(
+            configure(
+                nexus,
+                ConfigurationChange::McpServer(mcp_server(name, "/opt/other/bin/mcp", &[], &[]))
+            ),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::McpServerRefused(
+                McpServerFault::NameIsFlows
+            ))
+        );
+        assert!(store_bytes(&fixture) == before, "a refusal writes nothing");
+    };
+    refused_further(&nexus, "flow");
+    let communication = mcp_server(
+        "communication",
+        "/opt/communication/bin/communication-mcp",
+        &[],
+        &[],
+    );
+    configures(
+        &nexus,
+        ConfigurationChange::McpServer(communication.clone()),
+    );
+
+    let renamed = McpServerName("flowNexus".into());
+    configures(
+        &nexus,
+        ConfigurationChange::FlowMcpServerName(renamed.clone()),
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_flow_mcp_server_name,
+        meta_signal_flow::ConfiguredFlowMcpServerName(renamed.clone())
+    );
+    assert_eq!(launched_name(&nexus), renamed);
+    // The configured name is guarded now, and `flow` is free.
+    refused_further(&nexus, "flowNexus");
+    let named_flow = mcp_server("flow", "/opt/other/bin/flow-like-mcp", &[], &[]);
+    configures(&nexus, ConfigurationChange::McpServer(named_flow.clone()));
+
+    // An empty name, or one a further server holds, is refused.
+    let held = snapshot(&nexus);
+    let held_bytes = store_bytes(&fixture);
+    for (name, fault) in [
+        ("", FlowMcpServerNameFault::Empty),
+        ("communication", FlowMcpServerNameFault::HeldByFurtherServer),
+        ("flow", FlowMcpServerNameFault::HeldByFurtherServer),
+    ] {
+        assert_eq!(
+            configure(
+                &nexus,
+                ConfigurationChange::FlowMcpServerName(McpServerName(name.into()))
+            ),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::FlowMcpServerNameRefused(fault))
+        );
+    }
+    assert_eq!(snapshot(&nexus), held);
+    assert!(
+        store_bytes(&fixture) == held_bytes,
+        "a refusal writes nothing"
+    );
+    assert_eq!(launched_name(&nexus), renamed);
+
+    // The declaration is the Memory's, across a restart.
+    configures_nothing(
+        &fixture,
+        &nexus,
+        ConfigurationChange::FlowMcpServerName(renamed.clone()),
+    );
+    drop(nexus);
+    let reopened = fixture.open();
+    assert_eq!(snapshot(&reopened), held);
+    assert_eq!(launched_name(&reopened), renamed);
+    drop(reopened);
+
+    // A store opened for configuration only guards the name the same way.
+    let configuration =
+        ConfigurationOnlyStore::open(fixture.path()).expect("the configuration store opens");
+    assert!(matches!(
+        configuration.configure_change(ConfigurationChange::McpServer(mcp_server(
+            "flowNexus",
+            "/opt/other/bin/mcp",
+            &[],
+            &[]
+        ))),
+        Err(crate::store::StoreError::ConfigureRefused(
+            ConfigureRefusal::McpServerRefused(McpServerFault::NameIsFlows)
+        ))
+    ));
+    assert!(matches!(
+        configuration.configure_change(ConfigurationChange::FlowMcpServerName(McpServerName(
+            "communication".into()
+        ))),
+        Err(crate::store::StoreError::ConfigureRefused(
+            ConfigureRefusal::FlowMcpServerNameRefused(FlowMcpServerNameFault::HeldByFurtherServer)
+        ))
+    ));
+    assert_eq!(
+        configuration
+            .configure_change(ConfigurationChange::FlowMcpServerName(McpServerName(
+                "flowMcp".into()
+            )))
+            .expect("the configuration store declares it"),
+        crate::store::ConfigurationCommit::Written
+    );
+    drop(configuration);
+    assert_eq!(
+        launched_name(&fixture.open()),
+        McpServerName("flowMcp".into())
+    );
+}
+
+/// The renamed Flow MCP server is the key rendered for Codex, and a fixed
+/// pair keeps its own stable names whatever the configured name is.
+#[test]
+fn a_renamed_flow_mcp_server_is_the_rendered_codex_key_and_a_fixed_pair_keeps_its_names() {
+    use crate::socket_link::{
+        DeclaresCodexStartConfig, LaunchSockets, LinksOrdinarySocket, NamesFixtureFixedMcpPair,
+    };
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    use meta_signal_flow::McpServerName;
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    configures(
+        &nexus,
+        ConfigurationChange::FlowMcpServerName(McpServerName("toolbox".into())),
+    );
+    configures(
+        &nexus,
+        ConfigurationChange::McpServer(mcp_server("occupied", "/opt/occupied", &[], &[])),
+    );
+    let root = tempfile::tempdir().unwrap();
+    let mut links = LaunchSockets {
+        directory: Some(root.path().to_owned()),
+        mcp: Some(root.path().join("flow-mcp")),
+        ..nexus
+            .store
+            .launch_sockets()
+            .expect("the launch sockets read")
+    };
+    let binding = links.prepare_codex_binding().unwrap().unwrap();
+    let rendered = links.codex_start_config(Some(&binding)).unwrap().0;
+    assert_eq!(
+        rendered["mcp_servers.toolbox"]["command"],
+        root.path().join("flow-mcp").to_str().unwrap()
+    );
+    assert!(!rendered.contains_key("mcp_servers.flow"));
+    assert!(rendered.contains_key("mcp_servers.occupied"));
+
+    links.fixed_mcp = Some(root.path().fixed_mcp_fixture());
+    let binding = links.prepare_codex_binding().unwrap().unwrap();
+    let rendered = links.codex_start_config(Some(&binding)).unwrap().0;
+    assert!(!rendered.contains_key("mcp_servers.toolbox"));
+    assert_eq!(
+        rendered["mcp_servers.flow"]["args"][0],
+        root.path().join("current.sock").to_str().unwrap()
+    );
+    assert_eq!(
+        rendered["mcp_servers.flow-next"]["args"][0],
+        root.path().join("next.sock").to_str().unwrap()
     );
 }
 

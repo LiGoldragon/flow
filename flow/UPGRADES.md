@@ -1,3 +1,61 @@
+# Flow 0.98.4: a slow first answer confirms its Codex launch at a turn end; the Curriculum answer limit and the name of Flow's own MCP server are configuration
+
+A Codex launch waits for its first prompt's receipt only as long as its place
+gives it. A first answer slower than that left the launch pending, its flow
+unconfirmed and its faculty unreachable, until the same Start was sent again.
+Now the end of a turn of the pending flow's thread reads the receipt again,
+once: a receipt that is there is recorded, and the launch is confirmed and
+settled as its own wait would have settled it. A fresh Start is Started; a
+refresh's successor is ReapPending, its predecessor's reap owed; and the
+faculty's queue is drained. There is no clock and no longer wait: a turn end
+with no receipt changes nothing, and nothing is typed or launched again.
+
+The turn end is noted as it arrives, whatever the launch's phase, and taken up
+at once under the faculty's admission, as a Start takes it. When the launch's
+own call holds the launch, that call reads the receipt again as soon as its
+exact lease drops, by the note or by the thread's turn ledger, and answers its
+caller with the confirmation; this does not depend on its reply being
+written. A note that another effect on the faculty kept is taken up by the
+sweep after the next reply, and the sweep settles each flow's Stop alone. A
+thread that closed confirms nothing, whether its turn end was seen before or
+after the close. A close, a hold or a stop of the Nexus while the receipt is
+read admits no write: the launch, its thread and the Nexus are read again
+under the dispatch gate before anything is recorded.
+
+Two values join the Configure vocabulary (meta-signal-flow 0.145.0), each set
+alone and read back at the end of the Configuration snapshot.
+`CurriculumAnswerLimit` is the length, in bytes, past which one Curriculum
+answer frame is refused unread (before, a fixed 64 MiB). `FlowMcpServerName`
+is the name Flow's own MCP server stands under in a thread's MCP
+configuration, Claude's `--mcp-config` key and Codex's `mcp_servers.<name>`,
+unless a fixed pair names its two (before, a fixed `flow`). A new Memory, and
+an older one on its first open, is seeded with those values: 67108864 bytes
+and `flow`. Each is read while the Nexus runs, with no restart: every
+Curriculum composer shares the Nexus's limit, so an exchange begun after the
+Configure reads the new one; every launch and every restart composes the
+name configured as it begins. A running thread keeps the name it was given
+until it is restarted; a Codex restart composes the thread's configuration
+anew under the configured name and finds the new flow-mcp by the name its
+binding gives it, so a thread launched under the old name restarts under the
+new one. A limit below 1 is refused (`CurriculumAnswerLimitRefused`), and a
+name that is empty or that a configured further MCP server holds is refused
+(`FlowMcpServerNameRefused.Empty`, `FlowMcpServerNameRefused.HeldByFurtherServer`);
+a refusal changes nothing. A further MCP server is refused `NameIsFlows` for
+the name configured when it is declared, so after a rename `flow` is a
+further server's to take.
+
+Each value is a family of its own, one row, optional in the store catalog. The
+Matrix format does not change and no upgrade is written: a Matrix Flow 0.98.0
+to 0.98.2 wrote opens as it stands, running or for configuration only, and the
+open registers the two families and writes each one's seed. A family that
+holds no row reads as its seed. A binary of an earlier 0.98 revision refuses
+a Matrix this one has opened, since it holds two families that binary does
+not author: return to it only with the Matrix as it was before.
+
+The meta contract's text changes, so its greeting does, and with it the tagged
+meta entrance's, which fingerprints the meta text: use a `flow-meta` and a
+`flow-mcp` of this Flow. The ordinary contract is unchanged.
+
 # Flow 0.98.2: a Codex restart's resumes and poll and the app-server timeout are configuration
 
 Three values join the Configure vocabulary (meta-signal-flow 0.144.0), each set

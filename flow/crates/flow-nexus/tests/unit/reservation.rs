@@ -1271,6 +1271,7 @@ fn foreign_registration_leaves_a_held_launch_unbegun() {
         mcp: None,
         fixed_mcp: None,
         configured_mcp: Vec::new(),
+        ..LaunchSockets::default()
     };
     sockets
         .publish_link(&signal_flow::FlowId(predecessor.into()), &other)

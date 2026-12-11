@@ -492,6 +492,9 @@ pub trait TracksCodexTurns {
     /// Where the thread stands; Unreconciled for a thread Flow holds no
     /// cut of.
     fn standing(&self, thread: &str) -> ThreadStanding;
+    /// Whether any turn of the thread has ended, kept or let go: the
+    /// evidence a launch call reads again once its exact lease has dropped.
+    fn saw_turn_end(&self, thread: &str) -> bool;
     /// The configured retention: every ledger keeps that many ended turns
     /// from now, a ledger holding more letting the least go.
     fn retain(&self, bound: TurnRetentionBound);
@@ -516,6 +519,16 @@ impl TracksCodexTurns for CodexTurns {
             .get(thread)
             .map(AppliesLedgerEvent::standing)
             .unwrap_or(ThreadStanding::Unreconciled)
+    }
+
+    fn saw_turn_end(&self, thread: &str) -> bool {
+        self.threads
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(thread)
+            .is_some_and(|ledger| {
+                !ledger.ended_turns.is_empty() || ledger.evicted_through.is_some()
+            })
     }
 
     fn retain(&self, bound: TurnRetentionBound) {
@@ -847,13 +860,21 @@ impl SettlesRestingCodexSeats for RunningNexus {
                     .then(|| self.resting_codex_seat(&metaflow.faculty))
                     .flatten()
             });
-            (seat, flow.map(|node| (node.flow_id, ended)))
+            (seat, flow.map(|node| (node, ended)))
         };
         // Each turn the events ended is a turn end, sent before the
         // settlement it allows.
-        if let Some((flow_id, ended)) = ended {
+        if let Some((node, ended)) = ended {
             for _ in 0..ended {
-                self.turn_ended(&flow_id.0);
+                self.turn_ended(&node.flow_id.0);
+            }
+            // A turn's end can bring the receipt a launch's own wait gave
+            // up on: a slow first answer confirms its launch here, whatever
+            // the launch's phase as it is seen. A thread that closed
+            // confirms nothing.
+            if ended > 0 && !closed && node.flow_lifecycle == crate::FlowLifecycle::Pending {
+                use crate::slow_start::ConfirmsAtTurnEnd;
+                self.turn_end_of_pending(&node.flow_id.0);
             }
         }
         // Settled as a Stop is: off the gate, which it takes, reading the
@@ -895,6 +916,14 @@ impl SettlesRestingCodexSeats for RunningNexus {
         {
             for _ in 0..ended {
                 self.turn_ended(&node.flow_id.0);
+            }
+            // The launch reading its own connection owns the gate and its
+            // lease: a turn end of its still unconfirmed flow is noted,
+            // whatever the launch's phase, and its receipt read once the
+            // launch has given both back.
+            if node.flow_lifecycle == crate::FlowLifecycle::Pending && !closed {
+                use crate::waking::NotesStopsAtConfirmation;
+                self.receipts_owed.note(&node.flow_id.0);
             }
         }
         if self.codex_turns.standing(thread) == ThreadStanding::AtRest

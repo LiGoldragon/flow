@@ -2516,6 +2516,20 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
                 duration: msf::Duration(words.number()),
             },
         );
+        use super::super::curriculum_answer_limit::StoredCurriculumAnswerLimit;
+        use super::super::flow_mcp_server_name::StoredFlowMcpServerName;
+        corpus.row(
+            "meta_curriculum_answer_limit_configuration/value",
+            |words| StoredCurriculumAnswerLimit {
+                byte_bound: msf::ByteBound(words.number()),
+            },
+        );
+        corpus.row(
+            "meta_flow_mcp_server_name_configuration/value",
+            |words| StoredFlowMcpServerName {
+                mcp_server_name: msf::McpServerName(words.text()),
+            },
+        );
     }
     corpus.row_text("meta_handover_configuration/value", |words| {
         m::StoredHandoverConfiguration {
@@ -3240,10 +3254,11 @@ const CHANGED_TEXT_098: [&str; 18] = [
 
 /// The entries the corpus gained at 0.98: the family of the faculty a
 /// presentation goes to and the workspace trust declarations, at 0.98.1
-/// the further MCP servers, and at 0.98.2 a Codex restart's cold resumes
-/// and child poll and the Codex app-server timeout, families no earlier
-/// Matrix holds.
-const ADDED_AT_0_98: [&str; 7] = [
+/// the further MCP servers, at 0.98.2 a Codex restart's cold resumes and
+/// child poll and the Codex app-server timeout, and at 0.98.4 the
+/// Curriculum answer limit and the name Flow's own MCP server stands under,
+/// families no earlier Matrix holds.
+const ADDED_AT_0_98: [&str; 9] = [
     "meta_presentation_faculty_configuration/value",
     "meta_workspace_trust_configuration/UnderHome",
     "meta_workspace_trust_configuration/Absolute",
@@ -3251,6 +3266,8 @@ const ADDED_AT_0_98: [&str; 7] = [
     "meta_codex_cold_resumes_configuration/value",
     "meta_codex_child_poll_configuration/value",
     "meta_codex_app_server_timeout_configuration/value",
+    "meta_curriculum_answer_limit_configuration/value",
+    "meta_flow_mcp_server_name_configuration/value",
 ];
 
 /// The entries the corpus lost at 0.98: the rows of the request tracking
@@ -3265,7 +3282,8 @@ const RETIRED_AT_0_98: [&str; 6] = [
 ];
 
 /// The entries the corpus gained at 0.98 that have Datom text: the
-/// workspace trust, MCP server and Codex pacing rows have no Datom codec.
+/// workspace trust, MCP server, Codex pacing, Curriculum answer limit and
+/// Flow MCP server name rows have no Datom codec.
 const ADDED_TEXT_AT_0_98: [&str; 1] = ["meta_presentation_faculty_configuration/value"];
 
 /// The corpus at 0.98 differs from the record of 0.96 and 0.97 only in rows

@@ -297,3 +297,86 @@ fn the_configured_harness_hook_names_the_directory_of_the_flow_clients() {
         );
     }
 }
+
+/// Every launch composes the name Flow's own MCP server stands under as
+/// Configure declares it then: after Configure.FlowMcpServerName the next
+/// launch's sockets give Claude's MCP configuration and a Codex thread's
+/// start configuration the server under the new name, and under the old
+/// name no more, with no restart of the Nexus.
+#[test]
+fn a_launch_after_a_configured_flow_mcp_server_name_names_flows_server_so() {
+    use crate::performing::ComposesLaunchSockets;
+    use crate::socket_link::{
+        DeclaresClaudeMcpServers, DeclaresCodexSocketBinding, DeclaresCodexStartConfig,
+        LinksOrdinarySocket,
+    };
+    use crate::store::socket_links::ConfiguresSocketLinks;
+    let directory = tempfile::tempdir().expect("fixture root");
+    let main = place(directory.path(), "main");
+    configured(&main, directory.path());
+    let nexus = RunningNexus::open(&main).expect("configured Nexus opens");
+    let links = directory.path().join("links");
+    std::fs::create_dir_all(&links).unwrap();
+    nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::Directory(Some(
+            meta_signal_flow::SocketLinkDirectory(links.to_string_lossy().into_owned()),
+        )))
+        .unwrap();
+    nexus
+        .store
+        .configure_socket_link(&meta_signal_flow::SocketLinkChange::OrdinaryMcp(Some(
+            meta_signal_flow::OrdinaryMcpExecutable("/ignored/flow-mcp".into()),
+        )))
+        .unwrap();
+    // The names Flow's own server stands under in Claude's configuration
+    // and in a Codex thread's.
+    let composed = |nexus: &RunningNexus| {
+        let sockets = nexus.launch_sockets_now().unwrap();
+        let claude = sockets
+            .claude_mcp_config(&links.join("abc123.sock"))
+            .unwrap()
+            .expect("threads get a flow tool")["mcpServers"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
+        let binding = sockets
+            .prepare_codex_binding()
+            .unwrap()
+            .expect("threads get a flow tool");
+        let named = binding.flow_server_name().map(str::to_owned);
+        let codex = sockets
+            .codex_start_config(Some(&binding))
+            .unwrap()
+            .0
+            .into_keys()
+            .filter(|key| key.starts_with("mcp_servers."))
+            .collect::<Vec<_>>();
+        (claude, codex, named)
+    };
+    assert_eq!(
+        composed(&nexus),
+        (
+            vec!["flow".to_owned()],
+            vec!["mcp_servers.flow".to_owned()],
+            Some("flow".to_owned())
+        )
+    );
+
+    let declared =
+        ConfigurationChange::FlowMcpServerName(meta_signal_flow::McpServerName("flowNexus".into()));
+    assert_eq!(
+        nexus.dispatch_meta(meta_signal_flow::Input::Configure(declared.clone())),
+        meta_signal_flow::Output::Configured(declared)
+    );
+    assert_eq!(
+        composed(&nexus),
+        (
+            vec!["flowNexus".to_owned()],
+            vec!["mcp_servers.flowNexus".to_owned()],
+            Some("flowNexus".to_owned())
+        )
+    );
+}

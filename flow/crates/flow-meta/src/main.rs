@@ -581,6 +581,12 @@ mod tests {
             configured_codex_app_server_timeout: meta_signal_flow::ConfiguredCodexAppServerTimeout(
                 meta_signal_flow::Duration(10_000),
             ),
+            configured_curriculum_answer_limit: meta_signal_flow::ConfiguredCurriculumAnswerLimit(
+                meta_signal_flow::ByteBound(67_108_864),
+            ),
+            configured_flow_mcp_server_name: meta_signal_flow::ConfiguredFlowMcpServerName(
+                meta_signal_flow::McpServerName("flow".into()),
+            ),
         };
         let printed = Output::Configuration(snapshot)
             .datomize(vec![])

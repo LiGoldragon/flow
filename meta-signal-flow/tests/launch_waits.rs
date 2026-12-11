@@ -197,7 +197,7 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 []"
         );
         let text = format!(
-            "{{ {preceding} [ {{ AgentStart 45000 }} {{ PaneReady 5000 }} {{ PaneRender 1000 }} ] 7 120 [] [] 3 100 10000 }}"
+            "{{ {preceding} [ {{ AgentStart 45000 }} {{ PaneReady 5000 }} {{ PaneRender 1000 }} ] 7 120 [] [] 3 100 10000 67108864 flow }}"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())

@@ -156,11 +156,11 @@ fn shell_path(configuration: &CodexThreadConfiguration) -> String {
 }
 
 /// The app-server loading the thread cold: the MCP server its new
-/// configuration names runs as a child of this process, its first argument
-/// the configured command as Codex starts it, blocked on its input until
-/// the test ends it.
-fn loads_thread(resume: &serde_json::Value) -> std::process::Child {
-    let server = &resume["params"]["config"]["mcp_servers.flow"];
+/// configuration names under `name` runs as a child of this process, its
+/// first argument the configured command as Codex starts it, blocked on its
+/// input until the test ends it.
+fn loads_thread(resume: &serde_json::Value, name: &str) -> std::process::Child {
+    let server = &resume["params"]["config"][format!("mcp_servers.{name}")];
     Command::new("sh")
         .arg0(server["command"].as_str().unwrap())
         .args(["-c", "read line"])
@@ -177,6 +177,16 @@ fn loads_thread(resume: &serde_json::Value) -> std::process::Child {
 /// from the resume, or ignores the resume as it does a thread it holds with
 /// a subscriber.
 fn applied(world: &World, cold: bool) -> (Result<(), RestartFailure>, serde_json::Value) {
+    applied_under(world, cold, "flow")
+}
+
+/// As `applied`, the app-server starting the server the resume names
+/// `name`.
+fn applied_under(
+    world: &World,
+    cold: bool,
+    name: &str,
+) -> (Result<(), RestartFailure>, serde_json::Value) {
     let refresh = world
         .fixture
         .nexus
@@ -192,7 +202,7 @@ fn applied(world: &World, cold: bool) -> (Result<(), RestartFailure>, serde_json
                 .find(|message| message["method"] == "thread/resume")
                 .cloned()
                 .expect("the thread is resumed");
-            let child = cold.then(|| loads_thread(&resume));
+            let child = cold.then(|| loads_thread(&resume, name));
             (resume, child)
         });
         let result = world
@@ -371,7 +381,7 @@ fn a_restart_finds_flow_mcp_by_its_name_beside_a_server_that_sorts_before_it() {
         serde_json::Value::Object(fresh.0.clone())
     );
     let expected = fresh
-        .expected_server(crate::socket_link::FLOW_MCP_SERVER_NAME)
+        .expected_server("flow")
         .expect("flow-mcp is found by its name");
     assert_eq!(expected.command, world.clients.join("flow-mcp"));
     assert_eq!(
@@ -440,4 +450,63 @@ fn a_restart_polls_the_app_servers_children_as_the_configured_pacing_says() {
         "{reason}"
     );
     assert!(waited >= poll, "waited {waited:?}, the poll is {poll:?}");
+}
+
+/// A thread launched while Flow's own server stood under `flow` restarts
+/// after Configure.FlowMcpServerName names it otherwise: the restart composes
+/// the name configured as it begins, finds flow-mcp by the name its binding
+/// gives it, proves it running, and leaves the thread's row with the server
+/// under the new name alone.
+#[test]
+fn a_thread_launched_under_the_old_name_restarts_under_the_configured_one() {
+    use crate::codex_refresh::NamesExpectedServer as _;
+    use crate::store::ManagesMetaflowState as _;
+    let world = World::new();
+    let old = CodexThreadConfiguration(
+        serde_json::json!({
+            "mcp_servers.flow": { "command": OLD_FLOW_MCP, "args": ["--socket-links", "/old"] },
+            "shell_environment_policy.set.FLOW_ID": FLOW,
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    assert!(
+        world
+            .fixture
+            .nexus
+            .store
+            .record_codex_thread_configuration(THREAD, &old)
+            .unwrap()
+    );
+    world
+        .fixture
+        .nexus
+        .store
+        .configure_change(meta_signal_flow::ConfigurationChange::FlowMcpServerName(
+            meta_signal_flow::McpServerName("flowNexus".into()),
+        ))
+        .unwrap();
+
+    let (result, resume) = applied_under(&world, true, "flowNexus");
+    assert_eq!(result, Ok(()));
+
+    let fresh = world.stored().expect("the thread holds a row");
+    assert_eq!(
+        fresh
+            .0
+            .keys()
+            .filter(|key| key.starts_with("mcp_servers."))
+            .collect::<Vec<_>>(),
+        ["mcp_servers.flowNexus"]
+    );
+    assert_eq!(
+        resume["params"]["config"],
+        serde_json::Value::Object(fresh.0.clone())
+    );
+    let expected = fresh
+        .expected_server("flowNexus")
+        .expect("flow-mcp is found by the configured name");
+    assert_eq!(expected.command, world.clients.join("flow-mcp"));
+    assert_eq!(fresh.expected_server("flow"), None);
 }

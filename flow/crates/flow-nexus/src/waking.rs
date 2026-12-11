@@ -591,6 +591,8 @@ pub struct StoppedAtConfirmation {
 
 pub trait NotesStopsAtConfirmation {
     fn note(&self, flow_id: &str);
+    /// Takes this flow's note alone: whether it was noted.
+    fn take_for(&self, flow_id: &str) -> bool;
     /// Takes every flow noted so far, oldest first.
     fn take(&self) -> Vec<FlowId>;
 }
@@ -604,6 +606,15 @@ impl NotesStopsAtConfirmation for StoppedAtConfirmation {
         if !flows.iter().any(|noted| noted.0 == flow_id) {
             flows.push(signal_flow::FlowId(flow_id.to_owned()));
         }
+    }
+
+    fn take_for(&self, flow_id: &str) -> bool {
+        let mut flows = self
+            .flows
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let noted = flows.iter().position(|noted| noted.0 == flow_id);
+        noted.map(|at| flows.remove(at)).is_some()
     }
 
     fn take(&self) -> Vec<FlowId> {
@@ -623,7 +634,8 @@ pub trait SettlesStopsAtConfirmation {
     /// the last event its harness reported is `Stopped`, or, for a Codex
     /// flow, when its thread is resting.
     fn note_stop_at_confirmation(&self, flow_id: &str);
-    /// Off the dispatch gate: settles every noted flow's Stop.
+    /// Off the dispatch gate: settles every noted flow's Stop, then takes
+    /// up every turn end noted for a Pending Codex flow.
     fn settle_stops_at_confirmation(&self);
 }
 
@@ -638,6 +650,10 @@ impl SettlesStopsAtConfirmation for RunningNexus {
         for flow_id in self.stopped_at_confirmation.take() {
             self.settle_stopped(&flow_id.0);
         }
+        // A turn end whose launch was owned is taken up here, once that
+        // owner has given it back.
+        use crate::slow_start::ConfirmsAtTurnEnd;
+        self.confirm_owed_receipts();
     }
 }
 

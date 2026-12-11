@@ -162,6 +162,89 @@ fn a_real_60609_startup_composed_frame_reads_and_verifies() {
     assert_eq!(server.join().expect("served"), STARTUP_COMPOSED_QUERY);
 }
 
+/// An exchange reads the answer limit as Configure declares it then: the
+/// real 60609 `StartupComposed` frame is refused unread under a limit one
+/// byte shorter than the frame, and read whole once the shared limit is
+/// replaced by its length.
+#[test]
+fn an_answer_frame_over_the_configured_limit_is_refused_and_one_within_it_is_read() {
+    use crate::context::BoundsCurriculumAnswer as _;
+    use crate::generated::emission::{CurriculumExchange, Emittable};
+    use crate::live::{HoldsLiveValue as _, Live};
+    let length = i64::try_from(STARTUP_COMPOSED_ANSWER.len()).unwrap();
+    let query = Input::ComposeStartup(
+        startup_request()
+            .startup_selection()
+            .expect("canonical fixture selection"),
+    );
+    // The limit the Nexus holds and shares with every composer it builds.
+    let limit = std::sync::Arc::new(Live::holding(meta_signal_flow::ByteBound(length - 1)));
+
+    let (composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
+    let composer = composer.with_answer_limit(limit.clone());
+    let CurriculumExchange::Unexchanged(reason) = query.emit(&composer) else {
+        panic!("a frame over the limit is refused")
+    };
+    assert_eq!(reason, "answer frame exceeds its limit");
+    assert_eq!(server.join().expect("served"), STARTUP_COMPOSED_QUERY);
+
+    limit.replace(meta_signal_flow::ByteBound(length));
+    let (composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
+    let composer = composer.with_answer_limit(limit);
+    assert!(matches!(
+        query.emit(&composer),
+        CurriculumExchange::Answered(Output::StartupComposed(_))
+    ));
+    assert_eq!(server.join().expect("served"), STARTUP_COMPOSED_QUERY);
+}
+
+/// The limit a Configure declares on the meta socket is the one a composer
+/// built from the Nexus's shared limit reads: a frame of exactly the declared
+/// length is accepted, and the same frame is refused unread once the limit
+/// is declared one byte shorter.
+#[test]
+fn a_configured_curriculum_answer_limit_bounds_a_composer_built_from_the_nexus_limit() {
+    use crate::Dispatches as _;
+    use crate::context::BoundsCurriculumAnswer as _;
+    use crate::generated::emission::{CurriculumExchange, Emittable};
+    use meta_signal_flow::{ByteBound, ConfigurationChange};
+    let fixture = super::configuring::ConfiguredStore::new();
+    let nexus = fixture.open();
+    let length = i64::try_from(STARTUP_COMPOSED_ANSWER.len()).unwrap();
+    let query = Input::ComposeStartup(
+        startup_request()
+            .startup_selection()
+            .expect("canonical fixture selection"),
+    );
+    let configure = |bound: ByteBound| {
+        let change = ConfigurationChange::CurriculumAnswerLimit(bound);
+        assert_eq!(
+            nexus.dispatch_meta(meta_signal_flow::Input::Configure(change.clone())),
+            meta_signal_flow::Output::Configured(change)
+        );
+    };
+
+    configure(ByteBound(length));
+    let (composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
+    let composer = composer.with_answer_limit(nexus.curriculum_answer_limit.clone());
+    assert!(matches!(
+        query.emit(&composer),
+        CurriculumExchange::Answered(Output::StartupComposed(_))
+    ));
+    assert_eq!(server.join().expect("served"), STARTUP_COMPOSED_QUERY);
+
+    // The composer holds the Nexus's limit, not a copy: the next Configure
+    // is read by the next exchange.
+    configure(ByteBound(length - 1));
+    let (replayed_composer, server) = replayed(STARTUP_COMPOSED_ANSWER);
+    let composer = replayed_composer.with_answer_limit(nexus.curriculum_answer_limit.clone());
+    let CurriculumExchange::Unexchanged(reason) = query.emit(&composer) else {
+        panic!("a frame one byte over the configured limit is refused")
+    };
+    assert_eq!(reason, "answer frame exceeds its limit");
+    assert_eq!(server.join().expect("served"), STARTUP_COMPOSED_QUERY);
+}
+
 /// The old producer archives remain immutable negative compatibility evidence:
 /// they cannot stand for the typed ComposeStartup/StartupComposed operations.
 #[test]

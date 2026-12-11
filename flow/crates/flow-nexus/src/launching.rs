@@ -957,7 +957,11 @@ impl LaunchesFlows for RunningNexus {
         origin: Origin,
         order: Option<&OrderedReplacement>,
     ) -> Output {
-        self.start_with_authority(profile, origin, order, false)
+        use crate::slow_start::ConfirmsAtTurnEnd;
+        // Its exact lease dropped, a launch takes up a turn end it kept
+        // from the turn-end reading while it held it.
+        let response = self.start_with_authority(profile, origin, order, false);
+        self.hand_off_turn_end(response)
     }
 
     fn launch_reserved(
@@ -1372,7 +1376,9 @@ pub(crate) trait LaunchesImplicitDownStarts {
 
 impl LaunchesImplicitDownStarts for RunningNexus {
     fn start_fresh_implicit(&self, profile: LaunchProfile, origin: Origin) -> Output {
-        self.start_with_authority(profile, origin, None, true)
+        use crate::slow_start::ConfirmsAtTurnEnd;
+        let response = self.start_with_authority(profile, origin, None, true);
+        self.hand_off_turn_end(response)
     }
 
     fn recover_implicit_down_start(
@@ -1413,7 +1419,9 @@ impl LaunchesImplicitDownStarts for RunningNexus {
         };
         let response = self.recover_implicit_attempt(&attempt);
         self.close_launch_responder(&request.0);
-        response
+        drop(_launch_effect);
+        use crate::slow_start::ConfirmsAtTurnEnd;
+        self.hand_off_turn_end(response)
     }
 }
 

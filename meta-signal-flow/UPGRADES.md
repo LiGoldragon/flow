@@ -1,3 +1,28 @@
+## 0.145.0: the Curriculum answer limit and the name of Flow's own MCP server are configuration
+
+`ConfigurationChange` appends `CurriculumAnswerLimit.ByteBound`, the length,
+in bytes, past which one Curriculum answer frame is refused, and
+`FlowMcpServerName.McpServerName`, the name Flow's own MCP server stands
+under in a thread's MCP configuration, each one value that replaces the
+committed one; `ByteBound.Integer` is new. The `ConfigurationSnapshot`
+appends `ConfiguredCurriculumAnswerLimit.ByteBound` and
+`ConfiguredFlowMcpServerName.McpServerName` after
+`ConfiguredCodexAppServerTimeout`, and `ConfigureRefusal` appends
+`CurriculumAnswerLimitRefused`, for a limit below 1, and
+`FlowMcpServerNameRefused.FlowMcpServerNameFault`, with
+`FlowMcpServerNameFault.[ Empty HeldByFurtherServer ]`: an empty name, or one
+a configured further MCP server holds. `McpServerFault.NameIsFlows` now names
+the name Flow's own server stands under as configured when the further server
+is declared. A new Memory holds 67108864 bytes and `flow` until one is
+declared. Each is added at the end of its type, so no earlier ordinal moves.
+The Ethos text changes, so the greeting digest does: use matched callers.
+
+```datom
+Configure.CurriculumAnswerLimit.134217728
+Configured.FlowMcpServerName.flowNexus
+ConfigureRefused.FlowMcpServerNameRefused.HeldByFurtherServer
+```
+
 ## 0.144.0: a Codex restart's resumes and poll and the app-server timeout are configuration
 
 `ConfigurationChange` appends `CodexColdResumes.ResumeBound`, the times a

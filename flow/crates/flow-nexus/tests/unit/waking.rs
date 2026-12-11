@@ -4608,6 +4608,133 @@ fn a_codex_first_turn_starts_after_the_tui_attached_and_a_long_turn_refuses_noth
     setup.shows_thread_start_then_agent_start_then_turn_start(started.join().unwrap());
 }
 
+/// A real Codex Start whose first turn outlives the configured startup wait
+/// leaves the prompt ambiguous.  The later transcript receipt and turn end
+/// settle that exact launch; they do not issue another Start or startup.
+#[test]
+fn a_codex_start_expiry_is_confirmed_by_the_late_bound_turn_end() {
+    use super::send_tool::ReadsClientFrames;
+    use crate::Dispatches;
+    use crate::codex_turns::{ReadsLedgerEvents, SettlesRestingCodexSeats};
+    use crate::store::{LaunchOutcome, ReadsLaunchAttempt, RecordsLaunchOutcome};
+    use signal_flow::{Input, LaunchAttemptPhase, Output};
+    use std::time::Duration;
+
+    let mut fixture = NexusFixture::new();
+    ended_claude(&fixture);
+    let recipient = address(Model::Sol);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let setup = fixture.first_turn_send(recipient);
+    fixture.declare_maintained_launch(&setup.sender, Model::Luna);
+    use crate::store::handover::HoldsHandovers;
+    let faculty = &setup.sender.faculty;
+    // A Start with no crystals can legitimately be dry. Give this real
+    // Start work, but no initial answer or incidental send-tool call.
+    fixture
+        .nexus
+        .store
+        .keep_handover(
+            faculty,
+            faculty,
+            signal_flow::Section {
+                title: signal_flow::Title("Resume".into()),
+                description: signal_flow::Description("Pending test work".into()),
+                body: signal_flow::Body("Read the delayed startup receipt.".into()),
+            },
+            signal_flow::Touch::Unknown,
+        )
+        .unwrap();
+    fs::remove_file(setup.world.state.join("first-call")).unwrap();
+    // The test releases the transcript only after the receipt wait returns.
+    fixture.nexus.native_prompt_receipt_wait = Duration::from_millis(100);
+
+    let transcript = setup
+        .world
+        .state
+        .join("../native-transcripts/codex")
+        .join(format!("rollout-{FRESH_THREAD}.jsonl"));
+    // first_turn_send seeds the transcript so ordinary launches are quick;
+    // this witness deliberately withholds that receipt until Start expires.
+    let header = serde_json::json!({"type":"session_meta","payload":{"id":FRESH_THREAD}});
+    fs::write(&transcript, format!("{header}\n")).unwrap();
+    let turn_started = turn_started_when_requested(setup.world.state.clone());
+    let (response, turn_record) = std::thread::scope(|scope| {
+        let start = scope.spawn(|| {
+            fixture
+                .nexus
+                .dispatch(Input::Start(setup.sender.faculty.clone()))
+        });
+        let record = turn_started.join().expect("turn/start was requested");
+        (start.join().expect("Start completed"), record)
+    });
+
+    let Output::LaunchPending(attempt) = response else {
+        panic!("the receipt wait expires before the event: {response:?}")
+    };
+    assert_eq!(
+        attempt.launch_attempt_phase,
+        LaunchAttemptPhase::PromptAmbiguous
+    );
+    let turn = turn_record.expect("real turn/start").client_messages();
+    let turn_start = turn
+        .iter()
+        .find(|message| message["method"] == "turn/start")
+        .expect("the real turn/start is recorded");
+    let prompt = turn_start
+        .pointer("/params/input/0/text")
+        .and_then(serde_json::Value::as_str)
+        .expect("turn/start carries the real prompt")
+        .to_owned();
+
+    let rows = [
+        serde_json::json!({"type":"turn_context","payload":{"model":"fixture-model","effort":"medium","turn_id":"turn-fresh"}}),
+        serde_json::json!({"type":"event_msg","payload":{"thread_id":FRESH_THREAD,"turn_id":"turn-fresh","item":{"type":"UserMessage","content":[{"type":"text","text":prompt}]}}}),
+        serde_json::json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Queued."}]}}),
+    ];
+    {
+        use std::io::Write as _;
+        let mut rollout = fs::OpenOptions::new()
+            .append(true)
+            .open(&transcript)
+            .unwrap();
+        for row in rows {
+            writeln!(rollout, "{row}").unwrap();
+        }
+    }
+    let request = attempt.launch_request_id.0.clone();
+    fixture.nexus.codex_events(
+        FRESH_THREAD,
+        serde_json::json!({"method":"turn/completed","params":{"threadId":FRESH_THREAD,"turn":{"id":"turn-fresh","status":"completed"}}}).ledger_events(FRESH_THREAD),
+    );
+    assert!(matches!(
+        fixture.nexus.store.launch_outcome(&request).unwrap(),
+        Some(LaunchOutcome::Started(_))
+    ));
+    assert!(
+        fixture
+            .nexus
+            .store
+            .launch_attempt(&request)
+            .unwrap()
+            .is_some()
+    );
+    let calls = fs::read_to_string(setup.world.state.join("calls")).unwrap();
+    assert_eq!(calls.matches("agent start").count(), 1, "{calls}");
+    assert_eq!(calls.matches("workspace create").count(), 1, "{calls}");
+    assert!(matches!(
+        fixture.nexus.dispatch(super::send_input(
+            &setup.sender.faculty,
+            signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(
+                "reachable".into(),
+            )),
+        )),
+        Output::SendAccepted(_)
+    ));
+}
+
 /// Sets the Codex server the next launch takes, through
 /// Configure.DefaultCodexServer: the address has no faculty server of its
 /// own, so it follows the default.

@@ -121,7 +121,7 @@ mod textual {
             "{nexus} [] [] Unconfigured Unconfigured Unconfigured 60000 [] [] [] None None [] [] {{ 1 1 1 }} 32 3 Unconfigured [] [] guidance 64 [] [] 64 50 []"
         );
         let text = format!(
-            "{{ {preceding} [ {{ communication /home/li/.nix-profile/bin/communication-mcp [ «{{ communication «Hand the living something through the Communication Nexus: it is posted to him on Matrix as a thread of its own, and his reply comes back to the named faculty as a Living.» «One Communication Nexus Input datom, e.g. Communicate.{{ {{ Code Communication }} «The reset rule» «Is it ready to ship?» }}» }}» ] [ XDG_CONFIG_HOME XDG_RUNTIME_DIR ] }} ] 3 100 10000 }}"
+            "{{ {preceding} [ {{ communication /home/li/.nix-profile/bin/communication-mcp [ «{{ communication «Hand the living something through the Communication Nexus: it is posted to him on Matrix as a thread of its own, and his reply comes back to the named faculty as a Living.» «One Communication Nexus Input datom, e.g. Communicate.{{ {{ Code Communication }} «The reset rule» «Is it ready to ship?» }}» }}» ] [ XDG_CONFIG_HOME XDG_RUNTIME_DIR ] }} ] 3 100 10000 67108864 flow }}"
         );
         let snapshot = Potential::<ConfigurationSnapshot>::from(text)
             .actualize(&mut budget())

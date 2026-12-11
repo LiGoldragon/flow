@@ -1,3 +1,12 @@
+# Flow 0.97.5: exact pre-prompt Claude owner handback
+
+Backport to 0.97.1 for pvwp. A singleton owner-side parked Drop with an
+empty stock cohort can hand back the matching terminal Claude Start,
+only after its exact reservation, pre-prompt custody and native absence
+are proved. No native command other than inventory, no queue disposal
+or deferred wake, and no contract or Matrix-format change. Not an
+authorization to activate the package or start the seat.
+
 # Flow 0.97.1: the refusal of an invalid Flow Input names the form expected
 
 0oxe item 6. When a flow CLI request reads in no form (the current one, the

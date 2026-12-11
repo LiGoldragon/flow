@@ -73,6 +73,13 @@ pub(crate) trait ReadsRecordedLaunchPane {
         binding: &HerdrPaneBinding,
         harness: &HarnessKind,
     ) -> RecordedLaunchPanePresence;
+    /// An absent physical route also cannot show the reserved session at
+    /// another pane of the same complete snapshot.
+    fn failed_claude_launch_absent(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        session: &signal_flow::NativeSessionId,
+    ) -> bool;
 }
 
 impl ReadsRecordedLaunchPane for HerdrCli {
@@ -80,6 +87,35 @@ impl ReadsRecordedLaunchPane for HerdrCli {
         &self,
         binding: &HerdrPaneBinding,
         harness: &HarnessKind,
+    ) -> RecordedLaunchPanePresence {
+        self.recorded_launch_inventory(binding, harness, None)
+    }
+
+    fn failed_claude_launch_absent(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        session: &signal_flow::NativeSessionId,
+    ) -> bool {
+        self.recorded_launch_inventory(binding, &HarnessKind::Claude, Some(session))
+            == RecordedLaunchPanePresence::Absent
+    }
+}
+
+trait ReadsRecordedLaunchInventory {
+    fn recorded_launch_inventory(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        harness: &HarnessKind,
+        native: Option<&signal_flow::NativeSessionId>,
+    ) -> RecordedLaunchPanePresence;
+}
+
+impl ReadsRecordedLaunchInventory for HerdrCli {
+    fn recorded_launch_inventory(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        harness: &HarnessKind,
+        native: Option<&signal_flow::NativeSessionId>,
     ) -> RecordedLaunchPanePresence {
         use bare_inventory::{ParsesBareSnapshot, QualifiesRecordedLaunchSnapshot};
         use launch::NamesHerdrHarness;
@@ -100,7 +136,9 @@ impl ReadsRecordedLaunchPane for HerdrCli {
             .emit(self)
             .printed()
             .and_then(serde_json::Value::parse_bare_snapshot)
-            .and_then(|snapshot| snapshot.recorded_launch_pane(binding, harness.expected_harness()))
+            .and_then(|snapshot| {
+                snapshot.recorded_launch_inventory(binding, harness.expected_harness(), native)
+            })
             .unwrap_or(RecordedLaunchPanePresence::Unknown)
     }
 }

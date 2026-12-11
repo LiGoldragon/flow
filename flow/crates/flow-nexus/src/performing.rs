@@ -1551,7 +1551,8 @@ impl ReleasesLaunchReservations for RunningNexus {
         request: &signal_flow::LaunchRequestId,
     ) -> Result<(), String> {
         use crate::herdr::reservation::{
-            CapturesFlowIdentity, ExactClaimReturn, PreparedFlowIdentity, ReleasesExactFlowIdentity,
+            CapturesFlowIdentity, ClaimLock, ExactClaimReturn, PreparedFlowIdentity,
+            ReleasesExactFlowIdentity,
         };
         use crate::store::launch_reservation_owner::{
             ClaimAttemptPhase, KeepsLaunchReservationOwners, TracksLaunchClaims,
@@ -1596,6 +1597,7 @@ impl ReleasesLaunchReservations for RunningNexus {
             std::path::Path::new(&claim.flows_root),
             &alias,
             &claim.native_session_id.0,
+            ClaimLock::Wait,
             || {
                 self.store
                     .stage_launch_claim_return(&claim, &alias)

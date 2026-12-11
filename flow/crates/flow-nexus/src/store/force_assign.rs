@@ -160,7 +160,7 @@ impl DescribesAssignmentTable for ForcedSeat {
 /// The request's original proof stays intact. Nothing can resume its
 /// native sequence or use its old binding to settle another owner's seat.
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone)]
-pub(crate) struct RevokedLaunch(LaunchRequestId);
+pub(crate) struct RevokedLaunch(pub(super) LaunchRequestId);
 
 impl EngineRecord for RevokedLaunch {
     fn record_key(&self) -> RecordKey {

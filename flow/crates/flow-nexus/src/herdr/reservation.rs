@@ -224,6 +224,7 @@ pub(crate) trait ReleasesExactFlowIdentity {
             flows_root,
             flow_id,
             native_session_id,
+            ClaimLock::Wait,
             release_lane,
             |result| Ok(result == ExactClaimReturn::Removed),
         )
@@ -233,9 +234,15 @@ pub(crate) trait ReleasesExactFlowIdentity {
         flows_root: &std::path::Path,
         flow_id: &str,
         native_session_id: &str,
+        lock_mode: ClaimLock,
         release_lane: impl FnOnce() -> Result<(), String>,
         finish: impl FnOnce(ExactClaimReturn) -> Result<T, String>,
     ) -> Result<T, String>;
+}
+
+pub(crate) enum ClaimLock {
+    Wait,
+    Try,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -298,6 +305,7 @@ impl ReleasesExactFlowIdentity for HerdrCli {
         root: &std::path::Path,
         flow_id: &str,
         native_session_id: &str,
+        lock_mode: ClaimLock,
         release_lane: impl FnOnce() -> Result<(), String>,
         finish: impl FnOnce(ExactClaimReturn) -> Result<T, String>,
     ) -> Result<T, String> {
@@ -326,8 +334,10 @@ impl ReleasesExactFlowIdentity for HerdrCli {
         if !lock.metadata().is_ok_and(|metadata| metadata.is_file()) {
             return Err("claim lock is not a regular file".into());
         }
-        lock.lock()
-            .map_err(|error| format!("claim lock was not taken: {error}"))?;
+        match lock_mode {
+            ClaimLock::Wait => lock.lock().map_err(|error| error.to_string()),
+            ClaimLock::Try => lock.try_lock().map_err(|error| error.to_string()),
+        }?;
         match fs::symlink_metadata(&marker_path) {
             Ok(metadata) if metadata.is_file() => {}
             Ok(_) => return Err("claim marker is not a regular file".into()),

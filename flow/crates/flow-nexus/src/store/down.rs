@@ -202,6 +202,187 @@ pub(crate) trait RecordsDown {
     ) -> Result<bool, StoreError>;
 }
 
+/// Return only a terminal, pre-prompt Claude Start. This is separate from
+/// ordinary Down settlement: it never settles deliveries.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FailedClaudeStart {
+    pub(crate) down: DownRecord,
+    pub(crate) pane: super::created_pane::StoredLaunchPane,
+    pub(crate) claim: super::launch_reservation_owner::LaunchClaimAttempt,
+    pub(crate) alias: FlowId,
+}
+
+pub(crate) trait ReleasesFailedClaudeStarts {
+    fn failed_claude_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<Option<FailedClaudeStart>, StoreError>;
+
+    fn finish_failed_claude_start(&self, custody: &FailedClaudeStart) -> Result<bool, StoreError>;
+}
+
+impl ReleasesFailedClaudeStarts for FlowStore {
+    fn failed_claude_start(
+        &self,
+        address: &Address,
+        request: &LaunchRequestId,
+    ) -> Result<Option<FailedClaudeStart>, StoreError> {
+        use super::ChecksStartup;
+        use super::created_pane::ReadsCreatedLaunchPane;
+        use super::launch_reservation_owner::{ClaimAttemptPhase, KeepsLaunchReservationOwners};
+        use super::metaflow::SleepsMetaflows;
+        use super::opened_thread::RecordsOpenedThreads;
+        use super::ordered_replacement::OrdersReplacements;
+        use super::pending_handover::RecordsPendingHandovers;
+        use super::unregistration::ParksUnregisteredSeats;
+        use signal_flow::{HarnessKind, LaunchAttemptPhase, SpawnRefusalCause};
+
+        let Some(down) = self.down(address)? else {
+            return Ok(None);
+        };
+        if down.phase != DownPhase::Starting(request.clone())
+            || self.launch_revoked(&request.0)?
+            || self.disputed_address(address)?.is_some()
+            || self.parked_owner(address)?.is_some()
+            || self.fresh_cohort(address)?.is_some()
+            || self.down_has_competing_launch_except(address, Some(request))?
+            || self.ordered_replacement(address)?.is_some()
+            || self.successor_intent(address)?.is_some()
+            || self.pending_handover(address)?.is_some()
+            || self.metaflow(address)?.is_some_and(|row| {
+                row.state != flow_ethos::State::Asleep || !row.queue.0.is_empty()
+            })
+        {
+            return Ok(None);
+        }
+        let Some(attempt) = self.launch_attempt(&request.0)? else {
+            return Ok(None);
+        };
+        if attempt.launch_request_id != *request
+            || attempt.launch_profile.launch_request_id != *request
+            || attempt.launch_profile.address != *address
+            || attempt.launch_profile.flow_id_option.is_some()
+            || attempt.launch_attempt_phase != LaunchAttemptPhase::NativeLaunchIntentRecorded
+            || !attempt
+                .native_launch_intent_option
+                .as_ref()
+                .is_some_and(|intent| {
+                    intent.launch_request_id == *request
+                        && intent.harness_kind == HarnessKind::Claude
+                })
+            || attempt.native_launch_binding_option.is_some()
+            || attempt.registration_acknowledgement_option.is_some()
+            || attempt.prompt_delivery_intent_option.is_some()
+            || attempt.prompt_delivery_result_option.is_some()
+            || self.opened_thread(&request.0)?.is_some()
+            || self.native_absence(request)?.is_some()
+            || self.launch_no_pane(request)?.is_some()
+            || !matches!(self.launch_outcome(&request.0)?,
+                Some(LaunchOutcome::StartRejected(StartRejection::HarnessSpawnRefused(refusal)))
+                    if refusal.opened_thread_option.is_none()
+                        && matches!(&refusal.spawn_refusal_cause, SpawnRefusalCause::Herdr(herdr)
+                            if herdr.herdr_error_code_option.as_ref().is_some_and(|code| code.0 == "agent_not_ready")))
+        {
+            return Ok(None);
+        }
+        let Some(pane) = self.launch_pane_custody(&request.0)? else {
+            return Ok(None);
+        };
+        let Some(claim) = self.launch_claim(request)? else {
+            return Ok(None);
+        };
+        let alias = match &claim.phase {
+            ClaimAttemptPhase::Held(id)
+            | ClaimAttemptPhase::Returning(id)
+            | ClaimAttemptPhase::Returned(id) => id.clone(),
+            _ => return Ok(None),
+        };
+        let owner = self.reservation_for_launch(request)?;
+        if !pane.harness_start_requested.0
+            || pane.herdr_pane_binding.launch_request_id != *request
+            || pane.herdr_pane_binding.herdr_session_name
+                != attempt.launch_profile.herdr_session_name
+            || claim.request != *request
+            || claim.native_session_id.0.is_empty()
+            || (matches!(claim.phase, ClaimAttemptPhase::Held(_)) != owner.is_some())
+            || self.launch_reservation_owner(&alias.0)? != owner
+            || owner.is_some_and(|owner| {
+                owner.flow_id != alias
+                    || owner.native_session_id != claim.native_session_id
+                    || owner.flows_root != claim.flows_root
+                    || owner.lane_released
+            })
+            || self.flow_node(&alias.0)?.is_some()
+            || self.metaflow_awake_as(&alias.0)?.is_some()
+            || self
+                .flow_nodes()?
+                .iter()
+                .any(|node| node.session_id.0 == claim.native_session_id.0)
+        {
+            return Ok(None);
+        }
+        Ok(Some(FailedClaudeStart {
+            down,
+            pane,
+            claim,
+            alias,
+        }))
+    }
+
+    fn finish_failed_claude_start(&self, custody: &FailedClaudeStart) -> Result<bool, StoreError> {
+        use super::force_assign::RevokedLaunch;
+        use super::launch_reservation_owner::ClaimAttemptPhase;
+        let _queue = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let address = &custody.down.address;
+        let request = &custody.claim.request;
+        let Some(current) = self.failed_claude_start(address, request)? else {
+            return Ok(false);
+        };
+        let mut returned = custody.claim.clone();
+        returned.phase = ClaimAttemptPhase::Returned(custody.alias.clone());
+        if current.down != custody.down
+            || current.pane != custody.pane
+            || current.claim != returned
+            || !self.reservation_clear(request)?
+        {
+            return Ok(false);
+        }
+        let implicit = self.implicit_down_start(address, request)?;
+        let mut pane = current.pane;
+        pane.orphaned.0 = true;
+        let mut commit = self
+            .engine
+            .begin_atomic_commit()
+            .assert(self.revoked_launches, RevokedLaunch(request.clone()))
+            .mutate(self.launch_panes, pane)
+            .mutate(
+                self.down_permaflows,
+                DownRecord {
+                    phase: DownPhase::Down,
+                    ..current.down
+                },
+            );
+        if implicit {
+            commit = commit.retract(
+                self.implicit_down_starts,
+                RecordKey::new(Self::address_record_key(address)),
+            );
+        }
+        self.engine.commit_atomic(commit)?;
+        self.launch_changes.announce();
+        Ok(true)
+    }
+}
+
 pub(super) trait ConfirmsDownStart {
     fn taken_down_flow(&self, flow_id: &str) -> Result<bool, StoreError>;
     fn stage_down_confirmation(
@@ -340,6 +521,47 @@ impl ChecksDownCustody for FlowStore {
     }
 }
 
+trait FindsCompetingLaunches {
+    fn down_has_competing_launch_except(
+        &self,
+        address: &Address,
+        except: Option<&LaunchRequestId>,
+    ) -> Result<bool, StoreError>;
+}
+
+impl FindsCompetingLaunches for FlowStore {
+    fn down_has_competing_launch_except(
+        &self,
+        address: &Address,
+        except: Option<&LaunchRequestId>,
+    ) -> Result<bool, StoreError> {
+        let attempts = self
+            .engine
+            .match_records(QueryPlan::all(self.launch_attempts))?;
+        for stored in attempts.records() {
+            let attempt = &stored.launch_attempt;
+            if attempt.launch_profile.address != *address
+                || except == Some(&attempt.launch_request_id)
+                || self.launch_revoked(&attempt.launch_request_id.0)?
+            {
+                continue;
+            }
+            match self.launch_outcome(&attempt.launch_request_id.0)? {
+                Some(
+                    LaunchOutcome::Started(_)
+                    | LaunchOutcome::Replaced(_)
+                    | LaunchOutcome::ReapPending(_)
+                    | LaunchOutcome::HandoverPending(_)
+                    | LaunchOutcome::HandoverSuperseded(_),
+                ) => {}
+                Some(_) if self.released_start_custody(&attempt.launch_request_id)? => {}
+                _ => return Ok(true),
+            }
+        }
+        Ok(false)
+    }
+}
+
 impl RecordsDown for FlowStore {
     fn down(&self, address: &Address) -> Result<Option<DownRecord>, StoreError> {
         let found = self.engine.match_records(QueryPlan::key(
@@ -396,29 +618,7 @@ impl RecordsDown for FlowStore {
     }
 
     fn down_has_competing_launch(&self, address: &Address) -> Result<bool, StoreError> {
-        let attempts = self
-            .engine
-            .match_records(QueryPlan::all(self.launch_attempts))?;
-        for stored in attempts.records() {
-            let attempt = &stored.launch_attempt;
-            if attempt.launch_profile.address != *address
-                || self.launch_revoked(&attempt.launch_request_id.0)?
-            {
-                continue;
-            }
-            match self.launch_outcome(&attempt.launch_request_id.0)? {
-                Some(
-                    LaunchOutcome::Started(_)
-                    | LaunchOutcome::Replaced(_)
-                    | LaunchOutcome::ReapPending(_)
-                    | LaunchOutcome::HandoverPending(_)
-                    | LaunchOutcome::HandoverSuperseded(_),
-                ) => {}
-                Some(_) if self.released_start_custody(&attempt.launch_request_id)? => {}
-                _ => return Ok(true),
-            }
-        }
-        Ok(false)
+        self.down_has_competing_launch_except(address, None)
     }
 
     fn implicit_down_start(

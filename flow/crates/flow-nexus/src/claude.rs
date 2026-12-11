@@ -161,9 +161,7 @@ impl ReadsClaudeSessions for ClaudeSessions {
                 Value::Number(start) => start.to_string(),
                 _ => return None,
             };
-            let Ok(started) = start.parse::<i64>() else {
-                continue;
-            };
+            let started = start.parse::<i64>().ok()?;
             let process = flow_ethos::generated::library::Process {
                 pid: flow_ethos::generated::library::Pid(i64::from(pid)),
                 started: flow_ethos::generated::library::Started(started),

@@ -547,22 +547,44 @@ impl QualifiesBareSnapshot for Value {
 }
 
 pub(super) trait QualifiesRecordedLaunchSnapshot {
-    fn recorded_launch_pane(
-        &self,
-        binding: &signal_flow::HerdrPaneBinding,
-        harness: &str,
-    ) -> Option<RecordedLaunchPanePresence>;
-}
-
-impl QualifiesRecordedLaunchSnapshot for Value {
+    #[cfg(test)]
     fn recorded_launch_pane(
         &self,
         binding: &signal_flow::HerdrPaneBinding,
         harness: &str,
     ) -> Option<RecordedLaunchPanePresence> {
+        self.recorded_launch_inventory(binding, harness, None)
+    }
+
+    fn recorded_launch_inventory(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        harness: &str,
+        native: Option<&signal_flow::NativeSessionId>,
+    ) -> Option<RecordedLaunchPanePresence>;
+}
+
+impl QualifiesRecordedLaunchSnapshot for Value {
+    fn recorded_launch_inventory(
+        &self,
+        binding: &signal_flow::HerdrPaneBinding,
+        harness: &str,
+        native: Option<&signal_flow::NativeSessionId>,
+    ) -> Option<RecordedLaunchPanePresence> {
+        use super::{HerdrCli, launch::ClaimsNativeIdentity};
         use RecordedLaunchPanePresence::{Absent, Bare, Present};
 
         let inventory = SnapshotInventory::read(self)?;
+        if let Some(native) = native {
+            let wanted = HerdrCli::canonical_native_identity(&native.0);
+            if inventory.panes.values().any(|row| {
+                row.session.as_ref().is_some_and(|session| {
+                    HerdrCli::canonical_native_identity(session.value) == wanted
+                })
+            }) {
+                return None;
+            }
+        }
         let pane = binding.herdr_pane_id.0.as_str();
         let terminal = binding.herdr_terminal_id.0.as_str();
         let workspace = binding.herdr_workspace_id.0.as_str();

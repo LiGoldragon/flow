@@ -2862,9 +2862,15 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         &self,
         release: &meta_signal_flow::ParkedLaunchRelease,
     ) -> Result<meta_signal_flow::ParkedLaunchRelease, meta_signal_flow::Output> {
-        use crate::waking::ReleasesParkedLaunches;
-        self.nexus
-            .release_parked_launches(&release.address, Some(release))?;
+        use crate::waking::{ReleaseEffect, ReleasesParkedLaunches, SelectsExactDrop};
+        if matches!(
+            self.nexus
+                .release_parked_launches(&release.address, Some(release))?,
+            ReleaseEffect::Parked
+        ) && release.exact_drop().is_some()
+        {
+            self.nexus.wake_deferred();
+        }
         Ok(release.clone())
     }
 }
@@ -4182,6 +4188,11 @@ impl DispatchesSerially for RunningNexus {
         query: meta_signal_flow::Input,
         resolver: Option<meta_signal_flow::ResolverIdentity>,
     ) -> meta_signal_flow::Output {
+        use crate::waking::SelectsExactDrop;
+        if matches!(&query, meta_signal_flow::Input::ReleaseParkedLaunches(release) if release.exact_drop().is_some())
+        {
+            return self.dispatch_meta_from(query, resolver);
+        }
         // ForceAssign and Forget answer their commits without running
         // deferred delivery or waiting for a superseded owner.
         if matches!(
@@ -6315,9 +6326,24 @@ printf 'cccccc\n'
 
         /// A fixture whose store at `flow.sema` is first prepared by `seed`.
         fn with_store(seed: impl FnOnce(&Path)) -> Self {
+            Self::with_opened_store(|path| {
+                seed(path);
+                let store = FlowStore::open(path).expect("fixture store");
+                let mut runtime = store
+                    .runtime_configuration()
+                    .expect("fixture runtime configuration");
+                runtime.source_root =
+                    flow_ethos::SourceRoot(path.parent().unwrap().to_string_lossy().into_owned());
+                store
+                    .configure_runtime(runtime)
+                    .expect("fixture source root configuration");
+                store
+            })
+        }
+
+        fn with_opened_store(open: impl FnOnce(&Path) -> FlowStore) -> Self {
             use crate::store::SetsNativeOwnerEnvironmentForTests;
             let directory = tempfile::tempdir().expect("temporary nexus fixture");
-            seed(&directory.path().join("flow.sema"));
             let flows_root = directory.path().join("flows");
             fs::create_dir(&flows_root).expect("fixture flows root");
             fs::write(
@@ -6349,16 +6375,7 @@ printf 'cccccc\n'
                 workspace_root: directory.path().to_path_buf(),
                 nonces: std::sync::Arc::new(crate::codex::SampleNonce),
             };
-            let mut store =
-                FlowStore::open(&directory.path().join("flow.sema")).expect("fixture store");
-            let mut runtime = store
-                .runtime_configuration()
-                .expect("fixture runtime configuration");
-            runtime.source_root =
-                flow_ethos::SourceRoot(directory.path().to_string_lossy().into_owned());
-            store
-                .configure_runtime(runtime)
-                .expect("fixture source root configuration");
+            let mut store = open(&directory.path().join("flow.sema"));
             store.set_native_owner_environment_for_tests(crate::store::NativeOwnerEnvironment {
                 host_id: "isolated-test-host".into(),
                 boot_id: "isolated-test-boot".into(),
@@ -6441,6 +6458,15 @@ printf 'cccccc\n'
         /// path and the same Herdr fixture. The caller then runs its start:
         /// `recover_wakes`, and the reap supervisor where it runs one.
         fn restarted(&mut self) -> crate::tests::reaping::LogicalState {
+            self.restarted_with(|path| {
+                FlowStore::open(path).expect("the store reopens after the crash")
+            })
+        }
+
+        fn restarted_with(
+            &mut self,
+            open: impl FnOnce(&Path) -> FlowStore,
+        ) -> crate::tests::reaping::LogicalState {
             use crate::store::SetsNativeOwnerEnvironmentForTests;
             let path = self.directory.path().join("flow.sema");
             let scratch = self.directory.path().join("restart-scratch");
@@ -6456,7 +6482,7 @@ printf 'cccccc\n'
             );
             drop(closed);
             let state = crate::tests::reaping::LogicalState::read(&path);
-            let mut store = FlowStore::open(&path).expect("the store reopens after the crash");
+            let mut store = open(&path);
             store.set_native_owner_environment_for_tests(crate::store::NativeOwnerEnvironment {
                 host_id: "isolated-test-host".into(),
                 boot_id: "isolated-test-boot".into(),

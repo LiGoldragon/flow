@@ -1,7 +1,10 @@
 //! Offline recovery of the actual implicit Start and its durable pane receipt.
 
 use super::NexusFixture;
-use super::waking::{FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, metaflow};
+use super::waking::{
+    FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, maintain_without_prompt,
+    metaflow,
+};
 use crate::Dispatches;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::operation::{LaunchReservation, Operation, Outcome, Reserved_Data};
@@ -11,6 +14,7 @@ use crate::launching::ReconcilesInterruptedLaunches;
 use crate::performing::Performs;
 use crate::sending::LaunchesDeclared;
 use crate::store::down::{DownPhase, ImplicitStartAdmission, RecordsDown};
+use crate::store::launch_reservation_owner::TracksLaunchClaims;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{
@@ -317,4 +321,478 @@ fn implicit_start_recovery_issued_spawn_cannot_retry_on_pane_absence() {
     assert!(crash.native_calls("api snapshot") > 0);
     assert_eq!(crash.native_calls("workspace create"), 0);
     assert_eq!(crash.native_calls("agent start"), 0);
+}
+
+/// A Claude implicit Start that Herdr refused `agent_not_ready`, as it does
+/// at the workspace-trust prompt, while its pane still shows the agent.
+struct FailedOwnerForensic {
+    fixture: NexusFixture,
+    world: FreshWorld,
+    address: Address,
+    request: LaunchRequestId,
+    refused: Output,
+}
+
+impl FailedOwnerForensic {
+    fn snapshot(panes: Vec<serde_json::Value>, agents: Vec<serde_json::Value>) -> String {
+        use serde_json::json;
+        let rect = json!({"x":0,"y":0,"width":80,"height":24});
+        let (mut workspaces, mut tabs, mut layouts) = (Vec::new(), Vec::new(), Vec::new());
+        for (index, pane) in panes.iter().enumerate() {
+            let (workspace, tab, id) = (&pane["workspace_id"], &pane["tab_id"], &pane["pane_id"]);
+            let (focused, status) = (&pane["focused"], &pane["agent_status"]);
+            workspaces.push(json!({
+                "workspace_id":workspace, "number":index+1, "label":"fixture",
+                "focused":focused, "pane_count":1, "tab_count":1,
+                "active_tab_id":tab, "agent_status":status
+            }));
+            tabs.push(json!({
+                "tab_id":tab, "workspace_id":workspace, "number":1, "label":"fixture",
+                "focused":focused, "pane_count":1, "agent_status":status
+            }));
+            layouts.push(json!({
+                "workspace_id":workspace, "tab_id":tab, "zoomed":false,
+                "area":rect, "focused_pane_id":id,
+                "panes":[{"pane_id":id,"focused":true,"rect":rect}], "splits":[]
+            }));
+        }
+        let focus = panes.last().unwrap().clone();
+        json!({
+            "id":"cli:api:snapshot",
+            "result":{"type":"session_snapshot","snapshot":{
+                "focused_workspace_id":focus["workspace_id"],
+                "focused_tab_id":focus["tab_id"],
+                "focused_pane_id":focus["pane_id"],
+                "workspaces":workspaces, "tabs":tabs, "layouts":layouts,
+                "panes":panes, "agents":agents, "protocol":20, "version":"0.8.2"
+            }}
+        })
+        .to_string()
+    }
+
+    fn with_handover(text: Option<&str>) -> Self {
+        use crate::store::{FlowStore, ManagesMetaflowState, OpensFlowStore};
+        let configured = super::configuring::ConfiguredStore::new();
+        let mut fixture = NexusFixture::with_opened_store(|path| {
+            fs::copy(configured.path(), path).unwrap();
+            let store = FlowStore::open_configured(path).unwrap();
+            let mut config = store
+                .configuration_snapshot()
+                .unwrap()
+                .unwrap()
+                .configured_nexus
+                .0;
+            config.source_root.0 = path.parent().unwrap().to_str().unwrap().into();
+            config.herdr_config_root.0 = path
+                .parent()
+                .unwrap()
+                .join("herdr-config")
+                .to_str()
+                .unwrap()
+                .into();
+            store
+                .configure_change(meta_signal_flow::ConfigurationChange::Nexus(config))
+                .unwrap();
+            store
+        });
+        let world = fixture.fresh_claude_world();
+        let address = address(Model::Sol);
+        maintain_without_prompt(&fixture, address.clone());
+        Self::install_herdr(&fixture, &world);
+        let input = if let Some(text) = text {
+            let path = world.state.join("handover.md");
+            fs::write(&path, text).unwrap();
+            Input::StartWithHandover(signal_flow::StartWithHandover_Data {
+                address: address.clone(),
+                handover_path: signal_flow::HandoverPath(path.to_str().unwrap().into()),
+            })
+        } else {
+            Input::Start(address.clone())
+        };
+        let refused = fixture.nexus.dispatch(input);
+        let DownPhase::Starting(request) =
+            fixture.nexus.store.down(&address).unwrap().unwrap().phase
+        else {
+            panic!("the refused Start still owns Down.Starting: {refused:?}");
+        };
+        let start = Self {
+            fixture,
+            world,
+            address,
+            request,
+            refused,
+        };
+        start.assert_fenced();
+        start
+    }
+
+    /// The fresh world's Herdr, refusing `agent start` `agent_not_ready`
+    /// while the `agent-not-ready` flag stands, and showing the refused agent
+    /// in its pane, w7:p1, until `pane-gone` makes the pane gone. Its calls
+    /// are counted from here.
+    fn install_herdr(fixture: &NexusFixture, world: &FreshWorld) {
+        use serde_json::json;
+        fs::write(world.state.join("restart-world"), "").unwrap();
+        let other = json!({
+            "pane_id":"w5:p2", "terminal_id":"term-other", "workspace_id":"w5",
+            "tab_id":"w5:t1", "focused":false, "agent_status":"idle", "revision":1,
+            "agent":"claude",
+            "agent_session":{"source":"herdr:claude","agent":"claude","kind":"id","value":"unrelated-session"}
+        });
+        let mut other_agent = other.clone();
+        other_agent["name"] = json!("unrelated");
+        let target = json!({
+            "pane_id":"w7:p1", "terminal_id":"term-fresh", "workspace_id":"w7",
+            "tab_id":"w7:t1", "focused":true, "agent_status":"idle", "revision":1,
+            "agent":"claude"
+        });
+        let mut target_agent = target.clone();
+        target_agent["name"] = json!("__REFUSED_NAME__");
+        fs::write(
+            world.state.join("snapshot-with-agent"),
+            Self::snapshot(
+                vec![other.clone(), target],
+                vec![other_agent.clone(), target_agent],
+            ),
+        )
+        .unwrap();
+        // The refused pane gone, the other pane is the session's focus.
+        let mut focused = other;
+        focused["focused"] = json!(true);
+        let mut focused_agent = other_agent;
+        focused_agent["focused"] = json!(true);
+        fs::write(
+            world.state.join("snapshot-pane-gone"),
+            Self::snapshot(vec![focused], vec![focused_agent]),
+        )
+        .unwrap();
+        fs::write(world.state.join("agent-not-ready"), "").unwrap();
+        // Herdr refuses `agent start` while the flag stands, and shows the
+        // refused agent in its pane until the pane is made to be gone.
+        let base = world.state.join("herdr-base");
+        fs::rename(&fixture.snapshot_program, &base).unwrap();
+        FixtureExecutable {
+            path: fixture.snapshot_program.clone(),
+        }
+        .install(&format!(
+            r##"#!/bin/sh
+S='{state}'
+case "$*" in
+  *'agent start'*)
+    if [ -f "$S/agent-not-ready" ]; then
+      printf '%s\n' "$*" >> "$S/calls"
+      printf '%s' "$5" > "$S/refused-name"
+      printf '%s\n' '{{"id":"cli:agent:start","error":{{"code":"agent_not_ready","message":"agent is blocked during startup and is not ready for prompts"}}}}'
+      exit 1
+    fi ;;
+  *'api snapshot'*)
+    if [ -f "$S/pane-gone" ]; then
+      printf '%s\n' "$*" >> "$S/calls"
+      cat "$S/snapshot-pane-gone"; exit 0
+    fi
+    if [ -f "$S/agent-not-ready" ] && [ -f "$S/refused-name" ]; then
+      printf '%s\n' "$*" >> "$S/calls"
+      sed "s/__REFUSED_NAME__/$(cat "$S/refused-name")/" "$S/snapshot-with-agent"; exit 0
+    fi ;;
+esac
+exec '{base}' "$@"
+"##,
+            state = world.state.display(),
+            base = base.display(),
+        ));
+        fs::write(world.state.join("calls"), "").unwrap();
+    }
+
+    /// Run the exact incumbent's open on an exported fixture Matrix when
+    /// qualification names that binary. No source or production path is read.
+    fn incumbent_opens_fixture(&self, label: &str) {
+        use crate::store::ExportsDatabase;
+        let Some(checker) = std::env::var_os("FLOW_TEST_INCUMBENT_STORE_CHECK") else {
+            return;
+        };
+        let path = self.fixture.directory.path().join(format!("{label}.sema"));
+        self.fixture.nexus.store.export(&path).unwrap();
+        let result = std::process::Command::new(checker)
+            .arg(format!("{{ {} }}", path.display()))
+            .output()
+            .unwrap();
+        let answer = String::from_utf8(result.stdout).unwrap();
+        assert!(
+            result.status.success() && answer.starts_with("Opens."),
+            "{answer}"
+        );
+        eprintln!("incumbent {label}: {}", answer.trim());
+    }
+
+    fn assert_fenced(&self) {
+        let store = &self.fixture.nexus.store;
+        assert!(
+            matches!(
+                &self.refused,
+                Output::StartRejected(signal_flow::StartRejection::HarnessSpawnRefused(_))
+            ),
+            "{:?}; {}",
+            self.refused,
+            self.world.calls()
+        );
+        assert!(
+            store
+                .implicit_down_start(&self.address, &self.request)
+                .unwrap()
+        );
+        assert_eq!(
+            store.down(&self.address).unwrap().unwrap().phase,
+            DownPhase::Starting(self.request.clone())
+        );
+        let pane = store
+            .launch_pane_custody(&self.request.0)
+            .unwrap()
+            .expect("the refused launch keeps its pane custody");
+        assert!(!pane.orphaned.0);
+        assert!(!store.reservation_clear(&self.request).unwrap());
+        assert!(!matches!(
+            self.fixture
+                .nexus
+                .dispatch(Input::Current(self.address.clone())),
+            Output::Current(_)
+        ));
+    }
+}
+
+#[test]
+fn exact_failed_owner_backport_preserves_custody_and_never_wakes() {
+    use crate::send_tool::ServesLaunchCalls;
+    use crate::store::force_assign::PlacesForcedSeats;
+    use crate::store::launch_reservation_owner::ClaimAttemptPhase;
+    use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+    use crate::{DispatchesSerially, store::ReadsFlowRows};
+    use meta_signal_flow::{
+        Input as Meta, Output as Answer, ParkedLaunchDisposition, ParkedLaunchRelease,
+    };
+
+    const HANDOVER: &str = "Exact saved handover.\nSecond line.\n";
+    let mut start = FailedOwnerForensic::with_handover(Some(HANDOVER));
+    start.incumbent_opens_fixture("before");
+    let store = &start.fixture.nexus.store;
+    let claim = store.launch_claim(&start.request).unwrap().unwrap();
+    let ClaimAttemptPhase::Held(ref alias) = claim.phase else {
+        panic!("claim not held")
+    };
+    let custody = store.down(&start.address).unwrap().unwrap();
+    assert_eq!(custody.crystals, HANDOVER);
+    let declaration = store.metaflow_declaration(&start.address).unwrap();
+    let outcome = store.launch_outcome(&start.request.0).unwrap();
+    let status = start
+        .fixture
+        .nexus
+        .dispatch(Input::LaunchStatus(start.request.clone()));
+    let before = start.world.calls().lines().count();
+    let marker = std::path::Path::new(&claim.flows_root).join(format!(".{}.flow-id", alias.0));
+    let saved = fs::read_to_string(&marker).unwrap();
+    let other = address(Model::Opus);
+    store.seed_metaflow(metaflow(Model::Opus, State::Asleep, vec![], vec![]));
+    let enqueue = |target| {
+        let PrivateSendResponse::SendAccepted(delivery) = store
+            .accept_logical_delivery(
+                target,
+                SentBy::Sender(other.clone()),
+                Delivery::Queue,
+                Message::Soft(Request::Notice("forensic queue evidence".into())),
+                None,
+            )
+            .unwrap()
+        else {
+            panic!("fixture queue admission")
+        };
+        delivery.delivery_id
+    };
+    let other_delivery = enqueue(&other);
+    let queue = store.metaflow(&other).unwrap();
+    let unrelated = store.logical_delivery_snapshot(&other_delivery).unwrap();
+    start.fixture.nexus.defer_wake(other.clone());
+
+    let release = ParkedLaunchRelease {
+        address: start.address.clone(),
+        parked_launch_disposition: ParkedLaunchDisposition::Drop,
+        launch_request_id_vector: vec![start.request.clone()],
+    };
+    let apply = |release| {
+        start
+            .fixture
+            .nexus
+            .dispatch_meta_serially(Meta::ReleaseParkedLaunches(release), None)
+    };
+    let refused = |reply| {
+        assert!(
+            matches!(reply, Answer::ParkedLaunchReleaseRejected(_)),
+            "{reply:?}"
+        )
+    };
+
+    let registry = &start.fixture.nexus.herdr.claude_sessions.directory;
+    assert!(registry.starts_with(start.fixture.directory.path()));
+    fs::create_dir_all(registry).unwrap();
+    refused(apply(release.clone())); // pane still present
+    fs::write(start.world.state.join("pane-gone"), "").unwrap();
+    refused(apply(ParkedLaunchRelease {
+        address: other.clone(),
+        ..release.clone()
+    }));
+    refused(apply(ParkedLaunchRelease {
+        launch_request_id_vector: vec![signal_flow::LaunchRequestId("wrong-attempt".into())],
+        ..release.clone()
+    }));
+    let birth = fs::read_to_string("/proc/self/stat")
+        .unwrap()
+        .rsplit_once(") ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .nth(19)
+        .unwrap()
+        .to_owned();
+    let live = registry.join("fixture-live.json");
+    fs::write(
+        &live,
+        serde_json::json!({
+            "sessionId": claim.native_session_id.0, "pid": std::process::id(), "procStart": birth
+        })
+        .to_string(),
+    )
+    .unwrap();
+    refused(apply(release.clone())); // pane absence alone is not enough
+    fs::remove_file(&live).unwrap();
+    let inventory = start.world.state.join("snapshot-pane-gone");
+    let unrelated_inventory = fs::read_to_string(&inventory).unwrap();
+    fs::write(
+        &inventory,
+        unrelated_inventory.replace("unrelated-session", &claim.native_session_id.0),
+    )
+    .unwrap();
+    refused(apply(release.clone())); // the UUID elsewhere is still owned
+    fs::write(&inventory, unrelated_inventory).unwrap();
+    fs::write(&live, serde_json::json!({
+        "sessionId": claim.native_session_id.0, "pid": std::process::id(), "procStart": "unknown"
+    }).to_string()).unwrap();
+    refused(apply(release.clone())); // unreadable native identity is not absence
+    fs::remove_file(&live).unwrap();
+
+    // Recovery must not settle an admitted queue, even at the exact address.
+    store.seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let target_delivery = enqueue(&start.address);
+    let target_queue = store.metaflow(&start.address).unwrap();
+    refused(apply(release.clone()));
+    assert_eq!(store.metaflow(&start.address).unwrap(), target_queue);
+    assert_eq!(
+        start
+            .fixture
+            .nexus
+            .dispatch_meta(Meta::Withdraw(meta_signal_flow::Withdraw_Data {
+                address: start.address.clone(),
+                delivery_id: target_delivery,
+            })),
+        Answer::Withdrawn,
+    );
+
+    let unrelated_id = "01010101010101010101010101010101";
+    let wrong_marker = saved
+        .lines()
+        .map(|line| {
+            if line.starts_with("identity=") {
+                format!("identity={unrelated_id}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::write(&marker, wrong_marker.as_bytes()).unwrap();
+    assert!(matches!(apply(release.clone()), Answer::Refused(_)));
+    assert_eq!(fs::read_to_string(&marker).unwrap(), wrong_marker);
+    assert_eq!(store.down(&start.address).unwrap(), Some(custody.clone()));
+    assert!(!store.reservation_clear(&start.request).unwrap());
+    fs::write(&marker, saved).unwrap();
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(marker.with_file_name(format!(".{}.flow-id.lock", alias.0)))
+        .unwrap();
+    lock.lock().unwrap();
+    assert!(matches!(apply(release.clone()), Answer::Refused(_)));
+    assert!(marker.exists());
+    lock.unlock().unwrap();
+
+    assert!(
+        matches!(apply(release.clone()), Answer::ParkedLaunchesReleased(value) if value == release)
+    );
+    refused(apply(release)); // no repeat handback or wake
+    assert!(!marker.exists());
+    assert!(store.reservation_clear(&start.request).unwrap());
+    assert!(store.launch_revoked(&start.request.0).unwrap());
+    assert!(!store.down_has_competing_launch(&start.address).unwrap());
+    assert!(store.flow_node(&alias.0).unwrap().is_none());
+    assert!(
+        store
+            .launch_pane_custody(&start.request.0)
+            .unwrap()
+            .unwrap()
+            .orphaned
+            .0
+    );
+    assert_eq!(
+        store.down(&start.address).unwrap().unwrap().phase,
+        DownPhase::Down
+    );
+    assert_eq!(
+        store.down(&start.address).unwrap().unwrap().crystals,
+        HANDOVER
+    );
+    assert_eq!(store.metaflow(&other).unwrap(), queue);
+    assert_eq!(
+        store.logical_delivery_snapshot(&other_delivery).unwrap(),
+        unrelated
+    );
+    assert!(start.fixture.nexus.has_deferred_wake(&other));
+    assert_eq!(
+        store.metaflow_declaration(&start.address).unwrap(),
+        declaration
+    );
+    assert_eq!(store.launch_outcome(&start.request.0).unwrap(), outcome);
+    assert_eq!(
+        start
+            .fixture
+            .nexus
+            .dispatch(Input::LaunchStatus(start.request.clone())),
+        status
+    );
+    assert_eq!(
+        start
+            .fixture
+            .nexus
+            .dispatch(Input::Current(start.address.clone())),
+        Output::Current(signal_flow::Current_Data::Down)
+    );
+
+    let calls = start.world.calls();
+    assert!(calls.lines().count() > before);
+    assert!(
+        calls
+            .lines()
+            .skip(before)
+            .all(|line| line.contains("api snapshot")),
+        "{calls}"
+    );
+    start.incumbent_opens_fixture("after");
+    use crate::store::{FlowStore, OpensFlowStore};
+    start
+        .fixture
+        .restarted_with(|path| FlowStore::open_configured(path).unwrap());
+    assert_eq!(
+        start
+            .fixture
+            .nexus
+            .dispatch(Input::Current(start.address.clone())),
+        Output::Current(signal_flow::Current_Data::Down)
+    );
 }

@@ -410,12 +410,35 @@ impl crate::generated::overriding::SerializesPermaflowHolds for RunningNexus {
         Ok(moved)
     }
 }
+/// A stock parked release may resume the address; an exact terminal
+/// handback does not restart a flow or drain deferred work.
+pub(crate) enum ReleaseEffect {
+    Parked,
+    FailedStart,
+}
+
+pub(crate) trait SelectsExactDrop {
+    fn exact_drop(&self) -> Option<&signal_flow::LaunchRequestId>;
+}
+
+impl SelectsExactDrop for meta_signal_flow::ParkedLaunchRelease {
+    fn exact_drop(&self) -> Option<&signal_flow::LaunchRequestId> {
+        match (
+            &self.parked_launch_disposition,
+            self.launch_request_id_vector.as_slice(),
+        ) {
+            (meta_signal_flow::ParkedLaunchDisposition::Drop, [request]) => Some(request),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) trait ReleasesParkedLaunches {
     fn release_parked_launches(
         &self,
         address: &Address,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
-    ) -> Result<(), meta_signal_flow::Output>;
+    ) -> Result<ReleaseEffect, meta_signal_flow::Output>;
 }
 
 impl ReleasesParkedLaunches for RunningNexus {
@@ -423,30 +446,17 @@ impl ReleasesParkedLaunches for RunningNexus {
         &self,
         address: &Address,
         choice: Option<&meta_signal_flow::ParkedLaunchRelease>,
-    ) -> Result<(), meta_signal_flow::Output> {
+    ) -> Result<ReleaseEffect, meta_signal_flow::Output> {
         use crate::store::overriding::DecidesParkedLaunches;
         let store_refused = |error: crate::store::StoreError| {
             meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
                 meta_signal_flow::StoreFailure(error.to_string()),
             ))
         };
-        let captured = {
-            let _control = self
-                .waking
-                .manual_control
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let _turn = self
-                .dispatch_gate
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let _effects = self
-                .waking
-                .effects
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            // Capture the exact order in the admission that authorizes the
-            // disposition. A later, unrelated order must not be retired.
+        let control = self.waking.control_manually();
+        let decision = {
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            let _effects = self.waking.hold_effects();
             let captured = if let Some(choice) = choice.filter(|choice| {
                 choice.parked_launch_disposition == meta_signal_flow::ParkedLaunchDisposition::Start
             }) {
@@ -466,18 +476,134 @@ impl ReleasesParkedLaunches for RunningNexus {
             self.store
                 .decide_launch_release(address, choice)
                 .map_err(store_refused)?
-                .map_err(|ids| {
-                    meta_signal_flow::Output::ParkedLaunchReleaseRejected(
-                        meta_signal_flow::ParkedLaunchReleaseRejected_Data {
-                            address: address.clone(),
-                            launch_request_id_vector: ids,
-                        },
-                    )
-                })?;
-            captured
+                .map(|()| captured)
         };
-        self.resume_released_permaflow(address.clone(), captured.as_ref());
-        Ok(())
+        match decision {
+            Ok(captured) => {
+                drop(control);
+                self.resume_released_permaflow(address.clone(), captured.as_ref());
+                Ok(ReleaseEffect::Parked)
+            }
+            Err(ids) => {
+                if ids.is_empty()
+                    && let Some(choice) = choice
+                    && choice.address == *address
+                    && let Some(request) = choice.exact_drop()
+                    && self
+                        .release_failed_claude_start(address, request)
+                        .map_err(store_refused)?
+                {
+                    return Ok(ReleaseEffect::FailedStart);
+                }
+                Err(meta_signal_flow::Output::ParkedLaunchReleaseRejected(
+                    meta_signal_flow::ParkedLaunchReleaseRejected_Data {
+                        address: address.clone(),
+                        launch_request_id_vector: ids,
+                    },
+                ))
+            }
+        }
+    }
+}
+
+trait ReleasesFailedStartCustody {
+    /// Caller owns manual control. The exact request owns the handback; a
+    /// current complete snapshot and process read are required even for an
+    /// already orphaned pane.
+    fn release_failed_claude_start(
+        &self,
+        address: &Address,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, crate::store::StoreError>;
+}
+
+impl ReleasesFailedStartCustody for RunningNexus {
+    fn release_failed_claude_start(
+        &self,
+        address: &Address,
+        request: &signal_flow::LaunchRequestId,
+    ) -> Result<bool, crate::store::StoreError> {
+        use crate::claude::ReadsClaudeSessions;
+        use crate::herdr::ReadsRecordedLaunchPane;
+        use crate::herdr::reservation::{ClaimLock, ExactClaimReturn, ReleasesExactFlowIdentity};
+        use crate::store::down::ReleasesFailedClaudeStarts;
+        use crate::store::launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
+        let read = || {
+            if self.waking.effect_at(address)
+                || self.restarting.is_waking(address)
+                || self.refreshing.is_waking(address)
+                || self.unresolved_restart_at(address)?
+            {
+                return Ok(None);
+            }
+            self.store.failed_claude_start(address, request)
+        };
+        let Some(_launch) = self.launch_calls.try_effect(&request.0) else {
+            return Ok(false);
+        };
+        let custody = {
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            read()?
+        };
+        let Some(custody) = custody else {
+            return Ok(false);
+        };
+        // Positive current observations; this is not a claim that Agent.Start
+        // was never sent or that no Claude process ever existed.
+        if !self.herdr.failed_claude_launch_absent(
+            &custody.pane.herdr_pane_binding,
+            &custody.claim.native_session_id,
+        ) || self
+            .herdr
+            .claude_sessions
+            .session_process(&custody.claim.native_session_id.0)
+            != Some(None)
+        {
+            return Ok(false);
+        }
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if read()?.as_ref() != Some(&custody) {
+            return Ok(false);
+        }
+        // Use the incumbent's exact alias lock and durable Returning/Returned
+        // protocol, but never accept a rebound alias as evidence for this Drop.
+        let claim = &custody.claim;
+        let alias = &custody.alias.0;
+        let invalid = || crate::store::StoreError::StateInvariant.to_string();
+        self.herdr
+            .return_exact_flow_identity(
+                std::path::Path::new(&claim.flows_root),
+                alias,
+                &claim.native_session_id.0,
+                ClaimLock::Try,
+                || {
+                    if matches!(claim.phase, ClaimAttemptPhase::Returned(_)) {
+                        return Err(invalid());
+                    }
+                    self.store
+                        .stage_launch_claim_return(claim, alias)
+                        .map_err(|e| e.to_string())
+                },
+                |proof| {
+                    match (proof, &claim.phase) {
+                        (
+                            ExactClaimReturn::Removed,
+                            ClaimAttemptPhase::Held(_) | ClaimAttemptPhase::Returning(_),
+                        )
+                        | (ExactClaimReturn::Absent, ClaimAttemptPhase::Returning(_)) => {
+                            self.store
+                                .finish_launch_claim_return(claim, alias)
+                                .map_err(|e| e.to_string())?;
+                        }
+                        (ExactClaimReturn::Absent, ClaimAttemptPhase::Returned(_)) => {}
+                        _ => return Err(invalid()),
+                    }
+                    self.store
+                        .finish_failed_claude_start(&custody)
+                        .map_err(|e| e.to_string())
+                },
+            )
+            .map_err(|_| crate::store::StoreError::StateInvariant)
     }
 }
 

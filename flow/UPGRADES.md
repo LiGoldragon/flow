@@ -1,3 +1,13 @@
+# Flow 0.100.1: a new Memory's Codex endpoints list no model
+
+The default Codex endpoints a new Memory is seeded with list no model id:
+the ids are configuration, held in goldragon-persona, and `Configure.Nexus`
+names the models each endpoint serves, as `Configure.Models` names the
+native model of each Model. Until it is sent, every model of a new Memory
+runs on Claude. A Memory that holds a Nexus keeps it. The endpoints' client
+paths, homes and sockets stay as they were. The Matrix format does not
+change.
+
 # Flow 0.100.0: an effort is the harness's spelling, the model ids are configuration alone, and the remembering depth is configuration
 
 Flow holds no model id and no effort level in its code. The native model a

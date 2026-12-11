@@ -13963,6 +13963,15 @@ mod tests {
         use flow_ethos::CodexServer;
         let fixture = StoreFixture::new();
         let store = fixture.store();
+        // A default endpoint lists no model: the second server is declared
+        // with gpt-6-astra, which no other server lists.
+        let mut declared = store.runtime_configuration().unwrap();
+        declared
+            .next_codex
+            .0
+            .model_name_vector
+            .push(flow_ethos::ModelName("gpt-6-astra".into()));
+        store.configure_runtime(declared).unwrap();
         let mut launch = fixture.composed_launch("codex-moved", &"5".repeat(64));
         // gpt-6-astra is listed by the second server alone.
         launch.launch_profile.model_name = flow_ethos::ModelName("gpt-6-astra".into());

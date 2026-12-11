@@ -99,10 +99,8 @@ pub trait LaysOutDefaults {
     const SOURCE_ROOT: &str = "primary";
     const STABLE_CODEX_CLIENT: &str = "codex-stable-flow-client";
     const STABLE_CODEX_HOME: &str = ".codex";
-    const STABLE_CODEX_MODELS: [&str; 2] = ["gpt-5.6-sol", "gpt-5.6-luna"];
     const NEXT_CODEX_CLIENT: &str = "codex-next-flow-client";
     const NEXT_CODEX_HOME: &str = ".codex-next";
-    const NEXT_CODEX_MODELS: [&str; 3] = ["gpt-6-sol", "gpt-6-luna", "gpt-6-astra"];
     const CODEX_CONTROL_SOCKET: &str = "app-server-control/app-server-control.sock";
     const CURRICULUM_SOCKET: &str = "curriculum/curriculum.sock";
 
@@ -139,22 +137,16 @@ pub trait LaysOutDefaults {
     }
 
     fn stable_codex(&self) -> DefaultCodexEndpoint {
-        self.codex_endpoint(
-            Self::STABLE_CODEX_CLIENT,
-            Self::STABLE_CODEX_HOME,
-            &Self::STABLE_CODEX_MODELS,
-        )
+        self.codex_endpoint(Self::STABLE_CODEX_CLIENT, Self::STABLE_CODEX_HOME)
     }
 
     fn next_codex(&self) -> DefaultCodexEndpoint {
-        self.codex_endpoint(
-            Self::NEXT_CODEX_CLIENT,
-            Self::NEXT_CODEX_HOME,
-            &Self::NEXT_CODEX_MODELS,
-        )
+        self.codex_endpoint(Self::NEXT_CODEX_CLIENT, Self::NEXT_CODEX_HOME)
     }
 
-    fn codex_endpoint(&self, client: &str, home: &str, models: &[&str]) -> DefaultCodexEndpoint {
+    /// A default endpoint lists no model: the model ids are configuration,
+    /// and Configure.Nexus names the ones each endpoint serves.
+    fn codex_endpoint(&self, client: &str, home: &str) -> DefaultCodexEndpoint {
         let home = self.home().join(home);
         DefaultCodexEndpoint {
             client_path: client.into(),
@@ -163,7 +155,7 @@ pub trait LaysOutDefaults {
                 .to_string_lossy()
                 .into_owned(),
             home: home.to_string_lossy().into_owned(),
-            model_names: models.iter().map(|model| (*model).to_owned()).collect(),
+            model_names: Vec::new(),
         }
     }
 }

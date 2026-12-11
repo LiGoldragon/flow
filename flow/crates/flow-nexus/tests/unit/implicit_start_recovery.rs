@@ -13,7 +13,7 @@ use crate::launching::ReconcilesInterruptedLaunches;
 use crate::performing::Performs;
 use crate::sending::LaunchesDeclared;
 use crate::store::down::{DownPhase, ImplicitStartAdmission, ReadsRefusedClaudePanes, RecordsDown};
-use crate::store::launch_reservation_owner::TracksLaunchClaims;
+use crate::store::launch_reservation_owner::{ClaimAttemptPhase, TracksLaunchClaims};
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::successor::OwesSuccessors;
@@ -374,12 +374,26 @@ impl TrustPromptStart {
     }
 
     fn new() -> Self {
+        Self::with_handover(None)
+    }
+
+    fn with_handover(text: Option<&str>) -> Self {
         let mut fixture = NexusFixture::new();
         let world = fixture.fresh_claude_world();
         let address = address(Model::Sol);
         maintain_without_prompt(&fixture, address.clone(), Model::Sol);
         Self::install_herdr(&fixture, &world);
-        let refused = fixture.nexus.dispatch(Input::Start(address.clone()));
+        let input = if let Some(text) = text {
+            let path = world.state.join("handover.md");
+            fs::write(&path, text).unwrap();
+            Input::StartWithHandover(signal_flow::StartWithHandover_Data {
+                faculty: address.clone(),
+                handover_path: signal_flow::HandoverPath(path.to_str().unwrap().into()),
+            })
+        } else {
+            Input::Start(address.clone())
+        };
+        let refused = fixture.nexus.dispatch(input);
         let DownPhase::Starting(request) =
             fixture.nexus.store.down(&address).unwrap().unwrap().phase
         else {
@@ -671,6 +685,113 @@ fn a_refused_claude_start_whose_session_still_runs_keeps_the_fence_without_its_p
     assert_eq!(
         store.down(&start.address).unwrap().unwrap().phase,
         DownPhase::Down
+    );
+}
+
+#[test]
+fn failed_launch_owner_removal_requires_exact_identity_and_proved_absence() {
+    use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+    use meta_signal_flow::{
+        FailedLaunchOwner, FailedLaunchOwnerRemovalRefusal as Refusal, Input as Meta,
+        Output as Answer, ParkedLaunchDisposition, ParkedLaunchRelease,
+        ParkedLaunchReleaseRejected_Data, Refused_Data,
+    };
+
+    const HANDOVER: &str = "Whole saved handover.\nSecond line.\n";
+    let start = TrustPromptStart::with_handover(Some(HANDOVER));
+    let store = &start.fixture.nexus.store;
+    let claim = store.launch_claim(&start.request).unwrap().unwrap();
+    let ClaimAttemptPhase::Held(flow_id) = claim.phase else {
+        panic!("refused launch must still hold its alias");
+    };
+    let owner = FailedLaunchOwner {
+        faculty: start.address.clone(),
+        launch_request_id: start.request.clone(),
+        flow_id,
+        native_session_id: claim.native_session_id,
+    };
+    let dispatch = |input| start.fixture.nexus.dispatch_meta_serially(input, None);
+    assert_eq!(
+        dispatch(Meta::Forget(owner.flow_id.clone())),
+        Answer::Refused(Refused_Data::UnknownFlow(owner.flow_id.clone()))
+    );
+    assert_eq!(
+        dispatch(Meta::ReleaseParkedLaunches(ParkedLaunchRelease {
+            faculty: start.address.clone(),
+            parked_launch_disposition: ParkedLaunchDisposition::Drop,
+            launch_request_id_vector: vec![start.request.clone()],
+        })),
+        Answer::ParkedLaunchReleaseRejected(ParkedLaunchReleaseRejected_Data {
+            faculty: start.address.clone(),
+            launch_request_id_vector: vec![],
+        })
+    );
+    start.assert_fenced();
+    let declaration = store.metaflow_declaration(&start.address).unwrap().unwrap();
+    let outcome = store.launch_outcome(&start.request.0).unwrap().unwrap();
+    let before = store.down(&start.address).unwrap().unwrap();
+    assert_eq!(before.crystals, HANDOVER);
+    let calls = start.world.calls().lines().count();
+    let mut wrong_alias = owner.clone();
+    wrong_alias.flow_id.0.push_str("-wrong");
+    let mut wrong_session = owner.clone();
+    wrong_session.native_session_id.0.push_str("-wrong");
+    for mismatch in [wrong_alias, wrong_session] {
+        assert_eq!(
+            dispatch(Meta::RemoveFailedLaunchOwner(mismatch)),
+            Answer::FailedLaunchOwnerRemovalRefused(Refusal::IdentityMismatch)
+        );
+    }
+    assert_eq!(store.down(&start.address).unwrap(), Some(before.clone()));
+    assert_eq!(start.world.calls().lines().count(), calls);
+    assert_eq!(
+        dispatch(Meta::RemoveFailedLaunchOwner(owner.clone())),
+        Answer::FailedLaunchOwnerRemovalRefused(Refusal::NativeAbsenceUnproved)
+    );
+    assert_eq!(store.down(&start.address).unwrap(), Some(before.clone()));
+    assert!(!store.reservation_clear(&start.request).unwrap());
+
+    fs::write(start.world.state.join("pane-gone"), "").unwrap();
+    claude_registry(&start.fixture, None);
+    assert_eq!(
+        dispatch(Meta::RemoveFailedLaunchOwner(owner.clone())),
+        Answer::FailedLaunchOwnerRemoved(owner)
+    );
+    assert!(store.reservation_clear(&start.request).unwrap());
+    let after = store.down(&start.address).unwrap().unwrap();
+    assert_eq!(after.phase, DownPhase::Down);
+    assert_eq!(after.crystals, before.crystals);
+    assert_eq!(
+        store.launch_outcome(&start.request.0).unwrap(),
+        Some(outcome)
+    );
+    assert_eq!(
+        store.metaflow_declaration(&start.address).unwrap(),
+        Some(declaration)
+    );
+    assert!(
+        store
+            .completed_orphaned_claude_pane(&start.request)
+            .unwrap()
+    );
+    assert_eq!(
+        start
+            .fixture
+            .nexus
+            .dispatch(Input::Current(start.address.clone())),
+        Output::Current(signal_flow::Current_Data::Down)
+    );
+    // The fixture still shows an unrelated live pane. Every Herdr call
+    // after the baseline is a read; nothing targets it or the failed pane.
+    assert!(
+        start
+            .world
+            .calls()
+            .lines()
+            .skip(calls)
+            .all(|line| line.contains("api snapshot")),
+        "{}",
+        start.world.calls(),
     );
 }
 

@@ -38,6 +38,42 @@ fn database_export_wire_round_trips() {
 }
 
 #[test]
+fn an_exact_failed_launch_owner_round_trips_on_the_meta_socket() {
+    let text = "RemoveFailedLaunchOwner.{ { Code Example } launch-example a1b2c3 12345678-1234-4abc-8def-123456789abc }";
+    let request = Potential::<Input>::from(text)
+        .actualize(&mut budget())
+        .unwrap();
+    assert_eq!(request.datomize(vec![]).protosize().compact(), text);
+    let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&request).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<Input, rkyv::rancor::Error>(&archive).unwrap(),
+        request
+    );
+    let Input::RemoveFailedLaunchOwner(owner) = request else {
+        panic!("wrong request variant");
+    };
+    for response in [
+        Output::FailedLaunchOwnerRemoved(owner),
+        Output::FailedLaunchOwnerRemovalRefused(
+            meta_signal_flow::FailedLaunchOwnerRemovalRefusal::IdentityMismatch,
+        ),
+    ] {
+        let text = response.datomize(vec![]).protosize().compact();
+        assert_eq!(
+            Potential::<Output>::from(text)
+                .actualize(&mut budget())
+                .unwrap(),
+            response
+        );
+        let archive = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
+        assert_eq!(
+            rkyv::from_bytes::<Output, rkyv::rancor::Error>(&archive).unwrap(),
+            response
+        );
+    }
+}
+
+#[test]
 fn privileged_requests_have_concrete_datoms() {
     for text in [
         "Configure.Nexus.{ /home/li/primary { /etc/profiles/per-user/li/bin/codex-stable-flow-client /home/li/.codex /home/li/.codex/app-server-control/app-server-control.sock [ gpt-5.6-terra gpt-5.6-sol gpt-5.6-luna ] } { /etc/profiles/per-user/li/bin/codex-next-flow-client /home/li/.codex-next /home/li/.codex-next/app-server-control/app-server-control.sock [ gpt-6-sol gpt-6-luna gpt-6-astra ] } [ { Claude [ / ! # ] [ esc esc ] [ enter ] } { Codex [ / ! ] [ esc ] [] } ] [ { Direction System } ] Some./run/user/1001/message-nexus.sock None /run/user/1001/curriculum/curriculum.sock 60 None main /srv/herdr-config }",

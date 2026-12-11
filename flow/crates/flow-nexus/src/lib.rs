@@ -1473,6 +1473,18 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         ))
     }
 
+    fn remove_failed_launch_owner(
+        &self,
+        owner: &meta_signal_flow::FailedLaunchOwner,
+    ) -> Result<meta_signal_flow::CommandRejection, meta_signal_flow::Output> {
+        use crate::launching::RemovesFailedLaunchOwners;
+        use meta_signal_flow::Output;
+        Err(match self.nexus.remove_failed_launch_owner(owner) {
+            Ok(()) => Output::FailedLaunchOwnerRemoved(owner.clone()),
+            Err(reason) => Output::FailedLaunchOwnerRemovalRefused(reason),
+        })
+    }
+
     fn export_database(
         &self,
         path: &meta_signal_flow::generated::signal::Path,
@@ -4131,6 +4143,7 @@ impl DispatchesSerially for RunningNexus {
                 | meta_signal_flow::Input::RegisterVisitor(_)
                 | meta_signal_flow::Input::ExportDatabase(_)
                 | meta_signal_flow::Input::Forget(_)
+                | meta_signal_flow::Input::RemoveFailedLaunchOwner(_)
         ) {
             return self.dispatch_meta_from(query, resolver);
         }

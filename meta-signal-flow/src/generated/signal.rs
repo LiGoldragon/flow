@@ -14,6 +14,26 @@ pub struct Session(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct FailedLaunchOwner {
+    pub faculty: flow_ethos::Faculty,
+    pub launch_request_id: signal_flow::LaunchRequestId,
+    pub flow_id: signal_flow::FlowId,
+    pub native_session_id: signal_flow::NativeSessionId,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum FailedLaunchOwnerRemovalRefusal {
+    UnknownLaunch,
+    IdentityMismatch,
+    NotFailedPrePrompt,
+    Busy,
+    NativeAbsenceUnproved,
+    Store(StoreFailure),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct CallerOnlyIdentity {
     pub flow_id: signal_flow::FlowId,
     pub faculty: flow_ethos::Faculty,
@@ -2010,6 +2030,7 @@ pub enum Input {
     AdmitCallerOnly(CallerOnlyIdentity),
     RemoveCallerOnly(signal_flow::FlowId),
     RegisterVisitor(RegisterVisitor_Data),
+    RemoveFailedLaunchOwner(FailedLaunchOwner),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2259,6 +2280,8 @@ pub enum Output {
     CallerOnlyRejected(CallerOnlyRejection),
     DatabaseExportRefused(StoreFailure),
     VisitorRegistered(signal_flow::FlowId),
+    FailedLaunchOwnerRemoved(FailedLaunchOwner),
+    FailedLaunchOwnerRemovalRefused(FailedLaunchOwnerRemovalRefusal),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2423,6 +2446,10 @@ pub trait Answering {
         &self,
         register_visitor: &RegisterVisitor_Data,
     ) -> core::result::Result<DeliveryRejection, Output>;
+    fn remove_failed_launch_owner(
+        &self,
+        failed_launch_owner: &FailedLaunchOwner,
+    ) -> core::result::Result<CommandRejection, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -2636,6 +2663,11 @@ impl Answerable for Input {
                 nexus
                     .register_visitor(carried)
                     .map_or_else(|refusal| refusal, Output::DeliveryRejected)
+            }
+            Input::RemoveFailedLaunchOwner(carried) => {
+                nexus
+                    .remove_failed_launch_owner(carried)
+                    .map_or_else(|refusal| refusal, Output::CommandRejected)
             }
         }
     }

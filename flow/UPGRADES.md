@@ -1,3 +1,30 @@
+# Flow 0.98.7: exact removal of a failed pre-prompt launch owner
+
+The meta socket adds:
+
+```datom
+RemoveFailedLaunchOwner.{
+  { Code Example }
+  launch-example
+  <reserved-flow-id>
+  <full-native-session-id> }
+```
+
+This names one already-refused Claude Start. It requires the exact Down.Starting
+custody, a terminal Spawn refusal before registration or prompt, matching
+reservation identity, and absence from the recorded Herdr pane and Claude's
+process registry. Unsupported, competing, or unproved custody refuses without
+closing or starting a native process. On success the exact stale launch
+reservation is returned and that faculty is Down, with its declaration,
+crystals and terminal launch history retained. It does not reopen the launch,
+wake the faculty or run a deferred drain. It is not a generic removal of a
+registered or active flow.
+
+Use Flow 0.98.7 and its matched meta client (meta Signal 0.148.0). The ordinary
+Signal and Matrix shapes are unchanged from 0.98.6. Read
+`flow/docs/operations-inventory.md` for the versioned dispatch inventory.
+No deployment action is implied by this release note.
+
 # Flow 0.98.6: permission defaults from the harnesses
 
 Deploy this package with the matching Claude launcher. Neither the daemon

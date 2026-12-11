@@ -200,6 +200,13 @@ pub(crate) trait RecordsDown {
         faculty: &Faculty,
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError>;
+
+    /// An exact manual removal must not settle even this faculty's queue.
+    fn release_down_start_preserving_queue(
+        &self,
+        faculty: &Faculty,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError>;
 }
 
 pub(super) trait ConfirmsDownStart {
@@ -767,8 +774,54 @@ impl RecordsDown for FlowStore {
         request: &LaunchRequestId,
     ) -> Result<bool, StoreError> {
         if self.implicit_down_start(faculty, request)? {
-            return self.release_implicit_down_start(faculty, request, None);
+            return self.release_implicit_down_start(faculty, request, None, true);
         }
+        self.release_explicit_down_start(faculty, request)
+    }
+
+    fn release_down_start_preserving_queue(
+        &self,
+        faculty: &Faculty,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError> {
+        if self.implicit_down_start(faculty, request)? {
+            return self.release_implicit_down_start(faculty, request, None, false);
+        }
+        self.release_explicit_down_start(faculty, request)
+    }
+
+    fn fail_unreserved_implicit_down_start(
+        &self,
+        faculty: &Faculty,
+        request: &LaunchRequestId,
+        refusal: StartRejection,
+    ) -> Result<bool, StoreError> {
+        self.release_implicit_down_start(faculty, request, Some(refusal), true)
+    }
+}
+
+trait ReleasesDownStarts {
+    fn release_explicit_down_start(
+        &self,
+        faculty: &Faculty,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError>;
+
+    fn release_implicit_down_start(
+        &self,
+        faculty: &Faculty,
+        request: &LaunchRequestId,
+        unreserved: Option<StartRejection>,
+        settle_queue: bool,
+    ) -> Result<bool, StoreError>;
+}
+
+impl ReleasesDownStarts for FlowStore {
+    fn release_explicit_down_start(
+        &self,
+        faculty: &Faculty,
+        request: &LaunchRequestId,
+    ) -> Result<bool, StoreError> {
         let Some(mut row) = self.down(faculty)? else {
             return Ok(false);
         };
@@ -787,31 +840,12 @@ impl RecordsDown for FlowStore {
         Ok(true)
     }
 
-    fn fail_unreserved_implicit_down_start(
-        &self,
-        faculty: &Faculty,
-        request: &LaunchRequestId,
-        refusal: StartRejection,
-    ) -> Result<bool, StoreError> {
-        self.release_implicit_down_start(faculty, request, Some(refusal))
-    }
-}
-
-trait ReleasesImplicitDownStart {
     fn release_implicit_down_start(
         &self,
         faculty: &Faculty,
         request: &LaunchRequestId,
         unreserved: Option<StartRejection>,
-    ) -> Result<bool, StoreError>;
-}
-
-impl ReleasesImplicitDownStart for FlowStore {
-    fn release_implicit_down_start(
-        &self,
-        faculty: &Faculty,
-        request: &LaunchRequestId,
-        unreserved: Option<StartRejection>,
+        settle_queue: bool,
     ) -> Result<bool, StoreError> {
         let _queue = self
             .logical_deliveries
@@ -847,11 +881,15 @@ impl ReleasesImplicitDownStart for FlowStore {
             _ => return Ok(false),
         }
         if let Some(mut stored) = self.stored_metaflow(faculty)? {
-            let (staged, cleared) = self.stage_down_queue(faculty, &mut stored, commit)?;
-            if !cleared {
+            if settle_queue {
+                let (staged, cleared) = self.stage_down_queue(faculty, &mut stored, commit)?;
+                if !cleared {
+                    return Ok(false);
+                }
+                commit = staged.mutate(self.metaflows, stored);
+            } else if !stored.metaflow.queue.0.is_empty() {
                 return Ok(false);
             }
-            commit = staged.mutate(self.metaflows, stored);
         }
         self.engine.commit_atomic(
             commit

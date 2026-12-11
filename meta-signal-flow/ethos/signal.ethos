@@ -455,7 +455,8 @@ Signal
   Deliver.Faculty                    ; drain only the already-running seat
   AdmitCallerOnly.CallerOnlyIdentity
   RemoveCallerOnly.FlowId
-  RegisterVisitor.{ Faculty Session } ]
+  RegisterVisitor.{ Faculty Session }
+  RemoveFailedLaunchOwner.FailedLaunchOwner ]
 [ Configuration.ConfigurationSnapshot
   ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
@@ -539,8 +540,20 @@ Signal
   CallerOnlyRemoved.FlowId
   CallerOnlyRejected.CallerOnlyRejection
   DatabaseExportRefused.StoreFailure
-  VisitorRegistered.FlowId ]
+  VisitorRegistered.FlowId
+  FailedLaunchOwnerRemoved.FailedLaunchOwner
+  FailedLaunchOwnerRemovalRefused.FailedLaunchOwnerRemovalRefusal ]
 [ Session.String
+  ; Exact owner of a terminal Claude refusal before registration or prompt.
+  ; Checks absence; never closes or starts a native session.
+  FailedLaunchOwner.{ Faculty LaunchRequestId FlowId NativeSessionId }
+  FailedLaunchOwnerRemovalRefusal.[
+    UnknownLaunch
+    IdentityMismatch
+    NotFailedPrePrompt
+    Busy
+    NativeAbsenceUnproved
+    Store.StoreFailure ]
   ; A trusted-host caller recognized under its own faculty, with no seat.
   CallerOnlyIdentity.{ FlowId Faculty }
   CallerOnlyRejection.[ Unknown.FlowId

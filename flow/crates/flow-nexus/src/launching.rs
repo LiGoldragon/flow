@@ -2703,6 +2703,162 @@ impl CleansAbsentNativeLaunches for RunningNexus {
     }
 }
 
+/// An operator can settle one terminal pre-prompt failure by exact
+/// identity. Unlike automatic sweeping, this never closes even a bare pane.
+pub(crate) trait RemovesFailedLaunchOwners {
+    fn remove_failed_launch_owner(
+        &self,
+        owner: &meta_signal_flow::FailedLaunchOwner,
+    ) -> Result<(), meta_signal_flow::FailedLaunchOwnerRemovalRefusal>;
+}
+
+impl RemovesFailedLaunchOwners for RunningNexus {
+    fn remove_failed_launch_owner(
+        &self,
+        owner: &meta_signal_flow::FailedLaunchOwner,
+    ) -> Result<(), meta_signal_flow::FailedLaunchOwnerRemovalRefusal> {
+        use crate::claude::ReadsClaudeSessions;
+        use crate::herdr::RecordedLaunchPanePresence;
+        use crate::store::ChecksStartup;
+        use crate::store::down::{DownPhase, ReadsRefusedClaudePanes};
+        use crate::store::faculties::ReadsFaculties;
+        use crate::store::metaflow::SleepsMetaflows;
+        use meta_signal_flow::{FailedLaunchOwnerRemovalRefusal as Refusal, StoreFailure};
+
+        let request = &owner.launch_request_id;
+        let store_refused = |error: StoreError| Refusal::Store(StoreFailure(error.to_string()));
+        let Some(_effect) = self.launch_calls.try_effect(&request.0) else {
+            return Err(Refusal::Busy);
+        };
+        let read_custody = || {
+            let faculty = self
+                .store
+                .resolve_faculty(&owner.faculty)
+                .map_err(store_refused)?
+                .ok_or(Refusal::IdentityMismatch)?;
+            let attempt = self
+                .store
+                .launch_attempt(&request.0)
+                .map_err(store_refused)?
+                .ok_or(Refusal::UnknownLaunch)?;
+            if attempt.launch_profile.faculty != faculty {
+                return Err(Refusal::IdentityMismatch);
+            }
+            if !matches!(
+                self.store.down(&faculty).map_err(store_refused)?,
+                Some(row) if row.phase == DownPhase::Starting(request.clone())
+            ) || self
+                .store
+                .launch_revoked(&request.0)
+                .map_err(store_refused)?
+                || !matches!(
+                    self.store
+                        .launch_outcome(&request.0)
+                        .map_err(store_refused)?,
+                    Some(LaunchOutcome::StartRejected(
+                        StartRejection::HarnessSpawnRefused(_)
+                    ))
+                )
+            {
+                return Err(Refusal::NotFailedPrePrompt);
+            }
+            let pane = self
+                .store
+                .refused_claude_pane(request)
+                .map_err(store_refused)?
+                .ok_or(Refusal::NotFailedPrePrompt)?;
+            let claim = self
+                .store
+                .launch_claim(request)
+                .map_err(store_refused)?
+                .ok_or(Refusal::IdentityMismatch)?;
+            let alias = match &claim.phase {
+                ClaimAttemptPhase::Held(id)
+                | ClaimAttemptPhase::Returning(id)
+                | ClaimAttemptPhase::Returned(id) => id,
+                _ => return Err(Refusal::IdentityMismatch),
+            };
+            if claim.request != *request
+                || alias != &owner.flow_id
+                || claim.native_session_id != owner.native_session_id
+                || owner.native_session_id.0.is_empty()
+                || pane.herdr_pane_binding.launch_request_id != *request
+                || pane.herdr_pane_binding.herdr_session_name
+                    != attempt.launch_profile.herdr_session_name
+            {
+                return Err(Refusal::IdentityMismatch);
+            }
+            if self
+                .store
+                .flow_node(&owner.flow_id.0)
+                .map_err(store_refused)?
+                .is_some()
+                || self
+                    .store
+                    .metaflow_awake_as(&owner.flow_id.0)
+                    .map_err(store_refused)?
+                    .is_some()
+                || self
+                    .store
+                    .metaflow(&faculty)
+                    .map_err(store_refused)?
+                    .is_some_and(|row| {
+                        matches!(row.state, flow_ethos::State::Awake(_)) || !row.queue.0.is_empty()
+                    })
+                || self
+                    .store
+                    .disputed_faculty(&faculty)
+                    .map_err(store_refused)?
+                    .is_some()
+            {
+                return Err(Refusal::Busy);
+            }
+            Ok((faculty, pane, claim))
+        };
+        let custody = {
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            read_custody()?
+        };
+        let pane = &custody.1;
+        if (!pane.orphaned.0
+            && self
+                .herdr
+                .recorded_launch_pane_presence(&pane.herdr_pane_binding, &HarnessKind::Claude)
+                != RecordedLaunchPanePresence::Absent)
+            || self
+                .herdr
+                .claude_sessions
+                .session_process(&owner.native_session_id.0)
+                != Some(None)
+        {
+            return Err(Refusal::NativeAbsenceUnproved);
+        }
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        if read_custody()? != custody {
+            return Err(Refusal::Busy);
+        }
+        if !self
+            .store
+            .orphan_launch_pane(&request.0)
+            .map_err(store_refused)?
+        {
+            return Err(Refusal::IdentityMismatch);
+        }
+        // This is the reservation file and its exact empty event lane, not
+        // a native transcript, process, pane or declaration.
+        self.release_launch_reservation(request)
+            .map_err(|detail| Refusal::Store(StoreFailure(detail)))?;
+        if !self
+            .store
+            .release_down_start_preserving_queue(&custody.0, request)
+            .map_err(store_refused)?
+        {
+            return Err(Refusal::Busy);
+        }
+        Ok(())
+    }
+}
+
 pub(crate) trait SettlesRefusedClaudeLaunches {
     /// Lifts the fence of a refused Claude launch whose recorded pane Herdr's
     /// own snapshot shows gone, or lies in a Herdr session other than the

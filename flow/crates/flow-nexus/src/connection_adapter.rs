@@ -407,6 +407,7 @@ impl AdaptsFlowConnection for FlowConnectionAdapter<'_> {
                 | meta_signal_flow::Input::AdmitCallerOnly(_)
                 | meta_signal_flow::Input::RemoveCallerOnly(_)
                 | meta_signal_flow::Input::Forget(_)
+                | meta_signal_flow::Input::RemoveFailedLaunchOwner(_)
         ) {
             return self
                 .nexus

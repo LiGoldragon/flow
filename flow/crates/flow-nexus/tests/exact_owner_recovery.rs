@@ -234,39 +234,49 @@ fn install(path: &Path, body: &str) {
 }
 
 fn serve_curriculum(socket: PathBuf, state: PathBuf) -> std::thread::JoinHandle<()> {
+    use signal::{
+        Contracted, Delivery, Dispatch, FrameCapacity, FrameReading, FrameWriting,
+        HandshakeReceipt, Restorable as _, Signal, Signalizable as _,
+    };
+    use signal_curriculum_pair as wire;
+
     let listener = UnixListener::bind(socket).unwrap();
     std::thread::spawn(move || {
+        let capacity = FrameCapacity::from(65_536usize);
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { break };
-            let mut prefix = [0_u8; 4];
-            if stream.read_exact(&mut prefix).is_err() {
+            let received = |stream: &mut UnixStream| {
+                let body = FrameReading::read_frame(stream, capacity).ok()?;
+                Signal::<Dispatch<wire::Input>>::from(Vec::<u8>::from(body))
+                    .restore()
+                    .ok()
+            };
+            let Some(Dispatch::Greet(greeting)) = received(&mut stream) else {
+                continue;
+            };
+            let receipt = wire::Input::receipt(&greeting);
+            let accepted = matches!(receipt, HandshakeReceipt::Greeted(_));
+            let greeted = Delivery::<wire::Output>::Greeted(receipt)
+                .signalize()
+                .unwrap();
+            FrameWriting::write_frame(&mut stream, &greeted, capacity).unwrap();
+            if !accepted {
                 continue;
             }
-            let mut query = vec![0_u8; u32::from_be_bytes(prefix) as usize];
-            if stream.read_exact(&mut query).is_err() {
-                continue;
-            }
-            let Ok(signal_curriculum_nexus::Input::ComposeStartup(_)) =
-                rkyv::from_bytes::<signal_curriculum_nexus::Input, rkyv::rancor::Error>(&query)
+            let Some(Dispatch::Query(wire::Input::ComposeMatchedStartup(_))) =
+                received(&mut stream)
             else {
                 continue;
             };
-            if state.join("refuse-curriculum").exists() {
-                let answer = signal_curriculum_nexus::Output::Rejected(
-                    "fixture refuses the pre-native successor".into(),
-                );
-                let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&answer).unwrap();
-                stream
-                    .write_all(&(bytes.len() as u32).to_be_bytes())
-                    .unwrap();
-                stream.write_all(&bytes).unwrap();
-            } else {
-                let answer = include_bytes!("unit/curriculum-60609/startup-composed.answer.rkyv");
-                stream
-                    .write_all(&(answer.len() as u32).to_be_bytes())
-                    .unwrap();
-                stream.write_all(answer).unwrap();
-            }
+            assert!(
+                state.join("refuse-curriculum").exists(),
+                "composition crossed the pre-native test boundary"
+            );
+            let rejected = wire::Output::Rejected(wire::Refusal::InvalidRequest(
+                wire::RequestFault::NoSpiritOrIntent,
+            ));
+            let answer = Delivery::Answer(rejected).signalize().unwrap();
+            FrameWriting::write_frame(&mut stream, &answer, capacity).unwrap();
         }
     })
 }

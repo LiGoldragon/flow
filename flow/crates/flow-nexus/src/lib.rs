@@ -76,6 +76,7 @@ mod exec_witness;
 mod faculty_crossing;
 #[cfg(test)]
 mod fixture_executable;
+mod flow_text;
 /// Generated from the operation and startup Ethos roots; `build.rs` keeps
 /// both outputs fresh. The `datom` feature enables their textual CLI surface.
 #[allow(unexpected_cfgs, clippy::large_enum_variant)]
@@ -3164,9 +3165,11 @@ impl ComposesFromConfiguration for ConfiguredRunner {
         use context::pair::OpensPairedCurriculum as _;
         let handover_source = Arc::new(MemoryHandoverSource(store.clone()));
         LaunchComposer::with_presentation_prompt(
-            context::ContextComposer(std::sync::Arc::new(
-                context::pair::PairedCurriculum::at(&self.curriculum_nexus_path, store, exchange_wait),
-            )),
+            context::ContextComposer(std::sync::Arc::new(context::pair::PairedCurriculum::at(
+                &self.curriculum_nexus_path,
+                store,
+                exchange_wait,
+            ))),
             self.presentation_prompt_option.clone(),
             handover_source.clone(),
         )
@@ -4330,7 +4333,7 @@ impl AnnouncesReadiness for Readiness {
 /// How a greeting that did not settle the contract ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GreetingEnd {
-    /// A typed `GreetingRefused` was written and the refusal recorded,
+    /// A typed `ContractMismatch` was written and the refusal recorded,
     /// metadata alone.
     Refused,
     /// The peer went or the frame could not be read; nothing was written.
@@ -4366,9 +4369,7 @@ impl GreetsPeers for Connection {
                     })
                     .unwrap_or_else(|| (C::receipt(&greeting), None)),
                 Err(_) => (
-                    signal::HandshakeReceipt::GreetingRefused(
-                        signal::HandshakeRejection::ContractMismatch(C::contract_digest()),
-                    ),
+                    signal::HandshakeReceipt::ContractMismatch(C::contract_digest()),
                     None,
                 ),
             };
@@ -4390,7 +4391,7 @@ impl GreetsPeers for Connection {
                 }
                 Ok(alternative.map(|offer| offer.serve))
             }
-            signal::HandshakeReceipt::GreetingRefused(_) => {
+            signal::HandshakeReceipt::ContractMismatch(_) => {
                 nexus.refused_greeting(self.process.as_ref(), self.peer.peer_process());
                 let _ = self.peer.shutdown(Shutdown::Both);
                 Err(GreetingEnd::Refused)
@@ -6950,9 +6951,7 @@ printf 'cccccc\n'
     /// contract's own digest.
     pub(crate) fn refused_ordinary_greeting() -> signal::HandshakeReceipt {
         use signal::Contracted;
-        signal::HandshakeReceipt::GreetingRefused(signal::HandshakeRejection::ContractMismatch(
-            signal_flow::Input::contract_digest(),
-        ))
+        signal::HandshakeReceipt::ContractMismatch(signal_flow::Input::contract_digest())
     }
 
     /// A test peer of the ordinary socket greets as every client does.
@@ -11999,10 +11998,8 @@ printf 'cccccc\n'
                 } else {
                     assert_eq!(
                         receipt,
-                        signal::HandshakeReceipt::GreetingRefused(
-                            signal::HandshakeRejection::ContractMismatch(
-                                meta_signal_flow::Input::contract_digest()
-                            ),
+                        signal::HandshakeReceipt::ContractMismatch(
+                            meta_signal_flow::Input::contract_digest()
                         )
                     );
                     assert!(
@@ -12050,11 +12047,7 @@ printf 'cccccc\n'
         .unwrap();
         assert_eq!(
             receipt,
-            signal::HandshakeReceipt::GreetingRefused(
-                signal::HandshakeRejection::ContractMismatch(
-                    meta_signal_flow::Input::contract_digest()
-                ),
-            )
+            signal::HandshakeReceipt::ContractMismatch(meta_signal_flow::Input::contract_digest())
         );
         assert!(
             client.read_frame().is_err(),

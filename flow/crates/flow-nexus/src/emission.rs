@@ -4,8 +4,8 @@
 
 use crate::assignment_authority::StewardsAddressAuthority;
 use crate::generated::emission::{
-    AgentStatus, AgentTarget, AgentWait, ClaudeEnvironment, ClaudeSessionStart, CurriculumExchange,
-    Emittable, FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
+    AgentStatus, AgentTarget, AgentWait, ClaudeEnvironment, ClaudeSessionStart, Emittable,
+    FlowIdentityClaim, Focus, GitCommand, GitRevision, HarnessCommandLine, HerdrCommand,
     HerdrSessionCommand, HerdrSocketCall, HerdrSocketReply, OutputSource, Printout, ProcessReply,
     PromptAgentByName, RunReadinessInPane_Data, Stderr, Stdout,
 };
@@ -733,9 +733,20 @@ impl AddressesHerdrSession for HerdrCommand {
 /// The largest Curriculum answer frame read: generous for two texts.
 pub(crate) const CURRICULUM_ANSWER_FRAME_LIMIT: usize = 64 * 1024 * 1024;
 
-/// One query to the Curriculum Nexus: one big-endian u32 length-prefixed
-/// rkyv `Query` frame out on a fresh connection, one `Outcome` frame back.
-impl Emittable<crate::context::CurriculumComposer> for crate::CurriculumQuery {
+/// The stock Curriculum fixtures still speak their old ungreeted contract.
+#[cfg(test)]
+pub(crate) enum CurriculumExchange {
+    Answered(crate::CurriculumOutcome),
+    Unexchanged(String),
+}
+
+#[cfg(test)]
+pub(crate) trait EmitsLegacyCurriculum {
+    fn emit(&self, composer: &crate::context::CurriculumComposer) -> CurriculumExchange;
+}
+
+#[cfg(test)]
+impl EmitsLegacyCurriculum for crate::CurriculumQuery {
     fn emit(&self, composer: &crate::context::CurriculumComposer) -> CurriculumExchange {
         // How long one exchange may take on the Curriculum socket, as
         // Configure declares it now.
@@ -749,6 +760,7 @@ impl Emittable<crate::context::CurriculumComposer> for crate::CurriculumQuery {
 
 /// The frames of one Curriculum exchange, written and read on the socket;
 /// the error is the transport's own account of the step that failed.
+#[cfg(test)]
 trait ExchangesCurriculumFrame {
     fn framed_exchange(
         &self,
@@ -757,6 +769,7 @@ trait ExchangesCurriculumFrame {
     ) -> Result<crate::CurriculumOutcome, String>;
 }
 
+#[cfg(test)]
 impl ExchangesCurriculumFrame for crate::CurriculumQuery {
     fn framed_exchange(
         &self,

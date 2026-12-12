@@ -8,6 +8,7 @@
 //! the former form journals the reading as amiss and goes on: everything the
 //! Nexus prints is in the current form.
 
+use crate::flow_text::WritesFlowDatom as _;
 use flow_ethos::{Domain, Faculty, OpenEnum, Role};
 
 /// A word of a name that the other form's open enum refuses.
@@ -44,7 +45,7 @@ impl<Former: BecomesFaculty> JournalsFormerName for Former {
         eprintln!(
             "flow-nexus: amiss: {entrance} read the faculty name {} in its form before 0.96; read as {}",
             self.written(),
-            translator::encode(&faculty)
+            faculty.flow_datom()
         );
         Ok(faculty)
     }
@@ -72,7 +73,7 @@ macro_rules! crosses_names_of {
             }
 
             fn written(&self) -> String {
-                translator::encode(self)
+                self.flow_datom()
             }
         }
 

@@ -1,12 +1,20 @@
-# Flow 0.102.2: paired semver context composition
+# Flow 0.102.3: Signal 13 and paired semver context composition
+
+The workspace links one Signal, 13.0.0. Flow keeps the Datom codec that
+writes its existing faculty names and prompts; the shared translator
+formats its own place-file types. Flow's contract digest sources and
+domain request/reply types are retained. Signal 13 changes the greeting
+receipt archive: a peer compiled against Signal 11 cannot read even a
+matching receipt. Qualify the Flow peer cohort before a live switch. A
+greeting mismatch uses Signal 13's direct ContractMismatch receipt.
 
 Flow greets Curriculum by Signal 0.15.2 and composes startup from the original
 selectors. A bare major selects that major; two components select a prefix;
 three name one concrete module. Flow verifies the returned part digests,
 ordered provenance and selector-to-part mapping. Curriculum receives the
-current directory Faculty; unnamed addresses cannot compose context. No Flow
-ordinary or meta wire change, and no Matrix format change in this revision.
-Curriculum 0.4.5 and this release must switch together.
+current directory Faculty; unnamed addresses cannot compose context. No
+Matrix format change in this revision. Curriculum 0.4.5 and this release
+must switch together.
 
 # Flow 0.102.1: Rationale reaches Curriculum
 

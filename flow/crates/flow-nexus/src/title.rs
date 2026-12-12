@@ -11,6 +11,7 @@
 //! <FlowId> }`, the topic exactly as the Address holds it:
 //! `{ Field flow Haiku 2712d3 }`. Neither form holds the native model.
 
+use crate::flow_text::WritesFlowDatom as _;
 use flow_ethos::{Address, Aspect, Faculty, FlowId, Model, Topic};
 use signal_flow::LaunchProfile;
 use thiserror::Error;
@@ -118,13 +119,16 @@ impl TitlesFlow for Address {
             return Err(TitleRefused::InvalidFlowId);
         }
         match faculty {
-            Some(faculty) => Ok(NativeTitle(translator::encode(faculty))),
-            None => Ok(NativeTitle(translator::encode(&AddressTitle {
-                aspect: self.aspect.clone(),
-                topic: self.topic.clone(),
-                model: self.model.clone(),
-                flow_id,
-            }))),
+            Some(faculty) => Ok(NativeTitle(faculty.flow_datom())),
+            None => Ok(NativeTitle(
+                AddressTitle {
+                    aspect: self.aspect.clone(),
+                    topic: self.topic.clone(),
+                    model: self.model.clone(),
+                    flow_id,
+                }
+                .flow_datom(),
+            )),
         }
     }
 }

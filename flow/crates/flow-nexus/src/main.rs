@@ -59,8 +59,9 @@ impl ParsesPlaceName for [String] {
             depth: 0,
             maximum_depth: 1_024,
         };
-        Potential::<PlaceName>::from(source.clone())
+        Potential::<String>::from(source.clone())
             .actualize(&mut budget)
+            .map(PlaceName)
             .map_err(|error| format!("invalid place name datom: {error:?}"))
     }
 }
@@ -343,7 +344,7 @@ mod tests {
         for literal in ["main", "«main»"] {
             assert_eq!([literal.to_owned()].parse_place_name().unwrap(), main);
         }
-        let datom = main.datomize(vec![]).protosize().compact();
+        let datom = translator::encode(&main);
         assert_eq!([datom.clone()].parse_place_name().unwrap(), main);
         assert!([datom, "next".into()].parse_place_name().is_err());
         assert!(Vec::<String>::new().parse_place_name().is_err());

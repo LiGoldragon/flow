@@ -1,5 +1,5 @@
 extern crate meta_signal_flow_77 as meta_signal_flow;
-use meta_signal_flow::{Contracted, ETHOS, Handshake, HandshakeReceipt, HandshakeRejection, Query};
+use meta_signal_flow::{Contracted, ETHOS, Handshake, HandshakeReceipt, Query};
 
 #[test]
 fn a_peer_built_from_this_source_is_greeted() {
@@ -19,9 +19,7 @@ fn a_meta_76_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Query::greeting());
     assert_eq!(
         Query::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Query::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Query::contract_digest())
     );
 }
 
@@ -29,8 +27,6 @@ fn a_meta_76_peer_is_refused_with_this_digest() {
 fn the_ordinary_contract_is_refused_on_the_meta_socket() {
     assert_eq!(
         Query::receipt(&<signal_flow::Query as Contracted>::greeting()),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Query::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Query::contract_digest())
     );
 }

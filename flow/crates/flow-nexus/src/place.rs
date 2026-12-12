@@ -166,7 +166,7 @@ impl ReadsStoreBackupDirectoryFile for PlaceName {
             depth: 0,
             maximum_depth: 1_024,
         };
-        let State(directory) = Potential::<State>::from(source)
+        let directory = Potential::<String>::from(source)
             .actualize(&mut budget)
             .map_err(|error| format!("{}: invalid State: {error:?}", path.display()))?;
         let directory = PathBuf::from(directory);

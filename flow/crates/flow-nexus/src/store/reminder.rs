@@ -11,6 +11,7 @@ use super::AnnouncesLaunchChanges;
 use super::delivery_record_key::KeysDeliveryRecord;
 use super::writer_version::StampsWrites as _;
 use super::{FlowStore, StoreError};
+use crate::flow_text::WritesFlowDatom as _;
 pub(crate) use crate::generated::memory::{Due, Reminder, Sent};
 use sema_engine::{
     Assertion, EngineRecord, FamilyName, KeyedMutation, MemoryDefinition, MemoryVersion, QueryPlan,
@@ -148,13 +149,13 @@ impl NamesReminderRecipient for FlowStore {
     fn recipient_name(&self, recipient: &Address) -> String {
         use super::faculties::ReadsFaculties as _;
         match self.faculty_name(recipient) {
-            Ok(Some(faculty)) => translator::encode(&faculty),
-            Ok(None) => translator::encode(recipient),
+            Ok(Some(faculty)) => faculty.flow_datom(),
+            Ok(None) => recipient.flow_datom(),
             Err(error) => {
                 eprintln!(
                     "flow-nexus: the faculty at {recipient:?} is not read for a reminder: {error}"
                 );
-                translator::encode(recipient)
+                recipient.flow_datom()
             }
         }
     }

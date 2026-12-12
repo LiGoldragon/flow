@@ -1108,27 +1108,16 @@ pub struct FreshSeat {
     pub prompt: String,
 }
 
-/// A module identity names its kind, topic and explicit canonical decimal
-/// version, `kind:topic:number`: lowercase letters, digits and hyphens on
-/// either side of the first two colons, and a number with no leading zero.
+/// Check the same kind, subject and version selector the Curriculum edge
+/// will resolve. A major, prefix or exact point keeps its original spelling.
 pub(crate) trait NamesVersionedModule {
     fn is_versioned_module_identity(&self) -> bool;
 }
 
 impl NamesVersionedModule for str {
     fn is_versioned_module_identity(&self) -> bool {
-        let part = |part: &str| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        };
-        let fields = self.split(':').collect::<Vec<_>>();
-        matches!(fields.as_slice(), [kind, topic, version]
-            if part(kind) && part(topic)
-                && !version.is_empty()
-                && (*version == "0" || !version.starts_with('0'))
-                && version.bytes().all(|byte| byte.is_ascii_digit()))
+        use crate::context::pair::SelectsModule as _;
+        self.reference().is_some()
     }
 }
 
@@ -2170,6 +2159,17 @@ pub(crate) mod tests {
                     "{identity} in system={system}",
                 );
             }
+        }
+    }
+
+    #[test]
+    fn launch_admission_accepts_every_paired_selector_form() {
+        use super::ValidatesLaunchProfile;
+        for version in ["0", "0.1", "0.1.2"] {
+            let mut profile = fixture_profile();
+            profile.system_modules.0[0] =
+                signal_flow::ModuleIdentity(format!("intent:representation:{version}"));
+            assert_eq!(profile.validate(), Ok(()));
         }
     }
 

@@ -9,6 +9,6 @@ fn the_retained_wire_greets_its_own_contract_and_refuses_another() {
     ));
     assert!(matches!(
         Input::receipt(&Handshake::of_source("not this contract")),
-        HandshakeReceipt::GreetingRefused(_)
+        HandshakeReceipt::ContractMismatch(_)
     ));
 }

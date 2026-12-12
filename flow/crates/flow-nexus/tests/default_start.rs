@@ -1080,7 +1080,7 @@ fn the_place_datom_round_trips_as_the_shell_writes_it() {
         Path::new("/home/li/.local/state/nexus/main"),
     );
     assert_eq!(
-        place.datomize(vec![]).protosize().compact(),
+        translator::encode(&place),
         "{ main /run/user/1001/nexus/main /home/li/.local/state/nexus/main }"
     );
 }

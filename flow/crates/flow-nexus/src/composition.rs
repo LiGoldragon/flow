@@ -1069,7 +1069,10 @@ impl RendersQueuedWork for [Reading] {
     /// A cohort is one vector datom: each request as its Reading, its kind
     /// first, then who sent it and its id, oldest first.
     fn prompt_text(&self) -> String {
-        crate::delivery::body::PromptReadings(self).datomize(Vec::new()).protosize().compact()
+        crate::delivery::body::PromptReadings(self)
+            .datomize(Vec::new())
+            .protosize()
+            .compact()
     }
 }
 

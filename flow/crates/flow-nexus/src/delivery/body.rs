@@ -16,7 +16,9 @@
 //!    recipient's profile, then a command word) is refused, telling the
 //!    sender to use Command. `!` is refused whatever follows it.
 
-use datom_codec::{Actualizing, Branchable, Budget, Datom, Datomizable, Form, Path, Potential, Variantizing};
+use datom_codec::{
+    Actualizing, Branchable, Budget, Datom, Datomizable, Form, Path, Potential, Variantizing,
+};
 use meta_signal_flow::{BodyRefusal, Content, HarnessProfile, Letter, Message};
 use protos::{Compactable, Protosizable};
 
@@ -189,12 +191,13 @@ impl ReadsMatrixReply for flow_ethos::Context {
         let remaining = i64::try_from(self.0.len()).ok()?;
         let mut budget = Budget {
             remaining,
-            reader: protos::ReaderBudget::try_from(remaining).ok()?,
+            reader: protos::ReaderBudget::try_from(self.0.len()).ok()?,
             depth: 0,
             maximum_depth: remaining,
         };
-        let MatrixContext::MatrixReply(reply) =
-            Potential::from(self.0.clone()).actualize(&mut budget).ok()?;
+        let MatrixContext::MatrixReply(reply) = Potential::from(self.0.as_str())
+            .actualize(&mut budget)
+            .ok()?;
         Some(reply)
     }
 }
@@ -216,13 +219,20 @@ impl Datomizable for PromptReading<'_> {
         let mut fields = vec![
             living.message_sender.datomize(body.child(0)),
             living.request_id.datomize(body.child(1)),
-            reply.handle.datomize(handle.child(1)).named_variant(handle, "ReplyHandle"),
+            reply
+                .handle
+                .datomize(handle.child(1))
+                .named_variant(handle, "ReplyHandle"),
         ];
         if let Some(subject) = reply.subject.filter(|subject| !subject.trim().is_empty()) {
             fields.push(subject.datomize(body.child(3)));
         }
         fields.push(living.verbatim.datomize(body.child(fields.len() as i64)));
-        Datom { path: body, form: Form::Struct(fields) }.named_variant(at, "Living")
+        Datom {
+            path: body,
+            form: Form::Struct(fields),
+        }
+        .named_variant(at, "Living")
     }
 }
 
@@ -230,7 +240,11 @@ pub(crate) struct PromptReadings<'a>(pub &'a [signal_flow::Reading]);
 
 impl Datomizable for PromptReadings<'_> {
     fn datomize(&self, at: Path) -> Datom {
-        self.0.iter().map(PromptReading).collect::<Vec<_>>().datomize(at)
+        self.0
+            .iter()
+            .map(PromptReading)
+            .collect::<Vec<_>>()
+            .datomize(at)
     }
 }
 
@@ -246,8 +260,14 @@ impl RendersPaneText for Message {
             text: match &self.letter().content {
                 Content::Waking(readings) => match readings.as_slice() {
                     [] => String::new(),
-                    [reading] => PromptReading(reading).datomize(Vec::new()).protosize().compact(),
-                    _ => PromptReadings(readings).datomize(Vec::new()).protosize().compact(),
+                    [reading] => PromptReading(reading)
+                        .datomize(Vec::new())
+                        .protosize()
+                        .compact(),
+                    _ => PromptReadings(readings)
+                        .datomize(Vec::new())
+                        .protosize()
+                        .compact(),
                 },
                 // No priority is shown: the head decides only how hard it arrives.
                 _ => self.letter().datomize(Vec::new()).protosize().compact(),
@@ -461,6 +481,107 @@ mod tests {
             reader: protos::ReaderBudget::try_from(65536).expect("a constant reader budget"),
             depth: 0,
             maximum_depth: 1024,
+        }
+    }
+
+    fn matrix_ingress(context: &str, words: &str) -> signal_flow::Reading {
+        use datom_codec::{Actualizing, Datomizable, Potential};
+        use protos::{Compactable, Protosizable};
+
+        let outgoing = signal_flow::Request::Living(flow_ethos::Living_Data {
+            context: flow_ethos::Context(context.into()),
+            verbatim: flow_ethos::Verbatim(words.into()),
+        });
+        let outer_wire = outgoing.datomize(Vec::new()).protosize().compact();
+        let message = Potential::<signal_flow::Request>::from(outer_wire)
+            .actualize(&mut budget())
+            .expect("decode the outer Living");
+        assert_eq!(message, outgoing);
+        signal_flow::QueueEntry {
+            delivery_id: flow_ethos::DeliveryId(1),
+            request_id: flow_ethos::RequestId("abcd".into()),
+            sent_by: signal_flow::SentBy::Unbound,
+            delivery: flow_ethos::Delivery::Wake,
+            message: signal_flow::Message::Soft(message),
+        }
+        .reading(&NameDirectory(Vec::new()))
+    }
+
+    fn waking(readings: Vec<signal_flow::Reading>) -> Message {
+        Message::Soft(Letter {
+            visible_sender: signal_flow::VisibleSender::Unbound,
+            content: Content::Waking(readings),
+        })
+    }
+
+    #[test]
+    fn matrix_reply_is_one_typed_handle_with_only_the_genuine_subject() {
+        let absent = matrix_ingress("MatrixReply.{ m01ab23cd None }", "Good morning.");
+        let with_subject = matrix_ingress(
+            "MatrixReply.{ m01ab23cd Some.«The reset rule» }",
+            "Yes, publish it.",
+        );
+        let readings = [absent.clone(), with_subject.clone()];
+        let absent = "Living.{ Unbound abcd ReplyHandle.m01ab23cd «Good morning.» }";
+        let with_subject =
+            "Living.{ Unbound abcd ReplyHandle.m01ab23cd «The reset rule» «Yes, publish it.» }";
+        assert_eq!(
+            waking(vec![readings[0].clone()]).pane_text().as_str(),
+            absent
+        );
+        assert_eq!(
+            waking(vec![readings[1].clone()]).pane_text().as_str(),
+            with_subject
+        );
+        let cohort = format!("[ {absent} {with_subject} ]");
+        assert_eq!(waking(readings.to_vec()).pane_text().as_str(), cohort);
+        assert_eq!(readings.prompt_text(), cohort);
+        use crate::composition::RendersOpenRequests;
+        let mut profile = crate::composition::tests::fixture_profile();
+        profile.flow_id_option = Some(flow_ethos::FlowId("010203".into()));
+        assert!(
+            readings
+                .successor_text(&profile)
+                .expect("startup carries the cohort")
+                .ends_with(&format!("\n{cohort}"))
+        );
+    }
+
+    #[test]
+    fn matrix_reply_preserves_verbatim_and_does_not_capture_ordinary_subjects() {
+        use datom_codec::Datomizable;
+        use protos::{Compactable, Protosizable};
+
+        let words = "  Keep «exactly» \"this\" and \\ it says.\nSecond line — é.  ";
+        let encoded = flow_ethos::Verbatim(words.into())
+            .datomize(Vec::new())
+            .protosize()
+            .compact();
+        for context in [
+            "MatrixReply.{ g1eg None }",
+            "MatrixReply.{ g1eg Some.« \t» }",
+        ] {
+            let text = waking(vec![matrix_ingress(context, words)]).pane_text();
+            assert_eq!(
+                text.as_str(),
+                format!("Living.{{ Unbound abcd ReplyHandle.g1eg {encoded} }}")
+            );
+        }
+        for context in [
+            "The reset rule",
+            "MatrixReply.{ g1eg }",
+            "MatrixReply.{ g1eg Wrong }",
+            "MatrixReply.{ g1eg None extra }",
+            "MatrixReply.{ g1eg None } trailing",
+            "prefix MatrixReply.{ g1eg None }",
+        ] {
+            let reading = matrix_ingress(context, words);
+            let untouched = reading.datomize(Vec::new()).protosize().compact();
+            assert_eq!(
+                waking(vec![reading]).pane_text().as_str(),
+                untouched,
+                "{context}"
+            );
         }
     }
 

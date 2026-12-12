@@ -1,3 +1,11 @@
+# Flow 0.98.5: a Claude Stop that beats launch confirmation still leaves Idle
+
+An attributed Stop of the registered Claude session establishes its resting
+standing even when it arrives before launch confirmation has written a
+standing. Confirmation preserves that Idle observation. Foreign or
+unattributed events remain audit-only; an ended seat does not reopen.
+No Flow wire or Matrix format change.
+
 # Flow 0.98.4: a slow first answer confirms its Codex launch at a turn end; the Curriculum answer limit and the name of Flow's own MCP server are configuration
 
 A Codex launch waits for its first prompt's receipt only as long as its place

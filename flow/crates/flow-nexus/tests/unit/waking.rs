@@ -9208,6 +9208,206 @@ fn a_metaflow_put_asleep_for_an_ended_flow_retracts_its_sender_locks() {
     );
 }
 
+/// The ordinary explicit Start recovery path gives a Down Codex address one
+/// confirmed successor and accounts the exact delivery that was queued for
+/// its predecessor. This is an adapter fixture, not a daemon-path witness.
+#[test]
+fn explicit_codex_recovery_confirms_one_successor_and_receipts_the_original_queue_entry() {
+    use crate::Dispatches;
+    use crate::generated::memory::{
+        OrderedReplacement, Predecessor, RefreshCaller, ReplacementOrder,
+    };
+    use crate::store::down::RecordsDown;
+    use crate::store::ordered_replacement::OrdersReplacements;
+    use datom_codec::{Actualizing, Budget, Potential};
+    use signal_flow::{Input, Output};
+
+    let mut fixture = NexusFixture::new();
+    ended_claude(&fixture);
+    fixture
+        .nexus
+        .store
+        .seed_metaflow(metaflow(Model::Sol, State::Asleep, vec![], vec![]));
+    let setup = fixture.first_turn_send(address(Model::Sol));
+    let at = setup.sender.address.clone();
+    fs::write(setup.world.state.join("restart-world"), "").unwrap();
+    fs::remove_file(setup.world.state.join("first-call")).unwrap();
+    maintain_without_prompt(&fixture, at.clone());
+
+    let Output::Started(predecessor) = fixture
+        .nexus
+        .dispatch(Input::StartProfile(setup.sender.clone()))
+    else {
+        panic!("the predecessor starts: {}", setup.world.calls());
+    };
+    assert_eq!(predecessor.flow_id.0, FRESH_CODEX_FLOW);
+    let predecessor_node = fixture
+        .nexus
+        .store
+        .flow_node(FRESH_CODEX_FLOW)
+        .unwrap()
+        .expect("the predecessor node is durable");
+    fixture
+        .nexus
+        .store
+        .order_replacement(OrderedReplacement {
+            address: at.clone(),
+            predecessor: Predecessor(predecessor.flow_id.0.clone()),
+            replacement_order: ReplacementOrder::Refresh(RefreshCaller::AddressFlow(
+                predecessor.flow_id.clone(),
+            )),
+        })
+        .unwrap();
+    let grant_text = format!(
+        "{{ {{ Field sendProof Luna }} {} {} }}",
+        predecessor.flow_id.0, predecessor_node.session_id.0
+    );
+    let grant = Potential::<crate::taking_down::ExactRecoveryGrant>::from(grant_text)
+        .actualize(&mut Budget {
+            remaining: 4096,
+            reader: protos::ReaderBudget::try_from(4096_usize).unwrap(),
+            depth: 0,
+            maximum_depth: 16,
+        })
+        .expect("the private exact-owner grant parses without process environment");
+    fixture.nexus.exact_recovery_grant = Some(grant);
+    let signal_flow::PrivateSendResponse::SendAccepted(accepted) = fixture
+        .nexus
+        .store
+        .accept_logical_delivery(
+            &at,
+            SentBy::Sender(address(Model::Terra)),
+            Delivery::Queue,
+            Message::Soft(Request::Order("original queued recovery work".into())),
+            None,
+        )
+        .unwrap()
+    else {
+        panic!("the original delivery is accepted");
+    };
+    let original = fixture
+        .nexus
+        .store
+        .metaflow(&at)
+        .unwrap()
+        .unwrap()
+        .queue
+        .0
+        .into_iter()
+        .find(|entry| entry.delivery_id == accepted.delivery_id)
+        .expect("the accepted entry is the exact queued entry");
+
+    install_codex_refusal_proof_controls(&fixture);
+    let standing_connection = next_refusal_connection(&setup.world.state);
+    write_codex_refusal_frames(
+        &setup.world.state,
+        standing_connection,
+        &[r#"{"id":2,"result":{"data":[],"nextCursor":null}}"#],
+    );
+    assert_eq!(
+        fixture.nexus.dispatch(Input::TakeDown(at.clone())),
+        Output::TakenDown(at.clone()),
+        "the fixture predecessor has exact custody: {}",
+        take_down_custody(&fixture, &at, FRESH_CODEX_FLOW)
+    );
+    assert!(fixture.nexus.store.down(&at).unwrap().is_some());
+    assert_eq!(
+        fixture.nexus.store.metaflow(&at).unwrap().unwrap().queue.0,
+        vec![original],
+        "TakeDown fences without replacing the admitted identity"
+    );
+
+    script_another_codex_thread(&fixture, &setup);
+    let recheck_connection = next_refusal_connection(&setup.world.state);
+    for connection in (recheck_connection..=recheck_connection + 2).rev() {
+        fs::rename(
+            setup
+                .world
+                .state
+                .join(format!("refusal-frames-{connection}")),
+            setup
+                .world
+                .state
+                .join(format!("refusal-frames-{}", connection + 1)),
+        )
+        .unwrap();
+    }
+    write_codex_refusal_frames(
+        &setup.world.state,
+        recheck_connection,
+        &[r#"{"id":2,"result":{"data":[],"nextCursor":null}}"#],
+    );
+    let started = fixture.nexus.dispatch(Input::Start(at.clone()));
+    let Output::StartedDry(successor) = started else {
+        panic!(
+            "explicit recovery confirms its successor: {started:?}; {}",
+            setup.world.calls()
+        );
+    };
+    assert_eq!(successor.flow_id.0, NEXT_REFUSAL_FLOW);
+    assert_ne!(successor.flow_id, predecessor.flow_id);
+    assert!(fixture.nexus.store.down(&at).unwrap().is_none());
+    assert_eq!(
+        fixture.nexus.store.metaflow(&at).unwrap().unwrap().state,
+        State::Awake(successor.flow_id.clone())
+    );
+    let successor_node = fixture
+        .nexus
+        .store
+        .flow_node(&successor.flow_id.0)
+        .unwrap()
+        .unwrap();
+    let HerdrRouteSelection::Available(route) = successor_node.herdr_route_selection else {
+        panic!("the successor has its exact Herdr route");
+    };
+    fixture.accept_pane_operations(
+        vec![serde_json::json!({
+            "name": route.herdr_agent_name.0,
+            "agent": "codex",
+            "agent_status": "idle",
+            "workspace_id": "w8",
+            "tab_id": "w8:t1",
+            "pane_id": route.herdr_pane_id.0,
+            "terminal_id": route.herdr_terminal_id.0,
+            "agent_session": {
+                "source": "herdr:codex", "agent": "codex",
+                "kind": "id", "value": NEXT_REFUSAL_THREAD,
+            }
+        })],
+        PromptFixture::Prompted("w8:p1"),
+    );
+
+    fixture.nexus.wake_due(at.clone());
+    fixture.restarted();
+    fixture.nexus.wake_due(at);
+    let snapshot = fixture
+        .nexus
+        .store
+        .logical_delivery_snapshot(&accepted.delivery_id)
+        .unwrap()
+        .expect("the original logical delivery remains readable");
+    assert_eq!(snapshot.request_id, accepted.request_id);
+    assert!(
+        matches!(
+            snapshot.delivery_state,
+            signal_flow::DeliveryState::Delivered(_) | signal_flow::DeliveryState::Read
+        ),
+        "the successor must receipt the original delivery: {snapshot:?}; calls: {}",
+        setup.world.calls()
+    );
+    assert!(
+        fixture
+            .nexus
+            .store
+            .metaflow(&setup.sender.address)
+            .unwrap()
+            .unwrap()
+            .queue
+            .0
+            .is_empty()
+    );
+}
+
 /// Hook A is transient; the ended answer B belongs to the exact input receipt
 /// in the bound native transcript and is delivered once.
 #[test]

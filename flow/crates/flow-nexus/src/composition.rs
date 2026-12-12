@@ -878,6 +878,21 @@ impl ComposesCrystals for LaunchComposer {
     }
 }
 
+/// A fresh recovery stores the entire required prompt suffix at its fence.
+pub(crate) trait RendersRecoveryCrystals {
+    fn recovery_crystals(&self, predecessor: &signal_flow::FlowId, kept: String) -> String;
+}
+
+impl RendersRecoveryCrystals for [Reading] {
+    fn recovery_crystals(&self, predecessor: &signal_flow::FlowId, kept: String) -> String {
+        match self.open_text_from(predecessor) {
+            Some(open) if kept.is_empty() => open,
+            Some(open) => vec![kept].placed_last(&open).concat(),
+            None => kept,
+        }
+    }
+}
+
 /// A first USER message with a text placed last, whole, after a blank line
 /// (a line end when the message already ends in one).
 trait PlacesLast {
@@ -1041,13 +1056,15 @@ impl ComposesInRoot for LaunchComposer {
 /// vector datom. None when nothing is open or the launch names no
 /// predecessor.
 pub trait RendersOpenRequests {
-    fn successor_text(&self, profile: &LaunchProfile) -> Option<String>;
+    fn successor_text(&self, profile: &LaunchProfile) -> Option<String> {
+        self.open_text_from(profile.flow_id_option.as_ref()?)
+    }
+    fn open_text_from(&self, predecessor: &signal_flow::FlowId) -> Option<String>;
 }
 
 impl RendersOpenRequests for [Reading] {
-    fn successor_text(&self, profile: &LaunchProfile) -> Option<String> {
+    fn open_text_from(&self, predecessor: &signal_flow::FlowId) -> Option<String> {
         use crate::handover::FramesOpenRequests;
-        let predecessor = profile.flow_id_option.as_ref()?;
         if self.is_empty() {
             return None;
         }
@@ -1239,6 +1256,67 @@ pub(crate) mod tests {
             self.remembering = Remembering::Predecessors(signal_flow::RememberingDepth(0));
             self.instruction_prompt.0.clear();
             self
+        }
+    }
+
+    #[test]
+    fn exact_recovery_keeps_frozen_handover_then_open_ids_without_replacement_or_native_input() {
+        use super::{ComposesCrystals, RendersRecoveryCrystals};
+        use crate::message_projection::{NameDirectory, ProjectsReading};
+
+        let inputs = [
+            (
+                1,
+                "oq01",
+                signal_flow::Request::Question("Original question.".into()),
+            ),
+            (
+                2,
+                "ot02",
+                signal_flow::Request::Task(flow_ethos::AnswerableTask {
+                    minutes: flow_ethos::Minutes(30),
+                    string: "Original task.".into(),
+                }),
+            ),
+        ];
+        let readings = inputs
+            .into_iter()
+            .map(|(delivery, id, request)| {
+                signal_flow::QueueEntry {
+                    delivery_id: flow_ethos::DeliveryId(delivery),
+                    request_id: flow_ethos::RequestId(id.into()),
+                    sent_by: signal_flow::SentBy::Flow,
+                    delivery: flow_ethos::Delivery::Queue,
+                    message: signal_flow::Message::Soft(request),
+                }
+                .reading(&NameDirectory(Vec::new()))
+            })
+            .collect::<Vec<_>>();
+        let predecessor = signal_flow::FlowId("1b8ac0".into());
+        let kept = "## Exact kept handover\nWhole text.\n";
+        let composer = fixture_composer().with_handover_source(Arc::new(RecoveryHandoverFixture {
+            value: Handover::Text("Do not recover the failed native prompt.".into()),
+        }));
+        let frozen = readings.recovery_crystals(&predecessor, kept.to_owned());
+        for harness in [HarnessKind::Codex, HarnessKind::Claude] {
+            let launch = composer
+                .compose_crystals(
+                    fixture_profile().down_start_profile(),
+                    harness,
+                    Vec::new(),
+                    &frozen,
+                )
+                .unwrap();
+            assert!(launch.launch_profile.flow_id_option.is_none());
+            let body = &launch.first_prompt_payload.first_prompt_body.0;
+            assert!(body.ends_with(&frozen));
+            let kept_at = body.find(kept).unwrap();
+            let question_at = body.find("oq01").unwrap();
+            let task_at = body.find("ot02").unwrap();
+            assert!(kept_at < question_at && question_at < task_at);
+            assert!(body.contains("Original question.") && body.contains("Original task."));
+            assert!(!body.contains("failed native prompt"));
+            assert_eq!(body.matches(kept).count(), 1);
         }
     }
 

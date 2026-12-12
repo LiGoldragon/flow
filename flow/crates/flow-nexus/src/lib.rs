@@ -191,6 +191,7 @@ pub struct RunningNexus {
     pub herdr: herdr::HerdrCli,
     pub(crate) native_prompt_receipt_wait: std::time::Duration,
     pub(crate) fixed_mcp_pair: Option<generated::emission::FixedMcpPair>,
+    pub(crate) exact_recovery_grant: Option<taking_down::ExactRecoveryGrant>,
     /// Composes through the Curriculum socket and presentation prompt the
     /// configuration names; a Configure replaces it at once.
     pub composer: Live<LaunchComposer>,
@@ -2941,6 +2942,8 @@ impl OpensPlacedNexus for RunningNexus {
     ) -> Result<Self, store::StoreError> {
         use herdr::PlacesHerdr;
         use place::LaysOutPlace;
+        use taking_down::{CorrelatesRecoveryGrant, ReadsExactRecoveryGrant};
+        let exact_recovery_grant = taking_down::ExactRecoveryGrant::recovery_grant()?;
         let ordinary_socket = place.ordinary_socket();
         let store_path = place.store();
         let store_path = store_path.as_path();
@@ -2954,6 +2957,16 @@ impl OpensPlacedNexus for RunningNexus {
         // earlier Flow wrote.
         use crate::store::codex_bindings::PublishesCodexBindings;
         let store = FlowStore::open_configured(store_path)?;
+        use crate::store::down::KeepsExactOwnerRecovery;
+        if let Some(fence) = store.outstanding_exact_recovery()?
+            && !exact_recovery_grant
+                .as_ref()
+                .is_some_and(|grant| grant.names(&fence))
+        {
+            return Err(store::StoreError::StartupValidation(
+                "exact-owner recovery requires its original grant".into(),
+            ));
+        }
         let snapshot = store.configuration_snapshot()?;
         let store = Arc::new(match binding_view_runtime {
             Some(runtime) => store.with_codex_binding_view(runtime)?,
@@ -3003,6 +3016,7 @@ impl OpensPlacedNexus for RunningNexus {
             herdr,
             native_prompt_receipt_wait,
             fixed_mcp_pair: None,
+            exact_recovery_grant,
             // A launch's context is composed by the Curriculum Nexus at the
             // socket the configuration names.
             composer: Live::holding(
@@ -6367,6 +6381,7 @@ printf 'cccccc\n'
             let nexus = RunningNexus {
                 native_prompt_receipt_wait: std::time::Duration::from_secs(1),
                 fixed_mcp_pair: None,
+                exact_recovery_grant: None,
                 store: store.clone(),
                 codex_endpoints: Live::holding(codex_endpoints.clone()),
                 herdr: HerdrCli::at(snapshot_program.clone(), flows_root)

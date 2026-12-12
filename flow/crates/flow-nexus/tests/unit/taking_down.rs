@@ -1427,3 +1427,183 @@ fn a_start_at_an_address_held_elsewhere_is_refused_with_that_cause() {
     assert!(native_effects(&world).is_empty());
     assert_eq!(fixture.nexus.store.down(&at).unwrap(), None);
 }
+
+/// Store-only oracle: exercise the exact atomic writes independently of the
+/// serving path's separate native proof. No process is closed in this test.
+#[test]
+fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() {
+    use crate::generated::memory::{
+        OrderedReplacement, Predecessor, RefreshCaller, ReplacementOrder,
+    };
+    use crate::store::down::{ExactOwnerRecovery, KeepsExactOwnerRecovery};
+    use crate::store::ordered_replacement::OrdersReplacements;
+    use signal_flow::{DeliveryState, NativePromptId, NativeReceipt, NativeSessionId};
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(true);
+    settle_original_launch(&fixture, &world);
+    let at = address(Model::Sol);
+    maintain(&fixture, at.clone());
+    let store = &fixture.nexus.store;
+    let Current_Data::Awake(old) = current(&fixture, &at) else {
+        panic!("the original fixture seat is not active");
+    };
+    let old_node = store.flow_node(&old.0).unwrap().unwrap();
+    let sender = address(Model::Opus);
+    let admit = |address: &Address, request: Request| match store
+        .accept_logical_delivery(
+            address,
+            SentBy::Sender(sender.clone()),
+            Delivery::Queue,
+            Message::Soft(request),
+            None,
+        )
+        .unwrap()
+    {
+        PrivateSendResponse::SendAccepted(acceptance) => acceptance,
+        other => panic!("not admitted: {other:?}"),
+    };
+    let open_question = admit(&at, Request::Question("already delivered question".into()));
+    let open_task = admit(
+        &at,
+        Request::Task(flow_ethos::AnswerableTask {
+            minutes: flow_ethos::Minutes(30),
+            string: "already delivered task".into(),
+        }),
+    );
+    let delivered = store.metaflow(&at).unwrap().unwrap().queue.0;
+    assert!(
+        store
+            .record_hand_over(
+                &at,
+                &old.0,
+                &delivered,
+                DeliveryState::Delivered(NativeReceipt {
+                    harness_kind: old_node.harness_kind,
+                    native_session_id: NativeSessionId(old_node.session_id.0.clone()),
+                    native_prompt_id: NativePromptId("fixture-receipt".into()),
+                })
+            )
+            .unwrap()
+    );
+
+    let notice = admit(&at, Request::Notice("queued notice".into()));
+    let question = admit(&at, Request::Question("queued question".into()));
+    let task = admit(
+        &at,
+        Request::Task(flow_ethos::AnswerableTask {
+            minutes: flow_ethos::Minutes(30),
+            string: "queued task".into(),
+        }),
+    );
+    let other = address(Model::Opus);
+    store.seed_metaflow(metaflow(
+        Model::Opus,
+        flow_ethos::State::Asleep,
+        vec![],
+        vec![],
+    ));
+    let _ = admit(&other, Request::Notice("unrelated".into()));
+    let before_other = store.metaflow(&other).unwrap();
+    let before_deliveries = store.read_every_delivery_snapshot(None).unwrap();
+    let before_queue = store.metaflow(&at).unwrap().unwrap().queue.0;
+    assert_eq!(
+        before_queue
+            .iter()
+            .map(|entry| &entry.request_id)
+            .collect::<Vec<_>>(),
+        [&notice.request_id, &question.request_id, &task.request_id],
+    );
+    let check = || {
+        assert_eq!(store.metaflow(&at).unwrap().unwrap().queue.0, before_queue);
+        assert_eq!(store.metaflow(&other).unwrap(), before_other);
+        assert_eq!(
+            store.read_every_delivery_snapshot(None).unwrap(),
+            before_deliveries
+        );
+        assert_eq!(
+            store
+                .delivered_recovery_requests(&at)
+                .unwrap()
+                .into_iter()
+                .map(|entry| entry.request_id)
+                .collect::<Vec<_>>(),
+            [
+                open_question.request_id.clone(),
+                open_task.request_id.clone()
+            ]
+        );
+    };
+    check();
+
+    let order = OrderedReplacement {
+        address: at.clone(),
+        predecessor: Predecessor(old.0.clone()),
+        replacement_order: ReplacementOrder::Refresh(RefreshCaller::AddressFlow(old.clone())),
+    };
+    store.order_replacement(order.clone()).unwrap();
+    let process = crate::store::FlowStore::process_identity_for_pid(std::process::id()).unwrap();
+    let wrong = ExactOwnerRecovery {
+        order: OrderedReplacement {
+            replacement_order: ReplacementOrder::Restart,
+            ..order.clone()
+        },
+        session: old_node.session_id.clone(),
+    };
+    assert!(
+        !store
+            .begin_exact_owner_recovery(wrong, process.clone(), "kept".into())
+            .unwrap()
+    );
+    assert_eq!(store.ordered_replacement(&at).unwrap(), Some(order.clone()));
+    assert!(store.down(&at).unwrap().is_none());
+    check();
+
+    let exact = ExactOwnerRecovery {
+        order,
+        session: old_node.session_id,
+    };
+    assert!(
+        store
+            .begin_exact_owner_recovery(exact.clone(), process, "kept".into())
+            .unwrap()
+    );
+    assert!(store.ordered_replacement(&at).unwrap().is_none());
+    assert_eq!(
+        store.exact_owner_recovery(&at).unwrap(),
+        Some(exact.clone())
+    );
+    check();
+
+    assert!(store.finish_take_down(&at, Some(&old.0)).unwrap());
+    assert_eq!(current(&fixture, &at), Current_Data::Down);
+    assert_eq!(
+        store.metaflow(&at).unwrap().unwrap().state,
+        flow_ethos::State::Asleep
+    );
+    assert_eq!(store.down(&at).unwrap().unwrap().phase, DownPhase::Down);
+    check();
+
+    let request = signal_flow::LaunchRequestId("explicit-failed-recovery".into());
+    assert!(store.authorize_down_start(&at, &request, None).unwrap());
+    assert_eq!(
+        store.down(&at).unwrap().unwrap().phase,
+        DownPhase::Starting(request.clone())
+    );
+    assert_eq!(
+        store.exact_owner_recovery(&at).unwrap(),
+        Some(exact.clone())
+    );
+    check();
+
+    store
+        .record_launch_outcome(
+            &request.0,
+            crate::store::LaunchOutcome::StartRejected(StartRejection::StartRequired),
+        )
+        .unwrap();
+    assert!(store.release_down_start(&at, &request).unwrap());
+    assert_eq!(store.down(&at).unwrap().unwrap().phase, DownPhase::Down);
+    assert_eq!(store.exact_owner_recovery(&at).unwrap(), Some(exact));
+    check();
+}

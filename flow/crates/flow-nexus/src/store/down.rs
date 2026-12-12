@@ -9,9 +9,14 @@ use super::fresh_launch::{ChecksUnissuedLaunch, TracksFreshLaunches};
 use super::launch_cleanup::KeepsLaunchCleanups;
 use super::launch_no_pane::KeepsLaunchNoPane;
 use super::launch_reservation_owner::TracksLaunchClaims;
-use super::logical_delivery::{RecordsQueueWrites, StagesDownQueue};
+use super::logical_delivery::{
+    HoldsOpenRequests, RecordsLogicalDeliveries, RecordsQueueWrites, StagesDownQueue,
+};
 use super::native_absence::KeepsNativeAbsence;
-use super::pending_reap::ReassignsPendingReaps;
+use super::ordered_replacement::{OrderedReplacement, OrdersReplacements, ReplacementOrder};
+use super::pending_handover::RecordsPendingHandovers;
+use super::pending_reap::{ReassignsPendingReaps, WritesPendingReap};
+use super::queue_delivery::AccountsQueueDelivery;
 use super::restart::RecordsRestarts;
 use super::successor::{OwesSuccessors, SuccessionCause};
 use super::writer_version::StampsWrites as _;
@@ -29,7 +34,7 @@ use sema_engine::{
 };
 use signal_flow::{
     Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchRequestId, Process,
-    StartRejection,
+    SessionId, StartRejection,
 };
 
 pub(super) const TABLE: &str = "flow_nexus_down_permaflows";
@@ -56,6 +61,203 @@ pub(crate) struct DownRecord {
     pub(crate) process: Option<Process>,
     pub(crate) phase: DownPhase,
     pub(crate) crystals: String,
+}
+
+/// The exact Refresh superseded by an operator-authorized recovery. Its
+/// retirement and the Down fence are one commit; there is no recoverable
+/// instant in which both that Refresh and this recovery can own the seat.
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExactOwnerRecovery {
+    pub(crate) order: OrderedReplacement,
+    pub(crate) session: SessionId,
+}
+
+impl EngineRecord for ExactOwnerRecovery {
+    fn record_key(&self) -> RecordKey {
+        self.order.record_key()
+    }
+}
+
+impl MemoryDefinition for ExactOwnerRecovery {
+    fn memory_version() -> MemoryVersion {
+        MemoryVersion::new(1)
+    }
+
+    fn schema_hash() -> SchemaHash {
+        SchemaHash::for_label(EXACT_RECOVERY_SCHEMA)
+    }
+}
+
+pub(super) const EXACT_RECOVERY_TABLE: &str = "flow_nexus_exact_owner_recovery";
+pub(super) const EXACT_RECOVERY_FAMILY: &str = "flow-nexus-exact-owner-recovery";
+pub(super) const EXACT_RECOVERY_SCHEMA: &str = "flow-nexus-exact-owner-recovery-v1";
+
+pub(super) trait DescribesExactOwnerRecovery {
+    fn descriptor() -> TableDescriptor<ExactOwnerRecovery>;
+}
+
+impl DescribesExactOwnerRecovery for ExactOwnerRecovery {
+    fn descriptor() -> TableDescriptor<Self> {
+        TableDescriptor::new(
+            TableName::new(EXACT_RECOVERY_TABLE),
+            FamilyName::new(EXACT_RECOVERY_FAMILY),
+            Self::schema_hash(),
+        )
+    }
+}
+
+pub(crate) trait KeepsExactOwnerRecovery {
+    fn outstanding_exact_recovery(&self) -> Result<Option<ExactOwnerRecovery>, StoreError>;
+    fn exact_owner_recovery(
+        &self,
+        address: &Address,
+    ) -> Result<Option<ExactOwnerRecovery>, StoreError>;
+    fn begin_exact_owner_recovery(
+        &self,
+        recovery: ExactOwnerRecovery,
+        process: Process,
+        crystals: String,
+    ) -> Result<bool, StoreError>;
+    fn delivered_recovery_requests(
+        &self,
+        address: &Address,
+    ) -> Result<Vec<flow_ethos::QueueEntry>, StoreError>;
+}
+
+trait ValidatesRecoveryQueue {
+    fn recovery_queue_is_retained(&self, address: &Address) -> Result<bool, StoreError>;
+}
+
+impl ValidatesRecoveryQueue for FlowStore {
+    fn recovery_queue_is_retained(&self, address: &Address) -> Result<bool, StoreError> {
+        if self.fresh_cohort(address)?.is_some()
+            || self.successor_intent(address)?.is_some()
+            || self.pending_handover(address)?.is_some()
+            || !self.pending_reaps_at(address)?.is_empty()
+            || !self.unsettled_deliveries(address)?.is_empty()
+        {
+            return Ok(false);
+        }
+        let Some(stored) = self.stored_metaflow(address)? else {
+            return Ok(false);
+        };
+        for entry in &stored.metaflow.queue.0 {
+            if !self.queue_entry_is_writable(entry)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+impl KeepsExactOwnerRecovery for FlowStore {
+    fn outstanding_exact_recovery(&self) -> Result<Option<ExactOwnerRecovery>, StoreError> {
+        let rows = self
+            .engine
+            .match_records(QueryPlan::all(self.exact_owner_recoveries))?;
+        match rows.records() {
+            [] => Ok(None),
+            [one] => Ok(Some(one.clone())),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+
+    fn exact_owner_recovery(
+        &self,
+        address: &Address,
+    ) -> Result<Option<ExactOwnerRecovery>, StoreError> {
+        let rows = self.engine.match_records(QueryPlan::key(
+            self.exact_owner_recoveries,
+            RecordKey::new(FlowStore::address_record_key(address)),
+        ))?;
+        match rows.records() {
+            [] => Ok(None),
+            [one] => Ok(Some(one.clone())),
+            _ => Err(StoreError::StateInvariant),
+        }
+    }
+
+    fn begin_exact_owner_recovery(
+        &self,
+        recovery: ExactOwnerRecovery,
+        process: Process,
+        crystals: String,
+    ) -> Result<bool, StoreError> {
+        let _queue = self
+            .logical_deliveries
+            .write_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let address = &recovery.order.address;
+        let owner = &recovery.order.predecessor.0;
+        if self.down(address)?.is_some()
+            || self.exact_owner_recovery(address)?.is_some()
+            || self.ordered_replacement(address)?.as_ref() != Some(&recovery.order)
+            || !matches!(
+                recovery.order.replacement_order,
+                ReplacementOrder::Refresh(_)
+            )
+            || !matches!(self.stored_metaflow(address)?.map(|row| row.metaflow.state),
+                         Some(flow_ethos::State::Awake(id)) if &id.0 == owner)
+            || !matches!(self.flow_node(owner)?,
+                         Some(node) if node.session_id == recovery.session && node.flow_lifecycle == FlowLifecycle::Active)
+            || !self.recovery_queue_is_retained(address)?
+        {
+            return Ok(false);
+        }
+        // Freeze the entire prompt suffix under the same custody as the
+        // queue. The ordinary launch reservation verifies this exact suffix;
+        // appending open readings later would invalidate that reservation.
+        use crate::composition::RendersRecoveryCrystals;
+        use crate::message_projection::ProjectsReading;
+        let owner = FlowId(owner.clone());
+        let readings = self
+            .delivered_recovery_requests(address)?
+            .iter()
+            .map(|entry| entry.reading(self))
+            .collect::<Vec<_>>();
+        let fence = DownRecord {
+            address: address.clone(),
+            crystals: readings.recovery_crystals(&owner, crystals),
+            flow_id: Some(owner),
+            process: Some(process),
+            phase: DownPhase::TakingDown,
+        };
+        self.engine.commit_atomic(
+            self.engine
+                .begin_atomic_commit()
+                .retract(self.ordered_replacements, recovery.record_key())
+                .assert(self.down_permaflows, fence)
+                .assert(self.exact_owner_recoveries, recovery),
+        )?;
+        self.launch_changes.announce();
+        Ok(true)
+    }
+
+    fn delivered_recovery_requests(
+        &self,
+        address: &Address,
+    ) -> Result<Vec<flow_ethos::QueueEntry>, StoreError> {
+        let open = self.open_requests(address)?;
+        for entry in &open {
+            if !self
+                .logical_delivery_snapshot(&entry.delivery_id)?
+                .is_some_and(|snapshot| {
+                    matches!(
+                        snapshot.delivery_state,
+                        signal_flow::DeliveryState::Delivered(_)
+                    )
+                })
+            {
+                return Err(StoreError::StateInvariant);
+            }
+        }
+        Ok(open)
+    }
 }
 
 /// Provenance for a Start that acquired an unoccupied address directly,
@@ -595,16 +797,26 @@ impl RecordsDown for FlowStore {
 
         let mut commit = self.engine.begin_atomic_commit();
         if let Some(mut stored) = self.stored_metaflow(address)? {
-            let (queued, cleared) = self.stage_down_queue(address, &mut stored, commit)?;
-            if !cleared {
-                return Ok(false);
+            if let Some(recovery) = self.exact_owner_recovery(address)? {
+                if Some(recovery.order.predecessor.0.as_str()) != flow_id
+                    || self.ordered_replacement(address)?.is_some()
+                    || !self.recovery_queue_is_retained(address)?
+                {
+                    return Ok(false);
+                }
+            } else {
+                let (queued, cleared) = self.stage_down_queue(address, &mut stored, commit)?;
+                if !cleared {
+                    return Ok(false);
+                }
+                commit = queued;
             }
             if let flow_ethos::State::Awake(id) = &stored.metaflow.state {
                 stored.metaflow.past.0.retain(|previous| previous != id);
                 stored.metaflow.past.0.push(id.clone());
                 stored.metaflow.state = flow_ethos::State::Asleep;
             }
-            commit = queued.mutate(self.metaflows, stored);
+            commit = commit.mutate(self.metaflows, stored);
         }
         if let Some(flow_id) = flow_id {
             if self.address_hold(flow_id)?.is_some() {
@@ -821,6 +1033,18 @@ impl ConfirmsDownStart for FlowStore {
             Some(row) if row.phase == DownPhase::Starting(request.clone()) => {
                 let key = row.record_key();
                 let commit = commit.retract(self.down_permaflows, key.clone());
+                let commit = match self.exact_owner_recovery(address)? {
+                    Some(recovery)
+                        if row
+                            .flow_id
+                            .as_ref()
+                            .is_some_and(|id| id.0 == recovery.order.predecessor.0) =>
+                    {
+                        commit.retract(self.exact_owner_recoveries, key.clone())
+                    }
+                    Some(_) => return Err(StoreError::StateInvariant),
+                    None => commit,
+                };
                 Ok(if self.implicit_down_start(address, request)? {
                     commit.retract(self.implicit_down_starts, key)
                 } else {

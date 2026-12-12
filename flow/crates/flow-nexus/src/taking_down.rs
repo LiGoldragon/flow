@@ -13,17 +13,86 @@ use crate::performing::Performs;
 use crate::restarting::{ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ReadsRestartCustody};
 use crate::sending::LaunchesDeclared;
 use crate::store::address_hold::HoldsLaunchAddress;
-use crate::store::down::{DownPhase, DownRecord, ImplicitStartAdmission, RecordsDown};
+use crate::store::down::{
+    DownPhase, DownRecord, ExactOwnerRecovery, ImplicitStartAdmission, KeepsExactOwnerRecovery,
+    RecordsDown,
+};
 use crate::store::fresh_launch::TracksFreshLaunches;
 use crate::store::metaflow::SleepsMetaflows;
 use crate::store::metaflow_declaration::ReadsMetaflowDeclarations;
+use crate::store::ordered_replacement::{OrdersReplacements, ReplacementOrder};
 use crate::store::restart::RecordsRestarts;
 use crate::store::{ManagesMetaflowState, ReadsFlowRows, ReadsLaunchAttempt};
 use crate::waking::{HoldsWakingMetaflows, RestsEndedAwake, SleepsAndWakesSeats};
 use signal_flow::{
     Address, FlowId, FlowLifecycle, FlowNode, HerdrRouteSelection, LaunchProfile, LaunchRequest,
-    LaunchRequestId, Origin, Output, Process, StartRejection, TakeDownRejection,
+    LaunchRequestId, NativeSessionId, Origin, Output, Process, StartRejection, TakeDownRejection,
 };
+
+/// One private operational authorization. The stock wire request does not
+/// select or supply the owner: the placed daemon's manifest names it.
+#[derive(datom_codec::Datomizable, datom_codec::Composing)]
+pub(crate) struct ExactRecoveryGrant {
+    address: Address,
+    flow_id: FlowId,
+    native_session_id: NativeSessionId,
+}
+
+pub(crate) trait ReadsExactRecoveryGrant: Sized {
+    fn recovery_grant() -> Result<Option<Self>, crate::store::StoreError>;
+}
+
+impl ReadsExactRecoveryGrant for ExactRecoveryGrant {
+    fn recovery_grant() -> Result<Option<Self>, crate::store::StoreError> {
+        use crate::store::StoreError;
+        use datom_codec::{Actualizing, Budget, Potential};
+        use protos::ReaderBudget;
+        use std::io::Read;
+
+        let Some(path) = std::env::var_os("FLOW_EXACT_OWNER_RECOVERY_FILE") else {
+            return Ok(None);
+        };
+        let path = std::path::Path::new(&path);
+        let invalid = || StoreError::StartupValidation("invalid exact-owner recovery grant".into());
+        if !path.is_absolute() || !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
+            return Err(invalid());
+        }
+        let budget = 65_536_usize;
+        let mut text = String::new();
+        std::fs::File::open(path)
+            .map_err(|_| invalid())?
+            .take(u64::try_from(budget).map_err(|_| invalid())? + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| invalid())?;
+        if text.len() > budget {
+            return Err(invalid());
+        }
+        let grant = Potential::<Self>::from(text)
+            .actualize(&mut Budget {
+                remaining: i64::try_from(budget).map_err(|_| invalid())?,
+                reader: ReaderBudget::try_from(budget).map_err(|_| invalid())?,
+                depth: 0,
+                maximum_depth: 32,
+            })
+            .map_err(|_| invalid())?;
+        if grant.flow_id.0.is_empty() || grant.native_session_id.0.is_empty() {
+            return Err(invalid());
+        }
+        Ok(Some(grant))
+    }
+}
+
+pub(crate) trait CorrelatesRecoveryGrant {
+    fn names(&self, fence: &ExactOwnerRecovery) -> bool;
+}
+
+impl CorrelatesRecoveryGrant for ExactRecoveryGrant {
+    fn names(&self, fence: &ExactOwnerRecovery) -> bool {
+        self.address == fence.order.address
+            && self.flow_id.0 == fence.order.predecessor.0
+            && self.native_session_id.0 == fence.session.0
+    }
+}
 
 pub(crate) trait ControlsDownAddresses {
     fn take_down_address(&self, address: &Address) -> Output;
@@ -153,6 +222,7 @@ trait ResolvesDownControl {
     fn down_profile(&self, address: &Address) -> Result<LaunchProfile, Output>;
     fn no_competing_down_effect(&self, address: &Address) -> bool;
     fn previous_has_no_native_seat(&self, node: &FlowNode) -> bool;
+    fn recovery_native_exit(&self, node: &FlowNode) -> bool;
     fn ended_address_process(
         &self,
         address: &Address,
@@ -165,6 +235,7 @@ trait ResolvesDownControl {
         &self,
         record: &DownRecord,
         basis: &DownBasis,
+        recovery: Option<&ExactRecoveryGrant>,
     ) -> Result<bool, TakeDownRejection>;
 }
 
@@ -214,6 +285,22 @@ impl ResolvesDownControl for RunningNexus {
             }
             _ => true,
         }
+    }
+
+    fn recovery_native_exit(&self, node: &FlowNode) -> bool {
+        if node.harness_kind != signal_flow::HarnessKind::Codex {
+            // Herdr's two positive absences and the exact process birth
+            // check are the proof for the local process-native harness.
+            return true;
+        }
+        use crate::seat_observation::ReadsNativeStanding;
+        // Codex's persistent history is not ownership. Require the exact
+        // placed app-server's loaded inventory to affirm native exit too;
+        // an unreadable server or systemError is not that observation.
+        matches!(
+            self.read_native_standing(node),
+            Some(crate::generated::memory::SeatStanding::Ended)
+        )
     }
 
     fn ended_address_process(
@@ -302,6 +389,7 @@ impl ResolvesDownControl for RunningNexus {
         &self,
         record: &DownRecord,
         basis: &DownBasis,
+        recovery: Option<&ExactRecoveryGrant>,
     ) -> Result<bool, TakeDownRejection> {
         let Some(id) = &record.flow_id else {
             // This fence had no live target. Still insist on the
@@ -312,7 +400,7 @@ impl ResolvesDownControl for RunningNexus {
             basis.exited_process(record.process.as_ref())?;
             return Ok(true);
         };
-        let (node, _) = basis.exact_live_route(id)?;
+        let (node, route) = basis.exact_live_route(id)?;
         let Some(process) = record.process.as_ref() else {
             return Err(TakeDownRejection::CustodyUnresolved);
         };
@@ -323,8 +411,24 @@ impl ResolvesDownControl for RunningNexus {
         {
             return Err(TakeDownRejection::CustodyUnresolved);
         }
+        if recovery.is_some() && basis.bound.as_ref().is_some_and(|bound| bound != process) {
+            return Err(TakeDownRejection::CustodyUnresolved);
+        }
         match self.herdr.pane_presence(node) {
             PanePresence::Present | PanePresence::Bare => {
+                if recovery.is_some() {
+                    let shown = self.herdr.harness_process(route, &node.session_id.0);
+                    let exact = match shown.as_ref() {
+                        Some(shown) => shown == process,
+                        // A dead harness may leave its recorded terminal.
+                        // Herdr's Close still requires owned or bare, never
+                        // another session; an unknown birth is not an exit.
+                        None => matches!(process.exit_proof(&ProcFs), ExitProof::Exited(_)),
+                    };
+                    if !exact {
+                        return Err(TakeDownRejection::CustodyUnresolved);
+                    }
+                }
                 if self.perform(Operation::Close(node.clone())) != Outcome::Closed {
                     return Err(TakeDownRejection::NativeCloseRefused);
                 }
@@ -372,10 +476,64 @@ impl ControlsDownAddresses for RunningNexus {
             Ok(basis) => basis,
             Err(reason) => return rejected(reason),
         };
+        let grant = self
+            .exact_recovery_grant
+            .as_ref()
+            .filter(|grant| grant.address == *address);
+        let captured = match (grant, self.store.exact_owner_recovery(address)) {
+            (_, Err(_)) => return rejected(TakeDownRejection::PersistenceRefused),
+            (None, Ok(None)) => None,
+            (Some(grant), Ok(Some(fence)))
+                if grant.names(&fence)
+                    && previous.as_ref().and_then(|row| row.flow_id.as_ref())
+                        == Some(&grant.flow_id)
+                    && basis
+                        .node
+                        .as_ref()
+                        .is_some_and(|node| node.session_id == fence.session) =>
+            {
+                None
+            }
+            (Some(grant), Ok(None))
+                if previous.is_none() && basis.awake_target() == Some(&grant.flow_id) =>
+            {
+                let (node, _) = match basis.exact_live_route(&grant.flow_id) {
+                    Ok(route) => route,
+                    Err(reason) => return rejected(reason),
+                };
+                if node.session_id.0 != grant.native_session_id.0
+                    || node.flow_lifecycle != FlowLifecycle::Active
+                {
+                    return rejected(TakeDownRejection::CustodyUnresolved);
+                }
+                match self.store.ordered_replacement(address) {
+                    Ok(Some(order))
+                        if order.predecessor.0 == grant.flow_id.0
+                            && matches!(order.replacement_order, ReplacementOrder::Refresh(_)) =>
+                    {
+                        Some(ExactOwnerRecovery {
+                            order,
+                            session: node.session_id.clone(),
+                        })
+                    }
+                    Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
+                    _ => return rejected(TakeDownRejection::CustodyUnresolved),
+                }
+            }
+            _ => return rejected(TakeDownRejection::CustodyUnresolved),
+        };
         let record = if let Some(record) = previous {
             if record.phase == DownPhase::Down {
                 drop(turn);
                 let exited = basis.exited_process(record.process.as_ref());
+                if grant.is_some()
+                    && !basis
+                        .node
+                        .as_ref()
+                        .is_some_and(|node| self.recovery_native_exit(node))
+                {
+                    return rejected(TakeDownRejection::CustodyUnresolved);
+                }
                 let _turn = self
                     .dispatch_gate
                     .lock()
@@ -437,16 +595,23 @@ impl ControlsDownAddresses for RunningNexus {
             let Ok(sections) = self.store.handover(address) else {
                 return rejected(TakeDownRejection::PersistenceRefused);
             };
-            if !matches!(
-                self.store.begin_take_down(
+            let crystals = sections.rendered_crystals();
+            let began = match (captured, process) {
+                (Some(recovery), Some(process)) => self
+                    .store
+                    .begin_exact_owner_recovery(recovery, process, crystals),
+                (Some(_), None) => return rejected(TakeDownRejection::CustodyUnresolved),
+                (None, process) => self.store.begin_take_down(
                     address,
                     target.map(|id| id.0.as_str()),
                     process,
-                    sections.rendered_crystals(),
+                    crystals,
                 ),
-                Ok(true)
-            ) {
-                return rejected(TakeDownRejection::PersistenceRefused);
+            };
+            match began {
+                Ok(true) => {}
+                Ok(false) => return rejected(TakeDownRejection::CustodyUnresolved),
+                Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
             }
             match self.store.down(address) {
                 Ok(Some(record)) => record,
@@ -471,10 +636,18 @@ impl ControlsDownAddresses for RunningNexus {
         // The exact durable fence protects this address. Keep the address
         // and pane leases, but let unrelated sends and controls take dispatch.
         drop(turn);
-        match self.down_close_is_proven(&record, &basis) {
+        match self.down_close_is_proven(&record, &basis, grant) {
             Ok(true) => {}
             Ok(false) => return rejected(TakeDownRejection::CustodyUnresolved),
             Err(reason) => return rejected(reason),
+        }
+        if grant.is_some()
+            && !basis
+                .node
+                .as_ref()
+                .is_some_and(|node| self.recovery_native_exit(node))
+        {
+            return rejected(TakeDownRejection::CustodyUnresolved);
         }
         // Do not invert dispatch/pane lock ordering. The durable fence and
         // address custody remain until the exact proof is revalidated.
@@ -543,6 +716,60 @@ impl ControlsDownAddresses for RunningNexus {
                 TakeDownRejection::PersistenceRefused => StartRejection::LaunchPersistenceRefused,
                 _ => StartRejection::AddressAwake,
             })
+        };
+        let recovery = match self.store.exact_owner_recovery(address) {
+            Ok(Some(fence))
+                if handover.is_none()
+                    && self
+                        .exact_recovery_grant
+                        .as_ref()
+                        .is_some_and(|grant| grant.names(&fence)) =>
+            {
+                let row = match self.store.down(address) {
+                    Ok(Some(row))
+                        if row
+                            .flow_id
+                            .as_ref()
+                            .is_some_and(|id| id.0 == fence.order.predecessor.0)
+                            && row.process.is_some() =>
+                    {
+                        row
+                    }
+                    _ => return rejected(StartRejection::LaunchPersistenceRefused),
+                };
+                if row.phase == DownPhase::TakingDown {
+                    return rejected(StartRejection::AddressAwake);
+                }
+                let old = match self.store.flow_node(&fence.order.predecessor.0) {
+                    Ok(Some(node))
+                        if node.session_id == fence.session
+                            && matches!(
+                                node.flow_lifecycle,
+                                FlowLifecycle::Stopped | FlowLifecycle::Exited
+                            ) =>
+                    {
+                        node
+                    }
+                    _ => return rejected(StartRejection::LaunchPersistenceRefused),
+                };
+                if !self.previous_has_no_native_seat(&old) || !self.recovery_native_exit(&old) {
+                    return rejected(StartRejection::AddressAwake);
+                }
+                if let Err(reason) = self.ended_address_process(address, row.process.as_ref()) {
+                    return custody_refusal(reason);
+                }
+                Some(fence)
+            }
+            Ok(None)
+                if !self
+                    .exact_recovery_grant
+                    .as_ref()
+                    .is_some_and(|grant| grant.address == *address) =>
+            {
+                None
+            }
+            Ok(_) => return rejected(StartRejection::StartRequired),
+            Err(_) => return rejected(StartRejection::LaunchPersistenceRefused),
         };
         let mut origin = origin;
         let mut fresh_implicit = false;
@@ -648,7 +875,7 @@ impl ControlsDownAddresses for RunningNexus {
             .dispatch_gate
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        match self.settle_guarded(&request.0, answer, &_turn) {
+        let answer = match self.settle_guarded(&request.0, answer, &_turn) {
             Output::Started(launched) if self.start_had_no_prompt(&request) => {
                 Output::StartedDry(launched)
             }
@@ -659,7 +886,13 @@ impl ControlsDownAddresses for RunningNexus {
                 answer
             }
             answer => answer,
+        };
+        drop(_turn);
+        drop(_address);
+        if recovery.is_some() && matches!(answer, Output::Started(_) | Output::StartedDry(_)) {
+            self.wake_due(address.clone());
         }
+        answer
     }
 
     fn recover_implicit_down_starts(&self) {

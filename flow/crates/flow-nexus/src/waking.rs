@@ -1449,6 +1449,7 @@ impl SleepsAndWakesSeats for RunningNexus {
 
     fn drain_awake(&self, address: &Address) {
         use crate::generated::overriding::SerializesPermaflowEffects;
+        use crate::store::down::RecordsDown;
         let _effect = self.waking.effect(address.clone());
         if self.permaflow_held(address.clone()) {
             return;
@@ -1464,7 +1465,9 @@ impl SleepsAndWakesSeats for RunningNexus {
                     .dispatch_gate
                     .lock()
                     .unwrap_or_else(|error| error.into_inner());
-                if EffectAuthority::revoked() {
+                // TakingDown may preserve an Awake row and its queue; the
+                // durable Down fence owns that address, not the wake scan.
+                if EffectAuthority::revoked() || !matches!(self.store.down(address), Ok(None)) {
                     return;
                 }
                 let Ok(Some(metaflow)) = self.store.metaflow(address) else {

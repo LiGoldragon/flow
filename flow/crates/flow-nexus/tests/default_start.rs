@@ -1087,3 +1087,138 @@ fn the_place_datom_round_trips_as_the_shell_writes_it() {
 
 #[path = "fixtures/register_process.rs"]
 mod register_process;
+
+/// This is a stopped, synthetic, pre-fence rollback. It must not be read
+/// as authority to restore a checkpoint after a native effect or receipt.
+#[test]
+#[ignore = "requires the exact released 0.97.1 package in FLOW_0971_FIXTURE_PACKAGE"]
+fn exact_recovery_format_and_stock_wire_allow_a_pre_fence_rollback() {
+    use std::{fs, path::PathBuf};
+
+    let old = PathBuf::from(std::env::var_os("FLOW_0971_FIXTURE_PACKAGE").unwrap());
+    assert!(old.is_absolute());
+    let old_daemon = old.join("bin/flow-nexus-daemon");
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let home = root.join("home");
+    let runtime = root.join("runtime");
+    let state = root.join("state");
+    let backup = root.join("backups");
+    let mut place = declared(&runtime, &state);
+    place.place_name = PlaceName("rollback".into());
+    place.runtime =
+        flow_nexus::place::Runtime(runtime.join("nexus/rollback").to_str().unwrap().into());
+    fs::create_dir_all(place.runtime_directory()).unwrap();
+    fs::create_dir(&backup).unwrap();
+
+    let file = place_file(&home, "rollback");
+    file.write_place(&place).unwrap();
+    fs::write(
+        file.path
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("flow-nexus.datom"),
+        "{ rollback }",
+    )
+    .unwrap();
+    fs::write(
+        file.path
+            .with_file_name(flow_nexus::place::STORE_BACKUP_DIRECTORY_FILE),
+        backup.to_str().unwrap(),
+    )
+    .unwrap();
+
+    let check_stock = || {
+        for (name, query, expected) in [
+            ("flow", "Metaflows", "Listed"),
+            (
+                "flow-meta",
+                "ReadQueueDeliveries.{ Mind rollback Sol }",
+                "ReadQueueDeliveriesRejected.UnknownAddress",
+            ),
+        ] {
+            let reply = Command::new(old.join("bin").join(name))
+                .env_clear()
+                .env("HOME", &home)
+                .env("XDG_RUNTIME_DIR", &runtime)
+                .arg(query)
+                .output()
+                .unwrap();
+            assert!(
+                reply.status.success(),
+                "{name}: {}",
+                String::from_utf8_lossy(&reply.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&reply.stdout)
+                    .trim_start()
+                    .starts_with(expected),
+                "{name}: {}",
+                String::from_utf8_lossy(&reply.stdout)
+            );
+        }
+    };
+
+    let serving_old = ready(start_with(&old_daemon, &home, &place, &[]));
+    assert_eq!(
+        meta_call(
+            &place,
+            &meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Nexus(
+                configuration(&home)
+            ))
+        ),
+        meta_signal_flow::Output::Configured(meta_signal_flow::ConfigurationChange::Nexus(
+            configuration(&home)
+        )),
+    );
+    check_stock();
+    assert!(serving_old.terminate().success());
+    let store = place.store();
+    let old_contents = fs::read(&store).unwrap();
+    assert!(!old_contents.is_empty());
+    let sealed = state.join("fixture-sealed-original.sema");
+    fs::copy(&store, &sealed).unwrap();
+
+    let candidate = match std::env::var_os("FLOW_RECOVERY_FIXTURE_PACKAGE") {
+        Some(package) => {
+            let executable = PathBuf::from(package).join("bin/flow-nexus-daemon");
+            assert!(executable.is_absolute());
+            ready(start_with(&executable, &home, &place, &[]))
+        }
+        None => start_ready(&home, &place, &[]),
+    };
+    check_stock();
+    assert!(candidate.terminate().success());
+    let migrated = fs::read(&store).unwrap();
+    assert_ne!(migrated, old_contents);
+    let backups = fs::read_dir(&backup)
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(fs::read(backups[0].path()).unwrap(), old_contents);
+
+    let (status, _) = refusal(start_with(&old_daemon, &home, &place, &[]).0);
+    assert!(
+        !status.success(),
+        "old daemon must not use the candidate format"
+    );
+    assert_eq!(
+        fs::read(&store).unwrap(),
+        migrated,
+        "old refusal wrote the store"
+    );
+
+    let restored = state.join("fixture-restore-incoming.sema");
+    fs::copy(&sealed, &restored).unwrap();
+    fs::rename(&restored, &store).unwrap();
+    assert_eq!(fs::read(&store).unwrap(), old_contents);
+    let rolled_back = ready(start_with(&old_daemon, &home, &place, &[]));
+    check_stock();
+    assert!(rolled_back.terminate().success());
+}
+
+#[path = "fixtures/exact_owner_recovery_codex_daemon.rs"]
+mod exact_owner_recovery_codex_daemon;

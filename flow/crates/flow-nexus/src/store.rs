@@ -474,6 +474,7 @@ const RUNNING_TABLES: &[&str] = &[
     harness_features::PIN_TABLE,
     down::TABLE,
     down::IMPLICIT_START_TABLE,
+    down::EXACT_RECOVERY_TABLE,
     native_absence::TABLE,
     launch_no_pane::TABLE,
     launch_reservation_owner::TABLE,
@@ -2128,6 +2129,7 @@ pub struct FlowStore {
     state: TableReference<FlowStoreState>,
     metaflows: TableReference<StoredMetaflow>,
     down_permaflows: TableReference<down::DownRecord>,
+    exact_owner_recoveries: TableReference<down::ExactOwnerRecovery>,
     implicit_down_starts: TableReference<down::ImplicitDownStart>,
     metaflow_processes: TableReference<StoredMetaflowProcess>,
     metaflow_locks: TableReference<StoredMetaflowLock>,
@@ -3379,6 +3381,9 @@ impl OpensFlowStore for FlowStore {
         let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
+        let exact_owner_recoveries = engine.register_table(
+            <down::ExactOwnerRecovery as down::DescribesExactOwnerRecovery>::descriptor(),
+        )?;
         let implicit_down_starts = engine.register_table(
             <down::ImplicitDownStart as down::DescribesImplicitDownStartTable>::descriptor(),
         )?;
@@ -3415,6 +3420,7 @@ impl OpensFlowStore for FlowStore {
             state,
             metaflows,
             down_permaflows,
+            exact_owner_recoveries,
             implicit_down_starts,
             metaflow_processes,
             metaflow_locks,
@@ -3689,6 +3695,9 @@ impl OpensFlowStore for FlowStore {
         let revoked_launches = engine.register_table(force_assign::RevokedLaunch::descriptor())?;
         let down_permaflows =
             engine.register_table(<down::DownRecord as down::DescribesDownTable>::descriptor())?;
+        let exact_owner_recoveries = engine.register_table(
+            <down::ExactOwnerRecovery as down::DescribesExactOwnerRecovery>::descriptor(),
+        )?;
         let implicit_down_starts = engine.register_table(
             <down::ImplicitDownStart as down::DescribesImplicitDownStartTable>::descriptor(),
         )?;
@@ -3725,6 +3734,7 @@ impl OpensFlowStore for FlowStore {
             state,
             metaflows,
             down_permaflows,
+            exact_owner_recoveries,
             implicit_down_starts,
             metaflow_processes,
             metaflow_locks,
@@ -6851,6 +6861,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             fresh_launch::TABLE => (fresh_launch::FAMILY, fresh_launch::SCHEMA),
             harness_features::PIN_TABLE => (harness_features::PIN_FAMILY, harness_features::PIN_SCHEMA),
             down::TABLE => (down::FAMILY, down::SCHEMA),
+            down::EXACT_RECOVERY_TABLE => (down::EXACT_RECOVERY_FAMILY, down::EXACT_RECOVERY_SCHEMA),
             down::IMPLICIT_START_TABLE => {
                 (down::IMPLICIT_START_FAMILY, down::IMPLICIT_START_SCHEMA)
             }
@@ -7410,6 +7421,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
                     || *name == down::IMPLICIT_START_TABLE
+                    || *name == down::EXACT_RECOVERY_TABLE
                     || *name == native_absence::TABLE
                     || *name == launch_no_pane::TABLE
                     || *name == launch_reservation_owner::TABLE
@@ -7608,6 +7620,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             refusal_shape_families,
             faculty_struct_families,
             role_table_present,
+            recovery_table_present,
         ) = {
             let catalog = read
                 .open_table(SEMA_CATALOG_TABLE)
@@ -7728,6 +7741,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 refusal_shape_families,
                 faculty_struct_families,
                 registered_tables.contains(FLOW_ROLE_TABLE_NAME.as_str()),
+                registered_tables.contains(down::EXACT_RECOVERY_TABLE),
             )
         };
 
@@ -7801,7 +7815,18 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_before_task_reminder = writer
             .as_ref()
             .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 96));
-        if !wrote_before_registration_role
+        // The serving 0.97 lineage is the predecessor of the additive
+        // exact-owner fence. Its existing rows retain their schemas.
+        let wrote_before_exact_owner_recovery = writer
+            .as_ref()
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 97));
+        if wrote_before_exact_owner_recovery && recovery_table_present {
+            return Err(reject(
+                "a 0.97 writer cannot hold an exact-owner recovery fence".into(),
+            ));
+        }
+        if !wrote_before_exact_owner_recovery
+            && !wrote_before_registration_role
             && !wrote_before_launch_configuration
             && !wrote_before_task_reminder
             && !wrote_before_unregistration

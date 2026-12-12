@@ -395,8 +395,10 @@ impl NamesRootThread for crate::codex::CodexEndpoints {
     fn root_thread(&self, thread: &str) -> String {
         use crate::herdr::launch::{NamesCodexThread, ReadsLaunchFiles};
         use std::io::BufRead;
-        let roots: BTreeSet<&PathBuf> = [&self.stable.transcript_root, &self.next.transcript_root]
-            .into_iter()
+        let roots: BTreeSet<&PathBuf> = self
+            .records
+            .iter()
+            .map(|(_, endpoint)| &endpoint.transcript_root)
             .collect();
         let mut found = Vec::new();
         for root in roots {

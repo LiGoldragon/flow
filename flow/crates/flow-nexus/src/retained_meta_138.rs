@@ -213,7 +213,7 @@ project_crossing!(both; enum old::Removal => current::Removal {
     typed: [Permaflow];
     crossed: [PermaflowAtAddress, HarnessProfile, Refresh, ContextWarning, Harness];
     old_only: [];
-    cur_only: [];
+    cur_only: [CodexEndpoint];
 });
 project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationChange {
     unit: [];
@@ -230,7 +230,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         PlainSendPriority, ReadinessLines
     ];
     old_only: [];
-    cur_only: [TaskReminderText];
+    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint];
 });
 project_crossing!(outputs; struct old::ConfigurationSnapshot => current::ConfigurationSnapshot {
     typed: [configured_metaflows];

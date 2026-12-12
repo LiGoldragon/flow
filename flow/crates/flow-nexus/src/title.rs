@@ -25,9 +25,13 @@ pub enum TitleRefused {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NativeTitle(String);
 
-impl NativeTitle {
+pub trait ReadsNativeTitle {
     /// The title as the chat and the pane show it.
-    pub fn text(&self) -> &str {
+    fn text(&self) -> &str;
+}
+
+impl ReadsNativeTitle for NativeTitle {
+    fn text(&self) -> &str {
         &self.0
     }
 }
@@ -127,7 +131,7 @@ impl TitlesFlow for Address {
 
 #[cfg(test)]
 mod tests {
-    use super::{TitleRefused, TitlesFlow};
+    use super::{ReadsNativeTitle, TitleRefused, TitlesFlow};
     use signal_flow::{Aspect, FlowId, LaunchProfile, Model};
 
     fn profile(aspect: Aspect, model: Model, native: &str) -> LaunchProfile {

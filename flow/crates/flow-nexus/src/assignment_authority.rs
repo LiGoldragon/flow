@@ -57,9 +57,13 @@ pub(crate) trait OrdersAssignmentEffects {
 /// The epoch gate, held while a permaflow moves to another Address.
 pub(crate) struct EpochFence<'a>(std::sync::MutexGuard<'a, Epochs>);
 
-impl EpochFence<'_> {
+pub(crate) trait RevokesAddressEpoch {
     /// Revokes the authority of `address`: no later submission passes it.
-    pub(crate) fn revoke(&mut self, address: &Address) {
+    fn revoke(&mut self, address: &Address);
+}
+
+impl RevokesAddressEpoch for EpochFence<'_> {
+    fn revoke(&mut self, address: &Address) {
         if let Some(epoch) = self.0.remove(address).and_then(|epoch| epoch.upgrade()) {
             epoch.store(true, Ordering::Release);
         }

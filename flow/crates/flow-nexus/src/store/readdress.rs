@@ -22,7 +22,7 @@ use super::successor::OwesSuccessors;
 use super::turn_end::KeysAddressTurnEnd;
 use super::unregistration::ParksUnregisteredSeats;
 use super::*;
-use crate::assignment_authority::OrdersAssignmentEffects;
+use crate::assignment_authority::{OrdersAssignmentEffects, RevokesAddressEpoch};
 use crate::generated::memory::{
     CurrentLogicalDelivery, LogicalDeliveryCounter, LogicalDeliveryEvent, NextCursor, Recipient,
     TurnEndKey,
@@ -43,7 +43,15 @@ struct Move {
     to: Address,
 }
 
-impl Move {
+trait MovesAddresses {
+    fn address(&self, address: &mut Address) -> bool;
+    fn sent_by(&self, sent_by: &mut SentBy) -> bool;
+    fn entry(&self, entry: &mut QueueEntry) -> bool;
+    fn evidence(&self, evidence: &mut QueueEvidence) -> bool;
+    fn mentions(&self, address: &Address, sent_by: &SentBy) -> bool;
+}
+
+impl MovesAddresses for Move {
     fn address(&self, address: &mut Address) -> bool {
         if *address == self.from {
             *address = self.to.clone();

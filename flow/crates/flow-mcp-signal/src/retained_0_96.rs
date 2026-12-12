@@ -45,6 +45,8 @@ macro_rules! retained {
     };
 }
 
+pub(crate) use retained;
+
 retained!(
     ordinary,
     "ordinary",

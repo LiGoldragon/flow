@@ -295,7 +295,7 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "flow"
-version = "0.101.2"
+version = "0.102.2"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "flow-defaults"
-version = "0.101.2"
+version = "0.102.2"
 
 [[package]]
 name = "flow-ethos"
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "flow-mcp"
-version = "0.101.2"
+version = "0.102.2"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",
@@ -382,13 +382,14 @@ dependencies = [
 
 [[package]]
 name = "flow-mcp-signal"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
  "flow-ethos",
  "meta-signal-flow",
  "meta-signal-flow-139",
+ "meta-signal-flow-140",
  "protos 0.34.2",
  "rkyv",
  "signal",
@@ -399,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "flow-meta"
-version = "0.101.2"
+version = "0.102.2"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -417,14 +418,14 @@ dependencies = [
 
 [[package]]
 name = "flow-native"
-version = "0.101.2"
+version = "0.102.2"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "flow-nexus"
-version = "0.101.2"
+version = "0.102.2"
 dependencies = [
  "base64",
  "datom-codec 0.35.0",
@@ -443,6 +444,7 @@ dependencies = [
  "meta-signal-flow",
  "meta-signal-flow-138",
  "meta-signal-flow-139",
+ "meta-signal-flow-140",
  "meta-signal-flow-77",
  "notify",
  "protos 0.34.2",
@@ -474,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "flow-place"
-version = "0.101.2"
+version = "0.102.2"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",
@@ -662,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-flow"
-version = "0.140.0"
+version = "0.148.0"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -697,6 +699,19 @@ dependencies = [
  "rkyv",
  "signal",
  "signal-flow-089",
+]
+
+[[package]]
+name = "meta-signal-flow-140"
+version = "0.140.0"
+dependencies = [
+ "datom-codec 0.35.0",
+ "ethos-zero 32.4.0",
+ "flow-ethos",
+ "protos 0.34.2",
+ "rkyv",
+ "signal",
+ "signal-flow",
 ]
 
 [[package]]
@@ -1110,8 +1125,8 @@ dependencies = [
 
 [[package]]
 name = "signal-curriculum-nexus"
-version = "0.3.1"
-source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8#fb1ebba9eb82c07d10b12cc9fe04f6858a7c9fe8"
+version = "0.3.7"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=cf372fd203594fc6faa5a6ae79380f3aa787e5d4#cf372fd203594fc6faa5a6ae79380f3aa787e5d4"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 28.0.0",

@@ -2,6 +2,8 @@
 //! The incumbent metaflow and hold layouts stay unchanged: the ordinary
 //! lineage is asleep while this additional authority makes the address Down.
 
+use crate::startup_carry::{AuthenticatedStartupCarry, ProvesStartupCarry};
+
 use super::address_hold::HoldsLaunchAddress;
 use super::codex_bindings::PublishesCodexBindings;
 use super::current_seat::{RecordsCurrentSeats, SeatEvent};
@@ -108,6 +110,7 @@ impl DescribesExactOwnerRecovery for ExactOwnerRecovery {
 
 pub(crate) trait KeepsExactOwnerRecovery {
     fn outstanding_exact_recovery(&self) -> Result<Option<ExactOwnerRecovery>, StoreError>;
+    fn recovery_needs_carry(&self, address: &Address) -> Result<bool, StoreError>;
     fn exact_owner_recovery(
         &self,
         address: &Address,
@@ -117,10 +120,12 @@ pub(crate) trait KeepsExactOwnerRecovery {
         recovery: ExactOwnerRecovery,
         process: Process,
         crystals: String,
+        carry: Option<&AuthenticatedStartupCarry>,
     ) -> Result<bool, StoreError>;
     fn delivered_recovery_requests(
         &self,
-        address: &Address,
+        recovery: &ExactOwnerRecovery,
+        carry: Option<&AuthenticatedStartupCarry>,
     ) -> Result<Vec<flow_ethos::QueueEntry>, StoreError>;
 }
 
@@ -182,6 +187,7 @@ impl KeepsExactOwnerRecovery for FlowStore {
         recovery: ExactOwnerRecovery,
         process: Process,
         crystals: String,
+        carry: Option<&AuthenticatedStartupCarry>,
     ) -> Result<bool, StoreError> {
         let _queue = self
             .logical_deliveries
@@ -216,7 +222,7 @@ impl KeepsExactOwnerRecovery for FlowStore {
         use crate::message_projection::ProjectsReading;
         let owner = FlowId(owner.clone());
         let readings = self
-            .delivered_recovery_requests(address)?
+            .delivered_recovery_requests(&recovery, carry)?
             .iter()
             .map(|entry| entry.reading(self))
             .collect::<Vec<_>>();
@@ -240,23 +246,40 @@ impl KeepsExactOwnerRecovery for FlowStore {
 
     fn delivered_recovery_requests(
         &self,
-        address: &Address,
+        recovery: &ExactOwnerRecovery,
+        carry: Option<&AuthenticatedStartupCarry>,
     ) -> Result<Vec<flow_ethos::QueueEntry>, StoreError> {
-        let open = self.open_requests(address)?;
+        use crate::message_projection::ProjectsReading;
+        use signal_flow::DeliveryState;
+        let open = self.open_requests(&recovery.order.address)?;
         for entry in &open {
-            if !self
-                .logical_delivery_snapshot(&entry.delivery_id)?
-                .is_some_and(|snapshot| {
-                    matches!(
-                        snapshot.delivery_state,
-                        signal_flow::DeliveryState::Delivered(_)
-                    )
-                })
-            {
-                return Err(StoreError::StateInvariant);
+            let status = self.logical_delivery_snapshot(&entry.delivery_id)?;
+            match status.map(|snapshot| snapshot.delivery_state) {
+                Some(DeliveryState::Delivered(_)) => {}
+                // The original delivery is still Uncertain and its request
+                // still Open. Only the successor's frozen prompt copies it.
+                Some(DeliveryState::Uncertain)
+                    if carry.is_some_and(|proof| {
+                        proof.proves(recovery, &entry.request_id, &entry.reading(self))
+                    }) => {}
+                _ => return Err(StoreError::StateInvariant),
             }
         }
         Ok(open)
+    }
+
+    fn recovery_needs_carry(&self, address: &Address) -> Result<bool, StoreError> {
+        for entry in self.open_requests(address)? {
+            if self
+                .logical_delivery_snapshot(&entry.delivery_id)?
+                .is_some_and(|snapshot| {
+                    snapshot.delivery_state == signal_flow::DeliveryState::Uncertain
+                })
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 

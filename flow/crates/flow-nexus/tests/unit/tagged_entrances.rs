@@ -2091,7 +2091,7 @@ fn a_wrong_answer_is_unresolved_to_an_ordinary_0_89_peer() {
 #[test]
 fn the_meta_0_139_entrance_differs_only_in_what_0_140_appended() {
     assert_eq!(
-        written_beyond(meta_signal_flow_139::ETHOS, meta_signal_flow::ETHOS),
+        written_beyond(meta_signal_flow_139::ETHOS, meta_signal_flow_140::ETHOS),
         [
             "ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ \
                 ConfigureModel ⟧ ConfiguredThresholds.⟦ ConfigureThreshold ⟧ \
@@ -2117,7 +2117,7 @@ fn the_meta_0_139_entrance_differs_only_in_what_0_140_appended() {
         ]
     );
     assert_eq!(
-        written_beyond(meta_signal_flow::ETHOS, meta_signal_flow_139::ETHOS),
+        written_beyond(meta_signal_flow_140::ETHOS, meta_signal_flow_139::ETHOS),
         [
             "AddressHold ]",
             "ConfigurationSnapshot.{ ConfiguredNexus.ConfigureNexus ConfiguredModels.⟦ \
@@ -2406,6 +2406,109 @@ mod flow_0_96_flow_mcp {
             retained::meta::Reply::UnknownFlow(unbound)
         );
     }
+}
+
+/// The exact meta 0.140 source, ordinary 0.90 and flow-ethos are the texts
+/// Flow 0.97 fingerprinted. The tagged greeting prefixes its own Ethos text.
+#[test]
+fn the_0_140_greetings_are_pinned_to_the_predecessor_sources() {
+    use flow_mcp_signal::retained_0_97::meta::FromFlowId;
+    use meta_signal_flow_140::Input as OldInput;
+
+    assert_eq!(OldInput::contract_digest().0, 8_782_414_174_450_503_267);
+    assert_eq!(FromFlowId::contract_digest().0, -7_105_849_258_149_330_586);
+    assert_ne!(
+        OldInput::contract_digest(),
+        meta_signal_flow::Input::contract_digest()
+    );
+    assert_ne!(
+        FromFlowId::contract_digest(),
+        meta::FromFlowId::contract_digest()
+    );
+}
+
+#[test]
+fn a_direct_0_140_peer_configures_and_removes_and_reads_its_snapshot() {
+    use super::configuring::{ConfiguredStore, permaflow};
+    use meta_signal_flow as current;
+    use meta_signal_flow_140 as old;
+
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let retained = |input| exchange!(&nexus, serve_meta, old::Input, input, old::Output);
+    let call_current =
+        |input| exchange!(&nexus, serve_meta, current::Input, input, current::Output);
+    let old_snapshot = || {
+        let old::Output::Configuration(snapshot) = retained(old::Input::Configuration) else {
+            panic!("expected a 0.140 configuration snapshot");
+        };
+        snapshot
+    };
+    let baseline = old_snapshot();
+
+    // Current meta reads the endpoint override, but it does not alter any
+    // field projected to the old peer.
+    let endpoint = current::CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second);
+    let selected = current::ConfigurationChange::DefaultCodexEndpoint(Some(endpoint.clone()));
+    assert_eq!(
+        call_current(current::Input::Configure(selected.clone())),
+        current::Output::Configured(selected)
+    );
+    let current::Output::Configuration(snapshot) = call_current(current::Input::Configuration)
+    else {
+        panic!("expected a current configuration snapshot");
+    };
+    assert_eq!(snapshot.configured_default_codex_endpoint.0, Some(endpoint));
+    assert_eq!(old_snapshot(), baseline);
+
+    let at = a_permaflow_address_of_no_known_harness();
+    let mut definition = permaflow(at.clone(), Vec::new());
+    definition.faculty = flow_ethos::Faculty {
+        role: flow_ethos::Role::Audit,
+        domain: flow_ethos::Domain::System,
+    };
+    let definition: old::ConfigureMetaflow = restored!(&definition);
+    let configured = old::ConfigurationChange::PermaflowAtAddress(definition.clone());
+    assert_eq!(
+        retained(old::Input::Configure(configured.clone())),
+        old::Output::Configured(configured)
+    );
+    assert!(old_snapshot().configured_metaflows.0.contains(&definition));
+
+    let removed = old::Removal::PermaflowAtAddress(at);
+    assert_eq!(
+        retained(old::Input::Remove(removed.clone())),
+        old::Output::Removed(removed)
+    );
+    assert_eq!(old_snapshot(), baseline);
+}
+
+#[test]
+fn tagged_0_140_answers_only_the_bound_flow() {
+    use flow_0_95_flow_mcp::bound_flow;
+    use flow_mcp_signal::retained_0_97::meta::{FromFlowId, Reply};
+    use meta_signal_flow_140 as old;
+
+    let fixture = NexusFixture::new();
+    let bound = bound_flow(&fixture);
+    let unbound = FlowId(format!("{}ef", bound.0));
+    let faculties = |flow_id| {
+        exchange!(
+            &fixture.nexus,
+            serve_meta,
+            FromFlowId,
+            FromFlowId {
+                flow_id,
+                input: old::Input::Faculties
+            },
+            Reply
+        )
+    };
+    assert!(matches!(
+        faculties(bound),
+        Reply::Answered(old::Output::FacultyDirectory(_))
+    ));
+    assert_eq!(faculties(unbound.clone()), Reply::UnknownFlow(unbound));
 }
 
 /// A greeting through a retained entrance is kept once for each client

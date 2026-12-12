@@ -1162,16 +1162,26 @@ fn exact_recovery_format_and_stock_wire_allow_a_pre_fence_rollback() {
     };
 
     let serving_old = ready(start_with(&old_daemon, &home, &place, &[]));
-    assert_eq!(
-        meta_call(
-            &place,
-            &meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Nexus(
-                configuration(&home)
-            ))
-        ),
-        meta_signal_flow::Output::Configured(meta_signal_flow::ConfigurationChange::Nexus(
-            configuration(&home)
-        )),
+    // Configure through the stock client's codec and greeting. The current
+    // contract's Configuration grew and must not be sent to the old daemon.
+    let change = meta_signal_flow::Input::Configure(meta_signal_flow::ConfigurationChange::Nexus(
+        configuration(&home),
+    ));
+    let configured = Command::new(old.join("bin/flow-meta"))
+        .env_clear()
+        .env("HOME", &home)
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .arg(change.datomize(vec![]).protosize().compact())
+        .output()
+        .unwrap();
+    assert!(
+        configured.status.success()
+            && String::from_utf8_lossy(&configured.stdout)
+                .trim_start()
+                .starts_with("Configured.Nexus"),
+        "stock Configure: stdout {:?}, stderr {:?}",
+        String::from_utf8_lossy(&configured.stdout),
+        String::from_utf8_lossy(&configured.stderr),
     );
     check_stock();
     assert!(serving_old.terminate().success());

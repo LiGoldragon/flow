@@ -14,7 +14,7 @@
 //! sent in as many numbered parts as it takes, one right after another. A
 //! simplified flow keeps its prompt modules in its own system prompt.
 
-use crate::context::{ComposesFlowContext, ContextComposer, VerifiedContext, VerifiesContext};
+use crate::context::{ContextComposer, VerifiedContext};
 pub use crate::generated::starter::{
     AssemblesComposedLaunch, CarriesFlowId, ComposesLaunch, ComposesVerifiedContext,
     ContextRequest, FitsOneMessage, HarnessedProfile, JoinsContextAndBrief, LeanStart,
@@ -724,8 +724,7 @@ impl ComposesVerifiedContext for LaunchComposer {
             prompt_modules: signal_flow::PromptModules(prompt_modules),
             remembered_flows: input.remembered_flows(),
         };
-        let composition = self.context.compose_flow_context(&request)?;
-        let verified = VerifiedContext::verified(&request, composition)?;
+        let verified = self.context.0.verified(&request)?;
         if verified.address() != profile.address {
             return Err(ContextRefusal::MetaflowMismatch.into());
         }

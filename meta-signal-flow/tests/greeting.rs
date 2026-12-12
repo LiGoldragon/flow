@@ -180,12 +180,12 @@ fn a_meta_0_137_1_peer_is_refused_with_this_digest() {
 /// A peer built on meta-signal-flow 0.139.0, before Readdress, Readdressed,
 /// ReaddressRefused and the task reminder text, greets with the digest of its
 /// own Ethos text, the ordinary 0.89 text it nests and the flow-ethos text,
-/// and is refused with 0.140's, before any of its inputs is read. The Nexus
+/// and is refused by the current contract, before any of its inputs is read. The Nexus
 /// reads it at its own retained entrance.
 #[test]
 fn a_meta_0_139_peer_is_refused_with_this_digest() {
     let older = include_str!("fixtures/meta-signal-flow-0.139.ethos");
-    let ordinary = include_str!("../../signal-flow/tests/fixtures/signal-flow-0.89.ethos");
+    let ordinary = include_str!("fixtures/signal-flow-0.89.ethos");
     assert_ne!(older, CONTRACT);
     let former = Handshake::of_source(&format!("{older}\n{ordinary}\n{}", flow_ethos::ETHOS));
     assert_ne!(former, Input::greeting());

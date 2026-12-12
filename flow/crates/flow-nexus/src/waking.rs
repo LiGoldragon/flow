@@ -277,9 +277,13 @@ pub(crate) struct ManualControl<'a> {
 /// The effects of every Address, held so that none begins or ends.
 pub(crate) struct HeldEffects<'a>(std::sync::MutexGuard<'a, HashMap<Address, usize>>);
 
-impl HeldEffects<'_> {
+pub(crate) trait ReadsHeldEffects {
     /// Whether an effect is under way at `address`.
-    pub(crate) fn at(&self, address: &Address) -> bool {
+    fn at(&self, address: &Address) -> bool;
+}
+
+impl ReadsHeldEffects for HeldEffects<'_> {
+    fn at(&self, address: &Address) -> bool {
         self.0.contains_key(address)
     }
 }

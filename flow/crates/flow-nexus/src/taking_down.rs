@@ -576,6 +576,16 @@ impl ControlsDownAddresses for RunningNexus {
                 Ok(process) => process,
                 Err(reason) => return rejected(reason),
             };
+            let carry = if let Some(recovery) = &captured {
+                use crate::startup_carry::ObservesRecoveryCarry;
+                match self.store.recovery_needs_carry(address) {
+                    Ok(true) => self.recovery_carry(recovery),
+                    Ok(false) => None,
+                    Err(_) => return rejected(TakeDownRejection::PersistenceRefused),
+                }
+            } else {
+                None
+            };
             turn = self
                 .dispatch_gate
                 .lock()
@@ -597,9 +607,12 @@ impl ControlsDownAddresses for RunningNexus {
             };
             let crystals = sections.rendered_crystals();
             let began = match (captured, process) {
-                (Some(recovery), Some(process)) => self
-                    .store
-                    .begin_exact_owner_recovery(recovery, process, crystals),
+                (Some(recovery), Some(process)) => self.store.begin_exact_owner_recovery(
+                    recovery,
+                    process,
+                    crystals,
+                    carry.as_ref(),
+                ),
                 (Some(_), None) => return rejected(TakeDownRejection::CustodyUnresolved),
                 (None, process) => self.store.begin_take_down(
                     address,

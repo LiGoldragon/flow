@@ -65,11 +65,11 @@ impl ReadsMeta139Input for old::Input {
                     Configuration, ReadSendOutcomes, ObserveLegacyArchive, ObserveConfiguration, Hold,
                     Resume, SocketLinkConfiguration, Faculties, Harnesses, PermaflowDefinitions,
                 ];
-                typed: [Configure];
+                typed: [Configure, Remove];
                 payload: [
                     InspectModelEffort, ConsumeReset, RegisterFlow, MetaBindExisting, Restart,
                     TypeMessage, Vet, Command, ResolvePeer, ReadEvents, ReadQueueDeliveries, Debug,
-                    ResolveQueueDelivery, Inspect, DebugDelivery, Rebind, Withdraw, Remove,
+                    ResolveQueueDelivery, Inspect, DebugDelivery, Rebind, Withdraw,
                     SetState, CrystallizeNow, Renew, Close, DeliverAtAddress, Unlock, Forget,
                     HoldPermaflow, ReleasePermaflow, AbandonQueueDelivery, ReleaseParkedLaunches,
                     ForceAssign, ConfigureSocketLink, Register, ExportDatabase, Deliver,
@@ -109,13 +109,13 @@ impl ProjectsMeta139Output for current::Output {
                     InspectRejected,
                 ];
                 typed: [
-                    Configuration, Configured, SendOutcomesRead, DeliveryDebugged, OrdinaryRefused,
+                    Configuration, Configured, Removed, SendOutcomesRead, DeliveryDebugged, OrdinaryRefused,
                 ];
                 payload: [
                     ModelEffortInspected, ResetConsumed, FlowRegistered, BoundExisting, Restarted,
                     MessageTyped, Commanded, PeerResolved, EventsRead, QueueDeliveriesRead,
                     LegacyArchiveObserved, Debugged, QueueDeliveryResolved, Inspected, Rebound,
-                    Removed, StateSet, Asked, Renewed, Closed, DeliveredAtAddress, Unlocked,
+                    StateSet, Asked, Renewed, Closed, DeliveredAtAddress, Unlocked,
                     Forgotten, PermaflowHeld, PermaflowReleased, QueueDeliveryAbandoned,
                     ParkedLaunchesReleased, ForceAssigned, SocketLinkConfigured,
                     SocketLinkConfiguration, Registered, DatabaseExported, ConfigureRefused,
@@ -152,7 +152,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         ReadinessLines
     ];
     old_only: [];
-    cur_only: [TaskReminderText];
+    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint];
 });
 // The snapshot without its last field, `TaskReminderText`, which a 0.139 peer
 // does not read.
@@ -186,4 +186,12 @@ project_crossing!(outputs; enum old::VisibleOrdinarySendOutcome => current::Visi
 project_crossing!(outputs; struct old::VisibleSendOutcomeRecord => current::VisibleSendOutcomeRecord {
     typed: [visible_ordinary_send_outcome];
     crossed: [process_option, sent_by, address_option, request_digest];
+});
+
+project_crossing!(both; enum old::Removal => current::Removal {
+    unit: [];
+    typed: [];
+    crossed: [Permaflow, PermaflowAtAddress, HarnessProfile, Refresh, ContextWarning, Harness];
+    old_only: [];
+    cur_only: [CodexEndpoint];
 });

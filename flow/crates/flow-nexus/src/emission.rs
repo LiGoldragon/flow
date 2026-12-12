@@ -731,7 +731,7 @@ impl AddressesHerdrSession for HerdrCommand {
 }
 
 /// The largest Curriculum answer frame read: generous for two texts.
-const CURRICULUM_ANSWER_FRAME_LIMIT: usize = 64 * 1024 * 1024;
+pub(crate) const CURRICULUM_ANSWER_FRAME_LIMIT: usize = 64 * 1024 * 1024;
 
 /// One query to the Curriculum Nexus: one big-endian u32 length-prefixed
 /// rkyv `Query` frame out on a fresh connection, one `Outcome` frame back.

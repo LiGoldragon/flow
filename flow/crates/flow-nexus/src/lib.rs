@@ -17,7 +17,7 @@ use crate::store::send_outcome::RecordsSendOutcomes;
 // `flow_nexus::LaunchedRecord`.
 extern crate self as flow_nexus;
 use crate::claude::ProjectsClaudeReadiness;
-use crate::codex::SelectsCodexEndpoint;
+use crate::codex::{BuildsCodexEndpoints, SelectsCodexEndpoint};
 // Curriculum's wire, named as the starter's Ethos names it.
 pub use crate::generated::memory::{
     LaunchOutcome, PendingHandover, PendingReap, Replacement, SeatBirth, SupersededHandover,
@@ -109,6 +109,7 @@ pub mod request_waking;
 pub mod rest_watching;
 mod retained_meta_138;
 mod retained_meta_139;
+mod retained_meta_140;
 mod retained_meta_types;
 mod retained_ordinary;
 mod retained_signal_types;
@@ -117,6 +118,7 @@ pub mod seat_routes;
 pub mod send_tool;
 pub mod sending;
 mod socket_link;
+mod startup_carry;
 pub mod store;
 pub mod store_backup;
 pub mod store_check;
@@ -138,7 +140,6 @@ use binding::{ChecksFlowContainer, ChecksProcessIdentity, VerifiesAdoptedSeat};
 use caller::{IdentifiesPeer, LocatesCallerPane, RecordsOriginOfProcess, ResolvesCaller};
 use codex::{CodexEndpoints, ConsumesResetCredit};
 use composition::{LaunchComposer, OpensLaunchComposer};
-use context::{CurriculumComposer, OpensCurriculumComposer};
 use delivery::{DeliversMessages, lease::LeasesPanes};
 use handover_observation::{
     ObservesHandoverRetirement, ReadsRetirementSubscription, RetirementSubscription,
@@ -1668,23 +1669,20 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         &self,
         reset_request: &meta_signal_flow::ResetRequest,
     ) -> Result<meta_signal_flow::ResetOutcome, meta_signal_flow::Output> {
-        let nexus = self.nexus;
-        nexus
-            .codex_endpoints
-            .current()
-            .next
-            .model_names
-            .first()
-            .ok_or(())
-            .map(|model| {
-                // The reset is redeemed on the second server, as before the
-                // switch (direction zfta: a reset is to name its own server).
-                let endpoints = nexus.codex_endpoints.current();
-                endpoints.adapter_of(
-                    endpoints.endpoint_at(&flow_ethos::CodexServer::Second),
-                    model,
-                )
+        let endpoints = self.nexus.codex_endpoints.current();
+        // This operation's existing destination is Second; adding a
+        // named endpoint does not authorize it to consume reset credit.
+        endpoints
+            .endpoint_at(&meta_signal_flow::CodexEndpointKey::Legacy(
+                flow_ethos::CodexServer::Second,
+            ))
+            .and_then(|endpoint| {
+                endpoint
+                    .model_names
+                    .first()
+                    .map(|model| endpoints.adapter_of(endpoint, model))
             })
+            .ok_or(())
             .and_then(|adapter| adapter.consume_reset_credit(reset_request).map_err(|_| ()))
             .map_err(|()| {
                 meta_signal_flow::Output::ResetRejected(
@@ -3109,11 +3107,14 @@ struct ConfiguredRunner {
 impl From<&meta_signal_flow::ConfigurationSnapshot> for ConfiguredRunner {
     fn from(snapshot: &meta_signal_flow::ConfigurationSnapshot) -> Self {
         use herdr::DeclaresHerdr;
-        let runtime = store::RuntimeConfiguration::from(&snapshot.configured_nexus.0);
-        let codex_endpoints = CodexEndpoints::from(&runtime);
+        let source_root = PathBuf::from(&snapshot.configured_nexus.0.source_root.0);
+        let codex_endpoints = CodexEndpoints::from_records(
+            snapshot.configured_codex_endpoints.0.clone(),
+            source_root.clone(),
+        );
         Self {
             codex_endpoints,
-            source_root: PathBuf::from(&runtime.source_root.0),
+            source_root,
             curriculum_nexus_path: snapshot.configured_nexus.0.curriculum_nexus_path.clone().0,
             herdr_target: herdr::NamedHerdr::from_nexus(&snapshot.configured_nexus.0)
                 .map_or(herdr::HerdrTarget::Unconfigured, herdr::HerdrTarget::Named),
@@ -3136,19 +3137,8 @@ trait StartsUnconfigured {
 
 impl StartsUnconfigured for ConfiguredRunner {
     fn unconfigured() -> Self {
-        let none = || flow_ethos::CodexEndpoint {
-            client_path: flow_ethos::ClientPath(String::new()),
-            home: flow_ethos::Home(String::new()),
-            control_socket_path: flow_ethos::ControlSocketPath(String::new()),
-            model_name_vector: Vec::new(),
-        };
-        let runtime = store::RuntimeConfiguration {
-            source_root: flow_ethos::SourceRoot(String::new()),
-            stable_codex: store::StableCodex(none()),
-            next_codex: store::NextCodex(none()),
-        };
         Self {
-            codex_endpoints: CodexEndpoints::from(&runtime),
+            codex_endpoints: CodexEndpoints::from_records(Vec::new(), PathBuf::new()),
             source_root: PathBuf::new(),
             curriculum_nexus_path: String::new(),
             herdr_target: herdr::HerdrTarget::Unconfigured,
@@ -3171,12 +3161,11 @@ impl ComposesFromConfiguration for ConfiguredRunner {
         store: Arc<FlowStore>,
         exchange_wait: Arc<Live<generated::emission::Milliseconds>>,
     ) -> LaunchComposer {
-        use context::WaitsOnCurriculum as _;
-        let handover_source = Arc::new(MemoryHandoverSource(store));
+        use context::pair::OpensPairedCurriculum as _;
+        let handover_source = Arc::new(MemoryHandoverSource(store.clone()));
         LaunchComposer::with_presentation_prompt(
             context::ContextComposer(std::sync::Arc::new(
-                CurriculumComposer::at(&self.curriculum_nexus_path)
-                    .with_exchange_wait(exchange_wait),
+                context::pair::PairedCurriculum::at(&self.curriculum_nexus_path, store, exchange_wait),
             )),
             self.presentation_prompt_option.clone(),
             handover_source.clone(),
@@ -3210,10 +3199,7 @@ impl AppliesConfiguration for RunningNexus {
         let configured = ConfiguredRunner::from(&now);
         let launching_changed = before.is_none_or(|before| {
             before.configured_nexus.0.source_root != now.configured_nexus.0.source_root
-                || before.configured_nexus.0.first_codex_endpoint
-                    != now.configured_nexus.0.first_codex_endpoint
-                || before.configured_nexus.0.second_codex_endpoint
-                    != now.configured_nexus.0.second_codex_endpoint
+                || before.configured_codex_endpoints != now.configured_codex_endpoints
                 || before.configured_harness_hook != now.configured_harness_hook
         });
         let composing_changed = before.is_none_or(|before| {
@@ -3584,7 +3570,7 @@ impl ServesConnection for Connection {
     }
 
     fn serve_meta(mut self, nexus: &RunningNexus) -> Result<(), String> {
-        use crate::tagged_entrance::ServesTaggedFlow096;
+        use crate::tagged_entrance::{ServesTaggedFlow096, ServesTaggedMeta140};
         let alternatives = [
             SignalEntrance::Tagged
                 .offer::<flow_mcp_signal::meta::FromFlowId>(Self::serve_tagged_meta),
@@ -3607,6 +3593,18 @@ impl ServesConnection for Connection {
             SignalEntrance::TaggedMeta139
                 .offer::<flow_mcp_signal::retained_0_96::meta::FromFlowId>(
                     Self::serve_tagged_meta_139,
+                ),
+            SignalEntrance::Meta140.offer::<::meta_signal_flow_140::Input>(
+                |mut connection, nexus| {
+                    use crate::retained_meta_140::ReadsMeta140Request;
+                    use connection_adapter::AdaptsDecodedConnection;
+                    let input = connection.peer.read_frame()?.read_meta_140_request()?;
+                    connection.serve_decoded_meta(nexus, input, None)
+                },
+            ),
+            SignalEntrance::TaggedMeta140
+                .offer::<flow_mcp_signal::retained_0_97::meta::FromFlowId>(
+                    Self::serve_tagged_meta_140,
                 ),
         ];
         match self.greet::<meta_signal_flow::Input>(nexus, &alternatives) {
@@ -6341,24 +6339,32 @@ printf 'cccccc\n'
             .expect("fixture flow claim");
             let snapshot_program = directory.path().join("herdr-fixture");
             let codex_endpoints = CodexEndpoints {
-                stable: CodexEndpoint {
-                    client_path: PathBuf::from("/fixture/codex"),
-                    home: directory.path().join("codex-home"),
-                    socket: "unused".into(),
-                    transcript_root: directory.path().join("native-transcripts/codex"),
-                    model_names: BTreeSet::from([
-                        "unused".into(),
-                        "fixture-model".into(),
-                        "gpt-sol".into(),
-                    ]),
-                },
-                next: CodexEndpoint {
-                    client_path: PathBuf::from("/fixture/codex-next"),
-                    home: directory.path().join("codex-next-home"),
-                    socket: "unused-next".into(),
-                    transcript_root: directory.path().join("native-transcripts/codex-next"),
-                    model_names: BTreeSet::from(["gpt-6-sol".into(), "gpt-6-luna".into()]),
-                },
+                records: vec![
+                    (
+                        meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::First),
+                        CodexEndpoint {
+                            client_path: PathBuf::from("/fixture/codex"),
+                            home: directory.path().join("codex-home"),
+                            socket: "unused".into(),
+                            transcript_root: directory.path().join("native-transcripts/codex"),
+                            model_names: BTreeSet::from([
+                                "unused".into(),
+                                "fixture-model".into(),
+                                "gpt-sol".into(),
+                            ]),
+                        },
+                    ),
+                    (
+                        meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second),
+                        CodexEndpoint {
+                            client_path: PathBuf::from("/fixture/codex-next"),
+                            home: directory.path().join("codex-next-home"),
+                            socket: "unused-next".into(),
+                            transcript_root: directory.path().join("native-transcripts/codex-next"),
+                            model_names: BTreeSet::from(["gpt-6-sol".into(), "gpt-6-luna".into()]),
+                        },
+                    ),
+                ],
                 timeout: Duration::from_secs(1),
                 workspace_root: directory.path().to_path_buf(),
                 nonces: std::sync::Arc::new(crate::codex::SampleNonce),
@@ -12286,7 +12292,7 @@ printf 'cccccc\n'
             RunningNexus::open(&place).expect("production configured opener accepts the copy");
         let endpoints = nexus.codex_endpoints.edit();
         endpoints.workspace_root = root.to_path_buf();
-        for endpoint in [&mut endpoints.stable, &mut endpoints.next] {
+        for (_, endpoint) in &mut endpoints.records {
             endpoint.client_path = root.join("absent-codex");
             endpoint.home = root.join("absent-home");
             endpoint.socket = root.join("absent.sock").to_str().unwrap().into();

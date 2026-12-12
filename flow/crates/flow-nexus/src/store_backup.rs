@@ -58,8 +58,12 @@ pub struct StoreBackup {
     declaration: PathBuf,
 }
 
-impl StoreBackup {
-    pub fn new(store: PathBuf, directory: Option<PathBuf>, declaration: PathBuf) -> Self {
+pub trait BuildsStoreBackup: Sized {
+    fn new(store: PathBuf, directory: Option<PathBuf>, declaration: PathBuf) -> Self;
+}
+
+impl BuildsStoreBackup for StoreBackup {
+    fn new(store: PathBuf, directory: Option<PathBuf>, declaration: PathBuf) -> Self {
         Self {
             store,
             directory,
@@ -114,7 +118,15 @@ impl ComparesFiles for Path {
     }
 }
 
-impl StoreBackup {
+trait CopiesStoreBackup {
+    fn back_up_for(&self, running: &NexusVersion) -> Result<(), StoreBackupRefusal>;
+
+    /// The store's bytes into a file that did not exist, synced. A copy that
+    /// fails once the file exists is removed: it is this step's own.
+    fn copy_without_overwriting(&self, backup: &Path) -> std::io::Result<()>;
+}
+
+impl CopiesStoreBackup for StoreBackup {
     fn back_up_for(&self, running: &NexusVersion) -> Result<(), StoreBackupRefusal> {
         let Some(stamped) = FlowStore::stamped_writer(&self.store)? else {
             return Ok(());
@@ -187,8 +199,6 @@ impl StoreBackup {
         Ok(())
     }
 
-    /// The store's bytes into a file that did not exist, synced. A copy that
-    /// fails once the file exists is removed: it is this step's own.
     fn copy_without_overwriting(&self, backup: &Path) -> std::io::Result<()> {
         let mut source = std::fs::File::open(&self.store)?;
         let mut target = std::fs::OpenOptions::new()
@@ -214,7 +224,9 @@ impl BacksUpStore for StoreBackup {
 
 #[cfg(test)]
 mod tests {
-    use super::{BacksUpStore, NamesNexusVersion, StoreBackup, StoreBackupRefusal};
+    use super::{
+        BacksUpStore, BuildsStoreBackup, NamesNexusVersion, StoreBackup, StoreBackupRefusal,
+    };
     use crate::generated::memory::FlowStoreState;
     use crate::generated::memory::{Major, NexusVersion, Revision, Subversion};
     use crate::store::writer_version::{ReadsStampedWriter, StampsWriterForTest, VersionsState};

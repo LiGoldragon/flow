@@ -9,6 +9,7 @@ use crate::ordinary_088::{ProjectsOutput088, ReadsInput088};
 use crate::ordinary_089::{ProjectsOutput089, ReadsInput089};
 use crate::retained_meta_138::EncodesMeta138Reply;
 use crate::retained_meta_139::{EncodesMeta139Reply, ProjectsMeta139Output, ReadsMeta139Input};
+use crate::retained_meta_140::{EncodesMeta140Reply, ProjectsMeta140Output, ReadsMeta140Input};
 use crate::retained_ordinary::{ProjectsToCurrent, ProjectsToOld, WordsProjectionFailure};
 use crate::store::caller_only::RecognizesCallerOnly;
 use crate::store::metaflow::BoundCaller;
@@ -39,12 +40,18 @@ pub(super) enum SignalEntrance {
     TaggedOrdinary089,
     /// The tagged request Flow 0.96's flow-mcp wrote for the meta Signal.
     TaggedMeta139,
+    Meta140,
+    TaggedMeta140,
 }
 
-impl SignalEntrance {
+trait RecognizesRetainedEntrance {
     /// An entrance kept for a client of an earlier contract: every one but
     /// the current contract's, direct or tagged.
-    pub(super) fn retained(&self) -> bool {
+    fn retained(&self) -> bool;
+}
+
+impl RecognizesRetainedEntrance for SignalEntrance {
+    fn retained(&self) -> bool {
         !matches!(self, Self::Direct | Self::Tagged)
     }
 }
@@ -181,9 +188,11 @@ impl CarriesEntranceReplies for SignalEntrance {
     ) -> Result<(), String> {
         match self {
             Self::Direct => peer.write_response(output),
-            Self::Meta138 | Self::Meta139 | Self::TaggedMeta139 => {
-                Err("ordinary output on a meta connection".into())
-            }
+            Self::Meta138
+            | Self::Meta139
+            | Self::TaggedMeta139
+            | Self::Meta140
+            | Self::TaggedMeta140 => Err("ordinary output on a meta connection".into()),
             Self::Tagged => peer.write_archive(&ordinary::Reply::Answered(output.clone())),
             Self::Ordinary079 | Self::TaggedOrdinary079 => match output.output_079() {
                 Ok(output) => self.write_079(peer, output),
@@ -213,6 +222,10 @@ impl CarriesEntranceReplies for SignalEntrance {
             Self::Direct => peer.write_meta_response(output),
             Self::Meta138 => peer.write_frame(&output.meta_138_reply()?),
             Self::Meta139 => peer.write_frame(&output.meta_139_reply()?),
+            Self::Meta140 => peer.write_frame(&output.meta_140_reply()?),
+            Self::TaggedMeta140 => peer.write_archive(
+                &flow_mcp_signal::retained_0_97::meta::Reply::Answered(output.meta_140_output()?),
+            ),
             Self::TaggedMeta139 => peer.write_archive(
                 &flow_mcp_signal::retained_0_96::meta::Reply::Answered(output.meta_139_output()?),
             ),
@@ -250,7 +263,9 @@ impl CarriesEntranceReplies for SignalEntrance {
             | Self::Ordinary089
             | Self::TaggedOrdinary089
             | Self::Meta139
-            | Self::TaggedMeta139 => Err("an old answer on a contract that has none".into()),
+            | Self::TaggedMeta139
+            | Self::Meta140
+            | Self::TaggedMeta140 => Err("an old answer on a contract that has none".into()),
             Self::Ordinary079 | Self::TaggedOrdinary079 => {
                 match ProjectsToOld::<signal_flow_079::VisibleNativeInput>::to_old(input) {
                     Ok(visible) => self.write_079(peer, signal_flow_079::Output::Answered(visible)),
@@ -711,6 +726,42 @@ impl ServesTaggedFlow096 for Connection {
     /// Input.
     fn serve_tagged_meta_139(mut self, nexus: &RunningNexus) -> Result<(), String> {
         use flow_mcp_signal::retained_0_96::meta::{FromFlowId, Reply};
+        let FromFlowId { flow_id, input } =
+            rkyv::from_bytes::<FromFlowId, Error>(&self.peer.read_frame()?)
+                .map_err(|error| error.to_string())?;
+        match nexus
+            .store
+            .visitor_registration(&flow_id.0)
+            .and_then(|visitor| {
+                if visitor.is_some() {
+                    Ok(None)
+                } else {
+                    nexus.store.caller_binding(&flow_id)
+                }
+            }) {
+            Ok(Some(origin)) => {
+                self.serve_decoded_meta(nexus, input.current_input()?, Some(origin))
+            }
+            Ok(None) => self.peer.write_archive(&Reply::UnknownFlow(flow_id)),
+            Err(error) => self.entrance.meta_reply(
+                &mut self.peer,
+                &meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                    meta_signal_flow::StoreFailure(error.to_string()),
+                )),
+            ),
+        }
+    }
+}
+
+pub(super) trait ServesTaggedMeta140 {
+    fn serve_tagged_meta_140(self, nexus: &RunningNexus) -> Result<(), String>;
+}
+
+impl ServesTaggedMeta140 for Connection {
+    /// The meta request Flow 0.97's flow-mcp wrote: the FlowId and a 0.140
+    /// Input.
+    fn serve_tagged_meta_140(mut self, nexus: &RunningNexus) -> Result<(), String> {
+        use flow_mcp_signal::retained_0_97::meta::{FromFlowId, Reply};
         let FromFlowId { flow_id, input } =
             rkyv::from_bytes::<FromFlowId, Error>(&self.peer.read_frame()?)
                 .map_err(|error| error.to_string())?;

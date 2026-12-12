@@ -23,6 +23,9 @@
 //! launch's Address, and the composed launch keeps it with the identities
 //! asked for it.
 
+#[path = "curriculum_pair.rs"]
+pub(crate) mod pair;
+
 use crate::generated::emission::{CurriculumExchange, Emittable};
 pub use crate::generated::starter::{
     ComposesFlowContext, ContextRequest, ContextRequesting, CutsRenderedText,
@@ -49,23 +52,6 @@ pub struct CurriculumComposer {
         std::sync::Arc<crate::live::Live<crate::generated::emission::Milliseconds>>,
 }
 
-/// The wait a Curriculum composer's exchanges are held to.
-pub(crate) trait WaitsOnCurriculum: Sized {
-    fn with_exchange_wait(
-        self,
-        exchange_wait: std::sync::Arc<crate::live::Live<crate::generated::emission::Milliseconds>>,
-    ) -> Self;
-}
-
-impl WaitsOnCurriculum for CurriculumComposer {
-    fn with_exchange_wait(
-        mut self,
-        exchange_wait: std::sync::Arc<crate::live::Live<crate::generated::emission::Milliseconds>>,
-    ) -> Self {
-        self.exchange_wait = exchange_wait;
-        self
-    }
-}
 /// The opening line of a rendered context text.
 pub const CONTEXT_OPENING: &str = "These are your skills, given here; do not reload them.";
 
@@ -91,9 +77,19 @@ impl OpensCurriculumComposer for CurriculumComposer {
 /// answers whether it holds one module, which a module added to a
 /// permaflow is asked before it is written.
 pub trait ComposesContext: ResolvesModule + std::fmt::Debug + Send + Sync {
+    #[cfg(test)]
     fn compose(&self, request: &ContextRequest) -> Result<StartupComposition, ContextRefusal>;
+
+    #[cfg(not(test))]
+    fn verified(&self, request: &ContextRequest) -> Result<VerifiedContext, ContextRefusal>;
+
+    #[cfg(test)]
+    fn verified(&self, request: &ContextRequest) -> Result<VerifiedContext, ContextRefusal> {
+        VerifiedContext::verified(request, self.compose(request)?)
+    }
 }
 
+#[cfg(test)]
 impl<T: ComposesFlowContext + ResolvesModule + std::fmt::Debug + Send + Sync> ComposesContext
     for T
 {
@@ -153,6 +149,7 @@ impl ParsesCurriculumIdentity for str {
             "raw" => ModuleKind::Raw,
             "notion" => ModuleKind::Notion,
             "state" => ModuleKind::State,
+            "rationale" => ModuleKind::Rationale,
             _ => return None,
         };
         if subject.is_empty()
@@ -207,6 +204,7 @@ impl RendersCurriculumIdentity for signal_curriculum_nexus::ModuleIdentity {
             ModuleKind::Raw => "raw",
             ModuleKind::Notion => "notion",
             ModuleKind::State => "state",
+            ModuleKind::Rationale => "rationale",
         };
         let version = match &self.versions {
             Versions::Single(version) => version.0.to_string(),
@@ -286,6 +284,7 @@ impl ResolvesModule for CurriculumComposer {
 #[derive(Debug, Clone)]
 pub struct ContextComposer(pub std::sync::Arc<dyn ComposesContext>);
 
+#[cfg(test)]
 impl ComposesFlowContext for ContextComposer {
     fn compose_flow_context<N: ContextRequesting>(
         &self,
@@ -913,6 +912,31 @@ mod tests {
                 super::ModuleStanding::Unknown
             );
         }
+    }
+
+    #[test]
+    fn rationale_is_sent_as_a_user_module_and_verified_on_return() {
+        use signal_curriculum_nexus::{ModuleKind, Version, Versions};
+
+        let id = "rationale:single-minded-thread:0";
+        let mut selected = request();
+        selected.system_modules.0.clear();
+        selected.prompt_modules.0 = vec![signal_flow::ModuleIdentity(id.into())];
+        let wire = selected.startup_selection().unwrap();
+        assert!(wire.system_modules.0.is_empty());
+        let [rationale] = wire.user_modules.0.as_slice() else {
+            panic!("the single requested rationale");
+        };
+        assert_eq!(rationale.module_kind, ModuleKind::Rationale);
+        assert_eq!(rationale.module_subject.0, "single-minded-thread");
+        assert_eq!(rationale.versions, Versions::Single(Version(0)));
+        assert_eq!(rationale.identity_text(), id);
+
+        let composer = FixtureComposer::from(&[(id, "A rationale body.")][..]);
+        let composition = composer.compose_flow_context(&selected).unwrap();
+        let verified = VerifiedContext::verified(&selected, composition).unwrap();
+        assert!(verified.system_text().is_empty());
+        assert!(verified.user_segments()[0].contains(id));
     }
 
     #[test]

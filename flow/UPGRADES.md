@@ -1,3 +1,53 @@
+# Flow 0.102.2: paired semver context composition
+
+Flow greets Curriculum by Signal 0.15.2 and composes startup from the original
+selectors. A bare major selects that major; two components select a prefix;
+three name one concrete module. Flow verifies the returned part digests,
+ordered provenance and selector-to-part mapping. Curriculum receives the
+current directory Faculty; unnamed addresses cannot compose context. No Flow
+ordinary or meta wire change, and no Matrix format change in this revision.
+Curriculum 0.4.5 and this release must switch together.
+
+# Flow 0.102.1: Rationale reaches Curriculum
+
+Flow parses and renders the `rationale` kind on the stock integer wire. A
+Rationale in the metaflow's prompt modules reaches Curriculum in UserModules,
+and returned provenance is verified with the same identity. This uses
+signal-curriculum-nexus 0.3.7 with Curriculum 0.3.33 on the same framed
+socket. No Flow wire or Matrix format change.
+
+# Flow 0.102.0: arbitrary Codex app-servers with the incumbent's work intact
+
+The endpoint/configuration change of 1saj is carried onto the exact-owner
+recovery line, not onto the incompatible 0.98 Matrix. Configure declares an
+endpoint by key, then a default or a faculty's choice independently. Existing
+First/Second declarations and choices project as Legacy keys. A fresh
+launch pins the exact chosen client path, home and control socket, as 0.97
+already did. Removing or replacing those declarations does not move an
+existing thread to a different server.
+No endpoint names, model names, homes, or socket paths are added to code.
+
+The Matrix opens the 0.97 and 0.101 predecessor formats with their row
+identities intact and adds separate endpoint settings and pin families.
+Old pins are read in place. The 0.97 line's queues, open bindings, historical
+delivery statuses, and faculty backing Addresses retain their schemas.
+Do not open a migrated copy with the old writer or use an old snapshot
+after a native effect or unreconciled admission.
+
+Current meta-signal-flow 0.148.0 adds endpoint edits and readback. Meta
+0.140 direct and flow-mcp-signal 0.6 tagged meta keep their exact
+greetings and supported replies. Ordinary 0.90 and its tagged contract
+do not change; previously retained entrances remain.
+
+Exact-owner recovery may freeze a historically Uncertain answerable
+request only when it is still Open under the original delivery binding
+and the incumbent's independent Codex startup receipt authenticates that
+same carried reading once, under the same native session and predecessor.
+This is a copy into the successor's frozen startup, not a delivery receipt,
+a new admission, or an instruction to replay the failed native turn.
+Herdr pane and process exit still need positive loaded absence on the exact
+Codex server before the ordinary Start can be used.
+
 # Flow 0.97.1: the refusal of an invalid Flow Input names the form expected
 
 0oxe item 6. When a flow CLI request reads in no form (the current one, the

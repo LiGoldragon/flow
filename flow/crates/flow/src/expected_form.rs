@@ -78,7 +78,14 @@ impl Children for Protos {
     }
 }
 
-impl Group<'_> {
+trait ShapesDeclaration {
+    fn text(&self) -> String;
+    /// The shape of what is written here, as a position or a reference.
+    fn shape(&self) -> Shape;
+    fn variant(&self) -> Variant;
+}
+
+impl ShapesDeclaration for Group<'_> {
     fn text(&self) -> String {
         let mut text = self.node.textualize();
         for angled in &self.angled {
@@ -87,7 +94,6 @@ impl Group<'_> {
         text
     }
 
-    /// The shape of what is written here, as a position or a reference.
     fn shape(&self) -> Shape {
         let form = match self.node {
             Protos::Bare { text, .. } => Form::Named(
@@ -167,9 +173,22 @@ pub struct Declarations {
     table: HashMap<String, Shape>,
 }
 
-impl Declarations {
+pub trait ReadsFlowDeclarations: Sized {
     /// The declarations of signal-flow and the library it imports from.
-    pub fn of_flow() -> Option<Self> {
+    fn of_flow() -> Option<Self>;
+    /// The declaration of the type expected at the place the error names, the
+    /// deepest one the walk reached where a step does not resolve.
+    fn expected(&self, text: &str, error: &Error) -> Option<String>;
+}
+
+trait WalksFlowDeclarations {
+    /// The sections of a file, after its head, read as the children of one brace.
+    fn sections(source: &str) -> Option<Vec<Protos>>;
+    fn reach(&self, shape: &Shape, node: &Protos, path: &[Integer], deepest: &str) -> String;
+}
+
+impl ReadsFlowDeclarations for Declarations {
+    fn of_flow() -> Option<Self> {
         let signal = Self::sections(signal_flow::ETHOS)?;
         let library = Self::sections(flow_ethos::ETHOS)?;
         let (inputs, types) = (signal.get(2)?, signal.get(4)?);
@@ -198,18 +217,7 @@ impl Declarations {
         Some(Self { input, table })
     }
 
-    /// The sections of a file, after its head, read as the children of one brace.
-    fn sections(source: &str) -> Option<Vec<Protos>> {
-        let mut budget = ReaderBudget::try_from(1_048_576).ok()?;
-        let whole = format!("{{ {source}\n}}")
-            .protosize_with(&mut budget)
-            .ok()?;
-        Some(whole.children().to_vec())
-    }
-
-    /// The declaration of the type expected at the place the error names, the
-    /// deepest one the walk reached where a step does not resolve.
-    pub fn expected(&self, text: &str, error: &Error) -> Option<String> {
+    fn expected(&self, text: &str, error: &Error) -> Option<String> {
         if error.layer == ErrorLayer::Protos {
             return None;
         }
@@ -221,6 +229,16 @@ impl Declarations {
                 .trim()
                 .to_owned(),
         )
+    }
+}
+
+impl WalksFlowDeclarations for Declarations {
+    fn sections(source: &str) -> Option<Vec<Protos>> {
+        let mut budget = ReaderBudget::try_from(1_048_576).ok()?;
+        let whole = format!("{{ {source}\n}}")
+            .protosize_with(&mut budget)
+            .ok()?;
+        Some(whole.children().to_vec())
     }
 
     fn reach(&self, shape: &Shape, node: &Protos, path: &[Integer], deepest: &str) -> String {

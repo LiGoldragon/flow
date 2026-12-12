@@ -5,7 +5,7 @@ use flow_nexus::place::{
 };
 use flow_nexus::placed_socket::{PlacedSocket, PlacesSocket};
 use flow_nexus::store::recipient_retries::RetriesRecipients;
-use flow_nexus::store_backup::{BacksUpStore, StoreBackup, StoreBackupRefusal};
+use flow_nexus::store_backup::{BacksUpStore, BuildsStoreBackup, StoreBackup, StoreBackupRefusal};
 use flow_nexus::{
     AnnouncesReadiness, OpensRunningNexus, Readiness, ReportsDisputedClaims, RunningNexus,
     ServesMeta, ServesOrdinary, StopsNexus, TerminationSignals, WatchesTerminationSignals,

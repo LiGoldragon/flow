@@ -33,7 +33,7 @@ use crate::herdr::session_stream::{
 };
 use crate::lean::ReadsComposedEffects;
 use crate::live::HoldsLiveValue;
-use crate::title::{NativeTitle, TitlesLaunch};
+use crate::title::{NativeTitle, ReadsNativeTitle, TitlesLaunch};
 use datom_codec::{Datomizable, Path as DatomPath};
 use flow::HookConfiguration;
 use protos::{Compactable, Protosizable};
@@ -2935,6 +2935,25 @@ impl ReadsTypedUserText for serde_json::Value {
     }
 }
 
+trait ReadsCodexTypedText {
+    fn codex_typed_text(&self) -> Option<&str>;
+}
+
+impl ReadsCodexTypedText for serde_json::Value {
+    fn codex_typed_text(&self) -> Option<&str> {
+        let [item] = self
+            .pointer("/payload/item/content")?
+            .as_array()?
+            .as_slice()
+        else {
+            return None;
+        };
+        (item.get("type")?.as_str()? == "text")
+            .then(|| item.get("text")?.as_str())
+            .flatten()
+    }
+}
+
 /// One transcript record read against the intent: the receipt turn when
 /// the record is the flow's first answer after every part, and a
 /// contradiction refuses. A user text is the next part expected, and the
@@ -3076,20 +3095,9 @@ impl ReadsStartupRecord for StartupReading {
                     let turn = row
                         .pointer("/payload/turn_id")
                         .and_then(serde_json::Value::as_str);
-                    let content = row
-                        .pointer("/payload/item/content")
-                        .and_then(serde_json::Value::as_array)
+                    let text = row
+                        .codex_typed_text()
                         .ok_or(NativeLaunchFailure::PartDiffers)?;
-                    let text = match content.as_slice() {
-                        [item]
-                            if item.get("type").and_then(serde_json::Value::as_str)
-                                == Some("text") =>
-                        {
-                            item.get("text").and_then(serde_json::Value::as_str)
-                        }
-                        _ => None,
-                    }
-                    .ok_or(NativeLaunchFailure::PartDiffers)?;
                     if every_part
                         || turn.is_none()
                         || turn
@@ -3140,6 +3148,24 @@ impl ObservesNativeTargetReceipt for HerdrCli {
     fn observe_native_target_receipt(
         &self,
         durable_intent: &PromptDeliveryIntent,
+    ) -> Result<StartupProgress, TranscriptRefusal> {
+        self.observe_startup(durable_intent, None)
+    }
+}
+
+pub(crate) trait ObservesStartupWithLastPart {
+    fn observe_startup(
+        &self,
+        durable_intent: &PromptDeliveryIntent,
+        last_codex_part: Option<&mut String>,
+    ) -> Result<StartupProgress, TranscriptRefusal>;
+}
+
+impl ObservesStartupWithLastPart for HerdrCli {
+    fn observe_startup(
+        &self,
+        durable_intent: &PromptDeliveryIntent,
+        mut last_codex_part: Option<&mut String>,
     ) -> Result<StartupProgress, TranscriptRefusal> {
         let Some((input, adopted_after_absence)) = self.receipt_input(durable_intent)? else {
             return Ok(StartupProgress::Waiting(durable_intent.clone()));
@@ -3194,9 +3220,22 @@ impl ObservesNativeTargetReceipt for HerdrCli {
                 }
                 thread_unnamed = false;
             }
+            let previous_parts = reading.seen_parts.0;
             if let Some(turn) = reading.read_record(&row, durable_intent)? {
                 observed = Some((turn, format!("{:x}", Sha256::digest(&record))));
                 break;
+            }
+            // The final startup piece holds the open vector whole. Capture
+            // only the USER row the receipt reader just authenticated.
+            if reading.seen_parts.0 != previous_parts
+                && usize::try_from(reading.seen_parts.0).ok()
+                    == Some(durable_intent.prompt_sha256_vector.len())
+                && let Some(last_part) = last_codex_part.as_deref_mut()
+            {
+                let text = row
+                    .codex_typed_text()
+                    .ok_or(NativeLaunchFailure::PartDiffers)?;
+                last_part.push_str(text);
             }
         }
         if let Some((native_turn_id, receipt_sha256)) = observed {
@@ -3254,6 +3293,7 @@ pub(crate) mod tests {
         ObservesNativeTargetReceipt, StartsNativeHerdrHarness, StartupProgress, SubmitsStartupPart,
         TitlesNativeFlow,
     };
+    use crate::codex::FixturesCodexEndpoints;
     use crate::composition::{FitsOneMessage, SplitsStartupMessage};
     use crate::fixture_executable::{FixtureExecutable, InstallsScript};
     use crate::herdr::ConfiguresHerdrCli;
@@ -3266,6 +3306,7 @@ pub(crate) mod tests {
     use crate::herdr::launch::{ChecksTypedCommand, HoldsSystemPrompt, SpawnFailure};
     use crate::herdr::launch::{NativeTargetRefusal, TitleRefusal};
     use crate::live::HoldsLiveValue;
+    use crate::title::ReadsNativeTitle;
     use crate::title::TitlesFlow;
     use signal_flow::{
         Aspect, ComposedLaunch, Effort, FirstPromptPayload, HarnessKind, HerdrPaneBinding,
@@ -3611,10 +3652,14 @@ printf '%s\n' "$alias"
         // model-current is listed by the first server alone.
         let next = {
             use crate::live::HoldsLiveValue;
-            adapter.codex_endpoints.current().next.clone()
+            adapter
+                .codex_endpoints
+                .current()
+                .legacy(flow_ethos::CodexServer::Second)
+                .clone()
         };
         let pinned = crate::codex::CodexPlacement::Pinned(crate::codex::PinnedCodexEndpoint {
-            server: flow_ethos::CodexServer::Second,
+            server: meta_signal_flow::CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second),
             client_path: next.client_path,
             home: next.home,
             socket: next.socket,
@@ -6350,17 +6395,21 @@ esac
         .install(&format!(
                 "#!/bin/sh\nwhile IFS= read -r line; do line=$(printf '%s' \"$line\" | tr -d '\\r'); [ -z \"$line\" ] && break; done\nprintf '%b' 'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n'\nprintf '%b' '{frames}'\nsleep 2\n"
             ));
-        adapter.codex_endpoints.edit().stable.client_path = proxy;
         adapter
             .codex_endpoints
             .edit()
-            .stable
+            .legacy_mut(flow_ethos::CodexServer::First)
+            .client_path = proxy;
+        adapter
+            .codex_endpoints
+            .edit()
+            .legacy_mut(flow_ethos::CodexServer::First)
             .model_names
             .insert("gpt-6-astra".into());
         adapter
             .codex_endpoints
             .edit()
-            .next
+            .legacy_mut(flow_ethos::CodexServer::Second)
             .model_names
             .remove("gpt-6-astra");
         let pane = adapter.create_launch_pane(&launch).unwrap();
@@ -6454,17 +6503,21 @@ esac
         .install(&format!(
                 "#!/bin/sh\nwhile IFS= read -r line; do line=$(printf '%s' \"$line\" | tr -d '\\r'); [ -z \"$line\" ] && break; done\nprintf '%b' 'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n'\nprintf '%b' '{frames}'\nsleep 2\n"
             ));
-        adapter.codex_endpoints.edit().stable.client_path = proxy;
         adapter
             .codex_endpoints
             .edit()
-            .stable
+            .legacy_mut(flow_ethos::CodexServer::First)
+            .client_path = proxy;
+        adapter
+            .codex_endpoints
+            .edit()
+            .legacy_mut(flow_ethos::CodexServer::First)
             .model_names
             .insert("gpt-6-astra".into());
         adapter
             .codex_endpoints
             .edit()
-            .next
+            .legacy_mut(flow_ethos::CodexServer::Second)
             .model_names
             .remove("gpt-6-astra");
         let pane = adapter.create_launch_pane(&launch).expect("created pane");

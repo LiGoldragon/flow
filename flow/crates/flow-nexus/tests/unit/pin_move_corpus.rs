@@ -5,8 +5,10 @@
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
-// archived-0.96.txt and datom-0.96.txt at the pins the source stands at,
-// archived-0.93.txt and datom-0.93.txt, which are kept as the record of 0.93
+// archived-0.102.txt at the pins the source stands at, and archived-0.96.txt
+// and datom-0.96.txt, which keep the record before named Codex endpoints.
+// The Datom text is unchanged by the new rows. The archived-0.93.txt and
+// datom-0.93.txt files are kept as the record of 0.93
 // (extended with the entries 0.94, 0.95 and 0.97 added, and the same bytes and text
 // at the faculty names of 0.95), and archived-0.92.txt and datom-0.92.txt,
 // which are kept as the record of 0.92. A move that changes an entry that is
@@ -18,7 +20,7 @@
 // record of 0.92 was made are recorded in archived-0.92-added.txt from the
 // frozen 0.92 types.
 //
-// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the 0.96 goldens and the added 0.92
+// FLOW_PIN_MOVE_CORPUS_WRITE=1 writes the current goldens and the added 0.92
 // bytes; without it the test compares every entry and fails naming every one
 // that differs.
 //
@@ -38,8 +40,10 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The goldens of the pins this source stands at: flow-nexus 0.96.
-const GOLDEN_ARCHIVED: &str = "archived-0.96.txt";
+/// The archived golden after the named Codex endpoint tables were added.
+const GOLDEN_ARCHIVED: &str = "archived-0.102.txt";
+/// The 0.96 record. Its Datom golden is also the current Datom golden.
+const RECORD_ARCHIVED_096: &str = "archived-0.96.txt";
 const GOLDEN_DATOM: &str = "datom-0.96.txt";
 /// The record of 0.93, kept as it was written at the pins of 0.93 and
 /// extended at 0.94, 0.95 and 0.97 with the entries those formats added: what the
@@ -1051,6 +1055,19 @@ fn corpus() -> Corpus {
     meta_configuration_tables(&mut corpus);
     faculty_records(&mut corpus);
     stored_text_requests(&mut corpus);
+    codex_endpoint_tables(&mut corpus);
+    corpus.row("exact_owner_recovery/Refresh", |words| {
+        super::super::down::ExactOwnerRecovery {
+            order: m::OrderedReplacement {
+                address: address(words),
+                predecessor: m::Predecessor(words.text()),
+                replacement_order: m::ReplacementOrder::Refresh(m::RefreshCaller::AddressFlow(
+                    flow_id(words),
+                )),
+            },
+            session: sf::SessionId(words.text()),
+        }
+    });
     corpus
 }
 
@@ -2955,6 +2972,47 @@ impl Formerly for m::LogicalDeliveryEvent {
     }
 }
 
+/// The named endpoint tables. Keep these at the end so the recorded order of
+/// the preexisting rows does not change.
+fn codex_endpoint_tables(corpus: &mut Corpus) {
+    use super::super::codex_endpoint_settings::StoredCodexEndpointSetting;
+    use super::super::codex_server_pin::CodexEndpointPin;
+
+    let named = |words: &Words| msf::CodexEndpointKey::Named(msf::CodexEndpointName(words.text()));
+    let keys: [Case<msf::CodexEndpointKey>; 2] = [
+        ("Legacy", |_| {
+            msf::CodexEndpointKey::Legacy(fe::CodexServer::Second)
+        }),
+        ("Named", named),
+    ];
+    for (case, key) in keys {
+        corpus.row(&format!("codex_endpoint_pin/{case}"), |words| {
+            CodexEndpointPin {
+                launch_request_id: launch_request_id(words),
+                key: key(words),
+                client_path: fe::ClientPath(words.text()),
+                home: fe::Home(words.text()),
+                control_socket_path: fe::ControlSocketPath(words.text()),
+            }
+        });
+    }
+    corpus.row("meta_codex_endpoint_settings/Upsert", |words| {
+        StoredCodexEndpointSetting::Endpoint(named(words), Some(codex_endpoint(words)))
+    });
+    corpus.row("meta_codex_endpoint_settings/Removed", |_| {
+        StoredCodexEndpointSetting::Endpoint(
+            msf::CodexEndpointKey::Legacy(fe::CodexServer::First),
+            None,
+        )
+    });
+    corpus.row("meta_codex_endpoint_settings/Faculty", |words| {
+        StoredCodexEndpointSetting::Faculty(fe::FacultyId(words.text()), Some(named(words)))
+    });
+    corpus.row("meta_codex_endpoint_settings/DefaultCleared", |_| {
+        StoredCodexEndpointSetting::Default(None)
+    });
+}
+
 // ---- the goldens ----
 
 fn golden_directory() -> PathBuf {
@@ -3462,7 +3520,7 @@ fn the_0_93_record_and_the_0_96_goldens_differ_in_exactly_the_declared_entries()
     for (record, golden, declared, what) in [
         (
             RECORD_ARCHIVED_093,
-            GOLDEN_ARCHIVED,
+            RECORD_ARCHIVED_096,
             &CHANGED_BYTES_096[..],
             "bytes",
         ),
@@ -3509,7 +3567,7 @@ fn every_row_of_the_two_families_upgrades_to_its_0_96_golden() {
         StoredFacultyV1, StoredMetaMetaflowConfigurationV11,
     };
     let record = read_golden(RECORD_ARCHIVED_093).expect("the record of 0.93 is kept");
-    let golden = read_golden(GOLDEN_ARCHIVED).expect("the 0.96 archived golden is recorded");
+    let golden = read_golden(RECORD_ARCHIVED_096).expect("the 0.96 archived golden is recorded");
     let mut tables = std::collections::BTreeSet::new();
     let mut moved = std::collections::BTreeSet::new();
     for (name, old_hex) in &record {
@@ -3547,5 +3605,29 @@ fn every_row_of_the_two_families_upgrades_to_its_0_96_golden() {
     assert_eq!(
         moved, declared_rows,
         "the rows whose bytes the upgrade changes"
+    );
+}
+
+/// The additive endpoint and recovery families have no Datom codec.
+const ADDED_COMPATIBLE_ROWS: [&str; 7] = [
+    "exact_owner_recovery/Refresh",
+    "codex_endpoint_pin/Legacy",
+    "codex_endpoint_pin/Named",
+    "meta_codex_endpoint_settings/Upsert",
+    "meta_codex_endpoint_settings/Removed",
+    "meta_codex_endpoint_settings/Faculty",
+    "meta_codex_endpoint_settings/DefaultCleared",
+];
+
+#[test]
+fn the_compatible_golden_adds_only_endpoint_and_recovery_rows() {
+    let before = read_golden(RECORD_ARCHIVED_096).expect("the 0.96 archived golden is recorded");
+    let mut now = read_golden(GOLDEN_ARCHIVED).expect("the current archived golden is recorded");
+    for (name, archived) in before {
+        assert_eq!(now.remove(&name), Some(archived), "{name} is unchanged");
+    }
+    assert_eq!(
+        now.into_keys().collect::<std::collections::BTreeSet<_>>(),
+        names(&ADDED_COMPATIBLE_ROWS),
     );
 }

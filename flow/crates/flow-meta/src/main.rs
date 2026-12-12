@@ -699,6 +699,12 @@ mod tests {
             })
             .collect();
         let snapshot = ConfigurationSnapshot {
+            configured_codex_endpoints: meta_signal_flow::ConfiguredCodexEndpoints(Vec::new()),
+            configured_codex_endpoint_selections:
+                meta_signal_flow::ConfiguredCodexEndpointSelections(Vec::new()),
+            configured_default_codex_endpoint: meta_signal_flow::ConfiguredDefaultCodexEndpoint(
+                None,
+            ),
             configured_model_efforts: meta_signal_flow::ConfiguredModelEfforts(vec![]),
             configured_nexus: meta_signal_flow::ConfiguredNexus(ConfigureNexus {
                 source_root: flow_ethos::SourceRoot("/source".into()),

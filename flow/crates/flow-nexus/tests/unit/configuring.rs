@@ -5,6 +5,7 @@
 //! once, without a restart, and a subscription sees it.
 
 use super::handover_configuration::APPROVED_RECOVERY_TEXT;
+use crate::codex::FixturesCodexEndpoints;
 use crate::generated::operation::{Operation, Outcome};
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
@@ -353,7 +354,12 @@ fn snapshot(nexus: &RunningNexus) -> ConfigurationSnapshot {
 }
 
 fn stable_models(nexus: &RunningNexus) -> BTreeSet<String> {
-    nexus.codex_endpoints.current().stable.model_names.clone()
+    nexus
+        .codex_endpoints
+        .current()
+        .legacy(flow_ethos::CodexServer::First)
+        .model_names
+        .clone()
 }
 
 fn configure(nexus: &RunningNexus, change: ConfigurationChange) -> MetaResponse {
@@ -658,6 +664,25 @@ fn each_family_is_its_last_declaration() {
     assert_eq!(
         snapshot(&reopened),
         ConfigurationSnapshot {
+            configured_codex_endpoints: meta_signal_flow::ConfiguredCodexEndpoints(vec![
+                meta_signal_flow::CodexEndpointRecord {
+                    codex_endpoint_key: meta_signal_flow::CodexEndpointKey::Legacy(
+                        flow_ethos::CodexServer::First,
+                    ),
+                    codex_endpoint: nexus_before.0.first_codex_endpoint.clone(),
+                },
+                meta_signal_flow::CodexEndpointRecord {
+                    codex_endpoint_key: meta_signal_flow::CodexEndpointKey::Legacy(
+                        flow_ethos::CodexServer::Second,
+                    ),
+                    codex_endpoint: nexus_before.0.second_codex_endpoint.clone(),
+                },
+            ]),
+            configured_codex_endpoint_selections:
+                meta_signal_flow::ConfiguredCodexEndpointSelections(vec![]),
+            configured_default_codex_endpoint: meta_signal_flow::ConfiguredDefaultCodexEndpoint(
+                None,
+            ),
             configured_model_efforts: snapshot(&reopened).configured_model_efforts,
             successor_recovery_text: meta_signal_flow::SuccessorRecoveryText(
                 APPROVED_RECOVERY_TEXT.into()
@@ -1112,8 +1137,8 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let nexus = fixture.open();
     let seeded = ask(&nexus, "Configuration");
     assert!(
-        seeded.ends_with(&format!(
-            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
+        seeded.contains(&format!(
+            " None 30 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» ["
         )),
         "seeded at 30: {seeded}"
     );
@@ -1143,8 +1168,8 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     }
     let declared = ask(&nexus, "Configuration");
     assert!(
-        declared.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
+        declared.contains(&format!(
+            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» ["
         )),
         "{declared}"
     );
@@ -1152,15 +1177,15 @@ fn configure_default_minutes_is_seeded_declared_kept_and_ruled() {
     let reopened = fixture.open();
     let kept = ask(&reopened, "Configuration");
     assert!(
-        kept.ends_with(&format!(
-            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
+        kept.contains(&format!(
+            " None 45 None [] {{ 1 3 1 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» ["
         )),
         "kept across a reopen: {kept}"
     );
 }
 
 /// The counters a Configure declared are kept in Memory: a reopen reads
-/// them back as the snapshot's last field and allocates from them.
+/// them back in the snapshot and allocates from them.
 #[test]
 fn configured_counters_are_kept_across_a_reopen() {
     use datom_codec::{Actualizing, Budget, Datomizable, Potential};
@@ -1191,8 +1216,8 @@ fn configured_counters_are_kept_across_a_reopen() {
     let reopened = fixture.open();
     let kept = ask(&reopened, "Configuration");
     assert!(
-        kept.ends_with(&format!(
-            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» }}"
+        kept.contains(&format!(
+            " None 30 None [] {{ 120 45 300 }} 64 3 Unconfigured [] [] «{APPROVED_RECOVERY_TEXT}» 64 [ {{ Astra Astra.Medium }} {{ Fable Fable.Medium }} {{ Haiku Haiku.Medium }} {{ Luna Luna.Medium }} {{ Opus Opus.Medium }} {{ Sol Sol.Medium }} {{ Sonnet Sonnet.Medium }} {{ Terra Terra.Low }} ] [ {{ AgentStart 30000 }} {{ PaneReady 5000 }} {{ HerdrReply 30000 }} {{ CurriculumExchange 30000 }} {{ PaneTitle 10000 }} {{ AgentRest 30000 }} {{ PromptSubmission 5000 }} {{ PaneRender 1000 }} ] 64 50 «The task to {{faculty}} has no Done after {{minutes}} minutes.» ["
         )),
         "kept across a reopen: {kept}"
     );

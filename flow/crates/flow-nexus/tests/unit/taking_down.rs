@@ -1435,6 +1435,8 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
     use crate::generated::memory::{
         OrderedReplacement, Predecessor, RefreshCaller, ReplacementOrder,
     };
+    use crate::message_projection::ProjectsReading;
+    use crate::startup_carry::{AuthenticatedStartupCarry, FixturesStartupCarry};
     use crate::store::down::{ExactOwnerRecovery, KeepsExactOwnerRecovery};
     use crate::store::ordered_replacement::OrdersReplacements;
     use signal_flow::{DeliveryState, NativePromptId, NativeReceipt, NativeSessionId};
@@ -1477,7 +1479,7 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
             .record_hand_over(
                 &at,
                 &old.0,
-                &delivered,
+                &delivered[..1],
                 DeliveryState::Delivered(NativeReceipt {
                     harness_kind: old_node.harness_kind,
                     native_session_id: NativeSessionId(old_node.session_id.0.clone()),
@@ -1486,6 +1488,13 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
             )
             .unwrap()
     );
+
+    assert!(
+        store
+            .record_hand_over(&at, &old.0, &delivered[1..], DeliveryState::Uncertain)
+            .unwrap()
+    );
+    assert!(store.recovery_needs_carry(&at).unwrap());
 
     let notice = admit(&at, Request::Notice("queued notice".into()));
     let question = admit(&at, Request::Question("queued question".into()));
@@ -1514,6 +1523,20 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
             .collect::<Vec<_>>(),
         [&notice.request_id, &question.request_id, &task.request_id],
     );
+    let order = OrderedReplacement {
+        address: at.clone(),
+        predecessor: Predecessor(old.0.clone()),
+        replacement_order: ReplacementOrder::Refresh(RefreshCaller::AddressFlow(old.clone())),
+    };
+    let exact = ExactOwnerRecovery {
+        order: order.clone(),
+        session: old_node.session_id.clone(),
+    };
+    let reading = delivered[1].reading(store.as_ref());
+    let carry = AuthenticatedStartupCarry::carried(&exact, vec![reading.clone()]);
+    let duplicate = AuthenticatedStartupCarry::carried(&exact, vec![reading.clone(), reading]);
+    let unrelated =
+        AuthenticatedStartupCarry::carried(&exact, vec![delivered[0].reading(store.as_ref())]);
     let check = || {
         assert_eq!(store.metaflow(&at).unwrap().unwrap().queue.0, before_queue);
         assert_eq!(store.metaflow(&other).unwrap(), before_other);
@@ -1523,7 +1546,7 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
         );
         assert_eq!(
             store
-                .delivered_recovery_requests(&at)
+                .delivered_recovery_requests(&exact, Some(&carry))
                 .unwrap()
                 .into_iter()
                 .map(|entry| entry.request_id)
@@ -1536,11 +1559,6 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
     };
     check();
 
-    let order = OrderedReplacement {
-        address: at.clone(),
-        predecessor: Predecessor(old.0.clone()),
-        replacement_order: ReplacementOrder::Refresh(RefreshCaller::AddressFlow(old.clone())),
-    };
     store.order_replacement(order.clone()).unwrap();
     let process = crate::store::FlowStore::process_identity_for_pid(std::process::id()).unwrap();
     let wrong = ExactOwnerRecovery {
@@ -1552,20 +1570,34 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
     };
     assert!(
         !store
-            .begin_exact_owner_recovery(wrong, process.clone(), "kept".into())
+            .begin_exact_owner_recovery(wrong, process.clone(), "kept".into(), None)
             .unwrap()
     );
     assert_eq!(store.ordered_replacement(&at).unwrap(), Some(order.clone()));
     assert!(store.down(&at).unwrap().is_none());
     check();
 
-    let exact = ExactOwnerRecovery {
-        order,
-        session: old_node.session_id,
-    };
+    for incomplete in [None, Some(&unrelated), Some(&duplicate)] {
+        assert!(
+            store
+                .begin_exact_owner_recovery(
+                    exact.clone(),
+                    process.clone(),
+                    "kept".into(),
+                    incomplete,
+                )
+                .is_err()
+        );
+        assert_eq!(
+            store.ordered_replacement(&at).unwrap(),
+            Some(exact.order.clone())
+        );
+        assert!(store.down(&at).unwrap().is_none());
+        check();
+    }
     assert!(
         store
-            .begin_exact_owner_recovery(exact.clone(), process, "kept".into())
+            .begin_exact_owner_recovery(exact.clone(), process, "kept".into(), Some(&carry))
             .unwrap()
     );
     assert!(store.ordered_replacement(&at).unwrap().is_none());
@@ -1604,6 +1636,9 @@ fn exact_recovery_retires_one_refresh_and_never_rewrites_pending_or_open_work() 
         .unwrap();
     assert!(store.release_down_start(&at, &request).unwrap());
     assert_eq!(store.down(&at).unwrap().unwrap().phase, DownPhase::Down);
-    assert_eq!(store.exact_owner_recovery(&at).unwrap(), Some(exact));
+    assert_eq!(
+        store.exact_owner_recovery(&at).unwrap(),
+        Some(exact.clone())
+    );
     check();
 }

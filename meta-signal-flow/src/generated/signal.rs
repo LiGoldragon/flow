@@ -396,6 +396,31 @@ pub struct ConfigureNexus {
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct CodexEndpointName(pub alloc::string::String);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum CodexEndpointKey {
+    Legacy(flow_ethos::CodexServer),
+    Named(CodexEndpointName),
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct CodexEndpointRecord {
+    pub codex_endpoint_key: CodexEndpointKey,
+    pub codex_endpoint: flow_ethos::CodexEndpoint,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct CodexEndpointSelection {
+    pub faculty: flow_ethos::Faculty,
+    pub codex_endpoint_key_option: core::option::Option<CodexEndpointKey>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct CodexAppServerBinary(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -775,6 +800,9 @@ pub enum ConfigurationChange {
     Amend(Amend_Data),
     ReadinessLines(LineBound),
     TaskReminderText(TaskReminderText),
+    CodexEndpoint(CodexEndpointRecord),
+    NextCodexEndpoint(CodexEndpointSelection),
+    DefaultCodexEndpoint(core::option::Option<CodexEndpointKey>),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -786,6 +814,7 @@ pub enum Removal {
     ContextWarning(signal_flow::ModelName),
     Harness(flow_ethos::HarnessName),
     Permaflow(flow_ethos::Faculty),
+    CodexEndpoint(CodexEndpointKey),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -942,6 +971,20 @@ pub struct ConfiguredReadinessLines(pub LineBound);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredCodexEndpoints(pub alloc::vec::Vec<CodexEndpointRecord>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredCodexEndpointSelections(
+    pub alloc::vec::Vec<CodexEndpointSelection>,
+);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConfiguredDefaultCodexEndpoint(pub core::option::Option<CodexEndpointKey>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct ConfigurationSnapshot {
     pub configured_nexus: ConfiguredNexus,
     pub configured_models: ConfiguredModels,
@@ -970,6 +1013,9 @@ pub struct ConfigurationSnapshot {
     pub configured_ancestry_limit: ConfiguredAncestryLimit,
     pub configured_readiness_lines: ConfiguredReadinessLines,
     pub task_reminder_text: TaskReminderText,
+    pub configured_codex_endpoints: ConfiguredCodexEndpoints,
+    pub configured_codex_endpoint_selections: ConfiguredCodexEndpointSelections,
+    pub configured_default_codex_endpoint: ConfiguredDefaultCodexEndpoint,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

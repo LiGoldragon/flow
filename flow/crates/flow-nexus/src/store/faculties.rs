@@ -11,6 +11,7 @@
 //! other family keeps reading and writing it as before. A Target, a name or
 //! that Address, is resolved to it before anything else is done.
 
+use super::codex_endpoint_settings::{DescribesCodexEndpointSettings, StoredCodexEndpointSetting};
 use super::effort_configuration::NativeEffort;
 use super::{
     ConfigurationCommit, EngineRecord, FamilyName, FlowStore, MemoryDefinition, MemoryVersion,
@@ -59,7 +60,7 @@ impl MemoryDefinition for StoredFaculty {
 #[derive(Clone, Debug, Default, PartialEq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub(crate) struct StoredFacultySettings {
     registry: Registry,
-    default_codex_server: Option<CodexServer>,
+    pub(super) default_codex_server: Option<CodexServer>,
 }
 
 impl EngineRecord for StoredFacultySettings {
@@ -175,9 +176,6 @@ pub(crate) trait ReadsFaculties {
     /// The model the faculty's next fresh thread runs: its own, or, for an
     /// Address with no faculty yet, the Address's.
     fn next_model(&self, address: &Address) -> Result<Model, StoreError>;
-    /// The Codex server the faculty's next fresh thread runs on: its own,
-    /// else the default, else none named.
-    fn next_codex_server(&self, address: &Address) -> Result<Option<CodexServer>, StoreError>;
     /// Named definitions, from one view of the directory and its declarations.
     fn permaflow_definitions(&self) -> Result<Vec<Permaflow>, StoreError>;
     /// The meta answer to Faculties.
@@ -268,20 +266,6 @@ impl ReadsFaculties for FlowStore {
             .stored_under(address)
             .map(|entry| entry.model.clone())
             .unwrap_or_else(|| address.model.clone()))
-    }
-
-    fn next_codex_server(&self, address: &Address) -> Result<Option<CodexServer>, StoreError> {
-        let own = self
-            .faculty_directory()?
-            .stored_under(address)
-            .and_then(|entry| entry.codex_server_option.clone());
-        Ok(match own {
-            Some(server) => Some(server),
-            None => {
-                Self::faculty_settings(&self.engine, &self.meta_configuration_tables)?
-                    .default_codex_server
-            }
-        })
     }
 
     fn permaflow_definitions(&self) -> Result<Vec<Permaflow>, StoreError> {
@@ -534,6 +518,7 @@ trait WritesFacultyRow {
         tables: &MetaConfigurationTables,
         before: &FacultyDirectoryEntry,
         after: FacultyDirectoryEntry,
+        cleared_endpoint_preference: Option<RecordKey>,
     ) -> Result<ConfigurationCommit, StoreError>;
     /// A faculty's new name, written in one atomic commit with its
     /// declaration's, so the declaration read back names it as it is.
@@ -546,6 +531,7 @@ trait WritesFacultyRow {
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         settings: StoredFacultySettings,
+        cleared_endpoint_preference: Option<RecordKey>,
     ) -> Result<ConfigurationCommit, StoreError>;
 }
 
@@ -555,13 +541,16 @@ impl WritesFacultyRow for FlowStore {
         tables: &MetaConfigurationTables,
         before: &FacultyDirectoryEntry,
         after: FacultyDirectoryEntry,
+        cleared_endpoint_preference: Option<RecordKey>,
     ) -> Result<ConfigurationCommit, StoreError> {
-        if before == &after {
+        let (mut commit, cleared) =
+            Self::stage_endpoint_preference_clear(engine, tables, cleared_endpoint_preference)?;
+        if before == &after && !cleared {
             return Ok(ConfigurationCommit::Unchanged);
         }
-        let commit = engine
-            .begin_atomic_commit()
-            .mutate(tables.faculties, StoredFaculty { entry: after });
+        if before != &after {
+            commit = commit.mutate(tables.faculties, StoredFaculty { entry: after });
+        }
         engine.commit_atomic(commit)?;
         Ok(ConfigurationCommit::Written)
     }
@@ -593,8 +582,59 @@ impl WritesFacultyRow for FlowStore {
         engine: &WritingEngine,
         tables: &MetaConfigurationTables,
         settings: StoredFacultySettings,
+        cleared_endpoint_preference: Option<RecordKey>,
     ) -> Result<ConfigurationCommit, StoreError> {
-        Self::replace_configuration_family(engine, tables.faculty_settings, vec![settings])
+        if cleared_endpoint_preference.is_none() {
+            return Self::replace_configuration_family(
+                engine,
+                tables.faculty_settings,
+                vec![settings],
+            );
+        }
+        let (mut commit, cleared) =
+            Self::stage_endpoint_preference_clear(engine, tables, cleared_endpoint_preference)?;
+        let legacy = engine.match_records(QueryPlan::all(tables.faculty_settings))?;
+        commit = match legacy.records() {
+            [] => commit.assert(tables.faculty_settings, settings),
+            [before] if before == &settings && !cleared => {
+                return Ok(ConfigurationCommit::Unchanged);
+            }
+            [before] if before == &settings => commit,
+            [_] => commit.mutate(tables.faculty_settings, settings),
+            _ => return Err(StoreError::StateInvariant),
+        };
+        engine.commit_atomic(commit)?;
+        Ok(ConfigurationCommit::Written)
+    }
+}
+
+/// An old selector command takes effect even when the old row already held
+/// the same value: the edit retracts the same-level override in that commit.
+trait ClearsEndpointPreference {
+    fn stage_endpoint_preference_clear(
+        engine: &WritingEngine,
+        tables: &MetaConfigurationTables,
+        key: Option<RecordKey>,
+    ) -> Result<(sema_engine::AtomicCommit, bool), StoreError>;
+}
+
+impl ClearsEndpointPreference for FlowStore {
+    fn stage_endpoint_preference_clear(
+        engine: &WritingEngine,
+        tables: &MetaConfigurationTables,
+        key: Option<RecordKey>,
+    ) -> Result<(sema_engine::AtomicCommit, bool), StoreError> {
+        let commit = engine.begin_atomic_commit();
+        let Some(key) = key else {
+            return Ok((commit, false));
+        };
+        let table = tables.codex_endpoint_settings;
+        let rows = engine.match_records(QueryPlan::key(table, key.clone()))?;
+        match rows.records() {
+            [] => Ok((commit, false)),
+            [_] => Ok((commit.retract(table, key), true)),
+            _ => Err(StoreError::StateInvariant),
+        }
     }
 }
 
@@ -637,17 +677,47 @@ impl ConfiguresFaculties for FlowStore {
                 let faculty = found(&next.target)?;
                 let mut changed = faculty.clone();
                 changed.model = next.model;
-                Self::write_faculty(engine, tables, &faculty, changed)
+                Self::write_faculty(engine, tables, &faculty, changed, None)
             }
             ConfigurationChange::NextCodexServer(next) => {
                 let faculty = found(&next.target)?;
                 let mut changed = faculty.clone();
                 changed.codex_server_option = next.codex_server_option;
-                Self::write_faculty(engine, tables, &faculty, changed)
+                let key = StoredCodexEndpointSetting::faculty_key(&faculty.faculty_id);
+                Self::write_faculty(engine, tables, &faculty, changed, Some(key))
             }
             ConfigurationChange::DefaultCodexServer(server) => {
                 settings.default_codex_server = server;
-                Self::write_settings(engine, tables, settings)
+                Self::write_settings(
+                    engine,
+                    tables,
+                    settings,
+                    Some(StoredCodexEndpointSetting::default_key()),
+                )
+            }
+            ConfigurationChange::NextCodexEndpoint(next) => {
+                let faculty = found(&Target::Named(next.faculty))?;
+                if let Some(key) = &next.codex_endpoint_key_option {
+                    StoredCodexEndpointSetting::check_endpoint_key(key)?;
+                }
+                Self::declare_configuration_entry(
+                    engine,
+                    tables.codex_endpoint_settings,
+                    StoredCodexEndpointSetting::Faculty(
+                        faculty.faculty_id,
+                        next.codex_endpoint_key_option,
+                    ),
+                )
+            }
+            ConfigurationChange::DefaultCodexEndpoint(key) => {
+                if let Some(key) = &key {
+                    StoredCodexEndpointSetting::check_endpoint_key(key)?;
+                }
+                Self::declare_configuration_entry(
+                    engine,
+                    tables.codex_endpoint_settings,
+                    StoredCodexEndpointSetting::Default(key),
+                )
             }
             ConfigurationChange::Roles(words) => {
                 Self::add_words(engine, tables, settings, words, Registers::Roles)
@@ -832,7 +902,7 @@ impl ConfiguresNamedPermaflows for FlowStore {
                 Self::check_leave_outs(engine, tables, &model, &definition.leave_outs.0)?;
                 let mut next = entry.clone();
                 next.model = model;
-                Self::write_faculty(engine, tables, &entry, next)
+                Self::write_faculty(engine, tables, &entry, next, None)
             }
             change => Self::amend_permaflow(
                 engine,
@@ -903,7 +973,7 @@ impl AddsWords for FlowStore {
                 Err(other) => unreachable!("a well-formed word was refused as {other}"),
             }
         }
-        Self::write_settings(engine, tables, settings)
+        Self::write_settings(engine, tables, settings, None)
     }
 }
 

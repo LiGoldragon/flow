@@ -16,7 +16,7 @@
 //!    recipient's profile, then a command word) is refused, telling the
 //!    sender to use Command. `!` is refused whatever follows it.
 
-use datom_codec::Datomizable;
+use datom_codec::{Actualizing, Branchable, Budget, Datom, Datomizable, Form, Path, Potential, Variantizing};
 use meta_signal_flow::{BodyRefusal, Content, HarnessProfile, Letter, Message};
 use protos::{Compactable, Protosizable};
 
@@ -167,6 +167,73 @@ impl RendersNativeContent for signal_flow::DeliveredMessage {
     }
 }
 
+/// The only structured Context reserved for Matrix ingress. It is parsed
+/// inside the unchanged ordinary Living request; it is not a wire variant.
+#[derive(datom_codec::Composing)]
+enum MatrixContext {
+    MatrixReply(MatrixReplyFields),
+}
+
+#[derive(datom_codec::Composing)]
+struct MatrixReplyFields {
+    handle: String,
+    subject: Option<String>,
+}
+
+trait ReadsMatrixReply {
+    fn matrix_reply(&self) -> Option<MatrixReplyFields>;
+}
+
+impl ReadsMatrixReply for flow_ethos::Context {
+    fn matrix_reply(&self) -> Option<MatrixReplyFields> {
+        let remaining = i64::try_from(self.0.len()).ok()?;
+        let mut budget = Budget {
+            remaining,
+            reader: protos::ReaderBudget::try_from(remaining).ok()?,
+            depth: 0,
+            maximum_depth: remaining,
+        };
+        let MatrixContext::MatrixReply(reply) =
+            Potential::from(self.0.clone()).actualize(&mut budget).ok()?;
+        Some(reply)
+    }
+}
+
+/// The datom a Reading becomes in a prompt. Other consumers still see the
+/// original typed Reading, including its original Context and Verbatim.
+struct PromptReading<'a>(&'a signal_flow::Reading);
+
+impl Datomizable for PromptReading<'_> {
+    fn datomize(&self, at: Path) -> Datom {
+        let signal_flow::Reading::Living(living) = self.0 else {
+            return self.0.datomize(at);
+        };
+        let Some(reply) = living.context.matrix_reply() else {
+            return self.0.datomize(at);
+        };
+        let body = at.child(1);
+        let handle = body.child(2);
+        let mut fields = vec![
+            living.message_sender.datomize(body.child(0)),
+            living.request_id.datomize(body.child(1)),
+            reply.handle.datomize(handle.child(1)).named_variant(handle, "ReplyHandle"),
+        ];
+        if let Some(subject) = reply.subject.filter(|subject| !subject.trim().is_empty()) {
+            fields.push(subject.datomize(body.child(3)));
+        }
+        fields.push(living.verbatim.datomize(body.child(fields.len() as i64)));
+        Datom { path: body, form: Form::Struct(fields) }.named_variant(at, "Living")
+    }
+}
+
+pub(crate) struct PromptReadings<'a>(pub &'a [signal_flow::Reading]);
+
+impl Datomizable for PromptReadings<'_> {
+    fn datomize(&self, at: Path) -> Datom {
+        self.0.iter().map(PromptReading).collect::<Vec<_>>().datomize(at)
+    }
+}
+
 /// Renders a Message as the text typed into a pane.
 pub trait RendersPaneText {
     fn pane_text(&self) -> PaneText;
@@ -179,8 +246,8 @@ impl RendersPaneText for Message {
             text: match &self.letter().content {
                 Content::Waking(readings) => match readings.as_slice() {
                     [] => String::new(),
-                    [reading] => reading.datomize(Vec::new()).protosize().compact(),
-                    _ => readings.datomize(Vec::new()).protosize().compact(),
+                    [reading] => PromptReading(reading).datomize(Vec::new()).protosize().compact(),
+                    _ => PromptReadings(readings).datomize(Vec::new()).protosize().compact(),
                 },
                 // No priority is shown: the head decides only how hard it arrives.
                 _ => self.letter().datomize(Vec::new()).protosize().compact(),

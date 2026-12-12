@@ -1,3 +1,13 @@
+# Flow 0.97.7: Matrix reply metadata is separate from the living’s words
+
+The full Matrix ingress Context datom `MatrixReply.{ Handle None }` or
+`MatrixReply.{ Handle Some.Subject }` renders one `ReplyHandle.Handle`
+beside the sender and request ID, then a genuine subject if present, then
+the unchanged Verbatim. A legacy plain subject or malformed inner datom
+keeps its original presentation. The live reading, queued cohort and
+startup composer share this projection; wire vocabulary, greeting and
+stored readings do not change.
+
 # Flow 0.97.6: a lean Claude launch keeps its declared SessionStart receipt
 
 Claude's configured `Setting` named `hooks` extends the Flow hook arrays by

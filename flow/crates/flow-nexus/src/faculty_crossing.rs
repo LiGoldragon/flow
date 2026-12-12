@@ -50,8 +50,14 @@ impl<Former: BecomesFaculty> JournalsFormerName for Former {
     }
 }
 
-fn word<Enum: OpenEnum<Carried = ()>>(name: &str) -> Result<Enum, NameRefused> {
-    Enum::named(name, ()).map_err(|_| NameRefused(name.to_owned()))
+trait ReadsNameWord: Sized {
+    fn from_name_word(name: &str) -> Result<Self, NameRefused>;
+}
+
+impl<Enum: OpenEnum<Carried = ()>> ReadsNameWord for Enum {
+    fn from_name_word(name: &str) -> Result<Self, NameRefused> {
+        Self::named(name, ()).map_err(|_| NameRefused(name.to_owned()))
+    }
 }
 
 /// The two crossings for one frozen flow-ethos whose Role carries its Domain.
@@ -60,8 +66,8 @@ macro_rules! crosses_names_of {
         impl BecomesFaculty for $frozen::Role {
             fn faculty(&self) -> Result<Faculty, NameRefused> {
                 Ok(Faculty {
-                    role: word::<Role>(self.variant_name())?,
-                    domain: word::<Domain>(self.carried().variant_name())?,
+                    role: Role::from_name_word(self.variant_name())?,
+                    domain: Domain::from_name_word(self.carried().variant_name())?,
                 })
             }
 
@@ -88,15 +94,15 @@ crosses_names_of!(role_names);
 /// Role and Domain by hand rather than generating them, with the same form,
 /// `Design.System`.
 mod harness_features {
-    use super::{BecomesFaculty, BecomesFormerName, NameRefused, word};
+    use super::{BecomesFaculty, BecomesFormerName, NameRefused, ReadsNameWord};
     use flow_ethos::{Domain, Faculty, OpenEnum, Role};
     use retained_flow_ethos_harness_features::{self as frozen, Extensible};
 
     impl BecomesFaculty for frozen::Role {
         fn faculty(&self) -> Result<Faculty, NameRefused> {
             Ok(Faculty {
-                role: word::<Role>(Extensible::variant_name(self))?,
-                domain: word::<Domain>(Extensible::variant_name(self.domain()))?,
+                role: Role::from_name_word(Extensible::variant_name(self))?,
+                domain: Domain::from_name_word(Extensible::variant_name(self.domain()))?,
             })
         }
 

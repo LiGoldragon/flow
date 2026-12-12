@@ -76,21 +76,21 @@ impl Move {
     }
 }
 
-/// A copy of `row` moved by `change`, or none when `change` found nothing
-/// of the Address in it.
-fn moved<R: Clone>(row: &R, change: impl FnOnce(&mut R) -> bool) -> Option<R> {
-    let mut copy = row.clone();
-    change(&mut copy).then_some(copy)
-}
-
 /// A record as it stands at the new Address, if the old one is in it.
-trait Readdressed: Sized {
+trait Readdressed: Clone {
     fn readdressed(&self, step: &Move) -> Option<Self>;
+
+    /// A copy of the record moved by `change`, or none when `change` found
+    /// nothing of the Address in it.
+    fn moved(&self, change: impl FnOnce(&mut Self) -> bool) -> Option<Self> {
+        let mut copy = self.clone();
+        change(&mut copy).then_some(copy)
+    }
 }
 
 impl Readdressed for StoredMetaflow {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let mut changed = step.address(&mut row.metaflow.address);
             for entry in &mut row.metaflow.queue.0 {
                 changed |= step.entry(entry);
@@ -102,15 +102,13 @@ impl Readdressed for StoredMetaflow {
 
 impl Readdressed for metaflow_declaration::StoredMetaMetaflowConfiguration {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
-            step.address(&mut row.configure_metaflow.address)
-        })
+        self.moved(|row| step.address(&mut row.configure_metaflow.address))
     }
 }
 
 impl Readdressed for StoredMetaflowLock {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let first = step.address(&mut row.lock.first_address);
             let second = step.address(&mut row.lock.second_address);
             first || second
@@ -120,31 +118,31 @@ impl Readdressed for StoredMetaflowLock {
 
 impl Readdressed for StoredMetaflowProcess {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for crate::generated::memory::StoredPermaflowHold {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for crate::generated::memory::HandoverMemory {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for crate::generated::memory::HandoverReminder {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for StoredHeartbeatStanding {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
@@ -155,7 +153,7 @@ impl Readdressed for crate::generated::memory::TurnEndRecord {
         if self.turn_end_key.0 != step.from.turn_end_key() {
             return None;
         }
-        moved(self, |row| {
+        self.moved(|row| {
             row.turn_end_key = TurnEndKey(step.to.turn_end_key());
             step.address(&mut row.turn_end.address);
             true
@@ -165,27 +163,25 @@ impl Readdressed for crate::generated::memory::TurnEndRecord {
 
 impl Readdressed for StoredMetaHarnessFlagsConfiguration {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
-            step.address(&mut row.configure_harness_flags.address)
-        })
+        self.moved(|row| step.address(&mut row.configure_harness_flags.address))
     }
 }
 
 impl Readdressed for StoredMetaProtectedAddressConfiguration {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for faculties::StoredFaculty {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.entry.address))
+        self.moved(|row| step.address(&mut row.entry.address))
     }
 }
 
 impl Readdressed for crate::generated::memory::StoredDeliveryRequest {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let recipient = step.address(&mut row.address);
             let sender = step.evidence(&mut row.queue_evidence);
             recipient || sender
@@ -195,7 +191,7 @@ impl Readdressed for crate::generated::memory::StoredDeliveryRequest {
 
 impl Readdressed for crate::generated::memory::QueueDeliveryAttempt {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let recipient = step.address(&mut row.address);
             let sender = step.evidence(&mut row.queue_evidence);
             recipient || sender
@@ -205,13 +201,13 @@ impl Readdressed for crate::generated::memory::QueueDeliveryAttempt {
 
 impl Readdressed for crate::generated::memory::LogicalDeliveryPurpose {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for crate::generated::memory::SimplifiedReplyBinding {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let source = step.address(&mut row.source.0);
             let recipient = step.address(&mut row.recipient.0);
             source || recipient
@@ -221,13 +217,13 @@ impl Readdressed for crate::generated::memory::SimplifiedReplyBinding {
 
 impl Readdressed for crate::generated::memory::DeliverCall {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.sender.0))
+        self.moved(|row| step.address(&mut row.sender.0))
     }
 }
 
 impl Readdressed for crate::generated::memory::Reminder {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let reminded = step.address(&mut row.address);
             let Recipient(recipient) = &mut row.recipient;
             let recipient = step.address(recipient);
@@ -238,7 +234,7 @@ impl Readdressed for crate::generated::memory::Reminder {
 
 impl Readdressed for crate::generated::memory::ScheduledReminder {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let reminded = step.address(&mut row.address);
             let asked = step.sent_by(&mut row.sent_by);
             reminded || asked
@@ -248,13 +244,13 @@ impl Readdressed for crate::generated::memory::ScheduledReminder {
 
 impl Readdressed for crate::generated::memory::PendingReap {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for ResponderAuthority {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let relocated = step.address(&mut row.address);
             if relocated {
                 row.role.aspect = step.to.aspect.clone();
@@ -266,21 +262,19 @@ impl Readdressed for ResponderAuthority {
 
 impl Readdressed for crate::generated::memory::Flow {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
 impl Readdressed for StoredLaunchAttempt {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
-            step.address(&mut row.launch_attempt.launch_profile.address)
-        })
+        self.moved(|row| step.address(&mut row.launch_attempt.launch_profile.address))
     }
 }
 
 impl Readdressed for StoredMetaHeartbeatConfiguration {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| {
+        self.moved(|row| {
             let mut changed = false;
             for recipient in &mut row.heartbeat_config.heartbeat_recipients.0 {
                 changed |= step.address(recipient);
@@ -292,7 +286,7 @@ impl Readdressed for StoredMetaHeartbeatConfiguration {
 
 impl Readdressed for StoredMetaInvestigationConfiguration {
     fn readdressed(&self, step: &Move) -> Option<Self> {
-        moved(self, |row| step.address(&mut row.address))
+        self.moved(|row| step.address(&mut row.address))
     }
 }
 
@@ -389,7 +383,9 @@ impl ChecksReaddress for FlowStore {
         at_rest: &dyn Fn(&Address, &Address) -> bool,
     ) -> Result<Option<ReaddressRefusal>, StoreError> {
         let from = &entry.address;
-        if self.down(from)?.is_some() || holds_key!(self, self.implicit_down_starts, key_of(from)) {
+        if self.down(from)?.is_some()
+            || holds_key!(self, self.implicit_down_starts, from.readdress_record_key())
+        {
             return Ok(Some(ReaddressRefusal::Down));
         }
         if self.parked_owner(from)?.is_some() {
@@ -480,7 +476,7 @@ impl ChecksReaddress for FlowStore {
 
     /// Whether any record is held at `address`: no merge is made.
     fn holds_anything_at(&self, address: &Address) -> Result<bool, StoreError> {
-        let key = || key_of(address);
+        let key = || address.readdress_record_key();
         Ok(holds_key!(self, self.metaflows, key())
             || holds_key!(self, self.meta_configuration_tables.metaflows, key())
             || holds_key!(self, self.metaflow_processes, key())
@@ -515,8 +511,14 @@ impl ChecksReaddress for FlowStore {
     }
 }
 
-fn key_of(address: &Address) -> RecordKey {
-    RecordKey::new(FlowStore::address_record_key(address))
+trait KeysReaddressedRecords {
+    fn readdress_record_key(&self) -> RecordKey;
+}
+
+impl KeysReaddressedRecords for Address {
+    fn readdress_record_key(&self) -> RecordKey {
+        RecordKey::new(FlowStore::address_record_key(self))
+    }
 }
 
 impl StagesReaddress for FlowStore {

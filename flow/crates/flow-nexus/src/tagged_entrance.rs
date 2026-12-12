@@ -191,7 +191,7 @@ impl CarriesEntranceReplies for SignalEntrance {
             },
             Self::Ordinary087 => match output.output_087() {
                 Ok(output) => peer.write_archive(&output),
-                Err(reason) => refuse_087(peer, reason),
+                Err(reason) => peer.refuse_087(reason),
             },
             Self::Ordinary088 | Self::TaggedOrdinary088 => match output.output_088() {
                 Ok(output) => self.write_088(peer, output),
@@ -483,14 +483,20 @@ impl ServesOrdinary079 for Connection {
     }
 }
 
-/// The reply an ordinary 0.87 peer reads in place of one its contract has no
-/// form for: a direct refusal naming why.
-fn refuse_087(peer: &mut UnixStream, reason: String) -> Result<(), String> {
-    peer.write_archive(&signal_flow_087::Output::Refused(
-        signal_flow_087::Refusal::Direct(reason.clone()),
-    ))?;
-    // The diagnostic reached the peer, not the requested reply.
-    Err(reason)
+trait RefusesOrdinary087 {
+    /// The reply an ordinary 0.87 peer reads in place of one its contract has
+    /// no form for: a direct refusal naming why.
+    fn refuse_087(&mut self, reason: String) -> Result<(), String>;
+}
+
+impl RefusesOrdinary087 for UnixStream {
+    fn refuse_087(&mut self, reason: String) -> Result<(), String> {
+        self.write_archive(&signal_flow_087::Output::Refused(
+            signal_flow_087::Refusal::Direct(reason.clone()),
+        ))?;
+        // The diagnostic reached the peer, not the requested reply.
+        Err(reason)
+    }
 }
 
 trait WritesOrdinary088 {
@@ -575,7 +581,7 @@ impl ServesOrdinary087 for Connection {
         match rkyv::from_bytes::<signal_flow_087::Input, Error>(&frame) {
             Ok(input) => match input.current_input() {
                 Ok(input) => self.serve_decoded_ordinary(nexus, input, None),
-                Err(reason) => refuse_087(&mut self.peer, reason),
+                Err(reason) => self.peer.refuse_087(reason),
             },
             Err(error) => {
                 let refusal =

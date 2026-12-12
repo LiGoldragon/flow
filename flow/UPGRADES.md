@@ -1,3 +1,18 @@
+# Flow 0.97.6: a lean Claude launch keeps its declared SessionStart receipt
+
+Claude's configured `Setting` named `hooks` extends the Flow hook arrays by
+event in the same `--settings` document. Flow's own blocks stay first; the
+declared blocks follow in their declared order. Other settings keep their
+literal values. Without that setting the command stays as it was.
+
+A lean profile can declare Herdr's native-session receipt alongside Flow's
+SessionStart hook without re-enabling user settings. Nothing is installed
+automatically for other profiles. Start and Restart use the same composition;
+malformed hooks settings are refused before the harness command is submitted,
+and Restart checks before closing the old harness. No contract or stored
+format change. All 0.97.3 default-Herdr and cross-session Restart behavior is
+retained.
+
 # Flow 0.97.3: plain Herdr, the move into it, and a Restart's title
 
 Flow runs plain `herdr`, as its user does. Its one Herdr setting is the session

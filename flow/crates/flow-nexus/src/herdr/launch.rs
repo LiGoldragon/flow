@@ -45,6 +45,7 @@ use signal_flow::{
     RegistrationAcknowledgement,
 };
 use std::{
+    collections::BTreeMap,
     fs::{self, File, Metadata},
     io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     os::unix::fs::MetadataExt,
@@ -601,12 +602,17 @@ pub(crate) trait PreparesClaudePane {
     /// native events, each reaching Flow as a Report: a Stop is
     /// the flow's turn end, a submitted prompt the receipt of a queued
     /// request, and a session's end the flow's exit.
-    /// The settings a launch's leave-outs compose are written here, each as
-    /// its declaration spells it.
-    fn claude_flag_settings(&self, lean: &LeanStart) -> String {
+    /// The settings a launch's leave-outs compose are written here. Configured
+    /// hook blocks extend Flow's event arrays; other settings keep their
+    /// declared spelling.
+    fn claude_flag_settings(&self, lean: &LeanStart) -> Result<String, serde_json::Error> {
         self.claude_flag_settings_at(lean, None)
     }
-    fn claude_flag_settings_at(&self, lean: &LeanStart, socket: Option<&Path>) -> String;
+    fn claude_flag_settings_at(
+        &self,
+        lean: &LeanStart,
+        socket: Option<&Path>,
+    ) -> Result<String, serde_json::Error>;
     /// `socket` is the path the launch's shell commands reach this Nexus
     /// by, the flow's link; none names this Nexus's ordinary socket, as the
     /// hook's configuration does.
@@ -620,7 +626,11 @@ pub(crate) trait PreparesClaudePane {
 }
 
 impl PreparesClaudePane for HerdrCli {
-    fn claude_flag_settings_at(&self, lean: &LeanStart, socket: Option<&Path>) -> String {
+    fn claude_flag_settings_at(
+        &self,
+        lean: &LeanStart,
+        socket: Option<&Path>,
+    ) -> Result<String, serde_json::Error> {
         let configuration = HookConfiguration {
             ordinary_socket_path: flow_ethos::OrdinarySocketPath(
                 socket
@@ -640,20 +650,14 @@ impl PreparesClaudePane for HerdrCli {
             self.harness_hook.current().to_string_lossy().shell_quoted(),
             configuration.shell_quoted()
         );
-        let hook = serde_json::json!([{
-            "hooks": [{
-                "type": "command",
-                "command": command,
-            }]
-        }]);
-        let every_tool = serde_json::json!([{
+        let hook = serde_json::json!({
+            "hooks": [{"type": "command", "command": command}]
+        });
+        let every_tool = serde_json::json!({
             "matcher": "*",
-            "hooks": [{
-                "type": "command",
-                "command": command,
-            }]
-        }]);
-        let mut hooks = serde_json::Map::new();
+            "hooks": [{"type": "command", "command": command}]
+        });
+        let mut hooks = BTreeMap::<String, Vec<serde_json::Value>>::new();
         for event in self.harness_hook_events.current().iter() {
             use meta_signal_flow::HarnessHookEvent;
             let name = match event {
@@ -667,7 +671,14 @@ impl PreparesClaudePane for HerdrCli {
                 HarnessHookEvent::PostToolUse => every_tool.clone(),
                 _ => hook.clone(),
             };
-            hooks.insert(name.into(), setting);
+            hooks.insert(name.into(), vec![setting]);
+        }
+        let declared = lean.settings();
+        for (_, value) in declared.iter().filter(|(name, _)| name == "hooks") {
+            let events = serde_json::from_str::<BTreeMap<String, Vec<serde_json::Value>>>(value)?;
+            for (event, mut blocks) in events {
+                hooks.entry(event).or_default().append(&mut blocks);
+            }
         }
         let settings = serde_json::json!({
             "permissions": { "defaultMode": "bypassPermissions" },
@@ -677,14 +688,14 @@ impl PreparesClaudePane for HerdrCli {
         // declaration wrote, placed in the document as written.
         let mut document = settings.to_string();
         document.pop();
-        for (name, value) in lean.settings() {
+        for (name, value) in declared.into_iter().filter(|(name, _)| name != "hooks") {
             document.push(',');
             document.push_str(&serde_json::Value::String(name).to_string());
             document.push(':');
             document.push_str(&value);
         }
         document.push('}');
-        document
+        Ok(document)
     }
 
     fn prepare_claude_pane_environment(
@@ -2273,6 +2284,15 @@ impl SpawnsNativeHarness for HerdrCli {
             }
             (HarnessKind::Codex, _) => None,
         };
+        let lean = self
+            .lean_start_of(launch)
+            .map_err(SpawnFailure::NotSubmitted)?;
+        let claude_settings = (launch.harness_kind == HarnessKind::Claude)
+            .then(|| self.claude_flag_settings_at(&lean, hook_socket))
+            .transpose()
+            .map_err(|error| {
+                SpawnFailure::NotSubmitted(format!("Claude hooks setting: {error}"))
+            })?;
         // The title is known, so the living sees it on the workspace and as
         // the pane's displayed agent before any agent runs in the pane;
         // Herdr never shows the internal agent name. The title step reads
@@ -2326,17 +2346,13 @@ impl SpawnsNativeHarness for HerdrCli {
         } else {
             None
         };
-        let lean = self
-            .lean_start_of(launch)
-            .map_err(SpawnFailure::NotSubmitted)?;
         let resources = HarnessCommandResources {
             herdr_session: pane.herdr_session_name.clone().0,
             agent: pane.herdr_agent_name.clone().0,
             pane: pane.herdr_pane_id.clone().0,
             program,
             codex_socket: codex_endpoint.map(|endpoint| endpoint.socket.clone()),
-            claude_settings: (launch.harness_kind == HarnessKind::Claude)
-                .then(|| self.claude_flag_settings_at(&lean, hook_socket)),
+            claude_settings,
             composed_effects: lean.composed_effects.clone(),
             claude_title: claude_title.map(ClaudeCommandTitle::Native),
             prompt_fd,
@@ -4049,14 +4065,14 @@ esac
         let adapter = HerdrCli::default();
         let lean = launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new()));
         let empty: serde_json::Value =
-            serde_json::from_str(&adapter.claude_flag_settings(&lean)).unwrap();
+            serde_json::from_str(&adapter.claude_flag_settings(&lean).unwrap()).unwrap();
         assert!(empty["hooks"].as_object().unwrap().is_empty());
         adapter.configure_harness_hook_events(&[
             HarnessHookEvent::Stop,
             HarnessHookEvent::PostToolUse,
         ]);
         let selected: serde_json::Value =
-            serde_json::from_str(&adapter.claude_flag_settings(&lean)).unwrap();
+            serde_json::from_str(&adapter.claude_flag_settings(&lean).unwrap()).unwrap();
         assert_eq!(selected["hooks"].as_object().unwrap().len(), 2);
         assert!(selected["hooks"].get("Stop").is_some());
         assert_eq!(selected["hooks"]["PostToolUse"][0]["matcher"], "*");
@@ -4065,8 +4081,77 @@ esac
         assert!(selected["hooks"].get("SessionEnd").is_none());
         adapter.configure_harness_hook_events(&[]);
         let cleared: serde_json::Value =
-            serde_json::from_str(&adapter.claude_flag_settings(&lean)).unwrap();
+            serde_json::from_str(&adapter.claude_flag_settings(&lean).unwrap()).unwrap();
         assert!(cleared["hooks"].as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn declared_claude_hooks_extend_flow_events_in_one_settings_document() {
+        use flow_ethos::{Effect, Setting_Data, SettingName, SettingValue};
+        use meta_signal_flow::HarnessHookEvent;
+        let adapter = HerdrCli::default()
+            .with_harness_hook_events(vec![HarnessHookEvent::SessionStart, HarnessHookEvent::Stop]);
+        let launch = launch(HarnessKind::Claude);
+        let ordinary = adapter
+            .claude_flag_settings(&launch.lean_start(ComposedEffects(Vec::new())))
+            .unwrap();
+        let baseline: serde_json::Value = serde_json::from_str(&ordinary).unwrap();
+        assert_eq!(
+            baseline["hooks"]["SessionStart"].as_array().unwrap().len(),
+            1
+        );
+
+        let receipt = serde_json::json!({
+            "matcher": "^startup$",
+            "hooks": [{"type": "command", "command": "/fixture/native-session", "timeout": 10}]
+        });
+        let extra = serde_json::json!({"hooks": [{"type": "command", "command": "/fixture/end"}]});
+        let literal = r#"{ "pr": "", "commit": "" }"#;
+        let lean = launch.lean_start(ComposedEffects(vec![
+            Effect::Flag("--setting-sources=".into()),
+            Effect::Setting(Setting_Data {
+                setting_name: SettingName("hooks".into()),
+                setting_value: SettingValue(
+                    serde_json::json!({
+                        "SessionStart": [receipt],
+                        "SessionEnd": [extra],
+                    })
+                    .to_string(),
+                ),
+            }),
+            Effect::Setting(Setting_Data {
+                setting_name: SettingName("attribution".into()),
+                setting_value: SettingValue(literal.into()),
+            }),
+        ]));
+        let document = adapter.claude_flag_settings(&lean).unwrap();
+        // Top-level hooks are objects; the nested hook lists are arrays.
+        assert_eq!(document.matches(r#""hooks":{"#).count(), 1);
+        assert!(document.contains(&format!(r#""attribution":{literal}"#)));
+        let composed: serde_json::Value = serde_json::from_str(&document).unwrap();
+        assert_eq!(composed["permissions"], baseline["permissions"]);
+        assert_eq!(composed["hooks"]["Stop"], baseline["hooks"]["Stop"]);
+        assert_eq!(
+            composed["hooks"]["SessionStart"],
+            serde_json::json!([baseline["hooks"]["SessionStart"][0], receipt])
+        );
+        assert_eq!(composed["hooks"]["SessionEnd"], serde_json::json!([extra]));
+    }
+
+    #[test]
+    fn a_malformed_declared_claude_hooks_setting_refuses_composition() {
+        use flow_ethos::{Effect, Setting_Data, SettingName, SettingValue};
+        let adapter = HerdrCli::default();
+        for value in ["{", "null", r#"{"SessionStart": {}}"#] {
+            let lean =
+                launch(HarnessKind::Claude).lean_start(ComposedEffects(vec![Effect::Setting(
+                    Setting_Data {
+                        setting_name: SettingName("hooks".into()),
+                        setting_value: SettingValue(value.into()),
+                    },
+                )]));
+            assert!(adapter.claude_flag_settings(&lean).is_err(), "{value}");
+        }
     }
 
     #[test]
@@ -4080,9 +4165,13 @@ esac
                 meta_signal_flow::HarnessHookEvent::Stop,
                 meta_signal_flow::HarnessHookEvent::SessionEnd,
             ]);
-        let settings: serde_json::Value = serde_json::from_str(&adapter.claude_flag_settings(
-            &launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new())),
-        ))
+        let settings: serde_json::Value = serde_json::from_str(
+            &adapter
+                .claude_flag_settings(
+                    &launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new())),
+                )
+                .unwrap(),
+        )
         .expect("settings JSON");
         for event in [
             "SessionStart",
@@ -4106,10 +4195,14 @@ esac
         let adapter = HerdrCli::default()
             .with_harness_hook_events(vec![meta_signal_flow::HarnessHookEvent::Stop]);
         let socket = Path::new("/fixture/shared/831cdf.sock");
-        let settings: serde_json::Value = serde_json::from_str(&adapter.claude_flag_settings_at(
-            &launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new())),
-            Some(socket),
-        ))
+        let settings: serde_json::Value = serde_json::from_str(
+            &adapter
+                .claude_flag_settings_at(
+                    &launch(HarnessKind::Claude).lean_start(ComposedEffects(Vec::new())),
+                    Some(socket),
+                )
+                .unwrap(),
+        )
         .unwrap();
         for handlers in settings["hooks"].as_object().unwrap().values() {
             assert!(
@@ -4528,8 +4621,9 @@ esac
             SYSTEM_TEXT,
             "the harness read the composed system prompt whole from the held file"
         );
-        let settings =
-            adapter.claude_flag_settings(&launch.lean_start(ComposedEffects(Vec::new())));
+        let settings = adapter
+            .claude_flag_settings(&launch.lean_start(ComposedEffects(Vec::new())))
+            .unwrap();
         assert!(start_call.ends_with(&format!(
             "-- --settings {settings} --remote-control {title} --name {title} --system-prompt-file {system_prompt_file} --session-id {session} --model model-current --effort high",
         )));

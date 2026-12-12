@@ -1675,7 +1675,8 @@ impl RestartsInSteps for RunningNexus {
                     codex_socket: None,
                     claude_settings: Some(
                         self.herdr
-                            .claude_flag_settings(&launch.lean_start(effects.clone())),
+                            .claude_flag_settings(&launch.lean_start(effects.clone()))
+                            .map_err(|error| refused(format!("Claude hooks setting: {error}")))?,
                     ),
                     claude_title: Some(ClaudeCommandTitle::Native(title)),
                     // The longest path a held system prompt is read by.

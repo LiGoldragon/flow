@@ -101,6 +101,11 @@ trait SeesOutOfReachSeats {
         session: &str,
         recorded: Option<&Process>,
     ) -> Result<(), MissingExit>;
+    fn moved_seat_birth(
+        &self,
+        flow_id: &str,
+        route: &HerdrRoute,
+    ) -> Result<Option<Process>, StoreError>;
     /// The Address that sleeps with `flow_id` as its last flow, if one does.
     fn dormant_at(&self, flow_id: &str) -> Result<Option<signal_flow::Address>, StoreError>;
     /// That Address, when the flow's recorded seat is out of reach.
@@ -165,6 +170,52 @@ impl SeesOutOfReachSeats for RunningNexus {
                 Some(true) | None => Err(MissingExit::ExitUnproven),
             },
         }
+    }
+
+    fn moved_seat_birth(
+        &self,
+        flow_id: &str,
+        route: &HerdrRoute,
+    ) -> Result<Option<Process>, StoreError> {
+        Ok(self
+            .store
+            .seat_birth(flow_id)?
+            .filter(|birth| {
+                birth.herdr_route.herdr_session_name == route.herdr_session_name
+                    && birth.herdr_route.herdr_pane_id == route.herdr_pane_id
+                    && birth.herdr_route.herdr_terminal_id == route.herdr_terminal_id
+            })
+            .map(|birth| birth.process))
+    }
+}
+
+/// For a previous route outside the configured Herdr session, require the
+/// same independent exit proof as Restart. In-session absence is observed
+/// separately through the configured Herdr, never through this check.
+pub(crate) trait ProvesPreviousSeatExit {
+    fn previous_seat_exit_proven(
+        &self,
+        node: &FlowNode,
+        configured: &signal_flow::HerdrSessionName,
+    ) -> Result<bool, StoreError>;
+}
+
+impl ProvesPreviousSeatExit for RunningNexus {
+    fn previous_seat_exit_proven(
+        &self,
+        node: &FlowNode,
+        configured: &signal_flow::HerdrSessionName,
+    ) -> Result<bool, StoreError> {
+        let HerdrRouteSelection::Available(route) = &node.herdr_route_selection else {
+            return Ok(true);
+        };
+        if &route.herdr_session_name == configured {
+            return Ok(true);
+        }
+        let recorded = self.moved_seat_birth(&node.flow_id.0, route)?;
+        Ok(self
+            .moved_exit(&node.harness_kind, &node.session_id.0, recorded.as_ref())
+            .is_ok())
     }
 }
 
@@ -1038,14 +1089,8 @@ impl RestartsInSteps for RunningNexus {
             }
             PanePresence::Absent | PanePresence::Unknown => None,
         };
-        let recorded = match self.store.seat_birth(flow_id) {
-            Ok(birth) => birth
-                .filter(|birth| {
-                    birth.herdr_route.herdr_session_name == route.herdr_session_name
-                        && birth.herdr_route.herdr_pane_id == route.herdr_pane_id
-                        && birth.herdr_route.herdr_terminal_id == route.herdr_terminal_id
-                })
-                .map(|birth| birth.process),
+        let recorded = match self.moved_seat_birth(flow_id, &route) {
+            Ok(birth) => birth,
             Err(error) => return Err(Box::new(error.refused())),
         };
         let Some(process) = shown.or(recorded) else {

@@ -1,3 +1,11 @@
+# Flow 0.102.7: prove exit of past seats outside the configured Herdr
+
+Fresh Start and TakeDown query only the configured Herdr for native
+presence. When the previous route belongs to another session, use the
+same native exit evidence as Restart instead of asking that old Herdr.
+An unproven exit still refuses a new seat. Down history and kept handovers
+are preserved. No contract, Matrix, or Curriculum change.
+
 # Flow 0.102.6: verify legacy labels in matched Curriculum preludes
 
 A registry singleton can name a flat source file spelled with three version

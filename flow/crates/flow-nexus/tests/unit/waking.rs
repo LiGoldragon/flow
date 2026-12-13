@@ -12,6 +12,7 @@ use crate::herdr::reservation::ChoosesNativeSession;
 use crate::live::HoldsLiveValue;
 use crate::performing::Performs;
 use crate::reporting::RecordsReports;
+use crate::restarting::ProvesPreviousSeatExit;
 use crate::store::ManagesMetaflowState;
 use crate::store::context::RecordsContextSize;
 use crate::store::current_seat::RecordsCurrentSeats;
@@ -9892,6 +9893,73 @@ pub(super) fn codex_seat_in_fresh_world(fixture: &mut NexusFixture) -> FreshWorl
         vec![],
     ));
     world
+}
+
+/// A past route is checked independently of the configured Herdr session.
+/// With no local harness for that old route, the exact exit proof succeeds
+/// without asking the configured session to read it.
+#[test]
+fn past_route_without_a_local_harness_is_proven_exited_independently() {
+    let mut fixture = NexusFixture::new();
+    let _world = codex_seat_in_fresh_world(&mut fixture);
+    let mut node = fixture.node();
+    node.herdr_route_selection = HerdrRouteSelection::Available(HerdrRoute {
+        herdr_session_name: signal_flow::HerdrSessionName("past-session".into()),
+        herdr_agent_name: signal_flow::HerdrAgentName("codex-abc123".into()),
+        herdr_pane_id: signal_flow::HerdrPaneId("w1:p3".into()),
+        herdr_terminal_id: signal_flow::HerdrTerminalId("term-old".into()),
+    });
+    assert!(
+        fixture
+            .nexus
+            .previous_seat_exit_proven(
+                &node,
+                &signal_flow::HerdrSessionName("fixture-session".into()),
+            )
+            .unwrap()
+    );
+}
+
+#[test]
+fn past_route_with_a_live_claude_owner_has_no_exit_proof() {
+    let fixture = NexusFixture::new();
+    let registry = &fixture.nexus.herdr.claude_sessions.directory;
+    assert!(registry.starts_with(fixture.directory.path()));
+    fs::create_dir_all(registry).unwrap();
+    let mut node = fixture.node();
+    node.harness_kind = HarnessKind::Claude;
+    let HerdrRouteSelection::Available(route) = &mut node.herdr_route_selection else {
+        panic!("the fixture has a route");
+    };
+    route.herdr_session_name = signal_flow::HerdrSessionName("past-session".into());
+    let configured = signal_flow::HerdrSessionName("fixture-session".into());
+    assert!(
+        fixture
+            .nexus
+            .previous_seat_exit_proven(&node, &configured)
+            .unwrap()
+    );
+    let pid = std::process::id();
+    let stat = fs::read_to_string("/proc/self/stat").unwrap();
+    let birth = stat
+        .rsplit_once(") ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .nth(19)
+        .unwrap();
+    fs::write(
+        registry.join(format!("{pid}.json")),
+        serde_json::json!({"sessionId": node.session_id.0, "pid": pid, "procStart": birth})
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        !fixture
+            .nexus
+            .previous_seat_exit_proven(&node, &configured)
+            .unwrap()
+    );
 }
 
 /// Refresh itself supplies the reason to launch, even for an OneShot

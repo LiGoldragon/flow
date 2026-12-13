@@ -10,7 +10,9 @@ use crate::launching::{
     KnowsRunningPredecessors, LaunchesFlows, LaunchesImplicitDownStarts, NamesLaunchSession,
 };
 use crate::performing::Performs;
-use crate::restarting::{ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ReadsRestartCustody};
+use crate::restarting::{
+    ExitProof, FindsSeatProcesses, ProcFs, ProvesExit, ProvesPreviousSeatExit, ReadsRestartCustody,
+};
 use crate::sending::LaunchesDeclared;
 use crate::store::address_hold::HoldsLaunchAddress;
 use crate::store::down::{
@@ -274,23 +276,14 @@ impl ResolvesDownControl for RunningNexus {
         let Ok(configured) = self.launch_session() else {
             return false;
         };
-        if self.herdr.holds_native_session(&configured.0, node) != Some(false) {
-            return false;
-        }
-        match &node.herdr_route_selection {
-            HerdrRouteSelection::Available(route) if route.herdr_session_name != configured => {
-                self.herdr
-                    .holds_native_session(&route.herdr_session_name.0, node)
-                    == Some(false)
-            }
-            _ => true,
-        }
+        self.herdr.holds_native_session(&configured.0, node) == Some(false)
+            && matches!(self.previous_seat_exit_proven(node, &configured), Ok(true))
     }
 
     fn recovery_native_exit(&self, node: &FlowNode) -> bool {
         if node.harness_kind != signal_flow::HarnessKind::Codex {
-            // Herdr's two positive absences and the exact process birth
-            // check are the proof for the local process-native harness.
+            // Configured Herdr absence and the applicable exact process
+            // exit check are proof for the local process-native harness.
             return true;
         }
         use crate::seat_observation::ReadsNativeStanding;

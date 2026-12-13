@@ -22,7 +22,7 @@ use crate::performing::{
     Performs, PerformsInParts, PerformsOpenWithEvidence, PerformsSpawnWithEvidence,
     ReleasesLaunchReservations,
 };
-use crate::restarting::RoutesCreatedPane;
+use crate::restarting::{ProvesPreviousSeatExit, RoutesCreatedPane};
 use crate::send_tool::{AdmitsLiveReplacement, KeepsLaunchEffects, ServesLaunchCalls};
 use crate::store::ManagesMetaflowState;
 use crate::store::NamesLiveFlow;
@@ -339,29 +339,27 @@ impl KnowsRunningPredecessors for RunningNexus {
         if node.session_id.0.is_empty() {
             return Ok(());
         }
-        // A previous durable End is not proof that its native session is
-        // absent. Check its route's Herdr session as well as the configured
-        // destination before performing a new Start.
-        let configured = &profile.herdr_session_name.0;
-        let prior = match &node.herdr_route_selection {
-            HerdrRouteSelection::Available(route) if route.herdr_session_name.0 != *configured => {
-                Some(&route.herdr_session_name.0)
-            }
-            _ => None,
-        };
-        for session in std::iter::once(configured).chain(prior) {
-            match self.herdr.holds_native_session(session, &node) {
-                Some(false) => {}
-                Some(true) => return Err(StartRejection::AddressAwake),
-                None => {
-                    return Err(StartRejection::NativeLaunchRefused(NativeLaunchRefusal {
-                        native_launch_stage: NativeLaunchStage::Bind,
-                        native_launch_failure: NativeLaunchFailure::HerdrUnreadable,
-                    }));
-                }
+        // A durable End alone does not prove native absence. Read the
+        // configured Herdr; an old route elsewhere needs Restart's exit proof.
+        let configured = &profile.herdr_session_name;
+        match self.herdr.holds_native_session(&configured.0, &node) {
+            Some(false) => {}
+            Some(true) => return Err(StartRejection::AddressAwake),
+            None => {
+                return Err(StartRejection::NativeLaunchRefused(NativeLaunchRefusal {
+                    native_launch_stage: NativeLaunchStage::Bind,
+                    native_launch_failure: NativeLaunchFailure::HerdrUnreadable,
+                }));
             }
         }
-        Ok(())
+        if self
+            .previous_seat_exit_proven(&node, configured)
+            .map_err(read_failed)?
+        {
+            Ok(())
+        } else {
+            Err(StartRejection::AddressAwake)
+        }
     }
 }
 

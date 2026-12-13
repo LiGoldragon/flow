@@ -213,7 +213,7 @@ project_crossing!(both; enum old::Removal => current::Removal {
     typed: [Permaflow];
     crossed: [PermaflowAtAddress, HarnessProfile, Refresh, ContextWarning, Harness];
     old_only: [];
-    cur_only: [CodexEndpoint];
+    cur_only: [CodexEndpoint, Domain];
 });
 project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationChange {
     unit: [];

@@ -1,3 +1,20 @@
+# Flow 0.102.8: Matrix reply handles and domain removal
+
+Flow renders an inbound Living request with a complete `MatrixReply`
+Context as a reply handle, followed by the subject when present and the
+original Verbatim. Live delivery, queued cohorts and successor startup
+use the same rendering. Plain subjects and malformed contexts keep their
+existing form. The ordinary greeting and stored requests are unchanged.
+
+`Remove.Domain.<name>` removes one runtime domain word. It preserves the
+remaining order, faculty identities, declarations and request history.
+Fixed domains are refused; an absent domain is unchanged. Retire a
+permaflow declaration separately before removing its domain word.
+`Faculties` reads back the remaining added domains.
+
+The Matrix format is unchanged. Deploy the matching meta client
+(meta-signal-flow 0.149.0); the ordinary Signal stays 0.90.0.
+
 # Flow 0.102.7: prove exit of past seats outside the configured Herdr
 
 Fresh Start and TakeDown query only the configured Herdr for native

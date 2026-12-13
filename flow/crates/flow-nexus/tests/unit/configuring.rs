@@ -2778,6 +2778,56 @@ mod faculty_directory {
     }
 
     #[test]
+    fn domain_removal_keeps_other_words_and_the_faculty_directory_across_reopen() {
+        use meta_signal_flow::{Input, Removal};
+        let (fixture, nexus, _, _) = amend_world();
+        let snapshot = |nexus: &RunningNexus| {
+            let MetaResponse::FacultyDirectory(snapshot) = nexus.dispatch_meta(Input::Faculties)
+            else {
+                panic!("Faculties answers the directory");
+            };
+            snapshot
+        };
+        let before = snapshot(&nexus);
+        let removed = word("RetiredExample");
+        let remaining = word("RemainingExample");
+        configures(
+            &nexus,
+            ConfigurationChange::Domains(vec![removed.clone(), remaining.clone()]),
+        );
+        let removal = Removal::Domain(removed.clone());
+        assert_eq!(
+            nexus.dispatch_meta(Input::Remove(removal.clone())),
+            MetaResponse::Removed(removal.clone())
+        );
+        let mut expected_domains = before.added_domains.0;
+        expected_domains.push(remaining);
+        let after = snapshot(&nexus);
+        assert_eq!(after.added_domains.0, expected_domains);
+        assert_eq!(after.added_roles, before.added_roles);
+        assert_eq!(after.directory, before.directory);
+        assert_eq!(
+            nexus.dispatch_meta(Input::Remove(Removal::Domain(word("System")))),
+            MetaResponse::ConfigureRefused(ConfigureRefusal::VariantFixed(word("System")))
+        );
+        let unchanged = super::store_bytes(&fixture);
+        assert_eq!(
+            nexus.dispatch_meta(Input::Remove(removal.clone())),
+            MetaResponse::Removed(removal)
+        );
+        assert_eq!(super::store_bytes(&fixture), unchanged);
+        drop(nexus);
+        let reopened = fixture.open();
+        assert_eq!(snapshot(&reopened), after);
+        configures(
+            &reopened,
+            ConfigurationChange::Domains(vec![removed.clone()]),
+        );
+        expected_domains.push(removed);
+        assert_eq!(snapshot(&reopened).added_domains.0, expected_domains);
+    }
+
+    #[test]
     fn vzip2_named_definition_changes_one_faculty_and_preserves_its_storage_key() {
         use meta_signal_flow::{Amend_Data, Change, Input, Purpose, Removal};
         let (fixture, nexus, alpha, beta) = amend_world();

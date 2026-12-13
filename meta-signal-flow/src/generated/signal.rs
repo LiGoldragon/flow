@@ -815,6 +815,7 @@ pub enum Removal {
     Harness(flow_ethos::HarnessName),
     Permaflow(flow_ethos::Faculty),
     CodexEndpoint(CodexEndpointKey),
+    Domain(flow_ethos::VariantName),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

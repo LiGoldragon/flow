@@ -809,7 +809,8 @@ Signal
             ContextWarning.ModelName
             Harness.HarnessName
             Permaflow.Faculty
-            CodexEndpoint.CodexEndpointKey ]
+            CodexEndpoint.CodexEndpointKey
+            Domain.VariantName ]
   ; Every faculty, the roles and domains added while the Nexus runs, and
   ; the Codex server of a faculty that names none.
   FacultyDirectory.{ Directory.⟦ FacultyDirectoryEntry ⟧

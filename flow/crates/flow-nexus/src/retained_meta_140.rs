@@ -139,7 +139,7 @@ project_crossing!(both; enum old::Removal => current::Removal {
     typed: [];
     crossed: [PermaflowAtAddress, HarnessProfile, Refresh, ContextWarning, Harness, Permaflow];
     old_only: [];
-    cur_only: [CodexEndpoint];
+    cur_only: [CodexEndpoint, Domain];
 });
 
 // A 0.140 peer reads the snapshot without the three named endpoint fields.

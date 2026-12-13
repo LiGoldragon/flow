@@ -8429,6 +8429,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     StoredCodexEndpointSetting::Endpoint(key, None),
                 )
             }
+            meta_signal_flow::Removal::Domain(domain) => {
+                use faculties::RemovesRegisteredDomain;
+                FlowStore::remove_registered_domain(engine, tables, domain)
+            }
         }
     }
 

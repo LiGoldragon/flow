@@ -19,8 +19,9 @@ use super::{
     TableDescriptor, TableName, WritingEngine,
 };
 use flow_ethos::{
-    Address, CodexServer, Faculty, FacultyDirectoryEntry, FacultyId, Former, Model, NameOrdering,
-    OpenEnumRegistering, Registry, State, Target, VariantName,
+    Address, CodexServer, Domain, Faculty, FacultyDirectoryEntry, FacultyId, Former, Model,
+    NameOrdering, OpenEnum, OpenEnumRegistering, OpenEnumVariants, Registry, State, Target,
+    VariantName,
 };
 use meta_signal_flow::{
     Change, ConfigurationChange, ConfigureMetaflow, ConfigureRefusal, Permaflow,
@@ -935,6 +936,41 @@ impl ConfiguresNamedPermaflows for FlowStore {
 enum Registers {
     Roles,
     Domains,
+}
+
+pub(super) trait RemovesRegisteredDomain {
+    /// Remove one runtime word, retaining the other registrations in order.
+    /// Faculty identity and historical rows are not registry entries.
+    fn remove_registered_domain(
+        engine: &WritingEngine,
+        tables: &MetaConfigurationTables,
+        domain: VariantName,
+    ) -> Result<ConfigurationCommit, StoreError>;
+}
+
+impl RemovesRegisteredDomain for FlowStore {
+    fn remove_registered_domain(
+        engine: &WritingEngine,
+        tables: &MetaConfigurationTables,
+        domain: VariantName,
+    ) -> Result<ConfigurationCommit, StoreError> {
+        if Domain::FIXED.contains(&domain.as_ref()) {
+            return Err(ConfigureRefusal::VariantFixed(domain).refused());
+        }
+        let mut settings = Self::faculty_settings(engine, tables)?;
+        let registered = settings.registry.domains.added();
+        if !registered.contains(&domain) {
+            return Ok(ConfigurationCommit::Unchanged);
+        }
+        let mut domains = OpenEnumVariants::default();
+        for word in registered.iter().filter(|word| *word != &domain) {
+            domains
+                .add(word.as_ref())
+                .map_err(|_| StoreError::StateInvariant)?;
+        }
+        settings.registry.domains = domains;
+        Self::write_settings(engine, tables, settings, None)
+    }
 }
 
 trait AddsWords {

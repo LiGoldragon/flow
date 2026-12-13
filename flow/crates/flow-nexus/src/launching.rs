@@ -2717,6 +2717,103 @@ impl CleansAbsentNativeLaunches for RunningNexus {
     }
 }
 
+trait SettlesRefusedClaudeLaunches {
+    /// Lifts the fence of a refused Claude launch whose recorded pane Herdr's
+    /// own snapshot shows gone. Any other presence keeps the fence.
+    fn resume_refused_claude_launches(&self, address: &Address) -> bool;
+    /// The caller holds exact launch-effect ownership, not dispatch. A Bare
+    /// pane is closed first; the pane custody is then orphaned.
+    fn refused_claude_pane_gone(&self, attempt: &LaunchAttempt) -> bool;
+}
+
+impl SettlesRefusedClaudeLaunches for RunningNexus {
+    fn resume_refused_claude_launches(&self, address: &Address) -> bool {
+        use crate::generated::overriding::{HeedsOverrides, SerializesPermaflowEffects};
+        use crate::store::down::ReadsRefusedClaudePanes;
+        let Ok(requests) = self.store.launch_claim_requests() else {
+            return false;
+        };
+        for request in requests {
+            let turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            if self.held() || self.permaflow_held(address.clone()) {
+                return false;
+            }
+            let Ok(Some(attempt)) = self.store.launch_attempt(&request.0) else {
+                continue;
+            };
+            if attempt.launch_profile.address != *address
+                || !matches!(self.store.refused_claude_pane(&request), Ok(Some(_)))
+            {
+                continue;
+            }
+            let Some(_launch_effect) = self.launch_calls.try_effect(&request.0) else {
+                continue;
+            };
+            let _authority = self.store.effect_epochs.enter(address);
+            if !self.launch_effect_pending(&request.0) {
+                continue;
+            }
+            let _effect = self.waking.effect(address.clone());
+            drop(turn);
+            // Only Herdr's own snapshot of the recorded pane lifts the fence.
+            if !self.refused_claude_pane_gone(&attempt) {
+                continue;
+            }
+            if self.release_launch_reservation(&request).is_err()
+                || !matches!(self.store.reservation_clear(&request), Ok(true))
+            {
+                continue;
+            }
+            let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = self.store.release_down_start(address, &request);
+        }
+        true
+    }
+
+    fn refused_claude_pane_gone(&self, attempt: &LaunchAttempt) -> bool {
+        use crate::herdr::{ClosesBareLaunchPane, RecordedLaunchPanePresence};
+        use crate::store::down::ReadsRefusedClaudePanes;
+        let request = &attempt.launch_request_id;
+        let Ok(Some(stored)) = self.store.refused_claude_pane(request) else {
+            return false;
+        };
+        if !stored.orphaned.0 {
+            let pane = &stored.herdr_pane_binding;
+            if pane.launch_request_id != *request
+                || pane.herdr_session_name != attempt.launch_profile.herdr_session_name
+            {
+                return false;
+            }
+            let route = HerdrRoute {
+                herdr_session_name: pane.herdr_session_name.clone(),
+                herdr_agent_name: pane.herdr_agent_name.clone(),
+                herdr_pane_id: pane.herdr_pane_id.clone(),
+                herdr_terminal_id: pane.herdr_terminal_id.clone(),
+            };
+            match self
+                .herdr
+                .recorded_launch_pane_presence(pane, &HarnessKind::Claude)
+            {
+                RecordedLaunchPanePresence::Absent => {}
+                RecordedLaunchPanePresence::Bare => {
+                    let Some(_lease) = self.pane_leases.try_hold(&route) else {
+                        return false;
+                    };
+                    if !self.herdr.close_bare_launch_pane(&route) {
+                        return false;
+                    }
+                }
+                RecordedLaunchPanePresence::Present | RecordedLaunchPanePresence::Unknown => {
+                    return false;
+                }
+            }
+        }
+        let _turn = self.dispatch_gate.lock().unwrap_or_else(|e| e.into_inner());
+        self.launch_effect_pending(&request.0)
+            && matches!(self.store.orphan_launch_pane(&request.0), Ok(true))
+    }
+}
+
 trait SettlesLaunchesWithoutPanes {
     fn refuse_launch_without_pane(
         &self,
@@ -3324,6 +3421,7 @@ impl crate::generated::overriding::ResumesPermaflowCleanup for RunningNexus {
         if !self.resume_pre_intent_claims(&address)
             || !self.resume_launches_without_panes(&address)
             || !self.resume_absent_native_cleanup(&address)
+            || !self.resume_refused_claude_launches(&address)
         {
             return false;
         }

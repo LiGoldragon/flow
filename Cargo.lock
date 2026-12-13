@@ -166,6 +166,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "datom-codec"
+version = "0.40.0"
+source = "git+https://github.com/LiGoldragon/datom-codec?rev=740e59ca7f30ab6faa675537d896fb9a38f46d1c#740e59ca7f30ab6faa675537d896fb9a38f46d1c"
+dependencies = [
+ "datom-codec-derive 0.35.0",
+ "protos 0.37.0",
+ "rkyv",
+]
+
+[[package]]
 name = "datom-codec-derive"
 version = "0.32.3"
 source = "git+https://github.com/LiGoldragon/datom-codec?rev=09a0526#09a0526949b043f921b6d3ce115b7f455291f2e2"
@@ -179,6 +189,16 @@ dependencies = [
 name = "datom-codec-derive"
 version = "0.33.0"
 source = "git+https://github.com/LiGoldragon/datom-codec?rev=8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f#8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "datom-codec-derive"
+version = "0.35.0"
+source = "git+https://github.com/LiGoldragon/datom-codec?rev=740e59ca7f30ab6faa675537d896fb9a38f46d1c#740e59ca7f30ab6faa675537d896fb9a38f46d1c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -282,6 +302,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ethos-zero"
+version = "36.0.0"
+source = "git+https://github.com/LiGoldragon/ethos-zero?rev=e6081fccf52a60b8facd8f66b79f733f5e093689#e6081fccf52a60b8facd8f66b79f733f5e093689"
+dependencies = [
+ "datom-codec 0.40.0",
+ "prettyplease",
+ "proc-macro2",
+ "protos 0.37.0",
+ "quote",
+ "rkyv",
+ "syn 3.0.5",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -295,7 +329,7 @@ checksum = "3e0f1c7c3a72c66fd80abe965175f7523475c0489a87d3ff9d6e8c87d87a9d2d"
 
 [[package]]
 name = "flow"
-version = "0.102.2"
+version = "0.102.4"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -314,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "flow-defaults"
-version = "0.102.2"
+version = "0.102.4"
 
 [[package]]
 name = "flow-ethos"
@@ -366,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "flow-mcp"
-version = "0.102.2"
+version = "0.102.4"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",
@@ -400,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "flow-meta"
-version = "0.102.2"
+version = "0.102.4"
 dependencies = [
  "datom-codec 0.35.0",
  "ethos-zero 32.4.0",
@@ -418,14 +452,14 @@ dependencies = [
 
 [[package]]
 name = "flow-native"
-version = "0.102.2"
+version = "0.102.4"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "flow-nexus"
-version = "0.102.2"
+version = "0.102.4"
 dependencies = [
  "base64",
  "datom-codec 0.35.0",
@@ -459,7 +493,8 @@ dependencies = [
  "sha1",
  "sha2",
  "signal",
- "signal-curriculum-nexus",
+ "signal-curriculum-nexus 0.15.2",
+ "signal-curriculum-nexus 0.3.7",
  "signal-flow",
  "signal-flow-079",
  "signal-flow-081",
@@ -476,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "flow-place"
-version = "0.102.2"
+version = "0.102.4"
 dependencies = [
  "datom-codec 0.35.0",
  "flow-ethos",
@@ -760,6 +795,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nexus"
+version = "0.15.0"
+source = "git+https://github.com/LiGoldragon/nexus?rev=aaf194984f5132a55a599288bc042687cd6b708d#aaf194984f5132a55a599288bc042687cd6b708d"
+dependencies = [
+ "ethos-zero 36.0.0",
+ "futures-util",
+ "rkyv",
+ "signal",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "nix"
 version = "0.30.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -851,6 +899,14 @@ dependencies = [
 name = "protos"
 version = "0.34.2"
 source = "git+https://github.com/LiGoldragon/protos?rev=88d3cdb6a59ac7399c81a672e2c469a85e4743cb#88d3cdb6a59ac7399c81a672e2c469a85e4743cb"
+dependencies = [
+ "rkyv",
+]
+
+[[package]]
+name = "protos"
+version = "0.37.0"
+source = "git+https://github.com/LiGoldragon/protos?rev=e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3#e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3"
 dependencies = [
  "rkyv",
 ]
@@ -1112,13 +1168,13 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal"
-version = "11.2.1"
-source = "git+https://github.com/LiGoldragon/signal?rev=da0352941e31ec1f6551332ec2fc4504790ae627#da0352941e31ec1f6551332ec2fc4504790ae627"
+version = "13.0.0"
+source = "git+https://github.com/LiGoldragon/signal?rev=5864ab82392be20e01708a01c92c2e3638c49461#5864ab82392be20e01708a01c92c2e3638c49461"
 dependencies = [
- "datom-codec 0.35.0",
- "ethos-zero 22.0.0",
+ "datom-codec 0.40.0",
+ "ethos-zero 36.0.0",
  "futures-core",
- "protos 0.34.2",
+ "protos 0.37.0",
  "rkyv",
  "thiserror",
 ]
@@ -1132,6 +1188,17 @@ dependencies = [
  "ethos-zero 28.0.0",
  "protos 0.34.2",
  "rkyv",
+]
+
+[[package]]
+name = "signal-curriculum-nexus"
+version = "0.15.2"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=4a42953e77d7d1313418dc2dbf8e71faec50dace#4a42953e77d7d1313418dc2dbf8e71faec50dace"
+dependencies = [
+ "ethos-zero 36.0.0",
+ "nexus",
+ "rkyv",
+ "signal",
 ]
 
 [[package]]
@@ -1332,14 +1399,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 
 [[package]]
-name = "translator"
-version = "0.6.1"
-source = "git+https://github.com/LiGoldragon/translator?rev=0e51dd8e0cace82357cec56c0095c673727f757f#0e51dd8e0cace82357cec56c0095c673727f757f"
+name = "tokio"
+version = "1.54.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
- "datom-codec 0.35.0",
+ "pin-project-lite",
+]
+
+[[package]]
+name = "translator"
+version = "0.11.0"
+source = "git+https://github.com/LiGoldragon/translator?rev=86999b77d274d47d26775b1cc7ebfcffa5a3ac73#86999b77d274d47d26775b1cc7ebfcffa5a3ac73"
+dependencies = [
+ "datom-codec 0.40.0",
  "libc",
  "nix",
- "protos 0.34.2",
+ "protos 0.37.0",
  "rkyv",
  "rustix",
  "signal",

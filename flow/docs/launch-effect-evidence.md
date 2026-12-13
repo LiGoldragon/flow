@@ -13,7 +13,7 @@ before handing back custody:
 - `NativeAbsence` proves no Claude Agent.Start or no Codex thread creation
   where a pane was already recorded. Its separate pane step requires the
   exact Bare pane to be closed and read back gone, or positive absence in
-  a complete Herdr v0.8.2 inventory (protocol 20). Both reads require all
+  a complete Herdr v0.9.5 inventory (protocol 22). Both reads require all
   five inventory arrays. The workspace, tab, pane and layout rows must
   agree on membership and counts, and global focus must agree with the
   active workspace, tab and its local focus. Layout focus is local even

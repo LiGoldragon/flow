@@ -990,7 +990,8 @@ impl<'run> RunsLeasedDelivery<'run> for LeasedDelivery<'run> {
         // terminal this route names, and the seat itself reported taking
         // the letter (its UserPromptSubmit of the letter's exact digest, or
         // a turn started on its thread). Herdr's answer alone is not a
-        // submission: it matches any lifecycle change after the text, and
+        // submission: it matches a working or blocked state after the text
+        // (any lifecycle change in Herdr 0.8.2), and
         // in the e167d8 sandbox (fms-9a3e2b) it answered for a letter
         // Claude Code left typed and unsubmitted. The agent's *name* is never re-read: it is a label
         // an imported pane may not carry at all.

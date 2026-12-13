@@ -1628,6 +1628,14 @@ impl KeepsSendToolResponders for SendToolResponders {
             {
                 continue;
             }
+            // A restart under way holds no subscription on the thread: the
+            // app-server applies a fresh configuration only to a thread no
+            // connection is subscribed to. The responder comes back, with
+            // the thread's new row, when the record is gone.
+            use crate::store::restart::RecordsRestarts;
+            if !matches!(nexus.store.restart_record(&node.flow_id.0), Ok(None)) {
+                continue;
+            }
             use crate::codex_authority::ReadsCodexAuthority;
             match nexus.may_resume_codex(&node) {
                 Ok(true) => {}

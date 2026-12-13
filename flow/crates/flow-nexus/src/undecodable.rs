@@ -1,6 +1,6 @@
 //! Every connection greets first. A first frame that is not this
 //! contract's greeting, on the ordinary socket or the meta one, is answered
-//! the typed `GreetingRefused` and recorded here, metadata alone. A frame
+//! the typed `ContractMismatch` and recorded here, metadata alone. A frame
 //! after the greeting that decodes as no Input is refused in this
 //! contract's words: `FrameRefused.UndecodableFrame`, naming the calling
 //! process and its seat as Flow read them from the kernel and Herdr, and

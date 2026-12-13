@@ -207,12 +207,54 @@ impl NamesFlowCliDirectory for NexusExecutable {
     }
 }
 
+/// The Flow clients a thread is given, `flow-mcp` and the `flow` CLI among
+/// them, and where they are found: the directory of the configured harness
+/// hook. The hook names the client directory. A deployment declares the hook
+/// at a stable path, `<state>/current/bin/flow-hook`, and repoints `current`
+/// at each Flow it activates, so a thread composed through that directory
+/// (its PATH, its MCP command) finds the current clients and never lags the
+/// Nexus. Paths stay as configured: none is resolved to a store path. The
+/// hook is read live (`HarnessHookConfiguration` replaces it at a Configure),
+/// so a Configure reaches the next launch and the next Restart with no
+/// restart of the Nexus. Unconfigured, the hook is the `flow-hook` beside
+/// this Nexus's own executable, so the directory is that executable's, as
+/// before.
+pub(crate) struct FlowClients {
+    hook: PathBuf,
+}
+
+pub(crate) trait NamesFlowClients {
+    /// The clients as the harness hook now configured names them.
+    fn flow_clients(&self) -> FlowClients;
+}
+
+impl NamesFlowClients for crate::herdr::HerdrCli {
+    fn flow_clients(&self) -> FlowClients {
+        use crate::live::HoldsLiveValue;
+        FlowClients {
+            hook: self.harness_hook.current().as_ref().clone(),
+        }
+    }
+}
+
+impl NamesFlowCliDirectory for FlowClients {
+    fn flow_cli_directory(&self) -> Option<PathBuf> {
+        self.hook
+            .parent()
+            .filter(|directory| !directory.as_os_str().is_empty())
+            .map(Path::to_owned)
+            .or_else(|| NexusExecutable.flow_cli_directory())
+    }
+}
+
 /// The flow tool this Nexus gives its threads: the binary of the crate
 /// flow/crates/flow-mcp, which the same package builds beside the daemon.
 const FLOW_TOOL: &str = "flow-mcp";
 
-/// Each thread's flow tool is the one beside this Nexus's own executable,
-/// built from its source at its version (vision:versioning:0, One source).
+/// Each thread's flow tool is the one in the client directory
+/// ([`FlowClients`]), beside this Nexus's own executable when the hook is
+/// unconfigured, built from its source at its version (vision:versioning:0,
+/// One source).
 /// The meta setting OrdinaryMcp says only whether threads get one; a path
 /// stored there is not read.
 pub(crate) trait NamesFlowTool {
@@ -222,6 +264,32 @@ pub(crate) trait NamesFlowTool {
     /// Says that `stored`, a flow tool path set through OrdinaryMcp, is not
     /// read, and which flow tool threads get.
     fn report_ignored(&self, stored: &str);
+}
+
+impl NamesFlowTool for FlowClients {
+    fn flow_tool(&self) -> Option<PathBuf> {
+        self.flow_cli_directory()
+            .map(|directory| directory.join(FLOW_TOOL))
+    }
+
+    fn report_ignored(&self, stored: &str) {
+        NexusExecutable.report_ignored(stored)
+    }
+}
+
+/// The launch sockets with the flow tool the configured clients name, where
+/// OrdinaryMcp says threads get one.
+pub(crate) trait GivesFlowTool: Sized {
+    fn with_flow_tool(self, tool: Option<PathBuf>) -> Self;
+}
+
+impl GivesFlowTool for LaunchSockets {
+    fn with_flow_tool(self, tool: Option<PathBuf>) -> Self {
+        Self {
+            mcp: self.mcp.and(tool),
+            ..self
+        }
+    }
 }
 
 impl NamesFlowTool for NexusExecutable {
@@ -323,12 +391,18 @@ impl RemovesVisitorLink for LaunchSockets {
 }
 
 pub(crate) trait RetargetsExistingLink {
+    /// The stable path the flow's shell and MCP servers connect to.
+    fn link_path(&self) -> &Path;
     fn target(&self) -> &Path;
     fn visitor_stamp(&self) -> io::Result<(String, i64, i64)>;
     fn retarget(self, receiving_socket: &Path) -> io::Result<()>;
 }
 
 impl RetargetsExistingLink for ExistingSocketLink {
+    fn link_path(&self) -> &Path {
+        &self.path
+    }
+
     fn target(&self) -> &Path {
         &self.target
     }

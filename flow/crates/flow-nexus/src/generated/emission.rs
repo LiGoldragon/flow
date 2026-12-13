@@ -351,13 +351,6 @@ pub enum ProcessReply {
     TimedOut,
 }
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
-pub enum CurriculumExchange {
-    Answered(flow_nexus::CurriculumOutcome),
-    Unexchanged(alloc::string::String),
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct FlowsRoot(pub alloc::string::String);
@@ -435,7 +428,6 @@ pub enum HerdrSocketReply {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Emission {
     Herdr(HerdrCommand),
-    Curriculum(flow_nexus::CurriculumQuery),
     FlowIdentity(FlowIdentityClaim),
     Git(GitCommand),
     HerdrSocket(HerdrSocketCall),
@@ -445,7 +437,6 @@ pub enum Emission {
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub enum Outcome {
     Herdr(ProcessReply),
-    Curriculum(CurriculumExchange),
     FlowIdentity(ProcessReply),
     Git(ProcessReply),
     HerdrSocket(HerdrSocketReply),
@@ -461,10 +452,6 @@ pub trait Emittable<Translator>: Emitted {
 #[rustfmt::skip]
 impl Emitted for HerdrCommand {
     type Outcome = ProcessReply;
-}
-#[rustfmt::skip]
-impl Emitted for flow_nexus::CurriculumQuery {
-    type Outcome = CurriculumExchange;
 }
 #[rustfmt::skip]
 impl Emitted for FlowIdentityClaim {

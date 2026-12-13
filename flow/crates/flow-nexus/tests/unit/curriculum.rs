@@ -257,8 +257,8 @@ fn real_numeric_binding_and_exact_span_frames_keep_actual_provenance() {
 #[ignore = "requires the pinned Curriculum binary and Field source from the flake check"]
 fn the_paired_curriculum_serves_state_on_demand_outside_every_startup() {
     use crate::context::{ParsesCurriculumIdentity, ResolvesModule};
+    use crate::emission::{CurriculumExchange, EmitsLegacyCurriculum};
     use crate::event_wait::AwaitsDirectory;
-    use crate::generated::emission::{CurriculumExchange, Emittable};
     use sha2::{Digest, Sha256};
     use std::fs;
     use std::path::{Path, PathBuf};

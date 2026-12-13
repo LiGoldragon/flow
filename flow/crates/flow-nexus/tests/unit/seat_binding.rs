@@ -926,7 +926,7 @@ impl NexusFixture {
     fn herdr_panes(&self, agents: Vec<serde_json::Value>, label: &str, foreground: u32) {
         let snapshot = serde_json::json!({
             "id":"cli:api:snapshot",
-            "result":{"snapshot":{"agents":agents,"protocol":20,"version":"0.8.2"},
+            "result":{"snapshot":{"agents":agents,"protocol":22,"version":"0.9.5"},
             "type":"session_snapshot"}
         });
         FixtureExecutable {

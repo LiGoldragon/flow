@@ -1,12 +1,36 @@
-# Flow 0.102.2: paired semver context composition
+# Flow 0.102.4: matched context pair with rest and restart receipts
+
+Keep the 0.97.6 configured Restart, default Herdr routing, and the merge
+of declared Claude hook arrays on the endpoint line. A valid Claude Stop
+records Idle even if it precedes start confirmation. Codex Restart uses
+Spawn's pane readiness proof before submitting the native attach, still
+resuming the same thread with no first prompt. A missing proof submits
+no agent start. Restart keeps the configuration-bearing Codex subscription
+until the replacement TUI attaches, so the app-server cannot unload the
+fresh configuration between those two steps.
+
+Retain the endpoint line's exact Codex pins and current Matrix schema.
+The Signal 13 Flow daemon and matched clients must move together with
+Curriculum 0.4.5. Replace resident Signal 11 peers, not just their path
+for the next launch.
+
+# Flow 0.102.3: Signal 13 and paired semver context composition
+
+The workspace links one Signal, 13.0.0. Flow keeps the Datom codec that
+writes its existing faculty names and prompts; the shared translator
+formats its own place-file types. Flow's contract digest sources and
+domain request/reply types are retained. Signal 13 changes the greeting
+receipt archive: a peer compiled against Signal 11 cannot read even a
+matching receipt. Qualify the Flow peer cohort before a live switch. A
+greeting mismatch uses Signal 13's direct ContractMismatch receipt.
 
 Flow greets Curriculum by Signal 0.15.2 and composes startup from the original
 selectors. A bare major selects that major; two components select a prefix;
 three name one concrete module. Flow verifies the returned part digests,
 ordered provenance and selector-to-part mapping. Curriculum receives the
-current directory Faculty; unnamed addresses cannot compose context. No Flow
-ordinary or meta wire change, and no Matrix format change in this revision.
-Curriculum 0.4.5 and this release must switch together.
+current directory Faculty; unnamed addresses cannot compose context. No
+Matrix format change in this revision. Curriculum 0.4.5 and this release
+must switch together.
 
 # Flow 0.102.1: Rationale reaches Curriculum
 
@@ -47,6 +71,100 @@ This is a copy into the successor's frozen startup, not a delivery receipt,
 a new admission, or an instruction to replay the failed native turn.
 Herdr pane and process exit still need positive loaded absence on the exact
 Codex server before the ordinary Start can be used.
+
+# Flow 0.97.6: a lean Claude launch keeps its declared SessionStart receipt
+
+Claude's configured `Setting` named `hooks` extends the Flow hook arrays by
+event in the same `--settings` document. Flow's own blocks stay first; the
+declared blocks follow in their declared order. Other settings keep their
+literal values. Without that setting the command stays as it was.
+
+A lean profile can declare Herdr's native-session receipt alongside Flow's
+SessionStart hook without re-enabling user settings. Nothing is installed
+automatically for other profiles. Start and Restart use the same composition;
+malformed hooks settings are refused before the harness command is submitted,
+and Restart checks before closing the old harness. No contract or stored
+format change. All 0.97.3 default-Herdr and cross-session Restart behavior is
+retained.
+
+# Flow 0.97.3: plain Herdr, the move into it, and a Restart's title
+
+Flow runs plain `herdr`, as its user does. Its one Herdr setting is the session
+it launches into, the Nexus's `herdr_session_name`, which may now be `default`,
+the session `herdr` opens by itself. Every Herdr call is
+`herdr --session <that session> …` in the Nexus's own environment: Flow sets no
+Herdr variable, writes no socket path, and reads no config root. The session's
+socket is the one `herdr session list --json` reports, held, and asked for again
+after a failed connection. A command naming another session is not run.
+
+Herdr 0.9.5 is required: its snapshot protocol 22 is read (20 and 21 are
+refused), and `agent_prompt_failed` or a stalled prompt is Uncertain, not a
+refusal before input.
+
+A Codex thread's endpoint pin is compared by its app-server's home and socket
+alone: a new client wrapper path moves no thread.
+
+A Restart moves a thread whose seat is in a session other than the configured
+one into the configured session, with the same native session and FlowId.
+Nothing of its old pane is read, since Herdr is not run on that session, so its
+old harness must be proven exited instead: for Claude, no live Claude process
+holding the session (Claude's own session records, each checked against the
+kernel) and any birth a restart recorded exited; for Codex, no live process
+whose arguments resume the thread. Not proven, the Restart is refused
+`ResumeRefused.ExitUnproven` and writes nothing. The old pane is not closed:
+the close owed to that session, no longer served, is settled, and its journal
+line is its record. A Claude thread whose exit was recorded while its session
+was out of reach (Exited, its Address Asleep with it as the last flow) is moved
+the same way; the one write that binds the resumed seat makes it Active and its
+Address Awake as it again, and its queue is then delivered. The move is meant
+to run after the old session's server has stopped.
+
+A Codex Restart names the resumed thread with the title a launch composes
+(`thread/name/set`), which its TUI shows as the tab's title, and labels the new
+workspace with it, before the TUI attaches. Refused, the new pane is abandoned
+as a resume that did not bind.
+
+A Claude Start that Herdr refused after its pane was made (its agent not ready)
+no longer fences its Address for good. ReleasePermaflow settles it once Herdr's
+own snapshot shows the recorded pane gone, a bare pane being closed first: the
+pane custody is orphaned, the launch reservation released, and the Address goes
+from Down.Starting to Down, so a new Start launches fresh. A pane that still
+shows its agent, or a snapshot that cannot be read, keeps the fence.
+
+No contract or stored format changes.
+
+# Flow 0.97.2: a Restart reloads a thread with its whole configured launch
+
+A Restart closes a thread's harness and reopens it in the same native session,
+with the same FlowId and conversation, sends it nothing, and now gives it the
+launch a start gives it.
+
+A Claude thread is resumed through the command a start composes, `--resume`
+for `--session-id`: its per-flow socket link (the link it already holds is kept
+when publishing finds it), its Flow MCP registration (`--mcp-config`, the flow
+tool given that link), the link as its hook socket, and the pane's PATH and
+`FLOW_SOCKET`. Its declared model, effort, tool flags and leave-out effects
+(Book's executable profile among them) are composed from the declaration as it
+stands, as before. Before, a Restart passed no MCP config and no link.
+
+A Codex thread is given its configuration anew: the Restart composes it as a
+launch does (flow-mcp, binding file, tool-shell PATH, FLOW_ID, FLOW_DIRECTORY,
+FLOW_SOCKET) before anything is closed, so a refusal closes nothing; it
+replaces the thread's stored configuration; the send-tool responder leaves the
+thread while the restart record stands; once the old TUI is closed the Idle
+thread is resumed with the new configuration, so the app-server loads it cold
+and applies it; and a child of the app-server must be seen running the new
+flow-mcp with the new binding, else the Restart fails
+`ResumeRefused.«ConfigNotApplied: …»`. The new TUI then attaches to the
+thread. Before, a Restart only attached a TUI to the thread as it ran.
+
+The Flow clients a thread is given, `flow-mcp` and the `flow` CLI on its PATH,
+are found in the directory of the configured HarnessHook. A deployment that
+configures the hook at `<state>/current/bin/flow-hook` gives every launch and
+Restart the clients of the Flow `current` names. Unconfigured, the directory is
+the Nexus's own executable's, as before.
+
+No contract or stored format changes.
 
 # Flow 0.97.1: the refusal of an invalid Flow Input names the form expected
 

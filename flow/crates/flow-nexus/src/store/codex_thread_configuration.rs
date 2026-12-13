@@ -1,6 +1,7 @@
 //! The launch configuration of each Codex thread a launch opened, keyed by
 //! the thread: what its `thread/start` gave it, with the thread's FlowId,
-//! flow directory and socket, written once the launch has named the thread.
+//! flow directory and socket, written once the launch has named the thread,
+//! and replaced whole at a restart, which composes it anew.
 //! Every `thread/resume` Flow sends reads it (`codex::CodexThreadConfiguration`).
 //! A thread opened before this family has no row, and its resumes carry no
 //! configuration, as they did before. This running family starts empty.
@@ -88,6 +89,14 @@ pub(crate) trait KeepsCodexThreadConfiguration {
         native_session_id: &str,
         configuration: &CodexThreadConfiguration,
     ) -> Result<bool, StoreError>;
+    /// Replaces the configuration the thread holds, or gives a thread that
+    /// holds none this one, in one commit: a restart gives the thread the
+    /// configuration its clients' directory now names.
+    fn replace_codex_thread_configuration(
+        &self,
+        native_session_id: &str,
+        configuration: &CodexThreadConfiguration,
+    ) -> Result<(), StoreError>;
     /// The configuration the thread's launch recorded, when one did.
     fn codex_thread_configuration(
         &self,
@@ -111,6 +120,25 @@ impl KeepsCodexThreadConfiguration for FlowStore {
                 Ok(true)
             }
         }
+    }
+
+    fn replace_codex_thread_configuration(
+        &self,
+        native_session_id: &str,
+        configuration: &CodexThreadConfiguration,
+    ) -> Result<(), StoreError> {
+        let _state = self
+            .transitions_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let row = CodexThreadConfigurationRow::row(native_session_id, configuration);
+        let commit = self.engine.begin_atomic_commit();
+        let commit = match self.codex_thread_configuration(native_session_id)? {
+            Some(_) => commit.mutate(self.codex_thread_configurations, row),
+            None => commit.assert(self.codex_thread_configurations, row),
+        };
+        self.engine.commit_atomic(commit)?;
+        Ok(())
     }
 
     fn codex_thread_configuration(

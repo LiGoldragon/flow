@@ -122,6 +122,57 @@ fn held(fixture: &NexusFixture, flow_id: &str) -> Vec<(meta::State, Cause)> {
         .collect()
 }
 
+#[test]
+fn a_claude_stop_before_start_confirmation_stays_idle_after_confirmation() {
+    use super::waking::claude_stop_with;
+    use crate::observe_agent::ObservesAgent;
+    use crate::store::{ConfirmsStartedFlow, RegistersFlowIdentity};
+
+    let fixture = NexusFixture::new();
+    let mut node = fixture.node();
+    node.flow_id = flow_ethos::FlowId(CLAUDE_SEAT.into());
+    node.session_id = signal_flow::SessionId(CLAUDE_SESSION.into());
+    node.harness_kind = signal_flow::HarnessKind::Claude;
+    node.flow_lifecycle = signal_flow::FlowLifecycle::Pending;
+    fixture.nexus.store.register_flow(node).unwrap();
+    let own_stop = claude_stop_with(&fixture, vec![]);
+    let signal_flow::Event::Stopped(mut foreign_stop) = own_stop.clone() else {
+        unreachable!("the Claude hook fixture emits a Stop");
+    };
+    let transcript = std::path::Path::new(&foreign_stop.transcript_path_option.as_ref().unwrap().0);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(transcript, "{}\n").unwrap();
+    foreign_stop.native_session_id_option = Some(signal_flow::NativeSessionId("other".into()));
+
+    let record = |event| {
+        assert_eq!(
+            fixture.nexus.report(signal_flow::Report_Data {
+                flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
+                process_option: None,
+                event,
+            }),
+            signal_flow::Output::Reported
+        );
+    };
+    let observed = |state| {
+        assert_eq!(
+            fixture.nexus.agent_observation(CLAUDE_SEAT),
+            signal_flow::Output::AgentObserved(signal_flow::AgentObservation {
+                flow_id: flow_ethos::FlowId(CLAUDE_SEAT.into()),
+                agent_state: state,
+            })
+        );
+    };
+    record(signal_flow::Event::Stopped(foreign_stop));
+    observed(signal_flow::AgentState::Unknown);
+    record(own_stop);
+    assert!(matches!(
+        fixture.nexus.store.confirm_started(CLAUDE_SEAT).unwrap(),
+        signal_flow::Output::Started(_)
+    ));
+    observed(signal_flow::AgentState::Idle);
+}
+
 /// Every Claude hook report is one Event: the fresh session Started, its
 /// own prompt and a tool boundary Working, its own Stop Idle with the size
 /// its transcript shows, a Started of the same session its rest when the

@@ -251,14 +251,10 @@ impl RecordsCurrentSeats for FlowStore {
             (None, SeatEvent::Started) => (Some(Alive(SeatActivity::Working)), jobs),
             (Some(_), SeatEvent::Activity(activity)) => (Some(Alive(activity)), jobs),
             (None, SeatEvent::Activity(activity)) if dry_authority => (Some(Alive(activity)), jobs),
-            (Some(_), SeatEvent::Stopped(reported)) => {
-                (Some(Alive(SeatActivity::Resting)), reported)
-            }
-            (None, SeatEvent::Stopped(reported))
-                if !reported.0.is_empty() || previous.is_some() =>
-            {
-                (None, reported)
-            }
+            // Only an attributed, correlated Stop reaches this arm. Its
+            // first turn can end while launch confirmation is still pending,
+            // before Started has established a standing.
+            (_, SeatEvent::Stopped(reported)) => (Some(Alive(SeatActivity::Resting)), reported),
             _ => return Ok(commit),
         };
         Ok(match previous {

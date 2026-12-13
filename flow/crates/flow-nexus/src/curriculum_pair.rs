@@ -4,13 +4,14 @@ use crate::context::{
     ComposesContext, ContextRequest, CurriculumComposer, ModuleStanding, OpensCurriculumComposer,
     ResolvesModule, Textual, VerifiedContext,
 };
+use crate::herdr::SpansMilliseconds as _;
 use crate::live::{HoldsLiveValue, Live};
 use crate::store::{FlowStore, faculties::ReadsFaculties};
-use curriculum_signal::{
+use sha2::{Digest, Sha256};
+use signal::{
     Contracted, Delivery, Dispatch, FrameCapacity, FrameReading, FrameWriting, HandshakeReceipt,
     Restorable, Signal, Signalizable,
 };
-use sha2::{Digest, Sha256};
 use signal_curriculum_pair as wire;
 use signal_flow::{ContextRefusal, HarnessKind};
 use std::{collections::HashSet, os::unix::net::UnixStream, sync::Arc};
@@ -104,7 +105,7 @@ impl ExchangesCurriculum for wire::Input {
     }
 }
 
-trait SelectsModule {
+pub(crate) trait SelectsModule {
     fn reference(&self) -> Option<wire::ModuleReference>;
 }
 impl SelectsModule for str {
@@ -439,5 +440,77 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
             user_segments,
             records_text: self.records_text.0,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use signal::ContractDigest;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn selectors_match_major_prefix_and_exact_point_without_aliasing_bad_numbers() {
+        let point = wire::ModuleIdentity {
+            module_kind: wire::ModuleKind::Rationale,
+            module_subject: wire::ModuleSubject("decision".into()),
+            number: wire::Number {
+                version: wire::Version(0),
+                subversion: wire::Subversion(1),
+                revision: wire::Revision(2),
+            },
+        };
+        for selected in ["0", "0.1", "0.1.2"] {
+            assert!(
+                format!("rationale:decision:{selected}")
+                    .reference()
+                    .unwrap()
+                    .matches(&point)
+            );
+        }
+        for selected in ["1", "0.2", "0.1.0"] {
+            assert!(
+                !format!("rationale:decision:{selected}")
+                    .reference()
+                    .unwrap()
+                    .matches(&point)
+            );
+        }
+        for invalid in ["00", "0.01", "0.1.02", "0.1.2.3", "0:", "-1"] {
+            assert!(
+                format!("rationale:decision:{invalid}")
+                    .reference()
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn unexpected_curriculum_greeting_sends_no_query() {
+        let home = tempfile::tempdir().unwrap();
+        let socket = home.path().join("curriculum.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let composer = CurriculumComposer::at(socket.to_str().unwrap());
+        std::thread::scope(|scope| {
+            let peer = scope.spawn(|| {
+                let (mut stream, _) = listener.accept().unwrap();
+                let capacity = FrameCapacity::from(crate::emission::CURRICULUM_ANSWER_FRAME_LIMIT);
+                let request = stream.read_frame(capacity).unwrap();
+                assert!(matches!(
+                    Signal::<Dispatch<wire::Input>>::from(Vec::<u8>::from(request)).restore().unwrap(),
+                    Dispatch::Greet(greeting) if greeting.contract_digest == wire::Input::contract_digest()
+                ));
+                let refusal = Delivery::<wire::Output>::Greeted(
+                    HandshakeReceipt::ContractMismatch(ContractDigest(0))
+                ).signalize().unwrap();
+                stream.write_frame(&refusal, capacity).unwrap();
+                assert!(stream.read_frame(capacity).is_err(), "no query crosses a refused greeting");
+            });
+            let refused = wire::Input::ResolveSources(vec![])
+                .exchange(&composer)
+                .unwrap_err();
+            assert!(refused.contains("Curriculum greeting not accepted"));
+            peer.join().unwrap();
+        });
     }
 }

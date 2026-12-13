@@ -1,5 +1,5 @@
 extern crate signal_flow_61 as signal_flow;
-use signal_flow::{Contracted, ETHOS, Handshake, HandshakeReceipt, HandshakeRejection, Query};
+use signal_flow::{Contracted, ETHOS, Handshake, HandshakeReceipt, Query};
 
 #[test]
 fn a_peer_built_from_this_source_is_greeted() {
@@ -16,9 +16,7 @@ fn a_peer_built_from_another_source_is_refused_with_this_digest() {
     let older = format!("{ETHOS}\n");
     assert_eq!(
         Query::receipt(&Handshake::of_source(&older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Query::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Query::contract_digest())
     );
 }
 
@@ -30,9 +28,7 @@ fn a_signal_flow_60_peer_is_refused_with_this_digest() {
     assert_ne!(Handshake::of_source(older), Query::greeting());
     assert_eq!(
         Query::receipt(&Handshake::of_source(older)),
-        HandshakeReceipt::GreetingRefused(HandshakeRejection::ContractMismatch(
-            Query::contract_digest()
-        ))
+        HandshakeReceipt::ContractMismatch(Query::contract_digest())
     );
 }
 

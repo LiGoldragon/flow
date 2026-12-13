@@ -1,7 +1,10 @@
 //! Offline recovery of the actual implicit Start and its durable pane receipt.
 
 use super::NexusFixture;
-use super::waking::{FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, metaflow};
+use super::waking::{
+    FreshWorld, ReadsFreshWorld, WakesFreshClaude, address, maintain, maintain_without_prompt,
+    metaflow,
+};
 use crate::Dispatches;
 use crate::fixture_executable::{FixtureExecutable, InstallsScript};
 use crate::generated::operation::{LaunchReservation, Operation, Outcome, Reserved_Data};
@@ -10,7 +13,8 @@ use crate::herdr::launch::ChecksComposedLaunch;
 use crate::launching::ReconcilesInterruptedLaunches;
 use crate::performing::Performs;
 use crate::sending::LaunchesDeclared;
-use crate::store::down::{DownPhase, ImplicitStartAdmission, RecordsDown};
+use crate::store::down::{DownPhase, ImplicitStartAdmission, ReadsRefusedClaudePanes, RecordsDown};
+use crate::store::launch_reservation_owner::TracksLaunchClaims;
 use crate::store::logical_delivery::RecordsLogicalDeliveries;
 use crate::store::metaflow::{SeedsMetaflow, SleepsMetaflows};
 use crate::store::{
@@ -317,4 +321,268 @@ fn implicit_start_recovery_issued_spawn_cannot_retry_on_pane_absence() {
     assert!(crash.native_calls("api snapshot") > 0);
     assert_eq!(crash.native_calls("workspace create"), 0);
     assert_eq!(crash.native_calls("agent start"), 0);
+}
+
+/// A Claude implicit Start that Herdr refused `agent_not_ready`, as it does
+/// at the workspace-trust prompt, while its pane still shows the agent.
+struct TrustPromptStart {
+    fixture: NexusFixture,
+    world: FreshWorld,
+    address: Address,
+    request: LaunchRequestId,
+    refused: Output,
+}
+
+impl TrustPromptStart {
+    fn snapshot(panes: Vec<serde_json::Value>, agents: Vec<serde_json::Value>) -> String {
+        use serde_json::json;
+        let rect = json!({"x":0,"y":0,"width":80,"height":24});
+        let (mut workspaces, mut tabs, mut layouts) = (Vec::new(), Vec::new(), Vec::new());
+        for (index, pane) in panes.iter().enumerate() {
+            let (workspace, tab, id) = (&pane["workspace_id"], &pane["tab_id"], &pane["pane_id"]);
+            let (focused, status) = (&pane["focused"], &pane["agent_status"]);
+            workspaces.push(json!({
+                "workspace_id":workspace, "number":index+1, "label":"fixture",
+                "focused":focused, "pane_count":1, "tab_count":1,
+                "active_tab_id":tab, "agent_status":status
+            }));
+            tabs.push(json!({
+                "tab_id":tab, "workspace_id":workspace, "number":1, "label":"fixture",
+                "focused":focused, "pane_count":1, "agent_status":status
+            }));
+            layouts.push(json!({
+                "workspace_id":workspace, "tab_id":tab, "zoomed":false,
+                "area":rect, "focused_pane_id":id,
+                "panes":[{"pane_id":id,"focused":true,"rect":rect}], "splits":[]
+            }));
+        }
+        let focus = panes.last().unwrap().clone();
+        json!({
+            "id":"cli:api:snapshot",
+            "result":{"type":"session_snapshot","snapshot":{
+                "focused_workspace_id":focus["workspace_id"],
+                "focused_tab_id":focus["tab_id"],
+                "focused_pane_id":focus["pane_id"],
+                "workspaces":workspaces, "tabs":tabs, "layouts":layouts,
+                "panes":panes, "agents":agents, "protocol":22, "version":"0.9.5"
+            }}
+        })
+        .to_string()
+    }
+
+    fn new() -> Self {
+        use serde_json::json;
+        let mut fixture = NexusFixture::new();
+        let world = fixture.fresh_claude_world();
+        let address = address(Model::Sol);
+        maintain_without_prompt(&fixture, address.clone());
+        fs::write(world.state.join("restart-world"), "").unwrap();
+        let other = json!({
+            "pane_id":"w5:p2", "terminal_id":"term-other", "workspace_id":"w5",
+            "tab_id":"w5:t1", "focused":false, "agent_status":"idle", "revision":1,
+            "agent":"claude",
+            "agent_session":{"source":"herdr:claude","agent":"claude","kind":"id","value":"unrelated-session"}
+        });
+        let mut other_agent = other.clone();
+        other_agent["name"] = json!("unrelated");
+        let target = json!({
+            "pane_id":"w7:p1", "terminal_id":"term-fresh", "workspace_id":"w7",
+            "tab_id":"w7:t1", "focused":true, "agent_status":"idle", "revision":1,
+            "agent":"claude"
+        });
+        let mut target_agent = target.clone();
+        target_agent["name"] = json!("__REFUSED_NAME__");
+        fs::write(
+            world.state.join("snapshot-with-agent"),
+            Self::snapshot(
+                vec![other.clone(), target],
+                vec![other_agent.clone(), target_agent],
+            ),
+        )
+        .unwrap();
+        // The refused pane gone, the other pane is the session's focus.
+        let mut focused = other;
+        focused["focused"] = json!(true);
+        let mut focused_agent = other_agent;
+        focused_agent["focused"] = json!(true);
+        fs::write(
+            world.state.join("snapshot-pane-gone"),
+            Self::snapshot(vec![focused], vec![focused_agent]),
+        )
+        .unwrap();
+        fs::write(world.state.join("agent-not-ready"), "").unwrap();
+        // Herdr refuses `agent start` while the flag stands, and shows the
+        // refused agent in its pane until the pane is made to be gone.
+        let base = world.state.join("herdr-base");
+        fs::rename(&fixture.snapshot_program, &base).unwrap();
+        FixtureExecutable {
+            path: fixture.snapshot_program.clone(),
+        }
+        .install(&format!(
+            r##"#!/bin/sh
+S='{state}'
+case "$*" in
+  *'agent start'*)
+    if [ -f "$S/agent-not-ready" ]; then
+      printf '%s\n' "$*" >> "$S/calls"
+      printf '%s' "$5" > "$S/refused-name"
+      printf '%s\n' '{{"id":"cli:agent:start","error":{{"code":"agent_not_ready","message":"agent is blocked during startup and is not ready for prompts"}}}}'
+      exit 1
+    fi ;;
+  *'api snapshot'*)
+    if [ -f "$S/pane-gone" ]; then cat "$S/snapshot-pane-gone"; exit 0; fi
+    if [ -f "$S/agent-not-ready" ] && [ -f "$S/refused-name" ]; then
+      printf '%s\n' "$*" >> "$S/calls"
+      sed "s/__REFUSED_NAME__/$(cat "$S/refused-name")/" "$S/snapshot-with-agent"; exit 0
+    fi ;;
+esac
+exec '{base}' "$@"
+"##,
+            state = world.state.display(),
+            base = base.display(),
+        ));
+        fs::write(world.state.join("calls"), "").unwrap();
+        let refused = fixture.nexus.dispatch(Input::Start(address.clone()));
+        let DownPhase::Starting(request) =
+            fixture.nexus.store.down(&address).unwrap().unwrap().phase
+        else {
+            panic!("the refused Start still owns Down.Starting: {refused:?}");
+        };
+        let start = Self {
+            fixture,
+            world,
+            address,
+            request,
+            refused,
+        };
+        start.assert_fenced();
+        start
+    }
+
+    fn assert_fenced(&self) {
+        let store = &self.fixture.nexus.store;
+        assert!(
+            matches!(
+                &self.refused,
+                Output::StartRejected(signal_flow::StartRejection::HarnessSpawnRefused(_))
+            ),
+            "{:?}; {}",
+            self.refused,
+            self.world.calls()
+        );
+        assert!(
+            store
+                .implicit_down_start(&self.address, &self.request)
+                .unwrap()
+        );
+        assert_eq!(
+            store.down(&self.address).unwrap().unwrap().phase,
+            DownPhase::Starting(self.request.clone())
+        );
+        let pane = store
+            .refused_claude_pane(&self.request)
+            .unwrap()
+            .expect("the refused launch keeps its pane custody");
+        assert!(!pane.orphaned.0);
+        assert!(!store.reservation_clear(&self.request).unwrap());
+        assert!(!matches!(
+            self.fixture
+                .nexus
+                .dispatch(Input::Current(self.address.clone())),
+            Output::Current(_)
+        ));
+    }
+
+    fn release(&self) {
+        assert_eq!(
+            self.fixture
+                .nexus
+                .dispatch_meta(meta_signal_flow::Input::ReleasePermaflow(
+                    self.address.clone()
+                )),
+            meta_signal_flow::Output::PermaflowReleased(self.address.clone())
+        );
+    }
+}
+
+#[test]
+fn a_refused_claude_start_whose_pane_is_gone_is_settled_by_release_permaflow() {
+    use signal_flow::Current_Data;
+    let start = TrustPromptStart::new();
+    let state = &start.world.state;
+    // Flow's own Herdr snapshot no longer shows the pane.
+    fs::write(state.join("pane-gone"), "").unwrap();
+    start.release();
+    let store = &start.fixture.nexus.store;
+    assert_eq!(
+        store.down(&start.address).unwrap().unwrap().phase,
+        DownPhase::Down
+    );
+    assert!(
+        !store
+            .implicit_down_start(&start.address, &start.request)
+            .unwrap()
+    );
+    assert!(
+        store
+            .completed_orphaned_claude_pane(&start.request)
+            .unwrap()
+    );
+    assert!(store.reservation_clear(&start.request).unwrap());
+    assert_eq!(
+        start
+            .fixture
+            .nexus
+            .dispatch(Input::Current(start.address.clone())),
+        Output::Current(Current_Data::Down)
+    );
+    // A new Start launches fresh, with a new request.
+    fs::remove_file(state.join("pane-gone")).unwrap();
+    fs::remove_file(state.join("agent-not-ready")).unwrap();
+    let answer = start
+        .fixture
+        .nexus
+        .dispatch(Input::Start(start.address.clone()));
+    assert!(
+        matches!(answer, Output::StartedDry(_)),
+        "{answer:?}; {}",
+        start.world.calls()
+    );
+    assert!(store.down(&start.address).unwrap().is_none());
+    assert_eq!(start.world.claude_starts(), 2);
+    assert_eq!(
+        start
+            .world
+            .calls()
+            .lines()
+            .filter(|line| line.contains("workspace create"))
+            .count(),
+        2
+    );
+    assert_eq!(
+        store.launch_outcome(&start.request.0).unwrap(),
+        Some(LaunchOutcome::StartRejected(match &start.refused {
+            Output::StartRejected(refusal) => refusal.clone(),
+            other => panic!("{other:?}"),
+        }))
+    );
+}
+
+#[test]
+fn a_refused_claude_start_whose_pane_still_shows_its_agent_keeps_the_fence() {
+    let start = TrustPromptStart::new();
+    let calls = start.world.calls().lines().count();
+    start.release();
+    start.assert_fenced();
+    let launched = start
+        .world
+        .calls()
+        .lines()
+        .skip(calls)
+        .any(|line| line.contains("workspace create") || line.contains("agent start"));
+    assert!(
+        !launched,
+        "Release launches nothing: {}",
+        start.world.calls()
+    );
 }

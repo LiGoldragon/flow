@@ -455,13 +455,13 @@ impl StagesReap for ReapWorld {
         let snapshot = if shown == PaneShown::NoPaneList {
             serde_json::json!({
                 "id":"cli:api:snapshot",
-                "result":{"snapshot":{"agents":agents,"protocol":20,"version":"0.8.2"},
+                "result":{"snapshot":{"agents":agents,"protocol":22,"version":"0.9.5"},
                 "type":"session_snapshot"}
             })
         } else {
             serde_json::json!({
                 "id":"cli:api:snapshot",
-                "result":{"snapshot":{"agents":agents,"panes":panes,"protocol":20,"version":"0.8.2"},
+                "result":{"snapshot":{"agents":agents,"panes":panes,"protocol":22,"version":"0.9.5"},
                 "type":"session_snapshot"}
             })
         };

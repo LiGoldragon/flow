@@ -5,28 +5,22 @@
 //! system prompt and for the first USER message. Flow asks the context
 //! composer for both texts and the provenance of every module in them, and
 //! the only way that text reaches a prompt is through [`VerifiedContext`],
-//! whose one constructor is [`VerifiesContext::verified`]: the payload
-//! SHA-256s are recomputed, every requested identity must be in the
-//! provenance at its placement, and each text must be exactly the rendering
-//! of its modules, each module's slice matching its rendered SHA-256. No
-//! path, file or inline context text is accepted anywhere on this route.
+//! whose constructors check the payload SHA-256s, the requested modules and
+//! their placement, and each module's rendered SHA-256. No path, file or
+//! inline context text is accepted on this route.
 //!
 //! The production composer is the Curriculum Nexus, asked over the socket
 //! the Nexus's configuration names (`CurriculumNexusPath`),
-//! with `ComposeStartup` from its contract, signal-curriculum-nexus, which
-//! Curriculum compiles too; its selection names the flows a launch remembers
-//! and whose composition carries their raw records. Its Output includes
-//! `Rejected` with Curriculum's own text, which Flow
-//! keeps whole in `ContextRefusal::ComposerRejected`, but for a remembered
-//! flow's records missing, `RecordMissing`. Its answer names no
-//! metaflow, so the metaflow check is Flow's own: the request carries the
-//! launch's Address, and the composed launch keeps it with the identities
-//! asked for it.
+//! with a greeted Signal `ComposeMatchedStartup` request. It carries the
+//! launch's Faculty, original module selectors and remembered flows.
+//! Flow checks the returned selection and selector mapping before using
+//! any verified context. The older ungreeted exchange is a test fixture.
 
 #[path = "curriculum_pair.rs"]
 pub(crate) mod pair;
 
-use crate::generated::emission::{CurriculumExchange, Emittable};
+#[cfg(test)]
+use crate::emission::{CurriculumExchange, EmitsLegacyCurriculum};
 pub use crate::generated::starter::{
     ComposesFlowContext, ContextRequest, ContextRequesting, CutsRenderedText,
     OpensCurriculumComposer, ParsesCurriculumIdentity, ProvenanceListing, ReadsVerifiedContext,
@@ -35,14 +29,16 @@ pub use crate::generated::starter::{
 use crate::model::RunsModel;
 use sha2::{Digest, Sha256};
 use signal_curriculum_nexus::{
-    CallerMetaflow, ContextProvenance, Input as CurriculumQuery, Output as CurriculumOutcome,
-    StartupComposition, StartupPlacement, StartupSelection, Target,
+    CallerMetaflow, ContextProvenance, StartupPlacement, StartupSelection, Target,
+};
+#[cfg(test)]
+use signal_curriculum_nexus::{
+    Input as CurriculumQuery, Output as CurriculumOutcome, StartupComposition,
 };
 use signal_flow::{Address, Aspect, ContextRefusal, HarnessKind};
 use std::path::PathBuf;
 
-/// The Curriculum Nexus, asked over its Unix socket: one big-endian u32
-/// length-prefixed rkyv `Query` frame out, one `Outcome` frame back.
+/// The configured socket and exchange deadline for a Curriculum composer.
 #[derive(Debug, Clone)]
 pub struct CurriculumComposer {
     pub(crate) socket: PathBuf,
@@ -239,6 +235,7 @@ impl RendersCurriculumIdentity for signal_curriculum_nexus::ModuleIdentity {
 /// composition does: an answer naming it is Held; Curriculum's own
 /// "missing module" refusal is Unknown; a socket that cannot be reached, an
 /// answer that cannot be read, or any other refusal is Unreachable.
+#[cfg(test)]
 impl ResolvesModule for CurriculumComposer {
     fn resolve_module(&self, identity: &signal_flow::ModuleIdentity) -> ModuleStanding {
         let Some(typed) = identity.0.as_str().curriculum_identity() else {
@@ -342,6 +339,7 @@ impl SelectsStartup for ContextRequest {
     }
 }
 
+#[cfg(test)]
 impl ComposesFlowContext for CurriculumComposer {
     fn compose_flow_context<N: ContextRequesting>(
         &self,
@@ -379,9 +377,7 @@ impl ComposesFlowContext for CurriculumComposer {
     }
 }
 
-/// A composed context Flow has verified. Its fields are private and its only
-/// constructor is [`VerifiesContext::verified`]: this is the guard that keeps
-/// any text but the composer's verified answer out of a prompt.
+/// A composed context Flow has verified before it can enter a prompt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedContext {
     address: Address,

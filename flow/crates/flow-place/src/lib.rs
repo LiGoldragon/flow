@@ -53,7 +53,7 @@ pub trait ReportsPlaceRefusal {
 
 impl ReportsPlaceRefusal for PlaceFileRefusal {
     fn report(&self) -> String {
-        self.datomize(vec![]).protosize().compact()
+        translator::encode(self)
     }
 }
 

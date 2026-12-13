@@ -1,3 +1,14 @@
+# Flow 0.102.6: verify legacy labels in matched Curriculum preludes
+
+A registry singleton can name a flat source file spelled with three version
+numbers. Verify the declared label against each ordered concrete module,
+allowing the singleton spelling only at zero subversion and revision.
+Retain all provenance, placement and digest checks. Configured Restart and
+Rehearse now accept the same historical declarations as Curriculum 0.4.5.
+
+No Signal, Matrix, or Curriculum change. This is a Flow-only repair from
+0.102.4; it does not include the separate 0.102.5 domain removal.
+
 # Flow 0.102.4: matched context pair with rest and restart receipts
 
 Keep the 0.97.6 configured Restart, default Herdr routing, and the merge

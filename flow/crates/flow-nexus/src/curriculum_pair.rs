@@ -311,6 +311,41 @@ trait VerifiesMatchedStartup {
     ) -> Result<VerifiedContext, ContextRefusal>;
 }
 
+trait ChecksMatchedPrelude {
+    fn matched_prelude<'a>(
+        &self,
+        ordered: impl IntoIterator<Item = (&'a wire::ModuleIdentity, String)>,
+    ) -> Option<&str>;
+}
+
+impl ChecksMatchedPrelude for str {
+    fn matched_prelude<'a>(
+        &self,
+        ordered: impl IntoIterator<Item = (&'a wire::ModuleIdentity, String)>,
+    ) -> Option<&str> {
+        use wire::markdown::{SEGMENT_SEPARATOR, prelude};
+        let prefix = prelude(&[]);
+        let (ids, _) = self.strip_prefix(&prefix)?.split_once(SEGMENT_SEPARATOR)?;
+        let mut ids_in_order = ids.split(", ");
+        for (identity, source_id) in ordered {
+            let declared = ids_in_order.next()?;
+            // The declaration may be Single.N even when the source file
+            // spells the same concrete point as N.0.0. A selector that
+            // ranges over other points is not a concrete prelude label.
+            let singleton = identity.number.subversion.0 == 0
+                && identity.number.revision.0 == 0
+                && source_id.strip_suffix(".0.0") == Some(declared);
+            if source_id != declared && !singleton {
+                return None;
+            }
+        }
+        if ids_in_order.next().is_some() {
+            return None;
+        }
+        self.get(..prefix.len() + ids.len())
+    }
+}
+
 impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
     fn verified(
         self,
@@ -336,7 +371,7 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
                          place: wire::StartupPlacement,
                          payload: &str|
          -> Option<Vec<String>> {
-            use wire::markdown::{AuthoredModuleName, SEGMENT_SEPARATOR, prelude};
+            use wire::markdown::{AuthoredModuleName, SEGMENT_SEPARATOR};
             let names: Vec<_> = parts
                 .iter()
                 .map(|part| {
@@ -344,7 +379,17 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
                     AuthoredModuleName::from_source(&row.module_identity, &row.source_relative_path)
                 })
                 .collect::<Option<_>>()?;
-            let opening = prelude(&names.iter().map(AuthoredModuleName::id).collect::<Vec<_>>());
+            let opening = match parts.first() {
+                Some(first) => {
+                    first
+                        .native_part_text
+                        .0
+                        .matched_prelude(parts.iter().zip(&names).map(|(part, name)| {
+                            (&part.context_provenance.module_identity, name.id())
+                        }))?
+                }
+                None => "",
+            };
             let mut out = Vec::with_capacity(parts.len());
             let mut total = Sha256::new();
             let mut prior = None;
@@ -372,7 +417,7 @@ impl VerifiesMatchedStartup for wire::MatchedStartupComposition {
                 };
                 let text = &part.native_part_text.0;
                 let segment_text = if index == 0 {
-                    text.strip_prefix(&opening)?
+                    text.strip_prefix(opening)?
                 } else {
                     text
                 };
@@ -448,6 +493,74 @@ mod tests {
     use super::*;
     use signal::ContractDigest;
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn matched_prelude_accepts_the_singleton_label_of_a_flat_source() {
+        use wire::markdown::{AuthoredModuleName, SEGMENT_SEPARATOR, prelude};
+
+        let module = |subject: &str, subversion, revision| wire::ModuleIdentity {
+            module_kind: wire::ModuleKind::Knowledge,
+            module_subject: wire::ModuleSubject(subject.into()),
+            number: wire::Number {
+                version: wire::Version(0),
+                subversion: wire::Subversion(subversion),
+                revision: wire::Revision(revision),
+            },
+        };
+        let offload = module("offload", 0, 0);
+        let offload_path = wire::SourceRelativePath("knowledge:offload:0.0.0.md".into());
+        let offload_name = AuthoredModuleName::from_source(&offload, &offload_path).unwrap();
+        let search = module("search", 0, 0);
+        let search_path = wire::SourceRelativePath("knowledge:search:0.0.0.md".into());
+        let search_name = AuthoredModuleName::from_source(&search, &search_path).unwrap();
+        let expected = || [(&offload, offload_name.id()), (&search, search_name.id())];
+        let opening = |labels: &[&str]| {
+            prelude(
+                &labels
+                    .iter()
+                    .map(|label| (*label).to_owned())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        for label in ["knowledge:offload:0", "knowledge:offload:0.0.0"] {
+            let before_segment = opening(&[label, "knowledge:search:0.0.0"]);
+            let text = format!("{before_segment}{SEGMENT_SEPARATOR}module segment");
+            assert_eq!(
+                text.matched_prelude(expected()),
+                Some(before_segment.as_str())
+            );
+        }
+        for labels in [
+            vec!["knowledge:offload:0"],
+            vec![
+                "knowledge:offload:0",
+                "knowledge:search:0",
+                "knowledge:search:0",
+            ],
+            vec!["knowledge:search:0", "knowledge:offload:0"],
+            vec!["knowledge:offload:0", "knowledge:offload:0"],
+            vec!["knowledge:offload:0", "vision:search:0"],
+            vec!["knowledge:offload:0", "knowledge:search:0.0"],
+            vec!["knowledge:offload:0", "knowledge:search:00"],
+        ] {
+            let text = format!("{}{SEGMENT_SEPARATOR}module segment", opening(&labels));
+            assert_eq!(text.matched_prelude(expected()), None, "{labels:?}");
+        }
+        assert_eq!(
+            opening(&["knowledge:offload:0", "knowledge:search:0"]).matched_prelude(expected()),
+            None,
+            "the separator is part of the framing"
+        );
+        let abbreviated = format!(
+            "{}{SEGMENT_SEPARATOR}module segment",
+            opening(&["knowledge:offload:0"])
+        );
+        for (subversion, revision) in [(0, 1), (1, 0)] {
+            let identity = module("offload", subversion, revision);
+            let source = format!("knowledge:offload:0.{subversion}.{revision}");
+            assert_eq!(abbreviated.matched_prelude([(&identity, source)]), None);
+        }
+    }
 
     #[test]
     fn selectors_match_major_prefix_and_exact_point_without_aliasing_bad_numbers() {

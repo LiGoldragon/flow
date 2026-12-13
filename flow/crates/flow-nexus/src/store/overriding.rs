@@ -282,8 +282,15 @@ impl RemembersOverrides for FlowStore {
         if flow.flow_lifecycle.is_live() || self.metaflow_awake_as(&flow_id)?.is_some() {
             return Err(StoreError::StateInvariant);
         }
+        use super::{
+            handover::ProtectsHandoverOwner, responder_authority::StagesResponderAuthority,
+        };
+        let _handover = self
+            .handover_write_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.ensure_not_handover_owner(&flow_id)?;
         let key = || RecordKey::new(flow_id.clone());
-        use super::responder_authority::StagesResponderAuthority;
         let mut commit = self.stage_authority_revocation(
             self.engine.begin_atomic_commit().retract(self.flows, key()),
             &flow_id,

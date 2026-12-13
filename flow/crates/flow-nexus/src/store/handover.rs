@@ -715,6 +715,26 @@ fn ensure_owner(address: &Address, caller: &Address) -> Result<(), HandoverRefus
     }
 }
 
+pub(super) trait ProtectsHandoverOwner {
+    /// Called under the handover write gate, held until the flow retraction
+    /// commits. A closed snapshot has its own evidence and needs no flow row.
+    fn ensure_not_handover_owner(&self, flow_id: &str) -> Result<(), StoreError>;
+}
+
+impl ProtectsHandoverOwner for FlowStore {
+    fn ensure_not_handover_owner(&self, flow_id: &str) -> Result<(), StoreError> {
+        let handovers = self.engine.match_records(QueryPlan::all(self.handovers))?;
+        if handovers.records().iter().any(|row| {
+            row.flow_id_option
+                .as_ref()
+                .is_some_and(|owner| owner.0 == flow_id)
+        }) {
+            return Err(StoreError::HandoverOwned);
+        }
+        Ok(())
+    }
+}
+
 trait ChecksLiveHandoverWriter {
     fn current_handover_flow(
         &self,
@@ -931,7 +951,7 @@ impl ClosesHandovers for FlowStore {
         let row = self
             .handover_row(address)
             .map_err(|_| HandoverCloseRefusal::PersistenceRefused)?;
-        let Some(mut row) = row else {
+        let Some(row) = row else {
             if predecessor == successor || predecessor.is_empty() {
                 return Ok(nothing(gate));
             }
@@ -970,28 +990,8 @@ impl ClosesHandovers for FlowStore {
         if owner == successor || owner.is_empty() {
             return Ok(nothing(gate));
         }
-        let sections = row.section_vector.clone();
-        let touch = row.touch_option.take();
-        let closed = ClosedHandover {
-            handover_generation: row.handover_generation,
-            predecessor: crate::generated::memory::Predecessor(owner),
-            successor: signal_flow::Successor(flow_ethos::FlowId(successor.into())),
-            section_vector: sections.clone(),
-            touch_option: touch,
-        };
-        row.closed_handover_vector.push(closed.clone());
-        row.section_vector = sections;
-        row.touch_option = None;
-        row.flow_id_option = Some(flow_ethos::FlowId(successor.into()));
-        row.handover_generation.0 += 1;
-        Ok(HandoverClosing {
-            _gate: Some(gate),
-            moved: Some(MovedHandover {
-                row,
-                existing: true,
-                closed,
-            }),
-        })
+        HandoverClosing::moves_current(gate, row, owner, flow_ethos::FlowId(successor.into()))
+            .map_err(|_| HandoverCloseRefusal::PersistenceRefused)
     }
 
     fn nothing_closing(&self) -> HandoverClosing<'_> {
@@ -999,6 +999,48 @@ impl ClosesHandovers for FlowStore {
             _gate: None,
             moved: None,
         }
+    }
+}
+
+pub(super) trait MovesCurrentHandover<'gate>: Sized {
+    fn moves_current(
+        gate: std::sync::MutexGuard<'gate, ()>,
+        row: HandoverMemory,
+        owner: String,
+        successor: signal_flow::FlowId,
+    ) -> Result<Self, StoreError>;
+}
+
+impl<'gate> MovesCurrentHandover<'gate> for HandoverClosing<'gate> {
+    fn moves_current(
+        gate: std::sync::MutexGuard<'gate, ()>,
+        mut row: HandoverMemory,
+        owner: String,
+        successor: signal_flow::FlowId,
+    ) -> Result<Self, StoreError> {
+        let generation = row
+            .handover_generation
+            .0
+            .checked_add(1)
+            .ok_or(StoreError::StateInvariant)?;
+        let closed = ClosedHandover {
+            handover_generation: row.handover_generation,
+            predecessor: crate::generated::memory::Predecessor(owner),
+            successor: signal_flow::Successor(successor.clone()),
+            section_vector: row.section_vector.clone(),
+            touch_option: row.touch_option.take(),
+        };
+        row.closed_handover_vector.push(closed.clone());
+        row.flow_id_option = Some(successor);
+        row.handover_generation.0 = generation;
+        Ok(Self {
+            _gate: Some(gate),
+            moved: Some(MovedHandover {
+                row,
+                existing: true,
+                closed,
+            }),
+        })
     }
 }
 

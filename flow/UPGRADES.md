@@ -1,3 +1,21 @@
+# Flow 0.102.10: protect and settle handover custody
+
+Forget refuses to remove a flow that owns a current handover generation.
+Previously either forgetting detached history or parking an awake seat
+could leave its generation with a missing owner. Closed generations,
+which already hold their own history, do not block Forget.
+
+The owner uses InspectMissingHandover.Address to read the exact missing
+owner, generation, successor and launch request, and gives that record
+to SettleMissingHandover. Flow verifies the same evidence and records
+the normal generation close and exact launch settlement in one commit.
+Ordinary recovery still leaves Owner.Missing pending. Settlement does
+not touch a native seat, recreate a flow or retry a launch.
+
+The Matrix format, ordinary Signal and Curriculum are unchanged.
+Use matching meta clients (meta-signal-flow 0.150.0, tagged meta
+flow-mcp-signal 0.8.0); ordinary peers retain their greeting.
+
 # Flow 0.102.9: keep the daemon responsive during Readdress
 
 Readdress takes the dispatch gate once, after taking configuration and

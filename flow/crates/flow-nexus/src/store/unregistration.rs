@@ -147,6 +147,12 @@ impl ParksUnregisteredSeats for FlowStore {
         {
             return Ok(ParkResult::Competing);
         }
+        use super::handover::ProtectsHandoverOwner;
+        let _handover = self
+            .handover_write_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.ensure_not_handover_owner(&id.0)?;
         let Some(session) = flow
             .session_id_option
             .filter(|session| !session.0.is_empty())

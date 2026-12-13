@@ -2866,6 +2866,213 @@ fn a_refused_superseding_commit_leaves_every_obligation_standing() {
     assert_eq!(world.pending().unwrap().successor.0.0, N2);
 }
 
+fn ask_custody_meta(
+    nexus: &crate::RunningNexus,
+    input: meta_signal_flow::Input,
+) -> meta_signal_flow::Output {
+    use crate::{CarriesSignalFrames, Connection, ServesConnection};
+    use rkyv::rancor::Error;
+    use signal::Contracted;
+
+    let (peer, mut client) = UnixStream::pair().unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    std::thread::scope(|scope| {
+        let server = scope.spawn(|| Connection::accepted(peer).unwrap().serve_meta(nexus));
+        let greeting = meta_signal_flow::Input::greeting();
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&greeting).unwrap())
+            .unwrap();
+        let reply =
+            rkyv::from_bytes::<signal::HandshakeReceipt, Error>(&client.read_frame().unwrap())
+                .unwrap();
+        assert_eq!(
+            reply,
+            signal::HandshakeReceipt::Greeted(greeting.contract_digest)
+        );
+        client
+            .write_frame(&rkyv::to_bytes::<Error>(&input).unwrap())
+            .unwrap();
+        let output =
+            rkyv::from_bytes::<meta_signal_flow::Output, Error>(&client.read_frame().unwrap())
+                .unwrap();
+        server.join().unwrap().unwrap();
+        output
+    })
+}
+
+#[test]
+fn exact_missing_handover_settlement_transfers_evidence_and_only_that_launch() {
+    use crate::DispatchesSerially;
+    use crate::store::handover::HoldsHandovers;
+    use meta_signal_flow::{Input as Meta, MissingHandoverRefusal as Refusal, Output as Reply};
+
+    let mut world = HandoverWorld::at(Owner::Missing);
+    let at = world.address.clone();
+    let launch = "missing-exact";
+    assert!(handover_pending(
+        &world.launched(launch, N1, None),
+        OWNER,
+        &missing(OWNER)
+    ));
+    let before = world
+        .fixture
+        .nexus
+        .store
+        .handover_memory(&at)
+        .unwrap()
+        .unwrap();
+    let outcome = world.outcome(launch).unwrap();
+    let pending = world.pending();
+
+    world.rest(N1);
+    assert_eq!(world.pending(), pending, "ordinary recovery stays sticky");
+    let call = |input| world.fixture.nexus.dispatch_meta_serially(input, None);
+    let Reply::MissingHandoverInspected(exact) = ask_custody_meta(
+        &world.fixture.nexus,
+        Meta::InspectMissingHandover(at.clone()),
+    ) else {
+        panic!("the exact handover must be inspectable");
+    };
+    assert_eq!(exact.handover_owner.0.0, OWNER);
+    assert_eq!(exact.successor.0.0, N1);
+    assert_eq!(exact.launch_request_id.0, launch);
+    assert_eq!(exact.handover_generation, before.handover_generation);
+
+    for stale in [
+        meta_signal_flow::MissingHandover {
+            handover_generation: signal_flow::HandoverGeneration(1),
+            ..exact.clone()
+        },
+        meta_signal_flow::MissingHandover {
+            launch_request_id: signal_flow::LaunchRequestId("earlier".into()),
+            ..exact.clone()
+        },
+        meta_signal_flow::MissingHandover {
+            successor: signal_flow::Successor(signal_flow::FlowId(N2.into())),
+            ..exact.clone()
+        },
+        meta_signal_flow::MissingHandover {
+            handover_owner: signal_flow::HandoverOwner(signal_flow::FlowId(STOPPED.into())),
+            ..exact.clone()
+        },
+    ] {
+        assert_eq!(
+            call(Meta::SettleMissingHandover(stale)),
+            Reply::MissingHandoverRefused(Refusal::Stale)
+        );
+    }
+    world
+        .fixture
+        .nexus
+        .store
+        .faults
+        .refuse_next(RefusedWrite::FlowRead);
+    assert_eq!(
+        call(Meta::SettleMissingHandover(exact.clone())),
+        Reply::MissingHandoverRefused(Refusal::StoreRefused),
+    );
+    assert_eq!(world.pending(), pending);
+    assert_eq!(world.outcome(launch), Some(outcome.clone()));
+    assert_eq!(
+        world.fixture.nexus.store.handover_memory(&at).unwrap(),
+        Some(before.clone())
+    );
+
+    assert_eq!(
+        ask_custody_meta(
+            &world.fixture.nexus,
+            Meta::SettleMissingHandover(exact.clone())
+        ),
+        Reply::MissingHandoverSettled(exact.clone())
+    );
+    world.fixture.restarted();
+    assert!(world.pending().is_none());
+    let LaunchOutcome::HandoverPending(launched) = outcome else {
+        panic!("pending launch")
+    };
+    assert_eq!(
+        world.outcome(launch),
+        Some(LaunchOutcome::Started(launched))
+    );
+    assert!(
+        world
+            .fixture
+            .nexus
+            .store
+            .flow_node(OWNER)
+            .unwrap()
+            .is_none(),
+        "no missing row was fabricated"
+    );
+    let after = world
+        .fixture
+        .nexus
+        .store
+        .handover_memory(&at)
+        .unwrap()
+        .unwrap();
+    assert_eq!(after.flow_id_option, Some(exact.successor.0.clone()));
+    assert_eq!(after.section_vector, before.section_vector);
+    assert_eq!(
+        after.handover_generation.0,
+        before.handover_generation.0 + 1
+    );
+    assert_eq!(after.touch_option, None);
+    let [closed] = after.closed_handover_vector.as_slice() else {
+        panic!("one close")
+    };
+    assert_eq!(closed.predecessor.0, OWNER);
+    assert_eq!(closed.successor, exact.successor);
+    assert_eq!(closed.handover_generation, before.handover_generation);
+    assert_eq!(closed.section_vector, before.section_vector);
+    assert_eq!(closed.touch_option, before.touch_option);
+
+    assert_eq!(
+        world
+            .fixture
+            .nexus
+            .dispatch_meta_serially(Meta::SettleMissingHandover(exact), None),
+        Reply::MissingHandoverRefused(Refusal::NotMissing),
+    );
+}
+
+#[test]
+fn missing_handover_settlement_refuses_after_the_owner_or_live_row_changes() {
+    use crate::DispatchesSerially;
+    use meta_signal_flow::{Input as Meta, MissingHandoverRefusal as Refusal, Output as Reply};
+    for owner_returns in [true, false] {
+        let world = HandoverWorld::at(Owner::Missing);
+        assert!(handover_pending(
+            &world.launched("missing-changed", N1, None),
+            OWNER,
+            &missing(OWNER)
+        ));
+        let call = |input| world.fixture.nexus.dispatch_meta_serially(input, None);
+        let Reply::MissingHandoverInspected(exact) =
+            call(Meta::InspectMissingHandover(world.address.clone()))
+        else {
+            panic!("the exact handover must be inspectable");
+        };
+        let (pending, outcome) = (world.pending(), world.outcome("missing-changed"));
+        let refusal = if owner_returns {
+            world.fixture.register_predecessor(OWNER);
+            Refusal::OwnerPresent
+        } else {
+            assert!(matches!(world.keep("new section"), Output::Kept(_)));
+            Refusal::Stale
+        };
+        assert_eq!(
+            call(Meta::SettleMissingHandover(exact)),
+            Reply::MissingHandoverRefused(refusal)
+        );
+        assert_eq!(world.pending(), pending);
+        assert_eq!(world.outcome("missing-changed"), outcome);
+        assert!(world.generations().is_empty());
+    }
+}
+
 /// M1 ([PSYCHE-2]): a missing owner persists typed, and no event retries
 /// closing it. A later launch supersedes the obligation and records
 /// Missing again. The receiving flow's own writes change only the live

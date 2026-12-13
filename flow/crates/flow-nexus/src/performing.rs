@@ -1447,6 +1447,9 @@ impl PerformsInParts for RunningNexus {
                 match self.store.forget_flow(transitioned) {
                     Ok(true) => Outcome::Recorded,
                     Ok(false) => Outcome::Failed(Failed_Data::UnknownFlow),
+                    Err(crate::store::StoreError::HandoverOwned) => {
+                        Outcome::Failed(Failed_Data::HandoverOwned)
+                    }
                     Err(_) => Outcome::Failed(Failed_Data::StoreRefused),
                 }
             }

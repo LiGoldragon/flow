@@ -3686,8 +3686,11 @@ impl ParksForgetBinding for RunningNexus {
             .effect_epochs
             .when_unassigned(address, || self.store.park_forget_binding(address, id))
             .ok_or_else(busy)?
-            .map_err(|error| {
-                Output::Refused(Refused_Data::StoreRefused(StoreFailure(error.to_string())))
+            .map_err(|error| match error {
+                crate::store::StoreError::HandoverOwned => Output::ForgetHandoverOwner(id.clone()),
+                other => {
+                    Output::Refused(Refused_Data::StoreRefused(StoreFailure(other.to_string())))
+                }
             })? {
             ParkResult::Parked => Ok(id.clone()),
             ParkResult::NotCurrent => Err(Output::Refused(Refused_Data::UnknownFlow(id.clone()))),

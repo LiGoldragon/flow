@@ -2051,6 +2051,31 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         }
     }
 
+    // The replies are appended, not paired by ordinal with existing replies.
+    fn inspect_missing_handover(
+        &self,
+        address: &signal_flow::Address,
+    ) -> Result<signal_flow::CallerResolutionRejection, meta_signal_flow::Output> {
+        use crate::store::pending_handover::RepairsMissingHandover;
+        use meta_signal_flow::Output;
+        Err(match self.nexus.store.inspect_missing_handover(address) {
+            Ok(exact) => Output::MissingHandoverInspected(exact),
+            Err(refusal) => Output::MissingHandoverRefused(refusal),
+        })
+    }
+
+    fn settle_missing_handover(
+        &self,
+        expected: &meta_signal_flow::MissingHandover,
+    ) -> Result<meta_signal_flow::Refused_Data, meta_signal_flow::Output> {
+        use crate::store::pending_handover::RepairsMissingHandover;
+        use meta_signal_flow::Output;
+        Err(match self.nexus.store.settle_missing_handover(expected) {
+            Ok(exact) => Output::MissingHandoverSettled(exact),
+            Err(refusal) => Output::MissingHandoverRefused(refusal),
+        })
+    }
+
     fn force_assign(
         &self,
         input: &meta_signal_flow::ForceAssign_Data,
@@ -2774,6 +2799,9 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
             transition: State::Asleep.overridden(),
         }))) {
             Outcome::Recorded => Ok(flow_id.clone()),
+            Outcome::Failed(Failed_Data::HandoverOwned) => {
+                Err(Output::ForgetHandoverOwner(flow_id.clone()))
+            }
             Outcome::Failed(Failed_Data::UnknownFlow) => {
                 Err(Output::Refused(Refused_Data::UnknownFlow(flow_id.clone())))
             }

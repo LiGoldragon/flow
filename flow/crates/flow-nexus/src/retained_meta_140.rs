@@ -83,6 +83,11 @@ impl ProjectsMeta140Output for current::Output {
     fn meta_140_output(&self) -> Result<old::Output, String> {
         use current::Output as From;
         use old::Output as To;
+        if matches!(self, From::ForgetHandoverOwner(_)) {
+            return Ok(To::Refused(old::Refused_Data::StoreRefused(
+                old::StoreFailure(crate::store::StoreError::HandoverOwned.to_string()),
+            )));
+        }
         Ok(
             translate_variants!(self, From => To via to_old in "meta 0.140";
                 empty: [
@@ -110,7 +115,7 @@ impl ProjectsMeta140Output for current::Output {
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered, Readdressed,
                     ReaddressRefused,
                 ];
-                absent: [];
+                absent: [MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
             ),
         )
     }

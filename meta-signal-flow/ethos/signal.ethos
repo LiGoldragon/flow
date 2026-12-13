@@ -380,7 +380,7 @@
 ; of its own.
 
 Signal
-[ signal_flow:[ FlowNode FlowId Aspect ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId MinutesRefusal VisibleNativeInput Reading VisibleSender VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending RefreshRejection SeatPane ]
+[ signal_flow:[ FlowNode FlowId Aspect ModelName HarnessKind NativeSessionId TranscriptPath NativePrompt BackgroundWork HerdrRoute HerdrPaneBinding HerdrSessionName HerdrAgentName HerdrWorkspaceId HerdrPaneId HerdrTerminalId CallerIdentity CallerResolutionRejection FlowKind ToolSet ModuleIdentity SystemModules PromptModules LeaveOut LeaveOuts Process Refusal SendAcceptance NativeReceipt SentBy Request SendReceipt SendFailure LaunchAttempt LaunchRequestId MinutesRefusal VisibleNativeInput Reading VisibleSender VisibleRequest DeliverySnapshot VisibleRefusal VisibleSendAcceptance VisibleSendReceipt VisibleSendFailure RestartRefusal ReapPending HandoverPending HandoverGeneration HandoverOwner Successor RefreshRejection SeatPane ]
   flow_ethos:[ Context Verbatim NativeInput QueueEntry OrdinarySocketPath MetaSocketPath SourceRoot ClientPath Home ControlSocketPath CodexEndpoint KeyName CommandSigil InterruptKeys SubmitKeys HarnessProfile HarnessProfiles MetaAspects MessageNexusPath MessageNexusBinary Lease Subaspect Topic Model Address DeliveryId RequestId Metaflow MetaflowState.State Lock Minutes VariantName Target CodexServer FacultyId Faculty FacultyDirectoryEntry FeatureName HarnessName HarnessFeatures ] ]
 [ Configuration
   InspectModelEffort.Model                    ; the native model and effort range of one Model
@@ -436,7 +436,9 @@ Signal
   ; rest: every record keyed by its Address or holding it is re-keyed, so
   ; it keeps its identity, its session, its bindings and link, its queue,
   ; its open requests both ways, its reminders and its handovers.
-  Readdress.{ Target Address } ]
+  Readdress.{ Target Address }
+  InspectMissingHandover.Address
+  SettleMissingHandover.MissingHandover ]
 [ Configuration.ConfigurationSnapshot
   ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
@@ -524,8 +526,15 @@ Signal
   VisitorRegistered.FlowId
   ; The faculty, the Address it left and the Address it is at.
   Readdressed.{ Faculty Address Address }
-  ReaddressRefused.ReaddressRefusal ]
+  ReaddressRefused.ReaddressRefusal
+  MissingHandoverInspected.MissingHandover
+  MissingHandoverSettled.MissingHandover
+  MissingHandoverRefused.MissingHandoverRefusal
+  ForgetHandoverOwner.FlowId ]
 [ Session.String
+  ; The current generation and the exact launch owed its sections.
+  MissingHandover.{ Address HandoverGeneration HandoverOwner Successor LaunchRequestId }
+  MissingHandoverRefusal.[ NotMissing Stale OwnerPresent SuccessorChanged OutcomeChanged StoreRefused ]
   ; A trusted-host caller recognized under its own Address, with no seat.
   CallerOnlyIdentity.{ FlowId Address }
   CallerOnlyRejection.[ Unknown.FlowId

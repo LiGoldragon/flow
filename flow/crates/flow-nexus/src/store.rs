@@ -1935,6 +1935,8 @@ pub enum StoreError {
     CodexBindingView(#[source] std::io::Error),
     #[error("flow nexus state record is absent or duplicated")]
     StateInvariant,
+    #[error("the flow owns a current handover generation")]
+    HandoverOwned,
     #[error("startup validation: {0}")]
     StartupValidation(String),
     #[error("unresolved ownership claim for flow {0}")]

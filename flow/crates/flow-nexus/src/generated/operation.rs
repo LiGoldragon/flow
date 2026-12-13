@@ -202,6 +202,7 @@ pub enum Failed_Data {
     LaunchRefused(signal_flow::NativeLaunchRefusal),
     Restarting,
     NoRecord,
+    HandoverOwned,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

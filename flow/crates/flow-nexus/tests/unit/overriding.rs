@@ -505,6 +505,58 @@ fn unlock_releases_the_permaflow_s_lock_and_records_its_transition() {
 }
 
 #[test]
+fn forget_protects_current_handover_owner_with_no_pending_handover() {
+    use crate::store::handover::HoldsHandovers;
+    use crate::store::pending_handover::RecordsPendingHandovers;
+
+    let fixture = NexusFixture::new();
+    resting_seat(&fixture);
+    let store = &fixture.nexus.store;
+    let at = address(Model::Sol);
+    let kept = store.ensure_live_handover(&at, CLAUDE_SEAT).unwrap();
+    assert!(store.pending_handover(&at).unwrap().is_none());
+
+    // The awake Forget parks a native binding, but still retracts its flow.
+    assert_eq!(
+        overridden(&fixture, meta::Input::Forget(seat_id())),
+        meta::Output::ForgetHandoverOwner(seat_id()),
+    );
+    assert_eq!(stored(&fixture, Model::Sol).state, State::Awake(seat_id()));
+    assert!(store.flow_node(CLAUDE_SEAT).unwrap().is_some());
+    assert!(transitions(&fixture, CLAUDE_SEAT).is_empty());
+    assert_eq!(store.handover_memory(&at).unwrap(), Some(kept.clone()));
+
+    assert_eq!(
+        overridden(&fixture, meta::Input::Close(seat_id())),
+        meta::Output::Closed(seat_id())
+    );
+    store.sleep_metaflow(&at, CLAUDE_SEAT).ok();
+    assert!(stored(&fixture, Model::Sol).past.0.contains(&seat_id()));
+
+    // The detached Forget would create Owner.Missing on the next Start.
+    assert_eq!(
+        overridden(&fixture, meta::Input::Forget(seat_id())),
+        meta::Output::ForgetHandoverOwner(seat_id()),
+    );
+    assert!(store.flow_node(CLAUDE_SEAT).unwrap().is_some());
+    assert!(stored(&fixture, Model::Sol).past.0.contains(&seat_id()));
+    assert_eq!(transitions(&fixture, CLAUDE_SEAT).len(), 1);
+    assert_eq!(store.handover_memory(&at).unwrap(), Some(kept));
+
+    // A completed transfer now leaves this flow in the closed archive only.
+    store
+        .close_handover_for_successor(&at, CLAUDE_SEAT, "f1f2f3")
+        .unwrap();
+    let after = store.handover_memory(&at).unwrap();
+    assert_eq!(
+        overridden(&fixture, meta::Input::Forget(seat_id())),
+        meta::Output::Forgotten(seat_id()),
+    );
+    assert!(store.flow_node(CLAUDE_SEAT).unwrap().is_none());
+    assert_eq!(store.handover_memory(&at).unwrap(), after);
+}
+
+#[test]
 fn forget_removes_a_historical_detached_flow_and_records_it() {
     let fixture = NexusFixture::new();
     resting_seat(&fixture);

@@ -191,7 +191,8 @@ Library
            SpawnRefused.HarnessSpawnRefusal
            LaunchRefused.NativeLaunchRefusal
            Restarting
-           NoRecord ] ]
+           NoRecord
+           HandoverOwned ] ]
   LaunchReservation.{ ComposedLaunch Origin }
   HarnessArguments.⟦ String ⟧
   PaneLaunch.{ ComposedLaunch Root HerdrPaneBinding Option<FlowId> Option<NativeSessionId> HarnessArguments } ]

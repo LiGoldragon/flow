@@ -14,6 +14,27 @@ pub struct Session(pub alloc::string::String);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct MissingHandover {
+    pub address: flow_ethos::Address,
+    pub handover_generation: signal_flow::HandoverGeneration,
+    pub handover_owner: signal_flow::HandoverOwner,
+    pub successor: signal_flow::Successor,
+    pub launch_request_id: signal_flow::LaunchRequestId,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub enum MissingHandoverRefusal {
+    NotMissing,
+    Stale,
+    OwnerPresent,
+    SuccessorChanged,
+    OutcomeChanged,
+    StoreRefused,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct CallerOnlyIdentity {
     pub flow_id: signal_flow::FlowId,
     pub address: flow_ethos::Address,
@@ -1910,6 +1931,8 @@ pub enum Input {
     RemoveCallerOnly(signal_flow::FlowId),
     RegisterVisitor(RegisterVisitor_Data),
     Readdress(Readdress_Data),
+    InspectMissingHandover(flow_ethos::Address),
+    SettleMissingHandover(MissingHandover),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -2170,6 +2193,10 @@ pub enum Output {
     VisitorRegistered(signal_flow::FlowId),
     Readdressed(Readdressed_Data),
     ReaddressRefused(ReaddressRefusal),
+    MissingHandoverInspected(MissingHandover),
+    MissingHandoverSettled(MissingHandover),
+    MissingHandoverRefused(MissingHandoverRefusal),
+    ForgetHandoverOwner(signal_flow::FlowId),
 }
 #[rustfmt::skip]
 #[allow(clippy::result_large_err, clippy::ptr_arg, clippy::borrowed_box)]
@@ -2342,6 +2369,14 @@ pub trait Answering {
         &self,
         readdress: &Readdress_Data,
     ) -> core::result::Result<CommandRejection, Output>;
+    fn inspect_missing_handover(
+        &self,
+        address: &flow_ethos::Address,
+    ) -> core::result::Result<signal_flow::CallerResolutionRejection, Output>;
+    fn settle_missing_handover(
+        &self,
+        missing_handover: &MissingHandover,
+    ) -> core::result::Result<Refused_Data, Output>;
 }
 #[rustfmt::skip]
 pub trait Answerable {
@@ -2565,6 +2600,16 @@ impl Answerable for Input {
                 nexus
                     .readdress(carried)
                     .map_or_else(|refusal| refusal, Output::CommandRejected)
+            }
+            Input::InspectMissingHandover(carried) => {
+                nexus
+                    .inspect_missing_handover(carried)
+                    .map_or_else(|refusal| refusal, Output::PeerResolutionRejected)
+            }
+            Input::SettleMissingHandover(carried) => {
+                nexus
+                    .settle_missing_handover(carried)
+                    .map_or_else(|refusal| refusal, Output::Refused)
             }
         }
     }

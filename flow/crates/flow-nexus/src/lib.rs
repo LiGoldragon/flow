@@ -4199,6 +4199,8 @@ impl DispatchesSerially for RunningNexus {
     ) -> meta_signal_flow::Output {
         // ForceAssign and Forget answer their commits without running
         // deferred delivery or waiting for a superseded owner.
+        // Readdress takes configuration and waking control before it
+        // takes the dispatch gate itself.
         if matches!(
             &query,
             meta_signal_flow::Input::ForceAssign(_)
@@ -4208,6 +4210,7 @@ impl DispatchesSerially for RunningNexus {
                 | meta_signal_flow::Input::RegisterVisitor(_)
                 | meta_signal_flow::Input::ExportDatabase(_)
                 | meta_signal_flow::Input::Forget(_)
+                | meta_signal_flow::Input::Readdress(_)
         ) {
             return self.dispatch_meta_from(query, resolver);
         }

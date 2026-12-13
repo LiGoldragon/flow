@@ -1,6 +1,6 @@
 [package]
 name = "flow-mcp"
-version = "0.102.8"
+version = "0.102.9"
 edition.workspace = true
 description = "flow MCP: the Flow Nexus, as a harness sees it; one tool beside each thread."
 

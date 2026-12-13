@@ -1,3 +1,13 @@
+# Flow 0.102.9: keep the daemon responsive during Readdress
+
+Readdress takes the dispatch gate once, after taking configuration and
+waking control. Previously the meta dispatcher already held that gate
+when Readdress tried to take it, blocking other requests that needed
+the gate and preventing shutdown. The move still uses the existing
+atomic commit and the same hold and rest requirements.
+
+Ordinary and meta contracts, Matrix format, and Curriculum are unchanged.
+
 # Flow 0.102.8: Matrix reply handles and domain removal
 
 Flow renders an inbound Living request with a complete `MatrixReply`

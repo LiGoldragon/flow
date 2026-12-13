@@ -483,3 +483,97 @@ fn work_bound_to_the_address_is_refused_as_pending() {
     );
     stays(&fixture, &from, &to, &flow);
 }
+
+#[test]
+fn a_held_model_move_through_the_meta_socket_leaves_ordinary_service_available() {
+    use super::GreetsOrdinarySocket as _;
+    use crate::{CarriesSignalFrames as _, Connection, ServesConnection as _};
+    use rkyv::rancor::Error as ArchiveError;
+    use signal::Contracted as _;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    let Faculty {
+        fixture,
+        from,
+        flow,
+        ..
+    } = faculty("socketMove");
+    let to = Address {
+        model: signal_flow::Model::Opus,
+        ..from.clone()
+    };
+    assert_ne!(from.model, to.model);
+    hold(&fixture, &from);
+    let name = from.fixture_faculty();
+    let request = meta::Input::Readdress(meta::Readdress_Data {
+        target: Target::Named(name.clone()),
+        address: to.clone(),
+    });
+
+    let (meta_peer, mut meta_client) = UnixStream::pair().unwrap();
+    let (ordinary_peer, mut ordinary_client) = UnixStream::pair().unwrap();
+    for client in [&meta_client, &ordinary_client] {
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+    }
+
+    // An owned server: a timed-out read must fail the test, not join a
+    // deadlocked worker while unwinding a scoped thread.
+    let server = std::thread::spawn(move || {
+        Connection::accepted(meta_peer)
+            .unwrap()
+            .serve_meta(&fixture.nexus)
+            .unwrap();
+        Connection::accepted(ordinary_peer)
+            .unwrap()
+            .serve_ordinary(&fixture.nexus)
+            .unwrap();
+        fixture
+    });
+    let greeting = meta::Input::greeting();
+    meta_client
+        .write_frame(&rkyv::to_bytes::<ArchiveError>(&greeting).unwrap())
+        .unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<signal::HandshakeReceipt, ArchiveError>(
+            &meta_client.read_frame().expect("meta greeting receipt")
+        )
+        .unwrap(),
+        signal::HandshakeReceipt::Greeted(greeting.contract_digest)
+    );
+    meta_client
+        .write_frame(&rkyv::to_bytes::<ArchiveError>(&request).unwrap())
+        .unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<meta::Output, ArchiveError>(
+            &meta_client
+                .read_frame()
+                .expect("Readdress must answer through the meta socket")
+        )
+        .unwrap(),
+        meta::Output::Readdressed(meta::Readdressed_Data {
+            faculty: name,
+            first_address: from,
+            second_address: to.clone(),
+        })
+    );
+
+    ordinary_client.greet_ordinary();
+    ordinary_client
+        .write_query(&Input::Current(to.clone()))
+        .unwrap();
+    let Output::Current(current) = ordinary_client
+        .read_response()
+        .expect("ordinary Current after Readdress")
+    else {
+        panic!("Current must find the moved seat");
+    };
+    assert_eq!(current, Current_Data::Awake(flow.clone()));
+    let fixture = server.join().unwrap();
+    assert_eq!(
+        fixture.nexus.store.metaflow(&to).unwrap().unwrap().state,
+        State::Awake(flow)
+    );
+}

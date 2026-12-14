@@ -576,7 +576,7 @@ Signal
   ; The native model a seat of one Model runs, in every aspect; a Start
   ; naming another native model for that seat is refused.
   ConfigureModel.{ Model Native.String }
-  ; The exact qualified native model id and model-specific choices (never Default).
+  ; One model, its configured native id and the declared choices (never Default).
   ModelEffortRange.{ Model Native ⟦ Effort ⟧ }
   ; The refresh threshold of the flows that run one model, in tokens.
   ConfigureThreshold.{ ModelName RefreshThreshold.Integer }
@@ -810,7 +810,8 @@ Signal
                          TaskReminderText
                          CodexEndpoint.CodexEndpointRecord
                          NextCodexEndpoint.CodexEndpointSelection
-                         DefaultCodexEndpoint.Option<CodexEndpointKey> ]
+                         DefaultCodexEndpoint.Option<CodexEndpointKey>
+                         ModelWithEfforts.ModelEffortRange ]
   ; One declaration taken away, by its key.
   Removal.[ PermaflowAtAddress.Address
             HarnessProfile.HarnessKind

@@ -235,7 +235,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         PlainSendPriority, ReadinessLines
     ];
     old_only: [];
-    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint];
+    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts];
 });
 project_crossing!(outputs; struct old::ConfigurationSnapshot => current::ConfigurationSnapshot {
     typed: [configured_metaflows];

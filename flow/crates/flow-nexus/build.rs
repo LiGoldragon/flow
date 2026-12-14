@@ -33,4 +33,22 @@ fn main() {
             "{generated_path} is stale; regenerate it from {source_path}"
         );
     }
+    let source = "defaults/model-effort-choices.datom";
+    println!("cargo:rerun-if-changed={source}");
+    let text = std::fs::read_to_string(root.join(source)).expect("model effort seed");
+    let mut budget = datom_codec::Budget {
+        remaining: 65_536,
+        reader: protos::ReaderBudget::try_from(65_536).expect("seed reader budget"),
+        depth: 0,
+        maximum_depth: 1_024,
+    };
+    let seed = datom_codec::Actualizing::actualize(
+        &mut datom_codec::Potential::<Vec<meta_signal_flow::ModelEffortRange>>::from(text),
+        &mut budget,
+    )
+    .expect("typed model effort seed");
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&seed).expect("archive model effort seed");
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("build output"));
+    std::fs::write(out.join("model-effort-choices.signal"), &bytes)
+        .expect("write model effort seed");
 }

@@ -1,3 +1,11 @@
+## 0.151.0: configurable native model and effort choices
+
+`Configure.ModelWithEfforts.ModelEffortRange` appends a one-model declaration
+to Configure. `Configure.Models` with two-field records and
+`InspectModelEffort` keep their existing payloads. Inspection reads Matrix
+configuration rather than compiled model policy. The meta greeting changes;
+ordinary peers are unaffected.
+
 ## 0.140.0: Readdress, and the task reminder's text is configuration
 
 - `Readdress.{ Target Address }` moves a faculty to another Address in one

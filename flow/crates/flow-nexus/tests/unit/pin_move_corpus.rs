@@ -5,7 +5,7 @@
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
-// archived-0.102.txt at the pins the source stands at, and archived-0.96.txt
+// archived-0.103.txt for the current Matrix, and archived-0.102.txt and archived-0.96.txt
 // and datom-0.96.txt, which keep the record before named Codex endpoints.
 // The Datom text is unchanged by the new rows. The archived-0.93.txt and
 // datom-0.93.txt files are kept as the record of 0.93
@@ -40,8 +40,10 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The archived golden after the named Codex endpoint tables were added.
-const GOLDEN_ARCHIVED: &str = "archived-0.102.txt";
+/// The archived golden after model effort choices were made configuration.
+const GOLDEN_ARCHIVED: &str = "archived-0.103.txt";
+/// The 0.102 record, before model effort choices were stored.
+const RECORD_ARCHIVED_102: &str = "archived-0.102.txt";
 /// The 0.96 record. Its Datom golden is also the current Datom golden.
 const RECORD_ARCHIVED_096: &str = "archived-0.96.txt";
 const GOLDEN_DATOM: &str = "datom-0.96.txt";
@@ -2327,6 +2329,12 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             effort: msf::Effort::Astra(msf::AstraEffort::Ultra),
         },
     });
+    corpus.row("model_effort_choices/value", |_| {
+        super::super::effort_configuration::StoredModelEffortChoices {
+            model: fe::Model::Astra,
+            choices: vec![msf::Effort::Astra(msf::AstraEffort::High)],
+        }
+    });
     corpus.row_text("meta_model_threshold_configuration/value", |words| {
         m::StoredMetaThresholdConfiguration {
             configure_threshold: msf::ConfigureThreshold {
@@ -3622,12 +3630,25 @@ const ADDED_COMPATIBLE_ROWS: [&str; 7] = [
 #[test]
 fn the_compatible_golden_adds_only_endpoint_and_recovery_rows() {
     let before = read_golden(RECORD_ARCHIVED_096).expect("the 0.96 archived golden is recorded");
-    let mut now = read_golden(GOLDEN_ARCHIVED).expect("the current archived golden is recorded");
+    let mut now = read_golden(RECORD_ARCHIVED_102).expect("the 0.102 archived golden is recorded");
     for (name, archived) in before {
         assert_eq!(now.remove(&name), Some(archived), "{name} is unchanged");
     }
     assert_eq!(
         now.into_keys().collect::<std::collections::BTreeSet<_>>(),
         names(&ADDED_COMPATIBLE_ROWS),
+    );
+}
+
+#[test]
+fn model_effort_choices_are_the_only_added_matrix_rows() {
+    let before = read_golden(RECORD_ARCHIVED_102).expect("the 0.102 archived golden is recorded");
+    let mut now = read_golden(GOLDEN_ARCHIVED).expect("the current archived golden is recorded");
+    for (name, archived) in before {
+        assert_eq!(now.remove(&name), Some(archived), "{name} is unchanged");
+    }
+    assert_eq!(
+        now.into_keys().collect::<Vec<_>>(),
+        ["model_effort_choices/value"]
     );
 }

@@ -1663,8 +1663,12 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         &self,
         model: &flow_ethos::Model,
     ) -> Result<meta_signal_flow::ModelEffortRange, meta_signal_flow::Output> {
-        use store::effort_configuration::DeclaresEffortRange;
-        Ok(model.declared_effort_range())
+        use store::effort_configuration::ReadsEffort;
+        self.nexus.store.model_effort_range(model).map_err(|error| {
+            meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                meta_signal_flow::StoreFailure(error.to_string()),
+            ))
+        })
     }
 
     // A declared family replaces the committed family whole, and this Nexus
@@ -3760,11 +3764,6 @@ impl ConfiguresFromMeta for RunningNexus {
                     meta_signal_flow::ConfigureRefusal::EffortModelMismatch(model),
                 )
             }
-            Err(store::StoreError::UndeclaredModelRange(model)) => {
-                meta_signal_flow::Output::ConfigureRefused(
-                    meta_signal_flow::ConfigureRefusal::UndeclaredModelRange(model),
-                )
-            }
             Err(store::StoreError::CodexModelsOverlap) => {
                 meta_signal_flow::Output::ConfigureRefused(
                     meta_signal_flow::ConfigureRefusal::CodexModelsOverlap,
@@ -5246,7 +5245,6 @@ printf 'cccccc\n'
         use crate::herdr::launch::NamesHerdrHarness;
         use crate::live::HoldsLiveValue;
         use crate::store::ReadsFlowRoles;
-        use crate::store::effort_configuration::DeclaresEffortRange;
         use meta_signal_flow::{ConfigurationChange, ConfigureModel, Input, Output};
         use std::sync::mpsc;
 
@@ -5282,7 +5280,7 @@ printf 'cccccc\n'
         fixture.nexus.herdr.flow_id_executable = identity;
         let nexus = &fixture.nexus;
         let call = assignment_call(&address, "hand", "fixture-session");
-        let next_model = Model::Sol.declared_effort_range().native;
+        let next_model = meta_signal_flow::Native("gpt-6.2-sol".into());
         assert_ne!(next_model.0, "gpt-sol");
         let edit = Input::Configure(ConfigurationChange::Models(vec![ConfigureModel {
             model: Model::Sol,

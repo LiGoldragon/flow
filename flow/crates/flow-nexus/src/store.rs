@@ -57,7 +57,8 @@ use launch_reservation_owner::{
 use unbegun_launch::{DescribesUnbegunLaunchTable, TracksUnbegunLaunches};
 pub(crate) mod leave_out_upgrade;
 use effort_configuration::{
-    DeclaresEffortRange, NativeEffort, RegistersModelEfforts, StoredModelEffort,
+    NativeEffort, RegistersModelEffortChoices, RegistersModelEfforts, StoredModelEffort,
+    StoredModelEffortChoices,
 };
 #[cfg(test)]
 pub(crate) mod archived_layouts;
@@ -395,6 +396,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     OPTIONAL_READINESS_TABLE,
     OPTIONAL_TASK_REMINDER_TABLE,
     codex_endpoint_settings::TABLE,
+    effort_configuration::CHOICES_TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -476,6 +478,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_READINESS_TABLE,
     OPTIONAL_TASK_REMINDER_TABLE,
     codex_endpoint_settings::TABLE,
+    effort_configuration::CHOICES_TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -1955,8 +1958,8 @@ pub enum StoreError {
     DuplicateConfigurationEntry,
     #[error("effort is not of model {0:?}")]
     EffortModelMismatch(Model),
-    #[error("native model has no declared effort range: {0:?}")]
-    UndeclaredModelRange(ConfigureModel),
+    #[error("no native model is configured for {0:?}")]
+    ModelNotConfigured(Model),
     #[error("handover configuration refused: {0:?}")]
     HandoverConfigurationRefused(meta_signal_flow::HandoverConfigurationRefusal),
     #[error("0.78 delivery-cursor Memory upgrade failed: {0}")]
@@ -2050,6 +2053,7 @@ pub(crate) struct MetaConfigurationTables {
     nexus: TableReference<StoredMetaNexusConfiguration>,
     models: TableReference<StoredMetaModelConfiguration>,
     model_efforts: TableReference<StoredModelEffort>,
+    model_effort_choices: TableReference<StoredModelEffortChoices>,
     thresholds: TableReference<StoredMetaThresholdConfiguration>,
     pub(crate) send_servers: TableReference<send_server::StoredMetaSendServerConfiguration>,
     pub(crate) metaflows: TableReference<metaflow_declaration::StoredMetaMetaflowConfiguration>,
@@ -2086,6 +2090,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             nexus,
             models: engine.register_table(StoredMetaModelConfiguration::descriptor())?,
             model_efforts: StoredModelEffort::register(engine)?,
+            model_effort_choices: StoredModelEffortChoices::register(engine)?,
             thresholds: engine.register_table(StoredMetaThresholdConfiguration::descriptor())?,
             send_servers: engine.register_table(
                 <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor(),
@@ -2699,6 +2704,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             nexus,
             models: engine.register_table(meta_models_descriptor)?,
             model_efforts: StoredModelEffort::register(&mut engine)?,
+            model_effort_choices: StoredModelEffortChoices::register(&mut engine)?,
             thresholds: engine.register_table(meta_thresholds_descriptor)?,
             send_servers: engine.register_table(meta_send_servers_descriptor)?,
             investigation: engine.register_table(meta_investigation_descriptor)?,
@@ -6894,6 +6900,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             faculties::TABLE => (faculties::FAMILY, faculties::SCHEMA),
             faculties::SETTINGS_TABLE => (faculties::SETTINGS_FAMILY, faculties::SETTINGS_SCHEMA),
             harness_features::TABLE => (harness_features::FAMILY, harness_features::SCHEMA),
+            effort_configuration::CHOICES_TABLE => (
+                effort_configuration::CHOICES_FAMILY,
+                effort_configuration::CHOICES_SCHEMA,
+            ),
             codex_endpoint_settings::TABLE => (
                 codex_endpoint_settings::FAMILY,
                 codex_endpoint_settings::SCHEMA,
@@ -7463,6 +7473,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_READINESS_TABLE
                     || *name == OPTIONAL_TASK_REMINDER_TABLE
                     || *name == codex_endpoint_settings::TABLE
+                    || *name == effort_configuration::CHOICES_TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7886,7 +7897,11 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 "a legacy writer cannot hold arbitrary Codex endpoint families".into(),
             ));
         }
-        if !wrote_before_codex_endpoints
+        let wrote_before_model_effort_choices = writer
+            .as_ref()
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 102));
+        if !wrote_before_model_effort_choices
+            && !wrote_before_codex_endpoints
             && !wrote_before_registration_role
             && !wrote_before_launch_configuration
             && !wrote_before_task_reminder
@@ -8835,11 +8850,6 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 }) {
                     return Err(StoreError::DuplicateConfigurationEntry);
                 }
-                for model in &models {
-                    if model.native != model.model.declared_effort_range().native {
-                        return Err(StoreError::UndeclaredModelRange(model.clone()));
-                    }
-                }
                 FlowStore::replace_configuration_family(
                     engine,
                     tables.models,
@@ -8851,6 +8861,8 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                         .collect(),
                 )
             }
+            ConfigurationChange::ModelWithEfforts(range) =>
+                <FlowStore as effort_configuration::ConfiguresModelEffortChoices>::set_model_with_efforts(engine, tables, range),
             ConfigurationChange::Thresholds(thresholds) => FlowStore::replace_configuration_family(
                 engine,
                 tables.thresholds,

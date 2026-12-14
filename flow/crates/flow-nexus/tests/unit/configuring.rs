@@ -2470,7 +2470,7 @@ fn one_live_store_value_reaches_both_composers_without_reconstructing_the_source
 }
 
 #[test]
-fn inspect_model_effort_declares_each_model_native_and_independent_range() {
+fn inspect_model_effort_reads_configured_native_and_seeded_range() {
     use meta_signal_flow::{
         AstraEffort, Effort, FableEffort, HaikuEffort, LunaEffort, ModelEffortRange, Native,
         OpusEffort, SolEffort, SonnetEffort, TerraEffort,
@@ -2572,6 +2572,18 @@ fn inspect_model_effort_declares_each_model_native_and_independent_range() {
         ),
     ];
 
+    configures(
+        &nexus,
+        ConfigurationChange::Models(
+            ranges
+                .iter()
+                .map(|(model, native, _)| ConfigureModel {
+                    model: model.clone(),
+                    native: Native((*native).into()),
+                })
+                .collect(),
+        ),
+    );
     for (model, native, effort_vector) in ranges {
         assert_eq!(
             nexus.dispatch_meta(meta_signal_flow::Input::InspectModelEffort(model.clone())),
@@ -2585,27 +2597,66 @@ fn inspect_model_effort_declares_each_model_native_and_independent_range() {
 }
 
 #[test]
-fn a_wrong_native_model_rebind_is_refused_without_mutation() {
+fn model_native_and_effort_choices_can_change_and_reopen() {
+    use meta_signal_flow::{AstraEffort, Effort, Input, ModelEffortRange, Native, SolEffort};
+
     let fixture = ConfiguredStore::new();
     let nexus = fixture.open();
-    let before = snapshot(&nexus);
-    let rows = other_rows(&nexus);
-    let wrong = ConfigureModel {
-        model: Model::Sol,
-        native: meta_signal_flow::Native("gpt-6.2-astra".into()),
+    let model = Model::Astra;
+    let proposed = ConfigureModel {
+        model: model.clone(),
+        native: Native("gpt-6.3-astra".into()),
     };
-
+    let names = ConfigurationChange::Models(vec![proposed.clone()]);
     assert_eq!(
-        configure(&nexus, ConfigurationChange::Models(vec![wrong.clone()])),
-        MetaResponse::ConfigureRefused(ConfigureRefusal::UndeclaredModelRange(wrong))
+        configure(&nexus, names.clone()),
+        MetaResponse::Configured(names)
     );
-    assert_eq!(snapshot(&nexus), before);
-    assert_eq!(other_rows(&nexus), rows);
-    drop(nexus);
+    let query = Input::InspectModelEffort(model.clone());
+    let MetaResponse::ModelEffortInspected(rebound) = nexus.dispatch_meta(query.clone()) else {
+        panic!("Astra is configured");
+    };
+    assert_eq!(rebound.native, proposed.native);
 
+    let mut exact = ModelEffortRange {
+        model,
+        native: Native("endpoint-native-astra".into()),
+        effort_vector: vec![Effort::Astra(AstraEffort::High)],
+    };
+    let change = ConfigurationChange::ModelWithEfforts(exact.clone());
+    assert_eq!(
+        configure(&nexus, change.clone()),
+        MetaResponse::Configured(change)
+    );
+    assert_eq!(
+        nexus.dispatch_meta(query.clone()),
+        MetaResponse::ModelEffortInspected(exact.clone())
+    );
+    assert_eq!(
+        snapshot(&nexus).configured_models.0,
+        vec![ConfigureModel {
+            model: Model::Astra,
+            native: exact.native.clone(),
+        }]
+    );
+
+    let expected = exact.clone();
+    exact.native = Native("must-not-commit".into());
+    exact.effort_vector = vec![Effort::Sol(SolEffort::High)];
+    assert_eq!(
+        configure(&nexus, ConfigurationChange::ModelWithEfforts(exact)),
+        MetaResponse::ConfigureRefused(ConfigureRefusal::EffortModelMismatch(Model::Astra))
+    );
+    assert_eq!(
+        nexus.dispatch_meta(query.clone()),
+        MetaResponse::ModelEffortInspected(expected.clone())
+    );
+    drop(nexus);
     let reopened = fixture.open();
-    assert_eq!(snapshot(&reopened), before);
-    assert_eq!(other_rows(&reopened), rows);
+    assert_eq!(
+        reopened.dispatch_meta(query),
+        MetaResponse::ModelEffortInspected(expected)
+    );
 }
 
 #[test]

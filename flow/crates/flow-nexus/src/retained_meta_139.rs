@@ -157,7 +157,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         ReadinessLines
     ];
     old_only: [];
-    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint];
+    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts];
 });
 // The snapshot without its last field, `TaskReminderText`, which a 0.139 peer
 // does not read.

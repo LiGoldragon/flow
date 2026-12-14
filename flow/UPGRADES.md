@@ -1,3 +1,26 @@
+# Flow 0.103.0: configure the native model and its effort choices
+
+`Configure.Models` still replaces the native-name family, but accepts the
+declared native names instead of consulting a compiled catalog. For a
+one-model edit, `Configure.ModelWithEfforts` commits its native name and
+ordered typed effort choices together without replacing other model names.
+`InspectModelEffort` reads both from committed configuration, and refuses a
+model with no configured native name. The existing model defaults and
+permaflow effort selections are separate and unchanged. The list is a
+declaration for inspection, not a report of what an endpoint has served.
+
+The new `flow_nexus_model_effort_choices` Matrix family is additive. On open,
+missing choices are seeded from the prior catalog as authored data; native
+names and stored defaults are not overwritten. No other row layout changes.
+Before upgrading, declare an existing absolute backup directory in
+`flow-nexus-store-backup-directory.datom`; roll back using the verified
+pre-upgrade Matrix, not by opening the upgraded Matrix with 0.102.11.
+
+Ordinary Signal and Curriculum are unchanged. Use the matched 0.103.0
+meta client (meta-signal-flow 0.151.0, tagged flow-mcp-signal 0.9.0).
+A Codex endpoint still must list the exact configured native model. An
+edit does not move an existing session or change an endpoint selection.
+
 # Flow 0.102.11: show stopped receiving seats as asleep in MetaflowsWithIds
 
 MetaflowsWithIds now uses the same receiving-seat standing as Current for

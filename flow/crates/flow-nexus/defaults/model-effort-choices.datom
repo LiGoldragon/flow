@@ -1,0 +1,10 @@
+[
+  { Fable claude-fable-5-2 [ Fable.Low Fable.Medium Fable.High Fable.ExtraHigh Fable.Max ] }
+  { Opus claude-opus-5-5 [ Opus.Low Opus.Medium Opus.High Opus.ExtraHigh Opus.Max ] }
+  { Sonnet claude-sonnet-5-5 [ Sonnet.Low Sonnet.Medium Sonnet.High Sonnet.ExtraHigh Sonnet.Max ] }
+  { Haiku claude-haiku-5-5 [ Haiku.Low Haiku.Medium Haiku.High Haiku.ExtraHigh Haiku.Max ] }
+  { Astra gpt-6.2-astra [ Astra.Low Astra.Medium Astra.High Astra.ExtraHigh Astra.Max Astra.Ultra ] }
+  { Sol gpt-6.2-sol [ Sol.Low Sol.Medium Sol.High Sol.ExtraHigh Sol.Max Sol.Ultra ] }
+  { Luna gpt-6-luna [ Luna.Low Luna.Medium Luna.High Luna.ExtraHigh Luna.Max ] }
+  { Terra gpt-6.1-terra [ Terra.Low Terra.Medium Terra.High Terra.ExtraHigh Terra.Max Terra.Ultra ] }
+]

@@ -1,6 +1,6 @@
 [package]
 name = "flow-nexus"
-version = "0.102.11"
+version = "0.103.0"
 build = "build.rs"
 edition.workspace = true
 [[bin]]
@@ -78,6 +78,10 @@ thiserror.workspace = true
 tungstenite = "0.28"
 [build-dependencies]
 ethos-zero.workspace = true
+datom-codec.workspace = true
+protos.workspace = true
+meta-signal-flow = { workspace = true, features = ["datom"] }
+rkyv.workspace = true
 [dev-dependencies]
 # The published signal-flow 60, whose peers the ordinary greeting refuses and
 # whose launch outcomes the 0.54.7 Memory step upgrades from.

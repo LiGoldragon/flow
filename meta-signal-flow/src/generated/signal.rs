@@ -824,6 +824,7 @@ pub enum ConfigurationChange {
     CodexEndpoint(CodexEndpointRecord),
     NextCodexEndpoint(CodexEndpointSelection),
     DefaultCodexEndpoint(core::option::Option<CodexEndpointKey>),
+    ModelWithEfforts(ModelEffortRange),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]

@@ -431,8 +431,11 @@ whole, also when nothing differs and nothing is written:
 (one Model, or one Address, named twice),
 `ConfigureRefused.CodexModelsOverlap` and
 `ConfigureRefused.UnknownFeature` change nothing. `Models` holds one
-native model per Model, `{ Sol gpt-6-sol }`; a Start or
-Replace naming any other model than the one configured for its Address's
+native model per Model, `{ Sol gpt-6-sol }`. To set one model and its declared
+choices together, use `Configure.ModelWithEfforts.{ Sol gpt-6-sol [ Sol.Low Sol.High ] }`.
+`InspectModelEffort.Sol` reads the current name and ordered choices; the
+model's selected default is configured separately by `Configure.ModelEffort`.
+A Start or Replace naming any other model than the one configured for its Address's
 Model, compared name for name, is
 `StartRejected.ModelRefused.Differs.<configured>`, or
 `ModelRefused.Unconfigured` when none is, before anything is written,

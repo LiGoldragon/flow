@@ -137,7 +137,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         ReadinessLines, TaskReminderText,
     ];
     old_only: [];
-    cur_only: [CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint];
+    cur_only: [CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts];
 });
 project_crossing!(both; enum old::Removal => current::Removal {
     unit: [];

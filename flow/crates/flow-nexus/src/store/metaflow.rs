@@ -858,6 +858,13 @@ impl ReadsSuccessionIndex for SuccessionIndex {
     }
 }
 
+/// The standing that Current and the faculty listing can project from the
+/// receiving seat. An ended seat does not make its metaflow row Asleep.
+pub(crate) enum ReceivingStanding {
+    Awake(FlowId),
+    Ended,
+}
+
 /// Which flow an Address receives as, and where any flow stands.
 pub(crate) trait ReadsSuccession {
     fn succession(&self, flow_id: &str) -> Result<Succession, StoreError>;
@@ -865,6 +872,10 @@ pub(crate) trait ReadsSuccession {
     /// or, while that flow's launch is unconfirmed, the flow its hold found
     /// the metaflow Awake as.
     fn receiving_flow(&self, address: &Address) -> Result<Option<FlowId>, StoreError>;
+    fn receiving_standing(
+        &self,
+        address: &Address,
+    ) -> Result<Option<ReceivingStanding>, StoreError>;
     fn successions(&self) -> Result<SuccessionIndex, StoreError>;
 }
 
@@ -967,6 +978,21 @@ impl ReadsSuccession for FlowStore {
             .records()
             .to_vec();
         Ok(Self::receiving_of(&metaflow, &holds))
+    }
+
+    fn receiving_standing(
+        &self,
+        address: &Address,
+    ) -> Result<Option<ReceivingStanding>, StoreError> {
+        use super::current_seat::{RecordsCurrentSeats, SeatDecision};
+        use crate::generated::memory::SeatStanding;
+        let Some(flow) = self.receiving_flow(address)? else {
+            return Ok(None);
+        };
+        Ok(Some(match self.seat_decision(&flow.0)? {
+            SeatDecision::Observed(SeatStanding::Ended) => ReceivingStanding::Ended,
+            _ => ReceivingStanding::Awake(flow),
+        }))
     }
 
     fn successions(&self) -> Result<SuccessionIndex, StoreError> {

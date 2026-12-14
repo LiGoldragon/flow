@@ -301,7 +301,10 @@ impl ReadsFaculties for FlowStore {
 /// as, or Asleep when no flow of it runs. Both are in the names' order.
 pub(crate) trait ListsFaculties {
     fn listed_faculties(&self) -> Result<Vec<Faculty>, StoreError>;
-    fn listed_with_ids(&self) -> Result<Vec<signal_flow::Metaflow>, StoreError>;
+    fn listed_with_ids(
+        &self,
+        project: impl Fn(&Address, State) -> Result<State, StoreError>,
+    ) -> Result<Vec<signal_flow::Metaflow>, StoreError>;
 }
 
 impl ListsFaculties for FlowStore {
@@ -316,26 +319,31 @@ impl ListsFaculties for FlowStore {
         Ok(names)
     }
 
-    fn listed_with_ids(&self) -> Result<Vec<signal_flow::Metaflow>, StoreError> {
+    fn listed_with_ids(
+        &self,
+        project: impl Fn(&Address, State) -> Result<State, StoreError>,
+    ) -> Result<Vec<signal_flow::Metaflow>, StoreError> {
         let running = self.engine.match_records(QueryPlan::all(self.metaflows))?;
         let marker = running.database_marker();
         let mut entries = self.faculty_directory()?.0;
+        entries.sort_by_key(|entry| entry.faculty.listing_place());
+        let mut listed = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let state = running
+                .records()
+                .iter()
+                .find(|stored| stored.metaflow.address == entry.address)
+                .map(|stored| stored.metaflow.state.clone())
+                .unwrap_or(State::Asleep);
+            listed.push(signal_flow::Metaflow {
+                faculty: entry.faculty,
+                state: project(&entry.address, state)?,
+            });
+        }
         if self.engine.current_database_marker()? != marker {
             return Err(StoreError::MetaflowReadViewChanged);
         }
-        entries.sort_by_key(|entry| entry.faculty.listing_place());
-        Ok(entries
-            .into_iter()
-            .map(|entry| signal_flow::Metaflow {
-                state: running
-                    .records()
-                    .iter()
-                    .find(|stored| stored.metaflow.address == entry.address)
-                    .map(|stored| stored.metaflow.state.clone())
-                    .unwrap_or(State::Asleep),
-                faculty: entry.faculty,
-            })
-            .collect())
+        Ok(listed)
     }
 }
 

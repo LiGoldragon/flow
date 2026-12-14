@@ -541,6 +541,17 @@ struct OrdinaryCall<'nexus> {
     origin: Origin,
 }
 
+trait ChecksChangingOwner {
+    fn owner_changing(&self, address: &signal_flow::Address) -> bool;
+}
+
+impl ChecksChangingOwner for OrdinaryCall<'_> {
+    fn owner_changing(&self, address: &signal_flow::Address) -> bool {
+        use crate::waking::HoldsWakingMetaflows;
+        self.nexus.restarting.is_waking(address) || self.nexus.refreshing.is_waking(address)
+    }
+}
+
 trait AnswersStartProfile {
     fn answer_start_profile(
         &self,
@@ -1059,12 +1070,9 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     }
 
     fn current(&self, address: &signal_flow::Address) -> Result<signal_flow::Current_Data, Output> {
-        use crate::generated::memory::SeatStanding;
         use crate::store::ChecksStartup;
-        use crate::store::current_seat::{RecordsCurrentSeats, SeatDecision};
         use crate::store::down::{DownPhase, RecordsDown};
-        use crate::store::metaflow::ReadsSuccession;
-        use crate::waking::HoldsWakingMetaflows;
+        use crate::store::metaflow::{ReadsSuccession, ReceivingStanding};
         use signal_flow::Current_Data;
 
         let nexus = self.nexus;
@@ -1116,23 +1124,15 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
                 // The acknowledged successor does not own the Address until
                 // confirmation. A launch with no receiving predecessor is
                 // unresolved; answer the actual custody uncertainty.
-                let flow = nexus
-                    .store
-                    .receiving_flow(address)
-                    .map_err(refused)?
-                    .ok_or_else(uncertain)?;
-                if matches!(
-                    nexus.store.seat_decision(&flow.0).map_err(refused)?,
-                    SeatDecision::Observed(SeatStanding::Ended)
-                ) {
+                match nexus.store.receiving_standing(address).map_err(refused)? {
                     // Project a known end; never normalize a row or spend
                     // work as a side effect of reading Current.
-                    if nexus.restarting.is_waking(address) || nexus.refreshing.is_waking(address) {
-                        return Err(uncertain());
+                    Some(ReceivingStanding::Ended) if !self.owner_changing(address) => {
+                        Ok(Current_Data::Asleep)
                     }
-                    return Ok(Current_Data::Asleep);
+                    Some(ReceivingStanding::Awake(flow)) => Ok(Current_Data::Awake(flow)),
+                    _ => Err(uncertain()),
                 }
-                Ok(Current_Data::Awake(flow))
             }
             Output::Current(current) => Ok(current),
             other => Err(other),
@@ -1151,10 +1151,26 @@ impl signal_flow::Answering for OrdinaryCall<'_> {
     // is selected explicitly, never by its ordinal pair.
     fn metaflows_with_ids(&self) -> Result<signal_flow::RecipientResolutionRejection, Output> {
         use crate::store::faculties::ListsFaculties;
-        Err(match self.nexus.store.listed_with_ids() {
-            Ok(metaflows) => Output::ListedWithIds(metaflows),
-            Err(error) => Output::Refused(signal_flow::Refusal::Store(error.to_string())),
-        })
+        use crate::store::metaflow::{ReadsSuccession, ReceivingStanding};
+        let store = &self.nexus.store;
+        Err(
+            match store.listed_with_ids(|address, state| {
+                if !matches!(state, flow_ethos::State::Awake(_)) {
+                    return Ok(state);
+                }
+                Ok(match store.receiving_standing(address)? {
+                    Some(ReceivingStanding::Awake(flow)) => flow_ethos::State::Awake(flow),
+                    Some(ReceivingStanding::Ended) if !self.owner_changing(address) => {
+                        flow_ethos::State::Asleep
+                    }
+                    // Unlike Current, this listing has no unresolved-owner variant.
+                    _ => state,
+                })
+            }) {
+                Ok(metaflows) => Output::ListedWithIds(metaflows),
+                Err(error) => Output::Refused(signal_flow::Refusal::Store(error.to_string())),
+            },
+        )
     }
 
     fn identify_thread(

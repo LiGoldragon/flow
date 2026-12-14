@@ -1,3 +1,14 @@
+# Flow 0.102.11: show stopped receiving seats as asleep in MetaflowsWithIds
+
+MetaflowsWithIds now uses the same receiving-seat standing as Current for
+an awake directory entry. If the receiving seat is known to have ended and
+no restart or refresh owns it, the listing says Asleep, even when a failed
+Restart still retains the raw Awake row. Reading does not clear that record,
+change the faculty directory, or start a flow. The two-state listing keeps
+its existing representation where custody is unresolved.
+
+No Matrix format, ordinary Signal, meta Signal, or Curriculum change.
+
 # Flow 0.102.10: protect and settle handover custody
 
 Forget refuses to remove a flow that owns a current handover generation.

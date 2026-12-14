@@ -2049,6 +2049,67 @@ fn restart_failed_ended_seat_answers_down_without_retaining_send() {
     assert!(native_effects(&world).is_empty());
 }
 
+#[test]
+fn restart_stopped_seat_is_asleep_in_current_and_metaflows_with_ids() {
+    use crate::generated::memory::SeatStanding;
+    use crate::store::current_seat::RecordsCurrentSeats;
+
+    let mut fixture = NexusFixture::new();
+    let world = fixture.restart_world(false);
+    let address = address(Model::Sol);
+    maintain(&fixture, address.clone());
+    fixture
+        .nexus
+        .store
+        .record_restart(failed_after_close(&world, 1))
+        .unwrap();
+    let current = |fixture: &NexusFixture| fixture.nexus.dispatch(Input::Current(address.clone()));
+    let listed = |fixture: &NexusFixture| {
+        let Output::ListedWithIds(entries) = fixture.nexus.dispatch(Input::MetaflowsWithIds) else {
+            panic!("the faculty directory must be listed");
+        };
+        let name = address.fixture_faculty();
+        entries
+            .into_iter()
+            .find(|entry| entry.faculty == name)
+            .unwrap()
+            .state
+    };
+    let flow = flow_ethos::FlowId(FLOW.into());
+    assert_eq!(
+        current(&fixture),
+        Output::Current(signal_flow::Current_Data::Awake(flow.clone()))
+    );
+    assert_eq!(listed(&fixture), State::Awake(flow.clone()));
+    assert_eq!(
+        fixture.nexus.dispatch(Input::Stop(flow.clone())),
+        Output::Stopped(flow.clone())
+    );
+    let stopped = record(&fixture).unwrap();
+    assert_eq!(
+        stopped.restart_phase,
+        RestartPhase::Failed(RestartFailure::Stopped)
+    );
+    // The native observer has confirmed the seat gone while Restart still
+    // retains the address owner. A failed row alone did not prove this.
+    fixture
+        .nexus
+        .store
+        .record_observation(FLOW, Some(SeatStanding::Ended))
+        .unwrap();
+    let raw = stored(&fixture, Model::Sol);
+    assert_eq!(raw.state, State::Awake(flow));
+    let effects = native_effects(&world);
+    assert_eq!(
+        current(&fixture),
+        Output::Current(signal_flow::Current_Data::Asleep)
+    );
+    assert_eq!(listed(&fixture), State::Asleep);
+    assert_eq!(record(&fixture), Some(stopped));
+    assert_eq!(stored(&fixture, Model::Sol), raw);
+    assert_eq!(native_effects(&world), effects);
+}
+
 /// A Send admitted during an explicit Restart is not stranded or delivered
 /// to a later Start when the Restart finishes quiescent and down.
 #[test]

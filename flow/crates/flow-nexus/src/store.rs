@@ -4381,7 +4381,8 @@ impl AppliesFlowQuery for FlowStore {
             }
             Input::MetaflowsWithIds => {
                 use faculties::ListsFaculties;
-                self.listed_with_ids().map(Output::ListedWithIds)
+                self.listed_with_ids(|_, state| Ok(state))
+                    .map(Output::ListedWithIds)
             }
             Input::Replace(_) => Ok(Output::ReplaceRejected(ReplaceRejection::LaunchRefused(
                 StartRejection::LaunchPersistenceRefused,

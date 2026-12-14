@@ -1,3 +1,17 @@
+# Flow 0.104.0: resolve Codex reset credit through configuration
+
+`ConsumeReset` selects the configured default Codex endpoint unless
+`Configure.ConsumeResetEndpoint.Some.<key>` names a dedicated one.
+`Configure.ConsumeResetEndpoint.None` clears the override. A missing selected
+endpoint refuses without contacting any other endpoint. The account call needs
+no model or faculty. `InspectConsumeResetEndpoint` returns the override and
+selected endpoint without contacting Codex or redeeming credit.
+
+Matrix adds one optional family, initially empty. Open upgrades 0.103 with the
+usual verified Matrix backup; do not open the upgraded store with 0.103.
+Ordinary Signal and Curriculum are unchanged. Use the matched meta client
+(0.152.0; tagged meta 0.10.0). No endpoint or reset is activated by opening.
+
 # Flow 0.103.0: configure the native model and its effort choices
 
 `Configure.Models` still replaces the native-name family, but accepts the

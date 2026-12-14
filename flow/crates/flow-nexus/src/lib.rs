@@ -1687,30 +1687,48 @@ impl meta_signal_flow::Answering for MetaCall<'_> {
         }
     }
 
+    fn inspect_consume_reset_endpoint(
+        &self,
+    ) -> Result<meta_signal_flow::ConsumeResetEndpointSelection, meta_signal_flow::Output> {
+        use store::codex_reset_endpoint::SelectsCodexReset;
+        let selection = self.nexus.store.codex_reset_selection().map_err(|error| {
+            meta_signal_flow::Output::Refused(meta_signal_flow::Refused_Data::StoreRefused(
+                meta_signal_flow::StoreFailure(error.to_string()),
+            ))
+        })?;
+        Ok(meta_signal_flow::ConsumeResetEndpointSelection {
+            reset_endpoint_override: meta_signal_flow::ResetEndpointOverride(selection.explicit),
+            selected_reset_endpoint: meta_signal_flow::SelectedResetEndpoint(
+                selection.endpoint.map(|record| record.codex_endpoint_key),
+            ),
+        })
+    }
+
     fn consume_reset(
         &self,
         reset_request: &meta_signal_flow::ResetRequest,
     ) -> Result<meta_signal_flow::ResetOutcome, meta_signal_flow::Output> {
-        let endpoints = self.nexus.codex_endpoints.current();
-        // This operation's existing destination is Second; adding a
-        // named endpoint does not authorize it to consume reset credit.
-        endpoints
-            .endpoint_at(&meta_signal_flow::CodexEndpointKey::Legacy(
-                flow_ethos::CodexServer::Second,
-            ))
-            .and_then(|endpoint| {
-                endpoint
-                    .model_names
-                    .first()
-                    .map(|model| endpoints.adapter_of(endpoint, model))
-            })
-            .ok_or(())
-            .and_then(|adapter| adapter.consume_reset_credit(reset_request).map_err(|_| ()))
-            .map_err(|()| {
-                meta_signal_flow::Output::ResetRejected(
-                    meta_signal_flow::ResetRejection::AdapterUnavailable,
-                )
-            })
+        use store::codex_reset_endpoint::SelectsCodexReset;
+        let unavailable = || {
+            meta_signal_flow::Output::ResetRejected(
+                meta_signal_flow::ResetRejection::AdapterUnavailable,
+            )
+        };
+        let record = self
+            .nexus
+            .store
+            .codex_reset_selection()
+            .map_err(|_| unavailable())?
+            .endpoint
+            .ok_or_else(unavailable)?;
+        let endpoint = crate::codex::CodexEndpoint::from(&record.codex_endpoint);
+        // This is an account RPC. It never starts a thread or sends a model.
+        self.nexus
+            .codex_endpoints
+            .current()
+            .adapter_of(&endpoint, "")
+            .consume_reset_credit(reset_request)
+            .map_err(|_| unavailable())
     }
 
     fn register_flow(&self, flow_node: &FlowNode) -> Result<FlowNode, meta_signal_flow::Output> {

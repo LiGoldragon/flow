@@ -440,6 +440,21 @@ pub struct CodexEndpointSelection {
     pub codex_endpoint_key_option: core::option::Option<CodexEndpointKey>,
 }
 #[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ResetEndpointOverride(pub core::option::Option<CodexEndpointKey>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct SelectedResetEndpoint(pub core::option::Option<CodexEndpointKey>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
+pub struct ConsumeResetEndpointSelection {
+    pub reset_endpoint_override: ResetEndpointOverride,
+    pub selected_reset_endpoint: SelectedResetEndpoint,
+}
+#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "datom", derive(datom_codec::Datomizable, datom_codec::Composing))]
 pub struct CodexAppServerBinary(pub alloc::string::String);
@@ -813,6 +828,7 @@ pub enum ConfigurationChange {
     NextModel(NextModel_Data),
     NextCodexServer(NextCodexServer_Data),
     DefaultCodexServer(core::option::Option<flow_ethos::CodexServer>),
+    ConsumeResetEndpoint(core::option::Option<CodexEndpointKey>),
     Roles(alloc::vec::Vec<flow_ethos::VariantName>),
     Domains(alloc::vec::Vec<flow_ethos::VariantName>),
     Harness(flow_ethos::HarnessFeatures),
@@ -1887,6 +1903,7 @@ pub enum Input {
     InspectModelEffort(flow_ethos::Model),
     Configure(ConfigurationChange),
     ConsumeReset(ResetRequest),
+    InspectConsumeResetEndpoint,
     RegisterFlow(signal_flow::FlowNode),
     MetaBindExisting(MetaBindExisting),
     Restart(signal_flow::FlowId),
@@ -2121,6 +2138,7 @@ pub enum Output {
     ModelEffortInspected(ModelEffortRange),
     Configured(ConfigurationChange),
     ResetConsumed(ResetOutcome),
+    ConsumeResetEndpointInspected(ConsumeResetEndpointSelection),
     FlowRegistered(signal_flow::FlowNode),
     BoundExisting(BoundExisting),
     Restarted(signal_flow::FlowId),
@@ -2215,6 +2233,9 @@ pub trait Answering {
         &self,
         reset_request: &ResetRequest,
     ) -> core::result::Result<ResetOutcome, Output>;
+    fn inspect_consume_reset_endpoint(
+        &self,
+    ) -> core::result::Result<ConsumeResetEndpointSelection, Output>;
     fn register_flow(
         &self,
         flow_node: &signal_flow::FlowNode,
@@ -2408,6 +2429,14 @@ impl Answerable for Input {
                 nexus
                     .consume_reset(carried)
                     .map_or_else(|refusal| refusal, Output::ResetConsumed)
+            }
+            Input::InspectConsumeResetEndpoint => {
+                nexus
+                    .inspect_consume_reset_endpoint()
+                    .map_or_else(
+                        |refusal| refusal,
+                        Output::ConsumeResetEndpointInspected,
+                    )
             }
             Input::RegisterFlow(carried) => {
                 nexus

@@ -4089,3 +4089,116 @@ fn a_configuration_snapshot_read_under_concurrent_commits_is_never_refused() {
     stop.store(true, Ordering::Release);
     assert!(writer.join().unwrap() > 0);
 }
+
+#[test]
+fn codex_reset_readback_follows_default_override_removal_and_reopen_without_contact() {
+    use meta_signal_flow::{CodexEndpointKey, CodexEndpointName, Removal};
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = ConfiguredStore::new();
+    let nexus = fixture.open();
+    let primary_mark = fixture.path().with_extension("primary-spawned");
+    let dedicated_mark = fixture.path().with_extension("dedicated-spawned");
+    let trap = |mark: &std::path::Path| {
+        let executable = mark.with_added_extension("sh");
+        std::fs::write(
+            &executable,
+            format!("#!/bin/sh\n: > '{}'\nexit 1\n", mark.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        flow_ethos::ClientPath(executable.to_string_lossy().into())
+    };
+    let primary_trap = trap(&primary_mark);
+    let dedicated_trap = trap(&dedicated_mark);
+    let first = CodexEndpointKey::Legacy(flow_ethos::CodexServer::First);
+    let second = CodexEndpointKey::Legacy(flow_ethos::CodexServer::Second);
+    let primary = CodexEndpointKey::Named(CodexEndpointName("primary".into()));
+    let dedicated = CodexEndpointKey::Named(CodexEndpointName("dedicated".into()));
+
+    let check = |nexus: &RunningNexus, explicit, selected| {
+        let before = store_bytes(&fixture);
+        assert_eq!(
+            nexus.dispatch_meta(meta_signal_flow::Input::InspectConsumeResetEndpoint),
+            MetaResponse::ConsumeResetEndpointInspected(
+                meta_signal_flow::ConsumeResetEndpointSelection {
+                    reset_endpoint_override: meta_signal_flow::ResetEndpointOverride(explicit),
+                    selected_reset_endpoint: meta_signal_flow::SelectedResetEndpoint(selected),
+                },
+            )
+        );
+        assert_eq!(before, store_bytes(&fixture), "inspection writes no rows");
+        assert!(
+            !primary_mark.exists() && !dedicated_mark.exists(),
+            "inspection never opens a Codex proxy"
+        );
+    };
+
+    check(&nexus, None, None);
+    configures(
+        &nexus,
+        ConfigurationChange::DefaultCodexServer(Some(flow_ethos::CodexServer::First)),
+    );
+    check(&nexus, None, Some(first.clone()));
+    let endpoints = snapshot(&nexus).configured_codex_endpoints.0;
+    // The wrappers stop at process start, before any handshake or account RPC.
+    for (source, key, client) in [
+        (first, primary.clone(), primary_trap),
+        (second, dedicated.clone(), dedicated_trap),
+    ] {
+        let mut record = endpoints
+            .iter()
+            .find(|record| record.codex_endpoint_key == source)
+            .unwrap()
+            .clone();
+        record.codex_endpoint_key = key;
+        record.codex_endpoint.model_name_vector.clear();
+        record.codex_endpoint.client_path = client;
+        configures(&nexus, ConfigurationChange::CodexEndpoint(record));
+    }
+    configures(
+        &nexus,
+        ConfigurationChange::DefaultCodexEndpoint(Some(primary.clone())),
+    );
+    check(&nexus, None, Some(primary.clone()));
+    let probe = |nexus: &RunningNexus| {
+        assert_eq!(
+            nexus.dispatch_meta(meta_signal_flow::Input::ConsumeReset(
+                meta_signal_flow::ResetRequest {
+                    idempotency_key: meta_signal_flow::IdempotencyKey("fixture-only".into()),
+                    credit_selection: meta_signal_flow::CreditSelection::Next,
+                }
+            )),
+            MetaResponse::ResetRejected(meta_signal_flow::ResetRejection::AdapterUnavailable)
+        );
+    };
+    probe(&nexus);
+    assert!(primary_mark.exists() && !dedicated_mark.exists());
+    std::fs::remove_file(&primary_mark).unwrap();
+    configures(
+        &nexus,
+        ConfigurationChange::ConsumeResetEndpoint(Some(dedicated.clone())),
+    );
+    check(&nexus, Some(dedicated.clone()), Some(dedicated.clone()));
+    probe(&nexus);
+    assert!(!primary_mark.exists() && dedicated_mark.exists());
+    std::fs::remove_file(&dedicated_mark).unwrap();
+    drop(nexus);
+
+    let nexus = fixture.open();
+    check(&nexus, Some(dedicated.clone()), Some(dedicated.clone()));
+    assert_eq!(
+        nexus.dispatch_meta(meta_signal_flow::Input::Remove(Removal::CodexEndpoint(
+            dedicated.clone()
+        ))),
+        MetaResponse::Removed(Removal::CodexEndpoint(dedicated.clone()))
+    );
+    check(&nexus, Some(dedicated), None);
+    // No route, not even when the general default is present.
+    probe(&nexus);
+    assert!(!primary_mark.exists() && !dedicated_mark.exists());
+    configures(&nexus, ConfigurationChange::ConsumeResetEndpoint(None));
+    check(&nexus, None, Some(primary));
+    configures(&nexus, ConfigurationChange::DefaultCodexEndpoint(None));
+    check(&nexus, None, None);
+}

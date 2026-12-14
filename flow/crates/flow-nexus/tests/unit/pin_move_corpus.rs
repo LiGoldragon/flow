@@ -5,7 +5,7 @@
 // writes for a row, and the Datom text Flow prints where it stores text (the
 // DeliverCall key, and the Deliver and Send requests whose SHA-256 is kept).
 // The goldens under tests/fixtures/pin-move/ hold both, one line per entry:
-// archived-0.103.txt for the current Matrix, and archived-0.102.txt and archived-0.96.txt
+// archived-0.104.txt for the current Matrix, and archived-0.103.txt, archived-0.102.txt and archived-0.96.txt
 // and datom-0.96.txt, which keep the record before named Codex endpoints.
 // The Datom text is unchanged by the new rows. The archived-0.93.txt and
 // datom-0.93.txt files are kept as the record of 0.93
@@ -40,8 +40,9 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The archived golden after model effort choices were made configuration.
-const GOLDEN_ARCHIVED: &str = "archived-0.103.txt";
+/// The archived golden after account reset endpoint overrides were made configuration.
+const GOLDEN_ARCHIVED: &str = "archived-0.104.txt";
+const RECORD_ARCHIVED_103: &str = "archived-0.103.txt";
 /// The 0.102 record, before model effort choices were stored.
 const RECORD_ARCHIVED_102: &str = "archived-0.102.txt";
 /// The 0.96 record. Its Datom golden is also the current Datom golden.
@@ -2329,6 +2330,16 @@ fn meta_configuration_tables(corpus: &mut Corpus) {
             effort: msf::Effort::Astra(msf::AstraEffort::Ultra),
         },
     });
+    corpus.row("meta_codex_reset_endpoint/Named", |words| {
+        super::super::codex_reset_endpoint::StoredCodexResetEndpoint {
+            key: Some(msf::CodexEndpointKey::Named(msf::CodexEndpointName(
+                words.text(),
+            ))),
+        }
+    });
+    corpus.row("meta_codex_reset_endpoint/Cleared", |_| {
+        super::super::codex_reset_endpoint::StoredCodexResetEndpoint { key: None }
+    });
     corpus.row("model_effort_choices/value", |_| {
         super::super::effort_configuration::StoredModelEffortChoices {
             model: fe::Model::Astra,
@@ -3643,12 +3654,28 @@ fn the_compatible_golden_adds_only_endpoint_and_recovery_rows() {
 #[test]
 fn model_effort_choices_are_the_only_added_matrix_rows() {
     let before = read_golden(RECORD_ARCHIVED_102).expect("the 0.102 archived golden is recorded");
-    let mut now = read_golden(GOLDEN_ARCHIVED).expect("the current archived golden is recorded");
+    let mut now = read_golden(RECORD_ARCHIVED_103).expect("the 0.103 archived golden is recorded");
     for (name, archived) in before {
         assert_eq!(now.remove(&name), Some(archived), "{name} is unchanged");
     }
     assert_eq!(
         now.into_keys().collect::<Vec<_>>(),
         ["model_effort_choices/value"]
+    );
+}
+
+#[test]
+fn codex_reset_endpoint_is_the_only_added_matrix_family() {
+    let before = read_golden(RECORD_ARCHIVED_103).expect("the 0.103 archived golden is recorded");
+    let mut now = read_golden(GOLDEN_ARCHIVED).expect("the current archived golden is recorded");
+    for (name, archived) in before {
+        assert_eq!(now.remove(&name), Some(archived), "{name} is unchanged");
+    }
+    assert_eq!(
+        now.into_keys().collect::<Vec<_>>(),
+        [
+            "meta_codex_reset_endpoint/Cleared",
+            "meta_codex_reset_endpoint/Named"
+        ]
     );
 }

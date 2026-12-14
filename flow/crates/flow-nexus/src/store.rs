@@ -12,6 +12,7 @@ use crate::test_faults;
 pub(crate) mod address_hold;
 pub(crate) mod codex_bindings;
 pub(crate) mod codex_endpoint_settings;
+pub(crate) mod codex_reset_endpoint;
 pub mod codex_server_pin;
 pub(crate) mod codex_thread_configuration;
 pub(crate) mod responder_authority;
@@ -19,6 +20,7 @@ use codex_bindings::PublishesCodexBindings;
 use codex_endpoint_settings::{
     DescribesCodexEndpointSettings, ProjectsCodexEndpointSettings, StoredCodexEndpointSetting,
 };
+use codex_reset_endpoint::{DescribesCodexResetEndpoint, StoredCodexResetEndpoint};
 use codex_server_pin::{
     CodexEndpointPin, CodexServerPin, DescribesCodexEndpointPin, DescribesCodexServerPin,
 };
@@ -397,6 +399,7 @@ const CONFIGURATION_ONLY_TABLES: &[&str] = &[
     OPTIONAL_TASK_REMINDER_TABLE,
     codex_endpoint_settings::TABLE,
     effort_configuration::CHOICES_TABLE,
+    codex_reset_endpoint::TABLE,
 ];
 /// The tables a running store holds, all of them.
 const RUNNING_TABLES: &[&str] = &[
@@ -479,6 +482,7 @@ const RUNNING_TABLES: &[&str] = &[
     OPTIONAL_TASK_REMINDER_TABLE,
     codex_endpoint_settings::TABLE,
     effort_configuration::CHOICES_TABLE,
+    codex_reset_endpoint::TABLE,
     current_seat::TABLE,
     force_assign::TABLE,
     force_assign::REVOKED_TABLE,
@@ -2069,6 +2073,7 @@ pub(crate) struct MetaConfigurationTables {
     faculty_settings: TableReference<faculties::StoredFacultySettings>,
     harness_features: TableReference<harness_features::StoredHarnessFeatures>,
     codex_endpoint_settings: TableReference<StoredCodexEndpointSetting>,
+    codex_reset_endpoint: TableReference<StoredCodexResetEndpoint>,
     plain_send_priority: TableReference<plain_send_priority::StoredPlainSendPriority>,
     turn_retention: TableReference<StoredMetaTurnRetentionConfiguration>,
     waits: TableReference<StoredMetaWaitConfiguration>,
@@ -2111,6 +2116,7 @@ impl RegistersMetaConfigurationTables for MetaConfigurationTables {
             faculties: engine.register_table(<faculties::StoredFaculty as faculties::DescribesFacultyTables>::descriptor())?,
             faculty_settings: engine.register_table(<faculties::StoredFacultySettings as faculties::DescribesFacultyTables>::descriptor())?,
             harness_features: engine.register_table(<harness_features::StoredHarnessFeatures as harness_features::DescribesHarnessFeatureTables>::descriptor())?,
+            codex_reset_endpoint: engine.register_table(StoredCodexResetEndpoint::descriptor())?,
             codex_endpoint_settings: engine
                .register_table(StoredCodexEndpointSetting::descriptor())?,
             plain_send_priority: engine.register_table(<plain_send_priority::StoredPlainSendPriority as plain_send_priority::DescribesPlainSendPriorityTable>::descriptor())?,
@@ -2635,6 +2641,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
         let meta_readiness_descriptor = StoredMetaReadinessConfiguration::descriptor();
         let meta_task_reminder_descriptor = StoredMetaTaskReminderConfiguration::descriptor();
         let codex_endpoint_settings_descriptor = StoredCodexEndpointSetting::descriptor();
+        let codex_reset_endpoint_descriptor = StoredCodexResetEndpoint::descriptor();
         let meta_send_servers_descriptor = <send_server::StoredMetaSendServerConfiguration as send_server::DescribesSendServerTable>::descriptor();
         let meta_metaflows_descriptor = <metaflow_declaration::StoredMetaMetaflowConfiguration as metaflow_declaration::DescribesMetaflowDeclarationTable>::descriptor();
         // Family identities are part of the open request, so Engine validates
@@ -2668,6 +2675,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
                 .with_family(&meta_readiness_descriptor)
                 .with_family(&meta_task_reminder_descriptor)
                 .with_family(&codex_endpoint_settings_descriptor)
+                .with_family(&codex_reset_endpoint_descriptor)
                 .with_family(&meta_metaflows_descriptor)
                 .with_family(&meta_handover_descriptor),
         )?;
@@ -2725,6 +2733,7 @@ impl ConfiguresOnlyStore for ConfigurationOnlyStore {
             readiness: engine.register_table(meta_readiness_descriptor)?,
             task_reminder: engine.register_table(meta_task_reminder_descriptor)?,
             codex_endpoint_settings: engine.register_table(codex_endpoint_settings_descriptor)?,
+            codex_reset_endpoint: engine.register_table(codex_reset_endpoint_descriptor)?,
             metaflows: engine.register_table(meta_metaflows_descriptor)?,
         };
         if !recognized {
@@ -6904,6 +6913,10 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                 effort_configuration::CHOICES_FAMILY,
                 effort_configuration::CHOICES_SCHEMA,
             ),
+            codex_reset_endpoint::TABLE => (
+                codex_reset_endpoint::FAMILY,
+                codex_reset_endpoint::SCHEMA,
+            ),
             codex_endpoint_settings::TABLE => (
                 codex_endpoint_settings::FAMILY,
                 codex_endpoint_settings::SCHEMA,
@@ -7474,6 +7487,7 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
                     || *name == OPTIONAL_TASK_REMINDER_TABLE
                     || *name == codex_endpoint_settings::TABLE
                     || *name == effort_configuration::CHOICES_TABLE
+                    || *name == codex_reset_endpoint::TABLE
                     || *name == fresh_launch::TABLE
                     || *name == harness_features::PIN_TABLE
                     || *name == down::TABLE
@@ -7900,7 +7914,13 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
         let wrote_before_model_effort_choices = writer
             .as_ref()
             .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 102));
-        if !wrote_before_model_effort_choices
+        // Flow 0.103 has the same row schemas and no reset override.
+        // Opening it adds an empty family; it does not synthesize a target.
+        let wrote_before_codex_reset_endpoint = writer
+            .as_ref()
+            .is_some_and(|writer| (writer.major.0, writer.subversion.0) == (0, 103));
+        if !wrote_before_codex_reset_endpoint
+            && !wrote_before_model_effort_choices
             && !wrote_before_codex_endpoints
             && !wrote_before_registration_role
             && !wrote_before_launch_configuration
@@ -8667,6 +8687,16 @@ pub(crate) trait ReadsFlowMemory: ConfiguresContextWarnings {
             | ConfigurationChange::Domains(_)) => {
                 use faculties::ConfiguresFaculties;
                 FlowStore::configure_faculty(engine, tables, faculty)
+            }
+            ConfigurationChange::ConsumeResetEndpoint(key) => {
+                if let Some(key) = &key {
+                    StoredCodexEndpointSetting::check_endpoint_key(key)?;
+                }
+                FlowStore::declare_configuration_entry(
+                    engine,
+                    tables.codex_reset_endpoint,
+                    StoredCodexResetEndpoint { key },
+                )
             }
             ConfigurationChange::CodexEndpoint(record) => {
                 StoredCodexEndpointSetting::check_endpoint_key(&record.codex_endpoint_key)?;

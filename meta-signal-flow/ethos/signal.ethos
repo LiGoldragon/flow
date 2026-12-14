@@ -386,6 +386,7 @@ Signal
   InspectModelEffort.Model                    ; the native model and effort range of one Model
   Configure.ConfigurationChange
   ConsumeReset.ResetRequest
+  InspectConsumeResetEndpoint
   RegisterFlow.FlowNode
   MetaBindExisting
   Restart.FlowId                                ; as the ordinary Restart, a protected Address's included
@@ -443,6 +444,7 @@ Signal
   ModelEffortInspected.ModelEffortRange
   Configured.ConfigurationChange                ; the change given, echoed whole
   ResetConsumed.ResetOutcome
+  ConsumeResetEndpointInspected.ConsumeResetEndpointSelection
   FlowRegistered.FlowNode
   BoundExisting
   Restarted.FlowId
@@ -653,6 +655,7 @@ Signal
   CodexEndpointRecord.{ CodexEndpointKey CodexEndpoint }
   ; A faculty selects an endpoint for its next fresh launch, not its running thread.
   CodexEndpointSelection.{ Faculty Option<CodexEndpointKey> }
+  ConsumeResetEndpointSelection.{ ResetEndpointOverride.Option<CodexEndpointKey> SelectedResetEndpoint.Option<CodexEndpointKey> }
   CodexAppServerBinary.String
   McpSendServerBinary.String
   ConfigureSendServer.{ CodexAppServerBinary McpSendServerBinary }
@@ -795,6 +798,7 @@ Signal
                          NextModel.{ Target Model }
                          NextCodexServer.{ Target Option<CodexServer> }
                          DefaultCodexServer.Option<CodexServer>      ; for every faculty that names none
+                         ConsumeResetEndpoint.Option<CodexEndpointKey>
                          Roles.⟦ VariantName ⟧                   ; roles added while the Nexus runs
                          Domains.⟦ VariantName ⟧                 ; domains added while the Nexus runs
                          ; One harness's feature declaration, whole, added or replaced;

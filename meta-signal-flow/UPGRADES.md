@@ -1,3 +1,10 @@
+# 0.152.0
+
+Adds `Configure.ConsumeResetEndpoint` and
+`InspectConsumeResetEndpoint` / `ConsumeResetEndpointInspected` for
+account reset endpoint selection. The readback has no Codex effect. The
+existing reset request and domain outcome are unchanged.
+
 ## 0.151.0: configurable native model and effort choices
 
 `Configure.ModelWithEfforts.ModelEffortRange` appends a one-model declaration

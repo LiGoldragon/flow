@@ -115,7 +115,7 @@ impl ProjectsMeta140Output for current::Output {
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered, Readdressed,
                     ReaddressRefused,
                 ];
-                absent: [MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
+                absent: [ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
             ),
         )
     }
@@ -137,7 +137,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         ReadinessLines, TaskReminderText,
     ];
     old_only: [];
-    cur_only: [CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts];
+    cur_only: [CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts, ConsumeResetEndpoint];
 });
 project_crossing!(both; enum old::Removal => current::Removal {
     unit: [];

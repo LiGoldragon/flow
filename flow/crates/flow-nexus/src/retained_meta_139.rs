@@ -134,7 +134,7 @@ impl ProjectsMeta139Output for current::Output {
                     DeliveryFacultyUnknown, CallerOnlyAdmitted, CallerOnlyRemoved,
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered,
                 ];
-                absent: [Readdressed, ReaddressRefused, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
+                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
             ),
         )
     }
@@ -157,7 +157,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         ReadinessLines
     ];
     old_only: [];
-    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts];
+    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts, ConsumeResetEndpoint];
 });
 // The snapshot without its last field, `TaskReminderText`, which a 0.139 peer
 // does not read.

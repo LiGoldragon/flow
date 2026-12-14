@@ -133,7 +133,7 @@ impl ProjectsMeta138Output for current::Output {
                     SocketLinkRefused, HarnessDeclarations, CallerOnlyAdmitted, CallerOnlyRemoved,
                     CallerOnlyRejected, DatabaseExportRefused, VisitorRegistered,
                 ];
-                absent: [Readdressed, ReaddressRefused, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
+                absent: [Readdressed, ReaddressRefused, ConsumeResetEndpointInspected, MissingHandoverInspected, MissingHandoverSettled, MissingHandoverRefused, ForgetHandoverOwner];
             ),
         )
     }
@@ -235,7 +235,7 @@ project_crossing!(both; enum old::ConfigurationChange => current::ConfigurationC
         PlainSendPriority, ReadinessLines
     ];
     old_only: [];
-    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts];
+    cur_only: [TaskReminderText, CodexEndpoint, NextCodexEndpoint, DefaultCodexEndpoint, ModelWithEfforts, ConsumeResetEndpoint];
 });
 project_crossing!(outputs; struct old::ConfigurationSnapshot => current::ConfigurationSnapshot {
     typed: [configured_metaflows];
